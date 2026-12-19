@@ -38,7 +38,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// </summary>
 public sealed class ServicioValidacionInboundConBackend(
     ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos,
-    ILogger<ServicioValidacionInboundConBackend> logger, IStringLocalizerFactory localizadores)
+    ILogger<ServicioValidacionInboundConBackend> logger, IStringLocalizerFactory localizadores,
+    AperturasValidacionInbound aperturas, ICurrentUserService usuarioActual)
     : IServicioValidacionInbound
 {
     private const string RolEmpresaContratista = "Empresa contratista";
@@ -66,6 +67,9 @@ public sealed class ServicioValidacionInboundConBackend(
 
     private Dictionary<Guid, DocumentoPendienteInboundDto> _filas = [];
     private TaskCompletionSource? _operacionEnCurso;
+
+    // Va en el enlace de descarga de este circuito: distingue lo que abrió esta pantalla de lo que se abrió en otra.
+    private readonly Guid _apertura = Guid.NewGuid();
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
@@ -279,7 +283,9 @@ public sealed class ServicioValidacionInboundConBackend(
         try
         {
             IRequest<Result<Guid>> comando = fila.SoloConclusionAptitud
-                ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas)
+                ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas,
+                    HuellaVista: await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId
+                        ? aperturas.Huella(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId) : null)
                 : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo);
             resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
@@ -313,6 +319,10 @@ public sealed class ServicioValidacionInboundConBackend(
     {
         if (error == EvidenciaInboundErrores.EmisionFutura) return textos["EmisionFutura"];
         if (error == EvidenciaInboundErrores.ValidaLoQueSubio) return textos["SubidoPorTi"];
+        if (error == EvidenciaInboundErrores.OriginalNoExaminado) return textos["CertificadoNoExaminado"];
+        if (error == EvidenciaInboundErrores.CertificadoSinTipoPropio) return textos["CertificadoSinTipoPropio"];
+        if (error == EvidenciaInboundErrores.CertificadoSinTipoDeOrigen)
+            return textos["CertificadoSinTipoDeOrigen", TipoDocumento.NombreCertificadoAptitud];
         if (error == EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible)
             return soloConclusion ? textos["TranscripcionBajoImpersonacion"] : textos["ValidarBajoImpersonacion"];
         return error.Mensaje;
@@ -339,7 +349,7 @@ public sealed class ServicioValidacionInboundConBackend(
             fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, fila.CifEmpresaContratista ?? "—", [fila.Centro], fila.SubidoUtc,
             Origen: "Empresa contratista", Requisito: fila.TipoDocumentoNombre, NombreArchivo: fila.TipoDocumentoNombre,
-            UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], criterio,
+            UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId, _apertura), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], criterio,
             fila.FechaEmision, fila.FechaVencimiento, VigenciaMeses: null, Vigencia(fila.FechaVencimiento), Anteriores: null,
             Destinos: [], Propuesta: null, NotaSinPropuesta: textos["SinPropuesta"],
             MotivoRechazoSugerido: string.Empty, FaltaSugerida: string.Empty, ExplicacionSugerida: string.Empty,

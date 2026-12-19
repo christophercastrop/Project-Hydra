@@ -805,7 +805,7 @@ public partial class ObtenerInformeCumplimientoInboundTests
     // El certificado de aptitud es de solo conclusión (Apto / No apto) y entra como requisito del Trabajador en el Centro.
     private TipoDocumento Aptitud()
     {
-        var tipo = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var tipo = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         tipo.EstablecerSoloConclusionAptitud(true);
         Requisito(_plantilla, tipo, ModoVigenciaRequisito.Fija, 12);

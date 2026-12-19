@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -17,7 +18,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// abriéndose tras una revocación del Tenant TEC, una sustitución del original o el fin del contrato.
 /// <para>
 /// Null = no encontrada, sin distinguir evidencia inexistente o de otro Tenant, fuera de la Asignación de Cartera, rol que no
-/// valida, evidencia de otro tipo, evidencia anterior sin copia o archivo ausente. La referencia del archivo no sale.
+/// valida, evidencia de otro tipo, evidencia anterior sin copia, archivo ausente o archivo que ya no tiene la huella guardada. La
+/// referencia del archivo no sale. Cada apertura se registra como dato de salud, sin mirar cómo clasifica hoy su tipo el Tenant.
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -55,8 +57,14 @@ public class ObtenerCopiaCertificadoAptitudQueryHandler(
             return null;
         }
 
+        if (Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant() != evidencia.HuellaSha256)
+        {
+            registro.LogError("La copia de la evidencia Inbound {EvidenciaId} no tiene la huella con la que se validó: no se entrega.", evidencia.Id);
+            return null;
+        }
+
         // Falla en cerrado: si la apertura no queda registrada, la excepción impide entregar el contenido.
-        await registroAcceso.RegistrarSiSensibleAsync(evidencia.Id, evidencia.TipoDocumentoId, TipoAccesoDocumentoSensible.Apertura, cancellationToken);
+        await registroAcceso.RegistrarDatoDeSaludAsync(evidencia.Id, TipoAccesoDocumentoSensible.Apertura, cancellationToken);
         return new ContenidoArchivoInboundDto(contenido, OriginalesInbound.TipoMime(referencia));
     }
 }

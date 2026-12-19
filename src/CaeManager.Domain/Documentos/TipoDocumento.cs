@@ -258,8 +258,10 @@ public class TipoDocumento : EntidadConTenant
     /// Tipo «solo conclusión de aptitud» (Inbound M1, PR 4; DN-5 (b) del 2026-10-23): el certificado de aptitud médica,
     /// que por ley lleva solo la conclusión (apto, apto con restricciones, no apto) y no el informe. Solo puede marcarse
     /// en un tipo de categoría especial de salud (<see cref="RevelaSalud"/>), y la base lo repite con un CHECK, y de ámbito
-    /// <see cref="AmbitoAplicacion.Trabajador"/> (invariante de dominio). Tiene dos
-    /// efectos y ninguno más:
+    /// <see cref="AmbitoAplicacion.Trabajador"/> (invariante de dominio). Además solo la lleva el tipo que se llama
+    /// exactamente <see cref="NombreCertificadoAptitud"/>: si deja de llamarse así la pierde en el acto, queda protegido como
+    /// cualquier otro tipo de salud y sus Documentos dejan de leerse. La lectura entre Tenants repite la condición del nombre en
+    /// la base. Tiene dos efectos y ninguno más:
     /// <list type="bullet">
     /// <item>En el catálogo del Tenant propietario de la Empresa contratista, la lectura entre Tenants
     /// (<c>app_inbound_documentos_del_contrato</c>) deja leer los Documentos de este tipo, y solo de este tipo de salud:
@@ -273,6 +275,17 @@ public class TipoDocumento : EntidadConTenant
     /// </list>
     /// </summary>
     public bool SoloConclusionAptitud { get; private set; }
+
+    /// <summary>
+    /// El único nombre con el que un tipo puede ser de «solo conclusión de aptitud». Se compara tal cual, con mayúsculas y
+    /// tildes: ante cualquier diferencia el tipo sigue protegido. El mismo literal está en
+    /// <c>app_inbound_documentos_del_contrato</c>; cambiarlo exige una migración.
+    /// </summary>
+    public const string NombreCertificadoAptitud = "Certificado de aptitud médica";
+
+    /// <summary>¿Es el nombre exacto del certificado de aptitud? Única regla para decidirlo.</summary>
+    public static bool EsNombreCertificadoAptitud(string nombre) =>
+        string.Equals(nombre, NombreCertificadoAptitud, StringComparison.Ordinal);
 
     /// <summary>
     /// Plazo de conservación propio de los Documentos de este tipo, en años enteros de 1 a 5, o nulo para heredar el
@@ -290,7 +303,7 @@ public class TipoDocumento : EntidadConTenant
     /// <summary>
     /// Marca o desmarca el tipo «solo conclusión de aptitud». Solo un tipo de salud y de ámbito Trabajador admite la marca:
     /// la conclusión de aptitud es de una persona, y una evidencia de solo conclusión necesita su Trabajador y su documento
-    /// de identidad.
+    /// de identidad. Y solo con el nombre exacto del certificado (<see cref="EsNombreCertificadoAptitud"/>).
     /// </summary>
     public void EstablecerSoloConclusionAptitud(bool soloConclusion)
     {
@@ -300,6 +313,9 @@ public class TipoDocumento : EntidadConTenant
         if (soloConclusion && AmbitoAplicacion != AmbitoAplicacion.Trabajador)
             throw new InvalidOperationException(
                 "Solo un tipo de documento de Trabajador puede ser de «solo conclusión de aptitud».");
+        if (soloConclusion && !EsNombreCertificadoAptitud(Nombre))
+            throw new InvalidOperationException(
+                $"Solo el tipo de documento «{NombreCertificadoAptitud}» puede ser de «solo conclusión de aptitud».");
 
         SoloConclusionAptitud = soloConclusion;
     }
@@ -469,5 +485,10 @@ public class TipoDocumento : EntidadConTenant
                 $"El nombre no puede superar {LongitudMaximaNombre} caracteres.", nameof(nombre));
 
         Nombre = normalizado;
+
+        // Con otro nombre ya no consta que sea el certificado: vuelve a estar protegido. Recuperar el nombre no devuelve la
+        // marca, porque entretanto se ha podido archivar en él un informe.
+        if (SoloConclusionAptitud && !EsNombreCertificadoAptitud(Nombre))
+            SoloConclusionAptitud = false;
     }
 }

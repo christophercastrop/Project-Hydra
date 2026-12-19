@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Services;
@@ -114,9 +116,43 @@ public class ArchivoValidacionInboundEndpointsTests
         endpoint.Metadata.Should().NotContain(m => m is IAllowAnonymous);
     }
 
+    [Fact]
+    public async Task Solo_lo_que_se_sirve_anota_su_huella_para_ese_usuario_apertura_y_documento()
+    {
+        var apertura = Guid.NewGuid();
+        var contenido = "%PDF-certificado"u8.ToArray();
+
+        await ServirAsync(new MediadorFalso(null), apertura: apertura);
+        _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().BeNull("una negativa no es una apertura");
+        await ServirAsync(new MediadorFalso(new ContenidoArchivoInboundDto(contenido, "application/pdf")));
+        await ServirAsync(new MediadorFalso(new ContenidoArchivoInboundDto(contenido, "application/pdf")), apertura: apertura);
+
+        _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().Be(Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant());
+        _aperturas.Huella(Guid.NewGuid(), apertura, Contrato, Documento).Should().BeNull();
+        _aperturas.Huella(Usuario, Guid.NewGuid(), Contrato, Documento).Should().BeNull();
+        _aperturas.Huella(Usuario, apertura, Guid.NewGuid(), Documento).Should().BeNull();
+        _aperturas.Huella(Usuario, apertura, Contrato, Guid.NewGuid()).Should().BeNull();
+
+        // Vale la última: si el archivo cambia y se vuelve a descargar, cuenta lo que se descargó después.
+        await ServirAsync(new MediadorFalso(new ContenidoArchivoInboundDto([1, 2], "application/pdf")), apertura: apertura);
+        _aperturas.Huella(Usuario, apertura, Contrato, Documento).Should().Be(Convert.ToHexString(SHA256.HashData([1, 2])).ToLowerInvariant());
+    }
+
     // ── Andamiaje ─────────────────────────────────────────────────────────
 
-    private static async Task<DefaultHttpContext> ServirAsync(MediadorFalso mediador, bool habilitado = true)
+    private static readonly Guid Usuario = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
+    private readonly AperturasValidacionInbound _aperturas = new();
+
+    private sealed class UsuarioFijo : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Usuario);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.Empty);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    private async Task<DefaultHttpContext> ServirAsync(MediadorFalso mediador, bool habilitado = true, Guid? apertura = null)
     {
         var servicios = new ServiceCollection().AddLogging().BuildServiceProvider();
         var app = new ApplicationBuilder(servicios);
@@ -125,7 +161,7 @@ public class ArchivoValidacionInboundEndpointsTests
         {
             var resultado = await ArchivoValidacionInboundEndpoints.ServirAsync(
                 Contrato, Documento, contexto, mediador, Options.Create(new OpcionesValidacionInbound { Habilitado = habilitado }),
-                NullLoggerFactory.Instance, CancellationToken.None);
+                NullLoggerFactory.Instance, _aperturas, new UsuarioFijo(), CancellationToken.None, apertura);
             await resultado.ExecuteAsync(contexto);
         });
         var pipeline = app.Build();

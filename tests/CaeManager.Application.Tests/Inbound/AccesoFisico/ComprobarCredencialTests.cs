@@ -79,7 +79,7 @@ public partial class ComprobarCredencialTests
 
         _formacion = Tipo("Carné de operador de plataforma elevadora", GrupoTipoDocumento.HabilitacionesYOficios,
             SensibilidadDocumental.DatosPersonales);
-        _aptitud = Tipo("Certificado de aptitud", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        _aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         _aptitud.EstablecerSoloConclusionAptitud(true);
         _delCentro = PlantillaRequisitos.ParaCentro(_centro);
         Requisito(_formacion, tolerancia: 15);

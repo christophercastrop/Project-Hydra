@@ -1521,7 +1521,9 @@ using (var scope = app.Services.CreateScope())
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
         // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder). Después de la confirmación: copia los
         // documentos que el Tenant TCE lee, y solo lee los de un Trabajador con su asignación Confirmada (C4).
-        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager,
+            scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
+            app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en

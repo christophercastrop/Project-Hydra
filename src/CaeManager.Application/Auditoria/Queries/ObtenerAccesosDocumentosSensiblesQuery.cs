@@ -84,7 +84,8 @@ public class ObtenerAccesosDocumentosSensiblesQueryHandler(
                         from evidencia in evidenciasContext.EvidenciasInbound
                         join tipo in tiposDocumentoContext.TiposDocumento on evidencia.TipoDocumentoId equals tipo.Id
                         where sinTitulo.Contains(evidencia.Id)
-                        select new { evidencia.Id, tipo.Nombre })
+                        // El certificado de aptitud se nombra por lo que es, aunque el Tenant renombrara después su tipo.
+                        select new { evidencia.Id, Nombre = evidencia.SoloConclusionAptitud ? TipoDocumento.NombreCertificadoAptitud : tipo.Nombre })
                     .ToListAsync(cancellationToken);
                 foreach (var evidencia in deEvidencias)
                     titulos[evidencia.Id] = evidencia.Nombre;

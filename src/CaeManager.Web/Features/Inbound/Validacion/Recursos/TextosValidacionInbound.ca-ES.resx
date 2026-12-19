@@ -9,6 +9,15 @@
   <data name="AptitudConConclusion" xml:space="preserve">
     <value>Selecciona la conclusió del certificat</value>
   </data>
+  <data name="CertificadoNoExaminado" xml:space="preserve">
+    <value>El certificat no és el que has descarregat, o encara no l'has descarregat. Descarrega'l de nou, revisa'l i valida.</value>
+  </data>
+  <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
+    <value>L'Empresa contractista no l'ha pujat com a certificat d'aptitud. Demana-li que el pugi amb el tipus «{0}»; si ja el fa servir, escriu a Suport TALVEG.</value>
+  </data>
+  <data name="CertificadoSinTipoPropio" xml:space="preserve">
+    <value>L'Empresa contractista l'ha pujat com a certificat d'aptitud, però el tipus de document del teu catàleg no hi està reconegut. No s'ha desat res: escriu a Suport TALVEG perquè ho revisi.</value>
+  </data>
   <data name="ConclusionCertificado" xml:space="preserve">
     <value>Conclusió d'aptitud</value>
   </data>
@@ -25,7 +34,7 @@
     <value>En validar, la conclusió i una còpia del certificat es desen a l'instant. La validació no es pot desfer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Per validar, confirma la conclusió del certificat.</value>
+    <value>Per validar, descarrega el certificat i confirma'n la conclusió.</value>
   </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar amb la conclusió «{0}»</value>

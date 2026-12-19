@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
@@ -162,7 +163,15 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             evidencias.Should().OnlyContain(e => e.TenantOrigenId == tecId && e.AutorizacionId == contratoId);
             var aptitud = evidencias.Single(e => e.SoloConclusionAptitud);
             aptitud.ConclusionAptitud.Should().Be(ConclusionAptitud.Apto);
-            aptitud.ArchivoUrl.Should().NotBeNull("la copia del certificado se conserva como las demás");
+            foreach (var sembrada in evidencias.Where(e => e.Id != manual?.Id))
+            {
+                // La pantalla abre la copia y coteja su huella: una ruta de relleno dejaría la demo sin certificado.
+                await using var copia = await servicios.GetRequiredService<IFileStorageService>().AbrirAsync(sembrada.ArchivoUrl!);
+                using var contenido = new MemoryStream();
+                await copia.CopyToAsync(contenido);
+                contenido.ToArray().AsSpan().StartsWith("%PDF"u8).Should().BeTrue();
+                Convert.ToHexString(SHA256.HashData(contenido.ToArray())).ToLowerInvariant().Should().Be(sembrada.HuellaSha256);
+            }
             var certificado = evidencias.Single(e => e.DocumentoOrigenId == original.Id);
             if (manual != null)
             {
@@ -198,7 +207,8 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             .AddInMemoryCollection(new Dictionary<string, string?> { [AccesoFisicoDemoSeeder.ClaveConfiguracion] = "true" })
             .Build();
         return AccesoFisicoDemoSeeder.SeedAsync(servicios.GetRequiredService<CaeManagerDbContext>(),
-            servicios.GetRequiredService<UserManager<ApplicationUser>>(), configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+            servicios.GetRequiredService<UserManager<ApplicationUser>>(), servicios.GetRequiredService<IFileStorageService>(),
+            configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
     private async Task ProcedenciaAlAceptarAsync(string accion)

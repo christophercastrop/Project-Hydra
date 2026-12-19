@@ -100,6 +100,7 @@ public static class ValidacionInboundServiceCollectionExtensions
         var habilitado = configuration.GetValue<bool>(
             $"{OpcionesValidacionInbound.Seccion}:{nameof(OpcionesValidacionInbound.Habilitado)}");
         services.Configure<OpcionesValidacionInbound>(o => o.Habilitado = habilitado);
+        services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         services.AddScoped<ColaEnCursoValidacion>();
         return services;

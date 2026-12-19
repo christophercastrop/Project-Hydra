@@ -311,7 +311,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     [Fact]
     public async Task Un_requisito_que_revela_salud_no_dice_la_causa()
     {
-        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
@@ -322,7 +322,7 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
 
-        pendiente.Requisito.Should().Be("Certificado de aptitud");
+        pendiente.Requisito.Should().Be("Certificado de aptitud médica");
         pendiente.Causa.Should().BeNull("no se dice por qué un certificado de aptitud no acredita");
     }
 
@@ -330,7 +330,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     public async Task Un_certificado_de_aptitud_vencido_no_dice_ni_la_causa_ni_el_vencimiento()
     {
         // Sin tolerancia (R-6): vencido el 01/01/2026 es indistinguible, para quien recibe el DTO, de no tener documento.
-        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
@@ -341,7 +341,7 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
 
-        pendiente.Requisito.Should().Be("Certificado de aptitud");
+        pendiente.Requisito.Should().Be("Certificado de aptitud médica");
         pendiente.Causa.Should().BeNull();
         pendiente.Vencimiento.Should().BeNull("la fecha delataría que está vencido y no que no acredita");
         pendiente.EnTolerancia.Should().BeFalse();
@@ -590,7 +590,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     [InlineData(ModoAvisosVencimientoInbound.Proximos30Dias, 20)]
     public async Task Un_aviso_de_un_tipo_que_revela_salud_no_lleva_ni_el_vencimiento_ni_la_ola(ModoAvisosVencimientoInbound modo, int dias)
     {
-        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
@@ -604,7 +604,7 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         empresa.Pendientes.Should().BeEmpty("el certificado está al día");
         var aviso = empresa.Avisos.Should().ContainSingle().Subject;
-        aviso.Requisito.Should().Be("Certificado de aptitud");
+        aviso.Requisito.Should().Be("Certificado de aptitud médica");
         aviso.Vencimiento.Should().BeNull("la fecha de un tipo que revela salud no sale del selector");
         aviso.Ola.Should().BeNull("la ola, con el día, da la fecha");
     }
@@ -1021,7 +1021,7 @@ public class ObtenerReclamacionRequisitosInboundTests
 
     private TipoDocumento EquivalenteMedico()
     {
-        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         var requisito = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);

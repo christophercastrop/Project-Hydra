@@ -70,7 +70,7 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 
 /// <param name="TipoDocumentoId">Tipo del catálogo del Tenant del Cliente empresarial que elige el validador.</param>
 /// <param name="Conclusion">
-/// La conclusión transcrita del certificado de aptitud. Obligatoria si el tipo elegido o el del original es de «solo
+/// La conclusión transcrita del certificado de aptitud. Obligatoria si el tipo elegido y el del original son de «solo
 /// conclusión de aptitud»; prohibida en cualquier otro caso.
 /// </param>
 /// <param name="FechasVistas">
@@ -94,10 +94,16 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// que el veredicto (<c>ConcedeEscrituraVeredictosInbound</c>). Sin él, el registro es firme y no se admite en un par con un veredicto en ventana
 /// (<see cref="VeredictoInboundErrores.EnVentana"/>).
 /// </param>
+/// <param name="HuellaVista">
+/// SHA-256, en hexadecimal y minúsculas, del archivo que el Gestor CAE abrió desde la pantalla. Obligatoria en un certificado de
+/// aptitud, que se registra al instante y sin Deshacer: si no es la del original que se copiaría, el Tenant de la Empresa
+/// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>.
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, ConclusionAptitud? Conclusion,
-    FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null, Guid? VeredictoId = null)
+    FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null, Guid? VeredictoId = null,
+    string? HuellaVista = null)
     : ICommand<Guid>, IComandoInbound;
 
 /// <summary>Emisión y vencimiento del Documento original tal como se mostraron al Gestor CAE.</summary>
@@ -151,8 +157,10 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Si las fechas del original ya no son las vistas (<see cref="RegistrarEvidenciaInboundCommand.FechasVistas"/>), el
 /// conflicto de <see cref="ConcurrenciaOptimista"/>; si el tipo elegido no es del ámbito del sujeto del original (Trabajador o
 /// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
-/// <item>Si la evidencia es de «solo conclusión de aptitud» (el tipo elegido o el del original lleva la marca), exige la
-/// conclusión transcrita y el documento de identidad del Trabajador. Un Documento de Empresa no la admite.</item>
+/// <item>Un certificado de aptitud lleva la marca «solo conclusión de aptitud» en los dos tipos, el elegido y el del original.
+/// Si solo la lleva uno, no se copia nada y el error dice qué hacer. Con las dos, exige la conclusión transcrita, el documento de
+/// identidad del Trabajador y que el archivo sea el que se abrió (<see cref="RegistrarEvidenciaInboundCommand.HuellaVista"/>). Un
+/// Documento de Empresa no la admite.</item>
 /// <item>En todos los casos se pide la apertura, y si su marca no coincide con la del listado, se aborta sin copiar.
 /// Si coincide, se lee el binario del original con la clave de su Tenant propietario, se calcula su SHA-256, se copia al
 /// almacenamiento del Tenant del Cliente empresarial y solo entonces se guarda la entidad. La copia se elimina si
@@ -244,14 +252,19 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (request.Rechazo is null && original.FechaEmision > DiaDeNegocio.Hoy(reloj))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.EmisionFutura);
 
-        var soloConclusion = tipo.SoloConclusionAptitud || original.SoloConclusionAptitud;
-        if (soloConclusion != (request.Conclusion is not null))
-            return Result.Fallo<Guid>(soloConclusion ? EvidenciaInboundErrores.FaltaConclusion : EvidenciaInboundErrores.ConclusionSobra);
-
         // La conclusión de aptitud es de un Trabajador: un Documento de Empresa no la admite, y no es un problema de su
         // documento de identidad.
-        if (soloConclusion && original.TrabajadorId is null)
+        if ((tipo.SoloConclusionAptitud || original.SoloConclusionAptitud) && original.TrabajadorId is null)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.SoloConclusionNoAdmitida);
+
+        // Con la marca en un solo lado no consta que sea un certificado: ni se copia como tal ni como un documento corriente.
+        if (tipo.SoloConclusionAptitud != original.SoloConclusionAptitud)
+            return Result.Fallo<Guid>(original.SoloConclusionAptitud
+                ? EvidenciaInboundErrores.CertificadoSinTipoPropio : EvidenciaInboundErrores.CertificadoSinTipoDeOrigen);
+
+        var soloConclusion = original.SoloConclusionAptitud;
+        if (soloConclusion != (request.Conclusion is not null))
+            return Result.Fallo<Guid>(soloConclusion ? EvidenciaInboundErrores.FaltaConclusion : EvidenciaInboundErrores.ConclusionSobra);
 
         // El tipo elegido tiene que admitir el sujeto del original: la lectura Inbound solo devuelve Documentos de un
         // Trabajador o de la Empresa propia, y un tipo de otro ámbito no acreditaría el requisito que se espera.
@@ -281,6 +294,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // en el Tenant de la Empresa contratista, no de esta copia.
         if (soloConclusion && string.IsNullOrWhiteSpace(sujeto.DocumentoIdentidad))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.SinDocumentoIdentidad);
+
+        // Antes de abrir el original: quien no lo ha abierto no deja una apertura en el Tenant de la Empresa contratista.
+        if (soloConclusion && request.HuellaVista is null)
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
 
         var procedencia = new EvidenciaInbound.Procedencia(
             request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
@@ -313,6 +330,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
         }
 
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+        // La firma en campo cambia el archivo y conserva las fechas. Bajo el bloqueo se exige la misma referencia de archivo.
+        if (soloConclusion && request.HuellaVista != huella)
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
         // B-22: un original que cambió desde el veredicto no llega a copiarse; bajo el bloqueo se vuelve a comprobar.
         if (request.VeredictoId is { } idVeredicto
             && await veredictosContext.VeredictosInbound.AnyAsync(v => v.Id == idVeredicto && v.HuellaOriginalSha256 != huella, cancellationToken))
@@ -464,6 +484,18 @@ public static class EvidenciaInboundErrores
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "EvidenciaInbound.SoloConclusionNoAdmitida",
         "Un Documento de Empresa no admite un tipo de solo conclusión de aptitud: la conclusión de aptitud es de un Trabajador.");
+
+    public static readonly Error CertificadoSinTipoPropio = Error.Crear(
+        "EvidenciaInbound.CertificadoSinTipoPropio",
+        "La Empresa contratista lo ha subido como certificado de aptitud, pero el tipo de documento de tu catálogo no está reconocido como tal. No se ha guardado nada: escribe a Soporte TALVEG para que lo revise.");
+
+    public static readonly Error CertificadoSinTipoDeOrigen = Error.Crear(
+        "EvidenciaInbound.CertificadoSinTipoDeOrigen",
+        $"La Empresa contratista no lo ha subido como certificado de aptitud. Pídele que lo suba con el tipo «{TipoDocumento.NombreCertificadoAptitud}»; si ya lo usa, escribe a Soporte TALVEG.");
+
+    public static readonly Error OriginalNoExaminado = Error.Crear(
+        "EvidenciaInbound.OriginalNoExaminado",
+        "El certificado no es el que has descargado, o todavía no lo has descargado. Descárgalo de nuevo, revísalo y valida.");
 
     public static readonly Error SinDocumentoIdentidad = Error.Crear(
         "EvidenciaInbound.SinDocumentoIdentidad",

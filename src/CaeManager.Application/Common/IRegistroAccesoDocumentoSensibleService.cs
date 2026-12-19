@@ -64,8 +64,7 @@ public interface IRegistroAccesoDocumentoSensibleService
 
     /// <summary>
     /// Variante para contenido clasificado que <b>no</b> es una instancia de
-    /// <see cref="Domain.Documentos.Documento"/> — hoy la copia del certificado de
-    /// aptitud de una <c>EvidenciaInbound</c> (<c>ObtenerCopiaCertificadoAptitudQuery</c>) y
+    /// <see cref="Domain.Documentos.Documento"/> — hoy
     /// <c>VerificacionExternaSubcontrata</c> (ADR-005 § 2.3): tiene su propio
     /// <c>TipoDocumentoId</c> real (la evidencia adjunta no es una plantilla en
     /// blanco), así que la categoría se resuelve directamente sin el primer
@@ -76,6 +75,14 @@ public interface IRegistroAccesoDocumentoSensibleService
     /// </summary>
     Task RegistrarSiSensibleAsync(
         Guid recursoId, Guid tipoDocumentoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Registra siempre, como categoría especial de salud, el acceso a un contenido que lo es por sí mismo: la copia del
+    /// certificado de aptitud de una <c>EvidenciaInbound</c> (<c>ObtenerCopiaCertificadoAptitudQuery</c>). No consulta el tipo,
+    /// que el Tenant puede haber reclasificado. Mismo fallo en cerrado y misma señal que las demás.
+    /// </summary>
+    Task RegistrarDatoDeSaludAsync(Guid recursoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Este registro de accesos no admite contenidos de salud sin tipo.");
 
     /// <summary>
     /// Abre un lote de aperturas para quien las agrupa en una transacción de varios guardados

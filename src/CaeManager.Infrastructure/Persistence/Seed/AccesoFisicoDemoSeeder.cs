@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Domain.Common;
@@ -28,7 +29,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <item>Completa las evidencias que faltan sin alterar decisiones previas para los cuatro requisitos que bloquean en ese Centro (la aptitud y la formación del primer
 /// Trabajador del Tenant TEC Montajes Moncayo, y el seguro y la Seguridad Social de su Empresa contratista), con la procedencia
 /// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, amparo del contrato, Documento original y sus fechas.
-/// Dos huecos de demo conocidos: la copia del archivo es una ruta de relleno (no hay binario) y el original de la Seguridad
+/// Cada una lleva su copia, un PDF ficticio (<see cref="InboundDemoPdf"/>) guardado en el almacén del Tenant TCE con su huella.
+/// Hueco de demo conocido: el original de la Seguridad
 /// Social del Tenant TEC se corrige a emisión reciente solo si falta su evidencia, para que el recorrido inicial parta de verde.</item>
 /// <item>La credencial de ese Trabajador, emitida por la Gestora CAE.</item>
 /// </list>
@@ -65,6 +67,7 @@ public static class AccesoFisicoDemoSeeder
     public static async Task SeedAsync(
         CaeManagerDbContext db,
         UserManager<ApplicationUser> userManager,
+        IFileStorageService almacen,
         IConfiguration configuration,
         IHostEnvironment entorno,
         ILogger logger,
@@ -204,14 +207,19 @@ public static class AccesoFisicoDemoSeeder
             EvidenciaInbound.Procedencia Procedencia(Guid documentoId) => new(contratoId, tecId, documentoId, AutorizacionId: contratoId);
             var trabajador = new EvidenciaInbound.Sujeto(trabajadorId, NombreTrabajador, dni);
             var empresa = new EvidenciaInbound.Sujeto(null, InboundDemoSeeder.Moncayo, InboundDemoSeeder.CifDeTec(0));
-            var archivo = new EvidenciaInbound.ArchivoCopiado(
-                "inbound-demo/acceso-fisico/copia.pdf", new string('a', EvidenciaInbound.LongitudHuellaSha256));
+            var copias = new List<string>();
 
-            void RegistrarSiFalta(string tipo, EvidenciaInbound.Sujeto sujeto, bool soloConclusionAptitud = false)
+            async Task RegistrarSiFaltaAsync(string tipo, EvidenciaInbound.Sujeto sujeto, bool soloConclusionAptitud = false)
             {
                 var original = Original(originales, tipo, deTrabajador: sujeto.TrabajadorOrigenId != null);
                 if (documentosConEvidencia.Contains(original.DocumentoId))
                     return;
+
+                var contenido = InboundDemoPdf.Generar(InboundDemoPdf.TextoDe(soloConclusionAptitud));
+                using var flujo = new MemoryStream(contenido, writable: false);
+                var copia = await almacen.GuardarAsync(flujo, "documento.pdf", cancellationToken);
+                copias.Add(copia);
+                var archivo = new EvidenciaInbound.ArchivoCopiado(copia, Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant());
 
                 db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
                     Procedencia(original.DocumentoId), tiposTce[tipo], sujeto, original.Emision, original.Vencimiento,
@@ -219,17 +227,28 @@ public static class AccesoFisicoDemoSeeder
                     archivo, gestora.Id, ahora));
             }
 
-            RegistrarSiFalta(AptitudMedica, trabajador, soloConclusionAptitud: true);
-            RegistrarSiFalta(FormacionArt19, trabajador);
-            RegistrarSiFalta(SeguroResponsabilidadCivil, empresa);
-            RegistrarSiFalta(CorrienteSeguridadSocial, empresa);
+            try
+            {
+                await RegistrarSiFaltaAsync(AptitudMedica, trabajador, soloConclusionAptitud: true);
+                await RegistrarSiFaltaAsync(FormacionArt19, trabajador);
+                await RegistrarSiFaltaAsync(SeguroResponsabilidadCivil, empresa);
+                await RegistrarSiFaltaAsync(CorrienteSeguridadSocial, empresa);
 
-            db.CredencialesAcceso.Add(CredencialAcceso.Emitir(
-                new CredencialAcceso.Sujeto(tecId, trabajadorId, NombreTrabajador, dni), gestora.Id, ahora,
-                // Primera del Trabajador: la siembra solo llega aquí si el Tenant TEC no tiene ninguna credencial (arriba).
-                serieAnterior: null));
+                db.CredencialesAcceso.Add(CredencialAcceso.Emitir(
+                    new CredencialAcceso.Sujeto(tecId, trabajadorId, NombreTrabajador, dni), gestora.Id, ahora,
+                    // Primera del Trabajador: la siembra solo llega aquí si el Tenant TEC no tiene ninguna credencial (arriba).
+                    serieAnterior: null));
 
-            await db.SaveChangesAsync(cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                // Sin fila que la referencie, la copia quedaría huérfana. No tapa el error original.
+                foreach (var copia in copias)
+                    try { await almacen.EliminarAsync(copia, CancellationToken.None); }
+                    catch (Exception error) { logger.LogError(error, "No se pudo eliminar la copia de una evidencia sembrada que no llegó a guardarse."); }
+                throw;
+            }
             db.ChangeTracker.Clear();
         }
 

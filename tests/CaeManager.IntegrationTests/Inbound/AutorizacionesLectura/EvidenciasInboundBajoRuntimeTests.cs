@@ -76,6 +76,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly byte[] ContenidoOriginal = "%PDF formación PRL de Ana"u8.ToArray();
     private static readonly byte[] ContenidoAptitud = "%PDF certificado de aptitud"u8.ToArray();
+    private static readonly string HuellaAptitud = Convert.ToHexString(SHA256.HashData(ContenidoAptitud)).ToLowerInvariant();
 
     public EvidenciasInboundBajoRuntimeTests(Xunit.Abstractions.ITestOutputHelper salida)
         : this(BaseDatosPostgresDePruebas.CadenaConexionUnica()) => _salida = salida;
@@ -128,7 +129,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del Cliente empresarial");
             contexto.Centros.Add(centro);
             var formacionX = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
-            var aptitudX = new TipoDocumento("Certificado de aptitud", null, false, 2, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+            var aptitudX = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, null, false, 2, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
             aptitudX.EstablecerSoloConclusionAptitud(true);
             contexto.TiposDocumento.AddRange(formacionX, aptitudX);
             await contexto.SaveChangesAsync();
@@ -152,7 +153,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             var propia = new Empresa("Empresa contratista", "B10380194");
             contexto.Empresas.Add(propia);
             var general = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
-            var aptitud = new TipoDocumento("Certificado de aptitud", null, false, 2, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+            var aptitud = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, null, false, 2, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
             aptitud.EstablecerSoloConclusionAptitud(true);
             var informe = new TipoDocumento("Informe médico", null, false, 3, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
             contexto.TiposDocumento.AddRange(general, aptitud, informe);
@@ -301,16 +302,50 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await lector.ArchivoAutorizadoAsync(_contrato.Id, _informeSinMarca)).Should().BeNull("ni pidiéndolo por su identificador");
     }
 
+    /// <summary>
+    /// Un tipo renombrado deja de leerse en el acto. El dominio le quita la marca; si la marca siguiera en la fila por otra vía,
+    /// la función exige además el nombre exacto, el mismo literal que <see cref="TipoDocumento.NombreCertificadoAptitud"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_certificado_renombrado_deja_de_leerse_aunque_la_marca_siguiera_en_la_fila(bool porFueraDelDominio)
+    {
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Nombre == TipoDocumento.NombreCertificadoAptitud);
+            if (porFueraDelDominio)
+                (await contexto.TiposDocumento.Where(t => t.Id == tipo.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.Nombre, "Informe clínico"))).Should().Be(1);
+            else
+            {
+                tipo.Actualizar("Informe clínico", null, false, 2, tipo.Requerido, tipo.Naturaleza, null, "Informe clínico", null, null, null);
+                await contexto.SaveChangesAsync();
+            }
+            (await contexto.TiposDocumento.Where(t => t.Id == tipo.Id).Select(t => t.SoloConclusionAptitud).SingleAsync())
+                .Should().Be(porFueraDelDominio, "control: solo el dominio retira la marca");
+        }
+
+        await using var runtime = Contexto(_lector.Id, _usuarioLector);
+        var lector = new LectorDocumentosInboundEnBase(runtime);
+        (await lector.DocumentosAutorizadosAsync(_contrato.Id)).Select(d => d.DocumentoId).Should().Equal(_formacion);
+        (await lector.ArchivoAutorizadoAsync(_contrato.Id, _aptitudMarcada)).Should().BeNull("tampoco se abre");
+        (await CrearRegistro(runtime, runtime).Handle(new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto,
+            Vistas(_aptitudMarcada), HuellaVista: HuellaAptitud), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        (await EscalarAsync(propietario, "SELECT pg_get_functiondef('public.app_inbound_documentos_del_contrato(uuid, uuid, uuid, uuid)'::regprocedure)"))
+            .Should().BeOfType<string>().Which.Should().Contain($"td.\"Nombre\" = '{TipoDocumento.NombreCertificadoAptitud}'");
+    }
+
     [Fact]
     public async Task La_marca_que_gobierna_la_lectura_es_la_del_tipo_del_Tenant_de_la_Empresa_contratista()
     {
-        // En el catálogo del Tenant del Cliente empresarial, al revés que en el de la Empresa contratista: el certificado de
-        // aptitud sin marca y el informe médico marcado. La lectura entre Tenants mira solo el tipo del original.
+        // En el catálogo del Tenant del Cliente empresarial, el certificado de aptitud sin marca. La lectura entre Tenants mira
+        // solo el tipo del original.
         await using (var contexto = Contexto(_lector.Id))
         {
-            var informeX = new TipoDocumento("Informe médico", null, false, 3, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
-            informeX.EstablecerSoloConclusionAptitud(true);
-            contexto.TiposDocumento.Add(informeX);
             (await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoAptitudX)).EstablecerSoloConclusionAptitud(false);
             await contexto.SaveChangesAsync();
         }
@@ -320,8 +355,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         (await lector.DocumentosAutorizadosAsync(_contrato.Id)).Select(d => d.DocumentoId).Should().BeEquivalentTo(
             [_formacion, _aptitudMarcada],
-            "tipo del Tenant de la Empresa contratista sin marca y del Tenant del Cliente empresarial con marca: no da lectura; " +
-            "al revés, sí");
+            "el tipo del Tenant de la Empresa contratista lleva la marca, aunque el del Tenant del Cliente empresarial no");
         (await lector.ArchivoAutorizadoAsync(_contrato.Id, _informeSinMarca)).Should().BeNull("tampoco se abre");
         (await lector.ArchivoAutorizadoAsync(_contrato.Id, _aptitudMarcada))!.SoloConclusionAptitud
             .Should().BeTrue("la marca de la apertura también es la del tipo del original");
@@ -1426,8 +1460,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         async Task<Result> DarVeredictoAsync() => vista is not null
             ? await CrearRevalidacion(contexto, contexto).Handle(new(vista.Id, fechasVistas, vista.Version), CancellationToken.None)
             : await CrearRegistro(contexto, contexto).Handle(new(_contrato.Id, documentoId,
-                soloConclusion ? _tipoAptitudX : _tipoFormacionX, soloConclusion ? ConclusionAptitud.Apto : null, fechasVistas),
-                CancellationToken.None);
+                soloConclusion ? _tipoAptitudX : _tipoFormacionX, soloConclusion ? ConclusionAptitud.Apto : null, fechasVistas,
+                HuellaVista: soloConclusion ? HuellaAptitud : null), CancellationToken.None);
     }
 
     [Fact]
@@ -1474,7 +1508,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var resultado = await CambiarMientrasEsperaElBloqueoAsync(
             () => CrearRegistro(contexto, contexto)
-                .Handle(new(_contrato.Id, documento, tipo, certificado ? ConclusionAptitud.Apto : null, Vistas(documento)), CancellationToken.None),
+                .Handle(new(_contrato.Id, documento, tipo, certificado ? ConclusionAptitud.Apto : null, Vistas(documento),
+                    HuellaVista: certificado ? HuellaAptitud : null), CancellationToken.None),
             async propietario =>
             {
                 var original = await propietario.Documentos.SingleAsync(d => d.Id == documento);
@@ -1771,65 +1806,59 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             .Should().Be((true, ConclusionAptitud.Apto, false, (string?)null));
     }
 
-    [Fact]
-    public async Task La_migracion_marca_solo_el_certificado_sembrado_de_cada_Tenant()
+    public enum AltaDelTipo { Siembra, Usuario, SinAuditoria, SiembraRenombrada, SiembraSinHuella, SiembraArchivada, ReconocimientoMedico }
+
+    [Theory]
+    [InlineData(AltaDelTipo.Siembra, true)]
+    [InlineData(AltaDelTipo.Usuario, false)]
+    [InlineData(AltaDelTipo.SinAuditoria, false)]
+    [InlineData(AltaDelTipo.SiembraRenombrada, false)]
+    [InlineData(AltaDelTipo.SiembraSinHuella, false)]
+    [InlineData(AltaDelTipo.SiembraArchivada, false)]
+    [InlineData(AltaDelTipo.ReconocimientoMedico, false)]
+    public async Task La_migracion_marca_solo_el_certificado_sembrado(AltaDelTipo alta, bool marcado)
     {
-        TipoDocumento Tipo(string nombre, bool deSiembra)
+        var tipo = new TipoDocumento(alta == AltaDelTipo.ReconocimientoMedico ? "Reconocimiento médico" : TipoDocumento.NombreCertificadoAptitud,
+            12, true, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        if (alta != AltaDelTipo.SiembraSinHuella)
         {
-            var tipo = new TipoDocumento(nombre, 12, true, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
-            if (deSiembra)
-            {
-                tipo.EstablecerGrupo(GrupoTipoDocumento.VigilanciaDeLaSalud);
-                tipo.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
-            }
-            return tipo;
+            // La huella que 20261022180000 dio también a un tipo creado a mano con ese nombre.
+            tipo.EstablecerGrupo(GrupoTipoDocumento.VigilanciaDeLaSalud);
+            tipo.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
         }
+        if (alta == AltaDelTipo.SiembraArchivada)
+            tipo.Archivar(null);
 
-        const string certificado = "Certificado de aptitud médica";
-        var sembrado = Tipo(certificado, deSiembra: true);
-        var reconocimiento = Tipo("Reconocimiento médico", deSiembra: true);
-        var aMano = Tipo(certificado, deSiembra: false);
-        var archivado = Tipo(certificado, deSiembra: true);
-        archivado.Archivar(null);
-        foreach (var (tenant, tipos) in new[]
-                 {
-                     (_contratista.Id, new[] { sembrado, reconocimiento }), (_lector.Id, new[] { aMano }), (_otro.Id, new[] { archivado }),
-                 })
+        await using (var contexto = alta == AltaDelTipo.Usuario
+                         ? Contexto(_otro.Id, _usuarioOtro, Roles.Administrador, conAuditoria: true)
+                         : Contexto(_otro.Id, conAuditoria: alta != AltaDelTipo.SinAuditoria))
         {
-            await using var contexto = Contexto(tenant);
-            contexto.TiposDocumento.AddRange(tipos);
+            contexto.TiposDocumento.Add(tipo);
             await contexto.SaveChangesAsync();
+            if (alta == AltaDelTipo.SiembraRenombrada)
+                foreach (var nombre in new[] { "Informe médico", TipoDocumento.NombreCertificadoAptitud })
+                {
+                    tipo.Actualizar(nombre, 12, true, 1, tipo.Requerido, tipo.Naturaleza, null, null, null, null, null);
+                    await contexto.SaveChangesAsync();
+                }
+            (await contexto.RegistrosAuditoria.CountAsync(r => r.EntidadId == tipo.Id && r.Accion == "Creado"))
+                .Should().Be(alta == AltaDelTipo.SinAuditoria ? 0 : 1, "control: la fila del alta la escribe el interceptor real");
         }
 
-        await using (var propietario = new NpgsqlConnection(_cadena))
-        {
-            await propietario.OpenAsync();
-            var marca = new CopiaCertificadoAptitudInbound().UpOperations.OfType<SqlOperation>().First().Sql;
-            await using var orden = new NpgsqlCommand(marca, propietario);
-            await orden.ExecuteNonQueryAsync();
-            await orden.ExecuteNonQueryAsync();
-        }
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        async Task<bool> MarcadoAsync(Guid id) =>
+            (bool)(await EscalarAsync(propietario, $"SELECT \"SoloConclusionAptitud\" FROM public.\"TiposDocumento\" WHERE \"Id\" = '{id}'"))!;
 
-        await using var tec = Contexto(_contratista.Id);
-        await using var tce = Contexto(_lector.Id);
-        await using var tercero = Contexto(_otro.Id);
-        async Task<bool> Marcado(CaeManagerDbContext db, TipoDocumento tipo) =>
-            await db.TiposDocumento.Where(t => t.Id == tipo.Id).Select(t => t.SoloConclusionAptitud).SingleAsync();
-        (await Marcado(tec, sembrado)).Should().BeTrue();
-        (await Marcado(tec, reconocimiento)).Should().BeFalse("puede contener un informe");
-        (await tec.TiposDocumento.Where(t => t.Id == tec.Documentos.Where(d => d.Id == _informeSinMarca).Select(d => d.TipoDocumentoId).Single())
-            .Select(t => t.SoloConclusionAptitud).SingleAsync()).Should().BeFalse("el informe médico sigue excluido");
-        (await Marcado(tce, aMano)).Should().BeFalse("no tiene la huella de la siembra");
-        (await Marcado(tercero, archivado)).Should().BeFalse();
+        var migracion = new CopiaCertificadoAptitudInbound();
+        var marca = migracion.UpOperations.OfType<SqlOperation>().Single(o => o.Sql.Contains("SET \"SoloConclusionAptitud\" = true")).Sql;
+        var desmarca = migracion.DownOperations.OfType<SqlOperation>().Single(o => o.Sql.Contains("SET \"SoloConclusionAptitud\" = false")).Sql;
+        await EjecutarAsync(propietario, marca);
+        await EjecutarAsync(propietario, marca);
+        (await MarcadoAsync(tipo.Id)).Should().Be(marcado);
 
-        await using (var propietario = new NpgsqlConnection(_cadena))
-        {
-            await propietario.OpenAsync();
-            var desmarca = new CopiaCertificadoAptitudInbound().DownOperations.OfType<SqlOperation>().Single(o => o.Sql.Contains("= false")).Sql;
-            await using var orden = new NpgsqlCommand(desmarca, propietario);
-            await orden.ExecuteNonQueryAsync();
-        }
-        (await Marcado(tec, sembrado)).Should().BeFalse("al deshacer, las renuncias no pueden quedar legibles");
+        await EjecutarAsync(propietario, desmarca);
+        (await MarcadoAsync(tipo.Id)).Should().BeFalse("al deshacer, las renuncias no pueden quedar legibles");
     }
 
     [Theory]
@@ -1862,11 +1891,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         await InsertarMedicaAsync(ConclusionAptitud.Apto);
         var migracion = new CopiaCertificadoAptitudInbound();
-        var guarda = migracion.DownOperations[0]
+        migracion.DownOperations[0].Should().BeOfType<SqlOperation>().Which.Sql.Should().Be(
+            migracion.UpOperations[0].Should().BeOfType<SqlOperation>().Subject.Sql, "las dos empiezan por comprobar el propietario").And.Contain("pg_roles");
+        var guarda = migracion.DownOperations[1]
             .Should().BeOfType<SqlOperation>().Subject.Sql;
         const string funcion = "app_inbound_documentos_del_contrato(uuid, uuid, uuid, uuid)";
-        string Reescritura(IEnumerable<MigrationOperation> operaciones) =>
-            operaciones.OfType<SqlOperation>().Single(o => o.Sql.Contains(funcion, StringComparison.Ordinal)).Sql;
+        string Reescrituras(IEnumerable<MigrationOperation> operaciones) => string.Join("\n",
+            operaciones.OfType<SqlOperation>().Where(o => o.Sql.Contains($"'public.{funcion}'", StringComparison.Ordinal)).Select(o => o.Sql));
         const string definicion = $"SELECT pg_get_functiondef('public.{funcion}'::regprocedure)";
 
         (await EjecutarComoPropietarioAsync(guarda))!.MessageText.Should().Contain("hay evidencias de aptitud con copia");
@@ -1879,10 +1910,12 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         var conExclusion = (string)(await EscalarAsync(propietario, definicion))!;
         conExclusion.Should().Contain("AND NOT d.\"EsRenuncia\"");
-        await EjecutarAsync(propietario, Reescritura(migracion.DownOperations));
+        await EjecutarAsync(propietario, Reescrituras(migracion.DownOperations));
         (await EscalarAsync(propietario, definicion)).Should().Be(
-            conExclusion.Replace(" AND NOT d.\"EsRenuncia\"", "", StringComparison.Ordinal));
-        await EjecutarAsync(propietario, Reescritura(migracion.UpOperations));
+            conExclusion.Replace(" AND NOT d.\"EsRenuncia\"", "", StringComparison.Ordinal)
+                .Replace("(td.\"SoloConclusionAptitud\" AND td.\"Nombre\" = 'Certificado de aptitud médica')", "td.\"SoloConclusionAptitud\"",
+                    StringComparison.Ordinal));
+        await EjecutarAsync(propietario, Reescrituras(migracion.UpOperations));
         (await EscalarAsync(propietario, definicion)).Should().Be(conExclusion);
     }
 
@@ -2306,7 +2339,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
                     Almacen(_lector.Id), new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance,
                     new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
-                .Handle(new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto, Vistas(_aptitudMarcada)), CancellationToken.None);
+                .Handle(new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto, Vistas(_aptitudMarcada),
+                    HuellaVista: HuellaAptitud), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada, "revocada, ya no se registra ninguna evidencia nueva");
         }
     }
@@ -2411,7 +2445,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var resultado = await CaeManager.Web.Features.Inbound.Validacion.ArchivoValidacionInboundEndpoints.ServirAsync(
             contratoAccesoId, _formacion, http, mediador,
             Options.Create(new CaeManager.Web.Features.Inbound.Validacion.OpcionesValidacionInbound { Habilitado = true }),
-            NullLoggerFactory.Instance, CancellationToken.None);
+            NullLoggerFactory.Instance, new CaeManager.Web.Features.Inbound.Validacion.AperturasValidacionInbound(), usuario,
+            CancellationToken.None);
         await resultado.ExecuteAsync(http);
 
         return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),
@@ -2535,6 +2570,9 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
             (await new LectorDocumentosInboundEnBase(contexto).ArchivoAutorizadoAsync(_contrato.Id, _aptitudMarcada))
                 .Should().BeNull("el original ya no se lee");
+        // El Tenant TCE renombra su tipo y lo deja de clasificar como salud: la apertura se registra igual y se nombra por lo que es.
+        (await EjecutarComoPropietarioAsync("UPDATE \"TiposDocumento\" SET \"Nombre\" = 'Otros', \"SoloConclusionAptitud\" = false, " +
+            $"\"Sensibilidad\" = 'DatosPersonales' WHERE \"Id\" = '{_tipoAptitudX}'")).Should().BeNull();
 
         var propia = await ServirCopiaAsync(_lector.Id, _usuarioLector, evidencia);
         propia.Estado.Should().Be(200);
@@ -2553,10 +2591,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using var lector = Contexto(_lector.Id);
         var registro = await lector.RegistrosAccesoDocumentoSensible.AsNoTracking().SingleAsync();
         (registro.TenantId, registro.DocumentoId, registro.ActorRealUsuarioId).Should().Be((_lector.Id, evidencia, (Guid?)_usuarioLector));
+        registro.Sensibilidad.Should().Be(SensibilidadDocumental.CategoriaEspecialSalud);
         var accesos = await new CaeManager.Application.Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQueryHandler(lector, lector, lector, lector)
             .Handle(new(), CancellationToken.None);
         accesos.Elementos.Should().ContainSingle().Which.DocumentoTitulo.Should().Be(
-            await lector.TiposDocumento.Where(t => t.Id == _tipoAptitudX).Select(t => t.Nombre).SingleAsync(),
+            TipoDocumento.NombreCertificadoAptitud,
             "el Administrador ve qué se abrió, no un identificador");
         foreach (var tenant in new[] { _otro.Id, _contratista.Id })
         {
@@ -2610,7 +2649,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var resultado = await CrearRegistro(contexto, contexto)
-            .Handle(new(_contrato.Id, documento, tipo, conclusion, Vistas(documento)), CancellationToken.None);
+            .Handle(new(_contrato.Id, documento, tipo, conclusion, Vistas(documento),
+                HuellaVista: conclusion is null ? null : HuellaAptitud), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue(resultado.EsExitoso ? null : resultado.Error.Mensaje);
         return resultado.Valor;
     }
@@ -2895,9 +2935,9 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             if (conReintentos)
                 n.EnableRetryOnFailure(maxRetryCount: 1);
         });
-        if (conAuditoria && usuario is { } autor)
+        if (conAuditoria)
             opciones.AddInterceptors(new CaeManager.Infrastructure.Auditing.AuditoriaInterceptor(
-                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(autor))));
+                new ActorAuditoriaFijoFalso(usuario is { } autor ? ActorAuditoria.Normal(autor) : ActorAuditoria.SinResolver)));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
