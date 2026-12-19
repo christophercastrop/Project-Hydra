@@ -132,6 +132,34 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Los_enlaces_de_version_de_Inbound_estan_cerrados_a_los_roles_de_la_aplicacion()
+    {
+        const string nombre = "EnlacesVersionInbound";
+        var estado = await LeerEstadoRlsAsync([nombre]);
+        var tabla = estado[nombre];
+        tabla.Habilitado.Should().BeTrue();
+        tabla.Forzado.Should().BeTrue();
+        tabla.Politicas.Should().BeEmpty("sin política, RLS lo niega todo a quien no la puentea");
+
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var comando = conexion.CreateCommand();
+        comando.CommandText = """
+            SELECT r.rol || ':' || p.privilegio
+            FROM unnest(ARRAY['cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento']) AS r(rol)
+            CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(privilegio)
+            WHERE has_table_privilege(r.rol, 'public."EnlacesVersionInbound"', p.privilegio)
+               OR (p.privilegio IN ('SELECT', 'INSERT', 'UPDATE')
+                   AND has_any_column_privilege(r.rol, 'public."EnlacesVersionInbound"', p.privilegio));
+            """;
+        var concedidos = new List<string>();
+        await using var lector = await comando.ExecuteReaderAsync();
+        while (await lector.ReadAsync())
+            concedidos.Add(lector.GetString(0));
+        concedidos.Should().BeEmpty();
+    }
+
     /// <summary>
     /// Entidades con <c>TenantId</c> cuya tabla NO debe llevar RLS.
     ///
@@ -194,6 +222,16 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         ("ReglasAvisoCentrosInbound", "baja_vinculo", 'd',
             "el proceso de avisos puede leer la selección de Centros, pero solo un usuario firmado puede quitar vínculos",
             [], ["app_ctx_usuario_id()", "IS NOT NULL"], []),
+        ("ObservacionesSombraInbound", "solo_sistema", 'r',
+            "la lectura en sombra no se enseña a ningún usuario: solo la lee el sistema, con contexto firmado y sin usuario",
+            [], ["app_ctx_valido()", "app_ctx_usuario_id()", "IS NULL"], []),
+        ("PublicacionesFormularioCentro", "publicar_con_actor", 'a',
+            "un formulario se publica a nombre de quien firma el contexto y nace sin retirar",
+            ["app_ctx_valido()", "\"PublicadaPorUsuarioId\"", "app_ctx_usuario_id()", "\"RetiradaEnUtc\" IS NULL", "\"RetiradaPorUsuarioId\" IS NULL"], [], []),
+        ("PublicacionesFormularioCentro", "retirar_con_actor", 'w',
+            "lo único que se actualiza de una publicación vigente es su retirada, a nombre de quien firma el contexto",
+            ["app_ctx_valido()"], ["\"RetiradaEnUtc\" IS NULL"],
+            ["\"RetiradaEnUtc\" IS NOT NULL", "\"RetiradaPorUsuarioId\"", "app_ctx_usuario_id()"]),
         ("TareasAsistente", "solo_su_persona", '*',
             "cada Tarea del asistente es de una sola persona dentro del Tenant: ActorRealUsuarioId = app_ctx_usuario_id()",
             ["\"ActorRealUsuarioId\"", "app_ctx_usuario_id()"], [], []),
@@ -585,18 +623,46 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         ["CifsPropietarioTenant"] = (nameof(global::CaeManager.IntegrationTests.AltaAutonoma.SolicitudesAltaYCifPropietarioBajoRolesTests),
             "CIF del Tenant propietario fuera de Tenants: solo lo declara cae_app_aprovisionamiento " +
             "(aprovisionamiento_declara_cif_del_tenant); ningún otro rol de la aplicación lo lee"),
+        ["EnlacesVersionInbound"] = (nameof(Los_enlaces_de_version_de_Inbound_estan_cerrados_a_los_roles_de_la_aplicacion),
+            "enlaza la versión nueva de un documento del Tenant TEC con contratos de otros Tenants TCE: ningún rol de la " +
+            "aplicación la lee, ni el propio Tenant TEC; RLS y FORCE sin ninguna política y sin privilegios"),
     };
 
     /// <summary>
     /// Políticas <c>aislamiento_tenant</c> cuya forma, quitado el nombre de la columna de Tenant, no es la de la muestra
-    /// de <see cref="PoliticaAislamientoTenantBajoRuntimeTests"/>, cada una con su motivo. Vacía hoy: las migraciones
-    /// crean todas con <c>"columna" = (SELECT app_ctx_tenant_id())</c> o con el GUC suelto que la reescritura P6
+    /// de <see cref="PoliticaAislamientoTenantBajoRuntimeTests"/>, cada una con su motivo. No son una excepción en
+    /// blanco: cada una tiene que ser una forma canónica con condiciones añadidas por AND, sin disyunciones, y conservar
+    /// los fragmentos <c>SoloUsing</c> y <c>SoloWithCheck</c> que se revisaron. Las demás migraciones crean su política con <c>"columna" = (SELECT app_ctx_tenant_id())</c> o con el GUC suelto que la reescritura P6
     /// (<c>ReescrituraPoliticasContextoRls</c>) pasó a esa misma forma. Las lecturas partidas de
     /// <see cref="LecturasPartidasPorSujetoRevisadas"/>, cuya <c>aislamiento_tenant</c> es solo de INSERT, no van aquí:
     /// su WITH CHECK se compara con el de la muestra. Una entrada cuya política ya tiene la forma de la muestra, o ya
     /// no existe, pone en rojo <see cref="Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime"/>.
     /// </summary>
-    private static readonly Dictionary<string, string> FormasDeAislamientoDistintasRevisadas = new();
+    private static readonly Dictionary<string, (string Motivo, string[] SoloUsing, string[] SoloWithCheck)> FormasDeAislamientoDistintasRevisadas = new()
+    {
+        ["GeneracionesFormularioCentroTec"] =
+            ("solo se registra una copia del formulario a nombre de quien firma el contexto", [], ["\"GeneradoPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["DevolucionesFormularioCentroTec"] =
+            ("solo se devuelve un formulario a nombre de quien firma el contexto", [], ["\"SubidoPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["MatricesConcurrenciaCentro"] =
+            ("cada revisión de la matriz queda a nombre de quien firma el contexto", [], ["\"ConfiguradaPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["ZonasTrabajoCentro"] =
+            ("crear o cambiar una zona queda a nombre de quien firma el contexto", [], ["\"ModificadaPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["TrabajosProgramadosCentro"] =
+            ("programar o cambiar un trabajo queda a nombre de quien firma el contexto", [], ["\"ModificadoPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["MedidasConcurrenciaCentro"] =
+            ("una medida de coordinación se acuerda a nombre de quien firma el contexto", [], ["\"AcordadaPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["PropuestasAvisoSuceso"] =
+            ("la propuesta de aviso la escribe el sistema, con contexto firmado y sin usuario", [], ["app_ctx_usuario_id()", "IS NULL", "app_ctx_valido()"]),
+        ["PropuestasSubcontratacionTec"] =
+            ("solo el Administrador del Tenant TEC lee sus propuestas, y las crea o retira a su nombre",
+                ["app_es_administrador_del_tenant(", "app_ctx_usuario_id()"],
+                ["app_es_administrador_del_tenant(", "\"RetiradaPorUsuarioId\"", "\"PropuestaPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["ReglasDocumentalesPermisoCentro"] =
+            ("cada revisión de la regla queda a nombre de quien firma el contexto", [], ["\"ConfiguradaPorUsuarioId\"", "app_ctx_usuario_id()"]),
+        ["CuestionariosInduccionCentro"] =
+            ("cada revisión del cuestionario queda a nombre de quien firma el contexto", [], ["\"ConfiguradoPorUsuarioId\"", "app_ctx_usuario_id()"]),
+    };
 
     /// <summary>
     /// <b>Inventario desde el modelo de EF entero</b>, no desde <see cref="EntidadConTenant"/>: toda tabla que lleva
@@ -1057,7 +1123,29 @@ WHERE n.nspname = 'public' AND p.polname = @politica;";
             .OrderBy(t => t, StringComparer.Ordinal)
             .ToList();
 
+        // Una forma revisada solo puede estrechar: alguna canónica más condiciones por AND, con los fragmentos revisados.
+        bool SoloEstrecha(string tabla, (string Motivo, string[] SoloUsing, string[] SoloWithCheck) revisada)
+        {
+            if (AislamientoDe(tabla) is not { } politica)
+                return false;
+            var forma = Forma(politica);
+            return canonicas.Any(c => c.Permisiva == forma.Permisiva && c.Comando == forma.Comando && c.Roles == forma.Roles
+                                      && InspeccionTextoPoliticaRls.SoloAnadeCondiciones(c.Using, forma.Using)
+                                      && InspeccionTextoPoliticaRls.SoloAnadeCondiciones(c.WithCheck, forma.WithCheck))
+                   && revisada.SoloUsing.All(m => forma.Using!.Contains(m, StringComparison.Ordinal))
+                   && revisada.SoloWithCheck.All(m => forma.WithCheck!.Contains(m, StringComparison.Ordinal));
+        }
+
+        var revisadasQueNoSoloEstrechan = FormasDeAislamientoDistintasRevisadas
+            .Where(r => !SoloEstrecha(r.Key, r.Value))
+            .Select(r => $"{r.Key} → {(AislamientoDe(r.Key) is { } p ? Forma(p).ToString() : "(no existe)")}")
+            .ToList();
+
         using var _ = new AssertionScope();
+
+        string.Join(" | ", revisadasQueNoSoloEstrechan).Should().BeEmpty(
+            "una forma distinta revisada tiene que ser una canónica con condiciones añadidas por AND, sin disyunciones, y " +
+            "conservar los fragmentos que se revisaron: cualquier otra cosa puede ensanchar el acceso");
 
         // Control del instrumento: la muestra tiene su política y cada forma canónica es la que la prueba de runtime da
         // por buena — PERMISSIVE, todas las órdenes, USING y WITH CHECK sobre la columna de Tenant contra
@@ -1093,7 +1181,7 @@ WHERE n.nspname = 'public' AND p.polname = @politica;";
             "de la muestra o no existe): retíralas en el commit que lo cambia");
 
         FormasDeAislamientoDistintasRevisadas.Should().NotContain(
-            e => string.IsNullOrWhiteSpace(e.Value),
+            e => string.IsNullOrWhiteSpace(e.Value.Motivo),
             "una forma de aislamiento distinta de la probada bajo runtime es una decisión de seguridad, y sin motivo " +
             "escrito nadie podrá revisarla");
     }
