@@ -185,7 +185,7 @@ internal sealed class TransporteSoapPruebas : IDisposable
     /// <summary>
     /// El flujo del sobre, venga suelto o en MTOM: la TGSS contesta en <c>multipart/related</c> aunque se le escriba en
     /// <c>text/xml</c>. Solo se admite una parte, la del XML: ninguna respuesta conocida trae adjuntos, y con uno detrás el
-    /// sobre ya no sería todo el mensaje.
+    /// sobre ya no sería todo el mensaje. Lo que siga al separador de cierre se ignora, como manda la RFC 2046.
     /// </summary>
     private async Task<Stream?> AbrirSobreAsync(HttpContent contenido, CancellationToken cancellationToken)
     {
@@ -193,14 +193,17 @@ internal sealed class TransporteSoapPruebas : IDisposable
         if (!string.Equals(tipo?.MediaType, "multipart/related", StringComparison.OrdinalIgnoreCase))
             return await contenido.ReadAsStreamAsync(cancellationToken);
 
-        var separador = tipo!.Parameters
-            .FirstOrDefault(p => string.Equals(p.Name, "boundary", StringComparison.OrdinalIgnoreCase))?.Value?.Trim('"');
+        var separador = Parametro(tipo!, "boundary");
         if (separador is not { Length: > 0 and <= LongitudMaximaSeparador })
             return null;
 
         await using var flujo = await contenido.ReadAsStreamAsync(cancellationToken);
         var partes = new MultipartReader(separador, flujo) { BodyLengthLimit = _tamanoMaximo };
         if (await partes.ReadNextSectionAsync(cancellationToken) is not { } parte || !EsXmlSinCodificar(parte))
+            return null;
+
+        // «start» dice cuál es la parte del sobre: si nombra otra, el sobre no ha llegado.
+        if (Parametro(tipo!, "start") is { } raiz && parte.Headers!["Content-ID"].ToString() != raiz)
             return null;
 
         var sobre = new MemoryStream();
@@ -211,6 +214,9 @@ internal sealed class TransporteSoapPruebas : IDisposable
         sobre.Position = 0;
         return sobre;
     }
+
+    private static string? Parametro(MediaTypeHeaderValue tipo, string nombre) =>
+        tipo.Parameters.FirstOrDefault(p => string.Equals(p.Name, nombre, StringComparison.OrdinalIgnoreCase))?.Value?.Trim('"');
 
     private static bool EsXmlSinCodificar(MultipartSection parte) =>
         MediaTypeHeaderValue.TryParse(parte.ContentType, out var tipo)

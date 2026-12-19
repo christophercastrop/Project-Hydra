@@ -15,7 +15,7 @@ public class VerificacionOficialEntornoRealTests
 {
     /// <summary>
     /// Ruta del fichero <c>archivo_ok.pdf</c>. El manual lo anuncia, pero el PDF publicado solo trae su icono: hay que pedirlo
-    /// al buzón de contacto del propio manual. Con cualquier otro PDF la TGSS contesta <c>KO</c>.
+    /// al buzón de contacto del propio manual. Con un PDF ficticio cualquiera contestó <c>KO</c> el 2026-12-19.
     /// </summary>
     private const string VariableArchivoOk = "VERIFICACION_OFICIAL_TGSS_ARCHIVO_OK";
 

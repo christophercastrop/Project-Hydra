@@ -105,9 +105,12 @@ public sealed class VerificadorCeaTgssTests : IDisposable
             ("con un adjunto", TipoMtom, ok + Parte("%PDF-1.4", "Content-Type: application/pdf") + Cierre),
             ("cortado dentro de la parte", TipoMtom, ok.TrimEnd()),
             ("cortado antes de la segunda", TipoMtom, ok + $"--{Separador}\r\n"),
-            ("parte que no es XML", TipoMtom, Parte(Retorno("OK"), "Content-Type: text/html") + Cierre),
+            ("parte que no es XML", TipoMtom, Parte(Retorno("OK"), CabecerasMtom.Replace("application/xop+xml", "text/html", StringComparison.Ordinal)) + Cierre),
             ("parte sin tipo", TipoMtom, Parte(Retorno("OK"), "Content-ID: <0.3cf18a28@apache.org>") + Cierre),
-            ("parte codificada", TipoMtom, Parte(Retorno("OK"), "Content-Type: application/xop+xml\r\nContent-Transfer-Encoding: base64") + Cierre),
+            ("parte codificada", TipoMtom, Parte(Retorno("OK"), CabecerasMtom.Replace("binary", "base64", StringComparison.Ordinal)) + Cierre),
+            ("cabecera sin dos puntos", TipoMtom, Parte(Retorno("OK"), CabecerasMtom + "\r\nsin dos puntos") + Cierre),
+            ("la raíz declarada es otra parte", TipoMtom, Parte(Retorno("OK"), CabecerasMtom.Replace("0.3cf18a28", "1.3cf18a28", StringComparison.Ordinal)) + Cierre),
+            ("la raíz declarada no está identificada", TipoMtom, Parte(Retorno("OK"), "Content-Type: application/xop+xml") + Cierre),
             ("DTD", TipoMtom, Parte(conDtd) + Cierre),
         })
         {
@@ -118,7 +121,7 @@ public sealed class VerificadorCeaTgssTests : IDisposable
     }
 
     [Theory]
-    [InlineData("1905",nameof(Desenlace.PeticionInvalida))]
+    [InlineData("1905", nameof(Desenlace.PeticionInvalida))]
     [InlineData("1906", nameof(Desenlace.PeticionInvalida))]
     [InlineData("1907", nameof(Desenlace.PeticionInvalida))]
     [InlineData("1908", nameof(Desenlace.PeticionInvalida))]
