@@ -437,6 +437,8 @@ public class GateNivel0EnDeteccionesDeIngestaTests
             }
         }
 
+        public IQueryable<CentroAlias> CentrosAlias => new TestAsyncQueryable<CentroAlias>(Array.Empty<CentroAlias>().AsQueryable());
+
         public IQueryable<CanalGestionDocumental> CanalesGestionDocumental =>
             new TestAsyncQueryable<CanalGestionDocumental>(new List<CanalGestionDocumental>().AsQueryable());
     }

@@ -7,6 +7,7 @@ using CaeManager.Application.Gestiones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -270,7 +271,9 @@ public class ObtenerConversacionesQueryHandler(
             // ningún hilo por participante, intención, Gestión, sugerencia ni Visita.
             var centroIdsVisibles = await alcanceDatos.CentrosVisiblesAsync(cancellationToken);
             var terminoCentro = request.Busqueda;
-            var centrosCoincidentes = centrosContext.Centros.Where(centro => TextoDeBusqueda.Contiene(centro.Nombre, terminoCentro));
+            var otrosNombres = centrosContext.CentrosAlias.Where(a => a.Clase == ClaseAliasCentro.OtroNombre);
+            var centrosCoincidentes = centrosContext.Centros.Where(centro => TextoDeBusqueda.Contiene(centro.Nombre, terminoCentro)
+                || otrosNombres.Any(a => a.CentroId == centro.Id && TextoDeBusqueda.Contiene(a.Texto, terminoCentro)));
             if (centroIdsVisibles is not null)
                 centrosCoincidentes = centrosCoincidentes.Where(centro => centroIdsVisibles.Contains(centro.Id));
             var centroIds = centrosCoincidentes.Select(centro => centro.Id);

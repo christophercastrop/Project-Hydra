@@ -62,6 +62,9 @@ public class AnthropicDeteccionVisitaCorreoService(
           trabajo en una fecha o rango de fechas.
         - centroId debe ser exactamente uno de los Id de la lista de centros
           proporcionada, o null si el correo no deja claro a cuál se refiere.
+        - Un centro puede traer otrosNombres (nombres con los que también se le
+          conoce) y noConfundirCon (nombres parecidos que NO son ese centro).
+          Si el nombre del correo puede ser de varios centros, centroId es null.
         - Interpreta fechas relativas ("el próximo lunes", "la semana que
           viene") usando la fecha de referencia proporcionada. Si no puedes
           determinar una fecha con confianza razonable, devuelve null.
@@ -99,10 +102,16 @@ public class AnthropicDeteccionVisitaCorreoService(
         // El nombre de un Centro también sale hacia el proveedor: pasa por el mismo enmascarado y la
         // misma tabla que el correo, así un teléfono en su rótulo no sale en claro y sigue casando
         // con el correo que lo nombra. El id no cambia.
-        var nombresCentros = EnmascaradorIdentificadores.EnmascararConTablaDe(
-            correo, centrosDisponibles.Select(c => c.Nombre).ToList());
+        // Los nombres apuntados por el equipo pasan por el mismo enmascarado.
+        var centrosEnmascarados = Enmascarar(correo, centrosDisponibles);
         var centrosJson = JsonSerializer.Serialize(
-            centrosDisponibles.Select((c, i) => new { id = c.Id, nombre = nombresCentros[i] }));
+            centrosEnmascarados.Select(c => new
+            {
+                id = c.Id,
+                nombre = c.Nombre,
+                otrosNombres = c.OtrosNombres is { Count: > 0 } ? c.OtrosNombres : null,
+                noConfundirCon = c.NoConfundirCon is { Count: > 0 } ? c.NoConfundirCon : null
+            }), JsonSinNulos);
 
         var textoUsuario =
             $"""
@@ -162,7 +171,7 @@ public class AnthropicDeteccionVisitaCorreoService(
                     "DeteccionVisitaCorreo.RespuestaVacia", "No pudimos analizar el correo automáticamente."));
             }
 
-            return ParsearDeteccion(texto, centrosDisponibles, correo);
+            return ParsearDeteccion(texto, centrosEnmascarados, correo);
         }
         catch (HttpRequestException ex)
         {
@@ -212,6 +221,7 @@ public class AnthropicDeteccionVisitaCorreoService(
                 && centrosDisponibles.Any(c => c.Id == idParseado)
                     ? idParseado
                     : (Guid?)null;
+            centroId = ReglaNombresDeCentro.Confirmar(centroId, correo.Texto, centrosDisponibles);
 
             var fechaInicio = DateOnly.TryParse(detectado.FechaInicio, out var inicioParseado) ? inicioParseado : (DateOnly?)null;
             var fechaFin = DateOnly.TryParse(detectado.FechaFin, out var finParseado) ? finParseado : (DateOnly?)null;
@@ -220,7 +230,7 @@ public class AnthropicDeteccionVisitaCorreoService(
                 fechaFin = null; // rango inconsistente del modelo — mejor no sugerir fecha de fin que una incoherente.
 
             var confianza = Math.Clamp(detectado.Confianza, 0, 100);
-            var confianzaCentro = Math.Clamp(detectado.ConfianzaCentro, 0, 100);
+            var confianzaCentro = centroId is null ? 0 : Math.Clamp(detectado.ConfianzaCentro, 0, 100);
             var confianzaFechas = Math.Clamp(detectado.ConfianzaFechas, 0, 100);
 
             var resumen = detectado.Resumen is null ? null : correo.Restaurar(detectado.Resumen);
@@ -239,6 +249,22 @@ public class AnthropicDeteccionVisitaCorreoService(
             return Result.Fallo<DeteccionVisitaCorreoDto>(error);
         }
     }
+
+    private static IReadOnlyList<CentroCandidatoVisitaDto> Enmascarar(
+        TextoEnmascarado correo, IReadOnlyList<CentroCandidatoVisitaDto> centros)
+    {
+        var textos = new Queue<string>(EnmascaradorIdentificadores.EnmascararConTablaDe(
+            correo, centros.SelectMany(c => new[] { c.Nombre }.Concat(c.OtrosNombres ?? []).Concat(c.NoConfundirCon ?? [])).ToList()));
+
+        return centros
+            .Select(c => new CentroCandidatoVisitaDto(c.Id, textos.Dequeue(), Siguientes(c.OtrosNombres), Siguientes(c.NoConfundirCon)))
+            .ToList();
+
+        List<string> Siguientes(IReadOnlyList<string>? originales) => (originales ?? []).Select(_ => textos.Dequeue()).ToList();
+    }
+
+    private static readonly JsonSerializerOptions JsonSinNulos =
+        new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     private static readonly JsonSerializerOptions JsonOpciones = new(JsonSerializerDefaults.Web);
 

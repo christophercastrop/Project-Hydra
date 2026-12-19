@@ -1,0 +1,84 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using FluentValidation;
+using MediatR;
+
+namespace CaeManager.Application.Centros.Commands.AnadirAliasCentro;
+
+/// <summary>
+/// Apunta otro nombre de un Centro, o un nombre parecido con el que no hay que confundirlo. Solo lo llama una persona:
+/// ninguna detección automática guarda nombres.
+///
+/// <para>
+/// <b>Quién puede.</b> El mismo criterio que <c>GuardarNotaInternaCentroCommand</c>: rol con escritura
+/// (<c>AutorizacionEscrituraBehavior</c>) y alcance de <b>gestión</b> sobre el Centro (para un Gestor CAE, su Asignación
+/// de Cartera). A quien no lo tiene se le responde lo mismo que si el Centro no existiera.
+/// </para>
+///
+/// Repetir un nombre ya apuntado con la misma clase no hace nada y responde éxito.
+/// </summary>
+[AreaDelEncargo("Centros")]
+public record AnadirAliasCentroCommand(Guid CentroId, string Texto, ClaseAliasCentro Clase, OrigenAliasCentro Origen) : ICommand;
+
+public class AnadirAliasCentroCommandValidator : AbstractValidator<AnadirAliasCentroCommand>
+{
+    public AnadirAliasCentroCommandValidator()
+    {
+        RuleFor(c => c.CentroId).NotEmpty();
+        RuleFor(c => c.Clase).IsInEnum();
+        RuleFor(c => c.Origen).IsInEnum();
+
+        RuleFor(c => c.Texto)
+            .Must(t => CentroAlias.Normalizar(t).Length > 0)
+            .WithMessage("Escribe el nombre, con al menos una letra o un número.")
+            .Must(t => (t?.Trim().Length ?? 0) <= CentroAlias.LongitudMaximaTexto
+                && CentroAlias.Normalizar(t).Length <= CentroAlias.LongitudMaximaTexto)
+            .WithMessage($"El nombre no puede superar {CentroAlias.LongitudMaximaTexto} caracteres.");
+    }
+}
+
+public class AnadirAliasCentroCommandHandler(
+    ICentroRepository centros,
+    ICentroAliasRepository repositorio,
+    IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUserService,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<AnadirAliasCentroCommand, Result>
+{
+    public async Task<Result> Handle(AnadirAliasCentroCommand request, CancellationToken cancellationToken)
+    {
+        var centro = await centros.ObtenerPorIdAsync(request.CentroId, cancellationToken);
+        if (centro is null || !await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
+            return Result.Fallo(Error.Crear("Centro.NoEncontrado", "No encontramos este centro."));
+
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+            return Result.Fallo(Error.Crear("CentroAlias.SinAutor", "No pudimos identificar quién apunta el nombre."));
+
+        var normalizado = CentroAlias.Normalizar(request.Texto);
+        if (normalizado == CentroAlias.Normalizar(centro.Nombre))
+            return Result.Fallo(Error.Crear("CentroAlias.EsElNombre", "Ese ya es el nombre del Centro."));
+
+        var actuales = await repositorio.ListarPorCentroAsync(centro.Id, cancellationToken);
+        if (actuales.FirstOrDefault(a => a.TextoNormalizado == normalizado) is { } existente)
+        {
+            return existente.Clase == request.Clase
+                ? Result.Exito()
+                : Result.Fallo(Error.Crear(
+                    "CentroAlias.Contradictorio",
+                    existente.Clase == ClaseAliasCentro.NoConfundir
+                        ? "Ese nombre está apuntado como «no confundir con». Quítalo primero si de verdad es este Centro."
+                        : "Ese nombre está apuntado como otro nombre de este Centro. Quítalo primero si no lo es."));
+        }
+
+        if (actuales.Count >= CentroAlias.MaximoPorCentro)
+            return Result.Fallo(Error.Crear(
+                "CentroAlias.Demasiados", $"Un Centro admite {CentroAlias.MaximoPorCentro} nombres como máximo. Quita alguno que ya no uses."));
+
+        repositorio.Agregar(new CentroAlias(centro.Id, request.Texto, request.Clase, request.Origen, usuarioId, DateTime.UtcNow));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Exito();
+    }
+}

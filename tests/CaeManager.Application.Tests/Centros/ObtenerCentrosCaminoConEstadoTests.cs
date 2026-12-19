@@ -226,6 +226,8 @@ public class ObtenerCentrosCaminoConEstadoTests
         public IQueryable<Centro> Centros =>
             new Medida<Centro>(Almacen.Where(c => !DeOtroTenant.Contains(c.Id)).AsQueryable(), Lecturas);
 
+        public IQueryable<CentroAlias> CentrosAlias => new TestAsyncQueryable<CentroAlias>(Array.Empty<CentroAlias>().AsQueryable());
+
         public IQueryable<CanalGestionDocumental> CanalesGestionDocumental =>
             new TestAsyncQueryable<CanalGestionDocumental>(Array.Empty<CanalGestionDocumental>().AsQueryable());
     }

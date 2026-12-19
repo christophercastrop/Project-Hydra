@@ -303,6 +303,43 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
         usuario.Should().Contain(conTelefono.Id.ToString()).And.Contain(otro.Id.ToString());
     }
 
+    [Fact]
+    public async Task Los_nombres_apuntados_viajan_enmascarados_y_solo_si_el_Centro_los_tiene()
+    {
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(RespuestaNeutra));
+        var conNombres = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Nave 912 345 679"], ["Planta Este Bis"]);
+
+        await Servicio(manejador).DetectarAsync("Entran el lunes", [conNombres, Norte], Hoy);
+
+        var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
+        usuario.Should().NotContain("345 679").And.Contain("Nave [TEL_1]").And.Contain("Planta Este Bis").And.Contain("Planta Norte");
+        Apariciones(usuario, "otrosNombres").Should().Be(1, "Planta Norte no tiene nombres apuntados");
+        Apariciones(usuario, "noConfundirCon").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_Centro_que_propone_el_modelo_se_quita_si_el_correo_solo_nombra_al_parecido()
+    {
+        var norte = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Norte", [], ["Planta Norte II"]);
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new
+        {
+            esSolicitudVisita = true,
+            centroId = norte.Id.ToString(),
+            fechaInicio = "2026-10-26",
+            fechaFin = (string?)null,
+            resumen = "Visita",
+            confianza = 80,
+            confianzaCentro = 90,
+            confianzaFechas = 70,
+        }));
+
+        var resultado = await Servicio(manejador).DetectarAsync("Entramos el lunes en Planta Norte II", [norte, Sur], Hoy);
+
+        resultado.Valor.CentroId.Should().BeNull();
+        resultado.Valor.ConfianzaCentro.Should().Be(0);
+        resultado.Valor.EsSolicitudVisita.Should().BeTrue("la visita se sigue proponiendo, sin Centro elegido");
+    }
+
     private static AnthropicDeteccionVisitaCorreoService Servicio(HttpMessageHandler manejador) =>
         new(new HttpClient(manejador), Opciones, NullLogger<AnthropicDeteccionVisitaCorreoService>.Instance);
 

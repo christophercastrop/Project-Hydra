@@ -1,0 +1,89 @@
+using CaeManager.Application.Comunicaciones.Deteccion;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Comunicaciones;
+
+public class ReglaNombresDeCentroTests
+{
+    private static CentroCandidatoVisitaDto Centro(string nombre, string[]? otros = null, string[]? noConfundir = null) =>
+        new(Guid.NewGuid(), nombre, otros, noConfundir);
+
+    // Las variantes vistas en la operación: apodo corto, municipio, grupo matriz, siglas y tres nombres a la vez.
+    [Theory]
+    [InlineData("El lunes entramos en Río Claro con dos técnicos.", "Río Claro")]
+    [InlineData("Visita a VILLANUEVA el martes", "Villanueva")]
+    [InlineData("Acceso en Grupo Ejemplo (planta 2)", "Grupo Ejemplo")]
+    [InlineData("acceso a p.t.r. norte", "P.T.R. Norte")]
+    [InlineData("acceso a P-T-R NORTE", "p t r norte")]
+    public void Un_nombre_apuntado_que_solo_tiene_este_Centro_mantiene_la_propuesta(string correo, string alias)
+    {
+        var centro = Centro("UTE Tratamiento Ficticio", [alias, "Otro nombre más"]);
+
+        ReglaNombresDeCentro.Confirmar(centro.Id, correo, [centro, Centro("Planta Sur")]).Should().Be(centro.Id);
+    }
+
+    [Fact]
+    public void Un_nombre_que_tienen_dos_Centros_no_decide_por_ninguno()
+    {
+        var a = Centro("Planta A", ["Polígono Sur"]);
+        var b = Centro("Planta B", ["polígono sur"]);
+
+        ReglaNombresDeCentro.Confirmar(a.Id, "Entramos en el Poligono Sur", [a, b]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(b.Id, "Entramos en el Poligono Sur", [a, b]).Should().BeNull();
+    }
+
+    [Fact]
+    public void Un_nombre_compartido_junto_a_uno_que_es_solo_suyo_si_decide()
+    {
+        var a = Centro("Planta A", ["Polígono Sur"]);
+        var b = Centro("Planta B", ["Polígono Sur"]);
+
+        ReglaNombresDeCentro.Confirmar(a.Id, "Planta A, en el Polígono Sur", [a, b]).Should().Be(a.Id);
+    }
+
+    [Fact]
+    public void El_alias_de_uno_que_es_el_nombre_oficial_de_otro_no_decide()
+    {
+        var a = Centro("Planta A", ["Zona Franca"]);
+        var b = Centro("Zona Franca");
+
+        ReglaNombresDeCentro.Confirmar(a.Id, "Visita a Zona Franca", [a, b]).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("El jueves vamos a Planta Norte II")]
+    [InlineData("PLANTA NORTE II, planta norte-ii")]
+    public void El_falso_parecido_no_elige_solo(string correo)
+    {
+        var norte = Centro("Planta Norte", noConfundir: ["Planta Norte II"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, correo, [norte]).Should().BeNull();
+    }
+
+    [Fact]
+    public void Si_el_correo_nombra_al_Centro_y_tambien_al_parecido_la_propuesta_se_mantiene()
+    {
+        var norte = Centro("Planta Norte", noConfundir: ["Planta Norte II"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "A Planta Norte, no a Planta Norte II", [norte]).Should().Be(norte.Id);
+    }
+
+    [Fact]
+    public void Compara_palabras_enteras()
+    {
+        var norte = Centro("Planta Norte", noConfundir: ["Norte I"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Entrada por la zona norte industrial", [norte]).Should().Be(norte.Id);
+    }
+
+    [Fact]
+    public void Sin_nombres_apuntados_ni_coincidencias_no_cambia_lo_que_propuso_la_IA()
+    {
+        var norte = Centro("Planta Norte");
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Vamos a la planta de siempre", [norte, Centro("Planta Sur")]).Should().Be(norte.Id);
+        ReglaNombresDeCentro.Confirmar(null, "Planta Norte", [norte]).Should().BeNull("la regla nunca pone un Centro");
+        ReglaNombresDeCentro.Confirmar(Guid.NewGuid(), "Planta Norte", [norte]).Should().BeNull();
+    }
+}

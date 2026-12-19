@@ -19,7 +19,10 @@ public interface IDeteccionVisitaCorreoService
         CancellationToken cancellationToken = default);
 }
 
-public record CentroCandidatoVisitaDto(Guid Id, string Nombre);
+/// <param name="OtrosNombres">Nombres apuntados por el equipo con los que también se conoce el Centro.</param>
+/// <param name="NoConfundirCon">Nombres parecidos que NO son este Centro.</param>
+public record CentroCandidatoVisitaDto(
+    Guid Id, string Nombre, IReadOnlyList<string>? OtrosNombres = null, IReadOnlyList<string>? NoConfundirCon = null);
 
 /// <summary>
 /// <paramref name="CentroId"/>, cuando no es null, siempre es uno de los Id

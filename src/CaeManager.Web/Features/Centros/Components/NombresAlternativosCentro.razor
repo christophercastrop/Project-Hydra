@@ -1,0 +1,149 @@
+@*
+    Nombres alternativos del Centro: cómo lo llaman los correos y las plataformas, y con qué no confundirlo.
+    Quien la usa solo la pinta al equipo (NotaInternaVisible); el servidor lo vuelve a comprobar en cada orden.
+*@
+@using CaeManager.Application.Centros.Commands.AnadirAliasCentro
+@using CaeManager.Application.Centros.Commands.QuitarAliasCentro
+@using CaeManager.Application.Centros.Queries.ObtenerAliasDeCentro
+@using CaeManager.Domain.Centros
+@using CaeManager.Web.Features.Centros.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosCentros> Textos
+
+<Tarjeta Compacta="true" Titulo="@Textos["AliasTitulo360"]">
+    @if (_error)
+    {
+        <EstadoVacio Titulo="@Textos["AliasError360"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["ReintentarCentro360"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else
+    {
+        @if (_alias.Count == 0)
+        {
+            <p>@Textos["AliasVacio360"]</p>
+        }
+        else
+        {
+            <ListaLateral>
+                @foreach (var alias in _alias)
+                {
+                    <ElementoListaLateral @key="alias.Id">
+                        <Etiqueta>
+                            <span>@(alias.Clase == ClaseAliasCentro.NoConfundir ? Textos["AliasNoConfundirCon360", alias.Texto].Value : alias.Texto)</span>
+                            <SoloConEscritura>
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
+                                       aria-label="@Textos["AliasQuitarDe360", alias.Texto]" OnClick="() => QuitarAsync(alias.Id)">@Textos["AliasQuitar360"]</Boton>
+                            </SoloConEscritura>
+                        </Etiqueta>
+                        <ChildContent>
+                            <span>@Textos["AliasProcedencia360", Textos[$"AliasOrigen{alias.Origen}360"], alias.ConfirmadoPor ?? Textos["AliasAutorDesconocido360"].Value, alias.ConfirmadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy")]</span>
+                            @if (alias.Clase == ClaseAliasCentro.OtroNombre && alias.TambienEn.Count > 0)
+                            {
+                                <span>@Textos["AliasCompartido360", string.Join(" · ", alias.TambienEn)]</span>
+                            }
+                        </ChildContent>
+                    </ElementoListaLateral>
+                }
+            </ListaLateral>
+        }
+
+        <SoloConEscritura>
+            <CampoTexto Etiqueta="@Textos["AliasCampo360"]" Valor="@_texto" ValorChanged="v => _texto = v" MensajeError="@_mensajeError"
+                        maxlength="@CentroAlias.LongitudMaximaTexto" />
+            <CampoSelect Etiqueta="@Textos["AliasClase360"]" Valor="@_clase.ToString()" ValorChanged="ElegirClase">
+                @foreach (var clase in Clases)
+                {
+                    <option value="@clase">@Textos[$"AliasClase{clase}360"]</option>
+                }
+            </CampoSelect>
+            <CampoSelect Etiqueta="@Textos["AliasOrigen360"]" Valor="@_origen.ToString()" ValorChanged="ElegirOrigen">
+                @foreach (var origen in Origenes)
+                {
+                    <option value="@origen">@Textos[$"AliasOrigen{origen}360"]</option>
+                }
+            </CampoSelect>
+            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_ocupado || string.IsNullOrWhiteSpace(_texto))"
+                   OnClick="AnadirAsync">@Textos["AliasAnadir360"]</Boton>
+        </SoloConEscritura>
+    }
+</Tarjeta>
+
+@code {
+    private static readonly ClaseAliasCentro[] Clases = Enum.GetValues<ClaseAliasCentro>();
+    private static readonly OrigenAliasCentro[] Origenes = Enum.GetValues<OrigenAliasCentro>();
+
+    [Parameter, EditorRequired] public Guid CentroId { get; set; }
+
+    private Guid? _centroCargado;
+    private IReadOnlyList<AliasDeCentroDto> _alias = [];
+    private bool _error;
+    private bool _ocupado;
+    private string _texto = string.Empty;
+    private string? _mensajeError;
+    private ClaseAliasCentro _clase;
+    private OrigenAliasCentro _origen;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_centroCargado == CentroId) return Task.CompletedTask;
+        _centroCargado = CentroId;
+        _alias = [];
+        _texto = string.Empty;
+        _mensajeError = null;
+        return CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        var centroId = CentroId;
+        _error = false;
+        try
+        {
+            var alias = await Mediator.Send(new ObtenerAliasDeCentroQuery(centroId));
+            if (CentroId == centroId) _alias = alias ?? [];
+        }
+        catch (Exception)
+        {
+            if (CentroId == centroId) _error = true;
+        }
+    }
+
+    private void ElegirClase(string valor) => _clase = Enum.Parse<ClaseAliasCentro>(valor);
+
+    private void ElegirOrigen(string valor) => _origen = Enum.Parse<OrigenAliasCentro>(valor);
+
+    private Task AnadirAsync() =>
+        EjecutarAsync(new AnadirAliasCentroCommand(CentroId, _texto, _clase, _origen), () => _texto = string.Empty);
+
+    private Task QuitarAsync(Guid aliasId) => EjecutarAsync(new QuitarAliasCentroCommand(CentroId, aliasId), () => { });
+
+    private async Task EjecutarAsync(CaeManager.Application.Common.ICommand orden, Action alTerminar)
+    {
+        if (_ocupado) return;
+        _ocupado = true;
+        _mensajeError = null;
+        try
+        {
+            var resultado = await Mediator.Send(orden);
+            if (resultado.EsFallido)
+            {
+                _mensajeError = resultado.Error.Mensaje;
+                return;
+            }
+
+            alTerminar();
+            await CargarAsync();
+        }
+        catch (Exception)
+        {
+            _mensajeError = Textos["AliasErrorGuardar360"];
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+}

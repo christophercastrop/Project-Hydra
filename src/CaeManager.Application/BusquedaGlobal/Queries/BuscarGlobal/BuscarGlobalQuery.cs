@@ -9,6 +9,7 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
 using CaeManager.Domain.Documentos;
 using CaeManager.Application.Vehiculos;
+using CaeManager.Domain.Centros;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -116,9 +117,11 @@ public class BuscarGlobalQueryHandler(
         // Centro y Trabajador SÍ tienen ficha propia (Centro 360, Trabajador
         // 360) — a diferencia de Empresa/Documento, que siguen enlazando al
         // listado con filtro porque no la tienen todavía.
+        var otrosNombres = centrosContext.CentrosAlias.Where(a => a.Clase == ClaseAliasCentro.OtroNombre);
         var centros = await centrosContext.Centros
             .Where(c => centroIdsVisibles == null || centroIdsVisibles.Contains(c.Id))
-            .Where(c => documento == null && c.Nombre.ToUpper().Contains(terminoMayus))
+            .Where(c => documento == null && (c.Nombre.ToUpper().Contains(terminoMayus)
+                || otrosNombres.Any(a => a.CentroId == c.Id && a.Texto.ToUpper().Contains(terminoMayus))))
             .OrderBy(c => c.Nombre)
             .Take(LimitePorCategoria + 1)
             .Select(c => new ItemBusquedaDto(c.Id, c.Nombre, "Centro", $"/centros/{c.Id}"))

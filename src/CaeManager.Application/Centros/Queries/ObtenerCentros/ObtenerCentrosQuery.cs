@@ -195,7 +195,9 @@ public class ObtenerCentrosQueryHandler(
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
         {
             var busqueda = request.Busqueda;
+            var otrosNombres = centrosContext.CentrosAlias.Where(a => a.Clase == ClaseAliasCentro.OtroNombre);
             consulta = consulta.Where(x => TextoDeBusqueda.Contiene(x.centro.Nombre, busqueda)
+                || otrosNombres.Any(a => a.CentroId == x.centro.Id && TextoDeBusqueda.Contiene(a.Texto, busqueda))
                 || (x.centro.CodigoCentro != null && TextoDeBusqueda.Contiene(x.centro.CodigoCentro, busqueda))
                 || TextoDeBusqueda.Contiene(x.cliente.RazonSocial, busqueda)
                 || TextoDeBusqueda.Contiene(x.empresa.RazonSocial, busqueda));
