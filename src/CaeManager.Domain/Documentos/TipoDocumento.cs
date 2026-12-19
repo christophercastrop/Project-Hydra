@@ -77,10 +77,13 @@ public class TipoDocumento : EntidadConTenant
     /// derivados de IA y la auditoría de acceso a documentos sensibles, para
     /// que ninguna de las dos mantenga su propia lista. Nace en el valor más
     /// protector (<see cref="SensibilidadDocumental.CategoriaEspecialSalud"/>)
-    /// para cualquier tipo que un Administrador cree sin especificarlo — ver
-    /// el constructor. La edición de este eje para tipos ya existentes no
-    /// está expuesta todavía (HO-132-01 § 9.3: decisión elevada al
-    /// propietario, no implementada en este incremento).
+    /// para cualquier tipo que se construya sin especificarlo — ver el
+    /// constructor. El alta desde la interfaz sí lo especifica: un tipo de
+    /// ámbito Trabajador sin indicios de información médica nace en
+    /// <see cref="SensibilidadDocumental.DatosPersonales"/> (Chris, 2026-12-19;
+    /// ver <c>CrearTipoDocumentoCommand</c>). Para un tipo ya existente el eje
+    /// solo puede subir de protección
+    /// (<see cref="ProtegerComoDatoDeSalud"/>): nada lo baja.
     /// </summary>
     public SensibilidadDocumental Sensibilidad { get; private set; }
 
@@ -378,6 +381,22 @@ public class TipoDocumento : EntidadConTenant
         Naturaleza = naturaleza;
         Notas = notas;
         EstablecerGlosario(descripcion, criteriosValidacion, seSolicitaA, observaciones);
+    }
+
+    /// <summary>
+    /// Pasa el tipo a categoría especial de salud y apaga todo lo que nace apagado en un tipo así: la lectura por IA y lo que
+    /// depende de ella. El Tenant propietario puede volver a encenderlo por tipo (DPA 16.4). En un tipo que ya era de salud no
+    /// cambia nada: lo que su Administrador encendió sigue como estaba. No hay operación inversa.
+    /// </summary>
+    public void ProtegerComoDatoDeSalud()
+    {
+        if (RevelaSalud)
+            return;
+
+        Sensibilidad = SensibilidadDocumental.CategoriaEspecialSalud;
+        LecturaIaActiva = false;
+        VerificacionIaActiva = false;
+        DeteccionTrabajadoresActiva = false;
     }
 
     public void EstablecerLecturaIaActiva(bool activa) => LecturaIaActiva = activa;

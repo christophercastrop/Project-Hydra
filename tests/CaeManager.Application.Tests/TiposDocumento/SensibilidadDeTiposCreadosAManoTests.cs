@@ -1,0 +1,186 @@
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
+using CaeManager.Application.TiposDocumento.Commands.EditarTipoDocumento;
+using CaeManager.Domain.Documentos;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.TiposDocumento;
+
+/// <summary>
+/// Un tipo de ámbito Trabajador creado a mano nace legible, salvo que su nombre o un alias sugiera información médica; al
+/// editarlo solo puede ganar protección (Chris, 2026-12-19).
+/// </summary>
+public class SensibilidadDeTiposCreadosAManoTests
+{
+    private readonly TipoDocumentoRepositorioFalso _repositorio = new();
+
+    [Theory]
+    [InlineData("Informe médico")]
+    [InlineData("INFORMES MEDICOS")]
+    [InlineData("informe_me\u0301dico")]
+    [InlineData("Informe mé\u00ADdico")]
+    [InlineData("InformeMédico2026")]
+    [InlineData("Historia clínica")]
+    [InlineData("Analíticas de sangre")]
+    [InlineData("Reconocimientos-médicos")]
+    [InlineData("Reconocimiento periódico")]
+    [InlineData("Diagnóstico")]
+    [InlineData("Baja médica")]
+    [InlineData("Parte de baja")]
+    [InlineData("Parte de IT")]
+    [InlineData("Parte de accidente")]
+    [InlineData("Informe de investigación de accidente o incidente")]
+    [InlineData("Vigilancia de la salud")]
+    [InlineData("Seguridad y salud: vigilancia de la salud")]
+    [InlineData("Apto del trabajador")]
+    [InlineData("Certificado de aptitud")]
+    [InlineData("Certificat d'aptitud mèdica")]
+    [InlineData("Revisió mèdica")]
+    [InlineData("Vigilància de la salut")]
+    [InlineData("Trabajadora embarazada")]
+    [InlineData("Grado de discapacidad")]
+    [InlineData("Test de alcohol y drogas")]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud)]
+    [InlineData("certificado de aptitud medica")]
+    public void Un_nombre_con_informacion_medica_da_indicio(string nombre) => IndiciosDeDatoDeSalud.Hay(nombre).Should().BeTrue();
+
+    /// <summary>En prueba propia: xUnit sustituye el carácter inválido si viaja como parámetro.</summary>
+    [Fact]
+    public void Un_texto_que_no_es_Unicode_valido_protege() => IndiciosDeDatoDeSalud.Hay("Texto roto \uD800").Should().BeTrue();
+
+    [Theory]
+    [InlineData("Formación en primeros auxilios")]
+    [InlineData("Formación en seguridad y salud")]
+    [InlineData("Plan de Seguridad y Salud de la obra")]
+    [InlineData("Formació en seguretat i salut")]
+    [InlineData("Mediciones higiénicas")]
+    [InlineData("Trabajos en baja tensión")]
+    [InlineData("Parte de trabajo en baja tensión")]
+    [InlineData("Certificado de aptitud profesional (CAP)")]
+    [InlineData("Mutua de Accidentes")]
+    [InlineData("Seguro de accidentes")]
+    [InlineData("Informe de trabajadores en alta")]
+    [InlineData("Informe de vida laboral")]
+    [InlineData("Curso de soldadura")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Un_nombre_corriente_no_da_indicio(string? nombre) => IndiciosDeDatoDeSalud.Hay(nombre).Should().BeFalse();
+
+    [Theory]
+    [InlineData("Curso de andamios", null, AmbitoAplicacion.Trabajador, SensibilidadDocumental.DatosPersonales)]
+    [InlineData("Curso de andamios", "AND", AmbitoAplicacion.Trabajador, SensibilidadDocumental.DatosPersonales)]
+    [InlineData("Analítica", null, AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData("Documento anual", "Reconocimiento médico", AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud, null, AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData("Curso de andamios", null, AmbitoAplicacion.Empresa, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData("Curso de andamios", null, AmbitoAplicacion.Cliente, SensibilidadDocumental.CategoriaEspecialSalud)]
+    public async Task Crear_decide_la_sensibilidad_y_nunca_enciende_la_IA(
+        string nombre, string? alias, AmbitoAplicacion ambito, SensibilidadDocumental esperada)
+    {
+        (await CrearAsync(nombre, alias, ambito)).Should().BeNull();
+
+        var tipo = _repositorio.Tipos.Should().ContainSingle().Subject;
+        tipo.Sensibilidad.Should().Be(esperada);
+        (tipo.LecturaIaActiva, tipo.VerificacionIaActiva, tipo.DeteccionTrabajadoresActiva).Should().Be((false, false, false));
+        tipo.SoloConclusionAptitud.Should().BeFalse("un tipo hecho a mano no es el certificado inicial, se llame como se llame");
+    }
+
+    [Theory]
+    [InlineData("Analítica", null)]
+    [InlineData(TipoDocumento.NombreCertificadoAptitud, null)]
+    [InlineData("Curso de andamios", "Parte de baja")]
+    public async Task Editar_con_un_nombre_o_un_alias_medico_protege_y_apaga_la_IA(string nombre, string? alias)
+    {
+        var tipo = Corriente();
+
+        (await EditarAsync(tipo, nombre, alias)).Should().BeNull();
+
+        tipo.RevelaSalud.Should().BeTrue();
+        (tipo.LecturaIaActiva, tipo.VerificacionIaActiva, tipo.DeteccionTrabajadoresActiva).Should().Be((false, false, false));
+        tipo.SoloConclusionAptitud.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Quitar_el_alias_o_renombrar_no_retira_la_proteccion()
+    {
+        var tipo = Corriente();
+        await EditarAsync(tipo, "Curso de andamios", "Informe médico");
+
+        await EditarAsync(tipo, "Curso de andamios", null);
+        tipo.RevelaSalud.Should().BeTrue("quitar el alias no dice qué documentos hay ya archivados");
+        await EditarAsync(tipo, "Curso de encofrado", null);
+        tipo.RevelaSalud.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Guardar_otro_campo_no_reclasifica_un_tipo_que_ya_tenia_ese_nombre_y_ese_alias()
+    {
+        var tipo = Corriente("Parte de accidente", "Baja médica");
+
+        await EditarAsync(tipo, " Parte de accidente ", "baja médica");
+
+        tipo.Sensibilidad.Should().Be(SensibilidadDocumental.DatosPersonales, "los tipos existentes no cambian");
+        tipo.LecturaIaActiva.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Editar_un_tipo_que_ya_era_de_salud_respeta_la_IA_que_encendio_su_Administrador()
+    {
+        var tipo = new TipoDocumento("Aptitud", null, false, 1, AmbitoAplicacion.Trabajador);
+        tipo.EstablecerLecturaIaActiva(true);
+        _repositorio.Agregar(tipo);
+
+        await EditarAsync(tipo, "Informe médico", null);
+
+        tipo.LecturaIaActiva.Should().BeTrue("el Tenant propietario la enciende por tipo (DPA 16.4)");
+    }
+
+    [Theory]
+    [InlineData("Gestor CAE")]
+    [InlineData("Consulta")]
+    [InlineData(null)]
+    public async Task Sin_ser_Administrador_el_servidor_rechaza_crear_y_editar(string? rol)
+    {
+        (await CrearAsync("Curso de andamios", null, AmbitoAplicacion.Trabajador, rol)).Should().Be("TipoDocumento.SoloAdministrador");
+        _repositorio.Tipos.Should().BeEmpty();
+
+        var tipo = Corriente();
+        (await EditarAsync(tipo, "Otro nombre", null, rol)).Should().Be("TipoDocumento.SoloAdministrador");
+        tipo.Nombre.Should().Be("Curso de andamios");
+    }
+
+    private TipoDocumento Corriente(string nombre = "Curso de andamios", string? alias = null)
+    {
+        var tipo = new TipoDocumento(nombre, null, false, 1, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerAliases(alias is null ? [] : [alias]);
+        tipo.EstablecerVerificacionIaActiva(true);
+        tipo.EstablecerDeteccionTrabajadoresActiva(true);
+        _repositorio.Agregar(tipo);
+        return tipo;
+    }
+
+    private async Task<string?> CrearAsync(string nombre, string? alias, AmbitoAplicacion ambito, string? rol = "Administrador")
+    {
+        var resultado = await new CrearTipoDocumentoCommandHandler(
+                _repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(),
+                new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: rol))
+            .Handle(new(nombre, null, false, 1, ambito, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
+                null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
+        return resultado.EsFallido ? resultado.Error.Codigo : null;
+    }
+
+    private async Task<string?> EditarAsync(TipoDocumento tipo, string nombre, string? alias, string? rol = "Administrador")
+    {
+        var resultado = await new EditarTipoDocumentoCommandHandler(
+                _repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(),
+                new AltaAcreditacionesPlataformaServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
+                new SerializacionAltasAcreditacionEmpresaFalsa(), new CurrentUserServiceFalso(rol: rol))
+            .Handle(new(tipo.Id, nombre, null, false, 1, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
+                null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
+        return resultado.EsFallido ? resultado.Error.Codigo : null;
+    }
+}

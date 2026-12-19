@@ -10,6 +10,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.Senales;
+using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
@@ -18,6 +19,7 @@ using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.HerramientasPdf;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -1062,6 +1064,52 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             filas.Should().BeEmpty();
         else
             filas.Select(v => v.DocumentoId).Should().Equal(propio.Id);
+    }
+
+    /// <summary>
+    /// El caso completo con un tipo creado a mano en cada lado y el mismo nombre: el corriente se pide, se sube y lo lee el
+    /// Tenant TCE; el de nombre médico nace protegido en los dos y la fila lo dice en vez de ofrecer la subida.
+    /// </summary>
+    [Theory]
+    [InlineData("Curso de andamios", true)]
+    [InlineData("Analítica anual", false)]
+    public async Task Un_tipo_creado_a_mano_en_cada_Tenant_se_pide_se_sube_y_se_lee_salvo_si_es_medico(string nombre, bool legible)
+    {
+        var inicial = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        var tipoTce = await CrearTipoAManoAsync(Tce with { Rol = Roles.Administrador }, nombre);
+        await CrearTipoAManoAsync(Tec, nombre);
+        await using (var destino = Runtime(Tce))
+        {
+            var plantilla = await destino.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync();
+            plantilla.AnadirRequisito(await destino.TiposDocumento.SingleAsync(t => t.Id == tipoTce), null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
+                "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            await destino.SaveChangesAsync();
+        }
+
+        await using var proveedor = Aplicacion(Tec);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var fila = (await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false)))
+            .Single(f => f.TipoDocumentoId == tipoTce);
+        fila.AdmiteSubida.Should().Be(legible);
+        fila.ProblemaTipoPropio.Should().Be(legible ? null : ProblemaTipoPropioTec.DeSalud);
+        if (legible)
+            (await SubirAsync(ambito.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        await using var lector = Runtime(Tce);
+        var leidos = await new LectorDocumentosInboundEnBase(lector).DocumentosAutorizadosAsync(inicial.ContratoAccesoId);
+        leidos.Select(d => d.TipoDocumentoNombre).Should().Equal(legible ? [nombre] : []);
+    }
+
+    private async Task<Guid> CrearTipoAManoAsync(Sesion administrador, string nombre)
+    {
+        await using var proveedor = Aplicacion(administrador);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var resultado = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new CrearTipoDocumentoCommand(
+            nombre, null, false, 5, AmbitoAplicacion.Trabajador, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
+            null, null, null, null, null, []));
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : string.Empty);
+        return resultado.Valor;
     }
 
     private async Task<RequerimientoTecDto> PrepararAsync(

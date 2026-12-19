@@ -61,13 +61,26 @@ public class CrearTipoDocumentoCommandValidator : AbstractValidator<CrearTipoDoc
     }
 }
 
+/// <summary>
+/// Alta de un tipo de documento desde la interfaz. Uno de ámbito Trabajador nace como dato personal corriente, así que el
+/// Tenant del Cliente empresarial autorizado puede leer sus documentos, salvo que el nombre o un alias sugiera información
+/// médica (<see cref="IndiciosDeDatoDeSalud"/>); en ese caso, y en los demás ámbitos, nace protegido como dato de salud. No se
+/// pregunta (Chris, 2026-12-19). La lectura por IA nace siempre apagada: la enciende el Administrador.
+/// </summary>
 public class CrearTipoDocumentoCommandHandler(
     ITipoDocumentoRepository repositorio, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
-    ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ICurrentUserService currentUserService)
     : IRequestHandler<CrearTipoDocumentoCommand, Result<Guid>>
 {
+    // Application no puede referenciar Infrastructure.Identity.Roles — mismo motivo que en AutorizacionEscrituraBehavior.
+    private const string RolAdministrador = "Administrador";
+
     public async Task<Result<Guid>> Handle(CrearTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo<Guid>(Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede crear tipos de documento."));
+
         if (await repositorio.ExisteConNombreAsync(request.Nombre, cancellationToken: cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("TipoDocumento.NombreDuplicado", "Ya existe un tipo de documento con este nombre."));
 
@@ -88,6 +101,9 @@ public class CrearTipoDocumentoCommandHandler(
                 return Result.Fallo<Guid>(Error.Crear("TipoDocumento.CentroNoEncontrado", "Alguno de los centros seleccionados no existe."));
         }
 
+        var esCorriente = request.AmbitoAplicacion == AmbitoAplicacion.Trabajador
+            && !IndiciosDeDatoDeSalud.Hay([request.Nombre, .. request.Aliases ?? []]);
+
         var tipoDocumento = new TipoDocumento(
             request.Nombre,
             request.VigenciaMeses,
@@ -100,8 +116,10 @@ public class CrearTipoDocumentoCommandHandler(
             request.Descripcion,
             request.CriteriosValidacion,
             request.SeSolicitaA,
-            request.Observaciones);
+            request.Observaciones,
+            esCorriente ? SensibilidadDocumental.DatosPersonales : SensibilidadDocumental.CategoriaEspecialSalud);
 
+        tipoDocumento.EstablecerLecturaIaActiva(false);
         tipoDocumento.EstablecerAliases(request.Aliases ?? []);
 
         if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador && request.TiposContratacionDeSerie is { } serie)
