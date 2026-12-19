@@ -68,6 +68,10 @@ public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
         (_contrato, _tipo) = (contrato.Id, tipo.Id);
+        // Estas pruebas miden la transición de los veredictos y citan originales ficticios. Que una aceptación exija un original
+        // legible lo prueba EvidenciasInboundBajoRuntimeTests; aquí, en la base propia, se retira ese disparador.
+        await contexto.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE public."EvidenciasInbound" DISABLE TRIGGER enlazar_evidencia_anterior""");
 
         _privilegiosMigrados = await PrivilegiosAsync();
         await VeredictosInboundSinConsumidorDePrueba.ConcederEscrituraAlRuntimeAsync(_cadena);

@@ -991,7 +991,7 @@ public partial class CaeManagerDbContext(
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
         {
-            ConstraintName: "CK_EvidenciasInbound_OrigenSustituido" or "CK_EvidenciasInbound_OrigenNoDisponible"
+            ConstraintName: "CK_EvidenciasInbound_OrigenNoDisponible"
         })
         {
             // Entre la comprobación del Command y este guardado, el Tenant TEC sustituyó el original o dejó de ser legible (se
