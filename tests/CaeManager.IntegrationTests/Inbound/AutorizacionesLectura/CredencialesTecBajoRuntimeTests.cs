@@ -592,7 +592,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         var comprobar = new ComprobarCredencialQueryHandler(firmante, credenciales, asignaciones,
             contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), usuario, autorizacion,
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(portero)),
-            new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros);
+            new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros,
+            contexto, contexto);
         var resultado = await comprobar.Handle(new(token, fila.CentroId), default);
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
         resultado.Valor.SoloSalida.Should().BeTrue();

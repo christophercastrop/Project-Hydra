@@ -67,25 +67,36 @@ public class CambiarInterruptorCadenaInboundCommandHandler(
         if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return Result.Fallo(ConfiguracionInboundErrores.SinLineaInbound);
 
-        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        return await GuardarAjusteInbound.EjecutarAsync(repositorio, unitOfWork, descarteCambios, request.VersionEsperada,
+            c => c.CambiarModo(request.Cadena, request.Modo, usuarioId, reloj.GetUtcNow().UtcDateTime), cancellationToken);
+    }
+}
+
+internal static class GuardarAjusteInbound
+{
+    internal static async Task<Result> EjecutarAsync(IConfiguracionInboundTenantRepository repositorio,
+        IUnitOfWork unitOfWork, IDescarteCambiosPendientes descarteCambios, int versionEsperada,
+        Func<ConfiguracionInboundTenant, bool> cambiar, CancellationToken cancellationToken)
+    {
         var existente = await repositorio.ObtenerAsync(cancellationToken);
 
         // Se vio otra versión que la guardada (también: se vio la de por omisión y otra persona ya guardó una): conflicto, antes
         // de tocar el agregado, así que no sube la versión ni deja historial.
-        if (request.VersionEsperada != (existente?.NumeroVersion ?? 0))
+        if (versionEsperada != (existente?.NumeroVersion ?? 0))
             return Result.Fallo(ConfiguracionInboundErrores.Conflicto);
 
         var configuracion = existente ?? ConfiguracionInboundTenant.PorOmision();
         bool cambiada;
         try
         {
-            cambiada = configuracion.CambiarModo(request.Cadena, request.Modo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+            cambiada = cambiar(configuracion);
         }
         catch (ArgumentException ex)
         {
-            // Solo la invariante del dominio (cadena o modo fuera de su lista): la lectura de arriba queda fuera.
+            // Solo la invariante del dominio (valor fuera de su lista): la lectura de arriba queda fuera.
             return Result.Fallo(ConfiguracionInboundErrores.Invalida(ex.Message));
         }
 

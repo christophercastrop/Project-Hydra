@@ -2,6 +2,12 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.CatalogoBase;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -24,17 +30,66 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoA
 public record CrearContratoAccesoCommand(
     Guid ClienteEmpresarialId, Guid CentroId, Guid EmpresaContratistaId, DateOnly FechaInicio, DateOnly? FechaFin, string? Notas,
     CondicionesContratoAccesoDatos? Condiciones = null, string? ContactoNombre = null, string? ContactoCorreo = null)
-    : ICommand<Guid>, IComandoInbound;
+    : ICommand<Guid>, IComandoInbound
+{
+    public IReadOnlyList<Guid> ActividadIds { get; init; } = [];
+    public SeleccionRiesgosContrato? RiesgosDeOrigen { get; init; }
+
+    internal static bool SeleccionValida(IReadOnlyList<Guid>? ids) =>
+        ids is { Count: <= ObtenerQueSeLePediraInboundQuery.MaximoDeActividadesORiesgos }
+        && !ids.Contains(Guid.Empty) && ids.Distinct().Count() == ids.Count;
+
+    /// <summary>Selección editable en la fecha de origen. El alta comprueba el catálogo de nuevo.</summary>
+    public CrearContratoAccesoCommand ConActividadesDe(ContratoAccesoDto origen, DateOnly diaOrigen)
+    {
+        ArgumentNullException.ThrowIfNull(origen);
+        if (origen.Actividades is null)
+            throw new InvalidOperationException("Consulta las Actividades de la ficha antes de copiarlas.");
+        if (origen.Estado is not (EstadoContratoAcceso.Activo or EstadoContratoAcceso.Finalizado))
+            throw new InvalidOperationException("Elige un contrato de acceso activo o finalizado para copiar Actividades vigentes.");
+        if (origen.CentroId != CentroId || origen.ClienteEmpresarialId != ClienteEmpresarialId)
+            throw new ArgumentException("La ficha debe corresponder al mismo Centro y Cliente empresarial.", nameof(origen));
+        if (diaOrigen < origen.FechaInicio || diaOrigen > origen.FechaFin || diaOrigen > origen.FechaCierreReal)
+            throw new ArgumentOutOfRangeException(nameof(diaOrigen), "Elige un día dentro del periodo del contrato de origen.");
+        return this with
+        {
+            ActividadIds = origen.Actividades
+                .Where(a => !a.Anulada && a.PrimerDia <= diaOrigen && (a.UltimoDia is null || a.UltimoDia >= diaOrigen))
+                .Select(a => a.ActividadId).Distinct().Order().ToArray()
+        };
+    }
+
+    public ObtenerQueSeLePediraInboundQuery PrepararConsultaDeRequisitos(string? paisEmpresaContratista = null) =>
+        ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(CentroId, ActividadIds.ToArray(),
+            paisEmpresaContratista: paisEmpresaContratista);
+
+    /// <summary>
+    /// Prepara un alta editable desde una ficha ya autorizada. Conserva el Centro y las condiciones estructuradas.
+    /// El motivo de los cupos puede identificar a la Empresa anterior y se vuelve a pedir cuando hay cupos.
+    /// El alta ordinaria comprueba la cartera y la elegibilidad de la nueva Empresa contratista.
+    /// </summary>
+    public static CrearContratoAccesoCommand DesdeFicha(ContratoAccesoDto origen, Guid empresaContratistaId,
+        DateOnly inicio, DateOnly? fin, string contactoNombre, string contactoCorreo, string? motivoCupo = null)
+    {
+        ArgumentNullException.ThrowIfNull(origen);
+        var condiciones = new CondicionesContratoAccesoDatos(origen.Tipo, origen.PropiaActividad,
+            origen.NivelMaxSubcontrata, origen.CupoTrabajadores, origen.CupoSubcontratas, motivoCupo);
+        return new CrearContratoAccesoCommand(origen.ClienteEmpresarialId, origen.CentroId, empresaContratistaId,
+            inicio, fin, null, condiciones, contactoNombre, contactoCorreo);
+    }
+}
 
 public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContratoAccesoCommand>
 {
     public CrearContratoAccesoCommandValidator()
     {
-        RuleFor(c => c.ClienteEmpresarialId).NotEmpty().WithMessage("Selecciona un Cliente.");
+        RuleFor(c => c.ActividadIds).Must(CrearContratoAccesoCommand.SeleccionValida)
+            .WithMessage("Revisa la selección de Actividades del contrato de acceso.");
+        RuleFor(c => c.ClienteEmpresarialId).NotEmpty().WithMessage("Selecciona la Empresa que recibe el servicio.");
         RuleFor(c => c.CentroId).NotEmpty().WithMessage("Selecciona un Centro de trabajo.");
         RuleFor(c => c.EmpresaContratistaId).NotEmpty().WithMessage("Selecciona una Empresa contratista.");
         RuleFor(c => c.EmpresaContratistaId).NotEqual(c => c.ClienteEmpresarialId)
-            .WithMessage("La Empresa contratista no puede ser el propio Cliente.");
+            .WithMessage("La Empresa contratista debe ser distinta de la que recibe el servicio.");
         RuleFor(c => c.FechaFin).GreaterThanOrEqualTo(c => c.FechaInicio).When(c => c.FechaFin is not null)
             .WithMessage("La fecha de fin no puede ser anterior a la de inicio.");
         RuleFor(c => c.Notas).MaximumLength(ContratoAcceso.LongitudMaximaNotas);
@@ -82,7 +137,9 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 public class CrearContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
-    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion)
+    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion,
+    ICatalogoBaseQueryContext catalogo, IActividadContratoRepository actividades, TimeProvider reloj,
+    IRiesgosContrato riesgos, IActorAuditoria auditoria, IInvalidadorAlcance invalidador)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
     public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
@@ -154,6 +211,20 @@ public class CrearContratoAccesoCommandHandler(
         if (tenantActual.TenantId is not { } tenantId || request.EmpresaContratistaId == request.ClienteEmpresarialId)
             return Result.Fallo<Guid>(noEncontrado);
 
+        // Esperar antes de resolver B-06 y las Actividades. La Participación nueva no puede
+        // servir de prueba de que la Empresa contratista ya era elegible.
+        var actorDeCopia = Guid.Empty;
+        if (request.RiesgosDeOrigen is not null)
+        {
+            if (indiceEnGrupo is not null || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } actor
+                || actor == Guid.Empty || !await PermitidoAsync(actor))
+                return Result.Fallo<Guid>(noEncontrado);
+            actorDeCopia = actor;
+            await repositorio.BloquearVigenciaDelCentroAsync(request.CentroId, cancellationToken);
+            if (!await PermitidoAsync(actor))
+                return Result.Fallo<Guid>(noEncontrado);
+        }
+
         var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
             alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
         var contratistaElegible = await AlcanceEmpresasContratistas
@@ -185,9 +256,80 @@ public class CrearContratoAccesoCommandHandler(
             request.ClienteEmpresarialId, request.CentroId, request.EmpresaContratistaId, request.FechaInicio, request.FechaFin, request.Notas,
             condiciones.Valor);
         contrato.EstablecerContacto(request.ContactoNombre, request.ContactoCorreo);
-        repositorio.Agregar(contrato);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var ids = request.ActividadIds?.ToArray();
+        if (ids is null || !CrearContratoAccesoCommand.SeleccionValida(ids))
+            return Result.Fallo<Guid>(ActividadContratoErrores.Invalida("Revisa las Actividades seleccionadas."));
+        if (ids.Length > 0)
+        {
+            if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+                return Result.Fallo<Guid>(ContratoAccesoErrores.SinUsuario);
+            var seleccion = await catalogo.CatalogoActividades.Where(a => ids.Contains(a.Id) && a.Activa)
+                .ToListAsync(cancellationToken);
+            if (seleccion.Count != ids.Length)
+                return Result.Fallo<Guid>(ActividadContratoErrores.ActividadNoEncontrada);
+
+            var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
+            ActividadContrato[] altas;
+            try
+            {
+                contrato.ExigirAjustable(AnadirActividadContratoCommandHandler.PrimerDiaDelAlta(contrato, null, hoy), null);
+                altas = seleccion.Select(a =>
+                    AnadirActividadContratoCommandHandler.AltaEnContrato(contrato, a, usuarioId, null, hoy)).ToArray();
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Result.Fallo<Guid>(ActividadContratoErrores.Invalida(ex.Message));
+            }
+            foreach (var alta in altas)
+                actividades.Agregar(alta);
+        }
+        if (request.RiesgosDeOrigen is { } seleccionRiesgos)
+        {
+            var invalido = GestionarRiesgoContratoCommandHandler.Invalido;
+            var tipos = await seleccionRiesgos.ResolverAsync(contrato, tenantId, contratosContext, catalogo, cancellationToken);
+            if (tipos is null)
+                return Result.Fallo<Guid>(invalido);
+            var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
+            try
+            {
+                contrato.ExigirAjustable(hoy < contrato.FechaInicio ? contrato.FechaInicio : hoy, null);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Result.Fallo<Guid>(invalido);
+            }
+            foreach (var tipo in tipos)
+                riesgos.Agregar(RiesgoContrato.Proponer(contrato.Id, tipo, actorDeCopia, null));
+            repositorio.Agregar(contrato);
+            try
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (SeleccionRiesgosContrato.CatalogoRetirado(ex))
+            {
+                return Result.Fallo<Guid>(invalido);
+            }
+            if (DiaDeNegocio.De(reloj.GetUtcNow()) != hoy || !await PermitidoAsync(actorDeCopia))
+                return Result.Fallo<Guid>(invalido);
+        }
+        else
+        {
+            repositorio.Agregar(contrato);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return Result.Exito(contrato.Id);
+
+        async Task<bool> PermitidoAsync(Guid usuario)
+        {
+            invalidador.Invalidar();
+            return tenantActual.TenantId == tenantId && await currentUserService.ObtenerUsuarioActualIdAsync() == usuario
+                && !await GuardaD12.HayImpersonacionAsync(auditoria)
+                && await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken)
+                && await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+                && await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken)
+                && await ContratoAccesoAutorizacion.GestionableAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken)
+                && await contratosContext.CentrosVigentes.AnyAsync(c => c == request.CentroId, cancellationToken);
+        }
     }
 }

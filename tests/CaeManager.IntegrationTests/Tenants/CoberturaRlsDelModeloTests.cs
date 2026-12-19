@@ -132,6 +132,42 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Los_enlaces_de_version_de_Inbound_estan_cerrados_a_los_roles_de_la_aplicacion()
+    {
+        const string nombre = "EnlacesVersionInbound";
+        var estado = await LeerEstadoRlsAsync([nombre]);
+        var tabla = estado[nombre];
+        tabla.Habilitado.Should().BeTrue();
+        tabla.Forzado.Should().BeTrue();
+        tabla.Politicas.Should().BeEmpty("sin política, RLS lo niega todo a quien no la puentea");
+
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var comando = conexion.CreateCommand();
+        comando.CommandText = """
+            SELECT coalesce(r.rolname, 'PUBLIC') || ':' || acl.privilege_type
+            FROM pg_class c
+            CROSS JOIN LATERAL (
+                SELECT * FROM aclexplode(c.relacl)
+                UNION ALL
+                SELECT x.* FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) x WHERE a.attrelid = c.oid) acl
+            LEFT JOIN pg_roles r ON r.oid = acl.grantee
+            WHERE c.oid = 'public."EnlacesVersionInbound"'::regclass AND acl.grantee <> c.relowner
+            UNION ALL
+            -- Los efectivos: también los que llegan por ser propietario o por pertenecer a otro rol.
+            SELECT r.rol || ':' || p.privilegio || ' (efectivo)'
+            FROM unnest(ARRAY['cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento']) AS r(rol)
+            CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS p(privilegio)
+            WHERE has_table_privilege(r.rol, 'public."EnlacesVersionInbound"', p.privilegio);
+            """;
+        var concedidos = new List<string>();
+        await using var lector = await comando.ExecuteReaderAsync();
+        while (await lector.ReadAsync())
+            concedidos.Add(lector.GetString(0));
+        concedidos.Should().BeEmpty("solo su propietario tiene privilegios, de tabla o de columna, de cualquier tipo");
+    }
+
     /// <summary>
     /// Entidades con <c>TenantId</c> cuya tabla NO debe llevar RLS.
     ///
@@ -194,6 +230,16 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         ("ReglasAvisoCentrosInbound", "baja_vinculo", 'd',
             "el proceso de avisos puede leer la selección de Centros, pero solo un usuario firmado puede quitar vínculos",
             [], ["app_ctx_usuario_id()", "IS NOT NULL"], []),
+        ("ObservacionesSombraInbound", "solo_sistema", 'r',
+            "la lectura en sombra no se enseña a ningún usuario: solo la lee el sistema, con contexto firmado y sin usuario",
+            [], ["app_ctx_valido()", "app_ctx_usuario_id()", "IS NULL"], []),
+        ("PublicacionesFormularioCentro", "publicar_con_actor", 'a',
+            "un formulario se publica a nombre de quien firma el contexto y nace sin retirar",
+            ["app_ctx_valido()", "\"PublicadaPorUsuarioId\"", "app_ctx_usuario_id()", "\"RetiradaEnUtc\" IS NULL", "\"RetiradaPorUsuarioId\" IS NULL"], [], []),
+        ("PublicacionesFormularioCentro", "retirar_con_actor", 'w',
+            "lo único que se actualiza de una publicación vigente es su retirada, a nombre de quien firma el contexto",
+            ["app_ctx_valido()"], ["\"RetiradaEnUtc\" IS NULL"],
+            ["\"RetiradaEnUtc\" IS NOT NULL", "\"RetiradaPorUsuarioId\"", "app_ctx_usuario_id()"]),
         ("TareasAsistente", "solo_su_persona", '*',
             "cada Tarea del asistente es de una sola persona dentro del Tenant: ActorRealUsuarioId = app_ctx_usuario_id()",
             ["\"ActorRealUsuarioId\"", "app_ctx_usuario_id()"], [], []),
@@ -585,18 +631,150 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         ["CifsPropietarioTenant"] = (nameof(global::CaeManager.IntegrationTests.AltaAutonoma.SolicitudesAltaYCifPropietarioBajoRolesTests),
             "CIF del Tenant propietario fuera de Tenants: solo lo declara cae_app_aprovisionamiento " +
             "(aprovisionamiento_declara_cif_del_tenant); ningún otro rol de la aplicación lo lee"),
+        ["EnlacesVersionInbound"] = (nameof(Los_enlaces_de_version_de_Inbound_estan_cerrados_a_los_roles_de_la_aplicacion),
+            "enlaza la versión nueva de un documento del Tenant TEC con contratos de otros Tenants TCE: ningún rol de la " +
+            "aplicación la lee, ni el propio Tenant TEC; RLS y FORCE sin ninguna política y sin privilegios"),
     };
 
     /// <summary>
     /// Políticas <c>aislamiento_tenant</c> cuya forma, quitado el nombre de la columna de Tenant, no es la de la muestra
-    /// de <see cref="PoliticaAislamientoTenantBajoRuntimeTests"/>, cada una con su motivo. Vacía hoy: las migraciones
-    /// crean todas con <c>"columna" = (SELECT app_ctx_tenant_id())</c> o con el GUC suelto que la reescritura P6
+    /// de <see cref="PoliticaAislamientoTenantBajoRuntimeTests"/>, cada una con su motivo. No son una excepción en
+    /// blanco: <see cref="Las_politicas_fijadas_por_texto_dicen_exactamente_lo_revisado"/> fija su texto entero. Las demás
+    /// migraciones crean su política con <c>"columna" = (SELECT app_ctx_tenant_id())</c> o con el GUC suelto que la reescritura P6
     /// (<c>ReescrituraPoliticasContextoRls</c>) pasó a esa misma forma. Las lecturas partidas de
     /// <see cref="LecturasPartidasPorSujetoRevisadas"/>, cuya <c>aislamiento_tenant</c> es solo de INSERT, no van aquí:
     /// su WITH CHECK se compara con el de la muestra. Una entrada cuya política ya tiene la forma de la muestra, o ya
     /// no existe, pone en rojo <see cref="Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime"/>.
     /// </summary>
-    private static readonly Dictionary<string, string> FormasDeAislamientoDistintasRevisadas = new();
+    private static readonly Dictionary<string, (string Motivo, string Sql)> FormasDeAislamientoDistintasRevisadas = new()
+    {
+        ["GeneracionesFormularioCentroTec"] =
+            ("solo se registra una copia del formulario a nombre de quien firma el contexto", AislamientoConAutor("GeneradoPorUsuarioId")),
+        ["DevolucionesFormularioCentroTec"] =
+            ("solo se devuelve un formulario a nombre de quien firma el contexto", AislamientoConAutor("SubidoPorUsuarioId")),
+        ["MatricesConcurrenciaCentro"] =
+            ("cada revisión de la matriz queda a nombre de quien firma el contexto", AislamientoConAutor("ConfiguradaPorUsuarioId")),
+        ["ZonasTrabajoCentro"] =
+            ("crear o cambiar una zona queda a nombre de quien firma el contexto", AislamientoConAutor("ModificadaPorUsuarioId")),
+        ["TrabajosProgramadosCentro"] =
+            ("programar o cambiar un trabajo queda a nombre de quien firma el contexto", AislamientoConAutor("ModificadoPorUsuarioId")),
+        ["MedidasConcurrenciaCentro"] =
+            ("una medida de coordinación se acuerda a nombre de quien firma el contexto", AislamientoConAutor("AcordadaPorUsuarioId")),
+        ["PropuestasAvisoSuceso"] =
+            ("la propuesta de aviso la escribe el sistema, con contexto firmado y sin usuario", """
+                USING ("TenantId" = (SELECT public.app_ctx_tenant_id()))
+                WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id())
+                    AND (SELECT public.app_ctx_usuario_id()) IS NULL AND (SELECT public.app_ctx_valido()))
+                """),
+        ["PropuestasSubcontratacionTec"] =
+            ("solo el Administrador del Tenant TEC lee sus propuestas, y las crea o retira a su nombre", """
+                USING ("TenantId" = (SELECT public.app_ctx_tenant_id())
+                    AND (SELECT public.app_es_administrador_del_tenant(public.app_ctx_usuario_id(), public.app_ctx_tenant_id())))
+                WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id())
+                    AND (SELECT public.app_es_administrador_del_tenant(public.app_ctx_usuario_id(), public.app_ctx_tenant_id()))
+                    AND coalesce("RetiradaPorUsuarioId", "PropuestaPorUsuarioId") = (SELECT public.app_ctx_usuario_id()))
+                """),
+        ["ReglasDocumentalesPermisoCentro"] =
+            ("cada revisión de la regla queda a nombre de quien firma el contexto", AislamientoConAutor("ConfiguradaPorUsuarioId")),
+        ["CuestionariosInduccionCentro"] =
+            ("cada revisión del cuestionario queda a nombre de quien firma el contexto", AislamientoConAutor("ConfiguradoPorUsuarioId")),
+    };
+
+    private static string AislamientoConAutor(string columna) => $"""
+        USING ("TenantId" = (SELECT public.app_ctx_tenant_id()))
+        WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()) AND "{columna}" = (SELECT public.app_ctx_usuario_id()))
+        """;
+
+    /// <summary>
+    /// Políticas cuyo texto entero se fija, no solo unos fragmentos: las formas distintas de <c>aislamiento_tenant</c> y las
+    /// restrictivas de Inbound que exigen un autor o al sistema. <c>Sql</c> es lo que sigue a <c>ON tabla</c> en CREATE POLICY.
+    /// </summary>
+    private static IEnumerable<(string Tabla, string Politica, string Sql)> PoliticasFijadasPorTexto =>
+        FormasDeAislamientoDistintasRevisadas.Select(f => (f.Key, PoliticaAislamiento, f.Value.Sql)).Concat(
+        [
+            ("ObservacionesSombraInbound", "solo_sistema", """
+                AS RESTRICTIVE FOR SELECT
+                USING ((SELECT public.app_ctx_valido()) AND (SELECT public.app_ctx_usuario_id()) IS NULL)
+                """),
+            ("PublicacionesFormularioCentro", "publicar_con_actor", """
+                AS RESTRICTIVE FOR INSERT TO cae_app_runtime
+                WITH CHECK ((SELECT public.app_ctx_valido()) AND "PublicadaPorUsuarioId" = (SELECT public.app_ctx_usuario_id())
+                    AND "RetiradaEnUtc" IS NULL AND "RetiradaPorUsuarioId" IS NULL)
+                """),
+            ("PublicacionesFormularioCentro", "retirar_con_actor", """
+                AS RESTRICTIVE FOR UPDATE TO cae_app_runtime
+                USING ((SELECT public.app_ctx_valido()) AND "RetiradaEnUtc" IS NULL)
+                WITH CHECK ((SELECT public.app_ctx_valido()) AND "RetiradaEnUtc" IS NOT NULL
+                    AND "RetiradaPorUsuarioId" = (SELECT public.app_ctx_usuario_id()))
+                """),
+        ]);
+
+    /// <summary>
+    /// Compara cada política de <see cref="PoliticasFijadasPorTexto"/> con la misma política creada de nuevo en una transacción
+    /// que se deshace: orden, carácter, roles y las dos expresiones tal como las devuelve esta versión de PostgreSQL. Buscar
+    /// fragmentos no basta: cambiar «autor = usuario firmado» por dos IS NOT NULL, o la columna del Tenant propietario por la
+    /// de otro Tenant de la misma tabla, los conservaría.
+    /// </summary>
+    [Fact]
+    public async Task Las_politicas_fijadas_por_texto_dicen_exactamente_lo_revisado()
+    {
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        async Task<List<string>> DiferenciasAsync(IEnumerable<(string Tabla, string Politica, string Sql)> politicas)
+        {
+            var diferencias = new List<string>();
+            foreach (var (tabla, politica, sql) in politicas)
+            {
+                await using var crear = new NpgsqlCommand($"CREATE POLICY referencia_revisada ON public.\"{tabla}\" {sql}", conexion, transaccion);
+                await crear.ExecuteNonQueryAsync();
+
+                async Task<string?> LeerAsync(string nombre)
+                {
+                    await using var leer = new NpgsqlCommand("""
+                        SELECT concat_ws(E'\n', p.polcmd, p.polpermissive, p.polroles::text,
+                                         'USING ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '(ninguna)'),
+                                         'WITH CHECK ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '(ninguna)'))
+                          FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+                         WHERE c.relnamespace = 'public'::regnamespace AND c.relname = @tabla AND p.polname = @nombre
+                        """, conexion, transaccion);
+                    leer.Parameters.AddWithValue("tabla", tabla);
+                    leer.Parameters.AddWithValue("nombre", nombre);
+                    return (string?)await leer.ExecuteScalarAsync();
+                }
+
+                var revisada = await LeerAsync("referencia_revisada");
+                var real = await LeerAsync(politica);
+                revisada.Should().NotBeNull("control: la referencia se crea y se lee");
+                if (real != revisada)
+                    diferencias.Add($"{tabla}.{politica}: revisada [{revisada}], en la base [{real ?? "no existe"}]");
+
+                await using var quitar = new NpgsqlCommand($"DROP POLICY referencia_revisada ON public.\"{tabla}\"", conexion, transaccion);
+                await quitar.ExecuteNonQueryAsync();
+            }
+
+            return diferencias;
+        }
+
+        (await DiferenciasAsync(PoliticasFijadasPorTexto)).Should().BeEmpty(
+            "el texto revisado y el de la base tienen que ser el mismo: o se corrige la política en una migración, o se revisa " +
+            "aquí el texto nuevo en el mismo commit");
+
+        // Control del instrumento: las dos relajaciones que una búsqueda de fragmentos dejaría pasar salen como diferencia.
+        (await DiferenciasAsync(
+        [
+            ("GeneracionesFormularioCentroTec", PoliticaAislamiento, """
+                USING ("TenantId" = (SELECT public.app_ctx_tenant_id()))
+                WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id())
+                    AND "GeneradoPorUsuarioId" IS NOT NULL AND (SELECT public.app_ctx_usuario_id()) IS NOT NULL)
+                """),
+            ("GeneracionesFormularioCentroTec", PoliticaAislamiento,
+                AislamientoConAutor("GeneradoPorUsuarioId").Replace("\"TenantId\"", "\"TenantTceId\"", StringComparison.Ordinal)),
+        ])).Should().HaveCount(2);
+
+        await transaccion.RollbackAsync();
+    }
 
     /// <summary>
     /// <b>Inventario desde el modelo de EF entero</b>, no desde <see cref="EntidadConTenant"/>: toda tabla que lleva
@@ -1002,20 +1180,26 @@ WHERE k.contype = 'f' AND nh.nspname = 'public' AND nm.nspname = 'public'
     public async Task Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime()
     {
         var tablasConAislamiento = new List<string>();
+        // El inventario no lista las particiones: su columna de Tenant propietario es la de su tabla madre.
+        var madre = new Dictionary<string, string>(StringComparer.Ordinal);
         await using (var conexion = new NpgsqlConnection(_cadenaConexion))
         {
             await conexion.OpenAsync();
             await using var comando = conexion.CreateCommand();
             comando.CommandText = @"
-SELECT DISTINCT c.relname
+SELECT DISTINCT c.relname, raiz.relname
 FROM pg_policy p
 JOIN pg_class c ON c.oid = p.polrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_class raiz ON raiz.oid = coalesce(pg_partition_root(c.oid)::oid, c.oid)
 WHERE n.nspname = 'public' AND p.polname = @politica;";
             comando.Parameters.AddWithValue("politica", PoliticaAislamiento);
             await using var lector = await comando.ExecuteReaderAsync();
             while (await lector.ReadAsync())
+            {
                 tablasConAislamiento.Add(lector.GetString(0));
+                madre[lector.GetString(0)] = lector.GetString(1);
+            }
         }
 
         var muestra = PoliticaAislamientoTenantBajoRuntimeTests.Muestra.Keys.ToList();
@@ -1057,8 +1241,21 @@ WHERE n.nspname = 'public' AND p.polname = @politica;";
             .OrderBy(t => t, StringComparer.Ordinal)
             .ToList();
 
+        // NormalizarColumnaDeTenant borra el nombre de la columna: hay que exigir aparte que sea la del Tenant propietario y no
+        // la de otro Tenant de la misma tabla (TenantTceId, TenantOrigenId...).
+        await using var contexto = CrearContexto();
+        var (_, columnaTenant) = await InventarioCompletoDeTablasConTenantAsync(contexto);
+        var porOtraColumna = tablasConAislamiento
+            .Where(t => !columnaTenant.TryGetValue(madre[t], out var columna)
+                        || new[] { AislamientoDe(t)!.Using, AislamientoDe(t)!.WithCheck }
+                            .Any(e => e is not null && !InspeccionTextoPoliticaRls.MencionaElAislamiento(e, columna)))
+            .OrderBy(t => t, StringComparer.Ordinal)
+            .ToList();
+
         using var _ = new AssertionScope();
 
+        string.Join(", ", porOtraColumna).Should().BeEmpty(
+            $"'{PoliticaAislamiento}' tiene que comparar la columna del Tenant propietario, no la de otro Tenant de la tabla");
         // Control del instrumento: la muestra tiene su política y cada forma canónica es la que la prueba de runtime da
         // por buena — PERMISSIVE, todas las órdenes, USING y WITH CHECK sobre la columna de Tenant contra
         // app_ctx_tenant_id(), sin disyunciones. Si la muestra se relajara, este test compararía contra la relajación;
@@ -1093,7 +1290,7 @@ WHERE n.nspname = 'public' AND p.polname = @politica;";
             "de la muestra o no existe): retíralas en el commit que lo cambia");
 
         FormasDeAislamientoDistintasRevisadas.Should().NotContain(
-            e => string.IsNullOrWhiteSpace(e.Value),
+            e => string.IsNullOrWhiteSpace(e.Value.Motivo),
             "una forma de aislamiento distinta de la probada bajo runtime es una decisión de seguridad, y sin motivo " +
             "escrito nadie podrá revisarla");
     }

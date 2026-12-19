@@ -126,9 +126,9 @@ public static class HechosAvisosInbound
             .Where(v => v.EvidenciaId != null && rechazadas.Contains(v.EvidenciaId.Value)
                 && v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc <= ahoraUtc)
             .ToListAsync(cancellationToken);
-        var pendientes = await datos.PendientesValidacionInbound.AsNoTracking()
-            .Where(p => ids.Contains(p.ContratoAccesoId) && p.TrabajadorOrigenId == null
-                && p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.IndexadoEnUtc <= ahoraUtc)
+        var pendientes = await PendientesSinVeredicto.AlCorte(datos.PendientesValidacionInbound.AsNoTracking(),
+                datos.ContratosAcceso, datos.EvidenciasInbound, datos.VeredictosInbound, ahoraUtc)
+            .Where(p => ids.Contains(p.ContratoAccesoId) && p.TrabajadorOrigenId == null)
             .ToListAsync(cancellationToken);
 
         var sinTipo = pendientes.RemoveAll(p => p.TipoDocumentoId is null);
@@ -165,13 +165,15 @@ public static class HechosAvisosInbound
             foreach (var contrato in contratosPorCentro[centroId])
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                // El índice no identifica la Participación. Con más de una, la procedencia no es demostrable.
+                // B-21 tiene por origen el Tenant TEC del contrato. Una Participación retirada no
+                // vuelve ambigua la actual, que aplicará su propio corte de reingreso.
+                var destinataria = contrato.TenantContratistaId is { } tenantTec
+                    ? contrato.ParticipacionVigenteDe(tenantTec, hoy) : null;
                 var subidas = pendientesPorContrato[contrato.Id].ToList();
-                if (contrato.Participaciones.Count > 1)
-                {
-                    contarSubidasAmbiguas?.Invoke(subidas.Count);
-                    subidas.Clear();
-                }
+                var ambiguas = subidas.RemoveAll(p => destinataria is null
+                    || contrato.Participaciones.Count > 1 && p.SubidoEnUtc is null);
+                if (ambiguas != 0)
+                    contarSubidasAmbiguas?.Invoke(ambiguas);
                 var decisiones = veredictosPorContrato[contrato.Id].ToList();
                 var requisitos = exigencias.De(contrato, EntidadRequisito.Empresa, null);
                 foreach (var participacion in contrato.Participaciones)
@@ -186,7 +188,7 @@ public static class HechosAvisosInbound
                         if (exigencias.Tipo(requisito.TipoDocumentoId) is null)
                             continue;
                         hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion, requisito,
-                            propias, subidas, decisiones, ahoraUtc, fechasTipo));
+                            propias, participacion.Id == destinataria?.Id ? subidas : [], decisiones, ahoraUtc, fechasTipo));
                     }
                 }
             }
@@ -219,11 +221,12 @@ public static class HechosAvisosInbound
         }
 
         propias.RemoveAll(e => !participacion.AdmiteSubida(e.SubidoEnUtc));
+        SustitucionesInbound.RetirarAnteriores(propias);
 
         var hayPendiente = false;
         foreach (var subida in pendientes.Where(p => p.TrabajadorOrigenId is null && p.EstaPendiente
             && p.TipoDocumentoId is { } tipo && tipos.Contains(tipo) && p.IndexadoEnUtc <= ahoraUtc
-            && participacion.AdmiteSubida(p.IndexadoEnUtc)))
+            && participacion.AdmiteSubida(p.SubidoEnUtc)))
         {
             hayPendiente = true;
             var instante = subida.IndexadoEnUtc;
@@ -239,6 +242,15 @@ public static class HechosAvisosInbound
             var entrada = DiaDeNegocio.De(instante);
             const EstadoParaAvisoInbound pendiente = EstadoParaAvisoInbound.PendienteDeValidar;
             yield return new(Clave(subida.Id, pendiente, instante, entrada), pendiente, entrada, false, CentroId: centroId);
+        }
+
+        // Una revisión interna que bastaría para cubrir los niveles pendientes no requiere otra subida.
+        if (requisito.Niveles.Any(n => n.Revalidaciones is not null))
+        {
+            var valorado = ValoradorRequisitoInbound.Evaluar([requisito], propias, hoy,
+                SujetoDelRequisitoInbound.EmpresaContratista, participacion: participacion).Single();
+            if (valorado.HayRevalidacionPendiente && valorado.TiposPorNivelBloqueado.Count == 0)
+                yield break;
         }
 
         // Una renovación o una nueva subida deja sin efecto el rechazo anterior. Sin una fecha
@@ -267,7 +279,8 @@ public static class HechosAvisosInbound
         foreach (var nivel in requisito.Niveles)
         {
             var candidatas = propias.Where(e => nivel.Tipos.Contains(e.TipoDocumentoId)
-                && EvidenciasInboundProyeccion.EstaAceptada(e)).ToList();
+                && EvidenciasInboundProyeccion.EstaAceptada(e)
+                && nivel.Restriccion(e, participacion.Id) == RestriccionCobertura.Ninguna).ToList();
             if (candidatas.Count == 0)
                 yield break;
             int Tolerancia(EvidenciaInbound e) => nivel.TiposSinTolerancia.Contains(e.TipoDocumentoId) ? 0 : nivel.ToleranciaDias;

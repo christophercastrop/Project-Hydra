@@ -187,8 +187,27 @@ public partial class EvidenciasInboundBajoRuntimeTests
         return await pausa;
     }
 
+    private sealed class RelojEntrada : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
+
+    [Fact]
+    public async Task La_entrada_que_cruza_medianoche_durante_el_guardado_exige_otro_escaneo()
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await using var db = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        var reloj = new RelojEntrada();
+        db.SavedChanges += (_, _) => reloj.Ahora = reloj.Ahora.AddDays(1);
+        var resultado = await EntrarAsync(db, portero, credencial, reloj: reloj);
+        resultado.EsFallido.Should().BeTrue();
+        await using var control = Contexto(_lector.Id);
+        (await control.RegistrosAcceso.AnyAsync()).Should().BeFalse();
+    }
+
     private Task<Result<RegistroAccesoDto>> EntrarAsync(
-        CaeManagerDbContext db, Guid portero, CredencialAcceso credencial, Guid? centroB = null)
+        CaeManagerDbContext db, Guid portero, CredencialAcceso credencial, Guid? centroB = null, TimeProvider? reloj = null)
     {
         var centro = _contrato.CentroId;
         var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, _lector.Id, papel: PapelActivo.TenantDeOrigen);
@@ -196,7 +215,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             centroB is { } b ? new FirmanteQueAcepta(credencial, centro, b) : new FirmanteQueAcepta(credencial, centro),
             new CredencialAccesoRepository(db), new UsuarioControlAccesoCentroRepository(db), db, db, db, db,
             Alcance(), usuario, new AutorizacionInbound(usuario), new RegistroAccesoRepository(db),
-            new TransaccionDeComando(db), TimeProvider.System)
+            new TransaccionDeComando(db), reloj ?? TimeProvider.System)
             .Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
     }
 

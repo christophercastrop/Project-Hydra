@@ -108,6 +108,9 @@ namespace CaeManager.Architecture.Tests
             "AnalizarPlantillaCombinadaQuery",
             "AnalizarPlantillaDocumentosQuery",
             "AnalizarPlantillaMaestraQuery",
+            // Propuestas propias del Tenant TEC, solo con cuenta de Administrador del Tenant propietario.
+            "GestionarPropuestaSubcontratacionTecCommand",
+            "ObtenerPropuestasSubcontratacionTecQuery",
             "AsignarTrabajadorContratoAccesoCommand",
             // Partida 1 de Inbound: la asignación en lote del drawer «Asignar Trabajadores», el área del singular.
             "AsignarTrabajadoresContratoAccesoCommand",
@@ -121,6 +124,8 @@ namespace CaeManager.Architecture.Tests
             "ConfirmarYEnviarPrimerAvisoCommand",
             "CrearLineaWhatsAppCommand",
             // B-29: la descarga del PDF de la Información del Centro del Tenant TEC, AutorizacionesLectura como su lista.
+            "DescargarCopiaFormularioCentroTecQuery",
+            "DescargarFormularioCentroTecQuery",
             "DescargarInformacionCentroTecQuery",
             "CrearTarifaClienteCommand",
             // B-09b: el consentimiento único del Tenant TEC y la revocación por Tenant TCE son AutorizacionesLectura, como
@@ -145,6 +150,7 @@ namespace CaeManager.Architecture.Tests
             "FijarPlazoRetencionTipoDocumentoCommand",
             "FijarResponsableBuzonCommand",
             "GenerarClaveApiCommand",
+            "GenerarFormularioCentroTecCommand",
             "GuardarConexionPlataformaCaeCommand",
             "IniciarTramitacionSolicitudDerechoCommand",
             "ListarSolicitudesDerechoInteresadoQuery",
@@ -168,6 +174,7 @@ namespace CaeManager.Architecture.Tests
             "ObtenerContactoSeguridadDeMiOrganizacionQuery",
             "ObtenerContactoSeguridadVigenteQuery",
             "ObtenerContactosSeguridadPropuestosQuery",
+            "ObtenerCopiasFormularioCentroTecQuery",
             "ObtenerHistorialImportacionesQuery",
             "ObtenerIncidenteSeguridadQuery",
             // B-29: la Información del Centro que lista el Tenant TEC es AutorizacionesLectura, como su carné.
@@ -181,6 +188,9 @@ namespace CaeManager.Architecture.Tests
             "ObtenerRegistroAuditoriaPorIdQuery",
             // Demo Inbound P1: los Requerimientos del Tenant TEC son AutorizacionesLectura, como el resto de la carpeta.
             "ObtenerRequerimientosTecQuery",
+            "ObtenerHistorialDocumentalTecQuery",
+            // IN-12 combina las dos consultas excluidas del Tenant TEC y conserva la misma reserva.
+            "ObtenerPlanDocumentalTecQuery",
             "ObtenerResumenFacturacionQuery",
             "ObtenerSolicitudDerechoInteresadoQuery",
             "ObtenerSolicitudesPurgaQuery",
@@ -206,6 +216,7 @@ namespace CaeManager.Architecture.Tests
             "SolicitarExportacionCompletaCommand",
             // Demo Inbound P2: la subida del Tenant TEC a un requerimiento es AutorizacionesLectura, como su Query.
             "SubirDocumentoRequerimientoTecCommand",
+            "SubirFormularioCentroTecCommand",
             // IN-43a2: la declaración del Tenant TEC tiene la misma área que la subida de documentos.
             "DeclararPerfilTrabajadorCommand",
             "TieneAutorizacionLecturaConcedidaQuery",

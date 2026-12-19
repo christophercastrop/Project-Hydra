@@ -82,7 +82,8 @@ public class ImportarEmpresasContratistasCommandValidator : AbstractValidator<Im
 }
 
 public class ImportarEmpresasContratistasCommandHandler(
-    IAutorizacionInbound autorizacionInbound, ISender sender, PuertaAccesoDatos puerta, IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva)
+    IAutorizacionInbound autorizacionInbound, ISender sender, PuertaAccesoDatos puerta, IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva,
+    ICurrentUserService usuario, IDirectorioUsuariosService directorio, IInvalidadorAlcance? invalidador = null)
     : IRequestHandler<ImportarEmpresasContratistasCommand, Result<InformeImportacionEmpresasContratistas>>
 {
     // Sin estado: se valida la fila aquí antes de enviarla, para que un dato mal escrito, que en un fichero real es lo normal, no
@@ -119,7 +120,8 @@ public class ImportarEmpresasContratistasCommandHandler(
         // Una importación es una carga masiva: la hacen el Administrador, la Dirección CAE y el Coordinador CAE; el Gestor CAE
         // conserva el alta de una en una (misma regla que el Importador, IAutorizacionEscrituraEfectiva). El alcance de cada fila lo
         // sigue decidiendo el alta mínima.
-        if (await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(cancellationToken) == AutoridadCargaMasiva.Ninguna)
+        var autoridad = await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(cancellationToken);
+        if (autoridad == AutoridadCargaMasiva.Ninguna)
             return Result.Fallo<InformeImportacionEmpresasContratistas>(SinAutoridadCargaMasiva);
 
         // Un lote largo retiene la puerta de acceso a datos del circuito (reentrante para sus altas): si el circuito se cierra, se
@@ -138,6 +140,17 @@ public class ImportarEmpresasContratistasCommandHandler(
             // Entre filas: si quien importa cancela o se cierra el circuito, no se envían más altas. Las filas ya guardadas
             // persisten (ver la nota de clase); el informe de las que no llegaron a enviarse no existe.
             token.ThrowIfCancellationRequested();
+            invalidador?.Invalidar();
+            if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, token))
+                return Result.Fallo<InformeImportacionEmpresasContratistas>(AutorizacionInboundErrores.SinCapacidad);
+            // La sesión conserva su perfil de origen durante el lote. La cuenta solo confirma que sigue
+            // vigente, nunca sustituye al rol efectivo ni concede por sí misma la carga masiva.
+            if (await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(token) != autoridad
+                || await usuario.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+                || await usuario.ObtenerTenantOrigenIdAsync() is not { } origen
+                || await usuario.ObtenerPerfilQueDecideAlcanceAsync() is not { } perfil
+                || !await directorio.EsCuentaActivaConRolAsync(usuarioId, origen, perfil, token))
+                return Result.Fallo<InformeImportacionEmpresasContratistas>(SinAutoridadCargaMasiva);
             var cif = (fila.Cif ?? string.Empty).Trim();
             // La misma normalización que la búsqueda por CIF del alta (IEmpresaRepository.ObtenerDuplicadaPorCifAsync).
             var clave = cif.ToUpperInvariant();

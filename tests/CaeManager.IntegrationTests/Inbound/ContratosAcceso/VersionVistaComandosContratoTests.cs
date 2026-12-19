@@ -202,7 +202,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         pantalla.ParticipacionesContratoAcceso.Local.Count(p => p.ContratoAccesoId == _contratoVigente && p.EstaActiva).Should().Be(2);
 
         var retirar = new RetirarParticipacionContratoAccesoCommandHandler(new ContratoAccesoRepository(pantalla),
-            cartera, pantalla, usuario, tenant, TimeProvider.System, permiso);
+            cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
+                new TransaccionDeComando(pantalla), cartera);
         var resultado = await retirar.Handle(new(_contratoVigente, ultima.Id, hoy, actual.Version), default);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -271,7 +272,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         async Task<Result> EjecutarAsync(Guid version) => accion switch
         {
             "invitar al alta" => await InvitarAsync(version),
-            "condiciones" => await new FijarCondicionesContratoAccesoCommandHandler(repo, cartera, pantalla, permiso)
+            "condiciones" => await new FijarCondicionesContratoAccesoCommandHandler(repo, cartera, pantalla, permiso,
+                new TransaccionDeComando(pantalla), cartera, pantalla, tenant, usuario)
                 .Handle(new(id, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None),
             "cancelar" => await new CancelarContratoAccesoCommandHandler(repo, pantalla, cartera, pantalla, TimeProvider.System, permiso)
                 .Handle(new(id, version), CancellationToken.None),
@@ -285,9 +287,11 @@ public partial class ContratosAccesoBajoRuntimeTests
                 .Handle(new(id, version, "B10380194"), CancellationToken.None),
             "añadir participación" => await new AnadirParticipacionContratoAccesoCommandHandler(repo, pantalla, pantalla, cartera, usuario, tenant, pantalla, permiso, TimeProvider.System)
                 .Handle(new(id, _segundaContratista, hoy, version), CancellationToken.None),
-            "retirar participación" => await new RetirarParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso)
+            "retirar participación" => await new RetirarParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
+                new TransaccionDeComando(pantalla), cartera)
                 .Handle(new(id, participacionId, hoy, version), CancellationToken.None),
-            "anular participación" => await new AnularParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso)
+            "anular participación" => await new AnularParticipacionContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, tenant, TimeProvider.System, permiso,
+                new TransaccionDeComando(pantalla), cartera)
                 .Handle(new(id, participacionId, version), CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(accion))
         };
@@ -329,7 +333,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         pantalla.ActividadesContrato.Add(inicial);
         await pantalla.SaveChangesAsync();
         pantalla.ChangeTracker.Clear();
-        var vista = await pantalla.ActividadesContrato.AsNoTracking().SingleAsync(a => a.Id == inicial.Id);
+        // Se conserva la versión seguida en pantalla mientras otra sesión cierra la actividad.
+        var vista = await pantalla.ActividadesContrato.AsTracking().SingleAsync(a => a.Id == inicial.Id);
         vista.Version.Should().NotBeEmpty();
 
         await using var otro = Contexto(_propietario.Id, _administrador);
@@ -343,7 +348,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
         var cartera = new AlcanceDatosService(pantalla, usuario, tenant, new SesionPrivilegiadaAusente());
         var quitar = new QuitarActividadContratoCommandHandler(new ContratoAccesoRepository(pantalla), new ActividadContratoRepository(pantalla),
-            cartera, usuario, pantalla, TimeProvider.System, new AutorizacionInbound(usuario));
+            cartera, usuario, pantalla, TimeProvider.System, new AutorizacionInbound(usuario), tenant,
+            new InvalidadorAlcanceInerte(), pantalla, new TransaccionDeComando(pantalla));
         (await QuitarAsync(vista.Version)).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         (await QuitarAsync(Guid.Empty)).Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
         pantalla.ChangeTracker.HasChanges().Should().BeFalse();
@@ -356,7 +362,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             quitar.Handle(new(vista.Id, hoy.AddDays(1), "Segundo cierre", version), CancellationToken.None);
     }
 
-    private Task<Result> CambiarFinAsync(CaeManagerDbContext db, bool renovar, DateOnly fin, Guid version)
+    private Task<Result> CambiarFinAsync(CaeManagerDbContext db, bool renovar, DateOnly fin, Guid version, CancellationToken ct = default)
     {
         var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
@@ -364,11 +370,13 @@ public partial class ContratosAccesoBajoRuntimeTests
         var autorizacion = new AutorizacionInbound(usuario);
         var repositorio = new ContratoAccesoRepository(db);
         return renovar
-            ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion)
-                .Handle(new(_contratoVigente, fin, version), CancellationToken.None)
+            ? new RenovarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
+                db, tenant, new TransaccionDeComando(db), alcance)
+                .Handle(new(_contratoVigente, fin, version), ct)
             : new ActualizarContratoAccesoCommandHandler(repositorio, alcance, db, usuario, TimeProvider.System, autorizacion,
-                new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new TransaccionDeComando(db))
-                .Handle(new(_contratoVigente, fin, CambioNotasContrato.Fijar("Edición"), version), CancellationToken.None);
+                new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new TransaccionDeComando(db),
+                alcance, db, tenant)
+                .Handle(new(_contratoVigente, fin, CambioNotasContrato.Fijar("Edición"), version), ct);
     }
 
     private sealed class CambiaNotasAlGuardar(Func<CaeManagerDbContext> abrir, Guid contratoId, Guid usuarioId) : SaveChangesInterceptor

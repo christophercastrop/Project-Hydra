@@ -1,4 +1,7 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using MigracionesPg = CaeManager.Migrations.PostgreSQL.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -25,6 +28,27 @@ public class PrivilegiosFuncionesInboundTests : IAsyncLifetime
 
     private const string SearchPathFijo = "search_path=pg_catalog, pg_temp";
 
+    [Theory]
+    [InlineData(typeof(MigracionesPg.RegistraPropuestaCiegaInbound))]
+    [InlineData(typeof(MigracionesPg.IdiomasFormularioCentroTec))]
+    [InlineData(typeof(MigracionesPg.ArchivoFormularioCentroTec))]
+    [InlineData(typeof(MigracionesPg.SolicitudesExcepcionAcceso))]
+    [InlineData(typeof(MigracionesPg.CadenaVersionesValidadasInbound))]
+    public async Task Up_rechaza_al_migrador_sin_autoridad_antes_de_crear_la_funcion(Type tipo)
+    {
+        var migracion = (Migration)Activator.CreateInstance(tipo)!;
+        var primera = Assert.IsType<SqlOperation>(migracion.UpOperations[0]);
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var tx = await conexion.BeginTransactionAsync();
+        await using var rol = new NpgsqlCommand("SET LOCAL ROLE cae_app_runtime", conexion, tx);
+        await rol.ExecuteNonQueryAsync();
+        await using var comando = new NpgsqlCommand(primera.Sql, conexion, tx);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+        error.SqlState.Should().Be("42501");
+        error.MessageText.Should().Contain("propietario de las funciones Inbound");
+    }
+
     /// <summary>
     /// Toda función de <c>public</c> con <c>inbound</c> en el nombre (<c>app_inbound_*</c>, <c>app_operacion_inbound_amparada</c>
     /// y las de trigger como <c>app_evidencias_inbound_*</c>), sin filtrar por <c>prosecdef</c>, para que el control positivo
@@ -39,7 +63,8 @@ public class PrivilegiosFuncionesInboundTests : IAsyncLifetime
                EXISTS (SELECT FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                        WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
         FROM pg_proc p
-        WHERE p.pronamespace = 'public'::regnamespace AND strpos(lower(p.proname), 'inbound') > 0
+        WHERE p.pronamespace = 'public'::regnamespace
+          AND (strpos(lower(p.proname), 'inbound') > 0 OR p.proname = 'app_exigir_asignacion_excepcion_acceso')
         """;
 
     private sealed record Funcion(string Firma, bool Definer, string Configuracion, bool PropietarioDeLasTablas, bool Publica);

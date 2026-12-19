@@ -2,11 +2,16 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Comunicaciones;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Cumplimiento;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using Xunit;
 
@@ -14,6 +19,73 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 public sealed class ObtenerCumplimientoInboundAFechaTests
 {
+    [Fact]
+    public async Task El_expediente_separa_la_observacion_del_veredicto_y_no_anticipa_la_materializacion_tras_medianoche()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var ayer = hoy.AddDays(-1);
+        var tec = Guid.NewGuid();
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ayer, null, null);
+        contrato.VincularTenantContratista(tec);
+        var participacion = contrato.Participaciones.Single();
+        var tipos = new TiposDocumentoQueryContextFalso();
+        var tipo = new TipoDocumento("Licencia", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        tipos.ListaTiposDocumento.Add(tipo);
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, tipo.Id);
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.SinDocumentoValidado),
+            null, ayer)!;
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        var historial = new Historial(contrato, (estado, cambio));
+        var autor = Guid.NewGuid();
+        var exportador = Guid.NewGuid();
+        var medianoche = DiaDeNegocio.InicioEnUtc(hoy);
+        var datos = new DatosExpediente();
+        VeredictoInbound Agregar(Guid origen, DateTime instante)
+        {
+            var documento = Guid.NewGuid();
+            var objeto = new VeredictoInbound.Objeto(contrato.Id, origen, documento, new string('b', 64), tipo.Id, ayer, null);
+            var acto = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, autor, instante);
+            var evidencia = EvidenciaInbound.Registrar(new(contrato.Id, origen, documento, Guid.NewGuid()), tipo.Id,
+                new(null, "Empresa de prueba", null), ayer, null, false, null,
+                new("privado.pdf", new string('b', 64)), autor, instante.AddSeconds(12));
+            acto.Materializar(evidencia.Id, instante.AddSeconds(12));
+            datos.Actos.Add(acto);
+            datos.Evidencias.Add(evidencia);
+            return acto;
+        }
+
+        var propio = Agregar(tec, medianoche.AddSeconds(-5));
+        Agregar(Guid.NewGuid(), medianoche.AddHours(-2));
+        Agregar(tec, medianoche.AddDays(-2));
+        var registro = new RegistroExportacionFalso();
+        var handler = new PrepararExpedienteInspeccionInboundQueryHandler(new AutorizacionInboundQuePermite(),
+            new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId),
+            new InvalidadorAlcanceInerte(), contratos, historial, tipos, datos, datos, new CurrentUserServiceFalso(exportador),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(exportador)), datos, registro, new RelojFijo(hoy.AddDays(1)));
+        var consulta = new PrepararExpedienteInspeccionInboundQuery(contrato.Id, participacion.Id, null, ayer);
+        var anterior = await handler.Handle(consulta, default);
+        anterior!.VeredictosMaterializados.Should().BeEmpty();
+        var posterior = await handler.Handle(consulta with { Fecha = hoy }, default);
+        var veredicto = posterior!.VeredictosMaterializados.Should().ContainSingle().Which;
+        veredicto.Id.Should().Be(propio.Id);
+        veredicto.RegistradoPorUsuarioId.Should().Be(autor);
+        veredicto.MaterializadoEnUtc.Should().Be(medianoche.AddSeconds(7));
+        posterior.EstadosObservados.Single().Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        registro.Filas.Select(f => f.Filas).Should().Equal(1, 2);
+    }
+
+    private sealed class DatosExpediente : IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext, ITenantActual
+    {
+        public Guid? TenantId { get; set; } = Guid.NewGuid();
+        public List<EvidenciaInbound> Evidencias { get; } = [];
+        public List<VeredictoInbound> Actos { get; } = [];
+        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(Evidencias.AsQueryable());
+        public IQueryable<VeredictoInbound> VeredictosInbound => new TestAsyncQueryable<VeredictoInbound>(Actos.AsQueryable());
+    }
+
     [Theory]
     [InlineData(CapacidadInbound.ValidarInbound, true, false, false, true, true, true, true)]
     [InlineData(CapacidadInbound.ValidarInbound, true, false, false, true, true, false, false)]

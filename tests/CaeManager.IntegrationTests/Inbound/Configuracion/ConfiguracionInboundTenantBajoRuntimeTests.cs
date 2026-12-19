@@ -10,6 +10,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -80,7 +82,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             "ModoDocumentoCaducado", "ModoContratoFinalizado", "ModoNuevaVersionInformacionCentro", "ModoAltaDeSujeto",
             "ModoAccidenteOParalizacion", "ModoPermisoDeTrabajoAbierto", "ModoCambioDeActividadOCentro",
             "ModoRequisitoQueBloqueaPagoIncumplido", "ModoSlaDeValidacionRoto", "ModoCierreDelDia", "AltaPorCif",
-            "NumeroVersion", "Version",
+            "AltaSubcontratacion", "PlazoRegistrosAccesoDias", "NumeroVersion", "Version",
         };
         foreach (var columna in editables)
             (await ColumnaAsync(propietario, "cae_app_runtime", Configuraciones, columna)).Should().BeTrue(columna);
@@ -115,6 +117,25 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(sentencia)).Should().ThrowAsync<PostgresException>())
                 .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, sentencia);
         }
+    }
+
+    [Fact]
+    public async Task La_modalidad_de_subcontratacion_se_guarda_por_Tenant_TCE_con_historial_propio()
+    {
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.Directa, _usuarioX, DateTime.UtcNow));
+        await GuardarCambioAsync(_tceY.Id, _usuarioY,
+            c => c.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioY, DateTime.UtcNow));
+        await using var otro = Contexto(_tceY.Id, _usuarioY);
+        (await otro.ConfiguracionesInboundTenant.IgnoreQueryFilters().SingleAsync()).AltaSubcontratacion
+            .Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
+        await GuardarCambioAsync(_tceX.Id, _usuarioX,
+            c => c.CambiarAltaSubcontratacion(ModoAltaSubcontratacion.RequiereConfirmacion, _usuarioX, DateTime.UtcNow));
+        await using var db = Contexto(_tceX.Id, _usuarioX);
+        (await db.CambiosConfiguracionInbound.IgnoreQueryFilters().OrderBy(c => c.VersionNueva)
+            .Select(c => c.ValorNuevo).ToListAsync()).Should().Equal("Directa", "RequiereConfirmacion");
+        (await db.ConfiguracionesInboundTenant.SingleAsync()).AltaSubcontratacion
+            .Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
     }
 
     [Fact]
@@ -200,11 +221,70 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlazoRegistrosAcceso_no_pierde_el_historial_al_revertir_incluso_si_se_retiro_el_plazo(bool conHistorial)
+    {
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioX, DateTime.UtcNow));
+        if (conHistorial)
+        {
+            await GuardarCambioAsync(_tceY.Id, _usuarioY, c => c.CambiarPlazoRegistrosAcceso(90, _usuarioY, DateTime.UtcNow));
+            await GuardarCambioAsync(_tceY.Id, _usuarioY, c => c.CambiarPlazoRegistrosAcceso(null, _usuarioY, DateTime.UtcNow));
+        }
+        await using var contexto = Contexto(_tceX.Id);
+        var ensamblado = contexto.GetService<IMigrationsAssembly>();
+        var migracion = ensamblado.CreateMigration(ensamblado.Migrations.Single(m =>
+            m.Key.EndsWith("_PlazoRegistrosAccesoInbound", StringComparison.Ordinal)).Value, contexto.Database.ProviderName!);
+        var comandos = contexto.GetService<IMigrationsSqlGenerator>().Generate(migracion.DownOperations);
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var tx = await conexion.BeginTransactionAsync();
+        await using var orden = new NpgsqlCommand(string.Join("\n", comandos.Select(c => c.CommandText)), conexion, tx);
+        if (conHistorial)
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => orden.ExecuteNonQueryAsync());
+            error.SqlState.Should().Be("23514");
+        }
+        else
+        {
+            await orden.ExecuteNonQueryAsync();
+            orden.CommandText = """
+                SELECT NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public."ConfiguracionesInboundTenant"'::regclass
+                    AND attname = 'PlazoRegistrosAccesoDias' AND NOT attisdropped)
+                    AND (SELECT relforcerowsecurity FROM pg_class WHERE oid = 'public."ConfiguracionesInboundTenant"'::regclass)
+                    AND (SELECT relforcerowsecurity FROM pg_class WHERE oid = 'public."CambiosConfiguracionInbound"'::regclass)
+                """;
+            (await orden.ExecuteScalarAsync()).Should().Be(true);
+        }
+        await tx.RollbackAsync();
+        await using var otro = Contexto(_tceY.Id, _usuarioY);
+        (await otro.CambiosConfiguracionInbound.CountAsync()).Should().Be(conHistorial ? 2 : 0);
+    }
+
+    [Fact]
+    public async Task Plazo_de_registros_de_acceso_se_guarda_solo_para_el_Tenant_TCE_y_conserva_su_historial()
+    {
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarPlazoRegistrosAcceso(90, _usuarioX, DateTime.UtcNow));
+        await GuardarCambioAsync(_tceY.Id, _usuarioY, c => c.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioY, DateTime.UtcNow));
+        await using var otro = Contexto(_tceY.Id, _usuarioY);
+        (await otro.ConfiguracionesInboundTenant.IgnoreQueryFilters().SingleAsync()).PlazoRegistrosAccesoDias.Should().BeNull();
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarPlazoRegistrosAcceso(60, _usuarioX, DateTime.UtcNow));
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarPlazoRegistrosAcceso(null, _usuarioX, DateTime.UtcNow));
+        await using var db = Contexto(_tceX.Id, _usuarioX);
+        (await db.ConfiguracionesInboundTenant.SingleAsync()).PlazoRegistrosAccesoDias.Should().BeNull();
+        (await db.CambiosConfiguracionInbound.IgnoreQueryFilters().OrderBy(c => c.VersionNueva)
+            .Select(c => c.ValorNuevo).ToListAsync()).Should().Equal("90", "60", "SinConfigurar");
+    }
+
+    [Theory]
+    [InlineData(1, 2, "PlazoRegistrosAccesoDias", "SinConfigurar", "0", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
+    [InlineData(1, 2, "PlazoRegistrosAccesoDias", "2147483648", "90", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     [InlineData(1, 1, "C-1", "Apagada", "Activa", "CK_CambiosConfiguracionInbound_VersionConsecutiva")]
     [InlineData(1, 3, "C-1", "Apagada", "Activa", "CK_CambiosConfiguracionInbound_VersionConsecutiva")]
     [InlineData(1, 2, "C-1", "Activa", "Activa", "CK_CambiosConfiguracionInbound_CambiaElValor")]
     [InlineData(1, 2, "C-11", "Apagada", "Activa", "CK_CambiosConfiguracionInbound_Ajuste")]
     [InlineData(1, 2, "C-1", "Apagada", "Automatica", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
+    [InlineData(1, 2, "AltaSubcontratacion", "RequiereConfirmacion", "Automatica", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     [InlineData(1, 2, "AltaPorCif", "ConAceptacion", "Activa", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     public async Task Los_CHECK_rechazan_un_historial_incoherente_aunque_se_salte_el_dominio(
         int versionAnterior, int versionNueva, string ajuste, string valorAnterior, string valorNuevo, string restriccion)

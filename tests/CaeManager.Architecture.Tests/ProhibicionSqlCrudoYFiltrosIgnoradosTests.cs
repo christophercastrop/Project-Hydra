@@ -108,6 +108,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
         // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // B-23. Solo consulta privilegios del rol actual antes de abrir un original para decidir. Sin datos de Tenant.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "if (!await db.Database.SqlQuery<bool>($\"\"\"")] = 1,
+        // Excluye los ajustes concurrentes durante el cotejo del nivel efectivo. Se conserva RLS.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var bloqueados = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // B-23. Serializa la edición con altas y cambios de los contratos de la previa autorizada.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var permiso = await db.Database.SqlQuery<bool>($\"\"\"")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RevalidacionInboundRepository.cs", "var filas = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // Emitir una cartera y su fila heredada bloquea con FOR SHARE las DelegacionesTenant del par antes de decidir por
         // el amparo de origen (ronda 2 de Codex en la PR #2253): EF no expresa el bloqueo. Solo por el par y el propósito;
         // la tabla no lleva filtro global de EF y RLS sigue aplicando.
@@ -212,6 +219,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Exportacion/ExportacionCompletaTenant.cs",
             """var cuentas = await contexto.Database.SqlQuery<Guid>($"SELECT cuenta_id AS \"Value\" FROM app_actor_plataforma_que_exporta({normalizado}, {tenantId})").ToListAsync(cancellationToken);""")] = 1,
 
+        // B-30. FOR SHARE sobre el requisito y la plantilla activa del Centro impide cambiar la versión
+        // durante la publicación. RLS, Tenant firmado y bajas explícitas. Tras la espera se relee la cartera.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/PublicacionesFormularioCentro.cs",
+            "var bloqueadas = await db.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+
         // Lectura entre Tenants de Inbound M1 (PR 3): las tres funciones SECURITY DEFINER app_inbound_* de la migración
         // AnadeLecturaInboundEntreTenants. Los Documentos son del Tenant de la Empresa contratista y RLS los oculta, como
         // debe, a la conexión del Tenant lector; la función comprueba el contrato y la autorización con el Tenant y el
@@ -219,9 +231,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaAutorizacion>($"SELECT * FROM app_inbound_autorizacion_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados_v2({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
+        // B-26. La función reutiliza una sola apertura X-1 y su traza. El registro no devuelve la muestra.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/RegistroSombraInbound.cs",
+            "await dbContext.Database.ExecuteSqlAsync($\"\"\"")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
+            """var fila = await dbContext.Database.SqlQuery<FilaSombra>($"SELECT * FROM public.app_inbound_apertura_sombra({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
         // El veredicto bloquea el Documento original autorizado. Los dos identificadores y la referencia van parametrizados.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
             """var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);""")] = 1,
@@ -264,6 +281,23 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/TenantTecDeReferenciaElegibleEnBase.cs",
             """.SqlQuery<bool>($"SELECT app_inbound_tenant_tec_elegible_para_contrato({contratoReferenciaId}) AS \"Value\"")""")] = 1,
 
+        // X-7. Página de copias del Tenant TEC, con RLS, contrato, requisito y vigencia de todos los integrantes.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/DevolucionesFormularioCentroTec.cs",
+            ".SqlQuery<FilaCopia>($\"\"\"")] = 1,
+
+        // X-7. Estado de la copia propia con vínculo vigente y aplicabilidad para cada asignación.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/DevolucionesFormularioCentroTec.cs",
+            """.SqlQuery<bool>($"SELECT \"EdicionAnterior\" AS \"Value\" FROM public.app_inbound_tec_copia_devolvible({generacionId})");""")] = 1,
+
+        // X-7. La referencia y sus cajas proceden de una sola edición activa ya visible en el catálogo del contrato.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorArchivoFormularioCentroTecEnBase.cs",
+            """.SqlQuery<Fila>($"SELECT * FROM public.app_inbound_tec_formulario({contratoId}, {publicacionId}, {idioma})")""")] = 1,
+
+        // X-7. Solo idiomas e identificadores de publicaciones vigentes para niveles visibles en X-2.
+        // El contrato se parametriza y el Tenant TEC se obtiene de la sesión firmada.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorFormulariosCentroTecEnBase.cs",
+            """.SqlQuery<Fila>($"SELECT * FROM public.app_inbound_tec_idiomas_formulario({contratoId})")""")] = 1,
+
         // Lectura inversa X-2 de Inbound (demo P1): app_inbound_tec_requerimientos() de la migración
         // AnadeLecturaRequerimientosTec. Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de
@@ -283,19 +317,19 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
             """dbContext.Database.ExecuteSqlAsync($"SELECT public.app_inbound_recuperar_senal({eventoId})", cancellationToken);""")] = 1,
 
-        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos(), vigente desde LecturaVeredictosTecPorAsignacion.
+        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos_v2(), vigente desde LecturaVeredictosTecPorAsignacion.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant
         // TEC del contexto firmado, exige el gate D10 con la participación vigente y, para un Trabajador, la asignación
         // Confirmada (C4), y no devuelve ninguna identidad de Gestor CAE. Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorVeredictosTecEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos()").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos_v2()").ToListAsync(cancellationToken);""")] = 1,
 
         // Proyección de tres identificadores de asignaciones individuales: app_inbound_tce_asignaciones_confirmadas() de la
         // migración AnadeAsignacionConfirmadaParaTce. Las asignaciones son del Tenant TEC y RLS las oculta al Tenant TCE; la
         // función toma el Tenant TCE del contexto firmado y exige el contrato de acceso en curso, la participación vigente del
         // Tenant TEC y la línea Inbound vigente. Parámetros interpolados (FormattableString), nunca concatenados.
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
-            """return await Database.SqlQuery<AsignacionIndividualConfirmada>(""")] = 1,
+            """var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(consulta);""")] = 1,
 
         // Cerrojo de la pareja contrato de acceso y Trabajador: exclusivo en la retirada de la asignación (Tenant TEC) y
         // compartido en la emisión y la regeneración de la credencial de acceso (Tenant TCE), que no puede bloquear con
@@ -310,9 +344,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Carné del Trabajador (AF-04): app_inbound_tec_credenciales() de la migración AnadeLecturaCredencialesTec. Las
         // credenciales son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del
         // contexto firmado, exige el gate D10 y no devuelve ninguna identidad de persona del Tenant TCE ni el motivo de la revocación. Sin
-        // parámetros.
+        // parámetros. El predicado exterior excluye transacciones cuyo día de vigencia difiere del día de lectura.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorCredencialesTecEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"SELECT * FROM app_inbound_tec_credenciales()").ToListAsync(cancellationToken);""")] = 1,
+            """"var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"""SELECT * FROM public.app_inbound_tec_credenciales() f WHERE (f."FechaDatosUtc" AT TIME ZONE 'Europe/Madrid')::date = (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date""").ToListAsync(cancellationToken);"""")] = 1,
 
         // Mis ingresos (AF-15): app_inbound_tec_ingresos(p_desde, p_hasta) de la migración AnadeLecturaIngresosTec. La
         // bitácora es del Tenant TCE y RLS la oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto
@@ -800,7 +834,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // retirar de la pareja contrato y Trabajador antes de comprobarla, frente a la retirada y al rechazo del Tenant TCE; y un
         // SELECT 1 tras la operación, que falla (25P02) si una sentencia tragada dejó la transacción abortada y el COMMIT sería un
         // ROLLBACK silencioso. Parametrizado, bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
-        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // La segunda es el candado del original (sujeto y tipo propio): solo pg_advisory_xact_lock, con la clave parametrizada.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 2,
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync($\"SELECT 1\", cancellationToken);")] = 1,
         // FOR SHARE del contrato de acceso antes de leerlo en los escritores que lo exigen abierto
         // («No aplica», ajustes de requisito y Actividades), frente al UPDATE del cierre. Mismas

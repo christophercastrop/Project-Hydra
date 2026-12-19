@@ -198,7 +198,42 @@ public class DeclararPerfilTrabajadorCommandTests
         var resultado = await handler.Handle(Solicitud(), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        cartera.ConsultasDeTrabajadores.Should().Be(1);
+        cartera.ConsultasDeTrabajadores.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Perder_la_cartera_durante_la_espera_impide_declarar_y_senalar()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var cartera = new AlcanceCarteraRegistrado();
+        _repositorio.AlBloquear = () => cartera.Retirada = true;
+        var resultado = await Handler(Usuario(PapelActivo.Outbound), cartera).Handle(Solicitud(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+        _guardado.VecesGuardado.Should().Be(0);
+        _senalizador.Senalados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_perder_la_capacidad_solo_se_recupera_una_escritura_ya_confirmada(bool confirmado)
+    {
+        var puerta = new ParticipanteTecConcedido();
+        var datos = new BaseConReintentos(_trabajador, _reloj)
+        {
+            Fallo = confirmado ? FalloDelCommit.RespuestaPerdida : FalloDelCommit.SinConfirmar,
+            EntreIntentos = () =>
+            {
+                puerta.Revocada = true;
+                return Task.CompletedTask;
+            }
+        };
+        var resultado = await HandlerCon(datos, puerta).Handle(Solicitud(), CancellationToken.None);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        datos.Confirmadas.Should().HaveCount(confirmado ? 1 : 0);
+        _senalizador.Senalados.Should().HaveCount(confirmado ? 1 : 0);
     }
 
     [Theory]
@@ -665,12 +700,37 @@ public class DeclararPerfilTrabajadorCommandTests
     private DeclararPerfilTrabajadorCommandHandler Handler(
         UsuarioFalso usuario, AlcanceDatosServiceFalso cartera, IAutorizacionInbound? autorizacion = null) =>
         new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _transaccion, _senalizador,
+            new Configuracion.TenantActualFijo(_tenantTec), new InvalidadorAlcanceInerte(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
 
-    private DeclararPerfilTrabajadorCommandHandler HandlerCon(BaseConReintentos datos)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cerrar_sesion_entre_intentos_conserva_la_senal_de_lo_confirmado_sin_devolver_el_perfil(bool confirmado)
     {
         var usuario = Usuario(PapelActivo.TenantDeOrigen);
-        return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(), datos, datos, datos, _senalizador,
+        var datos = new BaseConReintentos(_trabajador, _reloj)
+        {
+            Fallo = confirmado ? FalloDelCommit.RespuestaPerdida : FalloDelCommit.SinConfirmar,
+            EntreIntentos = () =>
+            {
+                usuario.SesionCerrada = true;
+                return Task.CompletedTask;
+            }
+        };
+        var resultado = await HandlerCon(datos, usuarioPrueba: usuario).Handle(Solicitud(), CancellationToken.None);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        datos.Confirmadas.Should().HaveCount(confirmado ? 1 : 0);
+        _senalizador.Senalados.Should().HaveCount(confirmado ? 1 : 0);
+    }
+
+    private DeclararPerfilTrabajadorCommandHandler HandlerCon(BaseConReintentos datos,
+        IAutorizacionInbound? puerta = null, UsuarioFalso? usuarioPrueba = null)
+    {
+        var usuario = usuarioPrueba ?? Usuario(PapelActivo.TenantDeOrigen);
+        return new(puerta ?? new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(), datos, datos, datos, _senalizador,
+            new Configuracion.TenantActualFijo(_tenantTec), new InvalidadorAlcanceInerte(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
     }
 
@@ -688,22 +748,30 @@ public class DeclararPerfilTrabajadorCommandTests
     private sealed class UsuarioFalso(Guid origen, PapelActivo papel, string rol)
         : CurrentUserServiceFalso(Guid.NewGuid(), rol, origen), ICurrentUserService
     {
+        public bool SesionCerrada { get; set; }
+        Task<Guid?> ICurrentUserService.ObtenerUsuarioActualIdAsync() =>
+            SesionCerrada ? Task.FromResult<Guid?>(null) : base.ObtenerUsuarioActualIdAsync();
+
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
     private sealed class ParticipanteTecConcedido : IAutorizacionInbound
     {
+        public bool Revocada { get; set; }
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
-            Task.FromResult(capacidad == CapacidadInbound.ParticipanteTec);
+            Task.FromResult(!Revocada && capacidad == CapacidadInbound.ParticipanteTec);
     }
 
     private sealed class AlcanceCarteraRegistrado : AlcanceDatosServiceFalso, IAlcanceDatosService
     {
         public int ConsultasDeTrabajadores { get; private set; }
+        public bool Retirada { get; set; }
 
         Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken)
         {
             ConsultasDeTrabajadores++;
+            if (Retirada)
+                return Task.FromResult<IReadOnlyList<Guid>?>([]);
             return base.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         }
     }

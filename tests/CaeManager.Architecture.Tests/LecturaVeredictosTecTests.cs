@@ -111,7 +111,9 @@ public class LecturaVeredictosTecTests
         // LecturaVeredictosTecPorAsignacion incluye el tipo adjudicado del catálogo del Tenant TCE y si admite tolerancia.
         typeof(VeredictoTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "Revisiones");
+        typeof(RevisionNivelTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            "RequisitoId", "Estado", "FechaUtc", "Conservada");
         typeof(VeredictoTecDto).GetProperties().Should().NotContain(
             p => p.Name.Contains("Usuario") || p.Name.Contains("Gestor") || p.Name.Contains("ValidadaPor") || p.Name.Contains("RechazadaPor"),
             "P-4: el Tenant TEC no sabe qué Gestor CAE validó o rechazó");

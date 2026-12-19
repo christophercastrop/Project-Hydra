@@ -3820,6 +3820,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<bool?>("ComprobarCondicionesInbound")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8425,6 +8428,95 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.AccesoFisico.SolicitudExcepcionAcceso", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AsignacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("Autorizada")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DecididaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecididaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("HastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("MotivoDecision")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("MotivoRetirada")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("ParticipacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetiradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SolicitadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SolicitadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajadorOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionContrato")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "HastaUtc");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "ParticipacionId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "AsignacionId", "DesdeUtc", "HastaUtc")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ExcepcionAcceso_Franja")
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL AND \"Autorizada\" IS NOT FALSE");
+
+                    b.ToTable("SolicitudesExcepcionAcceso", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExcepcionAcceso_Datos", "\"TenantOrigenId\" <> \"TenantId\" AND \"AsignacionId\" <> '00000000-0000-0000-0000-000000000000'::uuid\nAND isfinite(\"SolicitadaEnUtc\") AND isfinite(\"HastaUtc\")\nAND \"SolicitadaEnUtc\" <= \"DesdeUtc\" AND \"DesdeUtc\" < \"HastaUtc\"\nAND \"Motivo\" ~ '[^[:space:]]' AND \"Motivo\" !~ '[[:cntrl:]]'\nAND (\"Autorizada\" IS NULL) = (\"DecididaPorUsuarioId\" IS NULL)\nAND (\"Autorizada\" IS NULL) = (\"DecididaEnUtc\" IS NULL)\nAND (\"Autorizada\" IS NULL) = (\"MotivoDecision\" IS NULL)\nAND (\"DecididaEnUtc\" IS NULL OR (\"DecididaEnUtc\" >= \"SolicitadaEnUtc\" AND \"DecididaEnUtc\" < \"HastaUtc\"\n    AND \"MotivoDecision\" ~ '[^[:space:]]' AND \"MotivoDecision\" !~ '[[:cntrl:]]'))\nAND (\"RetiradaEnUtc\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL)\nAND (\"RetiradaEnUtc\" IS NULL) = (\"MotivoRetirada\" IS NULL)\nAND (\"RetiradaEnUtc\" IS NULL OR (\"Autorizada\" IS NOT FALSE AND \"RetiradaEnUtc\" < \"HastaUtc\"\n    AND \"RetiradaEnUtc\" >= coalesce(\"DecididaEnUtc\", \"SolicitadaEnUtc\")\n    AND \"MotivoRetirada\" ~ '[^[:space:]]' AND \"MotivoRetirada\" !~ '[[:cntrl:]]'))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8906,11 +8998,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("CambiosConfiguracionInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif')");
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif', 'AltaSubcontratacion', 'PlazoRegistrosAccesoDias')");
 
                             t.HasCheckConstraint("CK_CambiosConfiguracionInbound_CambiaElValor", "\"ValorAnterior\" <> \"ValorNuevo\"");
 
-                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') WHEN \"Ajuste\" = 'AltaSubcontratacion' THEN \"ValorAnterior\" IN ('RequiereConfirmacion', 'Directa') AND \"ValorNuevo\" IN ('RequiereConfirmacion', 'Directa') WHEN \"Ajuste\" = 'PlazoRegistrosAccesoDias' THEN (CASE WHEN \"ValorAnterior\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorAnterior\"::bigint <= 2147483647 ELSE \"ValorAnterior\" = 'SinConfigurar' END) AND (CASE WHEN \"ValorNuevo\" ~ '^[1-9][0-9]{0,9}$' THEN \"ValorNuevo\"::bigint <= 2147483647 ELSE \"ValorNuevo\" = 'SinConfigurar' END) ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
 
                             t.HasCheckConstraint("CK_CambiosConfiguracionInbound_VersionConsecutiva", "\"VersionAnterior\" >= 0 AND \"VersionNueva\" = \"VersionAnterior\" + 1");
                         });
@@ -8926,6 +9018,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("AltaSubcontratacion")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("RequiereConfirmacion");
 
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
@@ -8992,6 +9091,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<int>("NumeroVersion")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("PlazoRegistrosAccesoDias")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -9009,7 +9111,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         {
                             t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_AltaPorCif", "\"AltaPorCif\" IN ('ConAceptacion', 'Automatica')");
 
+                            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_AltaSubcontratacion", "\"AltaSubcontratacion\" IN ('RequiereConfirmacion', 'Directa')");
+
                             t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_ModosCadena", "\"ModoDocumentoCaducado\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoContratoFinalizado\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoNuevaVersionInformacionCentro\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoAltaDeSujeto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoAccidenteOParalizacion\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoPermisoDeTrabajoAbierto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoCambioDeActividadOCentro\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoRequisitoQueBloqueaPagoIncumplido\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoSlaDeValidacionRoto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoCierreDelDia\" IN ('Apagada', 'SoloProponer', 'Activa')");
+
+                            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_PlazoRegistrosAcceso", "\"PlazoRegistrosAccesoDias\" > 0");
 
                             t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_VersionPositiva", "\"NumeroVersion\" >= 1");
                         });
@@ -9374,6 +9480,77 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.PropuestaSubcontratacionTec", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContactoCorreo")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("ContactoNombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EmpresaPropiaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EmpresaPropuestaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaAltaSolicitada")
+                        .HasColumnType("date");
+
+                    b.Property<string>("IdentificacionFiscal")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .HasColumnType("character varying(9)");
+
+                    b.Property<DateTime>("PropuestaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PropuestaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetiradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantTceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EmpresaPropiaId");
+
+                    b.HasIndex("TenantId", "EmpresaPropuestaId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "IdentificacionFiscal")
+                        .IsUnique()
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
+
+                    b.ToTable("PropuestasSubcontratacionTec", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PropuestaSubcontratacionTec_Datos", "\"TenantId\" <> \"TenantTceId\" AND \"EmpresaPropiaId\" <> \"EmpresaPropuestaId\"\nAND \"IdentificacionFiscal\" COLLATE \"C\" ~ '^[A-Z0-9]{9}$'\nAND btrim(\"ContactoNombre\") <> '' AND btrim(\"ContactoCorreo\") <> ''\nAND \"ContactoNombre\" !~ '[[:cntrl:]]' AND \"ContactoCorreo\" !~ '[[:cntrl:]]'\nAND isfinite(\"FechaAltaSolicitada\") AND isfinite(\"PropuestaEnUtc\")\nAND \"FechaAltaSolicitada\" >= (\"PropuestaEnUtc\" AT TIME ZONE 'Europe/Madrid')::date\nAND (\"RetiradaPorUsuarioId\" IS NULL) = (\"RetiradaEnUtc\" IS NULL)\nAND (\"RetiradaEnUtc\" IS NULL OR (isfinite(\"RetiradaEnUtc\") AND \"RetiradaEnUtc\" >= \"PropuestaEnUtc\"))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9596,6 +9773,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<long>("OrdenAltaRequisitos")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<string>("PaisEmpresaContratista")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)");
@@ -9625,6 +9807,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "ClienteEmpresarialId");
 
                     b.HasIndex("TenantId", "EmpresaContratistaId");
+
+                    b.HasIndex("TenantId", "OrdenAltaRequisitos")
+                        .IsUnique()
+                        .HasFilter("\"OrdenAltaRequisitos\" > 0");
 
                     b.HasIndex("TenantId", "CentroId", "ClienteEmpresarialId");
 
@@ -9783,6 +9969,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaRetirada")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("ParticipacionPadreId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("ReingresoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9823,6 +10012,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_ParticipacionesContratoAcceso_ContratistaActiva")
                         .HasFilter("\"Estado\" = 'Activa' AND NOT \"EstaEliminado\"");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "ParticipacionPadreId");
 
                     b.ToTable("ParticipacionesContratoAcceso", null, t =>
                         {
@@ -9947,6 +10138,509 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasDatabaseName("IX_UsuariosControlAccesoCentro_Unico");
 
                     b.ToTable("UsuariosControlAccesoCentro", (string)null);
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("ActividadesPorPares")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ConfiguradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfiguradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_MatrizConcurrenciaCentro_Revision");
+
+                    b.ToTable("MatricesConcurrenciaCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MatrizConcurrenciaCentro_Pares", "((\"Revision\" = 1 AND \"AnteriorId\" IS NULL AND cardinality(\"ActividadesPorPares\") > 0)\n    OR (\"Revision\" > 1 AND \"AnteriorId\" IS NOT NULL AND \"AnteriorId\" <> \"Id\"))\nAND cardinality(\"ActividadesPorPares\") <= 1000 AND cardinality(\"ActividadesPorPares\") % 2 = 0\nAND coalesce(array_ndims(\"ActividadesPorPares\"), 1) = 1 AND coalesce(array_lower(\"ActividadesPorPares\", 1), 1) = 1\nAND array_position(\"ActividadesPorPares\", NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaConcurrenciaCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AcordadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("AcordadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("HastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MatrizId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Medida")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("PrimerTrabajoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PrimeraVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SegundaVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SegundoTrabajoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ZonaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "MatrizId", "CentroId");
+
+                    b.HasIndex("TenantId", "PrimerTrabajoId", "CentroId");
+
+                    b.HasIndex("TenantId", "SegundoTrabajoId", "CentroId");
+
+                    b.HasIndex("TenantId", "ZonaId", "CentroId");
+
+                    b.HasIndex("TenantId", "MatrizId", "PrimerTrabajoId", "SegundoTrabajoId", "PrimeraVersion", "SegundaVersion")
+                        .IsUnique()
+                        .HasDatabaseName("UX_MedidaConcurrenciaCentro_Cruce");
+
+                    b.ToTable("MedidasConcurrenciaCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MedidaConcurrenciaCentro_Datos", "\"PrimerTrabajoId\" < \"SegundoTrabajoId\" AND \"DesdeUtc\" < \"HastaUtc\"\nAND isfinite(\"AcordadaEnUtc\") AND \"AcordadaEnUtc\" < \"HastaUtc\"\nAND length(btrim(\"Medida\")) > 0 AND \"Medida\" !~ '[[:cntrl:]]'");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaCorrectoraCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Evidencia")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Medida")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ResueltaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ResueltaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SucesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "SucesoId");
+
+                    b.ToTable("MedidasCorrectorasCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MedidaCorrectoraCentro_Estado", "isfinite(\"CreadaEnUtc\") AND length(btrim(\"Medida\")) > 0 AND \"Medida\" !~ '[[:cntrl:]]'\nAND (\"ResueltaPorUsuarioId\" IS NULL) = (\"ResueltaEnUtc\" IS NULL)\nAND (\"Evidencia\" IS NULL) = (\"ResueltaEnUtc\" IS NULL)\nAND (\"ResueltaEnUtc\" IS NULL OR (isfinite(\"ResueltaEnUtc\") AND \"ResueltaEnUtc\" >= \"CreadaEnUtc\"\n    AND length(btrim(\"Evidencia\")) > 0 AND \"Evidencia\" !~ '[[:cntrl:]]'))");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CambioConfiguracionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("PreparadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SucesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EventoId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PropuestaAvisoSuceso_Evento");
+
+                    b.HasIndex("TenantId", "SucesoId", "Motivo")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PropuestaAvisoSuceso_Hecho");
+
+                    b.ToTable("PropuestasAvisoSuceso", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PropuestaAvisoSuceso_Datos", "\"Motivo\" IN ('Accidente', 'Paralizacion') AND isfinite(\"PreparadaEnUtc\")");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ReglaDocumentalPermisoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActividadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ConfiguradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfiguradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("EntregaEpi")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.PrimitiveCollection<Guid[]>("Formacion")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "ActividadId", "Tipo", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ReglaDocumentalPermisoCentro_Revision");
+
+                    b.ToTable("ReglasDocumentalesPermisoCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ReglaDocumentalPermisoCentro_Datos", "((\"Revision\" = 1 AND \"AnteriorId\" IS NULL AND cardinality(\"Formacion\") + cardinality(\"EntregaEpi\") > 0)\n    OR (\"Revision\" > 1 AND \"AnteriorId\" IS NOT NULL AND \"AnteriorId\" <> \"Id\"))\nAND \"Tipo\" IN ('EnCaliente', 'EnAltura', 'EspacioConfinado', 'Electrico')\nAND cardinality(\"Formacion\") <= 100 AND cardinality(\"EntregaEpi\") <= 100\nAND coalesce(array_ndims(\"Formacion\"), 1) = 1 AND coalesce(array_lower(\"Formacion\", 1), 1) = 1\nAND coalesce(array_ndims(\"EntregaEpi\"), 1) = 1 AND coalesce(array_lower(\"EntregaEpi\", 1), 1) = 1\nAND array_position(\"Formacion\", NULL) IS NULL AND array_position(\"EntregaEpi\", NULL) IS NULL\nAND NOT (\"Formacion\" && \"EntregaEpi\")");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("HastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ParticipacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetiradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SolicitadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SolicitadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("TrabajadorOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionTrabajo")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ZonaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "HastaUtc");
+
+                    b.HasIndex("TenantId", "TrabajoId", "CentroId");
+
+                    b.HasIndex("TenantId", "ZonaId", "CentroId");
+
+                    b.HasIndex("TenantId", "TrabajoId", "VersionTrabajo", "TenantOrigenId", "TrabajadorOrigenId", "Tipo", "DesdeUtc", "HastaUtc")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SolicitudPermisoTrabajo_Activa")
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
+
+                    b.ToTable("SolicitudesPermisoTrabajoCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SolicitudPermisoTrabajo_Datos", "\"Tipo\" IN ('EnCaliente', 'EnAltura', 'EspacioConfinado', 'Electrico')\nAND \"TenantOrigenId\" <> \"TenantId\" AND \"TrabajadorOrigenId\" <> '00000000-0000-0000-0000-000000000000'::uuid\nAND isfinite(\"SolicitadaEnUtc\") AND isfinite(\"HastaUtc\")\nAND \"SolicitadaEnUtc\" <= \"DesdeUtc\" AND \"DesdeUtc\" < \"HastaUtc\"\nAND (\"RetiradaEnUtc\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL)\nAND (\"RetiradaEnUtc\" IS NULL OR (\"RetiradaEnUtc\" >= \"SolicitadaEnUtc\" AND \"RetiradaEnUtc\" < \"HastaUtc\"))");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CerradoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CerradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.PrimitiveCollection<Guid[]>("EmpresasAlParalizar")
+                        .HasColumnType("uuid[]");
+
+                    b.PrimitiveCollection<Guid[]>("EmpresasPresentesCentro")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<DateTime>("OcurridoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ParalizadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ParalizadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RegistradoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RegistradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ZonaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ZonaId")
+                        .HasFilter("\"ParalizadaEnUtc\" IS NOT NULL AND \"CerradoEnUtc\" IS NULL");
+
+                    b.HasIndex("TenantId", "ZonaId", "CentroId");
+
+                    b.HasIndex("TenantId", "CentroId", "OcurridoEnUtc", "Id");
+
+                    b.ToTable("SucesosPreventivosCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SucesoPreventivoCentro_Estado", "\"Tipo\" IN ('Accidente', 'Incidente', 'Paralizacion')\nAND (\"Tipo\" <> 'Paralizacion' OR \"ParalizadaEnUtc\" IS NOT NULL)\nAND isfinite(\"OcurridoEnUtc\") AND isfinite(\"RegistradoEnUtc\") AND \"OcurridoEnUtc\" <= \"RegistradoEnUtc\"\nAND (\"ParalizadaPorUsuarioId\" IS NULL) = (\"ParalizadaEnUtc\" IS NULL)\nAND (\"CerradoPorUsuarioId\" IS NULL) = (\"CerradoEnUtc\" IS NULL)\nAND (\"ParalizadaEnUtc\" IS NULL OR (isfinite(\"ParalizadaEnUtc\") AND \"ParalizadaEnUtc\" >= \"RegistradoEnUtc\"))\nAND (\"CerradoEnUtc\" IS NULL OR (isfinite(\"CerradoEnUtc\") AND \"CerradoEnUtc\" >= coalesce(\"ParalizadaEnUtc\", \"RegistradoEnUtc\")))\nAND length(btrim(\"Descripcion\")) > 0 AND \"Descripcion\" !~ '[[:cntrl:]]'\nAND array_position(\"EmpresasPresentesCentro\", NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActividadContratoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActividadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CanceladoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EmpresaContratistaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("HastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ModificadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ModificadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ParticipacionContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ZonaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ActividadContratoId");
+
+                    b.HasIndex("TenantId", "ZonaId", "CentroId");
+
+                    b.HasIndex("TenantId", "CentroId", "DesdeUtc", "HastaUtc")
+                        .HasFilter("\"CanceladoEnUtc\" IS NULL");
+
+                    b.HasIndex("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId");
+
+                    b.HasIndex("TenantId", "ZonaId", "ParticipacionContratoAccesoId", "ActividadContratoId", "DesdeUtc", "HastaUtc")
+                        .IsUnique()
+                        .HasDatabaseName("UX_TrabajoProgramadoCentro_Franja")
+                        .HasFilter("\"CanceladoEnUtc\" IS NULL");
+
+                    b.ToTable("TrabajosProgramadosCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TrabajoProgramadoCentro_Franja", "\"DesdeUtc\" < \"HastaUtc\" AND \"ModificadoEnUtc\" <= \"DesdeUtc\" AND isfinite(\"HastaUtc\") AND isfinite(\"DesdeUtc\")");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ModificadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ModificadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId");
+
+                    b.ToTable("ZonasTrabajoCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ZonaTrabajoCentro_Nombre", "\"Nombre\" = btrim(\"Nombre\") AND length(\"Nombre\") > 0 AND \"Nombre\" !~ '[[:cntrl:]]'");
+                        });
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound", b =>
@@ -10079,6 +10773,80 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("VigenciasCumplimientoInbound", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.DecisionRevalidacionInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CausaRechazo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("CerradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CerradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("EfectivoDesdeUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Estado")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("HuellaNivelSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("RegistradoEnUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RegistradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RevalidacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EfectivoDesdeUtc")
+                        .HasDatabaseName("IX_DecisionRevalidacion_Pendiente")
+                        .HasFilter("\"Estado\" = 'EnVentana'");
+
+                    b.HasIndex("TenantId", "RevalidacionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DecisionRevalidacion_Unica")
+                        .HasFilter("\"Estado\" IN ('EnVentana', 'Materializado')");
+
+                    b.ToTable("DecisionesRevalidacionInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DecisionRevalidacion_Nivel", "\"HuellaNivelSha256\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_DecisionRevalidacion_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL)\nOR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN\n    ('Ilegible','DocumentoEquivocado','DatosErroneos','CaducadoAlPresentar','FaltaFirmaOSello','FormatoNoAdmitido','Otro','Incompleto')\n    AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
+
+                            t.HasCheckConstraint("CK_DecisionRevalidacion_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds' AND (\n    (\"Estado\" = 'EnVentana' AND \"CerradaEnUtc\" IS NULL AND \"CerradaPorUsuarioId\" IS NULL)\n    OR (\"CerradaEnUtc\" IS NOT NULL AND \"CerradaPorUsuarioId\" IS NOT NULL AND (\n        (\"Estado\" = 'Deshecho' AND \"CerradaPorUsuarioId\" = \"RegistradoPorUsuarioId\"\n            AND \"CerradaEnUtc\" BETWEEN \"RegistradoEnUtc\" AND \"EfectivoDesdeUtc\")\n        OR (\"Estado\" IN ('Materializado', 'Descartado') AND \"CerradaEnUtc\" > \"EfectivoDesdeUtc\"))))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10127,6 +10895,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("EvidenciaAnteriorId")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("uuid");
 
                     b.Property<DateOnly>("FechaEmision")
                         .HasColumnType("date");
@@ -10192,6 +10964,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
 
+                    b.HasIndex("TenantOrigenId", "DocumentoOrigenId");
+
                     b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EsRevalidacionPorCorte")
                         .IsUnique()
                         .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
@@ -10208,6 +10982,162 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<string>("HuellaOriginalSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Modelo")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<bool>("OcultaAlGestorCae")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Propuesta")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("PropuestaEnUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VersionPrompt")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("VersionReglas")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TipoDocumentoId", "PropuestaEnUtc")
+                        .HasDatabaseName("IX_ObservacionesSombra_TipoFecha");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta", "Motivo")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ObservacionesSombra_Variante");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "HuellaOriginalSha256", "FechaEmision", "FechaVencimiento", "VersionReglas", "Modelo", "VersionPrompt", "OcultaAlGestorCae", "Propuesta", "Motivo"), false);
+
+                    b.ToTable("ObservacionesSombraInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ObservacionesSombra_Metodo", "\"VersionReglas\" COLLATE \"C\" ~ '^[!-~]+$'\nAND ((\"Modelo\" IS NULL AND \"VersionPrompt\" IS NULL AND \"Motivo\" <> 'PropuestaModelo')\n    OR (\"Modelo\" IS NOT NULL AND \"VersionPrompt\" IS NOT NULL AND \"Motivo\" = 'PropuestaModelo'\n        AND \"Modelo\" COLLATE \"C\" ~ '^[!-~]+$' AND \"VersionPrompt\" COLLATE \"C\" ~ '^[!-~]+$'))");
+
+                            t.HasCheckConstraint("CK_ObservacionesSombra_Original", "\"TenantOrigenId\" <> \"TenantId\" AND \"TenantOrigenId\" <> '00000000-0000-0000-0000-000000000000'\nAND \"DocumentoOrigenId\" <> '00000000-0000-0000-0000-000000000000'\nAND \"HuellaOriginalSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_ObservacionesSombra_Propuesta", "(\"Motivo\" = 'PropuestaModelo' AND \"Propuesta\" IN ('Abstenerse','Validar','Rechazar','Incompleto'))\nOR (\"Motivo\" = 'Coincidencia' AND \"Propuesta\" = 'Validar')\nOR (\"Propuesta\" = 'Abstenerse' AND \"Motivo\" IN\n    ('SinLectura','OtroOriginal','AnalisisPosterior','PerfilNoCompatible','FirmaInsuficiente',\n     'DatosSinConfirmar','FechaNoCoincidente','FueraDeVigencia','PeriodoNoCoincidente','CriteriosPendientes'))");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EvidenciaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("ParticipacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SolicitadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SolicitadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionEvidencia")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantOrigenId")
+                        .HasDatabaseName("IX_Revalidacion_TenantOrigen");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "ParticipacionId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId");
+
+                    b.HasIndex("TenantId", "RequisitoId", "RevisionId", "ParticipacionId", "EvidenciaId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Revalidacion_Cobertura");
+
+                    b.ToTable("RevalidacionesRequisitoInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Revalidacion_Original", "\"TenantOrigenId\" <> \"TenantId\" AND \"HuellaSha256\" ~ '^[0-9a-f]{64}$'\nAND (\"FechaVencimiento\" IS NULL OR \"FechaVencimiento\" >= \"FechaEmision\")\nAND \"RevisionId\" <> '00000000-0000-0000-0000-000000000000'::uuid\nAND \"VersionEvidencia\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10220,6 +11150,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("CriterioOficial")
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("DescartadoEnUtc")
                         .HasColumnType("timestamp with time zone");
@@ -10321,6 +11254,214 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.DevolucionFormularioCentroTec", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ArchivoUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("EdicionAnterior")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("GeneracionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("NumeroVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SubidoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubidoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ArchivoUrl")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "GeneracionId", "NumeroVersion")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DevolucionFormularioTec_Version");
+
+                    b.ToTable("DevolucionesFormularioCentroTec", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DevolucionFormularioTec_Original", "((\"NumeroVersion\" = 1 AND \"AnteriorId\" IS NULL)\n OR (\"NumeroVersion\" > 1 AND \"AnteriorId\" IS NOT NULL AND \"AnteriorId\" <> \"Id\"))\nAND \"HuellaSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\nAND starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')\nAND length(\"ArchivoUrl\") > 33 AND strpos(substr(\"ArchivoUrl\", 34), '/') = 0\nAND strpos(\"ArchivoUrl\", '..') = 0 AND strpos(\"ArchivoUrl\", chr(92)) = 0");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ArchivoUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.PrimitiveCollection<Guid[]>("Asignaciones")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<bool>("ConAvisos")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DestinatarioCentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EmpresaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("GeneradoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GeneradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Idioma")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("NumeroVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PublicacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantTceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TipoDocumentoTceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ArchivoUrl")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "EmpresaId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "RequisitoId", "GeneradoEnUtc");
+
+                    b.ToTable("GeneracionesFormularioCentroTec", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GeneracionFormularioTec_Origen", "\"TenantId\" <> \"TenantTceId\" AND \"NumeroVersion\" > 0\nAND \"Idioma\" COLLATE \"C\" ~ '^[a-z]{2,3}(-[a-z]{2,8})*$'\nAND \"HuellaSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\nAND starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')\nAND length(\"ArchivoUrl\") > 33 AND strpos(substr(\"ArchivoUrl\", 34), '/') = 0\nAND strpos(\"ArchivoUrl\", '..') = 0 AND strpos(\"ArchivoUrl\", chr(92)) = 0\nAND cardinality(\"Asignaciones\") <= 200 AND coalesce(array_ndims(\"Asignaciones\"), 1) = 1\nAND array_position(\"Asignaciones\", NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("CamposAbiertos")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("Columnas")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int?>("FilasPorPagina")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Idioma")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<double?>("Paso")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("PlantillaDocumentoVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("PublicadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublicadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RetiradaEnUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetiradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "PlantillaDocumentoVersionId");
+
+                    b.HasIndex("TenantId", "RequisitoId");
+
+                    b.HasIndex("TenantId", "CentroId", "RequisitoId", "Idioma")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PublicacionFormulario_Activa")
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
+
+                    b.ToTable("PublicacionesFormularioCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PublicacionFormulario_Retirada", "(\"RetiradaEnUtc\" IS NULL AND \"RetiradaPorUsuarioId\" IS NULL)\nOR (\"RetiradaEnUtc\" IS NOT NULL AND \"RetiradaPorUsuarioId\" IS NOT NULL\n    AND \"RetiradaPorUsuarioId\" <> '00000000-0000-0000-0000-000000000000'\n    AND \"RetiradaEnUtc\" >= \"PublicadaEnUtc\")");
+
+                            t.HasCheckConstraint("CK_PublicacionFormulario_Tabla", "array_position(\"CamposAbiertos\", NULL) IS NULL AND array_position(\"Columnas\", NULL) IS NULL\nAND ((cardinality(\"Columnas\") = 0 AND \"FilasPorPagina\" IS NULL AND \"Paso\" IS NULL)\n    OR (cardinality(\"Columnas\") > 0 AND \"FilasPorPagina\" IS NOT NULL AND \"Paso\" IS NOT NULL\n        AND \"FilasPorPagina\" BETWEEN 1 AND 200 AND \"Paso\" > 0 AND \"Paso\" < 'Infinity'::double precision))");
+
+                            t.HasCheckConstraint("CK_PublicacionFormulario_Version", "\"Idioma\" COLLATE \"C\" ~ '^[a-z]{2,3}(-[a-z]{2,8})*$'\nAND \"HuellaSha256\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\nAND \"PublicadaPorUsuarioId\" <> '00000000-0000-0000-0000-000000000000'");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10377,6 +11518,52 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_AcusesInformacionCentro_Modalidad", "\"Modalidad\" IN ('Firmado', 'Leido')");
 
                             t.HasCheckConstraint("CK_AcusesInformacionCentro_OtroTenant", "\"TenantContratistaId\" <> \"TenantId\"");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.CuestionarioInduccionCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ConfiguradoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfiguradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("NotaMinimaPorcentaje")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Preguntas")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionInformacionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "VersionInformacionId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CuestionarioInduccion_Revision");
+
+                    b.ToTable("CuestionariosInduccionCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CuestionarioInduccion_Nota", "\"NotaMinimaPorcentaje\" BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_CuestionarioInduccion_Preguntas", "jsonb_typeof(\"Preguntas\") = 'array' AND jsonb_array_length(\"Preguntas\") BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_CuestionarioInduccion_Revision", "\"Revision\" > 0 AND (\"Revision\" = 1) = (\"AnteriorId\" IS NULL)");
                         });
                 });
 
@@ -10535,6 +11722,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("ResueltoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("SubidoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -10571,6 +11761,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_PendientesValidacionInbound_ResueltoNoAnterior", "\"ResueltoEnUtc\" IS NULL OR \"ResueltoEnUtc\" >= \"IndexadoEnUtc\"");
 
                             t.HasCheckConstraint("CK_PendientesValidacionInbound_ResueltoSegunEstado", "(\"Estado\" = 'PendienteDeVeredicto') = (\"ResueltoEnUtc\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_PendientesValidacionInbound_SubidaNoPosterior", "\"SubidoEnUtc\" IS NULL OR (isfinite(\"SubidoEnUtc\") AND \"SubidoEnUtc\" <= \"IndexadoEnUtc\")");
                         });
                 });
 
@@ -11063,6 +12255,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("HistorialEdiciones")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<int?>("MesesAtrasLiquidacionSombra")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ModoVigencia")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -11077,6 +12278,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("PerfilLiquidacionSombra")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<Guid>("PlantillaId")
                         .HasColumnType("uuid");
@@ -11105,6 +12310,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<int?>("ToleranciaDias")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("VersionSoloAltasPosteriores")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("VersionTambienExistentes")
+                        .HasColumnType("uuid");
+
                     b.Property<int?>("VigenciaMeses")
                         .HasColumnType("integer");
 
@@ -11130,6 +12341,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_RequisitosPlantilla_Entidad", "\"Entidad\" IN ('Empresa', 'Trabajador', 'VehiculoOMaquina')");
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_Equivalencias", "cardinality(\"Equivalencias\") <= 10");
+
+                            t.HasCheckConstraint("CK_RequisitosPlantilla_MesesAtrasLiquidacionSombra", "(\"MesesAtrasLiquidacionSombra\" IS NULL AND \"PerfilLiquidacionSombra\" IS NULL)\nOR (\"MesesAtrasLiquidacionSombra\" IS NOT NULL AND \"PerfilLiquidacionSombra\" IS NOT NULL\n    AND \"MesesAtrasLiquidacionSombra\" BETWEEN 0 AND 120\n    AND \"PerfilLiquidacionSombra\" IN ('Rnt', 'Rlc') AND \"Entidad\" = 'Empresa' AND \"AmbitoDocumento\" = 'GeneralTec')");
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_ModoVigencia", "\"ModoVigencia\" IN ('Fija', 'LaPoneElDocumento', 'SinVencimiento')");
 
@@ -15513,6 +16726,62 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.LectorVeredictosTecEnBase+FilaEnlazada", b =>
+                {
+                    b.Property<string>("CausaRechazo")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CreadoBajaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DocumentoAnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EmpresaBajaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("FechaVeredictoUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Revisiones")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TipoPropioBajaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("TipoTceAdmiteTolerancia")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("TrabajadorBajaId")
+                        .HasColumnType("uuid");
+
+                    b.ToTable((string)null);
+
+                    b.ToFunction("app_inbound_tec_veredictos_v3", f => f.HasSchema("public"));
+                });
+
             modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaAutorizacionContrato", b =>
                 {
                     b.Property<bool>("VigenteHoy")
@@ -15528,6 +16797,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<int>("EstadoVigencia")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("EvidenciaAnteriorId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateOnly>("FechaEmision")
                         .HasColumnType("date");
@@ -16343,6 +17615,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasConstraintName("FK_RegistrosAcceso_ParticipacionContratoAcceso");
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.AccesoFisico.SolicitudExcepcionAcceso", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "ParticipacionId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound", b =>
                 {
                     b.HasOne("CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental", null)
@@ -16501,6 +17783,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.PropuestaSubcontratacionTec", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EmpresaPropiaId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EmpresaPropuestaId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato", b =>
                 {
                     b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo", null)
@@ -16577,6 +17876,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id", "ClienteEmpresarialId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "ParticipacionPadreId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato", b =>
@@ -16596,6 +17901,139 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaConcurrenciaCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MatrizId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PrimerTrabajoId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SegundoTrabajoId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_MedidasConcurrenciaCentro_TrabajosProgramadosCentro_Tenant~1");
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ZonaId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaCorrectoraCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", null)
+                        .WithMany("Medidas")
+                        .HasForeignKey("TenantId", "SucesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SucesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ReglaDocumentalPermisoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TrabajoId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ZonaId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ZonaId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ActividadContratoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ZonaId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId")
+                        .HasPrincipalKey("TenantId", "Id", "ContratoAccesoId", "EmpresaContratistaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro", b =>
                 {
                     b.HasOne("CaeManager.Domain.Centros.Centro", null)
                         .WithMany()
@@ -16638,6 +18076,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasConstraintName("FK_VigenciasCumplimientoInbound_Contrato");
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.DecisionRevalidacionInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound", null)
+                        .WithMany("Decisiones")
+                        .HasForeignKey("TenantId", "RevalidacionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", b =>
                 {
                     b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
@@ -16651,6 +18099,47 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "TipoDocumentoId")
                         .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TipoDocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RequisitoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "ParticipacionId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -16679,11 +18168,65 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar");
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.DevolucionFormularioCentroTec", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "GeneracionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EmpresaId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Plantillas.PlantillaDocumentoVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PlantillaDocumentoVersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RequisitoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
                 {
                     b.HasOne("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "VersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.CuestionarioInduccionCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "VersionInformacionId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -17562,6 +19105,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Navigation("HistorialVigencia");
 
                     b.Navigation("Participaciones");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro", b =>
+                {
+                    b.Navigation("Medidas");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound", b =>
+                {
+                    b.Navigation("Decisiones");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro", b =>

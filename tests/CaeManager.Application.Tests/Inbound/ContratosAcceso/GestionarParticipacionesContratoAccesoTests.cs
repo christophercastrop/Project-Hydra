@@ -36,7 +36,8 @@ public class GestionarParticipacionesContratoAccesoTests
         _reloj = new RelojFijo(new DateTimeOffset(_hoy.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc)));
         _contrato = TenantDeEntidad.Fijar(
             ContratoAcceso.Crear(_clienteEmpresarial.Id, Guid.NewGuid(), Guid.NewGuid(), _hoy.AddDays(-10), _hoy.AddDays(10), null), _tenant);
-        _cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_contrato.ClienteEmpresarialId]);
+        _cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_contrato.ClienteEmpresarialId],
+            centroIdsVisibles: [_contrato.CentroId]);
         _repositorio.Agregar(_contrato);
         _consultas.ListaContratos.Add(_contrato);
         _empresas.ListaEmpresas.Add(TenantDeEntidad.Fijar(_segundaContratista, _tenant));
@@ -55,13 +56,15 @@ public class GestionarParticipacionesContratoAccesoTests
         Guid? tenant = null, Guid? version = null) =>
         new RetirarParticipacionContratoAccesoCommandHandler(
             _repositorio, alcance ?? _cartera, _unidadDeTrabajo, new CurrentUserServiceFalso(_usuario),
-            new TenantActualFijo(tenant ?? _tenant), _reloj, new AutorizacionInboundQuePermite())
+            new TenantActualFijo(tenant ?? _tenant), _reloj, new AutorizacionInboundQuePermite(),
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
         .Handle(new(_contrato.Id, participacionId, fechaRetirada, version ?? _contrato.Version), CancellationToken.None);
 
     private Task<Result> AnularAsync(Guid participacionId, IAlcanceDatosService? alcance = null, Guid? tenant = null, Guid? version = null) =>
         new AnularParticipacionContratoAccesoCommandHandler(
             _repositorio, alcance ?? _cartera, _unidadDeTrabajo, new CurrentUserServiceFalso(_usuario),
-            new TenantActualFijo(tenant ?? _tenant), _reloj, new AutorizacionInboundQuePermite())
+            new TenantActualFijo(tenant ?? _tenant), _reloj, new AutorizacionInboundQuePermite(),
+            new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
         .Handle(new(_contrato.Id, participacionId, version ?? _contrato.Version), CancellationToken.None);
 
     [Fact]
@@ -217,7 +220,8 @@ public class GestionarParticipacionesContratoAccesoTests
 
         var resultado = await new AnularParticipacionContratoAccesoCommandHandler(
                 _repositorio, _cartera, _unidadDeTrabajo, new CurrentUserServiceFalso(_usuario),
-                new TenantActualFijo(_tenant), _reloj, new AutorizacionInboundQuePermite())
+                new TenantActualFijo(_tenant), _reloj, new AutorizacionInboundQuePermite(),
+                new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte())
             .Handle(new(contratoFuturo.Id, participacion.Id, contratoFuturo.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");

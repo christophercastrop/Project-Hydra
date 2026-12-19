@@ -1,4 +1,5 @@
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.FormulariosCentro;
 using CaeManager.Infrastructure.FileStorage;
 
 namespace CaeManager.Infrastructure.Inbound.FileStorage;
@@ -14,5 +15,9 @@ public sealed class ReferenciasArchivoInbound : IContribucionReferenciasArchivo
     public string Modulo => NombreDelModulo;
 
     public IReadOnlyList<CampoReferenciaArchivo> Campos { get; } =
-        [CampoReferenciaArchivo.De<EvidenciaInbound>(nameof(EvidenciaInbound.ArchivoUrl))];
+    [
+        CampoReferenciaArchivo.De<EvidenciaInbound>(nameof(EvidenciaInbound.ArchivoUrl)),
+        CampoReferenciaArchivo.De<DevolucionFormularioCentroTec>(nameof(DevolucionFormularioCentroTec.ArchivoUrl)),
+        CampoReferenciaArchivo.De<GeneracionFormularioCentroTec>(nameof(GeneracionFormularioCentroTec.ArchivoUrl))
+    ];
 }

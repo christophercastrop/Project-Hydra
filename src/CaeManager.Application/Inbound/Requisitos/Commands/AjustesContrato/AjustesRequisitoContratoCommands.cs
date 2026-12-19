@@ -120,6 +120,7 @@ internal static class AjustesContrato
             .FirstOrDefaultAsync(cancellationToken);
         if (requisito is null)
             return (null, null, AjusteRequisitoContratoErrores.RequisitoNoEncontrado);
+        requisito = requisito.HistorialEdiciones.ParaContrato(requisito, contrato.OrdenAltaRequisitos);
         var tipo = await tipos.ObtenerPorIdAsync(requisito.TipoDocumentoId, cancellationToken);
         return tipo is null ? (null, null, PlantillaRequisitosErrores.TipoDocumentoNoEncontrado) : (requisito, tipo, null);
     }

@@ -39,6 +39,11 @@ public class ComandosInboundConGuardaDeServicioTests
         ["CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales.RotarClaveFirmaCredencialesCommand"] =
             "Plano de Plataforma; Actor de Plataforma TALVEG con AdminPlataforma global, fuera de Sesión Privilegiada; " +
             "sin papel de negocio",
+        ["CaeManager.Application.Inbound.FormulariosCentro.SubirFormularioCentroTecCommand"] =
+            "La devolución pertenece al Tenant TEC, que puede operar en Outbound. Exige ParticipanteTec, Administrador de Tenant y copia vigente.",
+        ["CaeManager.Application.Inbound.FormulariosCentro.GenerarFormularioCentroTecCommand"] =
+            "La copia pertenece al Tenant TEC, que puede operar en Outbound. ParticipanteTec y Administrador de Tenant " +
+            "son obligatorios y X-2 y X-7 comprueban el vínculo con el Tenant TCE.",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommand"] =
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
         ["CaeManager.Application.Inbound.InformacionCentro.AcusarInformacionCentroCommand"] =
@@ -60,6 +65,10 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2); la función de la base repite la cuenta propia",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommand"] =
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
+        ["CaeManager.Application.Inbound.Trabajadores.ImportarTrabajadoresTecCommand"] =
+            "IN-34. Alta local del Tenant TEC. AutoridadDecisionTenantTec exige ParticipanteTec y la cuenta propia de Administrador del Tenant TEC. Se revalida la carga masiva total y la Empresa propia antes de cada alta.",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.GestionarPropuestaSubcontratacionTecCommand"] =
+            "Propuesta local del Tenant TEC. AutoridadDecisionTenantTec exige ParticipanteTec y cuenta propia de Administrador del Tenant TEC, sin Sesión Privilegiada ni impersonación.",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommand"] =
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso.AsignarTrabajadoresContratoAccesoCommand"] =

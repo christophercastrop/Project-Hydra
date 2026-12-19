@@ -34,7 +34,14 @@ public class ObtenerPlantillaRequisitosPorIdQueryHandler(IPlantillasRequisitosQu
             // La edición debe recibir el SePideA guardado incluso cuando el requisito es de Trabajador.
             .Select(r => new RequisitoPlantillaDto(
                 r.Id, r.TipoDocumentoId, r.RequisitoBaseId, r.Entidad, r.Origen, r.ModoVigencia, r.VigenciaMeses, r.ToleranciaDias,
-                r.BloqueaAcceso, r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento, r.Activo))
+                r.BloqueaAcceso, r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento, r.Activo)
+            {
+                BloqueaPago = r.BloqueaPago,
+                BaseNormativa = r.BaseNormativa,
+                ReferenciaNormativa = r.ReferenciaNormativa,
+                MesesAtrasLiquidacionSombra = r.MesesAtrasLiquidacionSombra,
+                PerfilLiquidacionSombra = r.PerfilLiquidacionSombra
+            })
             .ToList();
 
         var puedeEditar = plantilla.Activa

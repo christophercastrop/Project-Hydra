@@ -33,12 +33,13 @@ namespace CaeManager.Application.Inbound.Comercial;
 /// </para>
 ///
 /// <para>
-/// <b>La salida de portería no pasa por la puerta</b> (<see cref="RegistrarSalidaCommand"/>; O0-3, DECISION_LOG del
+/// <b>La salida de portería no pasa por la puerta</b> (<see cref="RegistrarSalidaCommand"/> y <see cref="RegistrarSalidaManualCommand"/>, O0-3, DECISION_LOG del
 /// 2026-11-25: «Sí, siempre puede salir»). Con una entrada abierta, la salida se registra siempre, también después de la
 /// baja de la línea; si la puerta la negara, la bitácora de quién está dentro quedaría con la entrada abierta para siempre.
 /// Su handler conserva sus guardas y solo registra una salida, así que no abre ningún acceso nuevo: exige la capacidad, un
-/// Centro autorizado, una credencial verificable y la entrada abierta del mismo Trabajador y del mismo Tenant TEC en ese
-/// Centro; si la credencial solo vale para salir, además, que esa entrada abierta sea de esa misma credencial.
+/// Centro autorizado y una entrada abierta. La vía manual exige la entrada exacta seleccionada en portería.
+/// La vía con QR exige una credencial verificable del mismo Trabajador y Tenant TEC y, si solo vale para salir,
+/// que esa entrada abierta sea de esa misma credencial.
 /// </para>
 ///
 /// <para>
@@ -54,7 +55,7 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        if (request is not IComandoInbound || request is RegistrarSalidaCommand)
+        if (request is not IComandoInbound || request is RegistrarSalidaCommand or RegistrarSalidaManualCommand)
             return await next(cancellationToken);
 
         if (servicios.GetRequiredService<ITenantActual>().TenantId is not { } tenantId)

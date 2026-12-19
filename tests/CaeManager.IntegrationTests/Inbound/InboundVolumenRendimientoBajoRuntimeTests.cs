@@ -1,11 +1,15 @@
 using System.Diagnostics;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -16,6 +20,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
@@ -91,13 +96,6 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         var reloj = Stopwatch.StartNew();
         Siembra = await SembrarAsync(RegistroDeLaPrimeraPasada);
         DuracionDeLaSiembra = reloj.Elapsed;
-
-        // La línea Inbound del Producto Contratado, con la misma llamada que Program.cs (DECISION_LOG 2026-12-05, opción (a)),
-        // después de la siembra que crea el Tenant TCE: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants, así
-        // que la cola medida abajo también prueba que la línea de la siembra de Development queda contratada.
-        using var ambito = Arnes.Servicios.CreateScope();
-        await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
-        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
     /// <summary>El almacén en memoria de la siembra: lo que se guardó de los documentos de los Tenants TEC.</summary>
@@ -117,8 +115,13 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 
         // Como en Program.cs: las asignaciones sembradas nacen pendientes y se confirman con el contexto de bootstrap.
         await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        // La línea Inbound del Producto Contratado (DECISION_LOG 2026-12-05, opción (a)), después de la siembra que crea el Tenant
+        // TCE y antes de las evidencias: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants, así que las
+        // evidencias y la cola medida abajo también prueban que la línea de la siembra de Development queda contratada.
+        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await ParticipanteTecDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await InboundVolumenSeeder.SeedEvidenciasAsync(sp.GetRequiredService<CaeManagerDbContext>(), resultado, logger ?? NullLogger.Instance);
         return resultado;
     }
 
@@ -141,7 +144,7 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 /// </para>
 ///
 /// <para>
-/// La cola debe conservar la población del perfil en siete consultas EF. El umbral de 300 ms se sigue publicando
+/// La cola debe conservar la población del perfil en ocho consultas EF. El umbral de 300 ms se sigue publicando
 /// como aviso hasta el cierre de H-5.
 /// </para>
 /// </summary>
@@ -308,7 +311,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                 db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db, db,
                 new AutorizacionInboundQuePermite(), db);
             var cola = await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
-            consultas.Should().HaveCount(7);
+            // La octava vuelve a comprobar la autoridad y la versión de los contratos después de leer los originales.
+            consultas.Should().HaveCount(8);
             return cola.Count;
         }, consultas);
 
@@ -333,6 +337,127 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             Publicar($"AVISO (no bloquea, H-5): NO cumple el umbral de la § 2. {aviso.Message}");
         }
+    }
+
+    [Fact]
+    public async Task Inicio_Inbound_coincide_con_los_listados_del_perfil_y_sus_autorizaciones_por_Centro()
+    {
+        var consultas = new List<string>();
+        await using var contexto = ContextoTce(consultas);
+        var cartera = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        var tenant = new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId };
+        var usuario = UsuarioGestora();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(
+                new LineaInboundVigenteQueryHandler(contexto, tenant, TimeProvider.System))
+            .AddSingleton<IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>>(
+                new ObtenerColaValidacionInboundQueryHandler(contexto, cartera, usuario, new LectorDocumentosInboundEnBase(contexto),
+                    contexto, contexto, contexto, contexto, contexto, puerta, contexto))
+            .AddSingleton<IRequestHandler<ContarAutorizacionesHoyQuery, int?>>(sp =>
+                new ContarAutorizacionesHoyQueryHandler(contexto, contexto, contexto, contexto, cartera, puerta, new Mediator(sp),
+                    tenant, usuario, new InvalidadorAlcanceInerte()))
+            .AddSingleton<IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>>(sp =>
+                new ObtenerReclamacionRequisitosInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
+                    cartera, puerta, usuario, new Mediator(sp), new InvalidadorAlcanceInerte()))
+            .AddSingleton<IRequestHandler<ContarAsignacionesPendientesQuery, int?>>(new ContarAsignacionesPendientesQueryHandler(
+                contexto, cartera, puerta, tenant, new SesionPrivilegiadaAusente(),
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(fixture.Siembra.GestoraCaeId)), new ContadorAsignacionesPendientesTceEnBase()))
+            .AddSingleton<IRequestHandler<ObtenerAptosHoyDelCentroQuery, IReadOnlyList<AptoHoyDto>>>(
+                new ObtenerAptosHoyDelCentroQueryHandler(contexto, contexto, contexto, contexto, cartera, puerta))
+            .BuildServiceProvider();
+        var mediador = new Mediator(servicios);
+        var handler = new ObtenerInicioInboundQueryHandler(puerta, cartera, contexto, mediador, tenant, usuario,
+            new InvalidadorAlcanceInerte(), new DisponibilidadColaInicioInbound(() => "true"));
+        var resumen = await handler.Handle(new(), default);
+
+        resumen!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
+        resumen.AsignacionesPorConfirmar.Should().Be(await mediador.Send(new ContarAsignacionesPendientesQuery()));
+        var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
+        resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
+        var autorizaciones = 0;
+        consultas.Clear();
+        (await mediador.Send(new ContarAutorizacionesHoyQuery())).Should().Be(resumen.AutorizacionesHoy);
+        var lecturasLote = consultas.Count;
+        consultas.Clear();
+        foreach (var centro in await contexto.Centros.Where(c => !c.EstaEliminado).Select(c => c.Id).ToListAsync())
+        {
+            var personas = await mediador.Send(new ObtenerAptosHoyDelCentroQuery(centro));
+            autorizaciones += personas.Count(p => p.Estado != EstadoAptitudInbound.NoApto);
+        }
+        resumen.AutorizacionesHoy.Should().Be(autorizaciones);
+        lecturasLote.Should().BePositive().And.BeLessThan(consultas.Count);
+        Publicar($"Autorizaciones de hoy en {PerfilVolumenInbound.Centros} Centros, {lecturasLote} consultas en lote y {consultas.Count} individuales.");
+    }
+
+    [Fact]
+    public async Task Impresion_de_aptos_hoy_deja_una_traza_sin_el_contenido_y_sin_transaccion_externa()
+    {
+        await using var contexto = ContextoTce();
+        var centro = await contexto.Centros.AsNoTracking()
+            .Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var alcance = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<ObtenerAptosHoyDelCentroQuery, IReadOnlyList<AptoHoyDto>>>(
+                new ObtenerAptosHoyDelCentroQueryHandler(contexto, contexto, contexto, contexto, alcance, puerta))
+            .BuildServiceProvider();
+        var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(fixture.Siembra.GestoraCaeId));
+        var registro = new RegistroExportacionService(actor,
+            new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
+        var handler = new PrepararImpresionAptosHoyQueryHandler(puerta, alcance, contexto, contexto,
+            new Mediator(servicios), contexto, new InvalidadorAlcanceInerte(), UsuarioGestora(), actor,
+            new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, registro, TimeProvider.System);
+        await using (var externa = await contexto.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead))
+        {
+            (await handler.Handle(new(centro), default)).Should().BeNull();
+            await externa.RollbackAsync();
+        }
+        var copia = await handler.Handle(new(centro), default);
+        copia!.Personas.Should().NotBeEmpty().And.OnlyContain(p => p.DocumentoParcial == "" || p.DocumentoParcial.StartsWith("****"));
+        await using var lectura = ContextoTce();
+        var trazas = await lectura.RegistrosAuditoria.Where(r => r.Accion == RegistroAuditoria.AccionExportacion).ToListAsync();
+        var traza = trazas.Single(r => r.DatosDespues?.Contains("impresion-aptos-hoy", StringComparison.Ordinal) == true);
+        traza.ActorRealUsuarioId.Should().Be(fixture.Siembra.GestoraCaeId);
+        traza.DatosDespues.Should().NotContain(copia.Personas.First().Nombre).And.NotContain("****");
+    }
+
+    [Fact]
+    public async Task Prevision_de_acceso_comparte_la_aptitud_de_hoy_y_no_hace_consultas_por_dia()
+    {
+        var consultas = new List<string>();
+        await using var contexto = ContextoTce(consultas);
+        var centro = await contexto.Centros.AsNoTracking()
+            .Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var alcance = new AlcanceDatosServiceFalso();
+        var puerta = new AutorizacionInboundQuePermite();
+        var actuales = await new ObtenerAptosHoyDelCentroQueryHandler(
+            contexto, contexto, contexto, contexto, alcance, puerta)
+            .Handle(new(centro), CancellationToken.None);
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, TimeProvider.System))
+            .BuildServiceProvider();
+        var handler = new ObtenerPrevisionAccesoInboundQueryHandler(contexto, contexto, contexto, contexto,
+            alcance, puerta, new Mediator(servicios), new InvalidadorAlcanceInerte(),
+            new TenantActualAmbiental { TenantId = fixture.Siembra.TenantTceId }, UsuarioGestora());
+
+        consultas.Clear();
+        var manana = await handler.Handle(new(centro, 1), CancellationToken.None);
+        var lecturas = consultas.Count;
+        consultas.Clear();
+        var mes = await handler.Handle(new(centro, 30), CancellationToken.None);
+
+        lecturas.Should().BePositive();
+        consultas.Should().HaveCount(lecturas);
+        mes!.ConAptitudHoy.Should().Be(actuales.Count(f => f.Estado != EstadoAptitudInbound.NoApto));
+        mes.PrimerasPerdidas.Where(p => p.Dia == manana!.Hasta).Should().Equal(manana!.PrimerasPerdidas);
+        mes.Prioridades.Where(p => p.Dia == manana!.Hasta).Should().Equal(manana!.Prioridades);
+        mes.Prioridades.Sum(p => p.TrabajadoresDeLaEmpresa).Should().BeLessThanOrEqualTo(
+            mes.Empresas.SelectMany(e => e.PrimerasPerdidas).Sum(p => p.SinVinculoVigente + p.PorRequisitos));
+        mes.PrimerasPerdidas.Sum(p => p.SinVinculoVigente + p.PorRequisitos).Should().BeLessThanOrEqualTo(mes.ConAptitudHoy);
     }
 
     [Fact]
@@ -401,13 +526,15 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             }
 
             var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
             var lecturasInforme = Lecturas("informe");
             consultas.Clear();
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, contexto, cartera, puerta, UsuarioGestora(), mediador,
+                new InvalidadorAlcanceInerte())
                 .Handle(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             return (informe, reclamacion, lecturasInforme, Lecturas("reclamación"));
@@ -417,6 +544,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var todos = await Medir(null);
         todos.LecturasInforme.Should().Be(uno.LecturasInforme);
         todos.LecturasReclamacion.Should().Be(uno.LecturasReclamacion);
+        todos.Reclamacion.Comprobaciones.Where(c => c.CentroId == mayor).Should().Equal(uno.Reclamacion.Comprobaciones);
         todos.Informe.Centros.Should().HaveCount(PerfilVolumenInbound.Centros);
         todos.Informe.Centros.Single(c => c.CentroId == mayor).Should()
             .BeEquivalentTo(uno.Informe.Centros.Single(), opciones => opciones.WithStrictOrdering());

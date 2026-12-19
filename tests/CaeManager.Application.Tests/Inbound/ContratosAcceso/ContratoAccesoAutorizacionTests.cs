@@ -31,6 +31,12 @@ using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
+internal sealed class SinRiesgosDeOrigen : Application.Inbound.ContratosAcceso.Riesgos.IRiesgosContrato
+{
+    public void Agregar(RiesgoContrato riesgo) => throw new NotSupportedException();
+    public Task<RiesgoContrato?> ReleerAsync(Guid contratoId, Guid id, CancellationToken ct) => throw new NotSupportedException();
+}
+
 /// <summary>
 /// Autoridad del contrato de acceso: la del Cliente empresarial titular del Centro, como en Proyecto
 /// (ver ProyectoAutorizacionEscrituraTests). Cada escritura fuera de alcance falla con «no encontrado» y no guarda
@@ -83,10 +89,28 @@ public class ContratoAccesoAutorizacionTests
 
     private ActualizarContratoAccesoCommandHandler Actualizar(AlcanceDatosServiceFalso alcance, bool notasVisibles = true) =>
         new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), AntesDelInicio, new AutorizacionInboundQuePermite(),
-            new PoliticaNotaInternaFalsa(notasVisibles), new TransaccionDeComandoFalsa());
+            new PoliticaNotaInternaFalsa(notasVisibles), new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(),
+            ConsultasDeEdicion(), new Configuracion.TenantActualFijo(_tenant));
 
-    private RenovarContratoAccesoCommandHandler Renovar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null) =>
-        new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), reloj ?? AntesDelInicio, new AutorizacionInboundQuePermite());
+    private ContratosAccesoQueryContextFalso ConsultasDeEdicion()
+    {
+        var consultas = new ContratosAccesoQueryContextFalso();
+        consultas.ListaContratos.AddRange(_repositorio.Contratos);
+        return consultas;
+    }
+
+    private RenovarContratoAccesoCommandHandler Renovar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null,
+        IInvalidadorAlcance? invalidador = null)
+    {
+        var consultas = new ContratosAccesoQueryContextFalso();
+        consultas.ListaContratos.AddRange(_repositorio.Contratos);
+        return new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), reloj ?? AntesDelInicio,
+            new AutorizacionInboundQuePermite(), consultas, new Configuracion.TenantActualFijo(_tenant),
+            new TransaccionDeComandoFalsa(), invalidador ?? new InvalidadorAlcanceInerte());
+    }
+
+    private AlcanceDatosServiceFalso CarteraDeRenovacion() =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: [_centro.Id]);
 
     private CancelarContratoAccesoCommandHandler Cancelar(AlcanceDatosServiceFalso alcance, TimeProvider? reloj = null) =>
         new(_repositorio, new EvidenciasFalsas(_evidencias), alcance, _unitOfWork, reloj ?? AntesDelInicio, new AutorizacionInboundQuePermite());
@@ -95,24 +119,150 @@ public class ContratoAccesoAutorizacionTests
         new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), reloj ?? AntesDelInicio, new AutorizacionInboundQuePermite());
 
     private FijarCondicionesContratoAccesoCommandHandler FijarCondiciones(AlcanceDatosServiceFalso alcance) =>
-        new(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite());
+        new(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new TransaccionDeComandoFalsa(),
+            new InvalidadorAlcanceInerte(), ConsultasDeEdicion(), new Configuracion.TenantActualFijo(_tenant),
+            new CurrentUserServiceFalso(_usuario));
 
     private static readonly CondicionesContratoAccesoDatos ConCupo =
         new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
 
+    private readonly Requisitos.CatalogoBaseQueryContextFalso _catalogoAlta = new();
+    private readonly RetirarConFechaCommandsTests.ActividadesFalsas _actividadesAlta = new();
+
     private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance, TransaccionDeComandoFalsa? transaccion = null) =>
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
             new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
-            transaccion ?? new TransaccionDeComandoFalsa());
+            transaccion ?? new TransaccionDeComandoFalsa(), _catalogoAlta, _actividadesAlta, AntesDelInicio,
+            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance));
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {
         var contrato = ContratoAcceso.Crear(clienteEmpresarialId ?? _cliente.Id, _centro.Id, _contratista.Id, Inicio, null, "Nota");
+        TenantDeEntidad.Fijar(contrato, _tenant);
         _repositorio.Agregar(contrato);
         return contrato;
     }
 
     // ── Alta ─────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void La_ficha_del_Tenant_TCE_distingue_las_ramas_y_conserva_el_nivel_de_las_retiradas()
+    {
+        var contrato = ContratoExistente();
+        var raiz = contrato.Participaciones.Single();
+        var otra = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        var hija = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: raiz.Id);
+        var nieta = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: hija.Id);
+        contrato.RetirarParticipacionPorId(nieta.Id, Inicio, Guid.NewGuid(), DateTime.SpecifyKind(
+            Inicio.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc));
+        var filas = ContratoAccesoDto.Desde(contrato, Inicio, false).Participaciones.ToDictionary(p => p.Id);
+        filas[raiz.Id].NivelSubcontratacion.Should().Be(0);
+        filas[otra.Id].ParticipacionPadreId.Should().BeNull();
+        filas[hija.Id].ParticipacionPadreId.Should().Be(raiz.Id);
+        filas[hija.Id].NivelSubcontratacion.Should().Be(1);
+        filas[nieta.Id].ParticipacionPadreId.Should().Be(hija.Id);
+        filas[nieta.Id].NivelSubcontratacion.Should().Be(2);
+        filas[nieta.Id].Estado.Should().Be(EstadoParticipacionContrato.Retirada);
+        ContratoAccesoDto.Desde(contrato, Inicio, false, incluirParticipaciones: false).Participaciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Preparar_desde_otra_ficha_solo_reutiliza_el_Centro_y_las_condiciones_estructuradas()
+    {
+        var anterior = ContratoAcceso.Crear(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null,
+            "Nota reservada", ConCupo.ADominio().Valor);
+        anterior.EstablecerContacto("Contacto anterior", "anterior@example.org");
+        var ficha = ContratoAccesoDto.Desde(anterior, Inicio, conNotaInterna: true);
+        var inicio = Inicio.AddMonths(1);
+        var alta = CrearContratoAccesoCommand.DesdeFicha(ficha, _contratista.Id, inicio, inicio.AddMonths(3),
+            ContactoNombre, ContactoCorreo);
+
+        alta.Notas.Should().BeNull();
+        alta.Condiciones.Should().Be(ConCupo with { MotivoCupo = null });
+        new CrearContratoAccesoCommandValidator().Validate(alta).IsValid.Should().BeFalse();
+        var revisada = alta with { Condiciones = alta.Condiciones! with { MotivoCupo = "Aforo revisado" } };
+        new CrearContratoAccesoCommandValidator().Validate(revisada).IsValid.Should().BeTrue();
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(revisada, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var nuevo = _repositorio.Contratos.Should().ContainSingle().Which;
+        nuevo.Id.Should().NotBe(ficha.Id);
+        nuevo.CentroId.Should().Be(ficha.CentroId);
+        nuevo.FechaInicio.Should().Be(inicio);
+        nuevo.ContactoNombre.Should().Be(ContactoNombre);
+        nuevo.ContactoCorreo.Should().Be(ContactoCorreo);
+        nuevo.Participaciones.Should().ContainSingle(p => p.EmpresaContratistaId == _contratista.Id);
+    }
+
+    [Fact]
+    public async Task Copiar_actividades_selecciona_el_dia_de_origen_y_la_previa_usa_solo_la_seleccion_revisada()
+    {
+        var anterior = ContratoAcceso.Crear(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null, null);
+        var ficha = ContratoAccesoDto.Desde(anterior, Inicio, conNotaInterna: false);
+        var baseAlta = CrearContratoAccesoCommand.DesdeFicha(ficha, _contratista.Id, Inicio, null,
+            ContactoNombre, ContactoCorreo);
+        var sinDatos = () => baseAlta.ConActividadesDe(ficha with { Actividades = null }, Inicio);
+        sinDatos.Should().Throw<InvalidOperationException>();
+        var vigente = new ActividadCatalogo("montaje", "Montaje");
+        _catalogoAlta.Actividades.Add(vigente);
+        var segunda = Guid.NewGuid();
+        var actividad = new ActividadContratoDto(Guid.NewGuid(), vigente.Id, Inicio, Inicio, false, Guid.NewGuid());
+        var copia = baseAlta.ConActividadesDe(ficha with
+        {
+            Actividades =
+            [
+                actividad, actividad with { ActividadId = segunda },
+                actividad with { ActividadId = Guid.NewGuid(), Anulada = true },
+                actividad with { ActividadId = Guid.NewGuid(), PrimerDia = Inicio.AddDays(1), UltimoDia = null },
+                actividad with { ActividadId = Guid.NewGuid(), PrimerDia = Inicio.AddDays(-2), UltimoDia = Inicio.AddDays(-1) }
+            ]
+        }, Inicio);
+        var fuera = () => baseAlta.ConActividadesDe(ficha with { Actividades = [actividad], FechaCierreReal = Inicio }, Inicio.AddDays(1));
+        fuera.Should().Throw<ArgumentOutOfRangeException>();
+        var cancelado = () => baseAlta.ConActividadesDe(ficha with
+        {
+            Actividades = [actividad],
+            Estado = EstadoContratoAcceso.Cancelado
+        }, Inicio);
+        cancelado.Should().Throw<InvalidOperationException>();
+        copia.ActividadIds.Should().BeEquivalentTo([vigente.Id, segunda]);
+        var revisada = copia with { ActividadIds = [vigente.Id] };
+        var previa = revisada.PrepararConsultaDeRequisitos("ES");
+        previa.ContratoAccesoId.Should().BeNull();
+        previa.CentroId.Should().Be(_centro.Id);
+        previa.ActividadIds.Should().Equal(vigente.Id);
+        previa.RiesgoIds.Should().BeNull();
+
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(revisada, default);
+        resultado.EsExitoso.Should().BeTrue();
+        var nueva = _actividadesAlta.Lista.Should().ContainSingle().Which;
+        nueva.Id.Should().NotBe(actividad.Id);
+        nueva.ContratoAccesoId.Should().Be(resultado.Valor);
+        nueva.ActividadId.Should().Be(vigente.Id);
+        nueva.AnadidaPorUsuarioId.Should().Be(_usuario);
+        nueva.VigenteHasta.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_actividad_retirada_o_duplicada_impide_el_alta_completa()
+    {
+        var a = new ActividadCatalogo("montaje", "Montaje");
+        var b = new ActividadCatalogo("visita", "Visita");
+        b.Retirar();
+        _catalogoAlta.Actividades.AddRange([a, b]);
+        var solicitud = new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+            ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo)
+        { ActividadIds = [a.Id, b.Id] };
+        var crear = Crear(AlcanceSinAcceso(_cliente.Id));
+        (await crear.Handle(solicitud, default)).Error.Codigo.Should().Be("ActividadContrato.ActividadNoEncontrada");
+        var duplicada = solicitud with { ActividadIds = [a.Id, a.Id] };
+        new CrearContratoAccesoCommandValidator().Validate(duplicada).IsValid.Should().BeFalse();
+        (await crear.Handle(duplicada, default)).EsFallido.Should().BeTrue();
+        _actividadesAlta.Lista.Should().BeEmpty();
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
 
     private CrearContratosAccesoCommand AltaAgrupada(params Guid[] ids) =>
         new(new CrearContratoAccesoCommand(_cliente.Id, ids[0], _contratista.Id, Inicio, Inicio.AddMonths(3), "Turno de mañana",
@@ -557,7 +707,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoExistente();
 
-        var propio = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var propio = await Actualizar(CarteraDeRenovacion())
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), Guid.Empty), CancellationToken.None);
         var ajeno = await Actualizar(AlcanceSinAcceso())
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), Guid.Empty), CancellationToken.None);
@@ -574,7 +724,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoConFin();
 
-        var propio = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var propio = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), Guid.Empty), CancellationToken.None);
         var ajeno = await Renovar(AlcanceSinAcceso())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), Guid.Empty), CancellationToken.None);
@@ -591,7 +741,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoExistente();
 
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Actualizar(CarteraDeRenovacion())
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -607,7 +757,7 @@ public class ContratoAccesoAutorizacionTests
     public async Task Editar_el_fin_sin_ver_las_notas_las_conserva()
     {
         var contrato = ContratoExistente();
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id), notasVisibles: false)
+        var resultado = await Actualizar(CarteraDeRenovacion(), notasVisibles: false)
             .Handle(new(contrato.Id, Inicio, CambioNotasContrato.Conservar, contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -623,7 +773,7 @@ public class ContratoAccesoAutorizacionTests
     public async Task Sin_ver_las_notas_pedir_fijarlas_rechaza_tambien_el_cambio_de_fin(string? valor)
     {
         var contrato = ContratoExistente();
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id), notasVisibles: false)
+        var resultado = await Actualizar(CarteraDeRenovacion(), notasVisibles: false)
             .Handle(new(contrato.Id, Inicio, CambioNotasContrato.Fijar(valor), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.NotasNoVisibles");
@@ -637,7 +787,7 @@ public class ContratoAccesoAutorizacionTests
     public async Task Vaciar_las_notas_visibles_no_cambia_su_visibilidad()
     {
         var contrato = ContratoExistente();
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Actualizar(CarteraDeRenovacion())
             .Handle(new(contrato.Id, null, CambioNotasContrato.Fijar(null), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -659,7 +809,7 @@ public class ContratoAccesoAutorizacionTests
         else
             contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
 
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Actualizar(CarteraDeRenovacion())
             .Handle(new(contrato.Id, Inicio, CambioNotasContrato.Fijar(null), cerrado ? contrato.Version : version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(cerrado ? "ContratoAcceso.TransicionNoPermitida" : ConcurrenciaOptimista.CodigoConflicto);
@@ -674,8 +824,9 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var resultado = await new ActualizarContratoAccesoCommandHandler(
-                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite(),
-                new PoliticaNotaInternaFalsa(true), new TransaccionDeComandoFalsa())
+                _repositorio, CarteraDeRenovacion(), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite(),
+                new PoliticaNotaInternaFalsa(true), new TransaccionDeComandoFalsa(),
+                new InvalidadorAlcanceInerte(), ConsultasDeEdicion(), new Configuracion.TenantActualFijo(_tenant))
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
@@ -688,7 +839,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoExistente();
 
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Actualizar(CarteraDeRenovacion())
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(-1), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
@@ -704,7 +855,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
         var posterior = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(20));
 
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Actualizar(CarteraDeRenovacion())
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), CambioNotasContrato.Fijar("Cambiada"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
@@ -926,12 +1077,66 @@ public class ContratoAccesoAutorizacionTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_fin_o_cupos_revalida_el_Centro_al_obtener_el_bloqueo(bool cambiaFin)
+    {
+        var contrato = ContratoConFin();
+        var fin = contrato.FechaFin;
+        var centros = new List<Guid> { _centro.Id };
+        var cartera = new AlcanceDatosServiceFalso(false, [_cliente.Id], centroIdsVisibles: centros);
+        var retirar = new RetirarCentroAlReleer(centros);
+        var usuario = new CurrentUserServiceFalso(_usuario);
+        var permiso = new AutorizacionInboundQuePermite();
+        var tenant = new Configuracion.TenantActualFijo(_tenant);
+        var tx = new TransaccionDeComandoFalsa();
+        var resultado = cambiaFin
+            ? await new ActualizarContratoAccesoCommandHandler(_repositorio, cartera, _unitOfWork, usuario, AntesDelInicio,
+                permiso, new PoliticaNotaInternaFalsa(true), tx, retirar, ConsultasDeEdicion(), tenant)
+                .Handle(new(contrato.Id, Inicio.AddDays(60), CambioNotasContrato.Fijar("Otra"), contrato.Version), default)
+            : await new FijarCondicionesContratoAccesoCommandHandler(_repositorio, cartera, _unitOfWork, permiso, tx,
+                retirar, ConsultasDeEdicion(), tenant, usuario).Handle(new(contrato.Id, ConCupo, contrato.Version), default);
+
+        centros.Should().BeEmpty();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.FechaFin.Should().Be(fin);
+        contrato.HistorialVigencia.Should().BeEmpty();
+        contrato.CupoTrabajadores.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Renovar_no_guarda_si_se_pierde_el_Centro_al_obtener_el_bloqueo()
+    {
+        var contrato = ContratoConFin();
+        var centros = new List<Guid> { _centro.Id };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: centros);
+        var resultado = await Renovar(cartera, invalidador: new RetirarCentroAlReleer(centros))
+            .Handle(new(contrato.Id, Inicio.AddDays(60), contrato.Version), default);
+
+        centros.Should().BeEmpty();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.HistorialVigencia.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    private sealed class RetirarCentroAlReleer(List<Guid> centros) : IInvalidadorAlcance
+    {
+        private int _lecturas;
+        public void Invalidar()
+        {
+            if (++_lecturas == 2)
+                centros.Clear();
+        }
+    }
+
     [Fact]
     public async Task Renovar_dentro_del_alcance_amplia_el_fin_lo_deja_en_el_historial_y_guarda()
     {
         var contrato = ContratoConFin();
 
-        var resultado = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -949,7 +1154,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoConFin();
 
-        var resultado = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(30), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
@@ -963,7 +1168,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoConFin();
         contrato.Finalizar(Inicio.AddDays(5));
 
-        var resultado = await Renovar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -977,7 +1182,9 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoConFin();
 
         var resultado = await new RenovarContratoAccesoCommandHandler(
-                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite())
+                _repositorio, CarteraDeRenovacion(), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio,
+                new AutorizacionInboundQuePermite(), new ContratosAccesoQueryContextFalso(), new Configuracion.TenantActualFijo(_tenant), new TransaccionDeComandoFalsa(),
+                new InvalidadorAlcanceInerte())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
@@ -1132,7 +1339,7 @@ public class ContratoAccesoAutorizacionTests
         contrato.FechaCierreReal.Should().Be(Inicio.AddDays(5));
         ContratoAccesoDto.Desde(contrato, Inicio, conNotaInterna: false).Estado.Should().Be(EstadoContratoAcceso.Finalizado);
 
-        (await Renovar(AlcanceSinAcceso(_cliente.Id))
+        (await Renovar(CarteraDeRenovacion())
             .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), contrato.Version), CancellationToken.None))
             .Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida", "un Finalizado no se renueva");
         contrato.FechaFin.Should().Be(Inicio.AddDays(30));
@@ -1145,8 +1352,9 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
 
         var resultado = await new ActualizarContratoAccesoCommandHandler(
-                _repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite(),
-                new PoliticaNotaInternaFalsa(true), new TransaccionDeComandoFalsa())
+                _repositorio, CarteraDeRenovacion(), _unitOfWork, new CurrentUserServiceFalso(null), AntesDelInicio, new AutorizacionInboundQuePermite(),
+                new PoliticaNotaInternaFalsa(true), new TransaccionDeComandoFalsa(),
+                new InvalidadorAlcanceInerte(), ConsultasDeEdicion(), new Configuracion.TenantActualFijo(_tenant))
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, null, CambioNotasContrato.Fijar("Solo la nota"), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -1161,7 +1369,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoConFin();
         contrato.Suspender();
 
-        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await Actualizar(CarteraDeRenovacion())
             .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(90), CambioNotasContrato.Fijar("Nota"), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida", "la vía para ampliar el fin de un Suspendido es Renovar");
@@ -1176,7 +1384,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
         contrato.Finalizar(Inicio.AddDays(5));
 
-        var resultado = await FijarCondiciones(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await FijarCondiciones(CarteraDeRenovacion())
             .Handle(new FijarCondicionesContratoAccesoCommand(contrato.Id, ConCupo, contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -1218,7 +1426,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoExistente();
 
-        var resultado = await FijarCondiciones(AlcanceSinAcceso(_cliente.Id))
+        var resultado = await FijarCondiciones(CarteraDeRenovacion())
             .Handle(new FijarCondicionesContratoAccesoCommand(contrato.Id, ConCupo, contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -1236,7 +1444,7 @@ public class ContratoAccesoAutorizacionTests
     {
         // Un éxito sin cambio no dejaría fila de auditoría: EF no actualiza la fila y el interceptor consume la marca.
         var contrato = ContratoExistente();
-        var manejador = FijarCondiciones(AlcanceSinAcceso(_cliente.Id));
+        var manejador = FijarCondiciones(CarteraDeRenovacion());
         (await manejador.Handle(new FijarCondicionesContratoAccesoCommand(contrato.Id, ConCupo, contrato.Version), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         ((IAccionAuditoriaPropia)contrato).ConsumirAccionAuditoria();
@@ -1256,7 +1464,7 @@ public class ContratoAccesoAutorizacionTests
         var comando = new FijarCondicionesContratoAccesoCommand(contrato.Id, new CondicionesContratoAccesoDatos(CupoTrabajadores: 4), contrato.Version);
 
         new FijarCondicionesContratoAccesoCommandValidator().Validate(comando).IsValid.Should().BeFalse();
-        var resultado = await FijarCondiciones(AlcanceSinAcceso(_cliente.Id)).Handle(comando, CancellationToken.None);
+        var resultado = await FijarCondiciones(CarteraDeRenovacion()).Handle(comando, CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CondicionesInvalidas");
         contrato.CupoTrabajadores.Should().BeNull();
@@ -1436,6 +1644,7 @@ public class ContratoAccesoAutorizacionTests
     private ContratoAcceso ContratoConFin()
     {
         var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, Inicio.AddDays(30), "Nota");
+        TenantDeEntidad.Fijar(contrato, _tenant);
         _repositorio.Agregar(contrato);
         return contrato;
     }
@@ -1571,6 +1780,9 @@ public class ContratoAccesoAutorizacionTests
         var activo = Crear(hoy);
         var suspendido = Crear(hoy.AddDays(30));
         suspendido.Suspender();
+        var vencido = Crear(hoy.AddDays(-1));
+        var suspendidoVencido = Crear(hoy.AddDays(-1));
+        suspendidoVencido.Suspender();
         var finalizado = Crear(fin);
         finalizado.Finalizar(hoy);
         var suspendidoFinalizado = Crear(fin);
@@ -1583,10 +1795,15 @@ public class ContratoAccesoAutorizacionTests
         var fueraDeCartera = ContratoAcceso.Crear(_otroCliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, fin, null);
         var contexto = new ContratosAccesoQueryContextFalso();
         contexto.ListaContratos.AddRange([activo, suspendido, finalizado, suspendidoFinalizado, cancelado, rechazado,
-            Crear(null), Crear(fin, pendiente: true), Crear(hoy.AddDays(-1)), Crear(hoy.AddDays(31)), fueraDeCartera]);
+            Crear(null), Crear(fin, pendiente: true), vencido, suspendidoVencido, Crear(hoy.AddDays(31)), fueraDeCartera]);
         var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
 
         var listado = await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None);
+        listado.Take(2).Select(c => c.Id).Should().BeEquivalentTo([vencido.Id, suspendidoVencido.Id]);
+        listado.Where(c => c.VencidoSinCierre).Select(c => c.Id).Should().BeEquivalentTo([vencido.Id, suspendidoVencido.Id]);
+        var vencidos = await handler.Handle(new ObtenerContratosAccesoQuery { SoloVencidosSinCierre = true }, default);
+        vencidos.Select(c => c.Id).Should().Equal(listado.Take(2).Select(c => c.Id));
+        vencidos.Single(c => c.Id == suspendidoVencido.Id).Estado.Should().Be(EstadoContratoAcceso.Suspendido);
         var previstosPorLaWeb = listado.Where(c => c.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
             && c.FechaFin is { } fechaFin && fechaFin >= hoy && fechaFin.DayNumber - hoy.DayNumber <= 30);
         var resultado = await handler.Handle(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true), CancellationToken.None);

@@ -15,7 +15,9 @@ public class LectorCredencialesTecEnBase(CaeManagerDbContext dbContext) : ILecto
 {
     public async Task<IReadOnlyList<CredencialTecDto>> CredencialesAsync(CancellationToken cancellationToken = default)
     {
-        var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"SELECT * FROM app_inbound_tec_credenciales()").ToListAsync(cancellationToken);
+        // La función determina la vigencia con now() y fecha los datos con clock_timestamp().
+        // Una transacción iniciada antes de medianoche no debe devolver la vigencia de ayer.
+        var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"""SELECT * FROM public.app_inbound_tec_credenciales() f WHERE (f."FechaDatosUtc" AT TIME ZONE 'Europe/Madrid')::date = (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date""").ToListAsync(cancellationToken);
 
         return filas
             .Select(f => new CredencialTecDto(

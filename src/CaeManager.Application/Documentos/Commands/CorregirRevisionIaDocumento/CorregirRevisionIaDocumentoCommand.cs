@@ -90,7 +90,8 @@ public class CorregirRevisionIaDocumentoCommandHandler(
 
         // El UPDATE de EF bloquea la fila del Documento en la misma transacción que resuelve la revisión.
         // Los veredictos Inbound esperan a esa transacción antes de comparar las fechas.
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+            return Result.Fallo(error);
         await publisher.Publish(new DocumentacionCambiadaEvent(revision.DocumentoId), cancellationToken);
 
         return Result.Exito();

@@ -22,7 +22,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// con el mismo resultado que en la lista completa; uno que no existe, vacío; y un requisito de salud no filtra ni la conclusión
 /// médica ni su fecha. Los datos son ficticios.
 /// </summary>
-public class EvaluadorAptitudInboundTests
+public partial class EvaluadorAptitudInboundTests
 {
     // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
     private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);

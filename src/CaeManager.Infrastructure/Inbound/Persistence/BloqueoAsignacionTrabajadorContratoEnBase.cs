@@ -12,7 +12,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <see cref="IBloqueoAsignacionTrabajadorContrato"/> toma primero el cerrojo de la pareja y en otra sentencia bloquea
 /// las filas sin retirar. Así ve incluso una reasignación confirmada mientras esperaba el cerrojo.
 /// <para>
-/// FOR SHARE y no FOR UPDATE: dos subidas del mismo Trabajador no se esperan entre sí; sí esperan, en los dos sentidos, el
+/// FOR SHARE y no FOR UPDATE: dos subidas del mismo Trabajador solo se esperan entre sí si son del mismo tipo
+/// (<see cref="SerializarOriginalAsync"/>); sí esperan, en los dos sentidos, el
 /// UPDATE de la retirada y el FOR UPDATE de la decisión del Tenant TCE. El runtime puede bloquear la fila porque tiene UPDATE
 /// sobre dos de sus columnas (las de la retirada). La RLS limita las filas al Tenant activo.
 /// </para>
@@ -28,22 +29,51 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
 {
     public Task<Result> EjecutarConAsignacionBloqueadaAsync(
         Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        EjecutarAsync(ct => BloquearAsignacionAsync(contratoAccesoId, trabajadorId, ct), operacion, cancellationToken);
+
+    public Task<Result> EjecutarConLecturaReservadaAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(_ => Task.CompletedTask, operacion, cancellationToken);
+
+    // Orden: pareja de la asignación, este candado, fila del original y candado de altas de Empresa. Solo lo toman las subidas.
+    public async Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.AsignacionBloqueada is null)
+            throw new InvalidOperationException("El candado del original se toma dentro de la transacción de la subida.");
+        var clave = $"inbound.original_tec:{sujetoId}:{tipoDocumentoId}";
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
+
+    private Task<Result> EjecutarAsync(
+        Func<CancellationToken, Task> bloquear, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
         // El llamador publica la evaluación de Visitas y B-12 al volver. Necesita que el COMMIT ya haya terminado.
         if (dbContext.Database.CurrentTransaction is not null)
-            throw new InvalidOperationException("La subida del Trabajador necesita su propia transacción.");
+            throw new InvalidOperationException("La subida necesita su propia transacción.");
 
         return (transaccion ?? new TransaccionDeComando(dbContext)).EjecutarAsync(
-            ct => BloquearYEjecutarAsync(contratoAccesoId, trabajadorId, operacion, ct), cancellationToken);
+            ct => ReservarYEjecutarAsync(bloquear, operacion, ct), cancellationToken);
     }
 
-    private async Task<Result> BloquearYEjecutarAsync(
-        Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
+    private async Task BloquearAsignacionAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken)
+    {
+        await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
+              WHERE "ContratoAccesoId" = {contratoAccesoId} AND "TrabajadorId" = {trabajadorId} AND "RetiradaEnUtc" IS NULL
+              ORDER BY "Id" FOR SHARE
+             """, cancellationToken);
+    }
+
+    private async Task<Result> ReservarYEjecutarAsync(
+        Func<CancellationToken, Task> bloquear, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
         // Reservar por EF dentro de cada intento, antes de que una retirada o un rechazo pueda ocupar
         // la última conexión esperando nuestros bloqueos. X-2 aún no abre su transacción de lectura.
-        // Cada subida de un Trabajador necesita dos conexiones. Si las primeras ocupan todo el conjunto,
+        // Cada subida necesita dos conexiones. Si las primeras ocupan todo el conjunto,
         // las subidas esperan aquí sin bloquear asignaciones. El intento que agota el plazo falla sin escribir
         // y libera su primera conexión. EF puede reintentarlo hasta 6 veces ante una TimeoutException o una
         // NpgsqlException transitoria, como la que lanza el pool al agotarse el plazo.
@@ -52,13 +82,7 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
         await conexion.OpenAsync(cancellationToken);
         try
         {
-            await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
-            await dbContext.Database.ExecuteSqlAsync(
-                $"""
-                 SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
-                  WHERE "ContratoAccesoId" = {contratoAccesoId} AND "TrabajadorId" = {trabajadorId} AND "RetiradaEnUtc" IS NULL
-                  ORDER BY "Id" FOR SHARE
-                 """, cancellationToken);
+            await bloquear(cancellationToken);
 
             dbContext.AsignacionBloqueada = (dbContext.Database.CurrentTransaction!.TransactionId, lectura);
             var resultado = await operacion(cancellationToken);

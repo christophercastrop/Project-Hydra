@@ -86,6 +86,12 @@ public static class InfrastructureServiceCollectionExtensions
         return services;
     }
 
+    internal static void AgregarAvisosSucesoInbound(this IServiceCollection services)
+    {
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IPropuestasAvisoSuceso, SucesosPreventivosCentro>();
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Application.Inbound.AccesoFisico.Presentes.SuscriptorAvisosSuceso>();
+    }
+
     internal static void AgregarCumplimientoInbound(this IServiceCollection services)
     {
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
@@ -102,6 +108,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TenantRlsConnectionInterceptor>();
         // Solo medición (Server-Timing): cuentan comandos y aperturas en el CosteCarga del scope.
         services.AddScoped<MedicionCosteComandosInterceptor>();
+        services.AddSingleton(new CaeManager.Application.Inbound.Requisitos.EscrituraHistorialRequisitos(
+            configuration.GetValue<bool>(CaeManager.Application.Inbound.Requisitos.EscrituraHistorialRequisitos.Clave)));
         services.AddScoped<MedicionCosteConexionesInterceptor>();
         services.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.DetectorCambiosEstadoInterceptor>();
         services.AddScoped<CaeManager.Infrastructure.EstadoMaterializado.RecalculoEstadoEnLinea>();
@@ -520,6 +528,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.PerfilesTrabajador.ICorreccionPerfilTrabajadorRepository, CorreccionPerfilTrabajadorRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IConsentimientoLecturaRepository, ConsentimientoLecturaRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IDecisionesTenantTecRepository, DecisionesTenantTecRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IPropuestasSubcontratacionTec, PropuestasSubcontratacionTec>();
         services.AddScoped<CaeManager.Domain.Inbound.ControlAcceso.IUsuarioControlAccesoCentroRepository, UsuarioControlAccesoCentroRepository>();
         services.AddScoped<IPlantillaRequisitosEventoRepository, PlantillaRequisitosEventoRepository>();
         services.AddScoped<CaeManager.Domain.Tenants.ITenantRepository, TenantRepository>();
@@ -536,6 +545,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IExcepcionRequisitoRepository, ExcepcionRequisitoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IAjusteRequisitoContratoRepository, AjusteRequisitoContratoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IActividadContratoRepository, ActividadContratoRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Excepciones.ISolicitudesExcepcionAcceso, SolicitudesExcepcionAcceso>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Riesgos.IRiesgosContrato, RiesgosContrato>();
         services.AddScoped<IAsignacionOperadorDelegadoRepository, AsignacionOperadorDelegadoRepository>();
         services.AddScoped<CaeManager.Domain.Operaciones.ISolicitudIncorporacionCarteraRepository, SolicitudIncorporacionCarteraRepository>();
         services.AddScoped<CaeManager.Domain.Tenants.IEncargoAdministracionRepository, EncargoAdministracionRepository>();
@@ -590,6 +601,7 @@ public static class InfrastructureServiceCollectionExtensions
             CaeManager.Application.CapacidadesTenant.AutoridadCapacidadesTenant>();
         services.AddScoped<CaeManager.Application.Reclamaciones.IReclamacionesQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Contactos.IContactoAgendaRepository, ContactoAgendaRepository>();
+        services.AddScoped<INombresDeEmpresaPropia, CaeManager.Application.Contactos.NombresDeEmpresaPropia>();
         services.AddScoped<CaeManager.Application.Contactos.IContactosAgendaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Comunicaciones.ISugerenciaGestionCorreoRepository, SugerenciaGestionCorreoRepository>();
         services.AddScoped<CaeManager.Domain.Comunicaciones.IDetalleSugerenciaGestionCorreoRepository, DetalleSugerenciaGestionCorreoRepository>();
@@ -817,6 +829,20 @@ public static class InfrastructureServiceCollectionExtensions
         // Encargo pleno (2026-10-15): si el Tenant propietario tiene Administrador propio que pueda actuar.
         services.AddScoped<CaeManager.Application.Tenants.ITenantConAdministradorPropio, TenantConAdministradorPropioEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorDocumentosInbound, LectorDocumentosInboundEnBase>();
+        HashSet<Guid> LeerTenantsSombra() => configuration.GetSection("Inbound:Validacion:TenantsSombra").GetChildren()
+            .Select(c => Guid.TryParse(c.Value, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty).ToHashSet();
+        var colaInicio = new CaeManager.Application.Inbound.ContratosAcceso.Informes.DisponibilidadColaInicioInbound(
+            () => configuration[CaeManager.Application.Inbound.ContratosAcceso.Informes.DisponibilidadColaInicioInbound.Clave]);
+        services.AddSingleton(colaInicio);
+        if (colaInicio.Habilitada && LeerTenantsSombra().Count > 0)
+        {
+            services.AddSingleton(new CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TenantsSombraInbound(
+                () => colaInicio.Habilitada ? LeerTenantsSombra() : new HashSet<Guid>()));
+            services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IRegistroSombraInbound, RegistroSombraInbound>();
+            services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IInformeSombraInbound, InformeSombraInbound>();
+            services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.CapturaSombraInbound>();
+        }
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ISerializacionFechasDocumentoOriginal,
             SerializacionFechasDocumentoOriginal>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IProteccionLoteInbound,
@@ -841,9 +867,16 @@ public static class InfrastructureServiceCollectionExtensions
         // Bloqueo del atajo (DECISION_LOG 2026-12-06): FOR SHARE de la Empresa contratista frente al FOR UPDATE del cambio de CIF.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IBloqueoEmpresaContratistaDelAtajo, CaeManager.Infrastructure.Inbound.Persistence.BloqueoEmpresaContratistaDelAtajoEnBase>();
         // Lectura inversa X-2 (demo Inbound, P1): los requisitos que los Tenants TCE piden al Tenant TEC del contexto firmado.
+        services.AddScoped<CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound>();
+        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.ILectorArchivoFormularioCentroTec, LectorArchivoFormularioCentroTecEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.ICompositorFormularioCentroPdf,
+            CaeManager.Infrastructure.Inbound.FormulariosCentro.CompositorFormularioCentroPdf>();
+        services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorFormulariosCentroTec, LectorFormulariosCentroTecEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ReferenciasCorreccionTec>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IEvidenciaInboundRepository, EvidenciaInboundRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IVeredictoInboundRepository, VeredictoInboundRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IRevalidacionInboundRepository, RevalidacionInboundRepository>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.ICredencialAccesoRepository, CredencialAccesoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IRegistroAccesoRepository, RegistroAccesoRepository>();
@@ -877,7 +910,22 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.IngresosTec.ILectorIngresosTec, LectorIngresosTecEnBase>();
         // B-29: Información del Centro. El Tenant TCE la escribe y la lee en su propio Tenant; el Tenant TEC la lista, la
         // descarga y la acusa por las funciones definer app_inbound_tec_*informacion_centro.
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ICuestionariosInduccionCentro, CuestionariosInduccionCentro>();
         services.AddScoped<CaeManager.Domain.Inbound.InformacionCentro.IDocumentoInformacionCentroRepository, DocumentoInformacionCentroRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IInspectorDevolucionCentro,
+            CaeManager.Infrastructure.Inbound.FormulariosCentro.InspectorDevolucionCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IDevolucionesFormularioCentroTec, DevolucionesFormularioCentroTec>();
+        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IGeneracionesFormularioCentroTec, GeneracionesFormularioCentroTec>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorPlanificacionCentro, PlanificacionCentro>();
+        services.AgregarAvisosSucesoInbound();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ISucesosPreventivosCentro, SucesosPreventivosCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorSucesosCentro, SucesosPreventivosCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IPlanificacionCentro, PlanificacionCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.IMatricesConcurrenciaCentro, MatricesConcurrenciaCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.Presentes.ILectorMatrizConcurrencia>(
+            sp => sp.GetRequiredService<CaeManager.Application.Inbound.AccesoFisico.Presentes.IMatricesConcurrenciaCentro>());
+        services.AddScoped<CaeManager.Application.Inbound.FormulariosCentro.IPublicacionesFormularioCentro, PublicacionesFormularioCentro>();
+        services.AddScoped<CaeManager.Application.Inbound.ConfiguracionCentro.ILectorPreparacionCentro, LectorPreparacionCentro>();
         services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ILectorInformacionCentroTec, LectorInformacionCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Tenants.Logo.IAutorizacionLogoTenant,

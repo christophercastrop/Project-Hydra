@@ -264,6 +264,9 @@ public class ReglasDeNegocioSinCopiasTests
         // La segunda lectura es CondicionesDeRequisitosAsync, la misma condición para el estado materializado (PR 3), que
         // copia el «bloquea el acceso» de cada par sin decidir un bloqueo nuevo.
         ["src/CaeManager.Application/Centros/EvaluacionDeAccesoPorCentroService.cs"] = 2,
+        // RequerimientoTecDto ya contiene el efecto consolidado por las capas de Inbound.
+        // El plan copia el indicador para ordenar tareas. No lee TipoDocumentoCentro ni decide la aptitud.
+        ["src/CaeManager.Application/Inbound/AutorizacionesLectura/Queries/ObtenerRequerimientosTec/ObtenerPlanDocumentalTecQuery.cs"] = 1,
         // El semáforo del Centro ya no lee BloqueaAcceso: «Bloqueado» es un estado del Trabajador (2026-10-03) y el Centro solo
         // lo está por la plataforma del Cliente empresarial (D-7). Por eso no figura aquí.
     };

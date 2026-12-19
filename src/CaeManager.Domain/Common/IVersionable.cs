@@ -24,3 +24,10 @@ public interface IVersionable
 {
     Guid Version { get; }
 }
+
+/// <summary>Una raíz que marca elementos de su agregado con la versión provisional de una edición.
+/// Tras renovar el token al guardar, sincroniza únicamente los elementos de esa edición.</summary>
+public interface IPropagaVersionDeEdicion : IVersionable
+{
+    void SincronizarVersionDeEdicion(Guid provisional);
+}

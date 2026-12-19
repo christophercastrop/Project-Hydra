@@ -11,6 +11,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
@@ -36,7 +37,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             | BindingFlags.Public | BindingFlags.NonPublic);
         metodos.Where(m => m.Name != "MapearLecturaDocumentalInbound").Should()
             .OnlyContain(m => m.IsPrivate || (m.IsFamily && !m.IsStatic));
-        foreach (var nombre in new[] { "app_inbound_autorizacion_del_contrato", "app_inbound_documentos_autorizados" })
+        foreach (var nombre in new[] { "app_inbound_autorizacion_del_contrato", "app_inbound_documentos_autorizados_v2" })
         {
             var funcion = db.Model.GetDbFunctions().Single(f => f.Schema == "public" && f.Name == nombre);
             var marcador = funcion.MethodInfo!;
@@ -169,7 +170,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         (await ColaDeLaMuestraAsync(ids, cartera, consultas)).Should().BeEmpty();
         consultas.Should().HaveCount(6);
         ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
-        consultas.Should().NotContain(sql => sql.Contains("app_inbound_documentos_autorizados"));
+        consultas.Should().NotContain(sql => sql.Contains("app_inbound_documentos_autorizados_v2"));
         (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
             [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id],
             "ni el contrato fuera de cartera ni la lectura tras la revocación dejan traza");
@@ -248,7 +249,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 
         var entregado = await lector.DocumentosAutorizadosAsync(ids);
 
-        consultas.Count(c => c.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal)).Should().Be(2);
+        consultas.Count(c => c.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal)).Should().Be(2);
         entregado.Keys.Should().BeEquivalentTo(ids);
         entregado[_vigente.Id].Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa, _deTrabajador]);
         entregado[_sinAutorizacion.Id].Select(d => d.DocumentoId).Should().Equal(_deEmpresa);
@@ -303,7 +304,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         fallo.MessageText.Should().Be("Fallo provocado en la traza del segundo contrato");
         entregado.Should().BeNull();
         if (tamanoLote == 1)
-            consultas.Count(c => c.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal))
+            consultas.Count(c => c.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal))
                 .Should().Be(1, "el primer lote se ejecutó antes de fallar el segundo");
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty(
             "un bucle de lecturas individuales habría confirmado la primera traza antes del fallo");
@@ -341,7 +342,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             CancellationToken cancellationToken = default)
         {
             var autoriza = command.CommandText.Contains("app_inbound_autorizacion_del_contrato", StringComparison.Ordinal);
-            if (!autoriza && !command.CommandText.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal))
+            if (!autoriza && !command.CommandText.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal))
                 return ValueTask.FromResult(result);
 
             command.Parameters.Count.Should().BeInRange(1, 65_535);
@@ -388,7 +389,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("app_inbound_documentos_autorizados", StringComparison.Ordinal))
+            if (command.CommandText.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal))
             {
                 consentimiento.Revocar(usuario, DateTime.UtcNow);
                 await tec.SaveChangesAsync(cancellationToken);
@@ -398,19 +399,45 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         }
     }
 
+    [Fact]
+    public async Task Simular_plazos_solo_prioriza_pares_visibles_y_no_duplica_el_listado_entre_Tenants()
+    {
+        Guid[] ids = [_vigente.Id];
+        var cartera = new AlcanceDatosServiceFalso();
+        var normal = await ColaDeLaMuestraAsync(ids, cartera);
+        normal.Should().HaveCount(2).And.OnlyContain(f => f.PreviaPlazo == null);
+        var trabajador = normal.Single(f => f.DocumentoOrigenId == _deTrabajador);
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var inicio = DateTime.UtcNow;
+        contexto.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(new(_vigente.Id, _deTrabajador),
+            trabajador.TrabajadorId, trabajador.TipoDocumentoId, inicio, trabajador.SubidoUtc));
+        await contexto.SaveChangesAsync();
+        var regla = new SimulacionPlazosValidacionInbound(InicioPlazoValidacionInbound.Indexacion,
+            TimeSpan.FromHours(5), TimeSpan.FromHours(1), [new(_vigente.Id, _deTrabajador, trabajador.SubidoUtc),
+                new(_sinAutorizacion.Id, _deEmpresa, normal.Single(f => f.DocumentoOrigenId == _deEmpresa).SubidoUtc)]);
+        var simulada = await ColaDeLaMuestraAsync(ids, cartera, simulacion: regla);
+        simulada.Select(d => d.DocumentoOrigenId).Should().Equal(_deTrabajador, _deEmpresa);
+        simulada[0].PreviaPlazo!.Urgente.Should().BeTrue();
+        simulada[0].PreviaPlazo!.LimiteUtc.Should().BeCloseTo(inicio.AddHours(1), TimeSpan.FromMilliseconds(1));
+        simulada[1].PreviaPlazo!.Urgente.Should().BeFalse();
+        simulada[1].PreviaPlazo!.PlazoAgotado.Should().BeNull();
+        (await AccesosEnElTenantPropietarioAsync()).Where(a => a.ContratoAccesoId == _vigente.Id
+            && a.Tipo == TipoAccesoLecturaInbound.Listado).Should().HaveCount(2);
+    }
+
     private async Task<IReadOnlyList<DocumentoPendienteInboundDto>> ColaDeLaMuestraAsync(Guid[] ids, AlcanceDatosServiceFalso cartera,
-        List<string>? consultas = null)
+        List<string>? consultas = null, SimulacionPlazosValidacionInbound? simulacion = null)
     {
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
         await using var db = Contexto(_lector.Id, usuarioActual: usuario, consultas: consultas);
         var handler = new ObtenerColaValidacionInboundQueryHandler(
             new ContratosDeLaMuestra(db, ids), cartera, usuario, new LectorDocumentosInboundEnBase(db),
-            db, db, db, db, db, new AutorizacionInboundQuePermite(), db);
-        return await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+            db, db, db, db, db, new AutorizacionInboundQuePermite(), db, indice: db);
+        return await handler.Handle(new ObtenerColaValidacionInboundQuery { SimularPlazos = simulacion }, CancellationToken.None);
     }
 
     [Fact]
-    public async Task La_cola_hace_siete_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
+    public async Task La_cola_hace_ocho_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
     {
         var ids = new[] { _vigente.Id, _sinAutorizacion.Id, _caducada.Id, _sinEmpresa.Id, _revocada.Id };
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
@@ -456,9 +483,10 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
                     [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador)]);
                 referencia ??= cola;
                 cola.Should().BeEquivalentTo(referencia);
-                consultas.Should().HaveCount(7);
+                consultas.Should().HaveCount(8);
+                consultas[7].Should().Contain("\"ContratosAcceso\"").And.Contain("\"Version\"");
                 ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
-                ComprobarFuncionCorrelacionada(consultas[6], "app_inbound_documentos_autorizados");
+                ComprobarFuncionCorrelacionada(consultas[6], "app_inbound_documentos_autorizados_v2");
 
                 trazas.AddRange(contratos);
                 var accesos = await AccesosEnElTenantPropietarioAsync();
@@ -479,14 +507,15 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     // Solo acota los datos de entrada. La consulta conserva los filtros de EF y el lector entre Tenants.
     private sealed class ContratosDeLaMuestra(IContratosAccesoQueryContext contexto, Guid[] ids) : IContratosAccesoQueryContext
     {
+        public bool HayTransaccionAbierta => contexto.HayTransaccionAbierta;
         public IQueryable<ContratoAcceso> ContratosAcceso => contexto.ContratosAcceso.Where(c => ids.Contains(c.Id));
         public IQueryable<Guid> CentrosVigentes => contexto.CentrosVigentes;
         public IQueryable<ActividadContrato> ActividadesContrato => contexto.ActividadesContrato;
         public IQueryable<RiesgoContrato> RiesgosContrato => contexto.RiesgosContrato;
         public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
             Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-            bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null) =>
-            contexto.ListarAsignacionesConfirmadasAsync(tenantTecId, centroId, trabajadorId, cancellationToken, cotejarIdentidad, evidenciaParaEmitir);
+            bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null) =>
+            contexto.ListarAsignacionesConfirmadasAsync(tenantTecId, centroId, trabajadorId, cancellationToken, cotejarIdentidad, evidenciaParaEmitir, contratosVisibles);
         public Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default) =>
             contexto.EnInstantaneaDeLecturaAsync(lectura, cancellationToken);
     }

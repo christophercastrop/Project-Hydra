@@ -20,8 +20,7 @@ public sealed record CondicionesContratoAcceso
     public const int NivelSubcontrataMaximo = 5;
 
     /// <summary>
-    /// Nivel que el alta propone (DECISION_LOG 3585: el valor por defecto es 3). Solo es la propuesta del formulario: un
-    /// contrato con el nivel en null sigue «sin fijar» y aquí no se interpreta como 3; esa lectura, si procede, la hará B-19.
+    /// Nivel que el alta propone y que rige al dejar el máximo sin fijar.
     /// </summary>
     public const int NivelSubcontrataPorDefecto = 3;
 
@@ -32,6 +31,7 @@ public sealed record CondicionesContratoAcceso
     public TipoContratoAcceso? Tipo { get; }
     public PropiaActividadContrato? PropiaActividad { get; }
     public int? NivelMaxSubcontrata { get; }
+    public int NivelMaximoEfectivo => NivelMaxSubcontrata ?? NivelSubcontrataPorDefecto;
     public int? CupoTrabajadores { get; }
     public int? CupoSubcontratas { get; }
     public string? MotivoCupo { get; }

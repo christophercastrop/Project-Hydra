@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -20,6 +21,7 @@ using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
@@ -56,6 +58,7 @@ public partial class ComprobarCredencialTests
     private readonly FirmanteFalso _firmante = new();
     private readonly TrazasFalsas _trazas = new();
     private readonly ContratoAcceso _contrato;
+    private readonly IndiceFalso _indice = new();
     private readonly PlantillaRequisitos _delCentro;
     private readonly TipoDocumento _formacion;
     private readonly TipoDocumento _aptitud;
@@ -139,6 +142,48 @@ public partial class ComprobarCredencialTests
         bloqueada.RequisitosPendientes.Should().ContainSingle().Which.ConsulteACoordinacion.Should().BeTrue();
     }
 
+    private sealed class RelojDePorteria : TimeProvider
+    {
+        public DateTimeOffset Instante { get; set; } = new(2026, 11, 17, 22, 59, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Instante;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_pase_vence_durante_el_escaneo_solo_puede_cerrar_una_entrada_abierta(bool dentro)
+    {
+        EnRegla();
+        var token = Token(fechaMaxima: new DateOnly(2026, 11, 17));
+        if (dentro)
+            (await Entrar(token)).EsExitoso.Should().BeTrue();
+        var reloj = new RelojDePorteria();
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            _contratos.AlLeerAsignaciones = null;
+            reloj.Instante = reloj.Instante.AddMinutes(2);
+        };
+        var respuesta = await Comprobar(token, relojEscaneo: reloj);
+        respuesta.EsExitoso.Should().BeTrue();
+        respuesta.Valor.Should().BeEquivalentTo(dentro
+            ? ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z")
+            : ComprobacionCredencialDto.NoValida);
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be(dentro
+            ? "{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}"
+            : "{\"Resultado\":\"CredencialNoValida\"}");
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_dia_al_auditar_no_entrega_la_autorizacion_del_dia_anterior_ni_duplica_la_traza()
+    {
+        EnRegla();
+        var reloj = new RelojDePorteria();
+        _trazas.AlGuardar = () => reloj.Instante = reloj.Instante.AddMinutes(2);
+        var resultado = await Comprobar(Token(fechaMaxima: new DateOnly(2026, 11, 17)), relojEscaneo: reloj);
+        resultado.Error.Codigo.Should().Be("Credencial.FechaInestable");
+        _trazas.Filas.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Una_regeneracion_durante_el_cotejo_no_autoriza_el_token_de_la_serie_anterior()
     {
@@ -218,8 +263,27 @@ public partial class ComprobarCredencialTests
         dto.DocumentoIdentidad.Should().Be("****678Z");
         (dto.EmpresaContratistaId, dto.EmpresaContratista).Should().Be((_contrato.EmpresaContratistaId, "Montajes Moncayo S.L."));
         dto.FechaMaxima.Should().Be(FechaMaxima);
+        dto.LimiteContractualDelPase.Should().Be(FechaMaxima);
         dto.RequisitosPendientes.Should().BeEmpty();
         dto.TrabajadorId.Should().BeNull("el id del Trabajador en su Tenant TEC no es para la portería");
+        dto.ContratoAccesoId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_contrato_acortado_limita_el_pase_aunque_el_QR_firmado_tenga_mas_vigencia()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        var fin = new DateOnly(2026, 11, 20);
+        _contrato.Actualizar(fin, CambioNotasContrato.Conservar, _portero, Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(token);
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.FechaMaxima.Should().Be(fin);
+        dto.CaducidadQr.Should().Be(FechaMaxima);
+        dto.LimiteContractualDelPase.Should().Be(fin);
         dto.ContratoAccesoId.Should().BeNull();
     }
 
@@ -375,6 +439,74 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task Porteria_solo_deriva_a_coordinacion_las_subidas_del_sujeto_y_contrato_sin_autorizar_la_entrada()
+    {
+        var seguro = Tipo("Seguro", GrupoTipoDocumento.SegurosYMutua, SensibilidadDocumental.SinDatosPersonales,
+            AmbitoAplicacion.Empresa);
+        RequisitoDe(seguro, EntidadRequisito.Empresa);
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var ahora = Ahora.UtcDateTime;
+        void Subir(Guid? quien, TipoDocumento tipo, Guid contrato, DateTime fecha) =>
+            _indice.Filas.Add(PendienteValidacionInbound.Indexar(new(contrato, Guid.NewGuid()), quien, tipo.Id, fecha, fecha));
+
+        Subir(_trabajador, seguro, _contrato.Id, ahora);
+        Subir(null, _formacion, _contrato.Id, ahora);
+        Subir(Guid.NewGuid(), _formacion, _contrato.Id, ahora);
+        Subir(_trabajador, _formacion, Guid.NewGuid(), ahora);
+        Subir(_trabajador, _formacion, _contrato.Id, ahora.AddSeconds(1));
+        (await ComprobarOk(Token())).RequisitosPendientes.Should().HaveCount(2)
+            .And.OnlyContain(p => p.Estado == EstadoRequisitoPendiente.SinDocumentoValidado && !p.ConsulteACoordinacion);
+
+        Subir(_trabajador, _formacion, _contrato.Id, ahora);
+        var mixto = await ComprobarOk(Token());
+        mixto.RequisitosPendientes.Single(p => p.Requisito == seguro.Nombre).ConsulteACoordinacion.Should().BeFalse();
+        mixto.RequisitosPendientes.Single(p => p.Requisito == _formacion.Nombre).ConsulteACoordinacion.Should().BeTrue();
+        Subir(null, seguro, _contrato.Id, ahora);
+        var dto = await ComprobarOk(Token());
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.LimiteContractualDelPase.Should().BeNull();
+        dto.RequisitosPendientes.Should().HaveCount(2)
+            .And.OnlyContain(p => p.ConsulteACoordinacion && p.Estado == EstadoRequisitoPendiente.PendienteDeValidar);
+    }
+
+    [Fact]
+    public async Task Un_rechazo_materializado_durante_el_escaneo_prevalece_sobre_el_indice_antiguo()
+    {
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var inicio = Ahora.UtcDateTime;
+        var subida = inicio.AddMinutes(-2);
+        var id = Guid.NewGuid();
+        var autor = Guid.NewGuid();
+        var emision = new DateOnly(2026, 6, 1);
+        var huella = new string('a', 64);
+        _indice.Filas.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, id), _trabajador, _formacion.Id, subida, subida));
+        var veredicto = VeredictoInbound.Rechazar(new(_contrato.Id, _tenantContratista, id, huella, _formacion.Id, emision, null),
+            ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", autor, inicio.AddMinutes(-1));
+        _indice.Veredictos.Add(veredicto);
+        _evidencias.Add(EvidenciaInbound.Registrar(new(_contrato.Id, _tenantContratista, id, Guid.NewGuid()), _formacion.Id,
+            new(_trabajador, "Pilar Sanjuán Aznar", "12345678Z"), emision, null, false, null, new("copia.pdf", huella),
+            autor, inicio.AddSeconds(1), subida, veredictoPrevio: veredicto));
+
+        var dto = (await Comprobar(Token(), relojEscaneo: new RelojEscaneo())).Valor;
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        var pendiente = dto.RequisitosPendientes.Should().ContainSingle().Which;
+        pendiente.Estado.Should().Be(EstadoRequisitoPendiente.Rechazado);
+        pendiente.ConsulteACoordinacion.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Porteria_no_distingue_si_hay_una_subida_de_salud_sin_validar()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        var antes = await ComprobarOk(Token());
+        _indice.Filas.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), _trabajador,
+            _aptitud.Id, Ahora.UtcDateTime, Ahora.UtcDateTime));
+        var despues = await ComprobarOk(Token());
+        despues.Should().BeEquivalentTo(antes);
+        despues.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(null, null, null, null, true));
+    }
+
+    [Fact]
     public async Task La_porteria_distingue_sin_documento_validado_de_rechazado()
     {
         var seguro = Tipo("Seguro de responsabilidad civil", GrupoTipoDocumento.SegurosYMutua, SensibilidadDocumental.SinDatosPersonales,
@@ -426,6 +558,7 @@ public partial class ComprobarCredencialTests
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         dto.RequisitosPendientes.Should().BeEmpty();
         dto.EmpresaContratistaId.Should().BeNull("sin participación vigente no hay Empresa contratista que citar");
+        dto.LimiteContractualDelPase.Should().BeNull();
         _contrato.TenantContratistaId.Should().Be(_tenantContratista, "el contrato sigue vinculado: esa columna ya no decide");
     }
 
@@ -658,6 +791,7 @@ public partial class ComprobarCredencialTests
                 "ITiposDocumentoQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
                 "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
                 nameof(ILectorUltimoRegistroAcceso),
+                nameof(IPendientesValidacionInboundQueryContext), nameof(IVeredictosInboundQueryContext), nameof(TimeProvider),
             ],
             "la única escritura es la fila de auditoría de cada comprobación (O0-1), por el repositorio de las lecturas auditadas, "
             + "que guarda solo esa fila y falla cerrado con cambios ajenos pendientes; de la bitácora solo lee la última fila, para "
@@ -859,7 +993,7 @@ public partial class ComprobarCredencialTests
     /// </summary>
     private async Task<Result<ComprobacionCredencialDto>> Comprobar(
         string token, Puerta? puerta = null, AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, Guid? usuario = null,
-        ActorAuditoria? actor = null)
+        ActorAuditoria? actor = null, TimeProvider? relojEscaneo = null)
     {
         puerta ??= ConPuerta(CapacidadInbound.ControlarAcceso);
         alcance ??= puerta.Concede(CapacidadInbound.ValidarInbound) ? GestorConCartera() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false);
@@ -869,7 +1003,8 @@ public partial class ComprobarCredencialTests
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
             _plantillasConsulta, _tipos, _empresas, alcance,
             new UsuarioActual(quien), puerta,
-            new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas, _registros);
+            new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas, _registros,
+            _indice, _indice, relojEscaneo ?? new RelojFijo(Ahora));
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
     }
 
@@ -922,11 +1057,13 @@ public partial class ComprobarCredencialTests
     /// <summary>Las filas que el handler guarda por el repositorio de las lecturas auditadas.</summary>
     private sealed class TrazasFalsas : IRegistroAccesoDatoSensibleRepository
     {
+        public Action? AlGuardar { get; set; }
         public List<RegistroAuditoria> Filas { get; } = [];
 
         public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
         {
             Filas.Add(registro);
+            AlGuardar?.Invoke();
             return Task.CompletedTask;
         }
     }
@@ -1058,6 +1195,22 @@ public partial class ComprobarCredencialTests
                 return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
             }
         }
+    }
+
+    private sealed class IndiceFalso : IPendientesValidacionInboundQueryContext, IVeredictosInboundQueryContext
+    {
+        public List<PendienteValidacionInbound> Filas { get; } = [];
+        public List<VeredictoInbound> Veredictos { get; } = [];
+        public IQueryable<PendienteValidacionInbound> PendientesValidacionInbound =>
+            new TestAsyncQueryable<PendienteValidacionInbound>(Filas.AsQueryable());
+        public IQueryable<VeredictoInbound> VeredictosInbound =>
+            new TestAsyncQueryable<VeredictoInbound>(Veredictos.AsQueryable());
+    }
+
+    private sealed class RelojEscaneo : TimeProvider
+    {
+        private int _lecturas;
+        public override DateTimeOffset GetUtcNow() => Ahora.AddSeconds(_lecturas++);
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider

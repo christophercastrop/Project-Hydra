@@ -1,3 +1,4 @@
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -18,13 +19,16 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// </para>
 ///
 /// <para>
-/// <b>Lo que no hace este incremento (B-14).</b> No resuelve capas ni crea requerimientos (B-15), no aplica el «solo nuevos o
-/// también los N ya dados de alta» de la edición (revalidación, B-23). Quién es extranjero lo dice el modelo de contratación
+/// La resolución por capas toma los atributos aplicables al alta de cada contrato.
+/// Quién es extranjero lo dice el modelo de contratación
 /// del Trabajador (<see cref="TipoContratacion.Extranjero"/>), no este requisito.
 /// </para>
 /// </summary>
-public sealed class RequisitoPlantilla : EntidadConTenant
+public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensiblesAuditoria
 {
+    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(HistorialEdiciones)];
+
     private const TiposContratacion TodosAnteriorAlExtranjero =
         TiposContratacion.CuentaAjena | TiposContratacion.Autonomo | TiposContratacion.Voluntario;
 
@@ -79,6 +83,10 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
     public string? Criterio { get; private set; }
 
+    /// <summary>Solo para el cotejo en sombra de RNT y RLC. Es independiente de vigencia y tolerancia.</summary>
+    public int? MesesAtrasLiquidacionSombra { get; private set; }
+    public PerfilDocumentoOficial? PerfilLiquidacionSombra { get; private set; }
+
     /// <summary>
     /// Nacionalidad a la que se pide el requisito. En un requisito de Trabajador ya no decide nada desde el 2026-11-17: a quién
     /// se pide lo dice solo <see cref="TiposContratacion"/>, y a un extranjero se le pide con
@@ -102,6 +110,17 @@ public sealed class RequisitoPlantilla : EntidadConTenant
     public AmbitoDocumentoRequisito AmbitoDocumento { get; private set; }
 
     public bool Activo { get; private set; } = true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HistorialRequisito HistorialEdiciones { get; private set; } = HistorialRequisito.Vacio;
+
+    /// <summary>Versión de plantilla que pidió conservar los atributos para las altas anteriores.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? VersionSoloAltasPosteriores { get; private set; }
+
+    /// <summary>Última edición que abrió una revisión del criterio para los contratos existentes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? VersionTambienExistentes { get; private set; }
 
     private RequisitoPlantilla()
     {
@@ -145,6 +164,60 @@ public sealed class RequisitoPlantilla : EntidadConTenant
     }
 
     internal void Retirar() => Activo = false;
+
+    internal bool EditarConHistorial(PlantillaRequisitos plantilla, TipoDocumento tipo,
+        RequisitoBase? requisitoBase, AtributosRequisito atributos, bool tambienExistentes)
+    {
+        var propuesta = (RequisitoPlantilla)MemberwiseClone();
+        propuesta.Editar(plantilla, tipo, requisitoBase, atributos);
+        if (propuesta.NivelOrigen != NivelOrigen)
+            throw new InvalidOperationException("El nivel de origen es común a los ajustes y excepciones de los contratos existentes.");
+
+        // Comparar valores ya normalizados. La igualdad de ImmutableArray solo compara la referencia.
+        var antes = RevisionRequisito.AntesDeEditar(this, 0, false);
+        var despues = RevisionRequisito.AntesDeEditar(propuesta, 0, false);
+        if (antes.Equivalencias.SequenceEqual(despues.Equivalencias)
+            && antes == (despues with { Equivalencias = antes.Equivalencias }))
+        {
+            // Extender a las altas anteriores el criterio vigente para altas nuevas sí cambia su cobertura.
+            return tambienExistentes && HistorialEdiciones.Revisiones.LastOrDefault() is { TambienExistentes: false };
+        }
+
+        AplicarRevision(despues);
+        return true;
+    }
+
+    internal void MarcarEdicionSoloAltasPosteriores(Guid version) => VersionSoloAltasPosteriores = version;
+    internal void MarcarEdicionTambienExistentes(Guid version) => VersionTambienExistentes = version;
+
+    // Proyección de lectura. Conserva la identidad y el estado de retirada actual. Nunca se adjunta
+    // al agregado ni se vuelve a normalizar contra una versión posterior del catálogo de base.
+    internal RequisitoPlantilla ConAtributosAnteriores(RevisionRequisito anterior)
+    {
+        var copia = (RequisitoPlantilla)MemberwiseClone();
+        copia.AplicarRevision(anterior);
+        return copia;
+    }
+
+    private void AplicarRevision(RevisionRequisito anterior)
+    {
+        Origen = anterior.Origen;
+        NivelOrigen = anterior.NivelOrigen;
+        BaseNormativa = anterior.BaseNormativa;
+        ReferenciaNormativa = anterior.ReferenciaNormativa;
+        ModoVigencia = anterior.ModoVigencia;
+        VigenciaMeses = anterior.VigenciaMeses;
+        ToleranciaDias = anterior.ToleranciaDias;
+        BloqueaAcceso = anterior.BloqueaAcceso;
+        BloqueaPago = anterior.BloqueaPago;
+        Criterio = anterior.Criterio;
+        MesesAtrasLiquidacionSombra = anterior.MesesAtrasLiquidacionSombra;
+        PerfilLiquidacionSombra = anterior.PerfilLiquidacionSombra;
+        SePideA = anterior.SePideA;
+        TiposContratacion = anterior.TiposContratacion;
+        _equivalencias = [.. anterior.Equivalencias];
+        AmbitoDocumento = anterior.AmbitoDocumento;
+    }
 
     internal static EntidadRequisito EntidadDe(TipoDocumento tipo) => tipo.AmbitoAplicacion switch
     {
@@ -213,6 +286,14 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
         var baseNormativa = string.IsNullOrWhiteSpace(atributos.BaseNormativa) ? null : atributos.BaseNormativa.Trim();
         var referencia = string.IsNullOrWhiteSpace(atributos.ReferenciaNormativa) ? null : atributos.ReferenciaNormativa.Trim();
+        if (atributos.RetirarBaseNormativa && (baseNormativa is not null || referencia is not null))
+            throw new ArgumentException("No se puede retirar la base normativa y aportar otra en la misma edición.",
+                nameof(atributos.RetirarBaseNormativa));
+        if (!atributos.RetirarBaseNormativa && baseNormativa is null && referencia is null)
+        {
+            baseNormativa = BaseNormativa;
+            referencia = ReferenciaNormativa;
+        }
         if (baseNormativa?.Length > AtributosRequisito.LongitudMaximaBaseNormativa)
             throw new ArgumentException(
                 $"La base normativa tiene como máximo {AtributosRequisito.LongitudMaximaBaseNormativa} caracteres.", nameof(atributos.BaseNormativa));
@@ -224,17 +305,29 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
         var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
 
+        var mesesAtras = atributos.PeriodoLiquidacionSombra is { } cambio ? cambio.MesesAtras : MesesAtrasLiquidacionSombra;
+        if (mesesAtras is < 0 or > AtributosRequisito.VigenciaMaximaMeses)
+            throw new ArgumentException("Revisa el número de meses atrás del periodo de liquidación.", nameof(atributos.PeriodoLiquidacionSombra));
+        var perfil = mesesAtras.HasValue ? atributos.PeriodoLiquidacionSombra?.Perfil ?? PerfilLiquidacionSombra : null;
+        if (mesesAtras.HasValue && (Entidad != EntidadRequisito.Empresa || ambito != AmbitoDocumentoRequisito.GeneralTec
+            || perfil is not (PerfilDocumentoOficial.Rnt or PerfilDocumentoOficial.Rlc)
+            || atributos.PeriodoLiquidacionSombra is not null && tipo.PerfilDocumentoOficial != perfil))
+            throw new ArgumentException("El periodo de liquidación solo se configura para RNT o RLC de Empresa de ámbito general del Tenant TEC.",
+                nameof(atributos.PeriodoLiquidacionSombra));
+
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
         NivelOrigen = NivelDe(origen, requisitoBase);
         BaseNormativa = baseNormativa;
         ReferenciaNormativa = referencia;
-        BloqueaPago = atributos.BloqueaPago;
+        BloqueaPago = atributos.BloqueaPago ?? BloqueaPago;
         ModoVigencia = modo;
         VigenciaMeses = atributos.VigenciaMeses;
         ToleranciaDias = tolerancia;
         BloqueaAcceso = atributos.BloqueaAcceso;
         Criterio = criterio;
+        MesesAtrasLiquidacionSombra = mesesAtras;
+        PerfilLiquidacionSombra = perfil;
         SePideA = sePideA;
         TiposContratacion = contratacion;
         _equivalencias = equivalencias;

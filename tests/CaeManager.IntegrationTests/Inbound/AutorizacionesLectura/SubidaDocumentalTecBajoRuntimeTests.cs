@@ -4,6 +4,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Eventos;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
@@ -135,6 +136,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         await using var ambito = proveedor.CreateAsyncScope();
         var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
         (await emisor.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false))).Should().BeEmpty();
+        (await emisor.Send(new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id))).Should().BeEmpty();
         var llamadas = _almacen.Llamadas;
         var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
             fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
@@ -220,6 +222,295 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             var senal = senales.Should().ContainSingle().Which;
             (senal.ContratoAccesoId, senal.TenantOrigenId, senal.ObjetoId).Should().Be((propio.ContratoAccesoId, Tec.Id, anterior.Id));
         }
+    }
+
+    [Fact]
+    public async Task Corregir_relee_el_veredicto_despues_de_esperar_al_original()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var lector = new VeredictoDelOriginal();
+        await using var proveedor = Aplicacion(Tec, servicios => servicios.AddSingleton<ILectorVeredictosTec>(lector));
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        await using var pestana = proveedor.CreateAsyncScope();
+        var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
+        var visto = (await emisor.Send(new ObtenerRequerimientosTecQuery())).Single().PendienteDeValidacion!;
+        await using var primero = Runtime(Tec);
+        await using var tx = await primero.Database.BeginTransactionAsync();
+        await primero.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM "Documentos" WHERE "Id" = {visto.DocumentoId} FOR UPDATE""");
+        using var pdf = new MemoryStream(_almacen.Archivos.Values.Single());
+        var clave = await _almacen.GuardarAsync(pdf, "correccion.pdf");
+        var intento = emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+            fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+            Hoy, Hoy.AddYears(1), clave, null)
+        { Corregir = visto });
+        await EsperarUnaSesionBloqueadaAsync("la sustitución espera al bloqueo del original");
+        lector.Fila = new(fila.ContratoAccesoId, visto.DocumentoId, fila.TipoDocumentoId, EstadoVeredictoTec.Rechazada,
+            null, null, DateTime.UtcNow, Hoy, Hoy.AddYears(1), false);
+        await tx.CommitAsync();
+        (await intento).Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        (await primero.Documentos.AsNoTracking().SingleAsync()).Id.Should().Be(visto.DocumentoId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_subida_real_de_una_pestana_anterior_no_sustituye_la_correccion(bool conOriginal)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        if (conOriginal)
+        {
+            await using var alta = proveedor.CreateAsyncScope();
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
+        await using var primera = proveedor.CreateAsyncScope();
+        await using var segunda = proveedor.CreateAsyncScope();
+        async Task<Guid> Abrir(IServiceProvider sp) =>
+            (await sp.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single().Id;
+        var antigua = await Abrir(primera.ServiceProvider);
+        var actual = await Abrir(segunda.ServiceProvider);
+        (await SubirAsync(segunda.ServiceProvider, actual)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        (await SubirAsync(primera.ServiceProvider, antigua)).Resultado.Should().Be(ResultadoSubidaTec.Error);
+        (await SubirAsync(primera.ServiceProvider, antigua)).Resultado.Should().Be(ResultadoSubidaTec.Error);
+        var refrescada = await Abrir(primera.ServiceProvider);
+        (await SubirAsync(primera.ServiceProvider, refrescada)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        await using var lectura = Runtime(Tec);
+        (await lectura.Documentos.CountAsync()).Should().Be(conOriginal ? 3 : 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_pestana_anterior_no_sustituye_la_renovacion_de_un_original_aceptado(bool vencidoEnTce)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var lector = new VeredictoDelOriginal();
+        await using var proveedor = Aplicacion(Tec, servicios => servicios.AddSingleton<ILectorVeredictosTec>(lector));
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        await using var lectura = Runtime(Tec);
+        var original = await lectura.Documentos.AsNoTracking().SingleAsync();
+        // La URL directa también admite abrir la subida con la aceptación todavía vigente.
+        lector.Fila = new(fila.ContratoAccesoId, original.Id, fila.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+            null, null, DateTime.UtcNow.AddDays(-2), Hoy.AddMonths(-2), vencidoEnTce ? Hoy.AddDays(-1) : Hoy.AddMonths(6), false);
+        await using var antigua = proveedor.CreateAsyncScope();
+        await using var actual = proveedor.CreateAsyncScope();
+        foreach (var servicios in new[] { antigua.ServiceProvider, actual.ServiceProvider })
+        {
+            var vista = (await servicios.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true))).Single();
+            vista.DocumentosVigentes.Should().Be(1);
+            vista.EstadoDocumento.Should().Be(vencidoEnTce ? EstadoDocumento.Vencido : EstadoDocumento.Vigente);
+            vista.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+        }
+
+        (await SubirAsync(actual.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        var nuevo = await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null);
+        nuevo.Id.Should().NotBe(original.Id);
+        var trasSubir = (await actual.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery())).Single();
+        trasSubir.Veredicto!.DocumentoOrigenId.Should().Be(original.Id);
+        trasSubir.EstadoDocumento.Should().Be(vencidoEnTce ? EstadoDocumento.Vencido : EstadoDocumento.Vigente);
+        trasSubir.PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id);
+        var intento = await SubirAsync(antigua.ServiceProvider, fila.Id);
+        intento.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
+        (await lectura.Documentos.CountAsync()).Should().Be(2);
+        (await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null)).Id.Should().Be(nuevo.Id);
+    }
+
+    [Theory]
+    [InlineData(2, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
+    [InlineData(2, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    [InlineData(1, EstadoRevisionNivelTec.Incompleta, TareaDocumentalTec.Completar)]
+    [InlineData(1, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    [InlineData(0, EstadoRevisionNivelTec.Rechazada, TareaDocumentalTec.Corregir)]
+    public async Task El_plan_conserva_la_subsanacion_de_pago_con_vigencias_historicas_distintas(
+        int vigentes, EstadoRevisionNivelTec estado, TareaDocumentalTec esperada)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        Guid pago;
+        await using (var destino = Runtime(Tce))
+        {
+            var contrato = await destino.ContratosAcceso.SingleAsync(c => c.Id == fila.ContratoAccesoId);
+            var tipo = await destino.TiposDocumento.SingleAsync(t => t.Id == fila.TipoDocumentoId);
+            var plantilla = PlantillaRequisitos.ParaExigenciasDe(contrato.ClienteEmpresarialId);
+            pago = plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+                OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, null, false, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)).Id;
+            destino.PlantillasRequisitos.Add(plantilla);
+            await destino.SaveChangesAsync();
+        }
+
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var origen = Runtime(Tec);
+        var tipoTec = await origen.TiposDocumento.SingleAsync(t => t.Nombre == fila.TipoDocumentoNombre);
+        var original = Documento.DeTrabajador(fila.SujetoId, tipoTec.Id, Hoy.AddMonths(-2),
+            VigenciaDocumento.VenceEl(Hoy.AddMonths(6)), $"{Tec.Id:N}/original.pdf");
+        origen.Documentos.Add(original);
+        await origen.SaveChangesAsync();
+        var lector = new VeredictoDelOriginal
+        {
+            Fila = new(fila.ContratoAccesoId, original.Id, fila.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
+                null, null, DateTime.UtcNow.AddDays(-2), original.FechaEmision, original.FechaVencimiento, false)
+            {
+                Revisiones = [new(pago, estado, DateTime.UtcNow.AddDays(-1), false)]
+            }
+        };
+        original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(Hoy.AddDays(-1)));
+        for (var i = 0; i < vigentes; i++)
+            origen.Documentos.Add(Documento.DeTrabajador(fila.SujetoId, tipoTec.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/{i}.pdf"));
+        await origen.SaveChangesAsync();
+
+        await using var proveedor = Aplicacion(Tec, servicios => servicios.AddSingleton<ILectorVeredictosTec>(lector));
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+        var plan = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
+        var tarea = plan!.Sujetos.Single().Requerimientos.Single();
+        tarea.Tarea.Should().Be(esperada);
+        (tarea.OriginalParaCorreccion is not null).Should().Be(vigentes == 1);
+        tarea.AdmiteSubida.Should().Be(vigentes <= 1);
+        tarea.MotivoBloqueoSubida.Should().Be(vigentes > 1 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes : null);
+        if (vigentes == 1)
+        {
+            using var pdf = new PdfDocument();
+            pdf.AddPage();
+            using var contenido = new MemoryStream();
+            pdf.Save(contenido, false);
+            contenido.Position = 0;
+            var clave = await _almacen.GuardarAsync(contenido, "correccion.pdf");
+            var resultado = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+                fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+                Hoy, Hoy.AddYears(1), clave, null)
+            { Corregir = tarea.OriginalParaCorreccion });
+            resultado.EsExitoso.Should().BeTrue();
+        }
+        else if (vigentes == 0)
+            (await SubirAsync(ambito.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        if (vigentes <= 1)
+        {
+            var despues = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
+            var actual = despues!.Sujetos.Single().Requerimientos.Single();
+            actual.Tarea.Should().Be(esperada);
+            actual.AdmiteSubida.Should().BeTrue();
+            actual.OriginalParaCorreccion!.DocumentoId.Should().NotBe(original.Id);
+            actual.OriginalParaCorreccion.DocumentoId.Should().NotBe(tarea.OriginalParaCorreccion?.DocumentoId ?? Guid.Empty);
+        }
+    }
+
+    [Fact]
+    public async Task Una_pestana_con_dos_originales_no_renueva_el_que_queda_tras_la_espera()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        await using var otra = Runtime(Tec);
+        var anterior = await otra.Documentos.SingleAsync();
+        using var pdf = new MemoryStream(_almacen.Archivos.Values.Single());
+        var clave = await _almacen.GuardarAsync(pdf, "segundo.pdf");
+        var segundo = Documento.DeTrabajador(fila.SujetoId, anterior.TipoDocumentoId, Hoy, VigenciaDocumento.NoCaduca, clave);
+        otra.Documentos.Add(segundo);
+        await otra.SaveChangesAsync();
+
+        await using var pestana = proveedor.CreateAsyncScope();
+        var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
+        var abrir = new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true);
+        var vista = (await emisor.Send(abrir)).Single();
+        vista.DocumentosVigentes.Should().Be(2);
+        vista.AdmiteSubida.Should().BeFalse();
+        var historial = await emisor.Send(new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id));
+        historial.Select(v => v.DocumentoId).Should().BeEquivalentTo([anterior.Id, segundo.Id]);
+        await using var tx = await otra.Database.BeginTransactionAsync();
+        var asignacion = (await otra.AsignacionesTrabajadorContratoAcceso.SingleAsync()).Id;
+        await otra.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM "AsignacionesTrabajadorContratoAcceso" WHERE "Id" = {asignacion} FOR UPDATE""");
+        anterior.SustituirPor(segundo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        await otra.SaveChangesAsync();
+        var intento = SubirAsync(pestana.ServiceProvider, fila.Id);
+        await EsperarUnaSesionBloqueadaAsync("la subida espera a que se confirme la sustitución");
+        intento.IsCompleted.Should().BeFalse();
+        await tx.CommitAsync();
+
+        var respuesta = await intento.WaitAsync(TimeSpan.FromSeconds(60));
+        respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
+        (await otra.Documentos.CountAsync()).Should().Be(2);
+        (await emisor.Send(abrir)).Single().PendienteDeValidacion!.DocumentoId.Should().Be(segundo.Id);
+        (await SubirAsync(pestana.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+    }
+
+    private sealed class VeredictoDelOriginal : ILectorVeredictosTec
+    {
+        public VeredictoTecDto? Fila { get; set; }
+        public async Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default) =>
+            (await VeredictosAsync(cancellationToken)).Select(v => new VeredictoConEnlaceTec(v, null)).ToList();
+        public Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<VeredictoTecDto>>(Fila is { } fila ? [fila] : []);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_correccion_desde_otra_pestana_no_pisa_la_nueva_version_pendiente(bool? incompleto)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var lector = new VeredictoDelOriginal();
+        await using var proveedor = Aplicacion(Tec, servicios =>
+        {
+            if (incompleto.HasValue)
+                servicios.AddSingleton<ILectorVeredictosTec>(lector);
+        });
+        await using (var alta = proveedor.CreateAsyncScope())
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        await using var pestana = proveedor.CreateAsyncScope();
+        var emisor = pestana.ServiceProvider.GetRequiredService<ISender>();
+        var original = (await emisor.Send(new ObtenerRequerimientosTecQuery())).Single().PendienteDeValidacion!;
+        if (incompleto is { } completar)
+            lector.Fila = new(fila.ContratoAccesoId, original.DocumentoId, fila.TipoDocumentoId, EstadoVeredictoTec.Rechazada,
+                completar ? CaeManager.Domain.Inbound.EvidenciasInbound.CausaRechazoEvidenciaInbound.Incompleto : null,
+                null, DateTime.UtcNow, Hoy, Hoy.AddYears(1), false);
+        var plan = await emisor.Send(new ObtenerPlanDocumentalTecQuery(fila.ContratoAccesoId));
+        var tarea = plan!.Sujetos.Single().Requerimientos.Single();
+        var visto = tarea.OriginalParaCorreccion!;
+        visto.DocumentoId.Should().Be(original.DocumentoId);
+        if (incompleto is null)
+            visto.Should().Be(original);
+        else
+        {
+            tarea.Tarea.Should().Be(incompleto.Value ? TareaDocumentalTec.Completar : TareaDocumentalTec.Corregir);
+            visto.Rechazo!.EsIncompleto.Should().Be(incompleto.Value);
+        }
+        tarea.TipoDocumentoId.Should().Be(fila.TipoDocumentoId);
+        await using (var segunda = proveedor.CreateAsyncScope())
+            (await SubirAsync(segunda.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+            fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+            Hoy, Hoy.AddYears(1), $"{Tec.Id:N}/correccion.pdf", null)
+        {
+            Corregir = visto
+        });
+
+        intento.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        await using var lectura = Runtime(Tec);
+        var documentos = await lectura.Documentos.AsNoTracking().ToListAsync();
+        documentos.Should().HaveCount(2);
+        documentos.Single(d => d.SustituidoEnUtc == null).Id.Should().NotBe(visto!.DocumentoId);
+        var historial = new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id);
+        var versiones = await emisor.Send(historial);
+        versiones.Select(v => v.DocumentoId).Should().Equal(documentos.Single(d => d.SustituidoEnUtc == null).Id, visto.DocumentoId);
+        versiones[0].SustituidoEnUtc.Should().BeNull();
+        versiones[1].SustituidoEnUtc.Should().NotBeNull();
+        versiones.Should().OnlyContain(v => v.ConArchivo);
+        (await emisor.Send(historial with { ContratoAccesoId = fila.SujetoId })).Should().BeEmpty();
+        (await emisor.Send(historial with { RequerimientoId = visto.DocumentoId })).Should().BeEmpty();
     }
 
     [Theory]
@@ -452,9 +743,55 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         (await lectura.AsignacionesTrabajadorContratoAcceso.CountAsync()).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dos_altas_simultaneas_del_mismo_original_dejan_uno_solo_vigente_y_un_solo_evento(bool deEmpresa)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", deEmpresa: deEmpresa);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var proveedor = Aplicacion(Tec);
+        await using var primera = proveedor.CreateAsyncScope();
+        await using var segunda = proveedor.CreateAsyncScope();
+        await using var lectura = Runtime(Tec);
+        var tipo = await lectura.TiposDocumento.Where(t => t.Nombre == fila.TipoDocumentoNombre).Select(t => t.Id).SingleAsync();
+
+        // El candado se retiene hasta ver esperar a las dos: ambas han leído ya el requerimiento sin original.
+        var dentro = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seguir = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var retenedor = Runtime(Tec);
+        var bloqueo = new BloqueoAsignacionTrabajadorContratoEnBase(retenedor);
+        var retenido = bloqueo.EjecutarConLecturaReservadaAsync(async ct =>
+        {
+            await bloqueo.SerializarOriginalAsync(fila.SujetoId, tipo, ct);
+            dentro.SetResult();
+            await seguir.Task.WaitAsync(ct);
+            return Result.Exito();
+        });
+        await dentro.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var subidas = new[] { SubirAsync(primera.ServiceProvider, fila.Id), SubirAsync(segunda.ServiceProvider, fila.Id) };
+        try
+        {
+            await EsperarUnaSesionBloqueadaAsync("las dos altas esperan al candado del original", soloConsultivo: true, sesiones: 2);
+        }
+        finally
+        {
+            seguir.TrySetResult();
+        }
+        (await retenido.WaitAsync(TimeSpan.FromSeconds(60))).EsExitoso.Should().BeTrue();
+
+        var respuestas = await Task.WhenAll(subidas).WaitAsync(TimeSpan.FromSeconds(60));
+        respuestas.Should().ContainSingle(r => r.Resultado == ResultadoSubidaTec.Subido);
+        respuestas.Should().ContainSingle(r => r.Resultado == ResultadoSubidaTec.Error)
+            .Which.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado.Mensaje);
+        (await lectura.Documentos.AsNoTracking().SingleAsync()).TipoDocumentoId.Should().Be(tipo);
+        (await lectura.EventosBandejaSalida.CountAsync(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable)).Should().Be(1);
+        _almacen.Archivos.Should().ContainSingle("el PDF de la subida rechazada se descarta");
+    }
+
     // Revisión del delta: la espera se comprueba en la base y no con un temporizador. Sin el bloqueo, ninguna sesión de
     // cae_app_runtime llega a esperar y esto falla al agotar el plazo, por lenta que sea la máquina.
-    private async Task EsperarUnaSesionBloqueadaAsync(string motivo, bool soloConsultivo = false)
+    private async Task EsperarUnaSesionBloqueadaAsync(string motivo, bool soloConsultivo = false, int sesiones = 1)
     {
         await using var observador = new NpgsqlConnection(Cadena);
         await observador.OpenAsync();
@@ -464,7 +801,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             observador);
         esperando.Parameters.AddWithValue("soloConsultivo", soloConsultivo);
         var limite = DateTime.UtcNow.AddSeconds(30);
-        while ((long)(await esperando.ExecuteScalarAsync())! < 1)
+        while ((long)(await esperando.ExecuteScalarAsync())! < sesiones)
         {
             DateTime.UtcNow.Should().BeBefore(limite, motivo);
             await Task.Delay(25);
@@ -621,6 +958,13 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             Rechazo = rechazo.Error;
             return rechazo;
         }
+
+        public Task<Result> EjecutarConLecturaReservadaAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Esta prueba solo sube un Documento de Trabajador.");
+
+        public Task SerializarOriginalAsync(Guid sujetoId, Guid tipoDocumentoId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class RequisitoQueCaduca(ILectorRequerimientosTec real, ReintentoConCommitPendiente intento)
@@ -686,8 +1030,37 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         return await tce.SenalesInbound.CountAsync();
     }
 
-    private async Task<RequerimientoTecDto> PrepararAsync(Sesion tce, Sesion tec, string zona, string nombre)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Historial_documental_Tec_excluye_salud_y_otro_trabajador_del_mismo_tipo(bool salud)
     {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", salud);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var db = Runtime(Tec);
+        var sujeto = await db.Trabajadores.SingleAsync(t => t.Id == fila.SujetoId);
+        var otro = Trabajador.DeEmpresa(sujeto.EmpresaId!.Value, "Luis", "Sierra", "32165498K");
+        db.Trabajadores.Add(otro);
+        await db.SaveChangesAsync();
+        var tipo = await db.TiposDocumento.SingleAsync(t => t.Nombre == fila.TipoDocumentoNombre);
+        var propio = Documento.DeTrabajador(sujeto.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/uno.pdf");
+        db.Documentos.AddRange(propio, Documento.DeTrabajador(otro.Id, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, $"{Tec.Id:N}/dos.pdf"));
+        await db.SaveChangesAsync();
+        await using var proveedor = Aplicacion(Tec);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var consulta = new ObtenerHistorialDocumentalTecQuery(fila.ContratoAccesoId, fila.Id);
+        var filas = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(consulta);
+        if (salud)
+            filas.Should().BeEmpty();
+        else
+            filas.Select(v => v.DocumentoId).Should().Equal(propio.Id);
+    }
+
+    private async Task<RequerimientoTecDto> PrepararAsync(
+        Sesion tce, Sesion tec, string zona, string nombre, bool salud = false, bool deEmpresa = false)
+    {
+        TipoDocumento Seguro() => new("Seguro de responsabilidad civil", null, false, 1, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
         var acceso = await SembrarAccesoAsync(tce, tec, zona, nombre);
         await using (var destino = Runtime(tce))
         {
@@ -696,13 +1069,26 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
                 OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
                 "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            if (deEmpresa)
+            {
+                var seguro = Seguro();
+                destino.TiposDocumento.Add(seguro);
+                plantilla.AnadirRequisito(seguro, null, new AtributosRequisito(
+                    OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
+                    "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            }
             destino.PlantillasRequisitos.Add(plantilla);
             await destino.SaveChangesAsync();
         }
         await using (var origen = Runtime(tec))
         {
-            origen.TiposDocumento.Add(new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
-                sensibilidad: SensibilidadDocumental.DatosPersonales));
+            if (deEmpresa)
+                origen.TiposDocumento.Add(Seguro());
+            var tipoTec = new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
+                sensibilidad: salud ? SensibilidadDocumental.CategoriaEspecialSalud : SensibilidadDocumental.DatosPersonales);
+            if (salud)
+                tipoTec.EstablecerSoloConclusionAptitud(true);
+            origen.TiposDocumento.Add(tipoTec);
             origen.ParametrosSistema.Add(new ParametroSistema(30, 7));
             origen.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(tec.Usuario, "v1", DateTime.UtcNow));
             origen.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tce.Id, tec.Usuario, DateTime.UtcNow));
@@ -714,8 +1100,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
         var filas = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false));
-        var fila = filas.Should().ContainSingle().Which;
+        filas.Should().HaveCount(deEmpresa ? 2 : 1);
+        var fila = filas.Single(f => f.Sujeto == SujetoRequerimientoTec.Trabajador);
         (fila.ContratoAccesoId, fila.TipoDocumentoId, fila.SujetoId).Should().Be((acceso.Contrato.Id, acceso.Tipo, acceso.Trabajador));
+        if (deEmpresa)
+            fila = filas.Single(f => f.Sujeto == SujetoRequerimientoTec.Empresa);
         fila.AdmiteSubida.Should().BeTrue();
         return fila;
     }

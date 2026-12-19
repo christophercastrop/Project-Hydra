@@ -307,9 +307,14 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                     break;
                 case "renovacion":
                     _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(1);
-                    var evidencia = await escritura.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
-                    escritura.EvidenciasInbound.Add(EvidenciaParaAviso(evidencia.ContratoAccesoId,
-                        evidencia.TenantOrigenId, evidencia.TipoDocumentoId, _usuarioX, DiaDeNegocio.Hoy(_relojAvisos).AddDays(90)));
+                    // Un dato de partida, no el registro del Tenant TCE: sin usuario no se exige el original legible.
+                    await using (var siembra = Contexto(_tceX.Id))
+                    {
+                        var evidencia = await siembra.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
+                        siembra.EvidenciasInbound.Add(EvidenciaParaAviso(evidencia.ContratoAccesoId,
+                            evidencia.TenantOrigenId, evidencia.TipoDocumentoId, _usuarioX, DiaDeNegocio.Hoy(_relojAvisos).AddDays(90)));
+                        await siembra.SaveChangesAsync();
+                    }
                     break;
                 case "revision":
                     (await escritura.ReglasAvisoInbound.SingleAsync(r => !r.DeSerie)).CambiarEstado(false, DiaDeNegocio.Hoy(_relojAvisos));
@@ -490,7 +495,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Apagada, _usuarioX, _relojAvisos.Ahora.UtcDateTime));
 
         _relojAvisos.Ahora = _relojAvisos.Ahora.AddMinutes(1);
-        await using (var escritura = Contexto(_tceX.Id, _usuarioX))
+        // Un dato de partida, no el registro del Tenant TCE: sin usuario no se exige el original legible.
+        await using (var escritura = Contexto(_tceX.Id))
         {
             var anterior = await escritura.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null);
             escritura.EvidenciasInbound.Add(EvidenciaParaAviso(anterior.ContratoAccesoId,
@@ -1053,8 +1059,10 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         (await EjecutarAvisosAsync(_tceX.Id, canal)).Entregados.Should().Be(2);
     }
 
-    [Fact]
-    public async Task Se_cuenta_una_subida_sin_participacion_inequivoca_aunque_la_segunda_este_retirada()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_otra_participacion_retirada_solo_se_atribuye_la_subida_con_fecha_original(bool conFecha)
     {
         var local = await CrearGestorCaeAsync(_tceX.Id);
         var dia = DiaDeNegocio.Hoy(_relojAvisos);
@@ -1070,12 +1078,13 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         contrato.RetirarParticipacionPorId(participacion.Id, dia.AddDays(-1), _usuarioX, _relojAvisos.Ahora.UtcDateTime);
         var tipo = (await datos.EvidenciasInbound.SingleAsync(e => e.TrabajadorOrigenId == null)).TipoDocumentoId;
         datos.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(
-            new(contrato.Id, Guid.NewGuid()), null, tipo, _relojAvisos.Ahora.UtcDateTime));
+            new(contrato.Id, Guid.NewGuid()), null, tipo, _relojAvisos.Ahora.UtcDateTime,
+            conFecha ? _relojAvisos.Ahora.UtcDateTime : null));
         await datos.SaveChangesAsync();
 
         var resultado = await EjecutarAvisosAsync(_tceX.Id, new CanalDePrueba());
-        resultado.Exclusiones["ParticipacionAmbigua"].Should().Be(1);
-        resultado.Programados.Should().Be(0);
+        resultado.Exclusiones.GetValueOrDefault("ParticipacionAmbigua").Should().Be(conFecha ? 0 : 1);
+        resultado.Programados.Should().Be(conFecha ? 1 : 0);
     }
 
     [Fact]

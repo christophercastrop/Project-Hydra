@@ -407,7 +407,8 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
     private QuitarActividadContratoCommandHandler QuitarActividad(CaeManagerDbContext contexto, TimeProvider reloj) =>
         new(new ContratoAccesoRepository(contexto), new ActividadContratoRepository(contexto), new AlcanceDatosServiceFalso(),
             new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), contexto, reloj,
-            new AutorizacionInboundQuePermite());
+            new AutorizacionInboundQuePermite(), new TenantActualAmbiental { TenantId = _tce.Id },
+            new InvalidadorAlcanceInerte(), contexto, new TransaccionDeComando(contexto));
 
     [Fact]
     public async Task Una_Actividad_se_cierra_una_sola_vez_con_cualquier_fecha_y_cerrada_ya_no_cambia()

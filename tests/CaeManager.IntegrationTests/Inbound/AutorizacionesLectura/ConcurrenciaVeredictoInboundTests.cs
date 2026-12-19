@@ -43,7 +43,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         Result resultado;
         if (duranteLaEspera)
-            resultado = await CambiarMientrasEsperaElBloqueoAsync(ValidarAsync, _ => ValidarYVolverARechazarAsync());
+            // Aceptar exige la procedencia con FOR SHARE sobre el original: el bloqueo de la prueba no debe impedirlo.
+            resultado = await CambiarMientrasEsperaElBloqueoAsync(ValidarAsync, _ => ValidarYVolverARechazarAsync(),
+                bloqueoDeLaPrueba: ModoBloqueoPrueba.KeyShare);
         else
         {
             await ValidarYVolverARechazarAsync();

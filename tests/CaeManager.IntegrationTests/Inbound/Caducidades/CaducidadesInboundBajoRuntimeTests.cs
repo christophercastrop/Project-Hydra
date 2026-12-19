@@ -795,6 +795,11 @@ public class CaducidadesInboundBajoRuntimeTests
             _reloj.Ahora = Ahora;
             propietario.Tenants.AddRange(_tenantX, _tenantY, _tenantZ, _tec);
             await propietario.SaveChangesAsync();
+            // Estas pruebas miden las caducidades de evidencias ya aceptadas y citan originales ficticios. Que una aceptación
+            // exija un original legible lo prueba EvidenciasInboundBajoRuntimeTests; aquí, en la base propia de cada prueba,
+            // se retira ese disparador con el rol propietario.
+            await propietario.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."EvidenciasInbound" DISABLE TRIGGER enlazar_evidencia_anterior""");
         }
 
         foreach (var tenant in new[] { _tenantX, _tenantY, _tenantZ })

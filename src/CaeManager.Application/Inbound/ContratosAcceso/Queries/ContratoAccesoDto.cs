@@ -44,6 +44,9 @@ public record ContratoAccesoDto(
     /// <summary>Depende solo de la política de lectura, incluso cuando las notas están vacías.</summary>
     public bool NotasVisibles { get; init; }
 
+    /// <summary>Fin contratado anterior al día de negocio, sin cierre real y todavía renovable por estado.</summary>
+    public bool VencidoSinCierre { get; init; }
+
     /// <summary>En el índice del listado, la lista vacía indica que no se consultaron las participaciones.</summary>
     public bool ParticipacionesCargadas { get; init; } = true;
 
@@ -55,13 +58,36 @@ public record ContratoAccesoDto(
         new(c.Id, c.ClienteEmpresarialId, c.CentroId, c.EmpresaContratistaId, c.FechaInicio, c.FechaFin, c.FechaCierreReal,
             c.EstaAbierto, c.VigenteEn(hoy), conNotaInterna ? c.Notas : null, c.Version,
             c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
-            !incluirParticipaciones ? [] : [.. c.Participaciones
-                // Empresas contratistas distintas pueden tener la misma FechaAlta. Ordenar primero la que termina antes
-                // conserva la cronología de las salidas y el Id desempata el resto.
-                .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
-                .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
+            incluirParticipaciones ? ProyectarParticipaciones(c) : [],
             c.TenantContratistaId is not null)
-        { NotasVisibles = conNotaInterna, ParticipacionesCargadas = incluirParticipaciones };
+        {
+            NotasVisibles = conNotaInterna,
+            ParticipacionesCargadas = incluirParticipaciones,
+            VencidoSinCierre = c.FechaFin < hoy && c.FechaCierreReal is null
+                && c.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
+        };
+
+    private static IReadOnlyList<ParticipacionContratoAccesoDto> ProyectarParticipaciones(ContratoAcceso contrato)
+    {
+        var porId = contrato.Participaciones.ToDictionary(p => p.Id);
+        var resultado = new List<ParticipacionContratoAccesoDto>(porId.Count);
+        foreach (var p in porId.Values.OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id))
+        {
+            var nivel = 0;
+            var actual = p;
+            while (actual.ParticipacionPadreId is { } padre)
+            {
+                if (++nivel > CondicionesContratoAcceso.NivelSubcontrataMaximo || !porId.TryGetValue(padre, out actual))
+                    throw new InvalidOperationException("La cadena de Participaciones del contrato está incompleta o es inválida.");
+            }
+            resultado.Add(new(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada)
+            {
+                ParticipacionPadreId = p.ParticipacionPadreId,
+                NivelSubcontratacion = nivel,
+            });
+        }
+        return resultado;
+    }
 }
 
 /// <summary>
@@ -75,4 +101,8 @@ public record ParticipacionContratoAccesoDto(
     Guid EmpresaContratistaId,
     EstadoParticipacionContrato Estado,
     DateOnly FechaAlta,
-    DateOnly? FechaRetirada);
+    DateOnly? FechaRetirada)
+{
+    public Guid? ParticipacionPadreId { get; init; }
+    public int NivelSubcontratacion { get; init; }
+}

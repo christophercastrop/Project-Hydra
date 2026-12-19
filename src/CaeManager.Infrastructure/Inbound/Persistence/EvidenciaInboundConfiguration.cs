@@ -47,10 +47,14 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
         // Un registro ordinario y, solo para recuperar uno sin fecha, una revalidación por corte.
         // La versión anterior omite esta columna durante el relevo.
         builder.Property(e => e.EsRevalidacionPorCorte).HasDefaultValue(false);
+        // El disparador copia el enlace fijado al sustituir el original, para el contrato y el tipo adjudicado.
+        builder.Property(e => e.EvidenciaAnteriorId).ValueGeneratedOnAddOrUpdate();
         // Nombre explícito: el que genera EF tiene 64 caracteres y PostgreSQL trunca los identificadores a 63.
         builder.HasIndex(e => new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId, e.EsRevalidacionPorCorte }).IsUnique()
             .HasDatabaseName("IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen");
         builder.HasIndex(e => new { e.TenantId, e.DocumentoOrigenId });
+        // El bloqueo de edición parte del Tenant propietario del original, no del que conserva la copia.
+        builder.HasIndex(e => new { e.TenantOrigenId, e.DocumentoOrigenId });
 
         builder.HasOne<ContratoAcceso>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.ContratoAccesoId })

@@ -5,6 +5,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 
@@ -28,7 +29,9 @@ public class FijarCondicionesContratoAccesoCommandValidator : AbstractValidator<
 }
 
 public class FijarCondicionesContratoAccesoCommandHandler(
-    IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador, IContratosAccesoQueryContext consultas,
+    ITenantActual tenantActual, ICurrentUserService usuario)
     : IRequestHandler<FijarCondicionesContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(FijarCondicionesContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -36,9 +39,24 @@ public class FijarCondicionesContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ReleerPorIdAsync(request.Id, cancellationToken);
-        if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+        if (tenantActual.TenantId is not { } tenant || tenant == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (await usuario.ObtenerUsuarioActualIdAsync() is not { } actor || actor == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
+        return await transaccion.EjecutarAsync(ct => FijarAsync(request, tenant, actor, ct), cancellationToken);
+    }
+
+    private async Task<Result> FijarAsync(FijarCondicionesContratoAccesoCommand request, Guid tenant, Guid actor,
+        CancellationToken cancellationToken)
+    {
+        var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.Id, repositorio,
+            alcanceDatos, invalidador, cancellationToken, conParticipaciones: true);
+        if (contrato is null || contrato.TenantId != tenant || tenantActual.TenantId != tenant
+            || !await consultas.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, cancellationToken))
+            return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (await usuario.ObtenerUsuarioActualIdAsync() != actor
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         if (request.Version == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.VersionRequerida);

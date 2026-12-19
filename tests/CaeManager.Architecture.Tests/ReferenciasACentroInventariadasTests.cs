@@ -51,10 +51,14 @@ public class ReferenciasACentroInventariadasTests
         // AF-06: RegistroAcceso.LugarRegistroAcceso no es una entidad, es el parámetro de la fábrica RegistroAcceso.Registrar;
         // su CentroId acaba en RegistroAcceso.CentroId, que sí lleva FK compuesta (TenantId, CentroId).
         "LugarRegistroAcceso",
+        "AsignacionParaExcepcion", // Referencia de dominio reconstruida desde la Asignación individual confirmada.
+        "SolicitudExcepcionAcceso", // Centro comprobado por el disparador del vínculo y FK a la Participación.
         // B-09a2: el CentroId de la asignación es el Centro de un contrato de acceso del Tenant TCE, otro Tenant: sin FK
         // posible. No hay nada que re-anclar en el Tenant TEC; si el contrato cambia de Centro, la asignación deja de dar
         // lectura (app_inbound_documentos_del_contrato compara con el Centro actual del contrato).
         "AsignacionTrabajadorContratoAcceso",
+        "FranjaActividad", // IN-26. Intervalo calculado en memoria para el Centro consultado, sin fila persistida.
+        "GeneracionFormularioCentroTec", // El Centro destinatario pertenece al Tenant TCE y la copia al Tenant TEC.
     ];
 
     /// <summary>
@@ -78,6 +82,16 @@ public class ReferenciasACentroInventariadasTests
         "PlantillaRequisitos",
         // B-29: la Información del Centro del Tenant TCE, con FK compuesta (TenantId, CentroId) en RESTRICT.
         "DocumentoInformacionCentro",
+        // B-30: cada publicación conserva la FK compuesta al Centro del Tenant TCE.
+        "TrabajoProgramadoCentro", // FK al Centro a través de la zona y el Tenant propietario.
+        "ZonaTrabajoCentro",
+        "SucesoPreventivoCentro", // FK al Centro por zona.
+        "PropuestaSubcontratacionTec", // El Centro del contrato pertenece al Tenant TCE y la propuesta al Tenant TEC.
+        "SolicitudPermisoTrabajoCentro", // FK al Centro por trabajo y zona.
+        "MedidaConcurrenciaCentro", // FK al Centro por matriz, zona y ambos trabajos.
+        "MatrizConcurrenciaCentro",
+        "ReglaDocumentalPermisoCentro",
+        "PublicacionFormularioCentro",
         "ReglaAvisoCentroInbound",
         "TipoDocumentoCentro",
         "Gestion",

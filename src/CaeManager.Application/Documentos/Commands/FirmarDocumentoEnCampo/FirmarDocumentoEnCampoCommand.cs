@@ -188,7 +188,19 @@ public class FirmarDocumentoEnCampoCommandHandler(
         firmasEnCampoRepositorio.Agregar(new FirmaEnCampoDocumento(
             documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash));
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+        {
+            try
+            {
+                await almacenamiento.EliminarAsync(nuevaUrl, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
+                    documento.Id, ex.GetType().Name);
+            }
+            return Result.Fallo(error);
+        }
 
         // El ArchivoUrl cambió: un expediente de Visita puede depender de este
         // documento. Mismo patrón que RenovarDocumentoCommandHandler.

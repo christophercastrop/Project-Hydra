@@ -48,7 +48,7 @@ public class PendientesValidacionInboundEsquemaTests
     {
         get
         {
-            var sql = AnadeIndicePendientesValidacionInbound.TablaPendientes;
+            var sql = new SubidaOriginalPendienteInbound().UpOperations.OfType<SqlOperation>().Single().Sql;
             var inicio = sql.IndexOf("FUNCTION public.pendiente_validacion_inbound_solo_avanza()", StringComparison.Ordinal);
             inicio.Should().BeGreaterThan(-1);
             return sql[inicio..sql.IndexOf("$$;", inicio, StringComparison.Ordinal)];
@@ -113,7 +113,11 @@ public class PendientesValidacionInboundEsquemaTests
              "TipoDocumentoId", "IndexadoEnUtc", "Estado", "ResueltoEnUtc"];
 
         tabla.Columns.Select(c => c.Name).Should().BeEquivalentTo(esperadas);
-        ColumnasDelModelo().Should().BeEquivalentTo(esperadas);
+        var subida = new SubidaOriginalPendienteInbound().UpOperations.OfType<AddColumnOperation>().Single();
+        subida.Name.Should().Be("SubidoEnUtc");
+        subida.ClrType.Should().Be(typeof(DateTime));
+        subida.IsNullable.Should().BeTrue();
+        ColumnasDelModelo().Should().BeEquivalentTo(esperadas.Append(subida.Name));
         tabla.Columns.Where(c => c.ClrType == typeof(string)).Should().ContainSingle()
             .Which.Name.Should().Be("Estado");
         tabla.CheckConstraints.Should().Contain(c => c.Name == "CK_PendientesValidacionInbound_Estado"

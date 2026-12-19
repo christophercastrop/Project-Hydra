@@ -266,13 +266,13 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 
         var indice = await handler.Handle(new() { SoloIndice = true }, default);
         var proximos = await handler.Handle(new(SoloProximosAVencer: true) { SoloIndice = true }, default);
-        indice.Select(c => c.Id).Should().Equal(_contratoVigente, _contratoCaducado);
+        indice.Select(c => c.Id).Should().Equal(_contratoCaducado, _contratoVigente);
         proximos.Select(c => c.Id).Should().Equal(_contratoVigente);
         indice.Should().OnlyContain(c => !c.ParticipacionesCargadas && c.Participaciones.Count == 0);
         // Mutación: hacer Include también al contar, aunque el DTO descarte las participaciones.
         observador.Ids.Should().BeEmpty();
 
-        var seleccion = new ObtenerContratosAccesoQuery { IdsPagina = [_contratoCaducado, _contratoAjeno] };
+        var seleccion = new ObtenerContratosAccesoQuery { IdsPagina = [_contratoVigente, _contratoAjeno] };
         var pagina = await handler.Handle(seleccion, default);
         // Mutación: aplicar los identificadores después de materializar el listado completo.
         pagina.Single().ParticipacionesCargadas.Should().BeTrue();
@@ -309,7 +309,10 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var handler = new ObtenerContratosAccesoQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite());
 
         (await handler.Handle(new ObtenerContratosAccesoQuery(CentroId: _centro), CancellationToken.None))
-            .Select(c => c.Id).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado]);
+            .Select(c => c.Id).Should().Equal(_contratoCaducado, _contratoVigente);
+        var vencidos = await handler.Handle(new ObtenerContratosAccesoQuery(CentroId: _centro)
+        { SoloIndice = true, SoloVencidosSinCierre = true }, CancellationToken.None);
+        vencidos.Should().ContainSingle(c => c.Id == _contratoCaducado && c.VencidoSinCierre);
         var vigentes = await handler.Handle(
             new ObtenerContratosAccesoQuery(_centro, _contratista, DiaDeNegocio.Hoy()), CancellationToken.None);
         vigentes.Select(c => c.Id).Should().Equal([_contratoVigente]);

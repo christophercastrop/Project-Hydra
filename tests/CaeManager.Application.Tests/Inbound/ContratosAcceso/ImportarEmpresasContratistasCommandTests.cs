@@ -51,7 +51,7 @@ public class ImportarEmpresasContratistasCommandTests
     private Task<Result<InformeImportacionEmpresasContratistas>> ImportarAsync(
         CancellationToken cancelacion, Func<DarDeAltaEmpresaContratistaCommand, Error?>? alEnviar, IAlcanceDatosService? alcance,
         IAutorizacionInbound? autorizacion, FilaEmpresaContratistaAImportar[] filas, PuertaAccesoDatos? puerta = null,
-        AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Acotada)
+        AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Acotada, AutoridadDeCargaMasiva? efectiva = null)
     {
         _sender = new AltaPorElPipeline(new DarDeAltaEmpresaContratistaCommandHandler(
             _repositorio, _unitOfWork, new AutorizacionInboundQuePermite(), _contexto, new ContratosAccesoQueryContextFalso(),
@@ -61,8 +61,21 @@ public class ImportarEmpresasContratistasCommandTests
         };
         return new ImportarEmpresasContratistasCommandHandler(
                 autorizacion ?? new AutorizacionInboundQuePermite(), _sender, puerta ?? new PuertaAccesoDatos(),
-                new AutoridadDeCargaMasiva(autoridad))
+                efectiva ?? new AutoridadDeCargaMasiva(autoridad),
+                new CurrentUserServiceFalso(Guid.NewGuid(), "CoordinadorCae", _tenant), new DirectorioUsuariosServiceFalso())
             .Handle(new ImportarEmpresasContratistasCommand(filas), cancelacion);
+    }
+
+    [Fact]
+    public async Task Si_se_pierde_la_autoridad_masiva_tras_la_primera_fila_se_interrumpe_el_lote()
+    {
+        var efectiva = new AutoridadDeCargaMasiva(AutoridadCargaMasiva.Acotada);
+        var resultado = await ImportarAsync(default, _ => { efectiva.Revocada = true; return null; }, null, null,
+            [new(2, CifLibre, "Montajes Moncayo S.L."), new(3, CifContraparte, "Excavaciones Ebro S.L.")],
+            efectiva: efectiva);
+        resultado.Error.Should().Be(ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva);
+        _sender!.Enviadas.Should().Be(1);
+        _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
     [Fact]
@@ -423,11 +436,12 @@ public class ImportarEmpresasContratistasCommandTests
 
     private sealed class AutoridadDeCargaMasiva(AutoridadCargaMasiva autoridad) : IAutorizacionEscrituraEfectiva
     {
+        public bool Revocada { get; set; }
         public Task<bool> EsActoDeAdministradorAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(autoridad == AutoridadCargaMasiva.Total);
 
         public Task<AutoridadCargaMasiva> ObtenerAutoridadCargaMasivaAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(autoridad);
+            Task.FromResult(Revocada ? AutoridadCargaMasiva.Ninguna : autoridad);
     }
 
     private sealed class AutorizacionQueNiega : IAutorizacionInbound

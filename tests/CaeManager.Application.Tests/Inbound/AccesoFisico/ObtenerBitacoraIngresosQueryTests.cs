@@ -377,6 +377,7 @@ public class ObtenerBitacoraIngresosQueryTests
     {
         public List<RegistroAcceso> Lista { get; } = [];
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(Lista.AsQueryable());
+        public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) => throw new NotSupportedException();
     }
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound

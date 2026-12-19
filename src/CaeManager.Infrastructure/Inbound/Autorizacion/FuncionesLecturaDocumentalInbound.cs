@@ -20,12 +20,16 @@ public abstract class FuncionesLecturaDocumentalInbound
     private static IQueryable<FilaDocumentoContrato> Documentos(Guid contratoAccesoId) =>
         throw new InvalidOperationException("El listado solo se evalúa en PostgreSQL.");
 
+    private static IQueryable<FilaDocumentoContrato> DocumentosConCadena(Guid contratoAccesoId) =>
+        throw new InvalidOperationException("La cadena solo se evalúa en PostgreSQL.");
+
     internal static void MapearLecturaDocumentalInbound(ModelBuilder builder)
     {
         builder.Entity<FilaAutorizacionContrato>().HasNoKey().ToTable((string?)null);
         builder.Entity<FilaDocumentoContrato>().HasNoKey().ToTable((string?)null);
         builder.HasDbFunction(() => Autorizacion(default)).HasSchema("public").HasName("app_inbound_autorizacion_del_contrato");
-        builder.HasDbFunction(() => Documentos(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados");
+        builder.HasDbFunction(() => Documentos(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v2");
+        builder.HasDbFunction(() => DocumentosConCadena(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v3");
     }
 
     // Partir de los ids parametrizados evita que la RLS de ContratosAcceso oculte un contexto sin firma.
@@ -44,7 +48,21 @@ public abstract class FuncionesLecturaDocumentalInbound
               select new DocumentoPorContrato(id, new DocumentoInboundDto(
                   d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
                   d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
-                  d.SubidoPorQuienLee, d.SubidoUtc));
+                  d.SubidoPorQuienLee, d.SubidoUtc)
+              {
+                  EvidenciaAnteriorId = d.EvidenciaAnteriorId
+              });
+
+    protected Expression<Func<IQueryable<DocumentoPorContrato>>> OriginalesConCadena(Guid[] ids) =>
+        () => from id in EF.MultipleParameters(ids).AsQueryable()
+              from d in DocumentosConCadena(id)
+              select new DocumentoPorContrato(id, new DocumentoInboundDto(
+                  d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
+                  d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
+                  d.SubidoPorQuienLee, d.SubidoUtc)
+              {
+                  EvidenciaAnteriorId = d.EvidenciaAnteriorId
+              });
 
     protected sealed record DocumentoPorContrato(Guid ContratoAccesoId, DocumentoInboundDto Documento);
 
@@ -67,5 +85,6 @@ public abstract class FuncionesLecturaDocumentalInbound
         public bool SoloConclusionAptitud { get; init; }
         public bool SubidoPorQuienLee { get; init; }
         public DateTime SubidoUtc { get; init; }
+        public Guid? EvidenciaAnteriorId { get; init; }
     }
 }

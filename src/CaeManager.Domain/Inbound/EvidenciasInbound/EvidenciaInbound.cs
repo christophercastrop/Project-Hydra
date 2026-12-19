@@ -49,6 +49,9 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     public Guid ContratoAccesoId { get; private set; }
     public Guid TenantOrigenId { get; private set; }
     public Guid DocumentoOrigenId { get; private set; }
+    /// <summary>Vínculo de la lectura autorizada del Tenant TCE. Solo una nueva aceptación releva la anterior.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? EvidenciaAnteriorId { get; private set; }
     public Guid AutorizacionId { get; private set; }
     public Guid TipoDocumentoId { get; private set; }
 
@@ -118,7 +121,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         DateTime validadaEnUtc,
         DateTime? subidoEnUtc = null,
         DateTime? corteRevalidacionEnUtc = null,
-        VeredictoInbound? veredictoPrevio = null)
+        VeredictoInbound? veredictoPrevio = null,
+        Guid? evidenciaAnteriorId = null)
     {
         if (corteRevalidacionEnUtc is { } corte && !(subidoEnUtc > corte))
             throw new ArgumentException("La revalidación exige una subida posterior al corte.", nameof(subidoEnUtc));
@@ -172,6 +176,7 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             ContratoAccesoId = procedencia.ContratoAccesoId,
             TenantOrigenId = procedencia.TenantOrigenId,
             DocumentoOrigenId = procedencia.DocumentoOrigenId,
+            EvidenciaAnteriorId = soloConclusionAptitud ? null : evidenciaAnteriorId,
             AutorizacionId = procedencia.AutorizacionId,
             TipoDocumentoId = tipoDocumentoId,
             TrabajadorOrigenId = sujeto.TrabajadorOrigenId,

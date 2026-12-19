@@ -35,7 +35,7 @@ public class RequisitosPlantillaHandlersBajoRuntimeTests(DosTenantsTceFixture da
         var autorizacion = new AutorizacionInbound(datos.Administrador(datos.X));
         var anadir = new AnadirRequisitoAPlantillaCommandHandler(plantillas, tipos, contexto, cartera, contexto, autorizacion);
         var crear = new CrearRequisitoPropioCommandHandler(plantillas, tipos, cartera, contexto, autorizacion);
-        var editar = new EditarRequisitoPlantillaCommandHandler(plantillas, tipos, contexto, cartera, contexto, autorizacion);
+        var editar = new EditarRequisitoPlantillaCommandHandler(plantillas, tipos, contexto, cartera, contexto, autorizacion, new(true));
         var retirar = new RetirarRequisitoPlantillaCommandHandler(plantillas, cartera, contexto, autorizacion);
 
         // Se conoce incluso la versión vigente de Y. El tipo para el alta existe y es utilizable en X.

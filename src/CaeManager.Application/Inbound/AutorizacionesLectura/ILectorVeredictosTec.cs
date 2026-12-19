@@ -4,8 +4,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound (P0b): el veredicto que los Tenants TCE dieron sobre los Documentos del Tenant TEC
-/// del contexto firmado, por la función <c>app_inbound_tec_veredictos()</c> (migraciones <c>AnadeLecturaVeredictosTec</c> y
-/// <c>LecturaVeredictosTecPorAsignacion</c>). Solo evidencias cuyo origen es el Tenant TEC, solo por contratos de acceso que
+/// del contexto firmado, por las versiones v2 y v3 de la lectura de veredictos.
+/// Solo evidencias cuyo origen es el Tenant TEC, solo por contratos de acceso que
 /// pasan el gate D10 (Activo, con una participación vigente de ese Tenant TEC, dentro de sus fechas y con la línea Inbound
 /// vigente del Tenant TCE) y, si la evidencia es de un Trabajador, solo con una asignación vigente y Confirmada de ese
 /// Trabajador, vivo, al contrato y a su Centro (C4). No recibe ningún Tenant: lo pone el contexto firmado. Lo consume
@@ -14,7 +14,17 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 public interface ILectorVeredictosTec
 {
     Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<VeredictoConEnlaceTec>> VeredictosConEnlacesAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>Original anterior de la misma cadena, solo si ambos veredictos son visibles.</summary>
+public sealed record VeredictoConEnlaceTec(VeredictoTecDto Veredicto, Guid? DocumentoAnteriorId)
+{
+    public OriginalDeBajaTec? Baja { get; init; }
+}
+
+/// <summary>Datos mínimos para aplicar el mismo sujeto, tipo propio y corte de reingreso a una aceptación de baja.</summary>
+public sealed record OriginalDeBajaTec(Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId, DateTime CreadoEnUtc);
 
 /// <summary>Los dos veredictos que una evidencia Inbound puede tener.</summary>
 public enum EstadoVeredictoTec
@@ -44,4 +54,18 @@ public sealed record VeredictoTecDto(
     DateTime FechaVeredictoUtc,
     DateOnly? FechaEmision,
     DateOnly? FechaVencimiento,
-    bool TipoTceAdmiteTolerancia);
+    bool TipoTceAdmiteTolerancia)
+{
+    public IReadOnlyList<RevisionNivelTecDto>? Revisiones { get; init; }
+}
+
+public enum EstadoRevisionNivelTec
+{
+    Pendiente,
+    Validada,
+    Rechazada,
+    Incompleta
+}
+
+/// <summary>Solo se comunica la revisión vigente de un nivel visible para el sujeto de este original.</summary>
+public sealed record RevisionNivelTecDto(Guid RequisitoId, EstadoRevisionNivelTec Estado, DateTime FechaUtc, bool Conservada);

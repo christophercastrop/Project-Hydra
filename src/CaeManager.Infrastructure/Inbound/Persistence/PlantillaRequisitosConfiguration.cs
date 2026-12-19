@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -71,6 +73,11 @@ public class PlantillaRequisitosConfiguration : IEntityTypeConfiguration<Plantil
 
 public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<RequisitoPlantilla>
 {
+    private static readonly JsonSerializerOptions FormatoRevisiones = new()
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     public void Configure(EntityTypeBuilder<RequisitoPlantilla> builder)
     {
         var vigencia = nameof(RequisitoPlantilla.VigenciaMeses);
@@ -82,6 +89,13 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
 
         builder.ToTable("RequisitosPlantilla", t =>
         {
+            t.HasCheckConstraint("CK_RequisitosPlantilla_MesesAtrasLiquidacionSombra",
+                $"""
+                ("MesesAtrasLiquidacionSombra" IS NULL AND "PerfilLiquidacionSombra" IS NULL)
+                OR ("MesesAtrasLiquidacionSombra" IS NOT NULL AND "PerfilLiquidacionSombra" IS NOT NULL
+                    AND "MesesAtrasLiquidacionSombra" BETWEEN 0 AND {AtributosRequisito.VigenciaMaximaMeses}
+                    AND "PerfilLiquidacionSombra" IN ('Rnt', 'Rlc') AND "Entidad" = 'Empresa' AND "AmbitoDocumento" = 'GeneralTec')
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_RequisitosPlantilla_Entidad", ContratoAccesoConfiguration.EnValoresDe<EntidadRequisito>(nameof(RequisitoPlantilla.Entidad)));
             t.HasCheckConstraint("CK_RequisitosPlantilla_Origen", ContratoAccesoConfiguration.EnValoresDe<OrigenRequisito>(nameof(RequisitoPlantilla.Origen)));
             t.HasCheckConstraint("CK_RequisitosPlantilla_ModoVigencia", ContratoAccesoConfiguration.EnValoresDe<ModoVigenciaRequisito>(modo));
@@ -126,6 +140,11 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
         builder.Property(r => r.Id).ValueGeneratedNever();
 
         builder.Property(r => r.Entidad).HasConversion<string>().HasMaxLength(30);
+        builder.Property(r => r.HistorialEdiciones).HasColumnType("jsonb").HasConversion(
+                h => JsonSerializer.Serialize(h.Revisiones, FormatoRevisiones),
+                json => new HistorialRequisito(JsonSerializer.Deserialize<RevisionRequisito[]>(json, FormatoRevisiones)!))
+            .HasDefaultValueSql("'[]'::jsonb").ValueGeneratedOnAddOrUpdate();
+        builder.Property(r => r.PerfilLiquidacionSombra).HasConversion<string>().HasMaxLength(16);
         builder.Property(r => r.Origen).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.ModoVigencia).HasConversion<string>().HasMaxLength(30);
         // Se conserva SePideA también en los requisitos de Trabajador para que la edición respete el valor guardado.

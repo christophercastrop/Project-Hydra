@@ -25,8 +25,8 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
-/// <c>app_inbound_tec_veredictos()</c> bajo <c>cae_app_runtime</c> con el contexto firmado, tal como la deja
-/// <c>LecturaVeredictosTecPorAsignacion</c>: el Tenant TEC lee el veredicto que el Tenant TCE dio sobre sus propios Documentos
+/// <c>app_inbound_tec_veredictos_v2()</c> bajo <c>cae_app_runtime</c> con el contexto firmado, tal como la deja
+/// <c>VeredictosTecPorNivel</c>: el Tenant TEC lee el veredicto que el Tenant TCE dio sobre sus propios Documentos
 /// (evidencias con <c>"TenantOrigenId"</c> = el Tenant TEC del contexto), solo por contratos de acceso que pasan el gate D10
 /// con una participación vigente de ese Tenant TEC y, si la evidencia es de un Trabajador, solo si ese Trabajador está vivo y
 /// tiene una asignación vigente y Confirmada al contrato y a su Centro. Sin ninguna identidad de Gestor CAE (P-4) y sin la
@@ -35,7 +35,9 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// </summary>
 public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 {
-    private const string Funcion = "public.app_inbound_tec_veredictos()";
+    private const string FuncionAnterior = "public.app_inbound_tec_veredictos()";
+    private const string Funcion = "public.app_inbound_tec_veredictos_v2()";
+    private const string ConEnlaces = "public.app_inbound_tec_veredictos_v3()";
     private const string HuellaFicticia = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     private static readonly DateTime Validada = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
@@ -373,8 +375,11 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioOtroTec, tenantOrigen: _otroTec.Id)).Should().HaveCount(Legibles);
     }
 
-    [Fact]
-    public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501()
+    [Theory]
+    [InlineData(FuncionAnterior)]
+    [InlineData(Funcion)]
+    [InlineData(ConEnlaces)]
+    public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string firma)
     {
         foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
                  {
@@ -386,7 +391,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await conexion.OpenAsync();
             await using var transaccion = await conexion.BeginTransactionAsync();
             await firmar(conexion, transaccion);
-            await using var comando = new NpgsqlCommand($"SELECT * FROM {Funcion};", conexion, transaccion);
+            await using var comando = new NpgsqlCommand($"SELECT * FROM {firma};", conexion, transaccion);
 
             var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
 
@@ -398,13 +403,22 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Ninguna_columna_del_resultado_identifica_a_una_persona()
     {
-        (await ColumnasAsync(Funcion)).Should().Equal(
+        string[] columnas =
+        [
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia"
+        ];
+        (await ColumnasAsync(ConEnlaces)).Should().Equal(columnas.Append("Revisiones").Append("DocumentoAnteriorId")
+            .Append("TipoPropioBajaId").Append("TrabajadorBajaId").Append("EmpresaBajaId").Append("CreadoBajaEnUtc"));
+        (await ColumnasAsync(Funcion)).Should().Equal(columnas.Append("Revisiones"));
+        (await ColumnasAsync(FuncionAnterior)).Should().Equal(columnas);
     }
 
-    [Fact]
-    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
+    [Theory]
+    [InlineData(FuncionAnterior)]
+    [InlineData(Funcion)]
+    [InlineData(ConEnlaces)]
+    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime(string firma)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -415,7 +429,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                    has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE')
-            FROM pg_proc p WHERE p.oid = '{Funcion}'::regprocedure;
+            FROM pg_proc p WHERE p.oid = '{firma}'::regprocedure;
             """, conexion);
 
         await using var lector = await comando.ExecuteReaderAsync();
@@ -437,21 +451,32 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         // Sin IMigrator: el SQL de la migración sobre el catálogo ya migrado, en una transacción que se deshace.
         var migracion = new LecturaVeredictosTecPorAsignacion();
         var reingreso = new AnadeTratamientoRequisitosReingresoInbound();
+        var porNivel = new VeredictosTecPorNivel();
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
 
-        var migrada = await CatalogoAsync(conexion, transaccion);
+        var migrada = await CatalogoAsync(conexion, transaccion, Funcion);
+        var compatible = await CatalogoAsync(conexion, transaccion, FuncionAnterior);
         migrada.Runtime.Should().BeTrue("control: el catálogo migrado");
+        migrada.Definicion.Should().Contain("\"Revisiones\" text");
 
         // Las columnas de IN-48 permanecen. Se deshacen y restauran solo las funciones, en el orden de las migraciones.
+        foreach (var operacion in porNivel.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        await using (var retirada = new NpgsqlCommand($"SELECT to_regprocedure('{Funcion}') IS NULL", conexion, transaccion))
+            (await retirada.ExecuteScalarAsync()).Should().Be(true);
+        var sinNiveles = await CatalogoAsync(conexion, transaccion, FuncionAnterior);
+        sinNiveles.Should().Be(compatible, "el Down de la v2 conserva intacta la v1");
+        sinNiveles.Propietario.Should().Be(migrada.Propietario);
+        sinNiveles.Definicion.Should().NotContain("\"Revisiones\" text");
         foreach (var operacion in reingreso.DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
-        var sinReingreso = await CatalogoAsync(conexion, transaccion);
+        var sinReingreso = await CatalogoAsync(conexion, transaccion, FuncionAnterior);
         sinReingreso.Definicion.Should().NotContain("SubidoEnUtc");
         foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
-        var anterior = await CatalogoAsync(conexion, transaccion);
+        var anterior = await CatalogoAsync(conexion, transaccion, FuncionAnterior);
         anterior.Propietario.Should().Be(migrada.Propietario);
         anterior.Runtime.Should().BeFalse("el Down la deja como EndureceFuncionesDefinerInbound: sin EXECUTE para el runtime");
         (anterior.Soporte || anterior.Aprovisionamiento || anterior.Public).Should().BeFalse();
@@ -461,10 +486,14 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 
         foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
-        (await CatalogoAsync(conexion, transaccion)).Should().Be(sinReingreso);
+        (await CatalogoAsync(conexion, transaccion, FuncionAnterior)).Should().Be(sinReingreso);
         foreach (var operacion in reingreso.UpOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
-        (await CatalogoAsync(conexion, transaccion)).Should().Be(migrada, "el Up deja exactamente el catálogo migrado");
+        (await CatalogoAsync(conexion, transaccion, FuncionAnterior)).Should().Be(sinNiveles);
+        foreach (var operacion in porNivel.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await CatalogoAsync(conexion, transaccion, FuncionAnterior)).Should().Be(compatible);
+        (await CatalogoAsync(conexion, transaccion, Funcion)).Should().Be(migrada, "el Up deja exactamente el catálogo migrado");
 
         await transaccion.RollbackAsync();
     }
@@ -483,6 +512,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         await contexto.Database.UseTransactionAsync(transaccion);
 
         var veredictos = await new LectorVeredictosTecEnBase(contexto).VeredictosAsync();
+        var enlazados = await new LectorVeredictosTecEnBase(contexto).VeredictosConEnlacesAsync();
+        enlazados.Select(f => f.Veredicto).Should().BeEquivalentTo(veredictos);
+        enlazados.Should().OnlyContain(f => f.DocumentoAnteriorId == null);
 
         veredictos.Should().HaveCount(Legibles);
         veredictos.Single(v => v.DocumentoOrigenId == _docRechazado).Should().Be(new VeredictoTecDto(
@@ -555,7 +587,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         return columnas;
     }
 
-    private static async Task<Catalogo> CatalogoAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion)
+    private static async Task<Catalogo> CatalogoAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion, string firma)
     {
         await using var comando = new NpgsqlCommand(
             $"""
@@ -564,7 +596,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                    has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE'),
                    p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
-              FROM pg_proc p WHERE p.oid = '{Funcion}'::regprocedure;
+              FROM pg_proc p WHERE p.oid = '{firma}'::regprocedure;
             """, conexion, transaccion);
         await using var lector = await comando.ExecuteReaderAsync();
         (await lector.ReadAsync()).Should().BeTrue();

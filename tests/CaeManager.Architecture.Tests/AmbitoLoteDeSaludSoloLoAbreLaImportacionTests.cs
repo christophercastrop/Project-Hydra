@@ -7,7 +7,7 @@ namespace CaeManager.Architecture.Tests;
 /// <summary>
 /// El ámbito de lote de la ventana de salud (<c>AmbitoLoteDeSalud</c>, IN-34) hace que lo enviado dentro de él no cuente en las
 /// alertas por tasa: si cualquier handler lo abriera, dejaría de contar sus propios fallos. Solo lo abre la importación masiva
-/// de Empresas contratistas, alrededor de las altas por fila (revisor-puente Opus, ronda 1 de la parte 2), como
+/// de Empresas contratistas o Trabajadores del Tenant TEC, alrededor de las altas por fila, como
 /// <see cref="AmbitoPeticionInboundSoloLoFijaElBehaviorTests"/> hace con el ámbito de Inbound. Mide el texto de <c>src</c> sin
 /// comentarios; no ve una llamada por reflexión.
 /// </summary>
@@ -31,7 +31,7 @@ public class AmbitoLoteDeSaludSoloLoAbreLaImportacionTests
             .Select(f => Path.GetFileName(f))
             .ToList();
 
-        llamadores.Should().Equal(["ImportarEmpresasContratistasCommand.cs"],
+        llamadores.Order(StringComparer.Ordinal).Should().Equal(["ImportarEmpresasContratistasCommand.cs", "ImportarTrabajadoresTecCommand.cs"],
             "un lote nuevo que quiera dejar de contar sus envíos anidados se añade aquí a propósito, con su motivo");
     }
 

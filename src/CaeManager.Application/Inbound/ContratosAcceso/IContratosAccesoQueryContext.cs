@@ -4,6 +4,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 
 public interface IContratosAccesoQueryContext
 {
+    /// <summary>Una exportación auditada no admite una transacción externa que pueda revertir la traza.</summary>
+    bool HayTransaccionAbierta { get; }
+
     IQueryable<ContratoAcceso> ContratosAcceso { get; }
 
     /// <summary>
@@ -23,7 +26,7 @@ public interface IContratosAccesoQueryContext
     /// </summary>
     Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null);
+        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null);
 
     /// <summary>
     /// Ejecuta <paramref name="lectura"/> en una instantánea de lectura: una transacción de solo lectura REPEATABLE READ que se

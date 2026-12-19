@@ -70,6 +70,8 @@ public class DiaDeNegocioUnicaFuenteTests
     /// </summary>
     private static readonly Dictionary<string, int> InstanteUtcEnCrudoTecnico = new()
     {
+        // Sufijo UTC con Z en el nombre del archivo de evacuación. El contenido muestra la hora peninsular.
+        ["src/CaeManager.Application/Inbound/AccesoFisico/Presentes/ObtenerListaEvacuacionQueries.cs"] = 1,
         // Nombre del zip de la exportación completa en autoservicio (#2008): nombre de fichero, no pantalla.
         ["src/CaeManager.Application/Exportacion/DescargarExportacionCompletaCommand.cs"] = 1,
         // Fecha de cada mensaje dentro del prompt al modelo de relevancia CAE: contexto para la IA, no pantalla.

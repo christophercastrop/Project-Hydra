@@ -32,8 +32,19 @@ public class EliminarDocumentoCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("Documento.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
+        if (!DocumentoOperativo.Es(documento))
+            return Result.Fallo(Error.Crear(DocumentoEnHistorial.Codigo, "No se puede borrar un documento del historial."));
+
         documento.MarcarComoEliminado(usuarioId.Value);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DocumentoValidadoException)
+        {
+            documento.Restaurar();
+            return Result.Fallo(Error.Crear("Documento.EnUso", "No se puede borrar este documento porque está en uso."));
+        }
 
         return Result.Exito();
     }

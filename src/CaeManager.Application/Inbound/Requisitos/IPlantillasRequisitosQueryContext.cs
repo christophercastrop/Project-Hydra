@@ -17,4 +17,5 @@ public interface IPlantillasRequisitosQueryContext
 
     /// <summary>Ajustes por contrato y requisito (capa 5, B-15-esquema). Los lee la resolución por capas de la aptitud Inbound (B-15b).</summary>
     IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato { get; }
+    IQueryable<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> RevalidacionesRequisito { get; }
 }

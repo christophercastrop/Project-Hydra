@@ -111,7 +111,7 @@ public class LectoresInboundGuardadosTests
 
     [Theory]
     [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
-    [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync" })]
+    [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync", "AperturaSombraAsync" })]
     [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]
     [InlineData(typeof(CotejoCifInboundEnBase), new[] { nameof(CotejoCifInboundEnBase.CotejarAsync) })]
     [InlineData(typeof(VinculoContratoPorCifEnBase), new[] { nameof(VinculoContratoPorCifEnBase.VincularAsync), "AuditarAsync" })]
@@ -144,6 +144,7 @@ public class LectoresInboundGuardadosTests
     [Theory]
     [InlineData("var filas = await dbContext.Database.SqlQuery<FilaDocumento>", "DocumentosAutorizadosAsync")]
     [InlineData("var fila = await dbContext.Database.SqlQuery<FilaArchivo>", "ArchivoAutorizadoAsync")]
+    [InlineData("var fila = await dbContext.Database.SqlQuery<FilaSombra>", "AperturaSombraAsync")]
     public void Control_ni_el_listado_de_un_contrato_ni_el_archivo_admiten_FromExpression_con_guarda(string original, string metodo)
     {
         const string lectura = "var adicional = await dbContext.FromExpression(ContratosVigentes([contratoAccesoId])).ToListAsync(cancellationToken);";

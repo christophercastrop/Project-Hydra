@@ -90,9 +90,33 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Empresas.OficioEmpresa",
         "CaeManager.Domain.Empresas.PlataformaCaeClienteEmpresarial",
         "CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound",
+        // B-23 solo afecta a la cobertura de Inbound, calculada por el valorador de requisitos.
+        // No modifica el estado materializado de documentos del Núcleo.
+        "CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound",
         // B-22: veredicto previo a la copia. Apunta al tipo de documento elegido por el Gestor CAE; no tiene efectos en su
         // ventana de Deshacer, y al materializarse deja una EvidenciaInbound, que es lo que lee la aptitud. El cálculo no lo lee.
         "CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound",
+        // B-26 compara la propuesta con el veredicto humano. Ninguna observación resuelve un requisito ni da aptitud.
+        "CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound",
+        // B-30 solo ofrece la plantilla para preparar el original. Publicar o retirar un PDF no acredita el requisito.
+        // IN-26. Matriz informativa de coordinación preventiva sin efecto sobre la aptitud.
+        // IN-26. La planificación no acredita presencia ni concede acceso.
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.TrabajoProgramadoCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.ZonaTrabajoCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.PropuestaAvisoSuceso",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.SucesoPreventivoCentro",
+        // Decisión humana de una franja. Nunca materializa la Aptitud ni da entrada.
+        "CaeManager.Domain.Inbound.AccesoFisico.SolicitudExcepcionAcceso",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.SolicitudPermisoTrabajoCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaCorrectoraCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.MedidaConcurrenciaCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.MatrizConcurrenciaCentro",
+        "CaeManager.Domain.Inbound.CoordinacionPreventiva.ReglaDocumentalPermisoCentro",
+        "CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro",
+        // Copia sin firma del Tenant TEC. Nunca acredita el cumplimiento de un requisito.
+        // Una propuesta local no da de alta Participaciones ni cambia requisitos o aptitud.
+        "CaeManager.Domain.Inbound.ConsentimientoLectura.PropuestaSubcontratacionTec",
+        "CaeManager.Domain.Inbound.FormulariosCentro.GeneracionFormularioCentroTec",
         // B-21b: índice de documentos por validar del Tenant TCE. Apunta al tipo de documento solo para cruzar el requisito
         // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.
         "CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound",
@@ -100,6 +124,8 @@ public class DetectorEstadoMaterializadoTests
         // B-29: Información del Centro del Tenant TCE y sus versiones. Apuntan al Centro para decir qué Centro entrega la
         // información, y la versión a su documento de Información del Centro (no a un Documento acreditativo); el cálculo del
         // estado documental no las lee. El acuse no bloquea todavía nada (CA-8 e IN-24 quedan fuera de B-29).
+        // IN-25. Configurar el cuestionario no acredita al Trabajador ni modifica su aptitud.
+        "CaeManager.Domain.Inbound.InformacionCentro.CuestionarioInduccionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro",
         "CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound", // B-31: delimita avisos, sin efecto en el estado documental.

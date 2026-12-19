@@ -19,6 +19,19 @@ public class EvidenciaInboundTests
     private static readonly EvidenciaInbound.Sujeto Trabajador = new(Guid.NewGuid(), "Ana Pérez", "12345678Z");
 
     [Fact]
+    public void La_sustitucion_conserva_el_vinculo_de_la_lectura_salvo_en_solo_conclusion()
+    {
+        var anterior = Guid.NewGuid();
+        var nueva = EvidenciaInbound.Registrar(Procedencia, Guid.NewGuid(), Trabajador, Emision, null,
+            false, null, new("copia.pdf", Huella), Guid.NewGuid(), DateTime.UtcNow, evidenciaAnteriorId: anterior);
+        nueva.EvidenciaAnteriorId.Should().Be(anterior);
+
+        var medica = EvidenciaInbound.Registrar(Procedencia, Guid.NewGuid(), Trabajador, Emision, null,
+            true, ConclusionAptitud.Apto, null, Guid.NewGuid(), DateTime.UtcNow, evidenciaAnteriorId: anterior);
+        medica.EvidenciaAnteriorId.Should().BeNull();
+    }
+
+    [Fact]
     public void La_revalidacion_exige_la_fecha_del_original_estrictamente_posterior_al_corte()
     {
         var corte = new DateTime(2026, 3, 5, 12, 0, 0, DateTimeKind.Utc);

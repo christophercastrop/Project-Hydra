@@ -1,8 +1,11 @@
 using System.Data.Common;
+using System.Text;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.AccesoFisico.Presentes;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -15,11 +18,15 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
@@ -94,6 +101,43 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             (entradaA.Id, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
         deY.Ingresos.Elementos.Should().ContainSingle()
             .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
+    }
+
+    [Fact]
+    public async Task Evacuacion_solo_entrega_con_traza_firme_del_Tenant_TCE_y_sin_contenido_personal()
+    {
+        await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        await EntrarAsync(_tceY, _usuarioY, _y, A(9));
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var usuario = new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen);
+        var actor = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioX));
+        var puerta = new AutorizacionInboundQuePermite();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<ObtenerPresentesAhoraDelCentroQuery, PresentesAhoraDto>>(
+                new ObtenerPresentesAhoraDelCentroQueryHandler(contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+                    puerta, usuario))
+            .BuildServiceProvider();
+        var registro = new RegistroExportacionService(actor,
+            new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
+        var handler = new ObtenerListaEvacuacionDelCentroQueryHandler(puerta, new Mediator(servicios), contexto,
+            new InvalidadorAlcanceInerte(), usuario, actor, new TenantActualAmbiental { TenantId = _tceX.Id }, registro, TimeProvider.System);
+
+        await using (var externa = await contexto.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead))
+        {
+            (await handler.Handle(new(_a.Sitio.CentroId), default)).Should().BeNull();
+            await externa.RollbackAsync();
+        }
+        (await handler.Handle(new(_y.Sitio.CentroId), default)).Should().BeNull();
+        var copia = await handler.Handle(new(_a.Sitio.CentroId), default);
+        copia!.Total.Should().Be(1);
+        Encoding.UTF8.GetString(copia.Contenido).Should().Contain("Ana Pérez");
+
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        var traza = await lectura.RegistrosAuditoria.SingleAsync(r => r.Accion == RegistroAuditoria.AccionExportacion);
+        traza.ActorRealUsuarioId.Should().Be(_usuarioX);
+        traza.DatosDespues.Should().Contain("evacuacion").And.NotContain("Ana").And.NotContain(_trabajador.ToString());
+        await using var otro = Contexto(_tceY.Id, _usuarioY);
+        (await otro.RegistrosAuditoria.AnyAsync(r => r.Accion == RegistroAuditoria.AccionExportacion)).Should().BeFalse();
     }
 
     [Fact]

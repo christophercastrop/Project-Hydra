@@ -72,6 +72,7 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
 
 public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 {
+    public bool HayTransaccionAbierta { get; set; }
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
     public Action<Guid>? AlLeerAsignaciones { get; set; }
@@ -92,18 +93,22 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public IReadOnlyList<CredencialAcceso> Credenciales { get; set; } = [];
     public IReadOnlyList<EvidenciaInbound> Evidencias { get; set; } = [];
     public List<Guid> EvidenciasCotejadasAlGuardar { get; } = [];
+    public List<Guid?> CentrosDelCotejo { get; } = [];
 
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null)
+        bool cotejarIdentidad = false, Guid? evidenciaParaEmitir = null, Guid[]? contratosVisibles = null)
     {
         if (evidenciaParaEmitir is { } id)
             EvidenciasCotejadasAlGuardar.Add(id);
         else
             AnotarLectura();
         AlLeerAsignaciones?.Invoke(tenantTecId);
+        if (cotejarIdentidad)
+            CentrosDelCotejo.Add(centroId);
         TenantsTecConsultados.Add(tenantTecId);
         return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
+            .Where(a => contratosVisibles is null || contratosVisibles.Contains(a.ContratoAccesoId))
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))
             .Select(a =>

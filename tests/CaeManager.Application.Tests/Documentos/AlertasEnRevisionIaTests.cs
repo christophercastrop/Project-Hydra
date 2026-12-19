@@ -173,6 +173,19 @@ public class AlertasEnRevisionIaTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_deteccion_individual_o_del_lote_no_cambia_un_original_validado(bool enLote)
+    {
+        var escenario = new Escenario();
+        var (_, revision) = escenario.Sembrar("Confianza baja (62%)");
+        escenario.UnitOfWork.ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException());
+        var resultado = await escenario.Individual().Handle(
+            new AplicarDeteccionIaDocumentoCommand(revision.Id, SoloSinAlertaDeterminista: enLote), default);
+        resultado.Error.Codigo.Should().Be("Documento.EnUso");
+    }
+
+    [Theory]
     [MemberData(nameof(MotivosConAlerta))]
     public async Task De_una_en_una_la_revision_con_alerta_se_puede_aceptar(string motivo)
     {

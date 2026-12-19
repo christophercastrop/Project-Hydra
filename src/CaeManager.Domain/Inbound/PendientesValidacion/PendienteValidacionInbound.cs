@@ -64,6 +64,9 @@ public class PendienteValidacionInbound : EntidadConTenant
     /// <summary>Cuándo entró en el índice. Ordena la cola.</summary>
     public DateTime IndexadoEnUtc { get; private set; }
 
+    /// <summary>Instante de la subida original en el Tenant TEC. Las entradas históricas pueden carecer de él.</summary>
+    public DateTime? SubidoEnUtc { get; private set; }
+
     public EstadoPendienteValidacionInbound Estado { get; private set; }
 
     /// <summary>Cuándo salió del índice (veredicto o retirada). Null mientras está pendiente.</summary>
@@ -84,7 +87,8 @@ public class PendienteValidacionInbound : EntidadConTenant
         Procedencia procedencia,
         Guid? trabajadorOrigenId,
         Guid? tipoDocumentoId,
-        DateTime ahoraUtc)
+        DateTime ahoraUtc,
+        DateTime? subidoEnUtc = null)
     {
         ArgumentNullException.ThrowIfNull(procedencia);
         ExigirId(procedencia.ContratoAccesoId, "el contrato de acceso");
@@ -93,6 +97,12 @@ public class PendienteValidacionInbound : EntidadConTenant
             throw new ArgumentException("El Trabajador, si lo hay, debe tener id.", nameof(trabajadorOrigenId));
         ExigirTipo(tipoDocumentoId);
         ExigirUtc(ahoraUtc);
+        if (subidoEnUtc is { } subida)
+        {
+            ExigirUtc(subida);
+            if (subida > ahoraUtc)
+                throw new ArgumentException("La subida no puede ser posterior a la indexación.", nameof(subidoEnUtc));
+        }
 
         return new PendienteValidacionInbound
         {
@@ -101,6 +111,7 @@ public class PendienteValidacionInbound : EntidadConTenant
             TrabajadorOrigenId = trabajadorOrigenId,
             TipoDocumentoId = tipoDocumentoId,
             IndexadoEnUtc = ahoraUtc,
+            SubidoEnUtc = subidoEnUtc,
             Estado = EstadoPendienteValidacionInbound.PendienteDeVeredicto,
         };
     }

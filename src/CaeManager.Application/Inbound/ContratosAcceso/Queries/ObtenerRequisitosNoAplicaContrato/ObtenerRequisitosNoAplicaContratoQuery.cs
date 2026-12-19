@@ -61,6 +61,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
         // Dos lecturas: una plantilla retirada entre las dos deja sus requisitos sin capa, y no salen.
         var requisitos = (await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext).ToListAsync(cancellationToken))
             .Where(r => capas.ContainsKey(r.PlantillaId))
+            .Select(r => r.HistorialEdiciones.ParaContrato(r, contrato.OrdenAltaRequisitos))
             .ToList();
 
         // Vigente hoy con la misma regla que Marcar (Q12) y la resolución por capas: el día de negocio de Europe/Madrid.

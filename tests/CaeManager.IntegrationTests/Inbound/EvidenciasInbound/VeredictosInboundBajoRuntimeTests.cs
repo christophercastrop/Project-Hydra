@@ -33,7 +33,7 @@ namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
 /// (<see cref="VeredictosInboundSinConsumidorDePrueba"/>). El Tenant TCE es el Tenant propietario del veredicto; el otro
 /// Tenant no lo ve ni lo cambia.
 /// </summary>
-public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
+public partial class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Tenant TCE");
@@ -68,6 +68,10 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
         (_contrato, _tipo) = (contrato.Id, tipo.Id);
+        // Estas pruebas miden la transición de los veredictos y citan originales ficticios. Que una aceptación exija un original
+        // legible lo prueba EvidenciasInboundBajoRuntimeTests; aquí, en la base propia, se retira ese disparador.
+        await contexto.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE public."EvidenciasInbound" DISABLE TRIGGER enlazar_evidencia_anterior""");
 
         _privilegiosMigrados = await PrivilegiosAsync();
         await VeredictosInboundSinConsumidorDePrueba.ConcederEscrituraAlRuntimeAsync(_cadena);
@@ -568,6 +572,17 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
             "el migrador ejecuta el Down en una sola transacción solo si ningún comando la suprime");
         await contexto.Database.OpenConnectionAsync();
         await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+        // B-23 referencia la clave alternativa que retira este Down. En el control positivo
+        // se revierte primero esa dependencia dentro de la misma transacción desechable.
+        // En los demás aislamientos debe fallar la guarda de veredictos, nunca la de B-23.
+        if (aislamiento == System.Data.IsolationLevel.ReadCommitted)
+        {
+            var previos = contexto.GetService<IMigrationsSqlGenerator>()
+                .Generate(new RevalidacionPorRequisitoInbound().DownOperations, contexto.Model);
+            previos.Should().OnlyContain(c => !c.TransactionSuppressed);
+            foreach (var previo in previos)
+                await contexto.Database.ExecuteSqlRawAsync(previo.CommandText);
+        }
         try
         {
             foreach (var comando in comandos)

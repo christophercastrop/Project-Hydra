@@ -40,6 +40,63 @@ public class ConfiguracionInboundTenantApplicationTests
         new(cadena, modo, version);
 
     [Fact]
+    public async Task Plazo_de_registros_de_acceso_sin_valor_implicito_con_historial_y_control_de_version()
+    {
+        var handler = new CambiarPlazoRegistrosAccesoCommandHandler(_repositorio, _usuario, _unidad, _descarte,
+            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario));
+        (await handler.Handle(new(null, 0), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(0, 0), default)).EsFallido.Should().BeTrue();
+        _repositorio.Altas.Should().Be(0);
+        (await handler.Handle(new(90, 0), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(90, 1), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(60, 0), default)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        var guardada = _repositorio.Guardada!;
+        var dto = await QueryHandler(new QueryContextFalso([guardada], [.. guardada.Historial]))
+            .Handle(new ObtenerConfiguracionInboundQuery(), default);
+        dto!.PlazoRegistrosAccesoDias.Should().Be(90);
+        dto.NumeroVersion.Should().Be(1);
+        dto.Historial.Single().ValorAnterior.Should().Be("SinConfigurar");
+        (await handler.Handle(new(null, 1), default)).EsExitoso.Should().BeTrue();
+        _repositorio.Guardada!.PlazoRegistrosAccesoDias.Should().BeNull();
+        _unidad.Guardados.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task La_subcontratacion_comparte_version_con_las_cadenas_y_rechaza_una_pantalla_antigua()
+    {
+        var handler = new CambiarAltaSubcontratacionCommandHandler(_repositorio, _usuario, _unidad, _descarte,
+            new RelojFijo(Ahora), new EmisorLinea(true), new AutorizacionInbound(_usuario));
+        (await handler.Handle(new(ModoAltaSubcontratacion.RequiereConfirmacion, 0), default)).EsExitoso.Should().BeTrue();
+        _repositorio.Altas.Should().Be(0);
+        (await Handler().Handle(Comando(), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(ModoAltaSubcontratacion.Directa, 0), default)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        (await handler.Handle(new(ModoAltaSubcontratacion.Directa, 1), default)).EsExitoso.Should().BeTrue();
+        var guardada = _repositorio.Guardada!;
+        var dto = await QueryHandler(new QueryContextFalso([guardada], [.. guardada.Historial]))
+            .Handle(new ObtenerConfiguracionInboundQuery(), default);
+        dto!.AltaSubcontratacion.Should().Be(ModoAltaSubcontratacion.Directa);
+        dto.NumeroVersion.Should().Be(2);
+        dto.Historial.First().Ajuste.Should().Be("AltaSubcontratacion");
+        dto.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        _unidad.Guardados.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("GestorCae", PapelActivo.TenantDeOrigen, true)]
+    [InlineData("Consulta", PapelActivo.TenantDeOrigen, true)]
+    [InlineData("Administrador", PapelActivo.Inbound, true)]
+    [InlineData("Administrador", PapelActivo.TenantDeOrigen, false)]
+    public async Task Solo_el_gobierno_del_Tenant_TCE_con_linea_vigente_cambia_la_subcontratacion(string rol, PapelActivo papel, bool linea)
+    {
+        var usuario = new Usuario(rol, papel);
+        var handler = new CambiarAltaSubcontratacionCommandHandler(_repositorio, usuario, _unidad, _descarte,
+            new RelojFijo(Ahora), new EmisorLinea(linea), new AutorizacionInbound(usuario));
+        (await handler.Handle(new(ModoAltaSubcontratacion.Directa, 0), default)).EsExitoso.Should().BeFalse();
+        _repositorio.Altas.Should().Be(0);
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
     public async Task El_primer_cambio_da_de_alta_la_configuracion_con_la_version_1_y_su_historial()
     {
         var resultado = await Handler().Handle(Comando(), default);
@@ -214,6 +271,7 @@ public class ConfiguracionInboundTenantApplicationTests
         dto.Cadenas.Select(c => c.Codigo).Should().Equal(Enumerable.Range(1, 10).Select(n => $"C-{n}"));
         dto.Cadenas.Should().OnlyContain(c => c.Modo == ModoCadena.Apagada);
         dto.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        dto.AltaSubcontratacion.Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
         dto.Historial.Should().BeEmpty();
     }
 

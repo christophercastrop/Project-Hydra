@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
@@ -40,10 +41,14 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // B-22: el veredicto previo lee la autorización, el Documento y su archivo (para su huella) tras decidir la autoridad
         // con LecturaInboundAutoridad, como el registro de la evidencia.
         typeof(RegistrarVeredictoInboundCommandHandler),
+        typeof(DecidirRevalidacionInboundCommandHandler),
         // Demo mínima (DECISION_LOG 2026-11-17, opción b): la cola de validación lista los Documentos autorizados de cada
         // contrato legible según LecturaInboundAutoridad.LegiblesAsync (la regla de PuedeLeerAsync en la consulta), igual
         // que ObtenerDocumentosInboundQueryHandler.
         typeof(ObtenerColaValidacionInboundQueryHandler),
+        typeof(ObtenerDecisionesRevalidacionQueryHandler),
+        typeof(ObtenerPreviaEdicionGeneralQueryHandler),
+        typeof(AplicarEdicionGeneralCommandHandler),
         // Demo Inbound P6: el archivo pedido desde la cola de validación. Pide ValidarInbound y LeerInbound y luego abre con
         // la misma apertura que ObtenerArchivoInboundQueryHandler, que decide la cartera con LecturaInboundAutoridad.
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
@@ -61,6 +66,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
         typeof(RegistrarEvidenciaInboundCommandHandler),
         typeof(RegistrarVeredictoInboundCommandHandler),
+        typeof(DecidirRevalidacionInboundCommandHandler),
         typeof(OriginalesInbound),
     ];
 
@@ -147,9 +153,11 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     }
 
     [Fact]
-    public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
+    public void Solo_los_handlers_de_veredicto_y_la_captura_ciega_piden_el_bloqueo_del_Documento_original()
     {
-        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler), typeof(RegistrarVeredictoInboundCommandHandler)];
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler),
+            typeof(RegistrarVeredictoInboundCommandHandler), typeof(DecidirRevalidacionInboundCommandHandler),
+            typeof(AplicarEdicionGeneralCommandHandler), typeof(CapturaSombraInbound)];
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [
@@ -160,7 +168,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "la relectura deja traza en el Tenant propietario y solo se pide después de decidir la cartera");
 
         NombranEnIl(AdaptadorFechas).Select(Exterior).Where(t => t != AdaptadorFechas).Distinct().Should().BeEquivalentTo([registroDi],
-            "una dependencia del adaptador concreto también debe pasar por el puerto reservado a los handlers de veredicto");
+            "una dependencia del adaptador concreto también debe pasar por el puerto reservado a la validación");
 
         foreach (var handler in handlers)
             handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)

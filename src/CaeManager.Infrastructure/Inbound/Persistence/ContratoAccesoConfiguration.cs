@@ -70,6 +70,9 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
                 $"AND (\"{nameof(ContratoAcceso.ContactoCorreo)}\" IS NULL OR \"{nameof(ContratoAcceso.ContactoCorreo)}\" ~ '[^[:space:]]')");
         });
         builder.HasKey(c => c.Id);
+        builder.Property(c => c.OrdenAltaRequisitos).HasDefaultValue(0L).ValueGeneratedOnAdd();
+        builder.HasIndex(c => new { c.TenantId, c.OrdenAltaRequisitos }).IsUnique()
+            .HasFilter("\"OrdenAltaRequisitos\" > 0");
 
         builder.Property(c => c.Notas).HasMaxLength(ContratoAcceso.LongitudMaximaNotas);
 

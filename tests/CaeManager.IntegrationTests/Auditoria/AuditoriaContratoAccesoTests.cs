@@ -138,7 +138,7 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         await using var escritura = CrearContexto();
         var handler = new ActualizarContratoAccesoCommandHandler(new ContratoAccesoRepository(escritura), alcance,
             escritura, usuario, TimeProvider.System, autorizacion, new PoliticaEnTransaccion(politica, escritura),
-            new TransaccionDeComando(escritura));
+            new TransaccionDeComando(escritura), new InvalidadorAlcanceInerte(), escritura, new TenantActualAmbiental { TenantId = _tenant });
         var rechazo = await handler.Handle(new(id, fin, CambioNotasContrato.Fijar(null), vista.Version), CancellationToken.None);
         rechazo.Error.Codigo.Should().Be("ContratoAcceso.NotasNoVisibles");
         var guardado = await handler.Handle(new(id, fin, CambioNotasContrato.Conservar, vista.Version), CancellationToken.None);
@@ -201,7 +201,8 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var handler = new RetirarParticipacionContratoAccesoCommandHandler(
-                new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion);
+                new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion,
+                new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
 
             var version = await contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version).SingleAsync();
             (await handler.Handle(new(contratoId, retiradaId, hoy, version), CancellationToken.None)).EsExitoso.Should().BeTrue();
@@ -209,7 +210,8 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var handler = new AnularParticipacionContratoAccesoCommandHandler(
-                new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion);
+                new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion,
+                new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
 
             var version = await contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version).SingleAsync();
             (await handler.Handle(new(contratoId, anuladaId, version), CancellationToken.None)).EsExitoso.Should().BeTrue();

@@ -302,11 +302,18 @@ internal sealed class RegistradorAcceso(
                         : RegistroAccesoErrores.SinEntradaAbierta);
         }
 
+        if (tipo == TipoRegistroAcceso.Entrada && DiaDeNegocio.Hoy(reloj) != hoy)
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
         var registro = RegistroAcceso.RegistrarEnPorteria(ultimo, tipo, solicitud.Medio, lugarEntrada, sujeto,
             veredicto, ahora, usuarioId, solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
         registros.Agregar(registro);
         // false: el índice único rechazó la clave (23505). La fila ganadora se lee fuera, después de deshacer esta transacción.
-        return await registros.GuardarAsync(cancellationToken) ? Result.Exito(Dto(registro, yaRegistrado: false)) : null;
+        if (!await registros.GuardarAsync(cancellationToken))
+            return null;
+        // Guardar puede esperar a otra sesión. Una entrada con el día anterior exige repetir la comprobación.
+        return tipo == TipoRegistroAcceso.Entrada && DiaDeNegocio.Hoy(reloj) != hoy
+            ? Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida)
+            : Result.Exito(Dto(registro, yaRegistrado: false));
     }
 
     /// <summary>
@@ -322,7 +329,7 @@ internal sealed class RegistradorAcceso(
             ? Result.Exito(Dto(registro, yaRegistrado: true))
             : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
 
-    private static RegistroAccesoDto Dto(RegistroAcceso registro, bool yaRegistrado) =>
+    internal static RegistroAccesoDto Dto(RegistroAcceso registro, bool yaRegistrado) =>
         new(registro.Id, registro.Tipo, registro.VeredictoAlRegistrar, registro.OcurridoEnUtc, yaRegistrado)
         {
             HoraCorregida = registro.HoraCorregida

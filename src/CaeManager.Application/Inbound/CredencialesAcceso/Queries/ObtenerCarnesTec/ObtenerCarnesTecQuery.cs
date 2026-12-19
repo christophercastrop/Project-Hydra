@@ -63,7 +63,8 @@ public class ObtenerCarnesTecQueryHandler(
     ITrabajadoresQueryContext trabajadoresContext,
     IEmpresasQueryContext empresasContext,
     ICurrentUserService currentUserService,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual)
     : IRequestHandler<ObtenerCarnesTecQuery, IReadOnlyList<CarneTecDto>>
 {
     // shortcut: D-2 pide descargar el carné con 24 horas de antelación; Chris aún no ha confirmado la interpretación
@@ -74,14 +75,14 @@ public class ObtenerCarnesTecQueryHandler(
 
     public async Task<IReadOnlyList<CarneTecDto>> Handle(ObtenerCarnesTecQuery request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken)
+            || !await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
+            || tenantActual.TenantId is not { } tenant || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuario)
             return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
 
-        if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
-            return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
-
+        var hoy = DiaDeNegocio.Hoy();
         var filas = await lector.CredencialesAsync(cancellationToken);
-        if (filas.Count == 0)
+        if (filas.Count == 0 || filas.Any(f => DiaDeNegocio.De(f.FechaDatosUtc) != hoy))
             return [];
 
         var trabajadorIds = filas.Select(f => f.TrabajadorOrigenId).Distinct().ToList();
@@ -96,12 +97,31 @@ public class ObtenerCarnesTecQueryHandler(
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
-        var tope = DiaDeNegocio.Hoy().AddDays(VentanaDescargaAnticipadaDias);
+        // Durante las lecturas locales pueden retirar la asignación, cerrar un Centro o revocar la serie.
+        // Se compara cada carné completo sin depender del orden de SQL ni de la hora de consulta.
+        if (!await PermitidoAsync(tenant, usuario, cancellationToken))
+            return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
+        var actuales = (await lector.CredencialesAsync(cancellationToken)).ToLookup(f => f.CredencialId);
+        if (!await PermitidoAsync(tenant, usuario, cancellationToken))
+            return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
+        if (DiaDeNegocio.Hoy() != hoy || actuales.Any(grupo => grupo.Any(f => DiaDeNegocio.De(f.FechaDatosUtc) != hoy)))
+            return [];
+
+        var tope = hoy.AddDays(VentanaDescargaAnticipadaDias);
         var carnes = new List<CarneTecDto>();
-        foreach (var credencial in filas.GroupBy(f => f.CredencialId))
+        foreach (var previa in filas.GroupBy(f => f.CredencialId))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var credencial = actuales[previa.Key].ToList();
+            if (credencial.Count != previa.Count() || !SinInstante(previa).SequenceEqual(SinInstante(credencial)))
+                continue;
+
             var primera = credencial.First();
-            if (!trabajadores.TryGetValue(primera.TrabajadorOrigenId, out var trabajador))
+            if (!trabajadores.TryGetValue(primera.TrabajadorOrigenId, out var trabajador)
+                || credencial.Select(f => f.CentroId).Distinct().Count() != credencial.Count
+                || credencial.Any(f => f.TrabajadorOrigenId != primera.TrabajadorOrigenId || f.TenantTceId != primera.TenantTceId
+                    || f.Disponible != primera.Disponible || f.Serie != primera.Serie
+                    || (f.Disponible && (f.Serie is null || f.VigenteHasta < hoy))))
                 continue;
 
             var centros = credencial.Select(f => new
@@ -113,12 +133,12 @@ public class ObtenerCarnesTecQueryHandler(
             })
                 .ToList();
             var tokens = primera.Disponible && request.FirmarQr
-                ? firmante.Firmar(new CredencialParaFirmar(credencial.Key, primera.Serie!.Value,
+                ? firmante.Firmar(new CredencialParaFirmar(primera.CredencialId, primera.Serie!.Value,
                     centros.Select(c => new CentroConFechaMaxima(c.CentroId, c.ValidoHastaQr)).ToList()))
                 : [];
 
             carnes.Add(new CarneTecDto(
-                credencial.Key, primera.TenantTceId, primera.TenantTceNombre, trabajador.Id,
+                primera.CredencialId, primera.TenantTceId, primera.TenantTceNombre, trabajador.Id,
                 $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), trabajador.Puesto,
                 trabajador.EmpresaId is { } empresaId ? empresas.GetValueOrDefault(empresaId) ?? string.Empty : string.Empty,
                 centros.Select(c => new CentroCarneTecDto(c.CentroNombre,
@@ -129,6 +149,17 @@ public class ObtenerCarnesTecQueryHandler(
                 tokens));
         }
 
-        return carnes;
+        if (!await PermitidoAsync(tenant, usuario, cancellationToken))
+            return request.AvisarSinPermiso ? throw new AccesoListadoDenegadoException() : [];
+        return DiaDeNegocio.Hoy() == hoy ? carnes : [];
+
+        static IEnumerable<CredencialTecDto> SinInstante(IEnumerable<CredencialTecDto> datos) =>
+            datos.OrderBy(f => f.CentroId).Select(f => f with { FechaDatosUtc = default });
     }
+
+    private async Task<bool> PermitidoAsync(Guid tenant, Guid usuario, CancellationToken ct) =>
+        await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, ct)
+        && await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
+        && await currentUserService.ObtenerUsuarioActualIdAsync() == usuario
+        && tenantActual.TenantId == tenant;
 }
