@@ -111,7 +111,7 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
             var destino = new Conversacion("Por correo", clienteDelDestino);
             comunicaciones.ListaConversaciones.AddRange([origen, destino]);
             comunicaciones.ListaEventosConversacion.Add(
-                new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow));
+                new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow.AddMinutes(1)));
             var visita = VisitaPasadaCon(centro, origen);
             contexto.Lista.Add(visita);
             return (visita.Id, destino.Id);
@@ -127,6 +127,49 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         porVisita[visible.Visita].Should().Be(visible.Destino);
         porVisita[ajeno.Visita].Should().BeNull();
     }
+    /// <summary>A se vinculó antes de la Visita (se llevó otros mensajes), y después a B; B se vinculó a C.</summary>
+    [Fact]
+    public async Task Sigue_los_vinculos_posteriores_a_la_Visita_hasta_el_hilo_que_tiene_hoy_los_mensajes()
+    {
+        var centro = Guid.NewGuid();
+        var (a, anterior, b, c) = (new Conversacion("A", Guid.NewGuid()), new Conversacion("Anterior", Guid.NewGuid()),
+            new Conversacion("B", Guid.NewGuid()), new Conversacion("C", Guid.NewGuid()));
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.AddRange([a, anterior, b, c]);
+        var contexto = new VisitasFalsas();
+        contexto.Lista.Add(VisitaPasadaCon(centro, a));
+        void Vincular(Conversacion origen, Conversacion destino, int minutos) => comunicaciones.ListaEventosConversacion.Add(
+            new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow.AddMinutes(minutos)));
+        async Task<Guid?> DestinoAsync() => (await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(), comunicaciones)
+            .Handle(new(centro), CancellationToken.None)).Should().ContainSingle().Subject.ConversacionOrigenId;
+
+        Vincular(a, anterior, -60);
+        (await DestinoAsync()).Should().Be(a.Id, "los mensajes de la Visita llegaron después de ese vínculo");
+
+        Vincular(b, c, 20);
+        Vincular(a, b, 10);
+        (await DestinoAsync()).Should().Be(c.Id);
+
+        Vincular(c, a, 30);
+        (await DestinoAsync()).Should().Be(a.Id, "un ciclo termina");
+    }
+
+    [Fact]
+    public async Task Solo_devuelve_las_mas_recientes_hasta_el_maximo()
+    {
+        var centro = Guid.NewGuid();
+        var contexto = new VisitasFalsas();
+        var hoy = DiaDeNegocio.Hoy();
+        for (var i = 1; i <= ObtenerVisitasAnterioresDeCentroQuery.Maximo + 1; i++)
+            contexto.Lista.Add(new Visita(centro, hoy.AddDays(-i), hoy.AddDays(-i), null));
+
+        var resultado = await CrearHandler(contexto, new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso())
+            .Handle(new(centro), CancellationToken.None);
+
+        resultado.Should().HaveCount(ObtenerVisitasAnterioresDeCentroQuery.Maximo);
+        resultado.Min(v => v.FechaInicio).Should().Be(hoy.AddDays(-ObtenerVisitasAnterioresDeCentroQuery.Maximo));
+    }
+
     [Fact]
     public async Task El_buzon_personal_de_otro_Gestor_CAE_no_se_enlaza_ni_con_acceso_total()
     {

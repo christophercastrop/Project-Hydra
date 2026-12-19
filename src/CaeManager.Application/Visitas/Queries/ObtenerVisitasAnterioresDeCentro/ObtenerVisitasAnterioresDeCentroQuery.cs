@@ -46,7 +46,7 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
             .Where(v => v.CentroId == request.CentroId && (v.FechaFin < hoy || v.EstaCancelada))
             .OrderByDescending(v => v.FechaInicio).ThenByDescending(v => v.FechaFin).ThenBy(v => v.Id)
             .Take(ObtenerVisitasAnterioresDeCentroQuery.Maximo)
-            .Select(v => new { v.Id, v.FechaInicio, v.FechaFin, v.EstaCancelada, v.DocumentacionGestionadaEnUtc, v.ConversacionOrigenId })
+            .Select(v => new { v.Id, v.FechaInicio, v.FechaFin, v.EstaCancelada, v.DocumentacionGestionadaEnUtc, v.ConversacionOrigenId, v.CreadoEnUtc })
             .ToListAsync(cancellationToken);
         if (visitas.Count == 0)
             return [];
@@ -65,32 +65,34 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
             select new { vt.VisitaId, t.Nombre, t.Apellidos }).ToListAsync(cancellationToken);
 
         var conversacionesAbribles = await ConversacionesAbriblesAsync(
-            visitas.Where(v => v.ConversacionOrigenId is not null).Select(v => v.ConversacionOrigenId!.Value).Distinct().ToList(),
+            visitas.Where(v => v.ConversacionOrigenId is not null)
+                .Select(v => new OrigenDeVisita(v.Id, v.ConversacionOrigenId!.Value, v.CreadoEnUtc)).ToList(),
             cancellationToken);
 
         // Participación prevista no acredita asistencia. Tampoco se deduce quién gestionó la Visita.
         return visitas.Select(v => new VisitaAnteriorDeCentroDto(v.Id, v.FechaInicio, v.FechaFin,
             v.EstaCancelada, v.DocumentacionGestionadaEnUtc is not null,
             participantes.Where(t => t.VisitaId == v.Id).Select(t => $"{t.Nombre} {t.Apellidos}").ToList(),
-            v.ConversacionOrigenId is { } origen && conversacionesAbribles.TryGetValue(origen, out var abrible) ? abrible : null)).ToList();
+            conversacionesAbribles.TryGetValue(v.Id, out var abrible) ? abrible : null)).ToList();
     }
 
+    private sealed record OrigenDeVisita(Guid VisitaId, Guid ConversacionId, DateTime CreadaEnUtc);
+
+    private sealed record Vinculo(Guid Id, Guid Origen, Guid Destino, DateTime FechaUtc);
+
     /// <summary>
-    /// Ver el Centro no da acceso a sus correos: de las conversaciones de origen, solo las que quien consulta puede abrir. Cada
-    /// origen lleva a sí mismo o al hilo al que se vinculó.
+    /// Ver el Centro no da acceso a sus correos: por cada Visita, el hilo donde están hoy los mensajes de los que nació, y solo
+    /// si quien consulta puede abrirlo.
     /// </summary>
-    private async Task<Dictionary<Guid, Guid>> ConversacionesAbriblesAsync(List<Guid> origenes, CancellationToken cancellationToken)
+    private async Task<Dictionary<Guid, Guid>> ConversacionesAbriblesAsync(List<OrigenDeVisita> origenes, CancellationToken cancellationToken)
     {
         // Lista cerrada de roles: el rol Cliente no entra en la bandeja, y una Sesión Privilegiada sin rol de negocio tampoco.
         if (origenes.Count == 0 || !comunicacionesDisponibles.EstaActivo
             || await usuarioActual.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol))
             return [];
 
-        var vinculos = await comunicacionesContext.EventosConversacion
-            .Where(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada && origenes.Contains(e.ReferenciaId))
-            .Select(e => new { Origen = e.ReferenciaId, Destino = e.ConversacionId })
-            .ToListAsync(cancellationToken);
-        var hiloDe = origenes.ToDictionary(id => id, id => vinculos.FirstOrDefault(v => v.Origen == id)?.Destino ?? id);
+        var vinculos = await VinculosDesdeAsync(origenes.Select(o => o.ConversacionId), cancellationToken);
+        var hiloDe = origenes.ToDictionary(o => o.VisitaId, o => HiloActual(o, vinculos));
 
         var hilos = hiloDe.Values.Distinct().ToList();
         var visibles = await ConversacionesVisibles.FiltrarAsync(
@@ -98,5 +100,41 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
             alcanceDatos, usuarioActual, integracionesContext, tenantActual, exigirConexionExistente: true, cancellationToken);
         var idsVisibles = (await visibles.Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
         return hiloDe.Where(h => idsVisibles.Contains(h.Value)).ToDictionary(h => h.Key, h => h.Value);
+    }
+
+    /// <summary>Los vínculos que salen de esos hilos y de los hilos a los que llevan: un hilo vinculado se puede volver a vincular.</summary>
+    private async Task<ILookup<Guid, Vinculo>> VinculosDesdeAsync(IEnumerable<Guid> hilos, CancellationToken cancellationToken)
+    {
+        var vistos = hilos.ToHashSet();
+        var porMirar = vistos.ToList();
+        var vinculos = new List<Vinculo>();
+        while (porMirar.Count > 0)
+        {
+            var nuevos = await comunicacionesContext.EventosConversacion
+                .Where(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada && porMirar.Contains(e.ReferenciaId))
+                .Select(e => new Vinculo(e.Id, e.ReferenciaId, e.ConversacionId, e.FechaUtc))
+                .ToListAsync(cancellationToken);
+            vinculos.AddRange(nuevos);
+            porMirar = nuevos.Select(v => v.Destino).Where(vistos.Add).ToList();
+        }
+
+        return vinculos.OrderBy(v => v.FechaUtc).ThenBy(v => v.Id).ToLookup(v => v.Origen);
+    }
+
+    /// <summary>
+    /// Vincular mueve los mensajes que hay en ese momento. Por eso cuenta el primer vínculo posterior a la Visita, y desde ahí el
+    /// primero posterior a ese: uno anterior a la Visita se llevó otros mensajes (el hilo se reabrió después).
+    /// </summary>
+    private static Guid HiloActual(OrigenDeVisita origen, ILookup<Guid, Vinculo> vinculos)
+    {
+        var (hilo, desde) = (origen.ConversacionId, origen.CreadaEnUtc);
+        var usados = new HashSet<Guid>();
+        while (vinculos[hilo].FirstOrDefault(v => v.FechaUtc >= desde && !usados.Contains(v.Id)) is { } vinculo)
+        {
+            usados.Add(vinculo.Id);
+            (hilo, desde) = (vinculo.Destino, vinculo.FechaUtc);
+        }
+
+        return hilo;
     }
 }
