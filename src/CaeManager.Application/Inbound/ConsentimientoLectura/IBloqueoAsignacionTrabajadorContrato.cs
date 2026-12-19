@@ -21,4 +21,11 @@ public interface IBloqueoAsignacionTrabajadorContrato
     Task<Result> EjecutarConAsignacionBloqueadaAsync(
         Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// La subida de un Documento de Empresa: no hay asignación que bloquear, pero al sustituir también relee los
+    /// requerimientos con el original bloqueado. Misma transacción propia y misma conexión de lectura reservada.
+    /// </summary>
+    Task<Result> EjecutarConLecturaReservadaAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
 }

@@ -153,7 +153,13 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
                 UNION ALL
                 SELECT x.* FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) x WHERE a.attrelid = c.oid) acl
             LEFT JOIN pg_roles r ON r.oid = acl.grantee
-            WHERE c.oid = 'public."EnlacesVersionInbound"'::regclass AND acl.grantee <> c.relowner;
+            WHERE c.oid = 'public."EnlacesVersionInbound"'::regclass AND acl.grantee <> c.relowner
+            UNION ALL
+            -- Los efectivos: también los que llegan por ser propietario o por pertenecer a otro rol.
+            SELECT r.rol || ':' || p.privilegio || ' (efectivo)'
+            FROM unnest(ARRAY['cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento']) AS r(rol)
+            CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS p(privilegio)
+            WHERE has_table_privilege(r.rol, 'public."EnlacesVersionInbound"', p.privilegio);
             """;
         var concedidos = new List<string>();
         await using var lector = await comando.ExecuteReaderAsync();
@@ -1174,20 +1180,26 @@ WHERE k.contype = 'f' AND nh.nspname = 'public' AND nm.nspname = 'public'
     public async Task Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime()
     {
         var tablasConAislamiento = new List<string>();
+        // El inventario no lista las particiones: su columna de Tenant propietario es la de su tabla madre.
+        var madre = new Dictionary<string, string>(StringComparer.Ordinal);
         await using (var conexion = new NpgsqlConnection(_cadenaConexion))
         {
             await conexion.OpenAsync();
             await using var comando = conexion.CreateCommand();
             comando.CommandText = @"
-SELECT DISTINCT c.relname
+SELECT DISTINCT c.relname, raiz.relname
 FROM pg_policy p
 JOIN pg_class c ON c.oid = p.polrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_class raiz ON raiz.oid = coalesce(pg_partition_root(c.oid)::oid, c.oid)
 WHERE n.nspname = 'public' AND p.polname = @politica;";
             comando.Parameters.AddWithValue("politica", PoliticaAislamiento);
             await using var lector = await comando.ExecuteReaderAsync();
             while (await lector.ReadAsync())
+            {
                 tablasConAislamiento.Add(lector.GetString(0));
+                madre[lector.GetString(0)] = lector.GetString(1);
+            }
         }
 
         var muestra = PoliticaAislamientoTenantBajoRuntimeTests.Muestra.Keys.ToList();
@@ -1234,7 +1246,7 @@ WHERE n.nspname = 'public' AND p.polname = @politica;";
         await using var contexto = CrearContexto();
         var (_, columnaTenant) = await InventarioCompletoDeTablasConTenantAsync(contexto);
         var porOtraColumna = tablasConAislamiento
-            .Where(t => !columnaTenant.TryGetValue(t, out var columna)
+            .Where(t => !columnaTenant.TryGetValue(madre[t], out var columna)
                         || new[] { AislamientoDe(t)!.Using, AislamientoDe(t)!.WithCheck }
                             .Any(e => e is not null && !InspeccionTextoPoliticaRls.MencionaElAislamiento(e, columna)))
             .OrderBy(t => t, StringComparer.Ordinal)

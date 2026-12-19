@@ -311,7 +311,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                 db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db, db,
                 new AutorizacionInboundQuePermite(), db);
             var cola = await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
-            consultas.Should().HaveCount(7);
+            // La octava vuelve a comprobar la autoridad y la versión de los contratos después de leer los originales.
+            consultas.Should().HaveCount(8);
             return cola.Count;
         }, consultas);
 

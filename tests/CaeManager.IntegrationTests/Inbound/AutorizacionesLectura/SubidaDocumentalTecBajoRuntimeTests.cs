@@ -912,6 +912,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             Rechazo = rechazo.Error;
             return rechazo;
         }
+
+        public Task<Result> EjecutarConLecturaReservadaAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Esta prueba solo sube un Documento de Trabajador.");
     }
 
     private sealed class RequisitoQueCaduca(ILectorRequerimientosTec real, ReintentoConCommitPendiente intento)

@@ -200,11 +200,25 @@ public class SubirDocumentoRequerimientoTecCommandTests
         /// <summary>El COMMIT falla después de que la operación escribiera.</summary>
         public Exception? FalloAlConfirmar { get; set; }
 
-        public async Task<Result> EjecutarConAsignacionBloqueadaAsync(
+        public int LecturasReservadas { get; private set; }
+
+        public Task<Result> EjecutarConAsignacionBloqueadaAsync(
             Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
             CancellationToken cancellationToken = default)
         {
             Bloqueadas.Add((contratoAccesoId, trabajadorId));
+            return EjecutarAsync(operacion, cancellationToken);
+        }
+
+        public Task<Result> EjecutarConLecturaReservadaAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            LecturasReservadas++;
+            return EjecutarAsync(operacion, cancellationToken);
+        }
+
+        private async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
+        {
             MientrasEspera?.Invoke();
             Dentro = true;
             try
@@ -1083,15 +1097,19 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
-    public async Task La_Empresa_propia_no_bloquea_ninguna_asignacion()
+    public async Task La_Empresa_propia_no_bloquea_ninguna_asignacion_y_escribe_con_la_lectura_reservada()
     {
         var requisito = Requisito("Seguro de responsabilidad civil", entidad: "Empresa");
-        var (handler, _, _) = Montar();
+        var (handler, mediador, _) = Montar();
+        var escrituraDentro = new List<bool>();
+        mediador.AlEnviarComando = () => escrituraDentro.Add(_bloqueo.Dentro);
 
         var resultado = await handler.Handle(Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _bloqueo.Bloqueadas.Should().BeEmpty();
+        _bloqueo.LecturasReservadas.Should().Be(1);
+        escrituraDentro.Should().Equal([true], "al sustituir se releen los requerimientos dentro de la transacción");
     }
 
     [Theory]

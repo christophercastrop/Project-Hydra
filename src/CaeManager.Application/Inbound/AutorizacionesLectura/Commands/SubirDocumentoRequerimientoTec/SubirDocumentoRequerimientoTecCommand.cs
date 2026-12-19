@@ -237,7 +237,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             resultado = request.Sujeto == SujetoRequerimientoTec.Trabajador
                 ? await bloqueoAsignacion.EjecutarConAsignacionBloqueadaAsync(
                     request.ContratoAccesoId, request.SujetoId, ComprobarYEscribirAsync, cancellationToken)
-                : await ComprobarYEscribirAsync(cancellationToken);
+                : await bloqueoAsignacion.EjecutarConLecturaReservadaAsync(ComprobarYEscribirAsync, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -282,8 +282,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     }
 
     /// <summary>
-    /// Todo lo que decide la subida, y la escritura. Con un Trabajador corre dentro de
-    /// <see cref="IBloqueoAsignacionTrabajadorContrato"/>: cada lectura es posterior a la espera del bloqueo, ve la retirada o el
+    /// Todo lo que decide la subida, y la escritura. Corre dentro de <see cref="IBloqueoAsignacionTrabajadorContrato"/>.
+    /// Con un Trabajador, cada lectura es posterior a la espera del bloqueo, ve la retirada o el
     /// rechazo confirmados mientras tanto, y puede repetirse si la estrategia de ejecución reintenta. Los requerimientos salen de
     /// una sola instantánea REPEATABLE READ en otra conexión; el resto se lee en READ COMMITTED en la transacción de la subida.
     /// </summary>

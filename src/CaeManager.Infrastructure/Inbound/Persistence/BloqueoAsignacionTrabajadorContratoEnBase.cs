@@ -28,22 +28,41 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
 {
     public Task<Result> EjecutarConAsignacionBloqueadaAsync(
         Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        EjecutarAsync(ct => BloquearAsignacionAsync(contratoAccesoId, trabajadorId, ct), operacion, cancellationToken);
+
+    public Task<Result> EjecutarConLecturaReservadaAsync(
+        Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+        EjecutarAsync(_ => Task.CompletedTask, operacion, cancellationToken);
+
+    private Task<Result> EjecutarAsync(
+        Func<CancellationToken, Task> bloquear, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
         // El llamador publica la evaluación de Visitas y B-12 al volver. Necesita que el COMMIT ya haya terminado.
         if (dbContext.Database.CurrentTransaction is not null)
-            throw new InvalidOperationException("La subida del Trabajador necesita su propia transacción.");
+            throw new InvalidOperationException("La subida necesita su propia transacción.");
 
         return (transaccion ?? new TransaccionDeComando(dbContext)).EjecutarAsync(
-            ct => BloquearYEjecutarAsync(contratoAccesoId, trabajadorId, operacion, ct), cancellationToken);
+            ct => ReservarYEjecutarAsync(bloquear, operacion, ct), cancellationToken);
     }
 
-    private async Task<Result> BloquearYEjecutarAsync(
-        Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
+    private async Task BloquearAsignacionAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken)
+    {
+        await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
+              WHERE "ContratoAccesoId" = {contratoAccesoId} AND "TrabajadorId" = {trabajadorId} AND "RetiradaEnUtc" IS NULL
+              ORDER BY "Id" FOR SHARE
+             """, cancellationToken);
+    }
+
+    private async Task<Result> ReservarYEjecutarAsync(
+        Func<CancellationToken, Task> bloquear, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
         // Reservar por EF dentro de cada intento, antes de que una retirada o un rechazo pueda ocupar
         // la última conexión esperando nuestros bloqueos. X-2 aún no abre su transacción de lectura.
-        // Cada subida de un Trabajador necesita dos conexiones. Si las primeras ocupan todo el conjunto,
+        // Cada subida necesita dos conexiones. Si las primeras ocupan todo el conjunto,
         // las subidas esperan aquí sin bloquear asignaciones. El intento que agota el plazo falla sin escribir
         // y libera su primera conexión. EF puede reintentarlo hasta 6 veces ante una TimeoutException o una
         // NpgsqlException transitoria, como la que lanza el pool al agotarse el plazo.
@@ -52,13 +71,7 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
         await conexion.OpenAsync(cancellationToken);
         try
         {
-            await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
-            await dbContext.Database.ExecuteSqlAsync(
-                $"""
-                 SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
-                  WHERE "ContratoAccesoId" = {contratoAccesoId} AND "TrabajadorId" = {trabajadorId} AND "RetiradaEnUtc" IS NULL
-                  ORDER BY "Id" FOR SHARE
-                 """, cancellationToken);
+            await bloquear(cancellationToken);
 
             dbContext.AsignacionBloqueada = (dbContext.Database.CurrentTransaction!.TransactionId, lectura);
             var resultado = await operacion(cancellationToken);
