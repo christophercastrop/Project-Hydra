@@ -323,15 +323,17 @@ public class ValidacionInboundTests : BunitContext
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver todo");
     }
 
-    [Fact]
-    public void La_validacion_sin_criterio_lo_dice_y_no_ofrece_Ver_todo()
+    [Theory]
+    [InlineData(false, "El criterio de aceptación de este requerimiento no está disponible")]
+    [InlineData(true, "Este requerimiento no tiene un criterio de aceptación escrito")]
+    public void La_validacion_sin_criterio_lo_dice_y_no_ofrece_Ver_todo(bool sinEscribir, string aviso)
     {
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
-            Documento(IdA) with { Criterio = new CriterioAceptacion(string.Empty, []) });
+            Documento(IdA) with { Criterio = new CriterioAceptacion(string.Empty, [], sinEscribir) });
 
         var cut = RenderDetalle(IdA);
 
-        cut.Find("[data-criterio-ausente]").TextContent.Should().Contain("El criterio de aceptación de este requerimiento aún no está disponible");
+        cut.Find("[data-criterio-ausente]").TextContent.Should().Contain(aviso);
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Ver todo");
         cut.FindAll(".vd-chips-leidos").Should().BeEmpty("sin campos leídos no queda un contenedor vacío con su margen");
     }
