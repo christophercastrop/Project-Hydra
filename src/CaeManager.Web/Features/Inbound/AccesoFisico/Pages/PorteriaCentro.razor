@@ -94,6 +94,7 @@
             // credencial, y el @key impide que el botón de una pase a ser el de la siguiente (Boton invoca su OnClick vigente).
             // Va en las acciones y no en la sección: una región aria-live recién insertada puede no anunciarse.
             var pintada = _claveEntrada;
+            var claves = new ClavesDeHermanos();
             <section class="porteria-resultado porteria-@Aspecto(c.Resultado)" role="status" aria-live="polite"
                      data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(EsDeLaCredencialAnterior ? "si" : "no")">
                 <h2 class="porteria-veredicto">@(EsDeLaCredencialAnterior ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
@@ -113,7 +114,7 @@
                         <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
                         <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
                     </dl>
-                    <div class="porteria-acciones" @key="pintada">
+                    <div class="porteria-acciones" @key="claves.De(pintada)">
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
                                Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
                     </div>
@@ -169,7 +170,7 @@
                         </ul>
                     }
 
-                    <div class="porteria-acciones" @key="pintada">
+                    <div class="porteria-acciones" @key="claves.De(pintada)">
                         @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
                         @if (PuedeEntrar(c.Resultado))
                         {

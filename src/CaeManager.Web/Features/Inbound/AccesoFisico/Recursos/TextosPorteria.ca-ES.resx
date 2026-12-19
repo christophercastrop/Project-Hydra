@@ -46,7 +46,7 @@
     <value>Llegeix la credencial amb el lector o escriu el codi i prem Retorn.</value>
   </data>
   <data name="VeredictoAnterior" xml:space="preserve">
-    <value>Credencial anterior: {0}</value>
+    <value>De la credencial anterior: {0}</value>
   </data>
   <data name="CodigoSinComprobar" xml:space="preserve">
     <value>Hi ha un altre codi sense comprovar. Prem Comprovar o esborra'l.</value>
