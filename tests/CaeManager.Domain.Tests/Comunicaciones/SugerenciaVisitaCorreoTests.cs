@@ -64,11 +64,12 @@ public class SugerenciaVisitaCorreoTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void Rechaza_un_resumen_vacio(string resumenInvalido)
+    public void Con_Centro_rechaza_un_resumen_vacio_y_sin_Centro_ni_lo_mira(string resumenVacio)
     {
-        var accion = () => new SugerenciaVisitaCorreo(Guid.NewGuid(), null, null, null, resumenInvalido, 90, 90, 90);
+        SugerenciaVisitaCorreo Crear(Guid? centroId) => new(Guid.NewGuid(), centroId, null, null, resumenVacio, 90, 90, 90);
 
-        accion.Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Crear(Guid.NewGuid())).Should().Throw<ArgumentException>();
+        Crear(null).Resumen.Should().Be("El correo parece solicitar una visita. Falta elegir el Centro.");
     }
 
     [Fact]

@@ -318,8 +318,10 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
         Apariciones(usuario, "noConfundirCon").Should().Be(1);
     }
 
-    [Fact]
-    public async Task El_Centro_que_propone_el_modelo_se_quita_si_el_correo_solo_nombra_al_parecido()
+    [Theory]
+    [InlineData("Visita a Planta Norte, conocida como Río Claro")]
+    [InlineData(" ")]
+    public async Task El_Centro_que_propone_el_modelo_se_quita_si_el_correo_solo_nombra_al_parecido(string resumenIa)
     {
         var norte = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Norte", [], ["Planta Norte II"]);
         var manejador = new ManejadorQueCaptura(RespuestaModelo(new
@@ -328,7 +330,7 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
             centroId = norte.Id.ToString(),
             fechaInicio = "2026-10-26",
             fechaFin = (string?)null,
-            resumen = "Visita a Planta Norte, conocida como Río Claro",
+            resumen = resumenIa,
             confianza = 80,
             confianzaCentro = 90,
             confianzaFechas = 70,
@@ -339,12 +341,14 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
         resultado.Valor.CentroId.Should().BeNull();
         resultado.Valor.ConfianzaCentro.Should().Be(0);
         resultado.Valor.EsSolicitudVisita.Should().BeTrue("la visita se sigue proponiendo, sin Centro elegido");
-        Guardada(resultado.Valor).Resumen.Should().NotContain("Planta").And.NotContain("Río", "el resumen hablaba del Centro descartado");
+        Guardada(resultado.Valor).Resumen.Should().Be(
+            "El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.", "el resumen hablaba del Centro descartado");
     }
 
     /// <summary>Da igual por qué falta el Centro y cómo escriba la IA el nombre: lo que se guarda no lleva su texto.</summary>
     [Theory]
     [InlineData(null, "Visita a Ríos Claros")]
+    [InlineData(null, " ")]
     [InlineData("no-es-un-id", "Visita a Río, sector Claro")]
     [InlineData("11111111-2222-3333-4444-555555555555", "Visita a Planta Este")]
     public async Task Sin_Centro_valido_no_se_guarda_nada_de_lo_que_escribio_la_IA(string? centroId, string resumenIa)

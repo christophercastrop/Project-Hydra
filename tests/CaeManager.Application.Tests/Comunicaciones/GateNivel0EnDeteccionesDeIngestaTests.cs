@@ -170,7 +170,7 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@ejemplo.test", "<p>Entramos el lunes.</p>");
         var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
         var servicio = new SugerenciaVisitaCorreoService(
-            new CentrosQueryContextEspia(CentroDelCliente()), new DeteccionVisitaSinCentro(resumenIa), repositorio,
+            new CentrosQueryContextEspia(CentroDelCliente()), new DeteccionVisitaFija(resumenIa), repositorio,
             new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
             new LoggerRecolector<SugerenciaVisitaCorreoService>());
         await servicio.ProcesarAsync(conversacion.Mensajes.Single(), ClienteId, CancellationToken.None);
@@ -193,13 +193,33 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         leida.FechaInicio.Should().Be(new DateOnly(2026, 10, 26), "las fechas se siguen proponiendo");
     }
 
-    /// <summary>El detector no resuelve el Centro, pero la IA sí ha escrito un resumen.</summary>
-    private sealed class DeteccionVisitaSinCentro(string resumenIa) : IDeteccionVisitaCorreoService
+    /// <summary>Un resumen en blanco de la IA es como si no hubiera resumen: la sugerencia se guarda y el correo no falla.</summary>
+    [Theory]
+    [InlineData(false, "El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.")]
+    [InlineData(true, "El correo parece solicitar una visita.")]
+    public async Task Un_resumen_en_blanco_no_hace_fallar_la_lectura_del_correo(bool conCentro, string esperado)
+    {
+        var centro = CentroDelCliente();
+        var conversacion = new Conversacion("Acceso", ClienteId);
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@ejemplo.test", "<p>Entramos el lunes.</p>");
+        var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
+        var servicio = new SugerenciaVisitaCorreoService(
+            new CentrosQueryContextEspia(centro), new DeteccionVisitaFija(" ", conCentro ? centro.Id : null), repositorio,
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+
+        await servicio.ProcesarAsync(conversacion.Mensajes.Single(), ClienteId, CancellationToken.None);
+
+        repositorio.Sugerencias.Should().ContainSingle().Which.Resumen.Should().Be(esperado);
+    }
+
+    /// <summary>Lo que devuelve el detector, sin pasar por la IA.</summary>
+    private sealed class DeteccionVisitaFija(string resumenIa, Guid? centroId = null) : IDeteccionVisitaCorreoService
     {
         public Task<Result<DeteccionVisitaCorreoDto>> DetectarAsync(
             string cuerpoMensaje, IReadOnlyList<CentroCandidatoVisitaDto> centrosDisponibles, DateOnly fechaReferencia,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(true, null, new DateOnly(2026, 10, 26), null, resumenIa, 80, 0, 70)));
+            Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(true, centroId, new DateOnly(2026, 10, 26), null, resumenIa, 80, 0, 70)));
     }
 
     private sealed class DeteccionVisitaCapturadora : IDeteccionVisitaCorreoService

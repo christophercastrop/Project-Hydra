@@ -60,7 +60,7 @@ public class SugerenciaVisitaCorreo : EntidadConTenant
     {
         if (mensajeId == Guid.Empty)
             throw new ArgumentException("La sugerencia debe estar ligada a un mensaje.", nameof(mensajeId));
-        if (string.IsNullOrWhiteSpace(resumen))
+        if (centroId is not null && string.IsNullOrWhiteSpace(resumen))
             throw new ArgumentException("La sugerencia debe explicar qué se detectó.", nameof(resumen));
         if (fechaInicioSugerida is not null && fechaFinSugerida is not null && fechaFinSugerida < fechaInicioSugerida)
             throw new ArgumentException("La fecha de fin sugerida no puede ser anterior a la de inicio.", nameof(fechaFinSugerida));
