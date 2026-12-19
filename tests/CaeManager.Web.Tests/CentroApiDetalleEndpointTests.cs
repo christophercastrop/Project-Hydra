@@ -1,5 +1,9 @@
 using System.Text.Json;
+using System.Security.Claims;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
+using CaeManager.Application.Centros.Queries.ObtenerCentros;
+using CaeManager.Application.Common;
+using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Web.Api.V1;
 using FluentAssertions;
 using MediatR;
@@ -58,10 +62,43 @@ public class CentroApiDetalleEndpointTests
         json.RootElement.GetProperty("id").GetGuid().Should().Be(Detalle.Id);
     }
 
+    /// <summary>Encontrar un Centro por un nombre apuntado por el equipo se lo revelaría al sistema integrado.</summary>
+    [Theory]
+    [InlineData(ClaveIntegracionAuthenticationSchemeOptions.NombreEsquema, false)]
+    [InlineData(ApiKeyAuthenticationSchemeOptions.NombreEsquema, true)]
+    public async Task La_lista_solo_busca_por_nombres_apuntados_para_la_Clave_de_Soporte(string esquema, bool esperado)
+    {
+        var mediator = new MediatorConDetalle();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton<IMediator>(mediator);
+        await using var app = builder.Build();
+        app.MapCentrosApiEndpoints();
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/centros");
+
+        using var scope = app.Services.CreateScope();
+        var contexto = new DefaultHttpContext
+        {
+            RequestServices = scope.ServiceProvider,
+            User = new ClaimsPrincipal(new ClaimsIdentity([], esquema)),
+        };
+        contexto.Request.QueryString = new QueryString("?busqueda=claro");
+        contexto.Response.Body = new MemoryStream();
+        await endpoint.RequestDelegate!(contexto);
+
+        contexto.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        mediator.Lista!.Busqueda.Should().Be("claro");
+        mediator.Lista.BuscarPorNombresApuntados.Should().Be(esperado);
+    }
+
     private sealed class MediatorConDetalle : IMediator
     {
+        public ObtenerCentrosQuery? Lista { get; private set; }
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            request is ObtenerCentroPorIdQuery consulta && consulta.Id == Detalle.Id
+            request is ObtenerCentrosQuery lista
+                ? Task.FromResult((TResponse)(object)new ResultadoPaginado<CentroListaDto>([], (Lista = lista).Pagina, 1, 20))
+                : request is ObtenerCentroPorIdQuery consulta && consulta.Id == Detalle.Id
                 ? Task.FromResult((TResponse)(object)Detalle)
                 : throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.");
 

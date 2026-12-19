@@ -19,6 +19,18 @@ public interface IServicioValidacionInbound
     /// <summary>El documento abierto con su lectura previa, su historial y su propuesta.</summary>
     Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// La huella del archivo que esta pantalla tiene descargado completo, o nulo. La conclusión de un certificado se liga a ella
+    /// al elegirla, y <see cref="ValidarAsync"/> la rechaza si después cambia.
+    /// </summary>
+    Task<string?> ObtenerHuellaDescargadaAsync(Guid id);
+
+    /// <summary>
+    /// Avisa cuando puede haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, hasta desechar lo que devuelve. El aviso
+    /// llega desde el hilo de la descarga, fuera del circuito.
+    /// </summary>
+    IDisposable AlCambiarDescarga(Action aviso);
+
     Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default);
 
     Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default);

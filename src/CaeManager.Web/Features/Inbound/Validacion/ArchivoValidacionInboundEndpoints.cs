@@ -46,7 +46,7 @@ public static class ArchivoValidacionInboundEndpoints
             .Replace("{documentoId:guid}", documentoId.ToString(), StringComparison.Ordinal);
 
     /// <summary>
-    /// La misma ruta con el identificador de apertura de una pantalla: al servir el archivo se anota su huella en
+    /// La misma ruta con el identificador de apertura de una pantalla: al terminar de entregar el archivo se anota su huella en
     /// <see cref="AperturasValidacionInbound"/>. No concede nada; sin él se sirve igual y no se anota.
     /// </summary>
     public static string Ruta(Guid contratoAccesoId, Guid documentoId, Guid apertura) =>
@@ -90,9 +90,6 @@ public static class ArchivoValidacionInboundEndpoints
         if (archivo is null)
             return Results.NotFound();
 
-        if (apertura is { } pantalla && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
-            aperturas.Anotar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
-
         CabecerasArchivoSensible.ProhibirCache(contexto);
 
         // En línea y con nombre propio, como Outbound: el enlace «Descargar» lleva el atributo download y el navegador lo
@@ -102,7 +99,29 @@ public static class ArchivoValidacionInboundEndpoints
         disposicion.SetHttpFileName("documento" + Extension(archivo.TipoMime));
         contexto.Response.Headers.ContentDisposition = disposicion.ToString();
 
-        return Results.File(archivo.Contenido, archivo.TipoMime);
+        var entrega = Results.File(archivo.Contenido, archivo.TipoMime);
+        if (apertura is not { } pantalla || await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+            return entrega;
+        var huella = aperturas.Empezar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
+        return new EntregaCompleta(entrega,
+            () => aperturas.Terminar(usuarioId, pantalla, contratoAccesoId, documentoId, huella));
+    }
+
+    /// <summary>
+    /// Avisa solo si el servidor terminó de escribir la respuesta. Si la conexión se corta antes, la entrega lanza o deja
+    /// cancelada la petición, y no avisa. Los últimos bytes pueden quedar en el búfer de salida: no prueba que llegaran al navegador.
+    /// </summary>
+    private sealed class EntregaCompleta(IResult entrega, Action alTerminar) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            await entrega.ExecuteAsync(httpContext);
+            if (httpContext.RequestAborted.IsCancellationRequested)
+                return;
+            await httpContext.Response.Body.FlushAsync(httpContext.RequestAborted);
+            if (!httpContext.RequestAborted.IsCancellationRequested)
+                alTerminar();
+        }
     }
 
     internal static string Extension(string tipoMime) => tipoMime switch

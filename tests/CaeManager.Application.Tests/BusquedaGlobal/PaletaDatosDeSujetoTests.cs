@@ -10,6 +10,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
 using CaeManager.Application.Vehiculos;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
@@ -45,8 +46,45 @@ public class PaletaDatosDeSujetoTests
         return $"{numero:D8}{"TRWAGMYFPDXBNJZSQVHLCKE"[numero % 23]}";
     }
 
-    private BuscarGlobalQueryHandler Buscador(IAlcanceDatosService alcance) =>
-        new(_centros, _empresas, _trabajadores, _documentos, _tipos, new VehiculosVacios(), _proyectos, alcance, _mediador);
+    private BuscarGlobalQueryHandler Buscador(IAlcanceDatosService alcance, string rol = "GestorCae") =>
+        new(_centros, _empresas, _trabajadores, _documentos, _tipos, new VehiculosVacios(), _proyectos, alcance, _mediador, CaeManager.Application.Tests.Common.PoliticaNotaInternaPruebas.Con(rol));
+
+    /// <summary>El rol Cliente ve el Centro pero no sus nombres apuntados: encontrarlo por uno se lo revelaría.</summary>
+    [Theory]
+    [InlineData("GestorCae", true)]
+    [InlineData("Consulta", true)]
+    [InlineData("Cliente", false)]
+    public async Task Por_un_nombre_apuntado_solo_encuentra_el_Centro_quien_puede_leerlos(string rol, bool loEncuentra)
+    {
+        var centro = new Centro(Guid.NewGuid(), _empresaId, "Planta Norte");
+        _centros.ListaCentros.Add(centro);
+        _centros.ListaCentrosAlias.Add(new CentroAlias(
+            centro.Id, "Río Claro", ClaseAliasCentro.OtroNombre, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+        _centros.ListaCentrosAlias.Add(new CentroAlias(
+            centro.Id, "Monte Alto", ClaseAliasCentro.NoConfundir, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+        var buscador = Buscador(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro.Id]), rol);
+
+        (await buscador.Handle(new BuscarGlobalQuery("Río Claro"), CancellationToken.None)).Centros.Should().HaveCount(loEncuentra ? 1 : 0);
+        (await buscador.Handle(new BuscarGlobalQuery("Monte Alto"), CancellationToken.None)).Centros.Should().BeEmpty("es el nombre de otro sitio");
+        (await buscador.Handle(new BuscarGlobalQuery("Planta"), CancellationToken.None)).Centros.Should().ContainSingle();
+    }
+
+    /// <summary>El mismo nombre apuntado en un Centro de la Asignación de Cartera y en otro de fuera: solo sale el primero.</summary>
+    [Fact]
+    public async Task Por_un_nombre_apuntado_en_dos_Centros_solo_sale_el_de_la_cartera()
+    {
+        var visible = new Centro(Guid.NewGuid(), _empresaId, "Planta Norte");
+        var ajeno = new Centro(Guid.NewGuid(), _empresaId, "Planta Sur");
+        _centros.ListaCentros.AddRange([visible, ajeno]);
+        foreach (var centro in new[] { visible, ajeno })
+            _centros.ListaCentrosAlias.Add(new CentroAlias(
+                centro.Id, "Río Claro", ClaseAliasCentro.OtroNombre, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+
+        var resultado = await Buscador(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [visible.Id]))
+            .Handle(new BuscarGlobalQuery("Río Claro"), CancellationToken.None);
+
+        resultado.Centros.Should().ContainSingle().Which.Id.Should().Be(visible.Id);
+    }
 
     [Fact]
     public async Task Por_dni_el_trabajador_lleva_el_estado_del_listado_de_trabajadores()

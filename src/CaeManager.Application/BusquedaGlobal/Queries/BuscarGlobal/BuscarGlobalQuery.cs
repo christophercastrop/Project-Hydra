@@ -9,6 +9,7 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
 using CaeManager.Domain.Documentos;
 using CaeManager.Application.Vehiculos;
+using CaeManager.Domain.Centros;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -81,7 +82,7 @@ public class BuscarGlobalQueryHandler(
     ITrabajadoresQueryContext trabajadoresContext,
     IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext,
     IVehiculosQueryContext vehiculosContext, IProyectosQueryContext proyectosContext,
-    IAlcanceDatosService alcanceDatos, ISender sender) : IRequestHandler<BuscarGlobalQuery, ResultadoBusquedaGlobalDto>
+    IAlcanceDatosService alcanceDatos, ISender sender, IPoliticaNotaInterna politicaNotaInterna) : IRequestHandler<BuscarGlobalQuery, ResultadoBusquedaGlobalDto>
 {
     private const int LimitePorCategoria = 5;
 
@@ -116,9 +117,13 @@ public class BuscarGlobalQueryHandler(
         // Centro y Trabajador SÍ tienen ficha propia (Centro 360, Trabajador
         // 360) — a diferencia de Empresa/Documento, que siguen enlazando al
         // listado con filtro porque no la tienen todavía.
+        // Encontrar por un nombre apuntado lo revela: solo para quien puede leerlos (ObtenerAliasDeCentroQuery).
+        var leeOtrosNombres = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
+        var otrosNombres = centrosContext.CentrosAlias.Where(a => leeOtrosNombres && a.Clase == ClaseAliasCentro.OtroNombre);
         var centros = await centrosContext.Centros
             .Where(c => centroIdsVisibles == null || centroIdsVisibles.Contains(c.Id))
-            .Where(c => documento == null && c.Nombre.ToUpper().Contains(terminoMayus))
+            .Where(c => documento == null && (c.Nombre.ToUpper().Contains(terminoMayus)
+                || otrosNombres.Any(a => a.CentroId == c.Id && a.Texto.ToUpper().Contains(terminoMayus))))
             .OrderBy(c => c.Nombre)
             .Take(LimitePorCategoria + 1)
             .Select(c => new ItemBusquedaDto(c.Id, c.Nombre, "Centro", $"/centros/{c.Id}"))

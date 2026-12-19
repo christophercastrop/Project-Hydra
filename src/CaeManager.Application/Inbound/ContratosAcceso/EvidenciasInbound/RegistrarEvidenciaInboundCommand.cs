@@ -95,8 +95,8 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// (<see cref="VeredictoInboundErrores.EnVentana"/>).
 /// </param>
 /// <param name="HuellaVista">
-/// SHA-256, en hexadecimal y minúsculas, del archivo que el Gestor CAE abrió desde la pantalla. Obligatoria en un certificado de
-/// aptitud, que se registra al instante y sin Deshacer: si no es la del original que se copiaría, el Tenant de la Empresa
+/// SHA-256, en hexadecimal y minúsculas, del archivo que el Gestor CAE tenía descargado completo cuando eligió la conclusión, no
+/// del último que pidió: una conclusión elegida con un archivo no vale para otro. Obligatoria en un certificado de aptitud, que se registra al instante y sin Deshacer: si no es la del original que se copiaría, el Tenant de la Empresa
 /// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
@@ -159,7 +159,7 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
 /// <item>Un certificado de aptitud lleva la marca «solo conclusión de aptitud» en los dos tipos, el elegido y el del original.
 /// Si solo la lleva uno, no se copia nada y el error dice qué hacer. Con las dos, exige la conclusión transcrita, el documento de
-/// identidad del Trabajador y que el archivo sea el que se abrió (<see cref="RegistrarEvidenciaInboundCommand.HuellaVista"/>). Un
+/// identidad del Trabajador y que el archivo sea el que se descargó al elegirla (<see cref="RegistrarEvidenciaInboundCommand.HuellaVista"/>). Un
 /// Documento de Empresa no la admite.</item>
 /// <item>En todos los casos se pide la apertura, y si su marca no coincide con la del listado, se aborta sin copiar.
 /// Si coincide, se lee el binario del original con la clave de su Tenant propietario, se calcula su SHA-256, se copia al
@@ -495,7 +495,7 @@ public static class EvidenciaInboundErrores
 
     public static readonly Error OriginalNoExaminado = Error.Crear(
         "EvidenciaInbound.OriginalNoExaminado",
-        "El certificado no es el que has descargado, o todavía no lo has descargado. Descárgalo de nuevo, revísalo y valida.");
+        "El certificado no es el que habías descargado al elegir la conclusión, o todavía no lo has descargado entero. Descárgalo, revísalo y vuelve a elegir la conclusión.");
 
     public static readonly Error SinDocumentoIdentidad = Error.Crear(
         "EvidenciaInbound.SinDocumentoIdentidad",

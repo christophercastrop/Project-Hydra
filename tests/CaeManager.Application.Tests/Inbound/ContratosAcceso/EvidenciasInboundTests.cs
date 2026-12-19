@@ -237,7 +237,7 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task Un_certificado_solo_se_valida_si_el_archivo_es_el_que_se_abrio()
+    public async Task Un_certificado_solo_se_valida_si_el_archivo_es_el_que_se_descargo_al_elegir_la_conclusion()
     {
         _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
         var comando = Comando(_tipoAptitud, ConclusionAptitud.Apto);
@@ -252,7 +252,7 @@ public partial class EvidenciasInboundTests
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia), "no queda copia sin evidencia");
 
-        EvidenciaInboundErrores.OriginalNoExaminado.Mensaje.Should().Contain("Descárgalo de nuevo");
+        EvidenciaInboundErrores.OriginalNoExaminado.Mensaje.Should().Contain("vuelve a elegir la conclusión");
     }
 
     [Fact]

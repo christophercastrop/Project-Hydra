@@ -691,11 +691,14 @@
   <data name="RegistrarCanal360" xml:space="preserve"><value>Registrar canal</value></data>
   <data name="VisitasAnterioresTitulo360" xml:space="preserve"><value>Anteriores</value></data>
   <data name="VisitasAnterioresError360" xml:space="preserve"><value>No pudimos cargar las visitas anteriores</value></data>
+  <data name="VisitasAnterioresRecortadas360" xml:space="preserve"><value>Se muestran las {0} más recientes.</value></data>
   <data name="VisitasAnterioresVacio360" xml:space="preserve"><value>Sin visitas anteriores</value></data>
   <data name="VisitaCancelada360" xml:space="preserve"><value>Cancelada</value></data>
   <data name="VisitaDocumentacionGestionada360" xml:space="preserve"><value>Documentación gestionada</value></data>
   <data name="VisitaPasada360" xml:space="preserve"><value>Pasada</value></data>
   <data name="VisitaNombre360" xml:space="preserve"><value>Visita {0} – {1}</value></data>
+  <data name="VisitaVerConversacion360" xml:space="preserve"><value>Abrir conversación</value></data>
+  <data name="VisitaVerConversacionDe360" xml:space="preserve"><value>Abrir conversación de la visita {0} – {1}</value></data>
   <data name="VisitaTrabajadoresDe360" xml:space="preserve"><value>Trabajadores de la visita: {0}</value></data>
   <data name="ConfigurarRequisitoTitulo" xml:space="preserve">
     <value>Configurar requisito</value>
@@ -959,4 +962,77 @@
   </data>
   <data name="ReqDescartarSeguir" xml:space="preserve">
     <value>Seguir editando</value>
-  </data></root>
+  </data>
+  <data name="AliasTitulo360" xml:space="preserve">
+    <value>Nombres alternativos</value>
+  </data>
+  <data name="AliasVacio360" xml:space="preserve">
+    <value>Nadie ha apuntado todavía otro nombre para este Centro.</value>
+  </data>
+  <data name="AliasError360" xml:space="preserve">
+    <value>No pudimos cargar los nombres de este Centro.</value>
+  </data>
+  <data name="AliasErrorGuardar360" xml:space="preserve">
+    <value>No pudimos guardar el cambio. Inténtalo de nuevo.</value>
+  </data>
+  <data name="AliasNoConfundirCon360" xml:space="preserve">
+    <value>No confundir con {0}</value>
+  </data>
+  <data name="AliasQuitar360" xml:space="preserve">
+    <value>Quitar</value>
+  </data>
+  <data name="AliasQuitarDe360" xml:space="preserve">
+    <value>Quitar el nombre {0}</value>
+  </data>
+  <data name="AliasProcedencia360" xml:space="preserve">
+    <value>{0} · lo apuntó {1} el {2}</value>
+  </data>
+  <data name="AliasAutorDesconocido360" xml:space="preserve">
+    <value>una persona del equipo</value>
+  </data>
+  <data name="AliasCompartido360" xml:space="preserve">
+    <value>También se llama así: {0}. Con este nombre hay que elegir el Centro a mano.</value>
+  </data>
+  <data name="AliasCampo360" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="AliasClase360" xml:space="preserve">
+    <value>Qué es</value>
+  </data>
+  <data name="AliasClaseOtroNombre360" xml:space="preserve">
+    <value>Otro nombre de este Centro</value>
+  </data>
+  <data name="AliasClaseNoConfundir360" xml:space="preserve">
+    <value>Un nombre parecido que no es este Centro</value>
+  </data>
+  <data name="AliasOrigen360" xml:space="preserve">
+    <value>De dónde sale</value>
+  </data>
+  <data name="AliasOrigenCorreo360" xml:space="preserve">
+    <value>Correo</value>
+  </data>
+  <data name="AliasOrigenPlataforma360" xml:space="preserve">
+    <value>Plataforma CAE</value>
+  </data>
+  <data name="AliasOrigenExcel360" xml:space="preserve">
+    <value>Hoja de Excel</value>
+  </data>
+  <data name="AliasOrigenEmpresa360" xml:space="preserve">
+    <value>La Empresa</value>
+  </data>
+  <data name="AliasOrigenOtro360" xml:space="preserve">
+    <value>Otro sitio</value>
+  </data>
+  <data name="AliasAnadir360" xml:space="preserve">
+    <value>Apuntar nombre</value>
+  </data>
+  <data name="AliasRecordarCampo" xml:space="preserve">
+    <value>¿Con qué nombre lo llama el correo? (opcional)</value>
+  </data>
+  <data name="AliasRecordar" xml:space="preserve">
+    <value>Recordar nombre</value>
+  </data>
+  <data name="AliasRecordado" xml:space="preserve">
+    <value>Recordaremos «{0}» como nombre de este Centro.</value>
+  </data>
+</root>
