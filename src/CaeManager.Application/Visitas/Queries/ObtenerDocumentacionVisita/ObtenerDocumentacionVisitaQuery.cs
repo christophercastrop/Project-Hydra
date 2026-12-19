@@ -141,12 +141,16 @@ public class ObtenerDocumentacionVisitaQueryHandler(
                 filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, tipoContratacion)))
             .ToList();
 
+        var tipoIdsDeTrabajador = tipos
+            .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador && EnAlcanceDelCentro(t.Id)).Select(t => t.Id).ToList();
+
         var seccionEmpresa = ConstruirSeccion(
-            await LeerDocumentosAsync(documentosContext.Documentos.Operativos().Where(d => d.EmpresaId == centro.EmpresaId), cancellationToken),
+            await LeerDocumentosAsync(documentosContext.Documentos.Operativos().Where(d => d.EmpresaId == centro.EmpresaId),
+                tiposEmpresa.Select(t => t.Id).ToList(), cancellationToken),
             tiposEmpresa, trabajadorId: null, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
 
         var trabajadores = await ConstruirTrabajadoresAsync(
-            trabajadorIds, TiposTrabajadorPara, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
+            trabajadorIds, tipoIdsDeTrabajador, TiposTrabajadorPara, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
 
         return new DocumentacionVisitaDto(centro.EmpresaId, seccionEmpresa, trabajadores, centroRequiereGestionCae);
     }
@@ -155,8 +159,10 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento,
         string? ArchivoUrl, bool EsRenuncia);
 
-    private static Task<List<DocumentoLeido>> LeerDocumentosAsync(IQueryable<Documento> documentos, CancellationToken cancellationToken) =>
-        documentos
+    private static async Task<List<DocumentoLeido>> LeerDocumentosAsync(
+        IQueryable<Documento> documentos, List<Guid> tipoIds, CancellationToken cancellationToken) =>
+        tipoIds.Count == 0 ? [] : await documentos
+            .Where(d => tipoIds.Contains(d.TipoDocumentoId))
             .Select(d => new DocumentoLeido(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl, d.EsRenuncia))
             .ToListAsync(cancellationToken);
 
@@ -210,7 +216,7 @@ public class ObtenerDocumentacionVisitaQueryHandler(
     }
 
     private async Task<IReadOnlyList<TrabajadorDocumentacionDto>> ConstruirTrabajadoresAsync(
-        IReadOnlyList<Guid> trabajadorIds, Func<TipoContratacion, IReadOnlyList<TipoDocumentoAplicableDto>> tiposTrabajadorPara,
+        IReadOnlyList<Guid> trabajadorIds, List<Guid> tipoIdsDeTrabajador, Func<TipoContratacion, IReadOnlyList<TipoDocumentoAplicableDto>> tiposTrabajadorPara,
         DateOnly hoy, int umbralAmbarDias, int umbralRojoDias, CancellationToken cancellationToken)
     {
         if (trabajadorIds.Count == 0) return [];
@@ -235,7 +241,8 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         // Una sola lectura para todos: en la bandeja esta consulta se repite cada vez que se abre o se refresca un hilo con Visita.
         var idsLeidos = trabajadores.Select(t => t.Id).ToList();
         var documentosPorTrabajador = (await LeerDocumentosAsync(
-                documentosContext.Documentos.Operativos().Where(d => d.TrabajadorId != null && idsLeidos.Contains(d.TrabajadorId.Value)), cancellationToken))
+                documentosContext.Documentos.Operativos().Where(d => d.TrabajadorId != null && idsLeidos.Contains(d.TrabajadorId.Value)),
+                tipoIdsDeTrabajador, cancellationToken))
             .ToLookup(d => d.TrabajadorId!.Value);
 
         var resultado = new List<TrabajadorDocumentacionDto>();
