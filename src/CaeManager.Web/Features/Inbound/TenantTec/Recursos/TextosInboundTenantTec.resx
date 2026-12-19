@@ -696,6 +696,12 @@
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Ningún requerimiento coincide con los filtros.</value>
   </data>
+  <data name="ReqSustituta" xml:space="preserve">
+    <value>Nueva versión: {0}</value>
+  </data>
+  <data name="ReqRevisionPago" xml:space="preserve">
+    <value>Revisión para el pago: {0}</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requerimientos</value>
   </data>
@@ -866,6 +872,18 @@
   </data>
   <data name="SbSiguiente" xml:space="preserve">
     <value>Siguiente pendiente: {0}</value>
+  </data>
+  <data name="SbSustituye" xml:space="preserve">
+    <value>El documento validado sigue vigente hasta que {0} valide el nuevo.</value>
+  </data>
+  <data name="SbSustituyeHasta" xml:space="preserve">
+    <value>El documento validado sigue vigente hasta que {0} valide el nuevo o, como máximo, hasta el {1}.</value>
+  </data>
+  <data name="SbSustituyeSinVigencia" xml:space="preserve">
+    <value>El documento validado ya no acredita su vigencia. El nuevo contará cuando {0} lo valide.</value>
+  </data>
+  <data name="SbReemplazaSustituta" xml:space="preserve">
+    <value>Ya has subido una nueva versión que todavía no está validada. Si subes otra, la reemplaza.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Subir documento</value>

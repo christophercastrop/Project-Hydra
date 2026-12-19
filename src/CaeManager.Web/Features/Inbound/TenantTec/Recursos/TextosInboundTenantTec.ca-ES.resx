@@ -696,6 +696,12 @@
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
   </data>
+  <data name="ReqSustituta" xml:space="preserve">
+    <value>Nova versió: {0}</value>
+  </data>
+  <data name="ReqRevisionPago" xml:space="preserve">
+    <value>Revisió per al pagament: {0}</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requeriments</value>
   </data>
@@ -866,6 +872,18 @@
   </data>
   <data name="SbSiguiente" xml:space="preserve">
     <value>Següent pendent: {0}</value>
+  </data>
+  <data name="SbSustituye" xml:space="preserve">
+    <value>El document validat continua vigent fins que {0} validi el nou.</value>
+  </data>
+  <data name="SbSustituyeHasta" xml:space="preserve">
+    <value>El document validat continua vigent fins que {0} validi el nou o, com a màxim, fins al {1}.</value>
+  </data>
+  <data name="SbSustituyeSinVigencia" xml:space="preserve">
+    <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi.</value>
+  </data>
+  <data name="SbReemplazaSustituta" xml:space="preserve">
+    <value>Ja has pujat una nova versió que encara no està validada. Si en puges una altra, la reemplaça.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>

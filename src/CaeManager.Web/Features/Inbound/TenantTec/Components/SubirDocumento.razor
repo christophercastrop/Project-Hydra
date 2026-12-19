@@ -16,6 +16,7 @@
     var claves = new ClavesDeHermanos();
     var r = Requerimiento;
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
+    var avisoSustitucion = r is null ? null : PresentacionTenantTec.AvisoSustitucion(Textos, r);
 }
 <DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
                   CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
@@ -41,6 +42,10 @@
                     <p class="det-sub">@TextoConversion</p>
                 }
                 <p class="det-sub">@(avisoEntrega ?? Textos["SbLoValidara", r.ClienteEmpresarial].Value)</p>
+                @if (avisoSustitucion is not null)
+                {
+                    <p data-aviso-sustitucion>@avisoSustitucion</p>
+                }
                 @if (!string.IsNullOrWhiteSpace(hecho.SiguientePendiente))
                 {
                     <p><strong>@Textos["SbSiguiente", hecho.SiguientePendiente]</strong></p>
@@ -68,6 +73,28 @@
             @if (avisoEntrega is not null)
             {
                 <p role="note">@avisoEntrega</p>
+            }
+            @if (avisoSustitucion is not null)
+            {
+                <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
+            }
+            @if (r.RevisionParaElPago is { } pago)
+            {
+                <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
+            }
+            @if (r.Sustituta is { } sustituta)
+            {
+                <p data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                @if (sustituta is { Fecha: { } rechazada, Motivo: { Length: > 0 } motivoSustituta })
+                {
+                    var fechaRechazo = PresentacionTenantTec.Fecha(DateOnly.FromDateTime(rechazada.DateTime));
+                    var claveRechazo = sustituta.Estado == EstadoRequerimientoTec.Incompleto ? "SbIncompleto" : "SbRechazado";
+                    <p class="det-motivo">@Textos[claveRechazo, fechaRechazo, motivoSustituta]</p>
+                }
+                else if (sustituta.Estado is EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado)
+                {
+                    <p role="note">@Textos["SbReemplazaSustituta"]</p>
+                }
             }
             @if (r.Historial.Count > 0 && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
             {
@@ -240,6 +267,8 @@
     private Guid? _requerimientoVisto;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
     private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
+    // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
+    private bool _listaObsoleta;
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
     [Parameter] public bool Visible { get; set; }
@@ -267,14 +296,15 @@
         }
     }
 
-    internal bool HaySubidas
+    internal bool ExigeRecarga
     {
-        get { return _subidas.Count != 0; }
+        get { return _subidas.Count != 0 || _listaObsoleta; }
     }
 
     internal void ListaRecargada()
     {
         _subidas.Clear();
+        _listaObsoleta = false;
     }
 
     private void ReiniciarFormulario()
@@ -438,6 +468,8 @@
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
                 id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim()));
 
+            _listaObsoleta |= respuesta.ListaObsoleta;
+
             // La ruta puede haber cambiado incluso de A a B y de vuelta a A durante la espera.
             if (_versionEnvio is null || !Visible)
             {
@@ -447,6 +479,10 @@
                     await OnSubidaTrasCierre.InvokeAsync();
                     if (_subidas.ContainsKey(id) && Requerimiento?.Id == id)
                         _respuesta = respuesta;
+                }
+                else if (respuesta.ListaObsoleta)
+                {
+                    await OnSubidaTrasCierre.InvokeAsync();
                 }
                 return;
             }

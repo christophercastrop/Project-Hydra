@@ -32,9 +32,24 @@
                         }
                     </div>
 
-                    @if (r.Estado == EstadoRequerimientoTec.Guardado)
+                    @if (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado)
                     {
                         <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
+                    }
+                    @if (r.Sustituta is { } sustituta)
+                    {
+                        <section data-sustituta="@sustituta.Estado">
+                            <p>@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</p>
+                            @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
+                            {
+                                <p class="det-motivo">@Textos["ReqMotivo", sustituta.Motivo]</p>
+                            }
+                            <p class="det-sub">@PresentacionTenantTec.AvisoSustitucion(Textos, r)</p>
+                        </section>
+                    }
+                    @if (r.RevisionParaElPago is { } pago)
+                    {
+                        <p class="det-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</p>
                     }
                     @if (!r.HayDocumento)
                     {

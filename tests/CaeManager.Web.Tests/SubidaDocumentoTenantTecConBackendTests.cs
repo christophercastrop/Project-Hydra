@@ -606,6 +606,27 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Eliminados.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("RequerimientoTec.OriginalCambiado", true)]
+    [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]
+    [InlineData("RequerimientoTec.SujetoNoAsignado", false)]
+    public async Task Los_errores_que_piden_releer_marcan_la_lista_como_obsoleta(string codigo, bool obsoleta)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var error = new[]
+        {
+            SubirDocumentoRequerimientoTecErrores.OriginalCambiado,
+            SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
+            SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado,
+        }.Single(e => e.Codigo == codigo);
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila], Result.Fallo<Guid>(error)), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Mensaje.Should().Be(error.Mensaje);
+        respuesta.ListaObsoleta.Should().Be(obsoleta);
+    }
+
     [Fact]
     public async Task Si_el_comando_lanza_conserva_el_archivo_por_si_un_Documento_lo_adopto_y_deja_salir_la_excepcion()
     {

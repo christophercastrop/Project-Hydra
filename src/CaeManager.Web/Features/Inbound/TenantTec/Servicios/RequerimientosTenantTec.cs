@@ -67,8 +67,16 @@ public sealed record VersionDocumentoTec(
     DateOnly? Emision);
 
 /// <summary>
+/// La versión nueva que sustituirá al documento Validado cuando el Tenant TCE la acepte (decisión del 2026-12-18). Mientras
+/// tanto el requerimiento conserva su estado y su vigencia. <paramref name="Estado"/> es el de esta versión: Pendiente de
+/// validar, Guardado, Rechazado o Incompleto. Fecha y motivo solo acompañan al rechazo.
+/// </summary>
+public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset? Fecha = null, string? Motivo = null);
+
+/// <summary>
 /// Un requerimiento que un Cliente empresarial pide al Tenant TEC, con lo necesario para listarlo,
-/// abrir su detalle y subirle el documento.
+/// abrir su detalle y subirle el documento. <paramref name="RevisionParaElPago"/> es Rechazado o Incompleto cuando el documento
+/// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -94,7 +102,9 @@ public sealed record RequerimientoTec(
     IReadOnlyList<CriterioLecturaTec> Lectura,
     IReadOnlyList<NivelRequerimientoTec> Niveles,
     IReadOnlyList<VersionDocumentoTec> Historial,
-    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible);
+    EstadoEntregaTec Entrega = EstadoEntregaTec.NoDisponible,
+    SustitutaTec? Sustituta = null,
+    EstadoRequerimientoTec? RevisionParaElPago = null);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.
@@ -148,10 +158,12 @@ public sealed record SolicitudSubidaTec(
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo
 /// claro que da el servidor (requisito que ya no se pide, tipo sin correspondencia...) y la pantalla lo pinta en lugar del
-/// error genérico; sin él, el genérico.
+/// error genérico; sin él, el genérico. <paramref name="ListaObsoleta"/> indica que la lista ya no
+/// corresponde a lo que hay en el servidor, o no se sabe: hay que volver a leerla antes de repetir la subida.
 /// </summary>
 public sealed record RespuestaSubidaTec(
-    ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null);
+    ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null,
+    bool ListaObsoleta = false);
 
 /// <summary>
 /// Subida de un documento a un requerimiento: formatos, conversión a PDF, comprobaciones C0/C1,
