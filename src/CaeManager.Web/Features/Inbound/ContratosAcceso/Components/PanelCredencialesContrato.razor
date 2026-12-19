@@ -220,7 +220,7 @@ else
         </ChildContent>
         <Pie>
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enProgreso" OnClick="() => CerrarDialogo(false)">@Textos["BotonCancelar"]</Boton>
-            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" Deshabilitado="@(FilaDe(sujeto)?.FaltaValidarDocumento == true)" OnClick="RegenerarAsync">@Textos["CredRegenerar"]</Boton>
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" OnClick="RegenerarAsync">@Textos["CredRegenerar"]</Boton>
         </Pie>
     </Modal>
 

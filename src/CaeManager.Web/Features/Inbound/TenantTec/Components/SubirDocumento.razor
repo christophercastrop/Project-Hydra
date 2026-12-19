@@ -135,7 +135,7 @@
                         @foreach (var version in r.Historial)
                         {
                             <li>
-                                <span class="det-sub">@PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)</span>
+                                <span class="det-sub">@Textos["SbFechaDecision", PresentacionTenantTec.FechaHoraPeninsular(version.Fecha.UtcDateTime)]</span>
                                 <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
                                 @if (!string.IsNullOrWhiteSpace(version.Motivo))
                                 {

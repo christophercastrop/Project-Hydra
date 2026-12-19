@@ -192,7 +192,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
     /// <summary>
     /// Si la relectura que sigue a un fallo ya no permite «Fin de la relación», el diálogo lo retira. No elige otro motivo por el
-    /// Gestor CAE: pide uno y, con él, vuelve a enviar la versión que se vio. Si la relectura lo sigue permitiendo, o el motivo
+    /// Gestor CAE: pide uno y, con él, vuelve a enviar la versión que se vio, no la releída. Si la relectura lo sigue permitiendo, o el motivo
     /// elegido es otro, lo elegido se conserva.
     /// </summary>
     [Theory]
@@ -203,11 +203,11 @@ public class PanelCredencialesContratoTests : BunitContext
     public async Task Tras_una_relectura_el_dialogo_solo_conserva_el_motivo_que_la_fila_permite(
         MotivoRevocacionCredencial elegido, bool sigue, bool cancela = false)
     {
-        CredencialesContratoDto Lectura(bool terminado) => new(true, Leido,
-            [Fila(Sara, "Sara Lahoz Pérez", null, Emitida(CredencialSara, 1), regenerar: false) with { RevisarRevocacionPorFin = terminado }]);
-        _mediador.Lectura = Lectura(true);
+        CredencialesContratoDto Lectura(bool terminado, Guid version) => new(true, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", null, Emitida(CredencialSara, 1) with { Version = version }, regenerar: false) with { RevisarRevocacionPorFin = terminado }]);
+        _mediador.Lectura = Lectura(true, VersionSara);
         _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.NoEncontrada);
-        _mediador.TrasComando = () => _mediador.Lectura = Lectura(sigue);
+        _mediador.TrasComando = () => _mediador.Lectura = Lectura(sigue, Guid.NewGuid());
         var cut = Panel();
         await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
         AngleSharp.Dom.IElement? Opcion(MotivoRevocacionCredencial motivo) =>
@@ -238,7 +238,198 @@ public class PanelCredencialesContratoTests : BunitContext
         await Opcion(MotivoRevocacionCredencial.Otro)!.ChangeAsync(new ChangeEventArgs { Value = nameof(MotivoRevocacionCredencial.Otro) });
         await Revocar().ClickAsync(new MouseEventArgs());
         _mediador.Enviadas.OfType<RevocarCredencialCommand>().Should().HaveCount(2).And.Subject.Last()
-            .Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.Otro, VersionSara));
+            .Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.Otro, VersionSara),
+                "la versión es la que se vio al abrir el diálogo, aunque la relectura traiga otra");
+    }
+
+    public enum TrasReleer
+    {
+        SinPermisoEnLaFila,
+        Revocada,
+        OtraCredencial,
+        SinFila,
+        SinGestion,
+        SinLectura,
+    }
+
+    private const string EmitirAccion = "Emitir credencial";
+    private const string RegenerarAccion = "Regenerar credencial";
+    private const string RevocarAccion = "Revocar credencial";
+
+    private static readonly string[] Acciones = [EmitirAccion, RegenerarAccion, RevocarAccion];
+
+    public static TheoryData<string, TrasReleer> AccionPorTrasReleer => CadaAccionCon<TrasReleer>();
+
+    public static TheoryData<string, Coincidencia> AccionPorCoincidencia => CadaAccionCon<Coincidencia>();
+
+    private static TheoryData<string, T> CadaAccionCon<T>() where T : struct, Enum
+    {
+        var datos = new TheoryData<string, T>();
+        foreach (var accion in Acciones)
+            foreach (var valor in Enum.GetValues<T>())
+                datos.Add(accion, valor);
+        return datos;
+    }
+
+    /// <summary>La ficha con una sola fila en la que cabe la acción, o lo que ve la relectura cuando ya no cabe.</summary>
+    private static CredencialesContratoDto? LecturaPara(string accion, TrasReleer? caso = null)
+    {
+        var emite = accion == EmitirAccion;
+        var admite = Fila(Sara, "Sara Lahoz Pérez", null, emite ? null : Emitida(CredencialSara, 1));
+        TrabajadorCredencialDto[] filas = caso switch
+        {
+            null or TrasReleer.SinGestion => [admite],
+            TrasReleer.SinPermisoEnLaFila => [admite with { PuedeEmitir = false, PuedeRegenerar = false, PuedeRevocar = false }],
+            TrasReleer.Revocada => [Fila(Sara, "Sara Lahoz Pérez", null, Revocada(1) with { Id = CredencialSara }, emitir: false)],
+            TrasReleer.OtraCredencial => [Fila(Sara, "Sara Lahoz Pérez", null, Emitida(Guid.NewGuid(), 2))],
+            _ => [],
+        };
+        return caso == TrasReleer.SinLectura ? null : new CredencialesContratoDto(caso != TrasReleer.SinGestion, Leido, filas);
+    }
+
+    private async Task<IRenderedComponent<PanelCredencialesContrato>> DialogoQueVaAFallarAsync(string accion, Error error)
+    {
+        _mediador.Lectura = LecturaPara(accion);
+        _mediador.RespuestaEmitir = Result.Fallo<Guid>(error);
+        _mediador.RespuestaRegenerar = Result.Fallo<int>(error);
+        _mediador.RespuestaRevocar = Result.Fallo(error);
+        var cut = Panel();
+        if (accion == EmitirAccion)
+            await FilaDe(cut, Sara).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+        else
+            await AbrirMenuYElegirAsync(cut, Sara, accion);
+        return cut;
+    }
+
+    private void SoloQuedaElAviso(IRenderedComponent<PanelCredencialesContrato> cut, string error)
+    {
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        cut.WaitForAssertion(() => Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle("el error se enseña una vez y no se pierde"));
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Single();
+        aviso.Mensaje.Should().Be(error);
+        aviso.Tono.Should().Be(TonoToast.Error);
+        aviso.TextoAccion.Should().BeNull();
+    }
+
+    /// <summary>Emitir, regenerar y revocar: si la relectura que sigue al fallo ya no admite la acción, no queda dónde reintentar.</summary>
+    [Theory]
+    [MemberData(nameof(AccionPorTrasReleer))]
+    public async Task Si_la_fila_releida_ya_no_admite_la_accion_el_dialogo_se_cierra_y_el_error_va_a_un_aviso(
+        string accion, TrasReleer caso)
+    {
+        var cut = await DialogoQueVaAFallarAsync(accion, CredencialAccesoErrores.EstadoNoAdmite);
+        _mediador.TrasComando = () => _mediador.Lectura = LecturaPara(accion, caso);
+
+        await PulsarAsync(cut, accion);
+
+        SoloQuedaElAviso(cut, CredencialAccesoErrores.EstadoNoAdmite.Mensaje);
+    }
+
+    [Theory]
+    [InlineData(EmitirAccion)]
+    [InlineData(RegenerarAccion)]
+    [InlineData(RevocarAccion)]
+    public async Task Si_la_fila_releida_admite_la_accion_el_dialogo_sigue_abierto_con_el_error(string accion)
+    {
+        var cut = await DialogoQueVaAFallarAsync(accion, CredencialAccesoErrores.NoEncontrada);
+
+        await PulsarAsync(cut, accion);
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().Contain(CredencialAccesoErrores.NoEncontrada.Mensaje));
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeFalse();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("el error ya se ve en el diálogo");
+    }
+
+    public enum Coincidencia
+    {
+        TerminaConLaOrdenEnVuelo,
+        TerminaAntesQueLaPropia,
+        TerminaDespuesQueLaPropia,
+    }
+
+    /// <summary>
+    /// La ficha se relee desde fuera mientras la acción falla, y esa otra lectura ya no admite la acción. Termine cuando termine,
+    /// el diálogo se cierra y el error se enseña una vez.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AccionPorCoincidencia))]
+    public async Task El_error_no_se_pierde_aunque_otra_relectura_coincida(
+        string accion, Coincidencia orden)
+    {
+        var cut = await DialogoQueVaAFallarAsync(accion, CredencialAccesoErrores.EstadoNoAdmite);
+        var comando = new TaskCompletionSource();
+        var propia = new TaskCompletionSource();
+        var ajena = new TaskCompletionSource();
+        var lecturas = new Queue<Task>(orden == Coincidencia.TerminaConLaOrdenEnVuelo ? [ajena.Task, propia.Task] : [propia.Task, ajena.Task]);
+        using var empiezaLectura = new SemaphoreSlim(0);
+        _mediador.Espera = peticion =>
+        {
+            if (peticion is not ObtenerCredencialesContratoAccesoQuery)
+                return comando.Task;
+            var puerta = lecturas.Dequeue();
+            empiezaLectura.Release();
+            return puerta;
+        };
+        async Task EmpiezaUnaLecturaAsync() =>
+            (await empiezaLectura.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue("control: la lectura ha empezado y está retenida");
+        async Task ReleerDesdeFueraAsync()
+        {
+            _mediador.Lectura = LecturaPara(accion, TrasReleer.SinPermisoEnLaFila);
+            cut.Render(p => p.Add(c => c.Revision, 1));
+            await EmpiezaUnaLecturaAsync();
+        }
+
+        var pulsacion = PulsarAsync(cut, accion);
+        if (orden == Coincidencia.TerminaConLaOrdenEnVuelo)
+        {
+            await ReleerDesdeFueraAsync();
+            ajena.SetResult();
+            cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+            Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("la orden aún no ha fallado");
+            comando.SetResult();
+            propia.SetResult();
+            await pulsacion;
+        }
+        else
+        {
+            comando.SetResult();
+            await EmpiezaUnaLecturaAsync();
+            await ReleerDesdeFueraAsync();
+            if (orden == Coincidencia.TerminaAntesQueLaPropia)
+            {
+                ajena.SetResult();
+                cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+                propia.SetResult();
+                await pulsacion;
+            }
+            else
+            {
+                propia.SetResult();
+                await pulsacion;
+                cut.FindAll("[role=dialog]").Should().ContainSingle("control: la lectura propia quedó superada y no decide");
+                ajena.SetResult();
+            }
+        }
+
+        SoloQuedaElAviso(cut, CredencialAccesoErrores.EstadoNoAdmite.Mensaje);
+    }
+
+    /// <summary>«Ya emitida» no relee: si otra lectura cerró la confirmación antes de la respuesta, también va a un aviso.</summary>
+    [Fact]
+    public async Task Ya_emitida_con_la_confirmacion_cerrada_por_otra_lectura_va_a_un_aviso()
+    {
+        var cut = await DialogoQueVaAFallarAsync(EmitirAccion, CredencialAccesoErrores.YaEmitida);
+        var comando = new TaskCompletionSource();
+        _mediador.Espera = peticion => peticion is EmitirCredencialCommand ? comando.Task : Task.CompletedTask;
+        var pulsacion = PulsarAsync(cut, EmitirAccion);
+        _mediador.Lectura = LecturaPara(RevocarAccion);
+        cut.Render(p => p.Add(c => c.Revision, 1));
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+
+        comando.SetResult();
+        await pulsacion;
+
+        SoloQuedaElAviso(cut, "No se ha podido emitir la credencial");
     }
 
     // ------------------------------------------------------------ Tablero 3.5: estados
@@ -550,11 +741,12 @@ public class PanelCredencialesContratoTests : BunitContext
     [InlineData(true)]
     public async Task Una_relectura_sin_permiso_para_emitir_retira_el_aviso_aunque_se_siga_gestionando(bool sigueGestionando)
     {
+        var credencialElena = Guid.NewGuid();
         _mediador.Lectura = Ficha();
         _mediador.AlRevocar = () => _mediador.Lectura = Ficha() with
         {
             Trabajadores = [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1)),
-                Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.EnTolerancia, Emitida(Guid.NewGuid(), 2))],
+                Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.EnTolerancia, Emitida(credencialElena, 2))],
         };
         var cut = Panel();
         await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
@@ -566,13 +758,20 @@ public class PanelCredencialesContratoTests : BunitContext
         _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.Conflicto);
         _mediador.TrasComando = () => _mediador.Lectura = new CredencialesContratoDto(sigueGestionando, Leido,
             [Fila(Sara, "Sara Lahoz Pérez", null, Revocada(1), emitir: false),
-                Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.EnTolerancia, Emitida(Guid.NewGuid(), 2))]);
+                Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.EnTolerancia, Emitida(credencialElena, 2))]);
         await AbrirMenuYElegirAsync(cut, Elena, "Revocar credencial");
         await PulsarAsync(cut, "Revocar credencial");
 
-        if (!sigueGestionando)
-            cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
-        cut.WaitForAssertion(() => toasts.Mensajes.Should().BeEmpty("el aviso ofrecía una emisión que ya no se puede hacer"));
+        cut.WaitForAssertion(() => toasts.Mensajes.Should().NotContain(m => m.TextoAccion != null, "el aviso ofrecía una emisión que ya no se puede hacer"));
+        if (sigueGestionando)
+        {
+            cut.FindAll("[role=dialog]").Should().ContainSingle("la credencial de Elena se sigue pudiendo revocar");
+            toasts.Mensajes.Should().BeEmpty("el error se ve en el diálogo");
+            return;
+        }
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        toasts.Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(CredencialAccesoErrores.Conflicto.Mensaje);
     }
 
     [Fact]
@@ -891,12 +1090,17 @@ public class PanelCredencialesContratoTests : BunitContext
         public TaskCompletionSource? PuertaEmitir { get; set; }
         public TaskCompletionSource? PuertaRevocar { get; set; }
 
+        /// <summary>Retiene cada petición, lectura u orden, hasta que termina la tarea que devuelve.</summary>
+        public Func<object, Task>? Espera { get; set; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Enviadas.Add(request);
+            if (Espera is { } espera)
+                await espera(request);
             if (request is EmitirCredencialCommand && PuertaEmitir is { } puerta)
                 await puerta.Task;
             object respuesta = request switch
