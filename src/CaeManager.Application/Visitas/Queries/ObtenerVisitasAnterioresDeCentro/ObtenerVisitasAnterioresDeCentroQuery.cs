@@ -4,19 +4,27 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
 
-/// <summary>Lectura de Centro 360: visitas pasadas y canceladas, sin alterar la ventana de riesgo de las visitas activas.</summary>
+/// <summary>
+/// Lectura de Centro 360: visitas pasadas y canceladas, sin alterar la ventana de riesgo de las visitas activas. Solo las
+/// <see cref="Maximo"/> más recientes.
+/// </summary>
 [AreaDelEncargo("Visitas")]
-public record ObtenerVisitasAnterioresDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<VisitaAnteriorDeCentroDto>>;
+public record ObtenerVisitasAnterioresDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<VisitaAnteriorDeCentroDto>>
+{
+    public const int Maximo = 50;
+}
 
 /// <param name="ConversacionOrigenId">
-/// La conversación de la que nació la Visita, para volver a leer cómo se gestionó. Solo viene si quien consulta puede abrir
-/// ese hilo, con la regla de la bandeja (<see cref="ConversacionesVisibles"/>); si no puede, o la Visita se creó a mano, es
-/// <c>null</c> y los dos casos no se distinguen. Si ese hilo se vinculó después a otro, sus mensajes están en el otro.
+/// La conversación de la que nació la Visita, para volver a leer cómo se gestionó; si ese hilo se vinculó después a otro, el
+/// otro, que es donde están sus mensajes. Solo viene si quien consulta puede abrirlo, con los roles y la visibilidad de la
+/// bandeja (<see cref="AccesoATriage.Roles"/>, <see cref="ConversacionesVisibles"/>) y el módulo abierto; si no puede, o la
+/// Visita se creó a mano, es <c>null</c> y los casos no se distinguen.
 /// </param>
 public record VisitaAnteriorDeCentroDto(Guid Id, DateOnly FechaInicio, DateOnly FechaFin,
     bool EstaCancelada, bool DocumentacionGestionada, IReadOnlyList<string> Trabajadores, Guid? ConversacionOrigenId = null);
@@ -24,7 +32,7 @@ public record VisitaAnteriorDeCentroDto(Guid Id, DateOnly FechaInicio, DateOnly 
 public class ObtenerVisitasAnterioresDeCentroQueryHandler(
     IVisitasQueryContext visitasContext, ITrabajadoresQueryContext trabajadoresContext, IAlcanceDatosService alcanceDatos,
     IComunicacionesQueryContext comunicacionesContext, IIntegracionesQueryContext integracionesContext,
-    ICurrentUserService usuarioActual, ITenantActual tenantActual)
+    ICurrentUserService usuarioActual, ITenantActual tenantActual, IDisponibilidadComunicaciones comunicacionesDisponibles)
     : IRequestHandler<ObtenerVisitasAnterioresDeCentroQuery, IReadOnlyList<VisitaAnteriorDeCentroDto>>
 {
     public async Task<IReadOnlyList<VisitaAnteriorDeCentroDto>> Handle(
@@ -37,6 +45,7 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
         var visitas = await visitasContext.Visitas
             .Where(v => v.CentroId == request.CentroId && (v.FechaFin < hoy || v.EstaCancelada))
             .OrderByDescending(v => v.FechaInicio).ThenByDescending(v => v.FechaFin).ThenBy(v => v.Id)
+            .Take(ObtenerVisitasAnterioresDeCentroQuery.Maximo)
             .Select(v => new { v.Id, v.FechaInicio, v.FechaFin, v.EstaCancelada, v.DocumentacionGestionadaEnUtc, v.ConversacionOrigenId })
             .ToListAsync(cancellationToken);
         if (visitas.Count == 0)
@@ -63,18 +72,31 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
         return visitas.Select(v => new VisitaAnteriorDeCentroDto(v.Id, v.FechaInicio, v.FechaFin,
             v.EstaCancelada, v.DocumentacionGestionadaEnUtc is not null,
             participantes.Where(t => t.VisitaId == v.Id).Select(t => $"{t.Nombre} {t.Apellidos}").ToList(),
-            v.ConversacionOrigenId is { } origen && conversacionesAbribles.Contains(origen) ? origen : null)).ToList();
+            v.ConversacionOrigenId is { } origen && conversacionesAbribles.TryGetValue(origen, out var abrible) ? abrible : null)).ToList();
     }
 
-    /// <summary>Ver el Centro no da acceso a sus correos: de las conversaciones de origen, solo las que quien consulta puede abrir.</summary>
-    private async Task<HashSet<Guid>> ConversacionesAbriblesAsync(List<Guid> conversacionIds, CancellationToken cancellationToken)
+    /// <summary>
+    /// Ver el Centro no da acceso a sus correos: de las conversaciones de origen, solo las que quien consulta puede abrir. Cada
+    /// origen lleva a sí mismo o al hilo al que se vinculó.
+    /// </summary>
+    private async Task<Dictionary<Guid, Guid>> ConversacionesAbriblesAsync(List<Guid> origenes, CancellationToken cancellationToken)
     {
-        // La bandeja no admite al rol Cliente, aunque el Cliente empresarial del hilo sea el suyo.
-        if (conversacionIds.Count == 0 || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)) return [];
+        // Lista cerrada de roles: el rol Cliente no entra en la bandeja, y una Sesión Privilegiada sin rol de negocio tampoco.
+        if (origenes.Count == 0 || !comunicacionesDisponibles.EstaActivo
+            || await usuarioActual.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol))
+            return [];
 
+        var vinculos = await comunicacionesContext.EventosConversacion
+            .Where(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada && origenes.Contains(e.ReferenciaId))
+            .Select(e => new { Origen = e.ReferenciaId, Destino = e.ConversacionId })
+            .ToListAsync(cancellationToken);
+        var hiloDe = origenes.ToDictionary(id => id, id => vinculos.FirstOrDefault(v => v.Origen == id)?.Destino ?? id);
+
+        var hilos = hiloDe.Values.Distinct().ToList();
         var visibles = await ConversacionesVisibles.FiltrarAsync(
-            comunicacionesContext.Conversaciones.Where(c => conversacionIds.Contains(c.Id)),
+            comunicacionesContext.Conversaciones.Where(c => hilos.Contains(c.Id)),
             alcanceDatos, usuarioActual, integracionesContext, tenantActual, exigirConexionExistente: true, cancellationToken);
-        return (await visibles.Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var idsVisibles = (await visibles.Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
+        return hiloDe.Where(h => idsVisibles.Contains(h.Value)).ToDictionary(h => h.Key, h => h.Value);
     }
 }

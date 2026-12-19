@@ -691,6 +691,7 @@
   <data name="RegistrarCanal360" xml:space="preserve"><value>Registrar canal</value></data>
   <data name="VisitasAnterioresTitulo360" xml:space="preserve"><value>Anteriores</value></data>
   <data name="VisitasAnterioresError360" xml:space="preserve"><value>No pudimos cargar las visitas anteriores</value></data>
+  <data name="VisitasAnterioresRecortadas360" xml:space="preserve"><value>Se muestran las {0} más recientes.</value></data>
   <data name="VisitasAnterioresVacio360" xml:space="preserve"><value>Sin visitas anteriores</value></data>
   <data name="VisitaCancelada360" xml:space="preserve"><value>Cancelada</value></data>
   <data name="VisitaDocumentacionGestionada360" xml:space="preserve"><value>Documentación gestionada</value></data>

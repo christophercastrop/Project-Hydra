@@ -2,11 +2,9 @@
 @using MediatR
 @using CaeManager.Web.Features.Centros.Recursos
 @using Microsoft.Extensions.Localization
-@using CaeManager.Infrastructure.Comunicaciones
-@using Microsoft.Extensions.Options
-@inject IOptions<ComunicacionesOptions> OpcionesComunicaciones
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosCentros> Textos
+@implements IDisposable
 
 <h3 class="centro-visitas-anteriores-titulo">@Textos["VisitasAnterioresTitulo360"]</h3>
 @if (_cargando)
@@ -35,7 +33,7 @@ else
                 </Etiqueta>
                 <ChildContent>
                     <span>@Textos["VisitaTrabajadoresDe360", visita.Trabajadores.Count == 0 ? "—" : string.Join(" · ", visita.Trabajadores)]</span>
-                    @if (OpcionesComunicaciones.Value.Activo && visita.ConversacionOrigenId is { } conversacionId)
+                    @if (visita.ConversacionOrigenId is { } conversacionId)
                     {
                         <a href="@($"/comunicaciones?conversacion={conversacionId}")"
                            aria-label="@Textos["VisitaVerConversacionDe360", visita.FechaInicio.ToString("dd/MM/yyyy"), visita.FechaFin.ToString("dd/MM/yyyy")]">@Textos["VisitaVerConversacion360"]</a>
@@ -44,10 +42,15 @@ else
             </ElementoListaLateral>
         }
     </ListaLateral>
+    @if (_visitas.Count == ObtenerVisitasAnterioresDeCentroQuery.Maximo)
+    {
+        <p>@Textos["VisitasAnterioresRecortadas360", _visitas.Count]</p>
+    }
 }
 
 @code {
     [Parameter, EditorRequired] public Guid CentroId { get; set; }
+    private readonly CancellationTokenSource _ciclo = new();
     private Guid? _centroCargado;
     private IReadOnlyList<VisitaAnteriorDeCentroDto> _visitas = [];
     private bool _cargando = true;
@@ -68,9 +71,10 @@ else
         _visitas = [];
         try
         {
-            var visitas = await Mediator.Send(new ObtenerVisitasAnterioresDeCentroQuery(centroId));
+            var visitas = await Mediator.Send(new ObtenerVisitasAnterioresDeCentroQuery(centroId), _ciclo.Token);
             if (CentroId == centroId) _visitas = visitas;
         }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested) { }
         catch (Exception)
         {
             if (CentroId == centroId) _error = true;
@@ -79,5 +83,11 @@ else
         {
             if (CentroId == centroId) _cargando = false;
         }
+    }
+
+    public void Dispose()
+    {
+        _ciclo.Cancel();
+        _ciclo.Dispose();
     }
 }

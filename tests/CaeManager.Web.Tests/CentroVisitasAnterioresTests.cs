@@ -1,6 +1,5 @@
 using Bunit;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
-using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Web.Features.Centros.Components;
 using FluentAssertions;
 using MediatR;
@@ -10,11 +9,7 @@ namespace CaeManager.Web.Tests;
 
 public class CentroVisitasAnterioresTests : BunitContext
 {
-    public CentroVisitasAnterioresTests()
-    {
-        Services.AddLocalization();
-        Services.Configure<ComunicacionesOptions>(o => o.Activo = true);
-    }
+    public CentroVisitasAnterioresTests() => Services.AddLocalization();
 
     [Fact]
     public void Muestra_fechas_como_texto_nombres_y_enlace_a_visita_360()
@@ -47,16 +42,14 @@ public class CentroVisitasAnterioresTests : BunitContext
     }
 
     [Fact]
-    public void Con_Comunicaciones_apagado_no_ofrece_un_enlace_que_acaba_en_no_encontrado()
+    public void Al_llegar_al_maximo_dice_que_la_lista_esta_recortada()
     {
-        Services.Configure<ComunicacionesOptions>(o => o.Activo = false);
-        Services.AddSingleton<IMediator>(new MediadorFalso([
-            new(Guid.NewGuid(), new(2026, 10, 1), new(2026, 10, 2), false, true, [], Guid.NewGuid())]));
+        VisitaAnteriorDeCentroDto Una() => new(Guid.NewGuid(), new(2026, 10, 1), new(2026, 10, 2), false, true, []);
+        Services.AddSingleton<IMediator>(new MediadorFalso(
+            Enumerable.Range(0, ObtenerVisitasAnterioresDeCentroQuery.Maximo).Select(_ => Una()).ToList()));
 
-        var componente = Render<CentroVisitasAnteriores>(p => p.Add(x => x.CentroId, Guid.NewGuid()));
-
-        componente.Markup.Should().Contain("01/10/2026");
-        componente.FindAll("a[href^='/comunicaciones']").Should().BeEmpty();
+        Render<CentroVisitasAnteriores>(p => p.Add(x => x.CentroId, Guid.NewGuid()))
+            .Markup.Should().Contain("Se muestran las 50 más recientes.");
     }
 
     [Fact]

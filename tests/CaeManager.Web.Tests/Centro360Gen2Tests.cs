@@ -535,7 +535,7 @@ public partial class Centro360Gen2Tests : BunitContext
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
-        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
         var anterior = Guid.NewGuid();
         mediador.VisitasAnteriores[id] = [new(anterior, new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 2), false, true, ["Ana Pérez"])];
         Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=visitas");
@@ -562,11 +562,25 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
-    public async Task Cambiar_de_pestana_actualiza_la_url_sin_recargar_la_lista_de_Trabajadores()
+    public void Sin_NotaInternaVisible_la_pestana_Visitas_no_pide_ni_ensena_las_anteriores()
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
         mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.VisitasAnteriores[id] = [new(Guid.NewGuid(), new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 2), false, true, ["Ana Pérez"])];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=visitas");
+
+        var cut = Renderizar(id);
+
+        cut.Find("[role=tabpanel]").TextContent.Should().NotContain("Ana Pérez");
+        mediador.Enviadas.Should().NotContain(q => q is CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.ObtenerVisitasAnterioresDeCentroQuery);
+    }
+    [Fact]
+    public async Task Cambiar_de_pestana_actualiza_la_url_sin_recargar_la_lista_de_Trabajadores()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
         var cut = Renderizar(id);
         var lista = cut.FindComponent<AcordeonAsignacionesCentro>().Instance;
         var consultas = mediador.Enviadas.Count;
