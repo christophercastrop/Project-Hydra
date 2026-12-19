@@ -122,15 +122,16 @@ public class RecordatorioPropuestoTests : BunitContext
         Proponer();
         _mediator.ResultadoAprobar = Result.Fallo(Error.Crear(
             CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo, "Ya ha salido otra respuesta."));
-        var relecturas = 0;
-        var componente = Renderizar(() => relecturas++);
-        componente.Render(p => p.Add(c => c.SalientesVistos, 2));
+        RecordatorioPropuesto.Borrador? conservado = null;
+        var componente = Renderizar(() => throw new InvalidOperationException("no se envió"));
+        componente.Render(p => p.Add(c => c.SalientesVistos, 2).Add(c => c.OnYaContestada, b => conservado = b));
         Revisar(componente);
+        componente.Find("textarea").Input("Mi texto editado");
 
         Pulsar(componente, "Aprobar y enviar");
 
         _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle().Which.SalientesVistos.Should().Be(2);
-        relecturas.Should().Be(1);
+        conservado!.Texto.Should().Be("Mi texto editado");
         Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "Ya ha salido otra respuesta.");
         componente.FindAll(".recordatorio-propuesto").Should().ContainSingle("sigue propuesto");
     }

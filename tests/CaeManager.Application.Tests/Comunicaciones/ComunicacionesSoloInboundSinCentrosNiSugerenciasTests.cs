@@ -95,6 +95,20 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
             .Which.Adjuntos.Should().ContainSingle().Which.Id.Should().Be(enLinea.Id);
     }
 
+    [Fact]
+    public async Task El_detalle_del_hilo_dice_que_mensajes_son_automaticos()
+    {
+        var escenario = new Escenario();
+        var recibido = escenario.HiloConEmpresaYMensaje();
+        var acuse = new Mensaje(recibido.ConversacionId, DireccionMensaje.Saliente, CanalConversacion.Correo, "buzon@ejemplo.test",
+            "<p>Recibido.</p>", recibido.FechaUtc.AddMinutes(1), esAutomatico: true);
+        escenario.Comunicaciones.ListaMensajes.Add(acuse);
+
+        var resultado = await escenario.Detalle().Handle(new ObtenerConversacionPorIdQuery(recibido.ConversacionId), CancellationToken.None);
+
+        resultado!.Mensajes.Select(m => (m.Id, m.EsAutomatico)).Should().Equal((recibido.Id, false), (acuse.Id, true));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

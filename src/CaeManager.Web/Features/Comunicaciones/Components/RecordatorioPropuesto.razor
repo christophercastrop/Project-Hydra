@@ -77,6 +77,15 @@
     /// <summary>Respuestas que enseña el hilo: si al aprobar ya hay más, otra persona contestó y no se envía.</summary>
     [Parameter] public int? SalientesVistos { get; set; }
 
+    /// <summary>
+    /// No se envió porque otra persona ya contestó: la página relee el hilo. Releerlo vuelve a montar esta fila, así que el texto
+    /// editado se lo queda la página y vuelve por <see cref="BorradorConservado"/>.
+    /// </summary>
+    [Parameter] public EventCallback<Borrador> OnYaContestada { get; set; }
+    [Parameter] public Borrador? BorradorConservado { get; set; }
+
+    public sealed record Borrador(Guid PropuestaId, string Texto);
+
     /// <summary>La página recarga el hilo al recibirlo: el recordatorio ya es un mensaje enviado.</summary>
     [Parameter] public EventCallback OnEnviado { get; set; }
 
@@ -141,7 +150,7 @@
         // se dice, para que el texto editado no desaparezca sin explicación.
         if (!cambioDeHilo && _abierto && propuesta is null)
             ToastService.Mostrar(Textos["ToastYaNoPropuesto"], TonoToast.Info);
-        AplicarPropuesta(propuesta);
+        AplicarPropuesta(propuesta, BorradorConservado is { } conservado && conservado.PropuestaId == propuesta?.PropuestaId ? conservado.Texto : null);
     }
 
     private void AplicarPropuesta(RecordatorioPropuestoDto? propuesta, string? borrador = null)
@@ -173,6 +182,8 @@
         // El aviso a la página es el de cuando se aprobó: la página lo pinta con su apertura y, si mientras se envía se pinta otro
         // (otra conversación abierta), recargaría la que no era (revisión Codex r7 de la #2167, MEDIO 3).
         var alEnviar = OnEnviado;
+        var alYaContestada = OnYaContestada;
+        var borrador = new Borrador(_propuesta.PropuestaId, _borrador);
         _enviando = true;
         _mensajeError = null;
         try
@@ -183,7 +194,7 @@
             {
                 // La página relee el hilo para enseñar esa respuesta: el recordatorio sigue propuesto, por si aún hace falta.
                 ToastService.MostrarError(resultado.Error);
-                await alEnviar.InvokeAsync();
+                await alYaContestada.InvokeAsync(borrador);
                 return;
             }
 

@@ -516,6 +516,22 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         });
     }
 
+    private RecordatorioPropuesto.Borrador? _borradorRecordatorio;
+
+    /// <summary>
+    /// Un recordatorio que no salió porque otra persona ya contestó: se guarda su texto antes de releer el hilo, que desmonta la fila. El
+    /// texto va con su propuesta, así que nunca aparece en otra conversación.
+    /// </summary>
+    private EventCallback<RecordatorioPropuesto.Borrador> ConservaBorradorYRecarga()
+    {
+        var apertura = _aperturaVigente;
+        return EventCallback.Factory.Create<RecordatorioPropuesto.Borrador>(this, borrador =>
+        {
+            _borradorRecordatorio = borrador;
+            return RecargarSiMismaAperturaAsync(apertura);
+        });
+    }
+
     /// <summary>
     /// Descartar o deshacer el descarte de un recordatorio propuesto: solo cambia la lista (y la cifra de «Propuestas»), no el hilo.
     /// «Deshacer» vive en un aviso que sobrevive a la fila «Propuesto» y a la propia página: se recarga la lista mientras la página siga
