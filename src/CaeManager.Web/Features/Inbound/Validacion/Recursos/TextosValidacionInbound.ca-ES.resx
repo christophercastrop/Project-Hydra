@@ -223,7 +223,10 @@
     <value>Criteri d'acceptació</value>
   </data>
   <data name="CriterioNoDisponible" xml:space="preserve">
-    <value>El criteri d'acceptació d'aquest requeriment encara no està disponible en aquesta pantalla. Compara el document amb el que demana el requeriment.</value>
+    <value>El criteri d'acceptació d'aquest requeriment no està disponible. Compara el document amb el que demana el requeriment.</value>
+  </data>
+  <data name="CriterioSinEscribir" xml:space="preserve">
+    <value>Aquest requeriment no té un criteri d'acceptació escrit.</value>
   </data>
   <data name="VerMenos" xml:space="preserve">
     <value>Veure menys</value>

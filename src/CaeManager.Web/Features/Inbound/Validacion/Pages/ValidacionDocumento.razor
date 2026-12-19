@@ -177,8 +177,8 @@
                     @{ var sinCriterio = string.IsNullOrWhiteSpace(doc.Criterio.Texto); }
                     @if (sinCriterio)
                     {
-                        @* La cola aún no trae el criterio del requerimiento: se dice en vez de enseñar un párrafo vacío con «Ver todo». *@
-                        <p class="vd-criterio-ausente" data-criterio-ausente>@TextosValidacion["CriterioNoDisponible"]</p>
+                        @* Sin texto se dice el motivo en vez de enseñar un párrafo vacío con «Ver todo». *@
+                        <p class="vd-criterio-ausente" data-criterio-ausente>@TextosValidacion[doc.Criterio.SinEscribir ? "CriterioSinEscribir" : "CriterioNoDisponible"]</p>
                     }
                     else
                     {
