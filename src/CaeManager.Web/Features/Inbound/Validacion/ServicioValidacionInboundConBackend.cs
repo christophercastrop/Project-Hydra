@@ -19,7 +19,7 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
 /// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar, Rechazar y Marcar incompleto, uno a uno, de
 /// <see cref="RegistrarVeredictoInboundCommand"/>. Los certificados de solo conclusión solo admiten Validar
-/// con <see cref="RegistrarEvidenciaInboundCommand"/>, sin copia ni plazo de Deshacer. La autoridad la
+/// con <see cref="RegistrarEvidenciaInboundCommand"/>, que guarda la copia del certificado y no tiene plazo de Deshacer. La autoridad la
 /// decide Application en cada llamada. La cola, el documento y los veredictos
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo

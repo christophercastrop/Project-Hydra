@@ -64,7 +64,8 @@ public interface IRegistroAccesoDocumentoSensibleService
 
     /// <summary>
     /// Variante para contenido clasificado que <b>no</b> es una instancia de
-    /// <see cref="Domain.Documentos.Documento"/> — hoy solo
+    /// <see cref="Domain.Documentos.Documento"/> — hoy la copia del certificado de
+    /// aptitud de una <c>EvidenciaInbound</c> (<c>ObtenerCopiaCertificadoAptitudQuery</c>) y
     /// <c>VerificacionExternaSubcontrata</c> (ADR-005 § 2.3): tiene su propio
     /// <c>TipoDocumentoId</c> real (la evidencia adjunta no es una plantilla en
     /// blanco), así que la categoría se resuelve directamente sin el primer

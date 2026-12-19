@@ -266,7 +266,8 @@ public class TipoDocumento : EntidadConTenant
     /// cualquier otro tipo <see cref="SensibilidadDocumental.CategoriaEspecialSalud"/>, el informe médico incluido, sigue
     /// excluido. El tipo inicial «Certificado de aptitud médica» nace marcado: el Cliente
     /// empresarial siempre necesita ese certificado (Chris, 2026-12-19). Que el binario sea de verdad un certificado y no un
-    /// informe es responsabilidad del Tenant propietario que lo sube.</item>
+    /// informe es responsabilidad del Tenant propietario que lo sube: «Reconocimiento médico» es un alias de ese tipo inicial, y
+    /// un informe archivado en él también se lee. Las renuncias (<see cref="Documento.EsRenuncia"/>) no se leen.</item>
     /// <item>En el catálogo del Tenant del Cliente empresarial, una <c>EvidenciaInbound</c> de este tipo lleva la
     /// conclusión transcrita además de la copia del archivo.</item>
     /// </list>

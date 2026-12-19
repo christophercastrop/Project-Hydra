@@ -91,7 +91,7 @@ public static class ArchivoValidacionInboundEndpoints
         return Results.File(archivo.Contenido, archivo.TipoMime);
     }
 
-    private static string Extension(string tipoMime) => tipoMime switch
+    internal static string Extension(string tipoMime) => tipoMime switch
     {
         "application/pdf" => ".pdf",
         "image/jpeg" => ".jpg",

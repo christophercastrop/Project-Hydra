@@ -1464,17 +1464,20 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             .Should().ContainSingle().Which.Should().Be(Path.GetFullPath(Path.Combine(_rutaArchivos, evidencia.ArchivoUrl!)));
     }
 
-    [Fact]
-    public async Task Una_firma_confirmada_durante_la_espera_descarta_la_copia_del_binario_anterior()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_firma_confirmada_durante_la_espera_descarta_la_copia_del_binario_anterior(bool certificado)
     {
+        var (documento, tipo) = certificado ? (_aptitudMarcada, _tipoAptitudX) : (_formacion, _tipoFormacionX);
         var firmado = await Almacen(_contratista.Id).GuardarAsync(new MemoryStream("%PDF firmado"u8.ToArray()), "firmado.pdf");
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var resultado = await CambiarMientrasEsperaElBloqueoAsync(
             () => CrearRegistro(contexto, contexto)
-                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None),
+                .Handle(new(_contrato.Id, documento, tipo, certificado ? ConclusionAptitud.Apto : null, Vistas(documento)), CancellationToken.None),
             async propietario =>
             {
-                var original = await propietario.Documentos.SingleAsync(d => d.Id == _formacion);
+                var original = await propietario.Documentos.SingleAsync(d => d.Id == documento);
                 // La firma en campo adjunta un binario nuevo a la misma fila, con las fechas intactas.
                 original.AdjuntarArchivo(firmado);
                 await propietario.SaveChangesAsync();
@@ -1818,6 +1821,15 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             .Select(t => t.SoloConclusionAptitud).SingleAsync()).Should().BeFalse("el informe médico sigue excluido");
         (await Marcado(tce, aMano)).Should().BeFalse("no tiene la huella de la siembra");
         (await Marcado(tercero, archivado)).Should().BeFalse();
+
+        await using (var propietario = new NpgsqlConnection(_cadena))
+        {
+            await propietario.OpenAsync();
+            var desmarca = new CopiaCertificadoAptitudInbound().DownOperations.OfType<SqlOperation>().Single(o => o.Sql.Contains("= false")).Sql;
+            await using var orden = new NpgsqlCommand(desmarca, propietario);
+            await orden.ExecuteNonQueryAsync();
+        }
+        (await Marcado(tec, sembrado)).Should().BeFalse("al deshacer, las renuncias no pueden quedar legibles");
     }
 
     [Fact]
@@ -2370,6 +2382,158 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
             new AutorizacionInboundQuePermite());
+
+    [Fact]
+    public async Task Una_renuncia_no_se_lee_entre_Tenants_aunque_su_tipo_sea_el_del_certificado()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var lector = new LectorDocumentosInboundEnBase(contexto);
+        async Task<bool> SeLeeAsync()
+        {
+            var listado = (await lector.DocumentosAutorizadosAsync(_contrato.Id)).Any(d => d.DocumentoId == _aptitudMarcada);
+            (await lector.ArchivoAutorizadoAsync(_contrato.Id, _aptitudMarcada) is not null).Should().Be(listado);
+            (await LeerCertificadoBloqueadoAsync(contexto, _aptitudMarcada, _referenciaAptitud)).Any().Should().Be(listado);
+            return listado;
+        }
+        async Task MarcarRenunciaAsync(bool esRenuncia)
+        {
+            await using var tec = Contexto(_contratista.Id);
+            var documento = await tec.Documentos.SingleAsync(d => d.Id == _aptitudMarcada);
+            var tipo = await tec.TiposDocumento.SingleAsync(t => t.Id == documento.TipoDocumentoId);
+            tipo.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
+            documento.EstablecerDatosAdicionales(tipo, horas: null, nivel: null, esRenuncia);
+            await tec.SaveChangesAsync();
+        }
+
+        (await SeLeeAsync()).Should().BeTrue("el certificado sí se lee");
+        await MarcarRenunciaAsync(true);
+        (await SeLeeAsync()).Should().BeFalse("la renuncia sigue sin verse");
+        (await lector.DocumentosAutorizadosAsync(_contrato.Id)).Should().Contain(d => d.DocumentoId == _formacion);
+        await MarcarRenunciaAsync(false);
+        (await SeLeeAsync()).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// El certificado se abre desde la cola también con la medición en sombra encendida, y no deja propuesta. Si la captura
+    /// dejara de excluirlo, el bloqueo que usa no confirma su archivo y la apertura se negaría.
+    /// </summary>
+    [Fact]
+    public async Task La_medicion_en_sombra_excluye_el_certificado_de_aptitud()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var captura = new CapturaSombraInbound(new TenantsSombraInbound(new HashSet<Guid> { _lector.Id }),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), Usuario(), new AutorizacionInboundQuePermite(), Alcance(),
+            contexto, contexto, contexto, contexto, contexto, SerializarFechas(contexto),
+            new CaeManager.Infrastructure.Inbound.Persistence.RegistroSombraInbound(contexto), TimeProvider.System);
+        var handler = new ObtenerArchivoParaValidarInboundQueryHandler(contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+            new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
+                new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
+            new AutorizacionInboundQuePermite(), sombra: captura);
+
+        (await handler.Handle(new(_contrato.Id, _aptitudMarcada), CancellationToken.None))!.Contenido.Should().Equal(ContenidoAptitud);
+
+        await using var propietario = Contexto(_lector.Id);
+        (await propietario.ObservacionesSombraInbound.CountAsync()).Should().Be(0);
+    }
+
+    /// <summary>
+    /// La copia del certificado bajo runtime, con el manejador, la query, el almacén y el registro reales. Es la prueba entre
+    /// Tenants que pide <c>EndpointsQueSirvenBinariosEstanCatalogadosTests</c> para su ruta.
+    /// </summary>
+    [Fact]
+    public async Task La_copia_del_certificado_se_abre_con_registro_tras_retirar_la_lectura_y_no_desde_otro_Tenant()
+    {
+        CaeManager.Web.Features.Inbound.ContratosAcceso.CopiaCertificadoAptitudEndpoints.Plantilla
+            .Should().Be("/inbound/evidencias/{evidenciaId:guid}/certificado");
+        var evidencia = await RegistrarAsync(_aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto);
+        var deFormacion = await RegistrarAsync(_formacion, _tipoFormacionX);
+
+        // El Tenant TEC sustituye el original y revoca, y el contrato termina: la copia es del Tenant TCE y se sigue abriendo.
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var original = await tec.Documentos.SingleAsync(d => d.Id == _aptitudMarcada);
+            var nuevo = Documento.DeTrabajador(_ana, original.TipoDocumentoId, _hoy, VigenciaDocumento.VenceEl(_hoy.AddYears(2)),
+                $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+            tec.Documentos.Add(nuevo);
+            await tec.SaveChangesAsync();
+            original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+            (await tec.ConsentimientosLecturaDocumental.SingleAsync()).Revocar(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+        await using (var tce = Contexto(_lector.Id))
+        {
+            (await tce.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato.Id)).Finalizar(_hoy, _hoy);
+            await tce.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+            (await new LectorDocumentosInboundEnBase(contexto).ArchivoAutorizadoAsync(_contrato.Id, _aptitudMarcada))
+                .Should().BeNull("el original ya no se lee");
+
+        var propia = await ServirCopiaAsync(_lector.Id, _usuarioLector, evidencia);
+        propia.Estado.Should().Be(200);
+        propia.Cuerpo.Should().Equal(ContenidoAptitud);
+
+        var ajena = await ServirCopiaAsync(_otro.Id, _usuarioOtro, evidencia);
+        var tenantTec = await ServirCopiaAsync(_contratista.Id, _usuarioContratista, evidencia);
+        var inexistente = await ServirCopiaAsync(_otro.Id, _usuarioOtro, Guid.NewGuid());
+        var otroTipo = await ServirCopiaAsync(_lector.Id, _usuarioLector, deFormacion);
+        foreach (var negada in new[] { ajena, tenantTec, inexistente, otroTipo })
+        {
+            (negada.Estado, negada.Cuerpo.Length).Should().Be((404, 0));
+            negada.Cabeceras.Should().Equal(inexistente.Cabeceras).And.NotContainKey("Content-Disposition");
+        }
+
+        await using var lector = Contexto(_lector.Id);
+        var registro = await lector.RegistrosAccesoDocumentoSensible.AsNoTracking().SingleAsync();
+        (registro.TenantId, registro.DocumentoId, registro.ActorRealUsuarioId).Should().Be((_lector.Id, evidencia, (Guid?)_usuarioLector));
+        foreach (var tenant in new[] { _otro.Id, _contratista.Id })
+        {
+            await using var otro = Contexto(tenant);
+            (await otro.RegistrosAccesoDocumentoSensible.CountAsync()).Should().Be(0);
+        }
+    }
+
+    private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirCopiaAsync(
+        Guid tenant, Guid usuarioId, Guid evidenciaId)
+    {
+        await using var contexto = Contexto(tenant, usuarioId);
+        var handler = new ObtenerCopiaCertificadoAptitudQueryHandler(contexto, contexto, Alcance(),
+            new CurrentUserServiceFalso(usuarioId, Roles.GestorCae, tenantOrigenId: tenant), new AutorizacionInboundQuePermite(), Almacen(tenant),
+            new CaeManager.Application.Auditoria.RegistroAccesoDocumentoSensibleService(contexto, contexto,
+                new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(usuarioId)), new RegistroAccesoDocumentoSensibleRepository(
+                    contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance)),
+            NullLogger<ObtenerCopiaCertificadoAptitudQueryHandler>.Instance);
+        var servicios = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(
+            Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(
+                new Microsoft.Extensions.DependencyInjection.ServiceCollection()));
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios };
+        http.Response.Body = new MemoryStream();
+
+        var resultado = await CaeManager.Web.Features.Inbound.ContratosAcceso.CopiaCertificadoAptitudEndpoints.ServirAsync(
+            evidenciaId, http, new DespachoALaCopia(handler), NullLoggerFactory.Instance, CancellationToken.None);
+        await resultado.ExecuteAsync(http);
+
+        return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),
+            http.Response.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+    }
+
+    private sealed class DespachoALaCopia(ObtenerCopiaCertificadoAptitudQueryHandler handler) : MediatR.ISender
+    {
+        public async Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            (TResponse)(object)(await handler.Handle((ObtenerCopiaCertificadoAptitudQuery)(object)request, cancellationToken))!;
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
 
     private async Task<Guid> RegistrarAsync(Guid documento, Guid tipo, ConclusionAptitud? conclusion = null)
     {

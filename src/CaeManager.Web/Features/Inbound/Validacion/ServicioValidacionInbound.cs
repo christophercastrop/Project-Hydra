@@ -74,7 +74,7 @@ public sealed class ColaEnCursoValidacion
 /// D-12.1), y <c>RegistrarVeredictoInboundCommand</c>, <c>RegistrarEvidenciaInboundCommand</c> y
 /// <c>ValidarEvidenciaInboundCommand</c> rechazan Validar con esa marca o bajo impersonación (<c>GuardaD12</c>, provisional
 /// hasta que el contexto firmado lleve el Actor real). Los certificados de solo conclusión solo admiten Validar,
-/// sin copia ni plazo de Deshacer. Para los demás documentos, Validar, Rechazar y Marcar incompleto
+/// con copia del certificado y sin plazo de Deshacer. Para los demás documentos, Validar, Rechazar y Marcar incompleto
 /// dan un veredicto previo que se deshace en 10 s sin efectos; pasada la ventana, al materializarse, se registra la
 /// evidencia y se copia el binario al Tenant TCE en el mismo guardado (DN-12 (a)), y esa copia no se borra. Producción usa
 /// la misma imagen y queda protegida solo porque allí nunca se pone la clave: es una consecuencia

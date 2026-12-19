@@ -199,12 +199,17 @@ public partial class EvidenciasInboundTests
     public async Task Si_la_marca_del_original_cambia_durante_la_copia_no_se_guarda_y_la_copia_se_elimina(bool eraCertificado)
     {
         _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = eraCertificado };
-        _almacen.DespuesDeCopiar = () => _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = !eraCertificado };
+        // En la base, un tipo de salud que pierde la marca sale de la lectura: no queda fila que listar ni que bloquear.
+        _almacen.DespuesDeCopiar = () =>
+        {
+            if (eraCertificado) _lector.Documentos.Clear();
+            else _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        };
         var comando = eraCertificado ? Comando(_tipoAptitud, ConclusionAptitud.Apto) : Comando();
 
         var resultado = await Registrar().Handle(comando, CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        resultado.Error.Codigo.Should().Be(eraCertificado ? EvidenciaInboundErrores.NoEncontrada.Codigo : ConcurrenciaOptimista.CodigoConflicto);
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
     }
@@ -930,6 +935,104 @@ public partial class EvidenciasInboundTests
         var detalle = await PorId("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None);
         detalle!.Id.Should().Be(evidencia.Id);
         detalle.Version.Should().Be(evidencia.Version);
+    }
+
+    private async Task<EvidenciaInbound> RegistrarCertificadoAsync()
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        (await Registrar().Handle(Comando(_tipoAptitud, ConclusionAptitud.Apto), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        return _repositorio.Agregadas.Last();
+    }
+
+    private ObtenerCopiaCertificadoAptitudQueryHandler AbrirCopia(RegistroAccesoFalso acceso, AlmacenDeLectura almacen,
+        string rol = "GestorCae", Guid? cliente = null) =>
+        new(new EvidenciasQueryContextFalso(_repositorio.Agregadas), _contratos, Alcance(cliente ?? _cliente), new UsuarioConRol(rol),
+            new AutorizacionInboundQuePermite(), almacen, acceso,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ObtenerCopiaCertificadoAptitudQueryHandler>.Instance);
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    [InlineData("CoordinadorCae")]
+    [InlineData("GestorCae")]
+    public async Task La_copia_del_certificado_se_abre_registrando_la_evidencia(string rol)
+    {
+        var evidencia = await RegistrarCertificadoAsync();
+        var acceso = new RegistroAccesoFalso();
+
+        var copia = await AbrirCopia(acceso, new AlmacenDeLectura(evidencia.ArchivoUrl!), rol).Handle(new(evidencia.Id), CancellationToken.None);
+
+        copia!.Contenido.Should().Equal(Contenido);
+        copia.TipoMime.Should().Be("application/pdf");
+        acceso.Registros.Should().Equal((evidencia.Id, evidencia.TipoDocumentoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible.Apertura));
+    }
+
+    [Fact]
+    public async Task La_copia_del_certificado_no_se_abre_ni_se_registra_sin_autoridad_ni_para_otro_tipo()
+    {
+        var certificado = await RegistrarCertificadoAsync();
+        var formacion = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(formacion, soloConclusion: false));
+        (await Registrar().Handle(Comando(documento: formacion), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var deFormacion = _repositorio.Agregadas.Last();
+        var acceso = new RegistroAccesoFalso();
+        var almacen = new AlmacenDeLectura(certificado.ArchivoUrl!, deFormacion.ArchivoUrl!);
+
+        (await AbrirCopia(acceso, almacen, rol: "Consulta").Handle(new(certificado.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, almacen, rol: "Cliente").Handle(new(certificado.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, almacen, cliente: Guid.NewGuid()).Handle(new(certificado.Id), CancellationToken.None)).Should().BeNull();
+        (await AbrirCopia(acceso, almacen).Handle(new(deFormacion.Id), CancellationToken.None)).Should().BeNull("solo el certificado de aptitud");
+        (await AbrirCopia(acceso, almacen).Handle(new(Guid.NewGuid()), CancellationToken.None)).Should().BeNull();
+
+        almacen.Aperturas.Should().BeEmpty();
+        acceso.Registros.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_el_archivo_o_sin_registro_la_copia_del_certificado_no_se_entrega()
+    {
+        var evidencia = await RegistrarCertificadoAsync();
+        var acceso = new RegistroAccesoFalso();
+        (await AbrirCopia(acceso, new AlmacenDeLectura()).Handle(new(evidencia.Id), CancellationToken.None)).Should().BeNull();
+        acceso.Registros.Should().BeEmpty("no se entregó nada");
+
+        acceso.Fallo = new CaeManager.Application.Auditoria.AccesoDocumentoSensibleNoRegistradoException(evidencia.Id);
+        Func<Task> abrir = () => AbrirCopia(acceso, new AlmacenDeLectura(evidencia.ArchivoUrl!)).Handle(new(evidencia.Id), CancellationToken.None);
+        await abrir.Should().ThrowAsync<CaeManager.Application.Auditoria.AccesoDocumentoSensibleNoRegistradoException>();
+    }
+
+    private sealed class RegistroAccesoFalso : IRegistroAccesoDocumentoSensibleService
+    {
+        public List<(Guid Recurso, Guid Tipo, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible Acceso)> Registros { get; } = [];
+        public Exception? Fallo { get; set; }
+
+        public Task RegistrarSiSensibleAsync(Guid documentoId, CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("Una evidencia no es un Documento.");
+
+        public Task RegistrarSiSensibleAsync(Guid recursoId, Guid tipoDocumentoId,
+            CaeManager.Domain.Auditoria.TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default)
+        {
+            if (Fallo is not null) throw Fallo;
+            Registros.Add((recursoId, tipoDocumentoId, tipoAcceso));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AlmacenDeLectura(params string[] referencias) : IFileStorageService
+    {
+        public List<string> Aperturas { get; } = [];
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Aperturas.Add(identificador);
+            return referencias.Contains(identificador)
+                ? Task.FromResult<Stream>(new MemoryStream(Contenido)) : throw new FileNotFoundException();
+        }
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     // A-2: la copia de una evidencia de Empresa lleva la razón social y el CIF de la Empresa contratista. Fuera del ámbito de

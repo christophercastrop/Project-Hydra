@@ -10,12 +10,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <list type="bullet">
     /// <item>Marca «solo conclusión de aptitud» el tipo inicial «Certificado de aptitud médica»: el del Tenant inicial por su Id
     /// y la copia de cada Tenant por la huella que solo dejan la siembra y la migración del catálogo (nombre exacto, ámbito,
-    /// salud, grupo y dato de renuncia; ningún Command escribe los dos últimos). Una copia renombrada o archivada no se toca.</item>
+    /// salud, grupo y dato de renuncia; ningún Command escribe los dos últimos). Un tipo creado a mano con ese nombre exacto antes
+    /// de <c>RevisaCatalogoTiposDocumentoGruposYArchivado</c> recibió la misma huella y también se marca. Uno renombrado o una
+    /// copia archivada no se marcan. El índice único de Tenant y nombre impide que haya dos candidatos en un Tenant.</item>
     /// <item>El CHECK admite una evidencia de aptitud con archivo y huella, o sin ninguno de los dos: las anteriores siguen
     /// siendo válidas y la versión desplegada las sigue escribiendo sin copia durante el relevo.</item>
     /// <item><c>app_inbound_bloquear_certificado_aptitud</c> bloquea el original igual que
     /// <c>app_inbound_bloquear_fechas_documento</c>, a la que llama, y coteja el archivo de un tipo marcado. La otra no cambia:
     /// el veredicto previo, el lote y el modo sombra siguen sin poder copiar un certificado.</item>
+    /// <item><c>app_inbound_documentos_del_contrato</c> excluye las renuncias (<c>EsRenuncia</c>), que con el tipo marcado
+    /// pasarían a leerse: solo se lee el certificado.</item>
     /// </list>
     /// </summary>
     public partial class CopiaCertificadoAptitudInbound : Migration
@@ -38,6 +42,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
               AND "DatosAdicionales" = 8
               AND NOT "Archivado"
               AND NOT "SoloConclusionAptitud";
+            """;
+
+        // Nada marcaba un tipo antes de esta migración, así que deshacerla quita la marca a los mismos tipos. Si la conservara, la
+        // función restaurada dejaría leer las renuncias.
+        internal const string DesmarcarCopiasDelCertificado = """
+            UPDATE public."TiposDocumento"
+            SET "SoloConclusionAptitud" = false
+            WHERE "TenantId" <> '00000000-0000-0000-0000-000000000001'
+              AND "SoloConclusionAptitud";
+            """;
+
+        // UpdateData marca por Id. Si el Tenant inicial renombró el tipo, ya no consta que sea el certificado.
+        internal const string DesmarcarInicialRenombrado = """
+            UPDATE public."TiposDocumento" SET "SoloConclusionAptitud" = false
+            WHERE "Id" = '10000000-0000-0000-0000-000000000001' AND "Nombre" <> 'Certificado de aptitud médica';
             """;
 
         private const string BloquearCertificado = """
@@ -90,6 +109,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql(MarcarCopiasDelCertificado);
             migrationBuilder.Sql(BloquearCertificado);
             migrationBuilder.Sql(MensajeDelDisparador("no lleva archivo: solo la conclusión.", "lleva la conclusión transcrita."));
+            migrationBuilder.Sql(Reescritura(DocumentosDelContrato, SinAnonimizar, SinAnonimizarNiRenuncia));
 
             migrationBuilder.DropCheckConstraint(
                 name: "CK_EvidenciasInbound_ArchivoSegunConclusion",
@@ -101,6 +121,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 keyValue: new Guid("10000000-0000-0000-0000-000000000001"),
                 column: "SoloConclusionAptitud",
                 value: true);
+            migrationBuilder.Sql(DesmarcarInicialRenombrado);
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_EvidenciasInbound_ArchivoSegunConclusion",
@@ -112,9 +133,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(ExigirQueNoHayaCopias);
+            migrationBuilder.Sql(DesmarcarCopiasDelCertificado);
+            migrationBuilder.Sql(Reescritura(DocumentosDelContrato, SinAnonimizarNiRenuncia, SinAnonimizar));
             migrationBuilder.Sql(MensajeDelDisparador("lleva la conclusión transcrita.", "no lleva archivo: solo la conclusión."));
             migrationBuilder.Sql("DROP FUNCTION public.app_inbound_bloquear_certificado_aptitud(uuid, uuid, text);");
-            // Las marcas de los demás Tenants se conservan: la versión anterior las admite y no se sabe cuáles ya estaban.
 
             migrationBuilder.DropCheckConstraint(
                 name: "CK_EvidenciasInbound_ArchivoSegunConclusion",
@@ -133,11 +155,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 sql: "(\"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NULL AND \"HuellaSha256\" IS NULL AND \"ConclusionAptitud\" IS NOT NULL) OR (NOT \"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NOT NULL AND \"HuellaSha256\" IS NOT NULL AND \"ConclusionAptitud\" IS NULL)");
         }
 
-        // La regla del disparador no cambia, solo su mensaje. Reescritura por texto, como CupoParticipacionesSinInterbloqueo.
-        private static string MensajeDelDisparador(string antes, string despues) => $$"""
+        private const string DocumentosDelContrato = "app_inbound_documentos_del_contrato(uuid, uuid, uuid, uuid)";
+        private const string SinAnonimizar = "AND d.\"AnonimizadoEnUtc\" IS NULL";
+        private const string SinAnonimizarNiRenuncia = SinAnonimizar + " AND NOT d.\"EsRenuncia\"";
+
+        // La regla del disparador no cambia, solo su mensaje.
+        private static string MensajeDelDisparador(string antes, string despues) =>
+            Reescritura("app_evidencias_inbound_tipo_solo_conclusion()", antes, despues);
+
+        // Reescritura por texto, como CupoParticipacionesSinInterbloqueo.
+        private static string Reescritura(string funcion, string antes, string despues) => $$"""
             DO $migracion$
             DECLARE
-                funcion regprocedure := 'public.app_evidencias_inbound_tipo_solo_conclusion()'::regprocedure;
+                funcion regprocedure := 'public.{{funcion}}'::regprocedure;
                 definicion text := pg_catalog.pg_get_functiondef(funcion);
                 antes text := '{{antes}}';
             BEGIN
