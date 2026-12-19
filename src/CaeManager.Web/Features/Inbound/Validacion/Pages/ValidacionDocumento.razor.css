@@ -87,6 +87,8 @@
 .vd-contexto dd { margin: 0; }
 .vd-destino { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0; }
 .vd-aviso-propio { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-warning-50); color: var(--color-warning-700); font-size: 13px; }
+.vd-nota-version { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-surface-subtle); font-size: 13px; }
+.vd-nota-version p { margin: 4px 0 0; }
 
 .vd-acciones { display: flex; flex-direction: column; gap: var(--space-2); }
 .vd-ayuda { margin: 0; font-size: 13px; font-weight: 500; color: var(--color-text-muted); }
