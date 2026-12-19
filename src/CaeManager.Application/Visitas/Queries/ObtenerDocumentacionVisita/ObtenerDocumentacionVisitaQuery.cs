@@ -53,8 +53,13 @@ public record SeccionDocumentacionDto(EstadoDocumento PeorEstado, IReadOnlyList<
 public record TrabajadorDocumentacionDto(
     Guid TrabajadorId, string NombreCompleto, string EmpleadorNombre, SeccionDocumentacionDto Documentacion);
 
+/// <param name="RequiereGestionCae">
+/// En un Centro sin gestión CAE no se exige nada: las secciones enseñan los Documentos que existan, y quien resuma no puede
+/// leer en ellas ni «falta» ni «todo en orden».
+/// </param>
 public record DocumentacionVisitaDto(
-    Guid EmpresaId, SeccionDocumentacionDto Empresa, IReadOnlyList<TrabajadorDocumentacionDto> Trabajadores);
+    Guid EmpresaId, SeccionDocumentacionDto Empresa, IReadOnlyList<TrabajadorDocumentacionDto> Trabajadores,
+    bool RequiereGestionCae = true);
 
 public class ObtenerDocumentacionVisitaQueryHandler(
     IVisitasQueryContext visitasContext,
@@ -136,31 +141,36 @@ public class ObtenerDocumentacionVisitaQueryHandler(
                 filasDelCentro, t.Id, centro.Id, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, tipoContratacion)))
             .ToList();
 
-        var seccionEmpresa = await ConstruirSeccionAsync(
-            documentosContext.Documentos.Operativos().Where(d => d.EmpresaId == centro.EmpresaId),
-            tiposEmpresa, trabajadorId: null, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
+        var seccionEmpresa = ConstruirSeccion(
+            await LeerDocumentosAsync(documentosContext.Documentos.Operativos().Where(d => d.EmpresaId == centro.EmpresaId), cancellationToken),
+            tiposEmpresa, trabajadorId: null, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
 
         var trabajadores = await ConstruirTrabajadoresAsync(
             trabajadorIds, TiposTrabajadorPara, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, cancellationToken);
 
-        return new DocumentacionVisitaDto(centro.EmpresaId, seccionEmpresa, trabajadores);
+        return new DocumentacionVisitaDto(centro.EmpresaId, seccionEmpresa, trabajadores, centroRequiereGestionCae);
     }
 
-    private async Task<SeccionDocumentacionDto> ConstruirSeccionAsync(
-        IQueryable<Documento> documentosDelPropietario,
+    private sealed record DocumentoLeido(
+        Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, EstadoVigenciaDocumento EstadoVigencia, DateOnly? FechaVencimiento,
+        string? ArchivoUrl, bool EsRenuncia);
+
+    private static Task<List<DocumentoLeido>> LeerDocumentosAsync(IQueryable<Documento> documentos, CancellationToken cancellationToken) =>
+        documentos
+            .Select(d => new DocumentoLeido(d.Id, d.TrabajadorId, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl, d.EsRenuncia))
+            .ToListAsync(cancellationToken);
+
+    private static SeccionDocumentacionDto ConstruirSeccion(
+        IEnumerable<DocumentoLeido> documentosDelPropietario,
         IReadOnlyList<TipoDocumentoAplicableDto> tiposAplicables,
         Guid? trabajadorId,
-        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
-        CancellationToken cancellationToken)
+        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
     {
         var tiposPorId = tiposAplicables.ToDictionary(t => t.Id);
         if (tiposPorId.Count == 0)
             return new SeccionDocumentacionDto(EstadoDocumento.Vigente, []);
 
-        var documentos = await documentosDelPropietario
-            .Where(d => tiposPorId.Keys.Contains(d.TipoDocumentoId))
-            .Select(d => new { d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl, d.EsRenuncia })
-            .ToListAsync(cancellationToken);
+        var documentos = documentosDelPropietario.Where(d => tiposPorId.ContainsKey(d.TipoDocumentoId)).ToList();
 
         // Una renuncia (Documento.EsRenuncia, decisión del 2026-10-17) nunca es conforme ni sustituye al apto: no cubre el
         // requisito (criterio de la evaluación de acceso del Centro y de PlanAltaVisita, que dispara la Gestión), pero el
@@ -222,12 +232,18 @@ public class ObtenerDocumentacionVisitaQueryHandler(
             })
             .ToListAsync(cancellationToken);
 
+        // Una sola lectura para todos: en la bandeja esta consulta se repite cada vez que se abre o se refresca un hilo con Visita.
+        var idsLeidos = trabajadores.Select(t => t.Id).ToList();
+        var documentosPorTrabajador = (await LeerDocumentosAsync(
+                documentosContext.Documentos.Operativos().Where(d => d.TrabajadorId != null && idsLeidos.Contains(d.TrabajadorId.Value)), cancellationToken))
+            .ToLookup(d => d.TrabajadorId!.Value);
+
         var resultado = new List<TrabajadorDocumentacionDto>();
         foreach (var trabajador in trabajadores)
         {
-            var seccion = await ConstruirSeccionAsync(
-                documentosContext.Documentos.Operativos().Where(d => d.TrabajadorId == trabajador.Id),
-                tiposTrabajadorPara(trabajador.TipoContratacion), trabajador.Id, hoy, umbralAmbarDias, umbralRojoDias, cancellationToken);
+            var seccion = ConstruirSeccion(
+                documentosPorTrabajador[trabajador.Id],
+                tiposTrabajadorPara(trabajador.TipoContratacion), trabajador.Id, hoy, umbralAmbarDias, umbralRojoDias);
 
             resultado.Add(new TrabajadorDocumentacionDto(trabajador.Id, trabajador.Nombre, trabajador.EmpleadorNombre, seccion));
         }

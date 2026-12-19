@@ -20,7 +20,7 @@
         {
             <div>
                 <dt>@Textos["UltimoMensaje"]</dt>
-                <dd>@Textos[ultimo.Direccion == DireccionMensaje.Entrante ? "MensajeRecibido" : "MensajeEnviado", ultimo.Remitente, Momento(ultimo.FechaUtc)]</dd>
+                <dd>@Textos[ClaveDelMensaje(ultimo), ultimo.Remitente, Momento(ultimo.FechaUtc)]</dd>
             </div>
         }
         <div>
@@ -40,18 +40,11 @@
                 </dd>
             </div>
         }
-        @if (_documentosQueFaltan is { } faltan)
+        @if (_documentos is not null)
         {
             <div>
                 <dt>@Textos["Documentos"]</dt>
-                <dd>@Textos[faltan switch { 0 => "NingunDocumento", 1 => "UnDocumento", _ => "VariosDocumentos" }, faltan]</dd>
-            </div>
-        }
-        else if (_documentosSinCalcular)
-        {
-            <div>
-                <dt>@Textos["Documentos"]</dt>
-                <dd>@Textos["DocumentosSinCalcular"]</dd>
+                <dd>@_documentos</dd>
             </div>
         }
         @if (UltimoHecho is { } hecho)

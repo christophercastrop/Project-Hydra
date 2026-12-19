@@ -36,6 +36,11 @@
   <data name="UnDocumento" xml:space="preserve"><value>1 falta o está vencido</value></data>
   <data name="VariosDocumentos" xml:space="preserve"><value>{0} faltan o están vencidos</value></data>
   <data name="DocumentosSinCalcular" xml:space="preserve"><value>no se ha podido comprobar qué falta</value></data>
+  <data name="MensajeNoEntregado" xml:space="preserve"><value>no entregado; lo envió {0}, {1}</value></data>
+  <data name="CentroSinGestionCae" xml:space="preserve"><value>el Centro no requiere gestión CAE</value></data>
+  <data name="VisitaSinTrabajadores" xml:space="preserve"><value>la visita no tiene Trabajadores</value></data>
+  <data name="UnoSinConfirmar" xml:space="preserve"><value>1 con la vigencia sin confirmar</value></data>
+  <data name="VariosSinConfirmar" xml:space="preserve"><value>{0} con la vigencia sin confirmar</value></data>
   <data name="UltimoHecho" xml:space="preserve"><value>Último registro:</value></data>
   <data name="HechoCon" xml:space="preserve"><value>{0} ({1})</value></data>
 </root>

@@ -67,6 +67,78 @@ public class SituacionConversacionTests : BunitContext
     }
 
     [Fact]
+    public void Un_mensaje_automatico_no_cambia_en_que_punto_esta_el_hilo()
+    {
+        var pide = Mensaje(DireccionMensaje.Entrante, Recibido);
+        var acuse = Mensaje(DireccionMensaje.Saliente, Recibido.AddMinutes(1)) with { EsAutomatico = true };
+        var ausente = Mensaje(DireccionMensaje.Entrante, Recibido.AddDays(2)) with { EsAutomatico = true };
+
+        Pintar(Detalle() with { Mensajes = [pide, acuse] }).Markup.Should()
+            .Contain("el último mensaje recibido, del 01/12/2026 10:00, está sin responder", "un acuse no contesta");
+        Pintar(Detalle() with { Mensajes = [Mensaje(DireccionMensaje.Saliente, Recibido), ausente] }).Markup.Should()
+            .NotContain("sin responder", "nadie ha escrito: es una respuesta automática");
+    }
+
+    [Fact]
+    public void Un_mensaje_que_no_se_entrego_no_se_da_por_enviado()
+    {
+        var fallido = Mensaje(DireccionMensaje.Saliente, Recibido) with { EstadoEntrega = EstadoEntregaMensaje.Fallido };
+
+        Pintar(Detalle() with { Mensajes = [fallido] }).Markup.Should().Contain("no entregado; lo envió persona@example.test");
+    }
+
+    private static SeccionDocumentacionDto Seccion(params EstadoDocumento[] estados) =>
+        new(EstadoDocumento.Vigente, estados.Select(Documento).ToList());
+
+    private static TrabajadorDocumentacionDto Trabajador(params EstadoDocumento[] estados) =>
+        new(Guid.NewGuid(), "Trabajador de prueba", "Empresa", Seccion(estados));
+
+    private string PintarConDocumentacion(DocumentacionVisitaDto? documentacion)
+    {
+        _mediador.Documentacion = documentacion;
+        return Pintar(Detalle() with { Visitas = [Visita("Centro Norte", 1)] }).Markup;
+    }
+
+    [Fact]
+    public void Solo_dice_que_no_falta_nada_cuando_se_sabe()
+    {
+        var empresa = Guid.NewGuid();
+
+        PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vigente), [Trabajador(EstadoDocumento.Vigente)]))
+            .Should().Contain("ninguno falta");
+        PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vencido), [Trabajador()], RequiereGestionCae: false))
+            .Should().Contain("el Centro no requiere gestión CAE").And.NotContain("vencido");
+        PintarConDocumentacion(new(empresa, Seccion(EstadoDocumento.Vigente), []))
+            .Should().Contain("la visita no tiene Trabajadores").And.NotContain("ninguno falta");
+        PintarConDocumentacion(null).Should().Contain("no se ha podido comprobar qué falta");
+    }
+
+    [Fact]
+    public void La_vigencia_sin_confirmar_se_dice_aparte()
+    {
+        PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.SinConfirmar), [Trabajador(EstadoDocumento.Vigente)]))
+            .Should().Contain("1 con la vigencia sin confirmar").And.NotContain("ninguno falta");
+        PintarConDocumentacion(new(Guid.NewGuid(), Seccion(EstadoDocumento.Faltante, EstadoDocumento.Vencido),
+                [Trabajador(EstadoDocumento.SinConfirmar, EstadoDocumento.SinConfirmar)]))
+            .Should().Contain("2 faltan o están vencidos; 2 con la vigencia sin confirmar");
+    }
+
+    [Fact]
+    public async Task La_respuesta_de_un_hilo_anterior_no_pisa_la_del_actual()
+    {
+        var primera = new TaskCompletionSource<DocumentacionVisitaDto>();
+        _mediador.Retenida = primera.Task;
+        var cut = Pintar(Detalle() with { Visitas = [Visita("Centro Norte", 1)] });
+
+        _mediador.Retenida = null;
+        _mediador.Documentacion = new(Guid.NewGuid(), Seccion(EstadoDocumento.Faltante), [Trabajador()]);
+        cut.Render(p => p.Add(c => c.Detalle, Detalle() with { Visitas = [Visita("Centro Sur", 1)] }));
+        await cut.InvokeAsync(() => primera.SetResult(new(Guid.NewGuid(), Seccion(), [Trabajador()])));
+
+        cut.Markup.Should().Contain("Centro Sur").And.Contain("1 falta").And.NotContain("ninguno falta");
+    }
+
+    [Fact]
     public void Elige_la_proxima_visita_y_cuenta_solo_lo_que_falta_o_esta_vencido()
     {
         var proxima = Visita("Centro Norte", 3);
@@ -130,11 +202,13 @@ public class SituacionConversacionTests : BunitContext
     {
         public DocumentacionVisitaDto? Documentacion { get; set; }
         public Exception? Error { get; set; }
+        public Task<DocumentacionVisitaDto>? Retenida { get; set; }
         public List<Guid> VisitasConsultadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             VisitasConsultadas.Add(((ObtenerDocumentacionVisitaQuery)(object)request).VisitaId);
+            if (Retenida is not null) return (Task<TResponse>)(object)Retenida;
             return Error is null ? Task.FromResult((TResponse)(object)Documentacion!) : Task.FromException<TResponse>(Error);
         }
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => Task.CompletedTask;
