@@ -177,7 +177,6 @@ public partial class ValidacionDocumento : IDisposable
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
-            if (PuedeIniciarValidacion && FaltaConclusion) return TextosValidacion["AptitudConConclusion"];
             if (_doc is { SoloConclusionAptitud: true }) return TextosValidacion["AyudaValidarCertificado"];
             return Lectura switch
             {

@@ -1263,7 +1263,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
     [Theory]
     [InlineData(true, "Lo subiste tú: lo valida otra persona.")]
-    [InlineData(false, "Selecciona la conclusión del certificado")]
+    [InlineData(false, "Para validar, descarga el certificado, revísalo y elige después su conclusión.")]
     public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida(bool propio, string ayuda)
     {
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
@@ -1276,7 +1276,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find("#vd-conclusion").GetAttribute("value").Should().BeNullOrEmpty();
         cut.Find("#vd-conclusion").HasAttribute("disabled").Should().Be(propio);
         cut.Find(".vd-acciones .vd-ayuda").TextContent.Should().Be(ayuda);
-        cut.Find("#vd-conclusion option").TextContent.Should().Be(propio ? "—" : ayuda);
+        cut.Find("#vd-conclusion option").TextContent.Should().Be(propio ? "—" : "Selecciona la conclusión del certificado");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
     }

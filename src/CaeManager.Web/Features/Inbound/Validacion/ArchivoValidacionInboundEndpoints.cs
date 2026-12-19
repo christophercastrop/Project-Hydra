@@ -108,8 +108,8 @@ public static class ArchivoValidacionInboundEndpoints
     }
 
     /// <summary>
-    /// Avisa solo si la respuesta salió entera. Si la conexión se corta, la entrega lanza o deja cancelada la petición, y no
-    /// avisa. Es lo que ve el servidor: no puede saber si el navegador guardó los últimos bytes ya enviados.
+    /// Avisa solo si el servidor terminó de escribir la respuesta. Si la conexión se corta antes, la entrega lanza o deja
+    /// cancelada la petición, y no avisa. Los últimos bytes pueden quedar en el búfer de salida: no prueba que llegaran al navegador.
     /// </summary>
     private sealed class EntregaCompleta(IResult entrega, Action alTerminar) : IResult
     {

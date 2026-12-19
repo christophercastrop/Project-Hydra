@@ -34,7 +34,7 @@
     <value>En validar, la conclusió i una còpia del certificat es desen a l'instant. La validació no es pot desfer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Per validar, descarrega el certificat i confirma'n la conclusió.</value>
+    <value>Per validar, descarrega el certificat, revisa'l i tria'n després la conclusió.</value>
   </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar amb la conclusió «{0}»</value>

@@ -34,7 +34,7 @@
     <value>Al validar, la conclusión y una copia del certificado se guardan al instante. La validación no se puede deshacer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Para validar, descarga el certificado y confirma su conclusión.</value>
+    <value>Para validar, descarga el certificado, revísalo y elige después su conclusión.</value>
   </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar con la conclusión «{0}»</value>
