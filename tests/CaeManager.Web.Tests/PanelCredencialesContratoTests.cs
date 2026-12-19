@@ -197,9 +197,11 @@ public class PanelCredencialesContratoTests : BunitContext
     /// </summary>
     [Theory]
     [InlineData(MotivoRevocacionCredencial.FinDeLaRelacion, false)]
+    [InlineData(MotivoRevocacionCredencial.FinDeLaRelacion, false, true)]
     [InlineData(MotivoRevocacionCredencial.FinDeLaRelacion, true)]
     [InlineData(MotivoRevocacionCredencial.UsoIndebido, false)]
-    public async Task Tras_una_relectura_el_dialogo_solo_conserva_el_motivo_que_la_fila_permite(MotivoRevocacionCredencial elegido, bool sigue)
+    public async Task Tras_una_relectura_el_dialogo_solo_conserva_el_motivo_que_la_fila_permite(
+        MotivoRevocacionCredencial elegido, bool sigue, bool cancela = false)
     {
         CredencialesContratoDto Lectura(bool terminado) => new(true, Leido,
             [Fila(Sara, "Sara Lahoz Pérez", null, Emitida(CredencialSara, 1), regenerar: false) with { RevisarRevocacionPorFin = terminado }]);
@@ -225,6 +227,14 @@ public class PanelCredencialesContratoTests : BunitContext
             return;
 
         Revocar().GetAttribute("title").Should().Contain("Elige otro motivo");
+        if (cancela)
+        {
+            await PulsarAsync(cut, "Cancelar");
+            cut.Markup.Should().NotContain("¿Descartar cambios?", "no queda nada elegido que descartar");
+            cut.FindAll("[data-pieza=motivos-revocacion]").Should().BeEmpty();
+            return;
+        }
+
         await Opcion(MotivoRevocacionCredencial.Otro)!.ChangeAsync(new ChangeEventArgs { Value = nameof(MotivoRevocacionCredencial.Otro) });
         await Revocar().ClickAsync(new MouseEventArgs());
         _mediador.Enviadas.OfType<RevocarCredencialCommand>().Should().HaveCount(2).And.Subject.Last()
@@ -725,7 +735,8 @@ public class PanelCredencialesContratoTests : BunitContext
         var revocacion = PulsarAsync(cut, "Revocar credencial");
         await iniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await DisposeComponentsAsync();
+        // «iniciada» se completa desde el despachador, que puede seguir ocupado: ver CierreDePagina.
+        await CierreDePagina.CerrarPaginaAsync(cut, this);
         puerta.SetResult();
         await revocacion;
 
