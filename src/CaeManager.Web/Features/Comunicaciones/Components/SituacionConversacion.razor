@@ -1,0 +1,58 @@
+@* «En qué estamos»: lo que hay que saber al retomar un hilo largo sin releerlo. Solo hechos guardados, sin IA: el último mensaje, a quién se
+   espera y desde cuándo, la Visita y lo que le falta, y lo último que quedó registrado. No deduce ni propone nada; lo que falta para cerrar
+   el hilo lo dice ResumenCierreConversacion. *@
+@using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId
+@using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Comunicaciones
+@using CaeManager.Domain.Documentos
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosSituacionConversacion> Textos
+@inject ILogger<SituacionConversacion> Logger
+
+<section class="situacion" aria-label="@Textos["Titulo"]">
+    <strong>@Textos["Titulo"]</strong>
+    <dl>
+        @if (UltimoMensaje is { } ultimo)
+        {
+            <div>
+                <dt>@Textos["UltimoMensaje"]</dt>
+                <dd>@Textos[ClaveDelMensaje(ultimo), ultimo.Remitente, Momento(ultimo.FechaUtc)]</dd>
+            </div>
+        }
+        <div>
+            <dt>@Textos["Espera"]</dt>
+            <dd>@Espera</dd>
+        </div>
+        @if (Visita is { } visita)
+        {
+            <div>
+                <dt>@Textos["Visita"]</dt>
+                <dd>
+                    <a href="@($"/visitas/{visita.Id}")">@Textos["VisitaEn", visita.CentroNombre, visita.FechaInicio.ToString("dd/MM/yyyy")]</a>
+                    @if (OtrasVisitas > 0)
+                    {
+                        <span>@Textos[OtrasVisitas == 1 ? "OtraVisita" : "OtrasVisitas", OtrasVisitas]</span>
+                    }
+                </dd>
+            </div>
+        }
+        @if (_documentos is not null)
+        {
+            <div>
+                <dt>@Textos["Documentos"]</dt>
+                <dd>@_documentos</dd>
+            </div>
+        }
+        @if (UltimoHecho is { } hecho)
+        {
+            <div>
+                <dt>@Textos["UltimoHecho"]</dt>
+                <dd>@Textos["HechoCon", hecho.Descripcion, Momento(hecho.FechaUtc)]</dd>
+            </div>
+        }
+    </dl>
+</section>

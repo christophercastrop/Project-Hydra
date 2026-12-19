@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using CaeManager.Application.Comunicaciones.Deteccion;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.AsistenteIa;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -301,6 +302,104 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
         Apariciones(usuario, "Planta Este [TEL_2]").Should().Be(2);
         usuario.Should().Contain("Planta Oeste [TEL_3]").And.Contain("Planta Norte");
         usuario.Should().Contain(conTelefono.Id.ToString()).And.Contain(otro.Id.ToString());
+    }
+
+    [Fact]
+    public async Task Los_nombres_apuntados_viajan_enmascarados_y_solo_si_el_Centro_los_tiene()
+    {
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(RespuestaNeutra));
+        var conNombres = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Nave 912 345 679", "Nave de 12 345 678 Z", "Nave １２３４５６７８Ｚ"], ["Planta Este Bis"]);
+
+        await Servicio(manejador).DetectarAsync("Entran el lunes", [conNombres, Norte], Hoy);
+
+        var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
+        usuario.Should().NotContain("345 679").And.NotContain("345 678").And.NotContain("12345678").And.NotContain("１２３４").And.Contain("Nave [TEL_1]").And.Contain("Planta Este Bis").And.Contain("Planta Norte");
+        Apariciones(usuario, "otrosNombres").Should().Be(1, "Planta Norte no tiene nombres apuntados");
+        Apariciones(usuario, "noConfundirCon").Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("Visita a Planta Norte, conocida como Río Claro")]
+    [InlineData(" ")]
+    public async Task El_Centro_que_propone_el_modelo_se_quita_si_el_correo_solo_nombra_al_parecido(string resumenIa)
+    {
+        var norte = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Norte", [], ["Planta Norte II"]);
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new
+        {
+            esSolicitudVisita = true,
+            centroId = norte.Id.ToString(),
+            fechaInicio = "2026-10-26",
+            fechaFin = (string?)null,
+            resumen = resumenIa,
+            confianza = 80,
+            confianzaCentro = 90,
+            confianzaFechas = 70,
+        }));
+
+        var resultado = await Servicio(manejador).DetectarAsync("Entramos el lunes en Planta Norte II", [norte, Sur], Hoy);
+
+        resultado.Valor.CentroId.Should().BeNull();
+        resultado.Valor.ConfianzaCentro.Should().Be(0);
+        resultado.Valor.EsSolicitudVisita.Should().BeTrue("la visita se sigue proponiendo, sin Centro elegido");
+        Guardada(resultado.Valor).Resumen.Should().Be(
+            "El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.", "el resumen hablaba del Centro descartado");
+    }
+
+    /// <summary>Da igual por qué falta el Centro y cómo escriba la IA el nombre: lo que se guarda no lleva su texto.</summary>
+    [Theory]
+    [InlineData(null, "Visita a Ríos Claros")]
+    [InlineData(null, " ")]
+    [InlineData("no-es-un-id", "Visita a Río, sector Claro")]
+    [InlineData("11111111-2222-3333-4444-555555555555", "Visita a Planta Este")]
+    public async Task Sin_Centro_valido_no_se_guarda_nada_de_lo_que_escribio_la_IA(string? centroId, string resumenIa)
+    {
+        var conNombre = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Río Claro"], []);
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new
+        {
+            esSolicitudVisita = true,
+            centroId,
+            fechaInicio = "2026-10-26",
+            fechaFin = (string?)null,
+            resumen = resumenIa,
+            confianza = 80,
+            confianzaCentro = 90,
+            confianzaFechas = 70,
+        }));
+
+        var resultado = await Servicio(manejador).DetectarAsync("Entramos el lunes", [conNombre, Sur], Hoy);
+
+        resultado.Valor.CentroId.Should().BeNull();
+        var guardada = Guardada(resultado.Valor);
+        guardada.Resumen.Should().Be("El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.");
+        guardada.FechaInicioSugerida.Should().Be(new DateOnly(2026, 10, 26));
+        guardada.Confianza.Should().Be(80);
+    }
+
+    private static SugerenciaVisitaCorreo Guardada(DeteccionVisitaCorreoDto d) =>
+        new(Guid.NewGuid(), d.CentroId, d.FechaInicio, d.FechaFin, d.Resumen ?? "Sin resumen", d.Confianza, d.ConfianzaCentro, d.ConfianzaFechas);
+
+    [Theory]
+    [InlineData("Entramos el lunes", null)]
+    [InlineData("Entramos el lunes en Río Claro", "Visita a Río Claro")]
+    public async Task Con_Centro_el_resumen_no_dice_un_nombre_apuntado_en_otro_que_el_correo_no_dice(string correo, string? esperado)
+    {
+        var conNombre = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Río Claro"], []);
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new
+        {
+            esSolicitudVisita = true,
+            centroId = Sur.Id.ToString(),
+            fechaInicio = "2026-10-26",
+            fechaFin = (string?)null,
+            resumen = "Visita a Río Claro",
+            confianza = 80,
+            confianzaCentro = 90,
+            confianzaFechas = 70,
+        }));
+
+        var resultado = await Servicio(manejador).DetectarAsync(correo, [conNombre, Sur], Hoy);
+
+        resultado.Valor.CentroId.Should().Be(Sur.Id);
+        resultado.Valor.Resumen.Should().Be(esperado);
     }
 
     private static AnthropicDeteccionVisitaCorreoService Servicio(HttpMessageHandler manejador) =>

@@ -90,9 +90,18 @@
 
         @if (_comprobacion is { } c)
         {
-            <section class="porteria-resultado porteria-@Color(c.Resultado)" role="status" aria-live="polite"
-                     data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)">
-                <h2 class="porteria-veredicto">@Veredicto(c.Resultado)</h2>
+            // La comprobación de estos botones. El clic llega con la suya aunque al servidor le haya dado tiempo a comprobar otra
+            // credencial, y el @key impide que el botón de una pase a ser el de la siguiente (Boton invoca su OnClick vigente).
+            // Va en las acciones y no en la sección: una región aria-live recién insertada puede no anunciarse.
+            var pintada = _claveEntrada;
+            var claves = new ClavesDeHermanos();
+            <section class="porteria-resultado porteria-@Aspecto(c.Resultado)" role="status" aria-live="polite"
+                     data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(EsDeLaCredencialAnterior ? "si" : "no")">
+                <h2 class="porteria-veredicto">@(EsDeLaCredencialAnterior ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
+                @if (HayCodigoSinComprobar)
+                {
+                    <p data-pieza="porteria-codigo-sin-comprobar">@Textos["CodigoSinComprobar"]</p>
+                }
 
                 @if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && c.SoloSalida)
                 {
@@ -105,9 +114,9 @@
                         <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
                         <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
                     </dl>
-                    <div class="porteria-acciones">
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
-                               Deshabilitado="_comprobando" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                    <div class="porteria-acciones" @key="claves.De(pintada)">
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
+                               Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
                     </div>
                 }
                 else if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
@@ -161,16 +170,16 @@
                         </ul>
                     }
 
-                    <div class="porteria-acciones">
-                        @* Con otra lectura en vuelo no se registra: lo pintado está a punto de cambiar. *@
+                    <div class="porteria-acciones" @key="claves.De(pintada)">
+                        @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
                         @if (PuedeEntrar(c.Resultado))
                         {
-                            <Boton Variante="VarianteBoton.Primario" OnClick="RegistrarEntradaAsync" Cargando="_registrando"
-                                   Deshabilitado="_comprobando" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
+                            <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
+                                   Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
                         }
                         @* D-4: la salida se admite aunque ya no esté autorizado. *@
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
-                               Deshabilitado="_comprobando" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
+                               Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
                     </div>
                 }
             </section>
@@ -204,6 +213,17 @@
     private ComprobacionCredencialDto? _comprobacion;
     private string? _tokenComprobado;
 
+    // Un lector que no termina con Intro deja el código nuevo en el campo con la comprobación anterior a la vista: registrar
+    // entonces apuntaría la entrada o la salida de la otra persona. Vaciar el campo devuelve lo comprobado.
+    private bool HayCodigoSinComprobar => _codigo.Trim().Length > 0;
+
+    // Desde que se envía un código hasta que vuelve su veredicto, lo pintado también es de la credencial anterior.
+    private bool _esperandoVeredicto;
+
+    private bool EsDeLaCredencialAnterior => HayCodigoSinComprobar || _esperandoVeredicto;
+
+    private bool NoSePuedeRegistrar => _comprobando || HayCodigoSinComprobar;
+
     // Una clave por comprobación y tipo: un reintento tras un corte repite la misma y el backend devuelve lo ya registrado. Se
     // guarda en RegistrosAcceso con índice único por Tenant: v7 por la fuente única, como los Id persistidos (no es un secreto).
     private Guid _claveEntrada;
@@ -234,6 +254,7 @@
         _error = null;
         _confirmacion = null;
         _comprobando = false;
+        _esperandoVeredicto = false;
         _registrando = false;
         _comprobarAlTerminar = false;
         _enfocar = false;
@@ -361,6 +382,7 @@
         // siguiente tiene que empezar en un campo vacío. Si la comprobación falla, el código vuelve al campo para repetirla.
         _codigo = string.Empty;
         _comprobando = true;
+        _esperandoVeredicto = true;
         var generacion = _generacion;
         try
         {
@@ -399,6 +421,7 @@
 
             // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
             _comprobacion = resultado.Valor;
+            _esperandoVeredicto = false;
             // Con «credencial no válida» no hay nada que registrar, salvo la salida de quien tiene una entrada abierta con ella.
             _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && !resultado.Valor.SoloSalida
                 ? null
@@ -435,6 +458,7 @@
             if (generacion == _generacion)
             {
                 _comprobando = false;
+                _esperandoVeredicto = false;
                 _enfocar = !_noAsignado;
             }
         }
@@ -473,12 +497,25 @@
     }
 
     // Un clic tardío tampoco puede enviar una entrada cuando la comprobación o el Centro ya no la permiten.
-    private Task RegistrarEntradaAsync() => _centro is { SoloSalida: false } && _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
-        ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
-        : Task.CompletedTask;
+    private Task RegistrarEntradaAsync(Guid pintada) =>
+        !EsDeOtraComprobacion(pintada) && _centro is { SoloSalida: false } && _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
+            ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
+            : Task.CompletedTask;
 
-    private Task RegistrarSalidaAsync() =>
-        RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
+    private Task RegistrarSalidaAsync(Guid pintada) => EsDeOtraComprobacion(pintada)
+        ? Task.CompletedTask
+        : RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
+
+    // Un clic de un botón de otra comprobación no registra a nadie: ni a quien se pulsó ni a quien se ve ahora. Se dice, salvo con
+    // una petición en vuelo, que pondrá su propio resultado y decide con _error si encadena la lectura pendiente.
+    private bool EsDeOtraComprobacion(Guid pintada)
+    {
+        if (pintada == _claveEntrada)
+            return false;
+        if (!_comprobando && !_registrando)
+            _error = Textos["ClicDeOtraCredencial"].Value;
+        return true;
+    }
 
     private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
@@ -506,7 +543,7 @@
     // Devuelve si llegó a enviar el registro.
     private async Task<bool> RegistrarUnaAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
-        if (_registrando || _comprobando || _tokenComprobado is not { } token || _comprobacion is not { } comprobada)
+        if (_registrando || NoSePuedeRegistrar || _tokenComprobado is not { } token || _comprobacion is not { } comprobada)
             return false;
 
         _registrando = true;
@@ -576,6 +613,10 @@
         }
         return true;
     }
+
+    // Un «Puede entrar» de la credencial anterior pierde el color: es lo que se lee de lejos. El rojo se queda, que no deja pasar.
+    private string Aspecto(ResultadoComprobacionCredencial resultado) =>
+        EsDeLaCredencialAnterior && PuedeEntrar(resultado) ? "anterior" : Color(resultado);
 
     private string MensajeDeError(string codigo) =>
         codigo == RegistroAccesoErrores.CredencialNoValida.Codigo ? Textos["ErrorCredencialNoValida"].Value

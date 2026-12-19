@@ -82,6 +82,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Blindaje42.SolicitarCertificacionTgssCommandHandler",
 
         // Centros
+        "Centros.AnadirAliasCentroCommandHandler",
         "Centros.CrearCanalGestionCommandHandler",
         "Centros.CrearCentroCommandHandler",
         "Centros.EditarCanalGestionCommandHandler",
@@ -96,6 +97,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Centros.EstablecerRelacionDeEntradaCentroCommandHandler",
         "Centros.GuardarNotaInternaCentroCommandHandler",
         "Centros.MarcarCanalGestionPrincipalCommandHandler",
+        "Centros.QuitarAliasCentroCommandHandler",
         "Centros.RestaurarCentroCommandHandler",
 
         // Clientes

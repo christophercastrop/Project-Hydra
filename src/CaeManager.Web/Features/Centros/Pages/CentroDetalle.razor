@@ -173,6 +173,11 @@
                                 </ListaLateral>
                             </div>
                         }
+                        @if (_detalle.NotaInternaVisible)
+                        {
+                            @* Solo el equipo, como la nota interna: al rol Cliente esta pestaña le sigue enseñando lo mismo que antes. *@
+                            <CentroVisitasAnteriores CentroId="_detalle.Id" />
+                        }
                     }
                     @if (_pestana is PestanaDocumentacionCentro or PestanaRequisitos)
                     {
@@ -320,6 +325,7 @@
                    Cliente no le llega ni la tarjeta vacía. *@
                 @if (_detalle.NotaInternaVisible)
                 {
+                    <NombresAlternativosCentro CentroId="_detalle.Id" />
                     <NotaInternaEditable @key="_detalle.Id" Texto="@_detalle.Notas" Guardar="GuardarNotaInternaAsync" OnGuardada="RecargarTrasNotaInternaAsync" />
                 }
             </Lateral>

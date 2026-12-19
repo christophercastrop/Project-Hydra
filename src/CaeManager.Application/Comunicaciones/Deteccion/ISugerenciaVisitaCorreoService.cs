@@ -2,6 +2,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -52,10 +53,17 @@ public class SugerenciaVisitaCorreoService(
             return;
         }
 
-        var centros = await centrosContext.Centros
-            .Where(c => c.ClienteId == clienteId)
-            .Select(c => new CentroCandidatoVisitaDto(c.Id, c.Nombre))
-            .ToListAsync(cancellationToken);
+        var centrosDelCliente = centrosContext.Centros.Where(c => c.ClienteId == clienteId);
+        var nombres = await centrosDelCliente.Select(c => new { c.Id, c.Nombre }).ToListAsync(cancellationToken);
+        var alias = (await centrosContext.CentrosAlias
+                .Where(a => centrosDelCliente.Any(c => c.Id == a.CentroId))
+                .Select(a => new { a.CentroId, a.Texto, a.Clase })
+                .ToListAsync(cancellationToken))
+            .ToLookup(a => (a.CentroId, a.Clase), a => a.Texto);
+        var centros = nombres
+            .Select(c => new CentroCandidatoVisitaDto(
+                c.Id, c.Nombre, alias[(c.Id, ClaseAliasCentro.OtroNombre)].ToList(), alias[(c.Id, ClaseAliasCentro.NoConfundir)].ToList()))
+            .ToList();
 
         // Sin Centros del Cliente no hay nada a lo que asociar la sugerencia
         // — v1 no cubre "sugerir crear el Centro primero" (YAGNI).
@@ -78,7 +86,7 @@ public class SugerenciaVisitaCorreoService(
 
         sugerenciaRepositorio.Agregar(new SugerenciaVisitaCorreo(
             mensaje.Id, deteccionDto.CentroId, deteccionDto.FechaInicio, deteccionDto.FechaFin,
-            deteccionDto.Resumen ?? "El correo parece solicitar una visita.",
+            string.IsNullOrWhiteSpace(deteccionDto.Resumen) ? "El correo parece solicitar una visita." : deteccionDto.Resumen,
             deteccionDto.Confianza, deteccionDto.ConfianzaCentro, deteccionDto.ConfianzaFechas));
     }
 }

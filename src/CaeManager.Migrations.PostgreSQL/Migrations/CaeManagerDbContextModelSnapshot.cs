@@ -1601,6 +1601,48 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("Centros", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Centros.CentroAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Clase")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ConfirmadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConfirmadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Origen")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Texto")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("TextoNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId", "TextoNormalizado")
+                        .IsUnique();
+
+                    b.ToTable("CentrosAlias", (string)null);
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Comercial.ProductoContratado", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17126,6 +17168,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasForeignKey("TenantId", "RelacionEmpresarialEntradaId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Centros.CentroAlias", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Comunicaciones.AdjuntoMensaje", b =>

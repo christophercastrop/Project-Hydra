@@ -90,6 +90,7 @@ public class ReferenciasACentroInventariadasTests
         "SolicitudPermisoTrabajoCentro", // FK al Centro por trabajo y zona.
         "MedidaConcurrenciaCentro", // FK al Centro por matriz, zona y ambos trabajos.
         "MatrizConcurrenciaCentro",
+        "CentroAlias",
         "ReglaDocumentalPermisoCentro",
         "PublicacionFormularioCentro",
         "ReglaAvisoCentroInbound",

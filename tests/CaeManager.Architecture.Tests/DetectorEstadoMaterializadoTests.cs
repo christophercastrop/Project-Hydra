@@ -73,6 +73,8 @@ public class DetectorEstadoMaterializadoTests
         // Bitácora de acceso físico (AF-06): apunta al Centro para registrar dónde entró o salió alguien; el cálculo no la lee
         // y una entrada o una salida no cambia la acreditación de nadie.
         "CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso",
+        // Solo sirve para encontrar y proponer un Centro: no entra en ningún estado.
+        "CaeManager.Domain.Centros.CentroAlias",
         "CaeManager.Domain.Documentos.AprobacionDocumento",
         "CaeManager.Domain.Documentos.ConfiguracionIaDocumentoCliente",
         "CaeManager.Domain.Documentos.FirmaDigitalDocumento",

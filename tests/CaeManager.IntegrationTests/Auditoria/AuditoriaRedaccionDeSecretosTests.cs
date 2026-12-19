@@ -798,8 +798,10 @@ public class AuditoriaRedaccionDeSecretosTests : IAsyncLifetime
     {
         await using (var contexto = CrearContexto())
         {
-            contexto.SugerenciasVisitaCorreo.Add(new SugerenciaVisitaCorreo(
+            var sugerencia = contexto.SugerenciasVisitaCorreo.Add(new SugerenciaVisitaCorreo(
                 Guid.NewGuid(), null, null, null, ResumenSugerenciaVisitaSecreto, 90, 0, 0));
+            // Sin Centro la entidad no guarda el texto recibido: se fuerza para que haya algo que enmascarar.
+            sugerencia.Property(s => s.Resumen).CurrentValue = ResumenSugerenciaVisitaSecreto;
             await contexto.SaveChangesAsync();
         }
 
@@ -824,7 +826,7 @@ public class AuditoriaRedaccionDeSecretosTests : IAsyncLifetime
             var sugerencia = new SugerenciaVisitaCorreo(
                 Guid.NewGuid(), null, null, null, ResumenSugerenciaVisitaSecreto, 90, 0, 0);
             sugerenciaId = sugerencia.Id;
-            contexto.SugerenciasVisitaCorreo.Add(sugerencia);
+            contexto.SugerenciasVisitaCorreo.Add(sugerencia).Property(s => s.Resumen).CurrentValue = ResumenSugerenciaVisitaSecreto;
             await contexto.SaveChangesAsync();
         }
 

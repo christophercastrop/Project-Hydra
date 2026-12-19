@@ -49,6 +49,7 @@ public class OrdenCentrosDashboardTests
     {
         public IQueryable<Centro> Centros => new TestAsyncQueryable<Centro>(centros.AsQueryable());
         public IQueryable<CanalGestionDocumental> CanalesGestionDocumental => throw new NotSupportedException();
+        public IQueryable<CentroAlias> CentrosAlias => throw new NotSupportedException();
     }
 
     private sealed class Lector(HashSet<Guid> ids) : ILectorCumplimientoDeDireccion

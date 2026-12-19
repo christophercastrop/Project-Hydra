@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Comunicaciones;
@@ -11,8 +12,8 @@ namespace CaeManager.Domain.Comunicaciones;
 /// "Crear visita" que abre /visitas prellenado con estos datos) — nunca se
 /// crea una Visita sin esa confirmación explícita. <see cref="CentroId"/> es
 /// null cuando la IA detecta intención de visita pero no puede resolver con
-/// certeza a qué Centro del Cliente se refiere (<see cref="Resumen"/>
-/// explica el porqué, y el Gestor elige el centro a mano en el formulario).
+/// certeza a qué Centro del Cliente se refiere: el Gestor lo elige a mano en
+/// el formulario, y <see cref="Resumen"/> no lleva ningún texto de la IA.
 /// Nunca se genera para mensajes Salientes ni para conversaciones sin
 /// Cliente asignado — no hay Centro candidato sin Cliente.
 /// </summary>
@@ -24,6 +25,11 @@ public class SugerenciaVisitaCorreo : EntidadConTenant
     public Guid? CentroId { get; private set; }
     public DateOnly? FechaInicioSugerida { get; private set; }
     public DateOnly? FechaFinSugerida { get; private set; }
+
+    /// <summary>
+    /// Lo que dijo la IA, solo si hay Centro. Sin Centro lo compone <see cref="ResumenSinCentro"/>: no hay Asignación de
+    /// Cartera que oculte la sugerencia a quien vea el hilo, y la IA conoce los nombres internos de los Centros candidatos.
+    /// </summary>
     public string Resumen { get; private set; } = string.Empty;
 
     /// <summary>Confianza agregada de la IA (0-100) — la que se muestra en la cabecera de la tarjeta del Action Center. Sin banda calculada aquí (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 12.6 define los cortes: alta ≥90 / media 70-89 / baja &lt;70, es responsabilidad de quien la presenta).</summary>
@@ -54,7 +60,7 @@ public class SugerenciaVisitaCorreo : EntidadConTenant
     {
         if (mensajeId == Guid.Empty)
             throw new ArgumentException("La sugerencia debe estar ligada a un mensaje.", nameof(mensajeId));
-        if (string.IsNullOrWhiteSpace(resumen))
+        if (centroId is not null && string.IsNullOrWhiteSpace(resumen))
             throw new ArgumentException("La sugerencia debe explicar qué se detectó.", nameof(resumen));
         if (fechaInicioSugerida is not null && fechaFinSugerida is not null && fechaFinSugerida < fechaInicioSugerida)
             throw new ArgumentException("La fecha de fin sugerida no puede ser anterior a la de inicio.", nameof(fechaFinSugerida));
@@ -73,8 +79,22 @@ public class SugerenciaVisitaCorreo : EntidadConTenant
         ConfianzaCentro = confianzaCentro;
         ConfianzaFechas = confianzaFechas;
 
-        var normalizado = resumen.Trim();
+        var normalizado = centroId is null ? ResumenSinCentro(fechaInicioSugerida, fechaFinSugerida) : resumen.Trim();
         Resumen = normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado;
+    }
+
+    private static string ResumenSinCentro(DateOnly? inicio, DateOnly? fin)
+    {
+        var fechas = (inicio, fin) switch
+        {
+            ({ } desde, { } hasta) when desde != hasta => $" del {Dia(desde)} al {Dia(hasta)}",
+            ({ } dia, _) => $" el {Dia(dia)}",
+            (null, { } hasta) => $" hasta el {Dia(hasta)}",
+            _ => string.Empty
+        };
+        return $"El correo parece solicitar una visita{fechas}. Falta elegir el Centro.";
+
+        static string Dia(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

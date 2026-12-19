@@ -45,6 +45,15 @@
   <data name="CodigoAyuda" xml:space="preserve">
     <value>Llegeix la credencial amb el lector o escriu el codi i prem Retorn.</value>
   </data>
+  <data name="VeredictoAnterior" xml:space="preserve">
+    <value>De la credencial anterior: {0}</value>
+  </data>
+  <data name="CodigoSinComprobar" xml:space="preserve">
+    <value>Hi ha un altre codi sense comprovar. Prem Comprovar o esborra'l.</value>
+  </data>
+  <data name="ClicDeOtraCredencial" xml:space="preserve">
+    <value>No s'ha registrat res: el botó que has premut era de la credencial anterior. Mira de qui és la que veus ara i torna a prémer.</value>
+  </data>
   <data name="CodigoVacio" xml:space="preserve">
     <value>Llegeix una credencial o escriu-ne el codi.</value>
   </data>
