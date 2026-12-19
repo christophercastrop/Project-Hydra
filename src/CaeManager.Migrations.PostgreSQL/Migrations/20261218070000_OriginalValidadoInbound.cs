@@ -34,8 +34,17 @@ public sealed class OriginalValidadoInbound : Migration
             ALTER TABLE public."EnlacesVersionInbound" FORCE ROW LEVEL SECURITY;
 
             ALTER TABLE public."EvidenciasInbound" ADD COLUMN "TuvoAceptacion" boolean NOT NULL DEFAULT false;
-            UPDATE public."EvidenciasInbound" SET "TuvoAceptacion" =
-                "Estado" = 'Aceptada' OR coalesce("RechazadaEnUtc" > "ValidadaEnUtc", false);
+            -- Conserva lo aceptado antes de esta migración. La lectura de hoy no sirve para juzgarlo (una revocación
+            -- posterior no invalida una aceptación legítima), pero sí se exige que el original exista y sea del Tenant TEC
+            -- que participa en el contrato: una referencia a un tercero no protege nada. «>=»: se puede rechazar en el
+            -- mismo instante en que se validó.
+            UPDATE public."EvidenciasInbound" e SET "TuvoAceptacion" = true
+             WHERE (e."Estado" = 'Aceptada' OR e."RechazadaEnUtc" >= e."ValidadaEnUtc")
+               AND EXISTS (SELECT 1 FROM public."Documentos" d
+                            WHERE d."TenantId" = e."TenantOrigenId" AND d."Id" = e."DocumentoOrigenId")
+               AND EXISTS (SELECT 1 FROM public."ContratosAcceso" c
+                            WHERE c."TenantId" = e."TenantId" AND c."Id" = e."ContratoAccesoId"
+                              AND c."TenantContratistaId" = e."TenantOrigenId");
             """);
 
         // Decisión del 2026-12-18: solo la sustitución explícita (SustituirPor, al renovar) enlaza
@@ -72,36 +81,10 @@ public sealed class OriginalValidadoInbound : Migration
                 sin_origen bigint;
                 ciclos bigint;
             BEGIN
-                -- Por profundidad en la cadena, no por la marca de tiempo (puede empatar), para que
-                -- cada eslabón herede el enlace del anterior.
-                FOR r IN WITH RECURSIVE cadena AS (
-                             SELECT a."TenantId" AS origen, a."Id" AS anterior, a."SustituidoPorDocumentoId" AS nuevo,
-                                    a."SustituidoEnUtc" AS corte, 0 AS profundidad, ARRAY[a."Id"] AS camino
-                               FROM public."Documentos" a
-                              WHERE a."SustituidoPorDocumentoId" IS NOT NULL
-                                AND NOT EXISTS (SELECT 1 FROM public."Documentos" p
-                                                 WHERE p."TenantId" = a."TenantId" AND p."SustituidoPorDocumentoId" = a."Id")
-                             UNION ALL
-                             SELECT s."TenantId", s."Id", s."SustituidoPorDocumentoId", s."SustituidoEnUtc", c.profundidad + 1,
-                                    c.camino || s."Id"
-                               FROM cadena c
-                               JOIN public."Documentos" s ON s."TenantId" = c.origen AND s."Id" = c.nuevo
-                              WHERE s."SustituidoPorDocumentoId" IS NOT NULL
-                                AND NOT s."Id" = ANY(c.camino)
-                         )
-                         -- Una cadena malformada que vuelve sobre sí misma (A→B→C→B) se corta antes del eslabón
-                         -- que cierra el ciclo: ni se recorre dos veces ni se enlazan evidencias en círculo.
-                         SELECT origen, anterior, nuevo, corte FROM cadena WHERE NOT nuevo = ANY(camino)
-                          ORDER BY profundidad, corte, anterior LOOP
-                    {{Enlazar("r.origen", "r.anterior", "r.nuevo", "r.corte")}}
-                    total_ambiguos := total_ambiguos + ambiguos;
-                END LOOP;
-                ambiguos := total_ambiguos;
-                SELECT count(*) INTO sin_origen FROM public."EvidenciasInbound" e
-                 WHERE NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
-                   AND NOT EXISTS (SELECT 1 FROM public."Documentos" d
-                                    WHERE d."TenantId" = e."TenantOrigenId" AND d."Id" = e."DocumentoOrigenId");
-                SELECT count(*) INTO ciclos FROM public."Documentos" a
+                -- Documentos que, siguiendo sus sustituciones, vuelven a sí mismos. Cada uno tiene un solo sucesor, así
+                -- que un ciclo no tiene salida: sin sus eslabones, lo que queda es acíclico desde cualquier raíz.
+                CREATE TEMP TABLE en_ciclo ON COMMIT DROP AS
+                SELECT a."TenantId" AS origen, a."Id" AS documento FROM public."Documentos" a
                  WHERE a."SustituidoPorDocumentoId" IS NOT NULL AND EXISTS (
                        WITH RECURSIVE s AS (
                            SELECT a."SustituidoPorDocumentoId" AS id, ARRAY[a."Id"] AS camino
@@ -110,6 +93,34 @@ public sealed class OriginalValidadoInbound : Migration
                              FROM s JOIN public."Documentos" d ON d."TenantId" = a."TenantId" AND d."Id" = s.id
                             WHERE d."SustituidoPorDocumentoId" IS NOT NULL AND NOT d."Id" = ANY(s.camino))
                        SELECT 1 FROM s WHERE s.id = a."Id");
+                SELECT count(*) INTO ciclos FROM en_ciclo;
+                -- Por profundidad en la cadena, no por la marca de tiempo (puede empatar), para que
+                -- cada eslabón herede el enlace del anterior.
+                FOR r IN WITH RECURSIVE eslabon AS (
+                             SELECT a."TenantId" AS origen, a."Id" AS anterior, a."SustituidoPorDocumentoId" AS nuevo,
+                                    a."SustituidoEnUtc" AS corte
+                               FROM public."Documentos" a
+                              WHERE a."SustituidoPorDocumentoId" IS NOT NULL
+                                AND NOT EXISTS (SELECT 1 FROM en_ciclo x WHERE x.origen = a."TenantId" AND x.documento = a."Id")
+                         ), cadena AS (
+                             SELECT a.*, 0 AS profundidad FROM eslabon a
+                              WHERE NOT EXISTS (SELECT 1 FROM eslabon p WHERE p.origen = a.origen AND p.nuevo = a.anterior)
+                             UNION ALL
+                             SELECT s.*, c.profundidad + 1
+                               FROM cadena c JOIN eslabon s ON s.origen = c.origen AND s.anterior = c.nuevo
+                         )
+                         SELECT origen, anterior, nuevo, corte, max(profundidad) AS profundidad FROM cadena
+                          GROUP BY origen, anterior, nuevo, corte
+                          ORDER BY max(profundidad), corte, anterior LOOP
+                    {{Enlazar("r.origen", "r.anterior", "r.nuevo", "r.corte")}}
+                    total_ambiguos := total_ambiguos + ambiguos;
+                END LOOP;
+                DROP TABLE en_ciclo;
+                ambiguos := total_ambiguos;
+                SELECT count(*) INTO sin_origen FROM public."EvidenciasInbound" e
+                 WHERE NOT e."EstaEliminado" AND NOT e."SoloConclusionAptitud"
+                   AND NOT EXISTS (SELECT 1 FROM public."Documentos" d
+                                    WHERE d."TenantId" = e."TenantOrigenId" AND d."Id" = e."DocumentoOrigenId");
                 RAISE NOTICE 'Histórico Inbound omitido: % enlaces ambiguos, % evidencias sin original, % documentos en una cadena circular.',
                     ambiguos, sin_origen, ciclos;
             END
@@ -128,34 +139,49 @@ public sealed class OriginalValidadoInbound : Migration
         // El alta de la evidencia solo copia la decisión de la subida. Tampoco azul puede
         // aportar un enlace ni alterar el historial al cambiar el estado de la evidencia.
         migrationBuilder.Sql("""
-            CREATE FUNCTION public.app_inbound_procedencia_acreditada(
+            CREATE FUNCTION public.app_inbound_exigir_origen_evidencia(
                 p_tenant uuid, p_contrato uuid, p_origen uuid, p_documento uuid)
-            RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+            RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
             SET search_path TO 'pg_catalog', 'pg_temp'
             AS $$
+            DECLARE
+                legible boolean;
             BEGIN
-                -- Serializa con la sustitución del original en los dos órdenes: si la renovación
-                -- ganó, la consulta siguiente ya ve el original sustituido.
-                PERFORM 1 FROM public."Documentos" o
-                 WHERE o."TenantId" = p_origen AND o."Id" = p_documento FOR SHARE;
-                IF EXISTS (SELECT 1 FROM public."Documentos" o
-                            WHERE o."TenantId" = p_origen AND o."Id" = p_documento
-                              AND o."SustituidoPorDocumentoId" IS NOT NULL) THEN
-                    RAISE EXCEPTION 'El documento ya se ha sustituido por una versión nueva.'
-                        USING ERRCODE = '23514', CONSTRAINT = 'CK_EvidenciasInbound_OrigenSustituido';
+                -- Una aceptación cuenta para el cumplimiento y el acceso y protege el original: solo existe sobre un
+                -- original que el contrato deja leer en ese instante, con o sin usuario firmado. Con otra instantánea
+                -- se vería un consentimiento ya revocado.
+                IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                    RAISE EXCEPTION 'La aceptación de una evidencia exige READ COMMITTED.' USING ERRCODE = '25000';
                 END IF;
-                -- Solo una aceptación sobre un original que el contrato deja leer en ese instante puede proteger
-                -- después el original: una fila fabricada o ilegible se guarda, pero nunca bloquea nada.
-                RETURN public.app_ctx_tenant_id() IS NOT DISTINCT FROM p_tenant
-                   AND EXISTS (
-                        SELECT 1 FROM public.app_inbound_lectura_del_contrato(
-                            p_tenant, p_contrato, (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l
-                         WHERE l.tenant_contratista = p_origen
-                           AND p_documento IN (SELECT public.app_inbound_documentos_del_contrato(
-                               l.tenant_contratista, p_tenant, p_contrato, l.centro_id)));
+                -- Dos vueltas: la primera decide si se puede mirar el documento, antes de bloquearlo o de contar nada de
+                -- él (ni siquiera que está sustituido); la segunda, con la fila bloqueada, ve lo confirmado en la espera.
+                FOR vuelta IN 1..2 LOOP
+                    legible := public.app_ctx_tenant_id() IS NOT DISTINCT FROM p_tenant
+                        AND EXISTS (
+                            SELECT 1 FROM public.app_inbound_lectura_del_contrato(
+                                p_tenant, p_contrato, (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l
+                             WHERE l.tenant_contratista = p_origen
+                               AND p_documento IN (SELECT public.app_inbound_documentos_del_contrato(
+                                   l.tenant_contratista, p_tenant, p_contrato, l.centro_id)));
+                    IF vuelta = 2 AND EXISTS (
+                            SELECT 1 FROM public."Documentos" o
+                             WHERE o."TenantId" = p_origen AND o."Id" = p_documento
+                               AND o."SustituidoPorDocumentoId" IS NOT NULL) THEN
+                        RAISE EXCEPTION 'El documento ya se ha sustituido por una versión nueva.'
+                            USING ERRCODE = '23514', CONSTRAINT = 'CK_EvidenciasInbound_OrigenSustituido';
+                    END IF;
+                    IF legible IS NOT TRUE THEN
+                        RAISE EXCEPTION 'El documento de origen no está disponible para este contrato.'
+                            USING ERRCODE = '42501', CONSTRAINT = 'CK_EvidenciasInbound_OrigenNoDisponible';
+                    END IF;
+                    IF vuelta = 1 THEN
+                        PERFORM 1 FROM public."Documentos" o
+                         WHERE o."TenantId" = p_origen AND o."Id" = p_documento FOR SHARE;
+                    END IF;
+                END LOOP;
             END;
             $$;
-            REVOKE ALL ON FUNCTION public.app_inbound_procedencia_acreditada(uuid, uuid, uuid, uuid)
+            REVOKE ALL ON FUNCTION public.app_inbound_exigir_origen_evidencia(uuid, uuid, uuid, uuid)
                 FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
 
             CREATE FUNCTION public.app_inbound_enlazar_evidencia()
@@ -163,37 +189,35 @@ public sealed class OriginalValidadoInbound : Migration
             SET search_path TO 'pg_catalog', 'pg_temp'
             AS $$
             DECLARE
-                acreditada boolean;
+                administrativa boolean;
             BEGIN
-                -- TuvoAceptacion: hubo una aceptación con procedencia acreditada al aceptar. Queda fijada aunque la
-                -- lectura caduque después; solo una entrada en aceptada (también de baja) o la reactivación de una
-                -- aceptada la evalúan, y nunca se puede escribir a mano. Sin contexto firmado escribe una identidad
-                -- propietaria (siembras y migraciones), de confianza.
+                -- Solo una sesión que ya evita la RLS (migraciones y bootstrap) escribe sin procedencia: no gana nada que
+                -- no tuviera. Se mira la sesión y no la ausencia de contexto firmado; current_user es aquí el definidor.
+                administrativa := pg_catalog.current_setting('role') = 'none' AND EXISTS (
+                    SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = session_user AND (rolsuper OR rolbypassrls));
                 IF TG_OP = 'UPDATE' THEN
                     NEW."EvidenciaAnteriorId" := OLD."EvidenciaAnteriorId";
-                    NEW."TuvoAceptacion" := OLD."TuvoAceptacion";
-                    IF NEW."Estado" = 'Aceptada'
+                    -- Toda entrada en aceptada, también la de una fila de baja (su TuvoAceptacion impide purgar el
+                    -- original), y la reactivación de una aceptada exigen lo mismo que el alta aceptada.
+                    IF NEW."Estado" = 'Aceptada' AND NOT administrativa
                        AND (OLD."Estado" IS DISTINCT FROM 'Aceptada' OR OLD."EstaEliminado" AND NOT NEW."EstaEliminado") THEN
-                        -- IF y no OR: el orden de evaluación de una expresión no está garantizado.
-                        IF COALESCE(public.app_ctx_valido(), false) THEN
-                            acreditada := public.app_inbound_procedencia_acreditada(NEW."TenantId", NEW."ContratoAccesoId",
-                                NEW."TenantOrigenId", NEW."DocumentoOrigenId");
-                        ELSE
-                            acreditada := true;
-                        END IF;
-                        NEW."TuvoAceptacion" := OLD."TuvoAceptacion" OR acreditada;
+                        PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
+                            NEW."TenantOrigenId", NEW."DocumentoOrigenId");
                     END IF;
+                    -- Una aceptada anterior a esta migración sin original acreditado no gana la marca por otro cambio.
+                    NEW."TuvoAceptacion" := OLD."TuvoAceptacion" OR NEW."Estado" = 'Aceptada'
+                        AND (OLD."Estado" IS DISTINCT FROM 'Aceptada' OR OLD."EstaEliminado" AND NOT NEW."EstaEliminado");
                     RETURN NEW;
                 END IF;
                 NEW."EvidenciaAnteriorId" := NULL;
-                IF NOT COALESCE(public.app_ctx_valido(), false) THEN
-                    NEW."TuvoAceptacion" := NEW."Estado" = 'Aceptada';
-                    RETURN NEW;
-                END IF;
-                NEW."TuvoAceptacion" := false;
-                IF NEW."Estado" = 'Aceptada' THEN
-                    NEW."TuvoAceptacion" := public.app_inbound_procedencia_acreditada(NEW."TenantId", NEW."ContratoAccesoId",
+                -- Una rechazada no protege nada: queda exenta hasta que se acepte, y entonces se exige arriba.
+                IF NEW."Estado" = 'Aceptada' AND NOT administrativa THEN
+                    PERFORM public.app_inbound_exigir_origen_evidencia(NEW."TenantId", NEW."ContratoAccesoId",
                         NEW."TenantOrigenId", NEW."DocumentoOrigenId");
+                END IF;
+                NEW."TuvoAceptacion" := NEW."Estado" = 'Aceptada';
+                IF NOT COALESCE(public.app_ctx_valido(), false) THEN
+                    RETURN NEW;
                 END IF;
                 IF NEW."EstaEliminado" THEN
                     RETURN NEW;
@@ -365,7 +389,7 @@ public sealed class OriginalValidadoInbound : Migration
             DROP FUNCTION public.app_inbound_impedir_edicion_original_validado();
             DROP TRIGGER enlazar_evidencia_anterior ON public."EvidenciasInbound";
             DROP FUNCTION public.app_inbound_enlazar_evidencia();
-            DROP FUNCTION public.app_inbound_procedencia_acreditada(uuid, uuid, uuid, uuid);
+            DROP FUNCTION public.app_inbound_exigir_origen_evidencia(uuid, uuid, uuid, uuid);
             DROP TRIGGER enlazar_version ON public."Documentos";
             DROP FUNCTION public.app_inbound_enlazar_version();
             DROP TABLE public."EnlacesVersionInbound";

@@ -989,6 +989,16 @@ public partial class CaeManagerDbContext(
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new DocumentoValidadoException(ex);
         }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+        {
+            ConstraintName: "CK_EvidenciasInbound_OrigenSustituido" or "CK_EvidenciasInbound_OrigenNoDisponible"
+        })
+        {
+            // Entre la comprobación del Command y este guardado, el Tenant TEC sustituyó el original o dejó de ser legible (se
+            // revocó la lectura, se retiró la asignación o cambió el día): es un choque con otra escritura, no un 500.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new DbUpdateConcurrencyException("El documento de origen cambió antes de aceptar su evidencia.", ex);
+        }
         catch (DbUpdateException ex) when (RechazoDelPerfilTrabajador(ex) is { } motivo)
         {
             // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.

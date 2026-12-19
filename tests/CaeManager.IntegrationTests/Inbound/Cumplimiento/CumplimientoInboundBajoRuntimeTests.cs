@@ -1385,6 +1385,11 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
         propietario.Tenants.AddRange(tenants);
         await propietario.SaveChangesAsync();
+        // Estas pruebas miden el cumplimiento a partir de evidencias ya aceptadas y citan originales ficticios. Que una
+        // aceptación exija un original legible lo prueba EvidenciasInboundBajoRuntimeTests; aquí, en la base propia de cada
+        // prueba, se retira ese disparador con el rol propietario.
+        await propietario.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE public."EvidenciasInbound" DISABLE TRIGGER enlazar_evidencia_anterior""");
         return arnes;
     }
 

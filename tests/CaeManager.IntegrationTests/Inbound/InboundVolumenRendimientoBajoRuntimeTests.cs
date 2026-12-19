@@ -96,13 +96,6 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         var reloj = Stopwatch.StartNew();
         Siembra = await SembrarAsync(RegistroDeLaPrimeraPasada);
         DuracionDeLaSiembra = reloj.Elapsed;
-
-        // La línea Inbound del Producto Contratado, con la misma llamada que Program.cs (DECISION_LOG 2026-12-05, opción (a)),
-        // después de la siembra que crea el Tenant TCE: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants, así
-        // que la cola medida abajo también prueba que la línea de la siembra de Development queda contratada.
-        using var ambito = Arnes.Servicios.CreateScope();
-        await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
-        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
     /// <summary>El almacén en memoria de la siembra: lo que se guardó de los documentos de los Tenants TEC.</summary>
@@ -122,6 +115,10 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
 
         // Como en Program.cs: las asignaciones sembradas nacen pendientes y se confirman con el contexto de bootstrap.
         await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        // La línea Inbound del Producto Contratado (DECISION_LOG 2026-12-05, opción (a)), después de la siembra que crea el Tenant
+        // TCE y antes de las evidencias: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants, así que las
+        // evidencias y la cola medida abajo también prueban que la línea de la siembra de Development queda contratada.
+        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await ParticipanteTecDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await InboundVolumenSeeder.SeedEvidenciasAsync(sp.GetRequiredService<CaeManagerDbContext>(), resultado, logger ?? NullLogger.Instance);

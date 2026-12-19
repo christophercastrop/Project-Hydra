@@ -1096,6 +1096,52 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_historico_no_enlaza_en_circulo_una_cadena_malformada_con_dos_raices()
+    {
+        // A→B→C→B y D→C: desde A se recorrería B→C y desde D, C→B; cada raíz por separado no ve el ciclo entero.
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        var b = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+        var nuevos = Enumerable.Range(1, 3).Select(i => Documento.DeTrabajador(_ana, b.TipoDocumentoId, _hoy,
+            VigenciaDocumento.VenceEl(_hoy.AddMonths(i)), $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf")).ToArray();
+        tec.Documentos.AddRange(nuevos);
+        await tec.SaveChangesAsync();
+        var (a, c, d) = (nuevos[0], nuevos[1], nuevos[2]);
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        foreach (var documento in new[] { b, c })
+            tce.EvidenciasInbound.Add(EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, documento.Id, _autorizacion),
+                _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), documento.FechaEmision, documento.FechaVencimiento,
+                false, null, new($"{_lector.Id:N}/{documento.Id:N}.pdf", new string('b', 64)),
+                _usuarioLector, DateTime.UtcNow, documento.CreadoEnUtc));
+        await tce.SaveChangesAsync();
+
+        await using var propietario = Contexto(_lector.Id);
+        await using var transaccion = await propietario.Database.BeginTransactionAsync();
+        var migracion = new OriginalValidadoInbound();
+        await AplicarAsync(migracion.DownOperations);
+        foreach (var (anterior, nuevo) in new[] { (a, b), (d, c), (b, c), (c, b) })
+            (await propietario.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "Documentos" SET "SustituidoPorDocumentoId" = {nuevo.Id}, "SustituidoEnUtc" = clock_timestamp(), "MotivoSustitucion" = 1
+                 WHERE "TenantId" = {_contratista.Id} AND "Id" = {anterior.Id}
+                """)).Should().Be(1);
+        await AplicarAsync(migracion.UpOperations);
+
+        (await propietario.EvidenciasInbound.AsNoTracking().Select(e => e.EvidenciaAnteriorId).ToListAsync())
+            .Should().HaveCount(2).And.OnlyContain(anterior => anterior == null);
+        await transaccion.RollbackAsync();
+
+        async Task AplicarAsync(IReadOnlyList<MigrationOperation> operaciones)
+        {
+            foreach (var comando in propietario.GetService<IMigrationsSqlGenerator>().Generate(operaciones))
+            {
+                await using var orden = propietario.Database.GetDbConnection().CreateCommand();
+                orden.Transaction = transaccion.GetDbTransaction();
+                orden.CommandText = comando.CommandText;
+                await orden.ExecuteNonQueryAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task El_enlace_se_fija_al_sustituir_y_el_rechazo_posterior_no_permite_purgar_el_original()
     {
         var primera = await RegistrarAsync(_formacion, _tipoFormacionX);
@@ -1138,38 +1184,37 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_no_bloquea_nada(bool existe)
+    [InlineData("inventado")]
+    [InlineData("ilegible")]
+    [InlineData("ilegible y sustituido")]
+    public async Task Una_evidencia_de_un_original_que_el_contrato_no_deja_leer_se_rechaza_sin_contar_nada_de_el(string caso)
     {
+        // Un id inventado, un original real de Ana cuyo tipo no autoriza el contrato y ese mismo original ya sustituido.
+        var origen = caso == "inventado" ? Guid.NewGuid() : _informeSinMarca;
+        if (caso == "ilegible y sustituido")
+        {
+            await using var conexion = new NpgsqlConnection(_cadena);
+            await conexion.OpenAsync();
+            await using var sustituir = new NpgsqlCommand(
+                """
+                UPDATE public."Documentos" SET "SustituidoEnUtc" = now(), "SustituidoPorDocumentoId" = @nuevo, "MotivoSustitucion" = 1 WHERE "Id" = @id
+                """, conexion);
+            sustituir.Parameters.AddWithValue("nuevo", _formacion);
+            sustituir.Parameters.AddWithValue("id", origen);
+            (await sustituir.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
         await using var tce = Contexto(_lector.Id, _usuarioLector);
-        // Un id inventado y un original real de Ana cuyo tipo no autoriza el contrato.
-        var origen = existe ? _informeSinMarca : Guid.NewGuid();
-        var fabricada = EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, origen, _autorizacion),
+        tce.EvidenciasInbound.Add(EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, origen, _autorizacion),
             _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), _hoy, _hoy.AddMonths(6),
             false, null, new($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('b', 64)),
-            _usuarioLector, DateTime.UtcNow, DateTime.UtcNow);
-        tce.EvidenciasInbound.Add(fabricada);
-        await tce.SaveChangesAsync();
+            _usuarioLector, DateTime.UtcNow, DateTime.UtcNow));
 
-        // Sin procedencia acreditada al aceptar, la fila no adquiere TuvoAceptacion: el Tenant TEC sigue pudiendo
-        // purgar su original (la baja física solo la impide una aceptación acreditada).
-        await using var conexion = new NpgsqlConnection(_cadena);
-        await conexion.OpenAsync();
-        await using (var tuvo = new NpgsqlCommand(
-                         """SELECT "TuvoAceptacion" FROM public."EvidenciasInbound" WHERE "Id" = @id""", conexion))
-        {
-            tuvo.Parameters.AddWithValue("id", fabricada.Id);
-            ((bool)(await tuvo.ExecuteScalarAsync())!).Should().BeFalse();
-        }
-        if (!existe)
-            return;
-        await using var propietario = Contexto(_contratista.Id);
-        await using var transaccion = await propietario.Database.BeginTransactionAsync();
-        (await propietario.Documentos.Where(d => d.Id == origen).ExecuteDeleteAsync()).Should().Be(1);
-        await transaccion.RollbackAsync();
+        // La misma respuesta en los tres casos: no distingue un original inexistente de uno ajeno o ya sustituido.
+        var error = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => tce.SaveChangesAsync());
+        var rechazo = error.InnerException!.InnerException.Should().BeOfType<PostgresException>().Subject;
+        (rechazo.SqlState, rechazo.ConstraintName).Should().Be(("42501", "CK_EvidenciasInbound_OrigenNoDisponible"));
     }
-
     [Theory]
     [InlineData("emision")]
     [InlineData("sinCaducidad")]

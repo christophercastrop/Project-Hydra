@@ -1513,7 +1513,8 @@ using (var scope = app.Services.CreateScope())
         // en Development y con la clave de una de las dos (ver ConfirmacionAsignacionesDemoSeeder y FronteraDeSeedersDeBootstrapTests).
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
-        // Las evidencias de volumen, ya con las asignaciones confirmadas: cada una acredita que su original es legible.
+        // Las evidencias de volumen, ya con la línea contratada y las asignaciones confirmadas: la base solo acepta las de un
+        // original que el contrato deja leer. Después revoca el consentimiento del Tenant TEC que el perfil da por revocado.
         await InboundVolumenSeeder.SeedEvidenciasAsync(dbContext, volumenInbound, logger);
 
         // El control de acceso físico de la siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la

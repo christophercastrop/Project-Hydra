@@ -704,7 +704,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_enlazar_version"] = "",
             ["app_inbound_enlazar_evidencia"] = "",
             // Solo la invoca el disparador anterior, con su misma elevación.
-            ["app_inbound_procedencia_acreditada"] =
+            ["app_inbound_exigir_origen_evidencia"] =
                 "p_tenant uuid, p_contrato uuid, p_origen uuid, p_documento uuid",
             ["app_inbound_impedir_edicion_original_validado"] = ""
         };
