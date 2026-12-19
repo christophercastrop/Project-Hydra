@@ -1192,6 +1192,59 @@ public class SubirDocumentoRequerimientoTecCommandTests
             "control: cada ruta tiene filas que ofrecen subir y filas que no");
     }
 
+    /// <summary>La regla anterior, en todos los estados: una fila sin validar sigue ofreciendo subir, pero avisa.</summary>
+    [Fact]
+    public async Task Ninguna_fila_que_ofrece_subir_pasa_al_historial_un_documento_sin_anunciarlo()
+    {
+        var fallos = new List<string>();
+        var avisos = new List<(EstadoRequerimientoTecSinVeredicto Estado, EstadoVeredictoTec? Veredicto)>();
+        var sinAviso = 0;
+        foreach (var (nombre, preparar) in Mundos())
+        {
+            var prueba = new SubirDocumentoRequerimientoTecCommandTests();
+            var requisito = preparar(prueba);
+            var (handler, mediador, _) = prueba.Montar();
+            var fila = (await mediador.Send(Abrir)).Single();
+            if (!fila.AdmiteSubida)
+            {
+                if (fila.SustituyeSinNombrar)
+                    fallos.Add($"{nombre}: avisa sin ofrecer subir");
+                continue;
+            }
+            if (prueba._documentos.ListaDocumentos.SingleOrDefault(d => d.Id == fila.OriginalParaCotejo?.DocumentoId) is { } original)
+            {
+                var (renovar, _) = prueba.RenovacionReal(original);
+                mediador.AlRenovar = renovar.Handle;
+            }
+            var yaSustituidos = prueba._documentos.ListaDocumentos.Where(d => d.EstaSustituido).Select(d => d.Id).ToList();
+            await handler.Handle(Subida(requisito, prueba._asignado.Id) with
+            {
+                Corregir = fila.OriginalParaCotejo,
+                EsperabaAlta = fila.OriginalParaCotejo is null
+            }, default);
+
+            // Lo que la pantalla enseña: el documento del veredicto y, solo junto a un validado, el otro rechazado o a la espera.
+            var validada = fila.Veredicto is { Estado: EstadoVeredictoTec.Aceptada };
+            var anunciados = new List<Guid?>();
+            if (validada || fila.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar)
+                anunciados.Add(fila.Veredicto?.DocumentoOrigenId);
+            if (validada)
+                anunciados.AddRange([fila.RechazoSustituta?.DocumentoOrigenId, fila.RechazoIndependiente?.DocumentoOrigenId, fila.PendienteDeValidacion?.DocumentoId]);
+            var alHistorial = prueba._documentos.ListaDocumentos.Where(d => d.EstaSustituido && !yaSustituidos.Contains(d.Id)).Select(d => (Guid?)d.Id).ToList();
+            if (alHistorial.Except(anunciados).Any() != fila.SustituyeSinNombrar)
+                fallos.Add($"{nombre}: al historial={alHistorial.Count}, avisa={fila.SustituyeSinNombrar}");
+            if (fila.SustituyeSinNombrar)
+                avisos.Add((fila.Estado, fila.Veredicto?.Estado));
+            else
+                sinAviso += alHistorial.Count;
+        }
+
+        fallos.Should().BeEmpty();
+        avisos.Should().Contain((EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, EstadoVeredictoTec.Rechazada), "control: filas rechazadas que avisan");
+        avisos.Should().Contain((EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, (EstadoVeredictoTec?)null), "control: filas pendientes de subir que avisan");
+        sinAviso.Should().BeGreaterThan(0, "control: hay sustituciones que no necesitan el aviso");
+    }
+
     [Fact]
     public async Task Nunca_se_guarda_sin_observar_el_original_y_toda_fila_que_admite_subir_lleva_que_enviar()
     {

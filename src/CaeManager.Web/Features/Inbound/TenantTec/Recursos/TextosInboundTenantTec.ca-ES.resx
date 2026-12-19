@@ -888,6 +888,9 @@
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ja has pujat un altre document que encara no està validat. Si en puges un de nou, el reemplaça.</value>
   </data>
+  <data name="SbSustituyeSinNombrar" xml:space="preserve">
+    <value>Ja tens un document d'aquest tipus. Si en puges un de nou, el substituirà.</value>
+  </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>
   </data>

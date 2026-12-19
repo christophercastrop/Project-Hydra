@@ -383,6 +383,26 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         cut.Find("[role=dialog]").TextContent.Should().Contain("Si subes uno nuevo, lo reemplaza.");
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    public void Una_fila_sin_validar_avisa_antes_de_confirmar_si_sustituye_un_documento_que_no_nombra(bool rechazada, bool otro, bool avisa)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: rechazada,
+            veredicto: rechazada ? RechazadoPor("Falta la firma.") : null) with
+        {
+            DocumentosVigentes = 1,
+            OriginalRechazado = new OriginalParaCorreccionTec(otro ? Guid.NewGuid() : DocumentoOrigenId, Guid.NewGuid()),
+        };
+
+        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
+
+        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir", "el aviso no retira la acción");
+        cut.FindAll("[role=dialog] [data-sustituye-sin-nombrar]").Select(p => p.TextContent).Should()
+            .Equal(avisa ? ["Ya tienes un documento de este tipo. Si subes uno nuevo, lo sustituirá."] : []);
+    }
+
     [Fact]
     public void Sin_entrega_el_detalle_dice_que_la_sustituta_guardada_no_se_valida()
     {

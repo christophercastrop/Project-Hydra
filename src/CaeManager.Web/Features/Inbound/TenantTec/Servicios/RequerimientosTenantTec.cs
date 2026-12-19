@@ -80,7 +80,8 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// abrir su detalle y subirle el documento. <paramref name="RevisionParaElPago"/> es Rechazado o Incompleto cuando el documento
 /// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
 /// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
-/// documento vigente no es el que enseña la fila.
+/// documento vigente no es el que enseña la fila. Con <paramref name="SustituyeSinNombrar"/> sí se ofrece, y el formulario avisa
+/// de que el documento nuevo sustituye a uno que la fila no nombra.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -110,7 +111,8 @@ public sealed record RequerimientoTec(
     SustitutaTec? Sustituta = null,
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
-    bool OtroOriginalVigente = false);
+    bool OtroOriginalVigente = false,
+    bool SustituyeSinNombrar = false);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

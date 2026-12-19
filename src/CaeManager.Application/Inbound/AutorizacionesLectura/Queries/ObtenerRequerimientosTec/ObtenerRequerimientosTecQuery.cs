@@ -173,13 +173,22 @@ public sealed record RequerimientoTecDto(
     /// Vale igual para sustituir, renovar, corregir y subsanar el pago. La evalúa la lectura; la pantalla, el plan y el comando
     /// solo consumen su resultado en <see cref="OtroOriginalVigente"/> y <see cref="OriginalParaCotejo"/>.
     /// </summary>
-    internal bool SustituiriaOtroOriginal => DocumentosVigentes > 0 && (OriginalSustituible is not { } original
-        || Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion && original.DocumentoId != aceptacion.DocumentoOrigenId
-            && original.DocumentoId != OtroDocumentoNombrado);
+    internal bool SustituiriaOtroOriginal => DocumentosVigentes > 0 && (OriginalSustituible is null || EstaValidado && OriginalSinNombrar);
+
+    /// <summary>
+    /// La misma condición en una fila sin validar: la subida se ofrece, pero pasaría al historial un documento que la fila no
+    /// enseña ni nombra. La pantalla lo avisa antes de confirmar, sin decir nada de lo que haya decidido el Tenant TCE sobre él.
+    /// </summary>
+    public bool SustituyeSinNombrar => AdmiteSubida && !EstaValidado && OriginalSinNombrar;
+
+    private bool EstaValidado => Veredicto is { Estado: EstadoVeredictoTec.Aceptada };
+
+    private bool OriginalSinNombrar => OriginalSustituible is { } original
+        && original.DocumentoId != Veredicto?.DocumentoOrigenId && original.DocumentoId != OtroDocumentoNombrado;
 
     // El documento que la pantalla nombra junto al validado, rechazado o a la espera.
-    private Guid? OtroDocumentoNombrado =>
-        (RechazoSustituta ?? RechazoIndependiente)?.DocumentoOrigenId ?? PendienteDeValidacion?.DocumentoId;
+    private Guid? OtroDocumentoNombrado => !EstaValidado ? null
+        : (RechazoSustituta ?? RechazoIndependiente)?.DocumentoOrigenId ?? PendienteDeValidacion?.DocumentoId;
 
     // Lo que el Tenant TCE ha decidido sobre OriginalSustituible, aunque la fila enseñe el veredicto de otro documento.
     internal DecisionObservadaTec? DecisionDelOriginal { get; init; }
