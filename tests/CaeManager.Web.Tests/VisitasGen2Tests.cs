@@ -1117,6 +1117,27 @@ public partial class VisitasGen2Tests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.Contains("cambió"));
     }
 
+    /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>
+    [Fact]
+    public async Task La_comprobacion_previa_cuenta_al_Trabajador_eliminado_como_pendiente()
+    {
+        var norte = Visita("Centro Norte");
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(),
+                new SeccionDocumentacionDto(EstadoDocumento.Vigente, []),
+                [new TrabajadorDocumentacionDto(Guid.NewGuid(), "Ana Loredo", "Instalaciones Arbeko S.L.", new SeccionDocumentacionDto(EstadoDocumento.Vigente, []))],
+                TrabajadoresNoEncontrados: 1),
+        };
+        mediator.Visitas.Add(norte);
+        var cut = Renderizar(mediator);
+
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        cut.Find(".visitas-detalle-resumen").TextContent.Should().Be("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+    }
+
     /// <summary>
     /// La comprobación previa se deriva de la documentación que ya trae la
     /// query: cuenta quién tiene algo pendiente y los pone primero, del peor
