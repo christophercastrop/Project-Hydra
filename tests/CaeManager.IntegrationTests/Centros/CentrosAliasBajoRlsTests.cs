@@ -2,6 +2,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerCentros;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -71,6 +72,7 @@ public class CentrosAliasBajoRlsTests : IAsyncLifetime
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
         var cliente = Empresa.CrearComoCliente("Cliente de prueba S.L.", cifCliente, false, null, null);
         var empresa = new Empresa("Empresa de prueba S.L.", cifEmpresa);
+        _propietario.ParametrosSistema.Add(new ParametroSistema(30, 15));
         _propietario.Empresas.AddRange(cliente, empresa);
         await _propietario.SaveChangesAsync();
         var centro = new Centro(cliente.Id, empresa.Id, "Planta Norte");
