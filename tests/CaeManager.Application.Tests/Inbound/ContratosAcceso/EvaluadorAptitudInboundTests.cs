@@ -1052,7 +1052,7 @@ public partial class EvaluadorAptitudInboundTests
             tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime));
     }
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext

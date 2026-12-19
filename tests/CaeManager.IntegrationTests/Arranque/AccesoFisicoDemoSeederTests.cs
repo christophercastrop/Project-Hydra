@@ -162,7 +162,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             evidencias.Should().OnlyContain(e => e.TenantOrigenId == tecId && e.AutorizacionId == contratoId);
             var aptitud = evidencias.Single(e => e.SoloConclusionAptitud);
             aptitud.ConclusionAptitud.Should().Be(ConclusionAptitud.Apto);
-            aptitud.ArchivoUrl.Should().BeNull();
+            aptitud.ArchivoUrl.Should().NotBeNull("la copia del certificado se conserva como las demás");
             var certificado = evidencias.Single(e => e.DocumentoOrigenId == original.Id);
             if (manual != null)
             {
@@ -183,7 +183,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
         using (AmbitoTenantExplicito.Establecer(tecId))
         {
             (await db.TiposDocumento.AsNoTracking().SingleAsync(t => t.Nombre == "Certificado de aptitud médica"))
-                .SoloConclusionAptitud.Should().BeTrue("sin la marca del Tenant TEC el contrato no deja leer el certificado");
+                .SoloConclusionAptitud.Should().BeTrue("el tipo inicial nace legible para el Tenant TCE autorizado");
             var actual = await db.Documentos.AsNoTracking().SingleAsync(d => d.Id == original.Id);
             if (conservarOriginal)
                 (actual.FechaEmision, actual.FechaVencimiento).Should().Be((original.FechaEmision, original.FechaVencimiento));

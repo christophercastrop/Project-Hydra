@@ -1095,7 +1095,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar").HasAttribute("disabled").Should().BeTrue();
         Pulsar(cut, "Validar");
         cut.Find("[role=dialog]").TextContent.Should().Contain($"Validar con la conclusión «{texto}»")
-            .And.Contain("se registra al instante").And.Contain("no se puede deshacer").And.NotContain("rechazo");
+            .And.Contain("una copia del certificado se guardan al instante").And.Contain("no se puede deshacer").And.NotContain("rechazo");
         _mediador.Transcripciones.Should().BeEmpty();
         Confirmar(cut);
 
@@ -1124,7 +1124,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("aria-describedby").Should().Be("vd-incompleto-no-disponible");
         var motivo = cut.Find("#vd-incompleto-no-disponible").TextContent;
-        motivo.Should().Be("En estos certificados solo se registra la conclusión de aptitud. Por eso no se pueden marcar como incompletos.");
+        motivo.Should().Be("Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.");
 
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var resultado = await servicio.MarcarIncompletoAsync(new SolicitudMarcarIncompleto(

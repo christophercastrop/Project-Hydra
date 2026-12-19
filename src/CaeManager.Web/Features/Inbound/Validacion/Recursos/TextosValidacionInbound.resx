@@ -22,7 +22,7 @@
     <value>No apto</value>
   </data>
   <data name="AyudaTranscripcion" xml:space="preserve">
-    <value>Al validar, la conclusión se registra al instante y la validación no se puede deshacer.</value>
+    <value>Al validar, la conclusión y una copia del certificado se guardan al instante. La validación no se puede deshacer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
     <value>Para validar, confirma la conclusión del certificado.</value>
@@ -307,7 +307,7 @@
     <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>En estos certificados solo se registra la conclusión de aptitud. Por eso no se pueden marcar como incompletos.</value>
+    <value>Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Elige qué falta en la lista.</value>

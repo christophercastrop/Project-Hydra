@@ -162,20 +162,51 @@ public partial class EvidenciasInboundTests
     [InlineData(ConclusionAptitud.Apto)]
     [InlineData(ConclusionAptitud.AptoConRestricciones)]
     [InlineData(ConclusionAptitud.NoApto)]
-    public async Task Una_evidencia_de_solo_conclusion_nunca_abre_ni_copia_el_binario(ConclusionAptitud conclusion)
+    public async Task Una_evidencia_de_solo_conclusion_guarda_la_conclusion_y_la_copia_del_certificado(ConclusionAptitud conclusion)
     {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+
         var resultado = await Registrar().Handle(Comando(_tipoAptitud, conclusion), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
         evidencia.SoloConclusionAptitud.Should().BeTrue();
         evidencia.ConclusionAptitud.Should().Be(conclusion);
-        evidencia.ArchivoUrl.Should().BeNull();
-        evidencia.HuellaSha256.Should().BeNull();
+        var copia = _almacen.Guardados.Should().ContainSingle().Subject;
+        copia.Contenido.Should().Equal(Contenido);
+        evidencia.ArchivoUrl.Should().Be(copia.Referencia).And.NotBe(_referenciaOriginal);
+        evidencia.HuellaSha256.Should().Be(Convert.ToHexString(SHA256.HashData(Contenido)).ToLowerInvariant());
         (evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad).Should().Be(("Ana Pérez", "12345678Z"));
-        _originales.Aperturas.Should().BeEmpty("el validador abre el certificado, la aplicación no lee ni copia el binario");
-        _almacen.Guardados.Should().BeEmpty();
-        _lector.Llamadas.Should().NotContain("Archivo", "ni siquiera se pide la referencia del archivo");
+        _originales.Aperturas.Should().Equal([(_tenantContratista, _referenciaOriginal)]);
+        _almacen.Eliminados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_certificado_sin_archivo_no_se_valida_solo_con_la_conclusion()
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = true };
+        _lector.Referencia = null;
+
+        var resultado = await Registrar().Handle(Comando(_tipoAptitud, ConclusionAptitud.Apto), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalSinArchivo);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_marca_del_original_cambia_durante_la_copia_no_se_guarda_y_la_copia_se_elimina(bool eraCertificado)
+    {
+        _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = eraCertificado };
+        _almacen.DespuesDeCopiar = () => _lector.Documentos[0] = _lector.Documentos[0] with { SoloConclusionAptitud = !eraCertificado };
+        var comando = eraCertificado ? Comando(_tipoAptitud, ConclusionAptitud.Apto) : Comando();
+
+        var resultado = await Registrar().Handle(comando, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
     }
 
     [Fact]
@@ -189,9 +220,8 @@ public partial class EvidenciasInboundTests
 
         sinConclusion.Error.Should().Be(EvidenciaInboundErrores.FaltaConclusion);
         conConclusion.EsExitoso.Should().BeTrue();
-        _repositorio.Agregadas.Should().ContainSingle().Which.ArchivoUrl.Should().BeNull();
-        _originales.Aperturas.Should().BeEmpty();
-        _almacen.Guardados.Should().BeEmpty();
+        _repositorio.Agregadas.Should().ContainSingle().Which.ArchivoUrl.Should()
+            .Be(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
     }
 
     [Fact]
@@ -405,8 +435,7 @@ public partial class EvidenciasInboundTests
     public async Task Una_apertura_marcada_cuando_el_listado_no_lo_estaba_aborta_sin_copiar()
     {
         // El listado dijo «sin marca» y la apertura, leída en otra sentencia, viene marcada: el Tenant propietario marcó su
-        // tipo entre las dos lecturas. El binario es de un certificado de aptitud y no se copia. (Un listado marcado nunca
-        // llega a pedir la apertura: lo cubre Una_evidencia_de_solo_conclusion_nunca_abre_ni_copia_el_binario.)
+        // tipo entre las dos lecturas. Sin conclusión transcrita, el certificado no se copia.
         _lector.SoloConclusionEnLaApertura = true;
 
         var resultado = await Registrar().Handle(Comando(), CancellationToken.None);
@@ -828,7 +857,7 @@ public partial class EvidenciasInboundTests
         _orden.Should().NotContain("SaveChanges");
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia));
-        _almacen.Guardados.Should().HaveCount(soloConclusion ? 0 : 1);
+        _almacen.Guardados.Should().ContainSingle();
     }
 
     [Fact]
@@ -1144,7 +1173,7 @@ public partial class EvidenciasInboundTests
             new(_contrato.Id, _tenantContratista, _documento, Guid.NewGuid()), _tipoAptitud.Id,
             new(original.TrabajadorId, "Ana Pérez", "12345678Z"), original.FechaEmision,
             diasHastaVencimiento is { } dias ? DiaDeNegocio.Hoy().AddDays(dias) : null,
-            true, conclusion, null, _gestor, corte.AddMinutes(1));
+            true, conclusion, new("apto.pdf", HuellaDelContenido), _gestor, corte.AddMinutes(1));
         if (rechazada)
             anterior.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _gestor, corte.AddMinutes(2));
         _repositorio.Agregadas.Add(anterior);
@@ -1666,7 +1695,7 @@ public partial class EvidenciasInboundTests
             Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
             Func<CancellationToken, Task<TResult?>> comprobarCartera,
             Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
-            CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null) where TResult : Result
+            CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null, bool esCertificadoAptitud = false) where TResult : Result
         {
             if (await comprobarCartera(cancellationToken) is { } negativa)
                 return negativa;
@@ -1677,7 +1706,7 @@ public partial class EvidenciasInboundTests
             var fila = listado is null || ContratosSinAsignacion.Contains(contratoAccesoId)
                 ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
-                && fila is { SoloConclusionAptitud: false };
+                && fila?.SoloConclusionAptitud == esCertificadoAptitud;
             var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);
             if (await comprobarCartera(cancellationToken) is { } revocada)
                 return revocada;
@@ -1699,7 +1728,7 @@ public partial class EvidenciasInboundTests
         public List<DocumentoInboundDto> Documentos { get; } = [];
         public string? Referencia { get; set; }
         public Guid TenantPropietario { get; set; }
-        public bool SoloConclusionEnLaApertura { get; set; }
+        public bool? SoloConclusionEnLaApertura { get; set; }
         public bool HabiaTransaccionAmbiental { get; private set; }
 
         public AutorizacionInboundDto? Autorizacion { get; set; } =
@@ -1745,7 +1774,8 @@ public partial class EvidenciasInboundTests
             Apuntar("Archivo");
             return Task.FromResult<ArchivoInboundDto?>(AperturaSinAutorizacion
                 ? null
-                : new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura));
+                : new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura
+                    ?? Documentos.SingleOrDefault(d => d.DocumentoId == documentoId)?.SoloConclusionAptitud ?? false));
         }
     }
 

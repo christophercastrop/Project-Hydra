@@ -81,7 +81,7 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// <param name="Rechazo">
 /// El veredicto del Gestor CAE es Rechazar: la evidencia se registra y se rechaza en el mismo guardado, con su causa
 /// tipificada y su motivo literal, y nunca queda Aceptada entre medias. En los certificados de solo conclusión la pantalla
-/// registra directamente la transcripción, sin copia. Para los demás documentos materializa el veredicto previo
+/// registra directamente la transcripción con su copia. Para los demás documentos materializa el veredicto previo
 /// (<see cref="RegistrarVeredictoInboundCommand"/>) y deja copia también en caso de rechazo.
 /// </param>
 /// <param name="VeredictoId">
@@ -151,10 +151,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Si las fechas del original ya no son las vistas (<see cref="RegistrarEvidenciaInboundCommand.FechasVistas"/>), el
 /// conflicto de <see cref="ConcurrenciaOptimista"/>; si el tipo elegido no es del ámbito del sujeto del original (Trabajador o
 /// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
-/// <item>Si la evidencia es de «solo conclusión de aptitud» (el tipo elegido o el del original lleva la marca): no se
-/// abre ni se copia ningún binario; se guardan la conclusión transcrita, el nombre y el documento de identidad del
-/// Trabajador. Un Documento de Empresa no la admite.</item>
-/// <item>Si no: se pide la apertura, y si su marca no coincide con la del listado o viene marcada, se aborta sin copiar.
+/// <item>Si la evidencia es de «solo conclusión de aptitud» (el tipo elegido o el del original lleva la marca), exige la
+/// conclusión transcrita y el documento de identidad del Trabajador. Un Documento de Empresa no la admite.</item>
+/// <item>En todos los casos se pide la apertura, y si su marca no coincide con la del listado, se aborta sin copiar.
 /// Si coincide, se lee el binario del original con la clave de su Tenant propietario, se calcula su SHA-256, se copia al
 /// almacenamiento del Tenant del Cliente empresarial y solo entonces se guarda la entidad. La copia se elimina si
 /// el guardado queda descartado. Si el resultado de la confirmación es incierto, se conserva para proteger la evidencia.</item>
@@ -287,9 +286,6 @@ public class RegistrarEvidenciaInboundCommandHandler(
             request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
 
         var conservarCopia = false;
-        if (soloConclusion)
-            return await GuardarConOriginalVigenteAsync(archivoCopiado: null, referenciaArchivoAutorizado: null);
-
         // Sin fila, el Documento ya no está en el alcance de una autorización aplicable (ILectorDocumentosInbound): puede ser
         // pasajero (la autorización o la cartera de hoy), así que al materializar responde «no encontrado» y el veredicto
         // sigue en ventana. Una fila sin referencia de archivo sí es un original sin archivo (EsDelTenantDelContrato, abajo).
@@ -298,9 +294,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
             return Result.Fallo<Guid>(request.VeredictoId is null ? EvidenciaInboundErrores.OriginalSinArchivo : EvidenciaInboundErrores.NoEncontrada);
 
         // La marca de la apertura se lee en la misma sentencia que la da. Si no coincide con la del listado (el Tenant
-        // propietario marcó su tipo entre las dos lecturas) o viene marcada, el binario es de un certificado de aptitud y no
-        // se copia: error genérico, sin decir qué cambió en el otro Tenant.
-        if (archivo.SoloConclusionAptitud || archivo.SoloConclusionAptitud != original.SoloConclusionAptitud)
+        // propietario cambió la de su tipo entre las dos lecturas), no se copia: error genérico, sin decir qué cambió en el
+        // otro Tenant. El bloqueo, más abajo, vuelve a exigir la misma marca.
+        if (archivo.SoloConclusionAptitud != original.SoloConclusionAptitud)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
 
         if (!OriginalesInbound.EsDelTenantDelContrato(archivo, tenantContratista))
@@ -341,7 +337,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         }
 
         Task<Result<Guid>> GuardarConOriginalVigenteAsync(
-            EvidenciaInbound.ArchivoCopiado? archivoCopiado, string? referenciaArchivoAutorizado) =>
+            EvidenciaInbound.ArchivoCopiado archivoCopiado, string? referenciaArchivoAutorizado) =>
             serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, referenciaArchivoAutorizado,
                 async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                     ? null : Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada),
@@ -360,7 +356,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                         return Result.Fallo<Guid>(enVentana);
                     if (!bloqueado.CoincidenCon(listado)
                         || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
-                        || (archivoCopiado is not null && !bloqueado.ArchivoCoincide))
+                        || !bloqueado.ArchivoCoincide)
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
                     // La materialización relee el veredicto con su fila bloqueada: un Deshacer concurrente o espera al
@@ -371,7 +367,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                         veredicto = await veredictos.ObtenerBloqueadoAsync(veredictoId, ct);
                         if (veredicto is null || VeredictoNoAplicable(veredicto, request, tenantContratista) is not null)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.NoAplicable);
-                        if (veredicto.HuellaOriginalSha256 != archivoCopiado?.HuellaSha256)
+                        if (veredicto.HuellaOriginalSha256 != archivoCopiado.HuellaSha256)
                             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
                     }
 
@@ -390,7 +386,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito(evidencia.Id);
-                }, cancellationToken, archivoCopiado is null ? null : () => conservarCopia = true);
+                }, cancellationToken, () => conservarCopia = true, original.SoloConclusionAptitud);
     }
 
     // Sin veredicto: el registro firme no entra en un par con un veredicto en ventana. Con veredicto: tiene que poder
@@ -460,7 +456,7 @@ public static class EvidenciaInboundErrores
         "EvidenciaInbound.TipoNoEncontrado", "No encontramos el tipo de documento seleccionado.");
 
     public static readonly Error FaltaConclusion = Error.Crear(
-        "EvidenciaInbound.FaltaConclusion", "Este tipo de documento solo admite la conclusión de aptitud: indícala.");
+        "EvidenciaInbound.FaltaConclusion", "Este tipo de documento lleva la conclusión de aptitud: indícala.");
 
     public static readonly Error ConclusionSobra = Error.Crear(
         "EvidenciaInbound.ConclusionSobra", "Solo un certificado de aptitud lleva conclusión de aptitud.");

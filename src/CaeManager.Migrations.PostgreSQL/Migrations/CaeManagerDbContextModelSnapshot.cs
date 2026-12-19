@@ -4323,7 +4323,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             PerfilDocumentoOficial = "Ninguno",
                             Requerido = "Si",
                             Sensibilidad = "CategoriaEspecialSalud",
-                            SoloConclusionAptitud = false,
+                            SoloConclusionAptitud = true,
                             TenantId = new Guid("00000000-0000-0000-0000-000000000001"),
                             TiposContratacionDeSerie = 15,
                             VerificacionIaActiva = false,
@@ -10972,7 +10972,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("EvidenciasInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_EvidenciasInbound_ArchivoSegunConclusion", "(\"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NULL AND \"HuellaSha256\" IS NULL AND \"ConclusionAptitud\" IS NOT NULL) OR (NOT \"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NOT NULL AND \"HuellaSha256\" IS NOT NULL AND \"ConclusionAptitud\" IS NULL)");
+                            t.HasCheckConstraint("CK_EvidenciasInbound_ArchivoSegunConclusion", "(\"SoloConclusionAptitud\" AND (\"ArchivoUrl\" IS NULL) = (\"HuellaSha256\" IS NULL) AND \"ConclusionAptitud\" IS NOT NULL) OR (NOT \"SoloConclusionAptitud\" AND \"ArchivoUrl\" IS NOT NULL AND \"HuellaSha256\" IS NOT NULL AND \"ConclusionAptitud\" IS NULL)");
 
                             t.HasCheckConstraint("CK_EvidenciasInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
 

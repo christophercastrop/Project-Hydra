@@ -858,7 +858,7 @@ public partial class ObtenerInformeCumplimientoInboundTests
             new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, tenantOrigenId, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
         if (asignar && trabajador is { } trabajadorId)

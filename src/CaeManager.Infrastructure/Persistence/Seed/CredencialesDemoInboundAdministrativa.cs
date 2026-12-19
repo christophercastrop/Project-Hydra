@@ -469,8 +469,8 @@ public static class CredencialesDemoInboundAdministrativa
                 sujetos[i] = new EvidenciaInbound.Sujeto(trabajador[0].Id, $"{trabajador[0].Nombre} {trabajador[0].Apellidos}".Trim(), trabajador[0].Dni);
             }
 
-            // Un tipo de salud no se lee; uno de solo conclusión de aptitud se lee pero su PDF nunca se copia (el producto
-            // registra solo la conclusión), así que el modo, que copia el PDF, no lo toma como original.
+            // Un tipo de salud no se lee; uno de solo conclusión de aptitud se lee, pero su evidencia exige una conclusión
+            // transcrita que este modo no tiene, así que no lo toma como original.
             var tiposTec = await dbContext.TiposDocumento
                 .Where(t => t.Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud && !t.SoloConclusionAptitud)
                 .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);

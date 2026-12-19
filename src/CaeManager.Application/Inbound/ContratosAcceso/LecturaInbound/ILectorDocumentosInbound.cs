@@ -108,7 +108,7 @@ public record AutorizacionInboundDto(
 /// <summary>Un Documento original del Tenant de la Empresa contratista. Sin <c>ArchivoUrl</c> a propósito.</summary>
 /// <param name="SoloConclusionAptitud">
 /// El tipo del original, en el catálogo del Tenant de la Empresa contratista, es de «solo conclusión de aptitud» (el único
-/// tipo de salud que la lectura deja pasar): su evidencia no lleva archivo, solo la conclusión transcrita.
+/// tipo de salud que la lectura deja pasar): su evidencia lleva la conclusión transcrita además de la copia.
 /// </param>
 /// <param name="TrabajadorId">Null en un Documento de la Empresa propia del Tenant de la Empresa contratista.</param>
 /// <param name="SubidoPorQuienLee">
@@ -148,7 +148,7 @@ public record DocumentoInboundDto(
 /// </param>
 /// <param name="SoloConclusionAptitud">
 /// El tipo del original es de «solo conclusión de aptitud» en el catálogo de su Tenant propietario, leído en la misma
-/// sentencia que da la apertura. El registro de evidencia lo compara con la marca del listado y nunca copia el binario de
-/// uno marcado.
+/// sentencia que da la apertura. El registro de evidencia lo compara con la marca del listado y, si no coinciden, no
+/// copia el binario.
 /// </param>
 public record ArchivoInboundDto(Guid DocumentoId, Guid TenantPropietarioId, string? ArchivoUrl, bool SoloConclusionAptitud);

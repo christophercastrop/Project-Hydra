@@ -264,10 +264,11 @@ public class TipoDocumento : EntidadConTenant
     /// <item>En el catálogo del Tenant propietario de la Empresa contratista, la lectura entre Tenants
     /// (<c>app_inbound_documentos_del_alcance</c>) deja leer los Documentos de este tipo, y solo de este tipo de salud:
     /// cualquier otro tipo <see cref="SensibilidadDocumental.CategoriaEspecialSalud"/>, el informe médico incluido, sigue
-    /// excluido. Que el binario de un tipo marcado sea de verdad un certificado es responsabilidad del Tenant propietario
-    /// que marca su tipo.</item>
-    /// <item>En el catálogo del Tenant del Cliente empresarial, una <c>EvidenciaInbound</c> de este tipo no lleva archivo,
-    /// solo la conclusión transcrita.</item>
+    /// excluido. El tipo inicial «Certificado de aptitud médica» nace marcado: el Cliente
+    /// empresarial siempre necesita ese certificado (Chris, 2026-12-19). Que el binario sea de verdad un certificado y no un
+    /// informe es responsabilidad del Tenant propietario que lo sube.</item>
+    /// <item>En el catálogo del Tenant del Cliente empresarial, una <c>EvidenciaInbound</c> de este tipo lleva la
+    /// conclusión transcrita además de la copia del archivo.</item>
     /// </list>
     /// </summary>
     public bool SoloConclusionAptitud { get; private set; }

@@ -23,10 +23,10 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 ///
 /// <para>
 /// <b>Restricción médica.</b> Una evidencia <see cref="SoloConclusionAptitud"/> (el tipo elegido lleva la marca o el
-/// original era de un tipo marcado) no lleva archivo ni huella y sí la conclusión transcrita; cualquier otra lleva
-/// archivo (copiado al almacenamiento del Tenant del Cliente empresarial, nunca la referencia del original) y su huella
-/// SHA-256, y ninguna conclusión. Lo garantiza <see cref="Registrar"/> y lo repite el CHECK
-/// <c>CK_EvidenciasInbound_ArchivoSegunConclusion</c>.
+/// original era de un tipo marcado) lleva además la conclusión transcrita; cualquier otra no lleva conclusión. Todas las
+/// nuevas llevan el archivo (copiado al almacenamiento del Tenant del Cliente empresarial, nunca la referencia del
+/// original) y su huella SHA-256: lo garantiza <see cref="Registrar"/>. Las de aptitud registradas antes del 2026-12-19 no
+/// tienen archivo ni huella y siguen siendo válidas, y el CHECK <c>CK_EvidenciasInbound_ArchivoSegunConclusion</c> las admite.
 /// </para>
 ///
 /// <para>
@@ -63,10 +63,10 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     public DateOnly FechaEmision { get; private set; }
     public DateOnly? FechaVencimiento { get; private set; }
 
-    /// <summary>Referencia del archivo copiado al almacenamiento del Tenant del Cliente empresarial. Null en una evidencia médica.</summary>
+    /// <summary>Referencia del archivo copiado al almacenamiento del Tenant del Cliente empresarial. Null solo en una evidencia médica anterior al 2026-12-19.</summary>
     public string? ArchivoUrl { get; private set; }
 
-    /// <summary>SHA-256 en hexadecimal minúsculo del binario copiado. Null en una evidencia médica.</summary>
+    /// <summary>SHA-256 en hexadecimal minúsculo del binario copiado. Null solo en una evidencia médica anterior al 2026-12-19.</summary>
     public string? HuellaSha256 { get; private set; }
 
     public bool SoloConclusionAptitud { get; private set; }
@@ -103,9 +103,9 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
     public sealed record ArchivoCopiado(string ArchivoUrl, string HuellaSha256);
 
     /// <summary>
-    /// Registra lo validado. <paramref name="soloConclusionAptitud"/> exige <paramref name="conclusion"/> y prohíbe
-    /// <paramref name="archivo"/>; lo contrario exige el archivo y prohíbe la conclusión. Una evidencia médica de un
-    /// Trabajador exige además su documento de identidad: el reconocimiento médico solo lleva conclusión, nombre y NIE.
+    /// Registra lo validado, siempre con su <paramref name="archivo"/>. <paramref name="soloConclusionAptitud"/> exige
+    /// además <paramref name="conclusion"/>; lo contrario la prohíbe. Una evidencia médica de un Trabajador exige también
+    /// su documento de identidad.
     /// Si se aporta el veredicto previo, se materializa en esta misma operación.
     /// </summary>
     public static EvidenciaInbound Registrar(
@@ -149,8 +149,6 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
 
         if (soloConclusionAptitud)
         {
-            if (archivo is not null)
-                throw new InvalidOperationException("Una evidencia de solo conclusión de aptitud no lleva archivo.");
             if (conclusion is null || !Enum.IsDefined(conclusion.Value))
                 throw new InvalidOperationException("Una evidencia de solo conclusión de aptitud lleva la conclusión transcrita.");
             if (sujeto.TrabajadorOrigenId is null)
@@ -159,17 +157,17 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
                 throw new InvalidOperationException(
                     "Una evidencia de solo conclusión de aptitud lleva el documento de identidad del Trabajador.");
         }
-        else
+        else if (conclusion is not null)
         {
-            if (conclusion is not null)
-                throw new InvalidOperationException("Solo una evidencia de solo conclusión de aptitud lleva conclusión.");
-            if (archivo is null)
-                throw new InvalidOperationException("La evidencia lleva el archivo copiado y su huella.");
-            if (string.IsNullOrWhiteSpace(archivo.ArchivoUrl) || archivo.ArchivoUrl.Length > LongitudMaximaArchivoUrl)
-                throw new ArgumentException("La referencia del archivo copiado no es válida.", nameof(archivo));
-            if (!EsHuellaSha256(archivo.HuellaSha256))
-                throw new ArgumentException("La huella debe ser un SHA-256 en hexadecimal minúsculo.", nameof(archivo));
+            throw new InvalidOperationException("Solo una evidencia de solo conclusión de aptitud lleva conclusión.");
         }
+
+        if (archivo is null)
+            throw new InvalidOperationException("La evidencia lleva el archivo copiado y su huella.");
+        if (string.IsNullOrWhiteSpace(archivo.ArchivoUrl) || archivo.ArchivoUrl.Length > LongitudMaximaArchivoUrl)
+            throw new ArgumentException("La referencia del archivo copiado no es válida.", nameof(archivo));
+        if (!EsHuellaSha256(archivo.HuellaSha256))
+            throw new ArgumentException("La huella debe ser un SHA-256 en hexadecimal minúsculo.", nameof(archivo));
 
         var evidencia = new EvidenciaInbound
         {
@@ -186,8 +184,8 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
             FechaVencimiento = fechaVencimiento,
             SoloConclusionAptitud = soloConclusionAptitud,
             ConclusionAptitud = conclusion,
-            ArchivoUrl = archivo?.ArchivoUrl,
-            HuellaSha256 = archivo?.HuellaSha256,
+            ArchivoUrl = archivo.ArchivoUrl,
+            HuellaSha256 = archivo.HuellaSha256,
             ValidadaPorUsuarioId = validadaPorUsuarioId,
             ValidadaEnUtc = validadaEnUtc,
             SubidoEnUtc = subidoEnUtc,
@@ -201,7 +199,7 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
                 || veredictoPrevio.DocumentoOrigenId != procedencia.DocumentoOrigenId
                 || veredictoPrevio.TenantOrigenId != procedencia.TenantOrigenId
                 || veredictoPrevio.TipoDocumentoId != tipoDocumentoId || veredictoPrevio.RegistradoPorUsuarioId != validadaPorUsuarioId
-                || veredictoPrevio.HuellaOriginalSha256 != archivo?.HuellaSha256
+                || veredictoPrevio.HuellaOriginalSha256 != archivo.HuellaSha256
                 || veredictoPrevio.FechaEmisionVista != fechaEmision || veredictoPrevio.FechaVencimientoVista != fechaVencimiento)
                 throw new InvalidOperationException("La evidencia no corresponde al veredicto previo.");
 

@@ -39,7 +39,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// de ese Trabajador, no escribe nada. Antes de escribir exige en el Tenant TCE un contrato activo y vigente, Participaciones
 /// vigentes vinculadas solo al Tenant TEC de la demo y la línea Inbound vigente. En el Tenant TEC comprueba la lectura para ese
 /// Trabajador (consentimiento sin revocar, ninguna revocación, confirmación Confirmado y asignación vigente y Confirmada por el
-/// Tenant TCE al contrato y a su Centro): por eso corre después de <see cref="ConfirmacionAsignacionesDemoSeeder"/>. Cada escritura va en el ámbito del Tenant que la posee: la comprobación de la lectura de B-09a2, la lectura de los Documentos originales y la corrección de vigencia del original de la Seguridad Social y la marca «solo conclusión de aptitud» de su tipo de aptitud médica, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
+/// Tenant TCE al contrato y a su Centro): por eso corre después de <see cref="ConfirmacionAsignacionesDemoSeeder"/>. Cada escritura va en el ámbito del Tenant que la posee: la comprobación de la lectura de B-09a2, la lectura de los Documentos originales y la corrección de vigencia del original de la Seguridad Social, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
 /// </para>
 /// </summary>
 public static class AccesoFisicoDemoSeeder
@@ -169,16 +169,6 @@ public static class AccesoFisicoDemoSeeder
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            // El certificado de aptitud es un tipo de salud: el contrato solo deja leerlo, y la base solo acepta su evidencia, si
-            // el Tenant TEC marcó su tipo como «solo conclusión de aptitud». Ningún tipo semilla nace marcado.
-            var tipoAptitud = await db.TiposDocumento.AsTracking().SingleAsync(t => t.Nombre == AptitudMedica, cancellationToken);
-            var originalAptitud = documentos.Single(d => d.TipoDocumentoId == tipoAptitud.Id && d.TrabajadorId == trabajadorId);
-            if (!documentosConEvidencia.Contains(originalAptitud.Id) && !tipoAptitud.SoloConclusionAptitud)
-            {
-                tipoAptitud.EstablecerSoloConclusionAptitud(true);
-                await db.SaveChangesAsync(cancellationToken);
-            }
-
             originales = documentos
                 .Select(d => (Tipo: tiposTec[d.TipoDocumentoId], DocumentoId: d.Id, d.FechaEmision, d.FechaVencimiento,
                     DeTrabajador: d.TrabajadorId != null))
@@ -226,7 +216,7 @@ public static class AccesoFisicoDemoSeeder
                 db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
                     Procedencia(original.DocumentoId), tiposTce[tipo], sujeto, original.Emision, original.Vencimiento,
                     soloConclusionAptitud, soloConclusionAptitud ? ConclusionAptitud.Apto : null,
-                    soloConclusionAptitud ? null : archivo, gestora.Id, ahora));
+                    archivo, gestora.Id, ahora));
             }
 
             RegistrarSiFalta(AptitudMedica, trabajador, soloConclusionAptitud: true);
