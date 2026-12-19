@@ -48,10 +48,31 @@ public class PresenciaEnHiloTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[role=status] p").TextContent.Should().Be("Otra persona también tiene abierta esta conversación."));
 
         otra.Escribiendo(true);
-        cut.WaitForAssertion(() => cut.Find("[role=status] p").TextContent.Should().Be("Otra persona está escribiendo una respuesta."));
+        cut.WaitForAssertion(() => cut.Find("[role=status] p").TextContent.Should().Be("Otra persona tiene una respuesta a medias en esta conversación."));
 
         otra.Dispose();
         cut.WaitForAssertion(() => cut.FindAll("p").Should().BeEmpty());
+    }
+
+    [Fact]
+    public void El_aviso_sale_en_el_idioma_de_quien_mira_y_no_en_el_de_quien_entra()
+    {
+        var cut = Pintar();
+
+        var propio = System.Globalization.CultureInfo.CurrentUICulture;
+        IEntradaEnConversacion otra;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = new("ca-ES");
+            otra = _presencia.Entrar(_tenant, _conversacion, Guid.NewGuid(), () => { });
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = propio;
+        }
+
+        using (otra)
+            cut.WaitForAssertion(() => cut.Find("[role=status] p").TextContent.Should().Be("Otra persona también tiene abierta esta conversación."));
     }
 
     [Fact]

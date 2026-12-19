@@ -13,6 +13,6 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="EstaMirando" xml:space="preserve"><value>{0} también tiene abierta esta conversación.</value></data>
-  <data name="EstaEscribiendo" xml:space="preserve"><value>{0} está escribiendo una respuesta.</value></data>
+  <data name="EstaEscribiendo" xml:space="preserve"><value>{0} tiene una respuesta a medias en esta conversación.</value></data>
   <data name="OtraPersona" xml:space="preserve"><value>Otra persona</value></data>
 </root>

@@ -70,6 +70,25 @@ public class MigrarConversacionACorreoCommandHandlerTests
     }
 
     [Fact]
+    public async Task Si_otra_persona_ya_contesto_no_migra_hasta_que_se_relee_el_hilo()
+    {
+        var conversacion = CrearConversacionWhatsAppConVentanaCerrada();
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "cae@cliente.com", "<p>La primera.</p>");
+        AgregarBuzonHabilitado();
+
+        var sinVerla = await CrearHandler().Handle(
+            new MigrarConversacionACorreoCommand(conversacion.Id, "cliente@ejemplo.com", "<p>La segunda.</p>", SalientesVistos: 0), CancellationToken.None);
+
+        sinVerla.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _graphClient.VecesEnviado.Should().Be(0);
+
+        (await CrearHandler().Handle(
+            new MigrarConversacionACorreoCommand(conversacion.Id, "cliente@ejemplo.com", "<p>La segunda.</p>", SalientesVistos: 1), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        _graphClient.VecesEnviado.Should().Be(1);
+    }
+
+    [Fact]
     public async Task La_migracion_deja_una_fila_de_salida_con_el_destinatario_enmascarado()
     {
         var conversacion = CrearConversacionWhatsAppConVentanaCerrada();

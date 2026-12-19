@@ -59,6 +59,24 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
     }
 
     [Fact]
+    public async Task Si_otra_persona_ya_contesto_no_llama_a_meta_hasta_que_se_relee_el_hilo()
+    {
+        var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.WhatsApp, "+34686543364", "La primera");
+
+        var sinVerla = await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", SalientesVistos: 0), CancellationToken.None);
+
+        sinVerla.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _whatsApp.EnviosRealizados.Should().BeEmpty();
+
+        (await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", SalientesVistos: 1), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        _whatsApp.EnviosRealizados.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Bloquea_el_envio_fuera_de_la_ventana_de_24_horas_sin_llamar_a_meta()
     {
         var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-25));

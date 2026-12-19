@@ -58,7 +58,7 @@ public record MensajeDetalleDto(
     IReadOnlyList<AdjuntoDetalleDto> Adjuntos, SugerenciaVisitaDetalleDto? SugerenciaVisita,
     IReadOnlyList<SugerenciaGestionDetalleDto> SugerenciasGestion, EstadoEntregaMensaje? EstadoEntrega = null, string? ErrorEntrega = null,
     MotivoRuidoMensaje MotivoRuido = MotivoRuidoMensaje.Ninguno, bool RuidoConfirmadoManualmente = false,
-    bool TieneSoloRepeticionesPendientes = false);
+    bool TieneSoloRepeticionesPendientes = false, bool EsAutomatico = false);
 
 /// <summary>El correo y el rol proceden del hilo. La referencia a Centro o Trabajador exige alcance de lectura,
 /// y la referencia a Empresa o Subcontrata exige alcance de gestión.</summary>
@@ -185,7 +185,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var mensajesCrudos = await comunicacionesContext.Mensajes
             .Where(m => m.ConversacionId == request.Id)
             .OrderBy(m => m.FechaUtc)
-            .Select(m => new { m.Id, m.Direccion, m.Canal, m.Remitente, m.CuerpoHtml, m.FechaUtc, m.EstadoEntrega, m.ErrorEntrega })
+            .Select(m => new { m.Id, m.Direccion, m.Canal, m.Remitente, m.CuerpoHtml, m.FechaUtc, m.EstadoEntrega, m.ErrorEntrega, m.EsAutomatico })
             .ToListAsync(cancellationToken);
 
         var adjuntosPorMensaje = (await comunicacionesContext.AdjuntosMensaje
@@ -301,7 +301,7 @@ public class ObtenerConversacionPorIdQueryHandler(
                     sugerenciasGestionPorMensaje.GetValueOrDefault(m.Id, []), m.EstadoEntrega, m.ErrorEntrega,
                     clasificacion?.Motivo ?? MotivoRuidoMensaje.Ninguno,
                     clasificacion?.ConfirmadaManualmente ?? false,
-                    soloRepeticionesPorMensaje.GetValueOrDefault(m.Id));
+                    soloRepeticionesPorMensaje.GetValueOrDefault(m.Id), m.EsAutomatico);
             })
             .ToList();
 

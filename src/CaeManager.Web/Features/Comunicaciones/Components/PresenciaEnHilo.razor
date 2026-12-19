@@ -1,4 +1,4 @@
-@* Quién más tiene abierta esta conversación y si está escribiendo. Solo avisa: lo que impide una segunda respuesta es la
+@* Quién más tiene abierta esta conversación y si tiene una respuesta a medias. Solo avisa: lo que impide una segunda respuesta es la
    comprobación del servidor al enviar (RespuestasSinVer). Sin nadie más no pinta nada. *@
 @using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Presencia
@@ -32,6 +32,7 @@
     private IReadOnlyDictionary<Guid, string> _nombres = new Dictionary<Guid, string>();
     private IAvisoSeleccionRetirada? _avisoRetirada;
     private bool _retirada;
+    private ExecutionContext? _contextoPropio;
 
     protected override void OnInitialized()
     {
@@ -52,6 +53,7 @@
             if (TenantActual.TenantId is not { } tenantId || await UsuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId) return;
             // La página se retiró, cambió de conversación o perdió el Tenant mientras se leía quién es.
             if (_retirada || conversacionId != ConversacionId || _conversacionDeLaEntrada != conversacionId || TenantActual.TenantId != tenantId) return;
+            _contextoPropio = ExecutionContext.Capture();
             _entrada = Presencia.Entrar(tenantId, conversacionId, usuarioId, AlCambiar);
             _entrada.Escribiendo(Escribiendo);
             await ActualizarAsync();
@@ -61,8 +63,12 @@
         _entrada?.Escribiendo(Escribiendo);
     }
 
-    // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar.
-    private void AlCambiar() => _ = InvokeAsync(ActualizarAsync);
+    // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar, y con el idioma y el contexto de quien mira.
+    private void AlCambiar()
+    {
+        if (_contextoPropio is { } propio) ExecutionContext.Run(propio, _ => _ = InvokeAsync(ActualizarAsync), null);
+        else _ = InvokeAsync(ActualizarAsync);
+    }
 
     private async Task ActualizarAsync()
     {
