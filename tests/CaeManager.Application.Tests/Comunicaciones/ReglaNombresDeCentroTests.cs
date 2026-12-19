@@ -56,6 +56,20 @@ public class ReglaNombresDeCentroTests
     }
 
     [Fact]
+    public void Un_nombre_oficial_corto_en_disputa_quita_la_propuesta_y_nunca_la_salva()
+    {
+        var t4 = Centro("T4");
+        var sur = Centro("T4 Sur");
+        var otroT4 = Centro("T4");
+
+        ReglaNombresDeCentro.Confirmar(t4.Id, "Entramos en T4 Sur", [t4, sur]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(t4.Id, "Entramos en T4", [t4, otroT4]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(t4.Id, "Entramos en T4", [t4, sur]).Should().Be(t4.Id);
+        ReglaNombresDeCentro.Confirmar(sur.Id, "Entramos en T4 Sur", [t4, sur]).Should().Be(sur.Id);
+        ReglaNombresDeCentro.Confirmar(sur.Id, "Vamos a la de siempre", [Centro("A"), Centro("A"), sur]).Should().Be(sur.Id, "una «a» no es una mención");
+    }
+
+    [Fact]
     public void El_nombre_oficial_manda_sobre_un_no_confundir_que_dice_lo_mismo()
     {
         var centro = Centro("Río Claro", noConfundir: ["rio claro", "Río Claro Alto"]);
@@ -73,7 +87,16 @@ public class ReglaNombresDeCentroTests
         ReglaNombresDeCentro.RevelaUnNombreApuntado("No es Monte Alto", "Entramos el lunes", [centro]).Should().BeTrue();
         ReglaNombresDeCentro.RevelaUnNombreApuntado("Visita a Río Claro", "Entramos en RIO CLARO", [centro]).Should().BeFalse();
         ReglaNombresDeCentro.RevelaUnNombreApuntado("Visita a Planta Norte", "Entramos el lunes", [centro]).Should().BeFalse();
+        ReglaNombresDeCentro.RevelaUnNombreApuntado("Visita a Monte Alto", "Entramos el lunes", [centro, Centro("Monte Alto")])
+            .Should().BeFalse("es el nombre oficial de otro candidato");
     }
+
+    [Theory]
+    [InlineData("Visita a PTR Norte", "Entramos el lunes", true)]
+    [InlineData("Visita a P.T.R. Norte", "Entramos en PTR Norte", false)]
+    [InlineData("Visita a PTR Nor", "Entramos el lunes", false)]
+    public void Unas_siglas_con_puntos_o_sin_ellos_son_el_mismo_nombre(string resumen, string correo, bool revela) =>
+        ReglaNombresDeCentro.RevelaUnNombreApuntado(resumen, correo, [Centro("Planta", ["P.T.R. Norte"])]).Should().Be(revela);
 
     [Fact]
     public void Un_nombre_compartido_junto_a_uno_que_es_solo_suyo_si_decide()

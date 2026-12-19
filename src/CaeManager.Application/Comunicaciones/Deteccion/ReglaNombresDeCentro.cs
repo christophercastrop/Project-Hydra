@@ -11,7 +11,8 @@ namespace CaeManager.Application.Comunicaciones.Deteccion;
 /// <item>el correo usa un nombre que comparten otros dos o más Centros candidatos, aunque el propuesto no lo tenga;</item>
 /// <item>el correo usa un nombre apuntado como «no confundir con» en el Centro propuesto, salvo que sea su nombre oficial.</item>
 /// </list>
-/// Los nombres con menos de <see cref="CentroAlias.MinimoLetrasONumeros"/> letras o números no cuentan.
+/// Un nombre con menos de <see cref="CentroAlias.MinimoLetrasONumeros"/> letras o números no cuenta, salvo el oficial de un
+/// Centro («T4»), que solo sirve para quitar la propuesta cuando se solapa con otro nombre, nunca para mantenerla.
 /// Compara palabras enteras, sin acentos, mayúsculas ni signos (<see cref="CentroAlias.Normalizar"/>).
 /// </summary>
 public static class ReglaNombresDeCentro
@@ -26,7 +27,7 @@ public static class ReglaNombresDeCentro
         // Al Centro se le puede cambiar el nombre por uno que estaba apuntado como «no confundir»: manda el oficial.
         var oficial = CentroAlias.Normalizar(centro.Nombre);
         var parecidos = Normalizados(centro.NoConfundirCon).Where(n => n != oficial).SelectMany(n => Apariciones(texto, n)).ToList();
-        var deOtros = candidatos.Where(c => c.Id != centro.Id).SelectMany(NombresDe).GroupBy(n => n, StringComparer.Ordinal).ToList();
+        var deOtros = candidatos.Where(c => c.Id != centro.Id).SelectMany(c => NombresDe(c).Append(CentroAlias.Normalizar(c.Nombre)).Where(n => n.Length > 0).Distinct()).GroupBy(n => n, StringComparer.Ordinal).ToList();
         var ajenos = deOtros.SelectMany(n => Apariciones(texto, n.Key)).Concat(parecidos).ToList();
 
         // Decide por su Centro la aparición de un nombre suyo que ningún nombre ajeno pisa. Si se pisan, solo manda el
@@ -36,20 +37,42 @@ public static class ReglaNombresDeCentro
         if (propios.Where(p => !propios.Any(otra => otra.ContieneYEsMasLarga(p))).Any(p => ajenos.Where(p.Pisa).All(p.ContieneYEsMasLarga)))
             return propuesto;
 
-        var compartidoPorOtros = deOtros.Any(n => n.Count() > 1 && Apariciones(texto, n.Key).Any());
-        return propios.Count > 0 || parecidos.Count > 0 || compartidoPorOtros ? null : propuesto;
+        var compartidoPorOtros = deOtros.Any(n => n.Count() > 1 && CentroAlias.EsSuficiente(n.Key) && Apariciones(texto, n.Key).Any());
+        var oficialCortoEnDisputa = !CentroAlias.EsSuficiente(oficial) && Apariciones(texto, oficial).Any(p => ajenos.Any(p.Pisa));
+        return propios.Count > 0 || parecidos.Count > 0 || compartidoPorOtros || oficialCortoEnDisputa ? null : propuesto;
     }
 
     /// <summary>
     /// Si el texto que escribió la IA dice un nombre apuntado por el equipo que el correo no dice. Esos nombres son
     /// internos: una sugerencia sin Centro la lee quien ve el hilo, aunque no vea el Centro del que salió el nombre.
+    /// No cuenta el que es además nombre oficial de un candidato. «PTR Norte» y «P.T.R. Norte» son el mismo; un nombre
+    /// abreviado o dicho a medias no se reconoce.
     /// </summary>
     public static bool RevelaUnNombreApuntado(string textoIa, string textoCorreo, IReadOnlyList<CentroCandidatoVisitaDto> candidatos)
     {
         var escrito = Palabras(textoIa);
         var correo = Palabras(textoCorreo);
+        var oficiales = candidatos.Select(c => CentroAlias.Normalizar(c.Nombre)).ToHashSet(StringComparer.Ordinal);
         return candidatos.SelectMany(c => Normalizados([.. c.OtrosNombres ?? [], .. c.NoConfundirCon ?? []]))
-            .Any(n => Apariciones(escrito, n).Any() && !Apariciones(correo, n).Any());
+            .Where(n => !oficiales.Contains(n)).Select(n => n.Replace(" ", string.Empty))
+            .Any(n => DiceJunto(escrito, n) && !DiceJunto(correo, n));
+    }
+
+    /// <summary>Si unas palabras seguidas, pegadas, dan el nombre entero.</summary>
+    private static bool DiceJunto(string[] palabras, string nombreSinEspacios)
+    {
+        for (var i = 0; i < palabras.Length; i++)
+        {
+            var resto = nombreSinEspacios.AsSpan();
+            for (var j = i; j < palabras.Length && resto.StartsWith(palabras[j], StringComparison.Ordinal); j++)
+            {
+                resto = resto[palabras[j].Length..];
+                if (resto.IsEmpty)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static string[] Palabras(string texto) =>
@@ -66,6 +89,8 @@ public static class ReglaNombresDeCentro
     private static IEnumerable<Aparicion> Apariciones(string[] texto, string nombre)
     {
         var palabras = nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (palabras.Length == 0)
+            yield break;
         for (var i = 0; i + palabras.Length <= texto.Length; i++)
             if (texto.AsSpan(i, palabras.Length).SequenceEqual(palabras))
                 yield return new Aparicion(i, i + palabras.Length);
