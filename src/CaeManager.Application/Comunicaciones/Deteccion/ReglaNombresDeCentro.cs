@@ -44,7 +44,7 @@ public static class ReglaNombresDeCentro
 
     /// <summary>
     /// Si el texto que escribió la IA dice un nombre apuntado por el equipo que el correo no dice. Esos nombres son
-    /// internos: una sugerencia sin Centro la lee quien ve el hilo, aunque no vea el Centro del que salió el nombre.
+    /// internos: quien lee la sugerencia de un Centro puede no ver el otro candidato del que salió el nombre.
     /// No cuenta el que es además nombre oficial de un candidato. «PTR Norte» y «P.T.R. Norte» son el mismo; un nombre
     /// abreviado o dicho a medias no se reconoce.
     /// </summary>

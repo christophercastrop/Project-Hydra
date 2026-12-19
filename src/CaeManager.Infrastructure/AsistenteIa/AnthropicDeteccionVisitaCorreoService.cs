@@ -216,13 +216,12 @@ public class AnthropicDeteccionVisitaCorreoService(
                     "DeteccionVisitaCorreo.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático."));
             }
 
-            var centroId = detectado.CentroId is not null
+            var centroPropuesto = detectado.CentroId is not null
                 && Guid.TryParse(detectado.CentroId, out var idParseado)
                 && centrosDisponibles.Any(c => c.Id == idParseado)
                     ? idParseado
                     : (Guid?)null;
-            var centroPropuesto = centroId;
-            centroId = ReglaNombresDeCentro.Confirmar(centroPropuesto, correo.Texto, centrosDisponibles);
+            var centroId = ReglaNombresDeCentro.Confirmar(centroPropuesto, correo.Texto, centrosDisponibles);
 
             var fechaInicio = DateOnly.TryParse(detectado.FechaInicio, out var inicioParseado) ? inicioParseado : (DateOnly?)null;
             var fechaFin = DateOnly.TryParse(detectado.FechaFin, out var finParseado) ? finParseado : (DateOnly?)null;
@@ -234,10 +233,9 @@ public class AnthropicDeteccionVisitaCorreoService(
             var confianzaCentro = centroId is null ? 0 : Math.Clamp(detectado.ConfianzaCentro, 0, 100);
             var confianzaFechas = Math.Clamp(detectado.ConfianzaFechas, 0, 100);
 
-            // Sin Centro, la sugerencia la lee quien vea el hilo, también si después se asigna a otro Cliente empresarial: el
-            // resumen no puede hablar del Centro descartado ni decir un nombre interno. Sin resumen, el llamador pone uno genérico.
+            // Con Centro, el resumen tampoco dice los nombres apuntados en otros candidatos, que quien la lee quizá no vea. Sin
+            // Centro no se usa nunca: SugerenciaVisitaCorreo compone el suyo.
             var resumen = detectado.Resumen is null
-                || centroPropuesto != centroId
                 || ReglaNombresDeCentro.RevelaUnNombreApuntado(detectado.Resumen, correo.Texto, centrosDisponibles)
                     ? null
                     : correo.Restaurar(detectado.Resumen);

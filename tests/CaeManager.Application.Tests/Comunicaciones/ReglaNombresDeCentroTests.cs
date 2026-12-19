@@ -63,6 +63,10 @@ public class ReglaNombresDeCentroTests
         var otroT4 = Centro("T4");
 
         ReglaNombresDeCentro.Confirmar(t4.Id, "Entramos en T4 Sur", [t4, sur]).Should().BeNull();
+        var a1 = Centro("A1");
+        ReglaNombresDeCentro.Confirmar(a1.Id, "Entramos en A1 Norte", [a1, Centro("A1 Norte")]).Should().BeNull();
+        var a = Centro("A", noConfundir: ["Planta Norte II"]);
+        ReglaNombresDeCentro.Confirmar(a.Id, "Vamos a Planta Norte II", [a]).Should().BeNull("la preposición no nombra al Centro «A»");
         ReglaNombresDeCentro.Confirmar(t4.Id, "Entramos en T4", [t4, otroT4]).Should().BeNull();
         ReglaNombresDeCentro.Confirmar(t4.Id, "Entramos en T4", [t4, sur]).Should().Be(t4.Id);
         ReglaNombresDeCentro.Confirmar(sur.Id, "Entramos en T4 Sur", [t4, sur]).Should().Be(sur.Id);

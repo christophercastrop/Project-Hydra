@@ -155,17 +155,22 @@ public class GateNivel0EnDeteccionesDeIngestaTests
     }
 
     /// <summary>
-    /// La sugerencia sin Centro la lee quien ve el hilo, y el hilo puede pasar a otro Cliente empresarial. Lo que queda
-    /// guardado cuando se descarta el Centro es un texto genérico, así que quien lo recibe no lee nada del anterior.
+    /// La sugerencia sin Centro la lee quien ve el hilo, y el hilo puede pasar a otro Cliente empresarial. El
+    /// detector devuelve aquí un resumen de la IA que sí habla del Centro: no puede llegar a quien recibe el hilo, se
+    /// escriba como se escriba el nombre.
     /// </summary>
-    [Fact]
-    public async Task Al_reasignar_el_hilo_la_sugerencia_sin_Centro_solo_dice_un_texto_generico()
+    [Theory]
+    [InlineData("Visita a Río Claro")]
+    [InlineData("Visita a Ríos Claros")]
+    [InlineData("Visita a Río, sector Claro")]
+    [InlineData("Visita al Centro del Cliente")]
+    public async Task Al_reasignar_el_hilo_la_sugerencia_sin_Centro_no_dice_nada_de_lo_que_escribio_la_IA(string resumenIa)
     {
         var conversacion = new Conversacion("Acceso", ClienteId);
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@ejemplo.test", "<p>Entramos el lunes.</p>");
         var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
         var servicio = new SugerenciaVisitaCorreoService(
-            new CentrosQueryContextEspia(CentroDelCliente()), new DeteccionVisitaConCentroDescartado(), repositorio,
+            new CentrosQueryContextEspia(CentroDelCliente()), new DeteccionVisitaSinCentro(resumenIa), repositorio,
             new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
             new LoggerRecolector<SugerenciaVisitaCorreoService>());
         await servicio.ProcesarAsync(conversacion.Mensajes.Single(), ClienteId, CancellationToken.None);
@@ -184,16 +189,17 @@ public class GateNivel0EnDeteccionesDeIngestaTests
 
         leida.Should().NotBeNull("sin Centro no hay cartera que la oculte: por eso importa lo que dice");
         leida!.CentroId.Should().BeNull();
-        leida.Resumen.Should().Be("El correo parece solicitar una visita.");
+        leida.Resumen.Should().Be("El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.");
+        leida.FechaInicio.Should().Be(new DateOnly(2026, 10, 26), "las fechas se siguen proponiendo");
     }
 
-    /// <summary>Lo que devuelve el detector cuando la regla descarta el Centro: sin Centro y sin resumen.</summary>
-    private sealed class DeteccionVisitaConCentroDescartado : IDeteccionVisitaCorreoService
+    /// <summary>El detector no resuelve el Centro, pero la IA sí ha escrito un resumen.</summary>
+    private sealed class DeteccionVisitaSinCentro(string resumenIa) : IDeteccionVisitaCorreoService
     {
         public Task<Result<DeteccionVisitaCorreoDto>> DetectarAsync(
             string cuerpoMensaje, IReadOnlyList<CentroCandidatoVisitaDto> centrosDisponibles, DateOnly fechaReferencia,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(true, null, null, null, null, 80, 0, 0)));
+            Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(true, null, new DateOnly(2026, 10, 26), null, resumenIa, 80, 0, 70)));
     }
 
     private sealed class DeteccionVisitaCapturadora : IDeteccionVisitaCorreoService

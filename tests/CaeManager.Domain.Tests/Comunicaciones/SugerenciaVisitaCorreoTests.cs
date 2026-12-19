@@ -39,6 +39,20 @@ public class SugerenciaVisitaCorreoTests
         sugerencia.FechaFinSugerida.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(null, null, "El correo parece solicitar una visita. Falta elegir el Centro.")]
+    [InlineData("2026-10-26", null, "El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.")]
+    [InlineData("2026-10-26", "2026-10-26", "El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.")]
+    [InlineData("2026-10-26", "2026-10-28", "El correo parece solicitar una visita del 26/10/2026 al 28/10/2026. Falta elegir el Centro.")]
+    [InlineData(null, "2026-10-28", "El correo parece solicitar una visita hasta el 28/10/2026. Falta elegir el Centro.")]
+    public void Sin_Centro_el_resumen_dice_las_fechas_y_nada_de_lo_que_escribio_la_IA(string? inicio, string? fin, string esperado)
+    {
+        DateOnly? Fecha(string? texto) => texto is null ? null : DateOnly.Parse(texto, System.Globalization.CultureInfo.InvariantCulture);
+
+        new SugerenciaVisitaCorreo(Guid.NewGuid(), null, Fecha(inicio), Fecha(fin), "Visita a Río Claro", 90, 0, 90)
+            .Resumen.Should().Be(esperado);
+    }
+
     [Fact]
     public void Rechaza_pertenecer_a_un_mensaje_vacio()
     {
