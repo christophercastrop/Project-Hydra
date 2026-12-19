@@ -1308,6 +1308,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         // Comunicaciones (P2 #26): apagado por defecto — ver ComunicacionesOptions.
         services.Configure<ComunicacionesOptions>(configuration.GetSection(ComunicacionesOptions.SeccionConfiguracion));
+        services.AddSingleton<CaeManager.Application.Common.IDisponibilidadComunicaciones, DisponibilidadComunicaciones>();
         // Fase G: mismo "Comunicaciones" — ver ComunicacionesRemitenteOptions (Application.Common).
         services.Configure<ComunicacionesRemitenteOptions>(configuration.GetSection(ComunicacionesRemitenteOptions.SeccionConfiguracion));
         services.Configure<CaeManager.Application.Comunicaciones.CalendariosOperadorCaeOptions>(
