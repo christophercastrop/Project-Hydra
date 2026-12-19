@@ -54,6 +54,11 @@
     border-color: color-mix(in srgb, var(--color-danger-700) 35%, transparent);
 }
 
+.porteria-anterior {
+    background-color: var(--color-surface-subtle);
+    color: var(--color-text);
+}
+
 .porteria-veredicto {
     margin: 0;
     font: var(--font-heading-lg);
