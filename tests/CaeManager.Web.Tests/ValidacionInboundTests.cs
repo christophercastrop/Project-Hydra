@@ -54,6 +54,18 @@ public class ValidacionInboundTests : BunitContext
     private static Task Pulsar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
         cut.FindAll("button").First(b => b.TextContent.Trim() == texto).ClickAsync(new());
 
+    [Fact]
+    public void Un_historial_leido_y_vacio_dice_que_no_hay_versiones_anteriores()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+
+        var historial = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA)).Find(".vd-historial");
+
+        historial.QuerySelector("summary")!.TextContent.Trim().Should().Be("Historial (0)");
+        historial.QuerySelector("p")!.TextContent.Trim().Should().Be("Este documento no tiene versiones anteriores.");
+    }
+
     // ---------------------------------------------------------------- Documentos por validar (tarjeta 10)
 
     [Fact]
