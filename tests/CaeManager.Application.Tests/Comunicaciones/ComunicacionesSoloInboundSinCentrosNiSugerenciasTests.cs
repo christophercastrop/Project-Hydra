@@ -158,7 +158,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
     [InlineData("GestorCae", ClaseAliasCentro.OtroNombre, 1)]
     [InlineData("GestorCae", ClaseAliasCentro.NoConfundir, 0)]
     [InlineData("Cliente", ClaseAliasCentro.OtroNombre, 0)]
-    public async Task La_bandeja_encuentra_por_un_nombre_apuntado_solo_a_quien_puede_leerlo(string rol, ClaseAliasCentro clase, int esperados)
+    [InlineData(null, ClaseAliasCentro.OtroNombre, 0)]
+    public async Task La_bandeja_encuentra_por_un_nombre_apuntado_solo_a_quien_puede_leerlo(string? rol, ClaseAliasCentro clase, int esperados)
     {
         var escenario = new Escenario();
         var mensaje = escenario.HiloConEmpresaYMensaje();
@@ -324,10 +325,10 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         public void NombreApuntado(Centro centro, string texto, ClaseAliasCentro clase) => _centros.ListaCentrosAlias.Add(
             new CentroAlias(centro.Id, texto, clase, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
 
-        public ObtenerConversacionesQueryHandler Bandeja(string rolNotaInterna = "GestorCae") => new(
+        public ObtenerConversacionesQueryHandler Bandeja(string? rolNotaInterna = "GestorCae") => new(
             new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), _centros,
             new GestionesVacias(), new VisitasVacias(), Alcance(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
-            new SinTenant(), politicaNotaInterna: PoliticaNotaInternaPruebas.Con(rolNotaInterna));
+            new SinTenant(), politicaNotaInterna: rolNotaInterna is null ? null : PoliticaNotaInternaPruebas.Con(rolNotaInterna));
     }
 
     private sealed class VisitasVacias : IVisitasQueryContext

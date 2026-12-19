@@ -28,7 +28,8 @@ public static class ReglaNombresDeCentro
         // Decide por su Centro la aparición de un nombre suyo que ningún nombre ajeno pisa. Si se pisan, solo manda el
         // suyo cuando contiene entero al ajeno: «Planta Norte II» no nombra a «Planta Norte». Si son iguales, si el ajeno
         // lo contiene o si solo comparten alguna palabra, no se sabe a cuál se refiere el correo.
-        if (propios.Any(p => ajenos.Where(p.Pisa).All(p.ContieneYEsMasLarga)))
+        // De los suyos cuentan los más largos: «Planta» dentro de «Planta Norte» no es otra mención.
+        if (propios.Where(p => !propios.Any(otra => otra.ContieneYEsMasLarga(p))).Any(p => ajenos.Where(p.Pisa).All(p.ContieneYEsMasLarga)))
             return propuesto;
 
         return propios.Count > 0 || parecidos.Count > 0 ? null : propuesto;

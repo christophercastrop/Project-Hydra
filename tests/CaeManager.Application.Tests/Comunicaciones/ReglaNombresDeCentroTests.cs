@@ -107,6 +107,15 @@ public class ReglaNombresDeCentroTests
         ReglaNombresDeCentro.Confirmar(norte.Id, "Entramos en Planta Norte", [norte]).Should().Be(norte.Id);
     }
 
+    [Fact]
+    public void Un_nombre_corto_dentro_de_otro_suyo_en_disputa_no_decide()
+    {
+        var norte = Centro("Planta Norte", ["Planta"], noConfundir: ["Norte II"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Entramos en Planta Norte II", [norte]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(norte.Id, "A la Planta, no a Norte II", [norte]).Should().Be(norte.Id);
+    }
+
     /// <summary>El correo llega en NFKC: «2ª» ya es «2a».</summary>
     [Fact]
     public void Un_parecido_con_ordinal_frena_tambien_con_el_texto_ya_preparado()
