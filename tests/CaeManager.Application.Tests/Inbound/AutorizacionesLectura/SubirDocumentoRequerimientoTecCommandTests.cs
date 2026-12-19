@@ -1113,6 +1113,31 @@ public class SubirDocumentoRequerimientoTecCommandTests
         sinIdentificar.Should().BeGreaterThan(0, "control: hay filas con un original vigente que no se identifica");
     }
 
+    [Theory]
+    [InlineData("acceso en revisión")]
+    [InlineData("acceso validado")]
+    [InlineData("acceso rechazado")]
+    [InlineData("acceso incompleto")]
+    [InlineData("pago en revisión")]
+    [InlineData("pago validado")]
+    [InlineData("pago rechazado")]
+    [InlineData("pago incompleto")]
+    public async Task La_subida_prospera_si_lo_unico_que_cambia_es_que_la_revision_queda_conservada(string decision)
+    {
+        var (acceso, original, decidir) = PrepararDecisiones("único");
+        decidir(decision);
+        var (handler, mediador, _) = Montar();
+        var abierta = await ComoLaPantallaAsync(mediador, Subida(acceso, _asignado.Id));
+        abierta.Corregir.Should().NotBeNull();
+        var fila = _veredictosCorreccion!.Filas.Single();
+        _veredictosCorreccion.Filas[0] = fila with { Revisiones = fila.Revisiones!.Select(r => r with { Conservada = true }).ToList() };
+
+        var resultado = await handler.Handle(abierta, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(original.Id);
+    }
+
     [Fact]
     public void Conservar_una_revision_tras_un_reingreso_no_es_una_decision_nueva()
     {

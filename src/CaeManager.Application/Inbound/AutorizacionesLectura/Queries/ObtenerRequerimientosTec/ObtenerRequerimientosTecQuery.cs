@@ -160,14 +160,14 @@ public sealed record RequerimientoTecDto(
     /// Es el único punto que pone la decisión observada: toda acción (validar, corregir, renovar o subsanar el pago) pasa por él.
     /// </summary>
     public OriginalParaCorreccionTec? OriginalParaCotejo =>
-        OriginalSustituible is not { } original ? null
+        OriginalSustituible?.SinConservada() is not { } original ? null
         : Veredicto is { Estado: EstadoVeredictoTec.Aceptada } aceptacion
             ? original with
             {
                 Decision = DecisionDelOriginal,
                 AceptacionObservada = (aceptacion.DocumentoOrigenId, aceptacion.FechaVeredictoUtc),
                 EsRenovacion = DebeRenovar && RechazoSustituta is null,
-                SubsanacionPago = this.SubsanacionPago
+                SubsanacionPago = this.SubsanacionPago is { } pago ? pago with { Conservada = false } : null
             }
             : original with { Decision = DecisionDelOriginal };
 
@@ -197,6 +197,13 @@ public sealed record OriginalParaCorreccionTec(Guid DocumentoId, Guid Version)
     public RechazoParaSubsanarTec? Rechazo { get; init; }
     /// <summary>Una nueva versión durante la revalidación conserva la evidencia anterior. Se vuelve a cotejar la revisión al subir.</summary>
     public RevisionNivelTecDto? RevisionPendiente { get; init; }
+
+    /// <summary>La referencia se compara por igualdad, y <c>Conservada</c> cambia con un reingreso sin decisión del Tenant TCE.</summary>
+    internal OriginalParaCorreccionTec SinConservada() => this with
+    {
+        RevisionPendiente = RevisionPendiente is { } pendiente ? pendiente with { Conservada = false } : null,
+        Rechazo = Rechazo is { Revision: { } revision } rechazo ? rechazo with { Revision = revision with { Conservada = false } } : Rechazo
+    };
 }
 
 /// <summary>
