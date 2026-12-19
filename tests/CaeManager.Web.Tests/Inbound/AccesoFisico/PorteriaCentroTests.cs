@@ -659,6 +659,8 @@ public class PorteriaCentroTests : BunitContext
         resultado.GetAttribute("data-anterior").Should().Be("si");
         resultado.QuerySelector(".porteria-veredicto")!.TextContent.Should().StartWith("Credencial anterior: ");
         resultado.ClassList.Should().NotContain("porteria-verde", "un «Puede entrar» anterior no se pinta como el actual");
+        if (anterior == ResultadoComprobacionCredencial.NoAutorizado)
+            resultado.ClassList.Should().Contain("porteria-rojo", "el rojo anterior sigue sin dejar pasar");
         cut.FindAll("[data-pieza=porteria-codigo-sin-comprobar]").Should().ContainSingle();
         cut.FindAll("[data-accion^=registrar-]").Should().NotBeEmpty().And.OnlyContain(b => b.HasAttribute("disabled"));
 

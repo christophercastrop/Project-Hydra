@@ -49,7 +49,7 @@
     <value>Credencial anterior: {0}</value>
   </data>
   <data name="CodigoSinComprobar" xml:space="preserve">
-    <value>Hi ha un altre codi sense comprovar. Prem Comprovar o esborra’l per registrar amb la credencial anterior.</value>
+    <value>Hi ha un altre codi sense comprovar. Prem Comprovar o esborra'l.</value>
   </data>
   <data name="CodigoVacio" xml:space="preserve">
     <value>Llegeix una credencial o escriu-ne el codi.</value>

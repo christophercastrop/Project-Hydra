@@ -49,7 +49,7 @@
     <value>Credencial anterior: {0}</value>
   </data>
   <data name="CodigoSinComprobar" xml:space="preserve">
-    <value>Hay otro código sin comprobar. Pulsa Comprobar o bórralo para registrar con la credencial anterior.</value>
+    <value>Hay otro código sin comprobar. Pulsa Comprobar o bórralo.</value>
   </data>
   <data name="CodigoVacio" xml:space="preserve">
     <value>Lee una credencial o escribe su código.</value>
