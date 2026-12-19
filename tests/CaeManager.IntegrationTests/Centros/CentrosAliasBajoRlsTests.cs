@@ -135,14 +135,30 @@ public class CentrosAliasBajoRlsTests : IAsyncLifetime
         (await PuedeAsync("cae_app_aprovisionamiento", "SELECT")).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task El_listado_no_encuentra_por_un_no_confundir_ni_si_se_pide_sin_nombres_apuntados()
+    {
+        _runtime.CentrosAlias.Add(new CentroAlias(
+            _centroPropio, "Monte Alto", ClaseAliasCentro.NoConfundir, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+        await _runtime.SaveChangesAsync();
+        var handler = Listado("GestorCae");
+
+        (await handler.Handle(new ObtenerCentrosQuery("monte alto", null), CancellationToken.None)).Elementos.Should().BeEmpty();
+        (await handler.Handle(new ObtenerCentrosQuery("rio claro", null, BuscarPorNombresApuntados: false), CancellationToken.None))
+            .Elementos.Should().BeEmpty();
+        (await handler.Handle(new ObtenerCentrosQuery("rio claro", null), CancellationToken.None)).Elementos.Should().ContainSingle("control");
+    }
+
+    private ObtenerCentrosQueryHandler Listado(string rol) => new(_runtime, _runtime, new AlcanceDatosServiceFalso(),
+        new CalculoEstadoCentroService(_runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime),
+        new CaeManager.Application.EstadoMaterializado.LectorEstadoCentros(_runtime), PoliticaNotaInternaPruebas.Con(rol));
+
     [Theory]
     [InlineData("GestorCae", 1)]
     [InlineData("Cliente", 0)]
     public async Task El_listado_encuentra_por_un_nombre_apuntado_solo_a_quien_puede_leerlos(string rol, int esperados)
     {
-        var handler = new ObtenerCentrosQueryHandler(_runtime, _runtime, new AlcanceDatosServiceFalso(),
-            new CalculoEstadoCentroService(_runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime),
-            new CaeManager.Application.EstadoMaterializado.LectorEstadoCentros(_runtime), PoliticaNotaInternaPruebas.Con(rol));
+        var handler = Listado(rol);
 
         (await handler.Handle(new ObtenerCentrosQuery("rio claro", null), CancellationToken.None)).Elementos.Should().HaveCount(esperados);
         (await handler.Handle(new ObtenerCentrosQuery("planta norte", null), CancellationToken.None)).Elementos.Should().ContainSingle();

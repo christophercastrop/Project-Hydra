@@ -24,7 +24,7 @@ public static class CentrosApiEndpoints
                 new ObtenerCentrosQuery(
                     busqueda, clienteId,
                     Pagina: ApiV1.Pagina(pagina), TamanoPagina: ApiV1.TamanoPagina(tamanoPagina),
-                    ConIncidencias: esSoporte),
+                    ConIncidencias: esSoporte, BuscarPorNombresApuntados: esSoporte),
                 cancellationToken);
             return esSoporte ? Results.Ok(resultado) : Results.Ok(CentroApiListaDto.DesdeInterno(resultado));
         }).RequiereAlcanceIntegracion(AlcancesIntegracion.CentrosLeer);

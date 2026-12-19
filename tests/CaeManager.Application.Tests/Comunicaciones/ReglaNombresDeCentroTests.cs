@@ -78,6 +78,35 @@ public class ReglaNombresDeCentroTests
         ReglaNombresDeCentro.Confirmar(segunda.Id, "Entramos en Planta Norte", [segunda]).Should().BeNull();
     }
 
+    [Fact]
+    public void Un_nombre_compartido_no_decide_aunque_contenga_uno_que_es_solo_suyo()
+    {
+        var a = Centro("Zona Franca", ["Zona Franca Barcelona"]);
+        var b = Centro("Nave ZF", ["Zona Franca Barcelona"]);
+
+        ReglaNombresDeCentro.Confirmar(a.Id, "Visita a Zona Franca Barcelona", [a, b]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(a.Id, "Visita a Zona Franca", [a, b]).Should().Be(a.Id);
+    }
+
+    [Fact]
+    public void El_nombre_mas_largo_de_otro_Centro_no_nombra_al_corto()
+    {
+        var norte = Centro("Planta Norte", ["Polígono Sur"]);
+        var segunda = Centro("Planta Norte II", ["Polígono Sur"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Planta Norte II, Polígono Sur", [norte, segunda]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(segunda.Id, "Planta Norte II, Polígono Sur", [norte, segunda]).Should().Be(segunda.Id);
+    }
+
+    [Fact]
+    public void Un_parecido_que_solo_comparte_una_palabra_con_el_nombre_tambien_frena()
+    {
+        var norte = Centro("Planta Norte", noConfundir: ["Norte II"]);
+
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Entramos en Planta Norte II", [norte]).Should().BeNull();
+        ReglaNombresDeCentro.Confirmar(norte.Id, "Entramos en Planta Norte", [norte]).Should().Be(norte.Id);
+    }
+
     /// <summary>El correo llega en NFKC: «2ª» ya es «2a».</summary>
     [Fact]
     public void Un_parecido_con_ordinal_frena_tambien_con_el_texto_ya_preparado()

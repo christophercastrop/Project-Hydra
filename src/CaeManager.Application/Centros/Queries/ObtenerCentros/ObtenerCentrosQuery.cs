@@ -45,13 +45,18 @@ namespace CaeManager.Application.Centros.Queries.ObtenerCentros;
 /// cumplimiento (la exportación a Excel) lo pone a <c>false</c> y, en un Tenant completo, no calcula nada. Con <c>false</c>
 /// <c>Recuentos</c> puede venir vacío: no es un Centro sin incidencias.
 /// </param>
+/// <param name="BuscarPorNombresApuntados">
+/// La búsqueda encuentra también por los otros nombres que apuntó el equipo, si quien busca puede leerlos. La API lo pone a
+/// <c>false</c> para la Clave de Integración del Tenant: entra con rol Consulta, que sí los lee, y son notas internas.
+/// </param>
 [AreaDelEncargo("Centros")]
 public record ObtenerCentrosQuery(
     string? Busqueda, Guid? ClienteId, EstadoCentro? Estado = null,
     string? OrdenarPor = null, bool Descendente = false, int Pagina = 1, int TamanoPagina = 20,
     Guid? CentroId = null, Guid? EmpresaId = null,
     IReadOnlyCollection<EstadoCentro>? Estados = null, bool ConRecuentosPorEstado = false,
-    bool ConResumenPorGrupo = false, bool ConIncidencias = true)
+    bool ConResumenPorGrupo = false, bool ConIncidencias = true,
+    bool BuscarPorNombresApuntados = true)
     : IRequest<ResultadoPaginado<CentroListaDto>>;
 
 /// <param name="CumplimientoPorcentaje">
@@ -197,7 +202,7 @@ public class ObtenerCentrosQueryHandler(
         {
             var busqueda = request.Busqueda;
             // Encontrar por un nombre apuntado lo revela: solo para quien puede leerlos (ObtenerAliasDeCentroQuery).
-            var leeOtrosNombres = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
+            var leeOtrosNombres = request.BuscarPorNombresApuntados && await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
             var otrosNombres = centrosContext.CentrosAlias.Where(a => leeOtrosNombres && a.Clase == ClaseAliasCentro.OtroNombre);
             consulta = consulta.Where(x => TextoDeBusqueda.Contiene(x.centro.Nombre, busqueda)
                 || otrosNombres.Any(a => a.CentroId == x.centro.Id && TextoDeBusqueda.Contiene(a.Texto, busqueda))

@@ -129,6 +129,42 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         centros.Consultas.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Cada_Centro_candidato_llega_con_sus_otros_nombres_y_sus_no_confundir_sin_cruzarse()
+    {
+        var centro = CentroDelCliente();
+        var centros = new CentrosQueryContextEspia(centro);
+        CentroAlias Nombre(Guid centroId, string texto, ClaseAliasCentro clase) =>
+            new(centroId, texto, clase, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow);
+        centros.Alias.AddRange([
+            Nombre(centro.Id, "Río Claro", ClaseAliasCentro.OtroNombre), Nombre(centro.Id, "Monte Alto", ClaseAliasCentro.NoConfundir),
+            Nombre(Guid.NewGuid(), "De otro Centro", ClaseAliasCentro.OtroNombre)]);
+        var deteccion = new DeteccionVisitaCapturadora();
+        var servicio = new SugerenciaVisitaCorreoService(
+            centros, deteccion, new SugerenciaVisitaRepositorioQueLanzaSiSeInvoca(),
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+
+        await servicio.ProcesarAsync(MensajeEntrante(), ClienteId, CancellationToken.None);
+
+        var candidato = deteccion.Candidatos.Should().ContainSingle().Subject;
+        candidato.OtrosNombres.Should().Equal("Río Claro");
+        candidato.NoConfundirCon.Should().Equal("Monte Alto");
+    }
+
+    private sealed class DeteccionVisitaCapturadora : IDeteccionVisitaCorreoService
+    {
+        public IReadOnlyList<CentroCandidatoVisitaDto> Candidatos { get; private set; } = [];
+
+        public Task<Result<DeteccionVisitaCorreoDto>> DetectarAsync(
+            string cuerpoMensaje, IReadOnlyList<CentroCandidatoVisitaDto> centrosDisponibles, DateOnly fechaReferencia,
+            CancellationToken cancellationToken = default)
+        {
+            Candidatos = centrosDisponibles;
+            return Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(false, null, null, null, null, 0, 0, 0)));
+        }
+    }
+
     // ─────────────────────────── Sugerencia de gestión ───────────────────────────
 
     [Fact]
@@ -437,7 +473,9 @@ public class GateNivel0EnDeteccionesDeIngestaTests
             }
         }
 
-        public IQueryable<CentroAlias> CentrosAlias => new TestAsyncQueryable<CentroAlias>(Array.Empty<CentroAlias>().AsQueryable());
+        public List<CentroAlias> Alias { get; } = [];
+
+        public IQueryable<CentroAlias> CentrosAlias => new TestAsyncQueryable<CentroAlias>(Alias.AsQueryable());
 
         public IQueryable<CanalGestionDocumental> CanalesGestionDocumental =>
             new TestAsyncQueryable<CanalGestionDocumental>(new List<CanalGestionDocumental>().AsQueryable());

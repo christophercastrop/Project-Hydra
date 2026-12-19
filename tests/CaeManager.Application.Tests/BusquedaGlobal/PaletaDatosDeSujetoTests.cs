@@ -60,9 +60,12 @@ public class PaletaDatosDeSujetoTests
         _centros.ListaCentros.Add(centro);
         _centros.ListaCentrosAlias.Add(new CentroAlias(
             centro.Id, "Río Claro", ClaseAliasCentro.OtroNombre, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+        _centros.ListaCentrosAlias.Add(new CentroAlias(
+            centro.Id, "Monte Alto", ClaseAliasCentro.NoConfundir, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
         var buscador = Buscador(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro.Id]), rol);
 
         (await buscador.Handle(new BuscarGlobalQuery("Río Claro"), CancellationToken.None)).Centros.Should().HaveCount(loEncuentra ? 1 : 0);
+        (await buscador.Handle(new BuscarGlobalQuery("Monte Alto"), CancellationToken.None)).Centros.Should().BeEmpty("es el nombre de otro sitio");
         (await buscador.Handle(new BuscarGlobalQuery("Planta"), CancellationToken.None)).Centros.Should().ContainSingle();
     }
 
