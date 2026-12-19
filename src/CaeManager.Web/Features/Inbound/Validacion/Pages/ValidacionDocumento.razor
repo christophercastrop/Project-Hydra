@@ -266,6 +266,14 @@
                     <div class="vd-aviso-propio" role="alert">@TextosValidacion["SubidoPorTi"] @TextosValidacion["SubidoPorTiQuienValida"]</div>
                 }
 
+                @if (doc.EsNuevaVersion)
+                {
+                    <div class="vd-nota-version" role="note">
+                        <strong>@TextosValidacion["NuevaVersion"]</strong>
+                        <p>@TextosValidacion["NuevaVersionDetalle"]</p>
+                    </div>
+                }
+
                 <section class="vd-bloque">
                     <h3 class="vd-h3">@TextosValidacion["EmpresaContratista"]</h3>
                     <p class="vd-valor">@doc.EmpresaContratista <span class="vd-mut">@TextoProcedencia(doc.RolEmpresaContratista)</span></p>

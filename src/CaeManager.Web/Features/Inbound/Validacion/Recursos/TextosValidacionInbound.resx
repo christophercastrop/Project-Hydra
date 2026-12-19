@@ -90,6 +90,12 @@
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no está en tu catálogo de tipos de documento: no se puede registrar el veredicto todavía.</value>
   </data>
+  <data name="NuevaVersion" xml:space="preserve">
+    <value>Nueva versión</value>
+  </data>
+  <data name="NuevaVersionDetalle" xml:space="preserve">
+    <value>Sustituye a un documento ya validado. El anterior sigue contando mientras revisas este, si no ha caducado.</value>
+  </data>
   <data name="SubidoPorTi" xml:space="preserve">
     <value>Lo subiste tú: lo valida otra persona.</value>
   </data>

@@ -218,6 +218,26 @@ public class ValidacionInboundConBackendTests : BunitContext
         return _mediador.Cola.Select(d => Fila(d.DocumentoOrigenId)).Order().ToArray();
     }
 
+    [Fact]
+    public void La_cola_y_el_documento_senalan_solo_la_nueva_version_de_uno_ya_validado()
+    {
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocA, "Ana Pérez") with { NuevaVersionEnRevision = true });
+        _mediador.Cola.Add(Pendiente(DocB, "Luis Gil"));
+
+        EnIdioma("es-ES", () =>
+        {
+            var cola = Render<DocumentosPorValidar>();
+            cola.Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain("Nueva versión");
+            cola.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContain("Nueva versión");
+
+            var nota = Detalle(DocA).Find(".vd-nota-version").TextContent;
+            nota.Should().Contain("Sustituye a un documento ya validado.").And.Contain("si no ha caducado");
+            Detalle(DocB).FindAll(".vd-nota-version").Should().BeEmpty();
+        });
+        EnIdioma("ca-ES", () => Detalle(DocA).Find(".vd-nota-version").TextContent.Should().Contain("Substitueix un document ja validat."));
+    }
+
     private const string EstadoPagina = ".paginador[role=group][aria-label='Páginas de documentos por validar'] [role=status]";
 
     [Fact]
