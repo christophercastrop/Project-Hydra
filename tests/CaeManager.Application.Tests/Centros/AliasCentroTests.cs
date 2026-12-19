@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Centros.Commands.AnadirAliasCentro;
 using CaeManager.Application.Centros.Commands.QuitarAliasCentro;
 using CaeManager.Application.Centros.Queries.ObtenerAliasDeCentro;
@@ -6,6 +7,7 @@ using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Centros;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Centros;
@@ -18,6 +20,7 @@ public class AliasCentroTests
     private readonly Centro _centro = new(Guid.NewGuid(), Guid.NewGuid(), "Planta Norte");
     private readonly RepositorioFalso _alias = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly DescarteCambiosPendientesFalso _descarte = new();
 
     private Task<Domain.Common.Result> AnadirAsync(
         string texto, ClaseAliasCentro clase = ClaseAliasCentro.OtroNombre, AlcanceDatosServiceFalso? alcance = null, bool conAutor = true)
@@ -25,7 +28,7 @@ public class AliasCentroTests
         var centros = new CentroRepositorioFalso();
         centros.Centros.Add(_centro);
         return new AnadirAliasCentroCommandHandler(
-                centros, _alias, alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(conAutor ? Autor : null), _unitOfWork)
+                centros, _alias, alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(conAutor ? Autor : null), _unitOfWork, _descarte)
             .Handle(new AnadirAliasCentroCommand(_centro.Id, texto, clase, OrigenAliasCentro.Correo), CancellationToken.None);
     }
 
@@ -59,6 +62,23 @@ public class AliasCentroTests
 
         (await AnadirAsync("RIO CLARO")).EsExitoso.Should().BeTrue();
         _alias.Lista.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_lo_apunta_a_la_vez_se_dice_y_no_quedan_cambios_pendientes()
+    {
+        _unitOfWork.ExcepcionAlGuardar = new DbUpdateException("índice único", new ErrorDeBase("23505"));
+
+        (await AnadirAsync("Río Claro")).Error.Codigo.Should().Be("CentroAlias.ApuntadoALaVez");
+        _descarte.VecesDescartado.Should().Be(1);
+
+        _unitOfWork.ExcepcionAlGuardar = new DbUpdateException("otro fallo", new ErrorDeBase("23503"));
+        await FluentActions.Awaiting(() => AnadirAsync("Nave 3")).Should().ThrowAsync<DbUpdateException>();
+    }
+
+    private sealed class ErrorDeBase(string estado) : DbException("error de base")
+    {
+        public override string SqlState => estado;
     }
 
     [Fact]

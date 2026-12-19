@@ -175,7 +175,8 @@ public record CentroListaDto(
 /// </summary>
 public class ObtenerCentrosQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, ILectorEstadoCentros lectorEstado)
+    IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, ILectorEstadoCentros lectorEstado,
+    IPoliticaNotaInterna politicaNotaInterna)
     : IRequestHandler<ObtenerCentrosQuery, ResultadoPaginado<CentroListaDto>>
 {
     public async Task<ResultadoPaginado<CentroListaDto>> Handle(ObtenerCentrosQuery request, CancellationToken cancellationToken)
@@ -195,7 +196,9 @@ public class ObtenerCentrosQueryHandler(
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
         {
             var busqueda = request.Busqueda;
-            var otrosNombres = centrosContext.CentrosAlias.Where(a => a.Clase == ClaseAliasCentro.OtroNombre);
+            // Encontrar por un nombre apuntado lo revela: solo para quien puede leerlos (ObtenerAliasDeCentroQuery).
+            var leeOtrosNombres = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
+            var otrosNombres = centrosContext.CentrosAlias.Where(a => leeOtrosNombres && a.Clase == ClaseAliasCentro.OtroNombre);
             consulta = consulta.Where(x => TextoDeBusqueda.Contiene(x.centro.Nombre, busqueda)
                 || otrosNombres.Any(a => a.CentroId == x.centro.Id && TextoDeBusqueda.Contiene(a.Texto, busqueda))
                 || (x.centro.CodigoCentro != null && TextoDeBusqueda.Contiene(x.centro.CodigoCentro, busqueda))

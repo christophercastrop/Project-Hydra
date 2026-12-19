@@ -79,7 +79,8 @@ public class CentroAlias : EntidadConTenant
 
     /// <summary>
     /// Palabras en mayúsculas, sin acentos ni signos y separadas por un espacio: «Ctra. Nave-2» y «CTRA NAVE 2» son el
-    /// mismo nombre. Un texto que no es Unicode válido (medio emoji) devuelve vacío: no es un nombre.
+    /// mismo nombre. También lo son «Nave 2ª» y «Nave 2a»: el correo que se compara llega con esos signos ya convertidos.
+    /// Un texto que no es Unicode válido (medio emoji) devuelve vacío: no es un nombre.
     /// </summary>
     public static string Normalizar(string? texto)
     {
@@ -89,7 +90,7 @@ public class CentroAlias : EntidadConTenant
         string descompuesto;
         try
         {
-            descompuesto = texto.Normalize(NormalizationForm.FormD);
+            descompuesto = texto.Normalize(NormalizationForm.FormKD);
         }
         catch (ArgumentException)
         {

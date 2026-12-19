@@ -44,7 +44,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             // Los nombres que el equipo apunta en un Centro son del Tenant propietario del Centro, con la misma política por
             // Tenant que el resto de sus tablas. El runtime los lee, los apunta y los quita; nunca los cambia, así que no hay
-            // UPDATE. Ni Soporte TALVEG ni aprovisionamiento tienen acceso.
+            // UPDATE. Soporte TALVEG solo los lee, como el resto de datos del Centro: las búsquedas de Centros consultan esta
+            // tabla, y sin el permiso fallarían enteras en una Sesión Privilegiada. Aprovisionamiento no tiene acceso.
             migrationBuilder.Sql("""
                 ALTER TABLE public."CentrosAlias" ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE ONLY public."CentrosAlias" FORCE ROW LEVEL SECURITY;
@@ -53,6 +54,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
                 REVOKE ALL ON TABLE public."CentrosAlias" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
                 GRANT SELECT, INSERT, DELETE ON TABLE public."CentrosAlias" TO cae_app_runtime;
+                GRANT SELECT ON TABLE public."CentrosAlias" TO cae_app_soporte;
                 """);
         }
 

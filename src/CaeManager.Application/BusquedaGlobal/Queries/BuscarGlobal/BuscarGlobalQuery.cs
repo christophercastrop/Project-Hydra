@@ -82,7 +82,7 @@ public class BuscarGlobalQueryHandler(
     ITrabajadoresQueryContext trabajadoresContext,
     IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext,
     IVehiculosQueryContext vehiculosContext, IProyectosQueryContext proyectosContext,
-    IAlcanceDatosService alcanceDatos, ISender sender) : IRequestHandler<BuscarGlobalQuery, ResultadoBusquedaGlobalDto>
+    IAlcanceDatosService alcanceDatos, ISender sender, IPoliticaNotaInterna politicaNotaInterna) : IRequestHandler<BuscarGlobalQuery, ResultadoBusquedaGlobalDto>
 {
     private const int LimitePorCategoria = 5;
 
@@ -117,7 +117,9 @@ public class BuscarGlobalQueryHandler(
         // Centro y Trabajador SÍ tienen ficha propia (Centro 360, Trabajador
         // 360) — a diferencia de Empresa/Documento, que siguen enlazando al
         // listado con filtro porque no la tienen todavía.
-        var otrosNombres = centrosContext.CentrosAlias.Where(a => a.Clase == ClaseAliasCentro.OtroNombre);
+        // Encontrar por un nombre apuntado lo revela: solo para quien puede leerlos (ObtenerAliasDeCentroQuery).
+        var leeOtrosNombres = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
+        var otrosNombres = centrosContext.CentrosAlias.Where(a => leeOtrosNombres && a.Clase == ClaseAliasCentro.OtroNombre);
         var centros = await centrosContext.Centros
             .Where(c => centroIdsVisibles == null || centroIdsVisibles.Contains(c.Id))
             .Where(c => documento == null && (c.Nombre.ToUpper().Contains(terminoMayus)

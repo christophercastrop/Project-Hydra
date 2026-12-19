@@ -21,15 +21,16 @@ public static class ReglaNombresDeCentro
 
         var texto = $" {CentroAlias.Normalizar(textoCorreo)} ";
 
-        // Se quitan primero los parecidos: «Planta Norte II» contiene «Planta Norte», y sin quitarlo parecería que el
-        // correo nombra al Centro propuesto.
-        var sinParecidos = texto;
-        foreach (var parecido in Normalizados(centro.NoConfundirCon).OrderByDescending(p => p.Length))
-            sinParecidos = Quitar(sinParecidos, parecido);
-        var usaUnParecido = !string.Equals(sinParecidos, texto, StringComparison.Ordinal);
+        // Manda el nombre más largo: «Planta Norte II» contiene «Planta Norte», y quien escribe el largo no está nombrando el
+        // corto. Vale en los dos sentidos, porque el largo puede ser el del Centro propuesto o el del parecido.
+        var propios = NombresDe(centro).ToList();
+        var parecidos = Normalizados(centro.NoConfundirCon).ToList();
+        bool Usa(string nombre, IEnumerable<string> masLargos) =>
+            masLargos.OrderByDescending(l => l.Length).Aggregate(texto, Quitar).Contains($" {nombre} ", StringComparison.Ordinal);
 
+        var usaUnParecido = parecidos.Any(p => Usa(p, propios.Where(n => n.Length > p.Length)));
         var nombresDeOtros = candidatos.Where(c => c.Id != centro.Id).SelectMany(NombresDe).ToHashSet(StringComparer.Ordinal);
-        var usados = NombresDe(centro).Where(n => sinParecidos.Contains($" {n} ", StringComparison.Ordinal)).ToList();
+        var usados = propios.Where(n => Usa(n, parecidos.Where(p => p.Length >= n.Length))).ToList();
 
         if (usados.Any(n => !nombresDeOtros.Contains(n)))
             return propuesto;

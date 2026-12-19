@@ -1,3 +1,5 @@
+using CaeManager.Application.Centros;
+using CaeManager.Application.Centros.Queries.ObtenerCentros;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
@@ -117,6 +119,33 @@ public class CentrosAliasBajoRlsTests : IAsyncLifetime
 
         (await cambiar.Should().ThrowAsync<PostgresException>())
             .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    /// <summary>Sin este permiso, cualquier búsqueda de Centros fallaría entera en una Sesión Privilegiada de Soporte TALVEG.</summary>
+    [Fact]
+    public async Task Soporte_TALVEG_los_lee_y_no_los_toca()
+    {
+        async Task<bool> PuedeAsync(string rol, string permiso) => await _propietario.Database
+            .SqlQuery<bool>($"""SELECT has_table_privilege({rol}, 'public."CentrosAlias"', {permiso}) AS "Value" """).SingleAsync();
+
+        (await PuedeAsync("cae_app_soporte", "SELECT")).Should().BeTrue();
+        (await PuedeAsync("cae_app_soporte", "INSERT")).Should().BeFalse();
+        (await PuedeAsync("cae_app_soporte", "UPDATE")).Should().BeFalse();
+        (await PuedeAsync("cae_app_soporte", "DELETE")).Should().BeFalse();
+        (await PuedeAsync("cae_app_aprovisionamiento", "SELECT")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("GestorCae", 1)]
+    [InlineData("Cliente", 0)]
+    public async Task El_listado_encuentra_por_un_nombre_apuntado_solo_a_quien_puede_leerlos(string rol, int esperados)
+    {
+        var handler = new ObtenerCentrosQueryHandler(_runtime, _runtime, new AlcanceDatosServiceFalso(),
+            new CalculoEstadoCentroService(_runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime, _runtime),
+            new CaeManager.Application.EstadoMaterializado.LectorEstadoCentros(_runtime), PoliticaNotaInternaPruebas.Con(rol));
+
+        (await handler.Handle(new ObtenerCentrosQuery("rio claro", null), CancellationToken.None)).Elementos.Should().HaveCount(esperados);
+        (await handler.Handle(new ObtenerCentrosQuery("planta norte", null), CancellationToken.None)).Elementos.Should().ContainSingle();
     }
 
     private sealed class TenantActualPorAmbito : ITenantActual

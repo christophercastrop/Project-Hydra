@@ -13,6 +13,8 @@ public class CentroAliasTests
     [InlineData("  Ctra. Nave-2 ", "CTRA NAVE 2")]
     [InlineData("Río Claro (Planta)", "RIO CLARO PLANTA")]
     [InlineData("P.T.R.", "P T R")]
+    [InlineData("Planta 2ª Fase", "PLANTA 2A FASE")]
+    [InlineData("Nave Nº 3", "NAVE NO 3")]
     [InlineData("...", "")]
     [InlineData(null, "")]
     public void Normaliza_en_palabras_sin_acentos_ni_signos(string? texto, string esperado) =>

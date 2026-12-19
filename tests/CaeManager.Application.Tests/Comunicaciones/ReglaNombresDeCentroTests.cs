@@ -70,6 +70,24 @@ public class ReglaNombresDeCentroTests
     }
 
     [Fact]
+    public void El_nombre_completo_del_Centro_no_es_el_parecido_mas_corto_que_contiene()
+    {
+        var segunda = Centro("Planta Norte II", noConfundir: ["Planta Norte"]);
+
+        ReglaNombresDeCentro.Confirmar(segunda.Id, "Entramos en Planta Norte II", [segunda]).Should().Be(segunda.Id);
+        ReglaNombresDeCentro.Confirmar(segunda.Id, "Entramos en Planta Norte", [segunda]).Should().BeNull();
+    }
+
+    /// <summary>El correo llega en NFKC: «2ª» ya es «2a».</summary>
+    [Fact]
+    public void Un_parecido_con_ordinal_frena_tambien_con_el_texto_ya_preparado()
+    {
+        var planta = Centro("Planta", noConfundir: ["Planta 2ª Fase"]);
+
+        ReglaNombresDeCentro.Confirmar(planta.Id, "Entramos en Planta 2a Fase", [planta]).Should().BeNull();
+    }
+
+    [Fact]
     public void Compara_palabras_enteras()
     {
         var norte = Centro("Planta Norte", noConfundir: ["Norte I"]);

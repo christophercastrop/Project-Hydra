@@ -81,7 +81,7 @@ public class ObtenerCentrosCaminoConEstadoTests
     private ObtenerCentrosQueryHandler Handler() => new(
         _centros, _empresas,
         new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [.. _visibles, _deOtroTenant.Id]),
-        new CalculoSinCausas(), new LectorFijo(_estados));
+        new CalculoSinCausas(), new LectorFijo(_estados), CaeManager.Application.Tests.Common.PoliticaNotaInternaPruebas.Con("GestorCae"));
 
     public static TheoryData<string?, int> ColumnasPorOrden => new()
     {

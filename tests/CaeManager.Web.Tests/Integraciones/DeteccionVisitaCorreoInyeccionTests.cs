@@ -307,12 +307,12 @@ public sealed class DeteccionVisitaCorreoInyeccionTests
     public async Task Los_nombres_apuntados_viajan_enmascarados_y_solo_si_el_Centro_los_tiene()
     {
         var manejador = new ManejadorQueCaptura(RespuestaModelo(RespuestaNeutra));
-        var conNombres = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Nave 912 345 679"], ["Planta Este Bis"]);
+        var conNombres = new CentroCandidatoVisitaDto(Guid.NewGuid(), "Planta Este", ["Nave 912 345 679", "Nave de 12 345 678 Z", "Nave １２３４５６７８Ｚ"], ["Planta Este Bis"]);
 
         await Servicio(manejador).DetectarAsync("Entran el lunes", [conNombres, Norte], Hoy);
 
         var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
-        usuario.Should().NotContain("345 679").And.Contain("Nave [TEL_1]").And.Contain("Planta Este Bis").And.Contain("Planta Norte");
+        usuario.Should().NotContain("345 679").And.NotContain("345 678").And.NotContain("12345678").And.NotContain("１２３４").And.Contain("Nave [TEL_1]").And.Contain("Planta Este Bis").And.Contain("Planta Norte");
         Apariciones(usuario, "otrosNombres").Should().Be(1, "Planta Norte no tiene nombres apuntados");
         Apariciones(usuario, "noConfundirCon").Should().Be(1);
     }

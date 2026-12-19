@@ -1,9 +1,11 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Centros.Commands.AnadirAliasCentro;
 
@@ -44,7 +46,8 @@ public class AnadirAliasCentroCommandHandler(
     ICentroAliasRepository repositorio,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<AnadirAliasCentroCommand, Result>
 {
     public async Task<Result> Handle(AnadirAliasCentroCommand request, CancellationToken cancellationToken)
@@ -77,8 +80,21 @@ public class AnadirAliasCentroCommandHandler(
                 "CentroAlias.Demasiados", $"Un Centro admite {CentroAlias.MaximoPorCentro} nombres como máximo. Quita alguno que ya no uses."));
 
         repositorio.Agregar(new CentroAlias(centro.Id, request.Texto, request.Clase, request.Origen, usuarioId, DateTime.UtcNow));
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (excepcion.InnerException is DbException { SqlState: ViolacionDeUnicidad })
+        {
+            // Otra persona apuntó ese nombre a la vez. No se da por hecho: puede haberlo apuntado con la otra clase.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo(Error.Crear(
+                "CentroAlias.ApuntadoALaVez", "Otra persona acaba de apuntar ese nombre. Vuelve a abrir la ficha para verlo."));
+        }
 
         return Result.Exito();
     }
+
+    // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests).
+    private const string ViolacionDeUnicidad = "23505";
 }

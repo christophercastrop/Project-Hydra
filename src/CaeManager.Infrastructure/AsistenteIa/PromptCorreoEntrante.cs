@@ -162,6 +162,23 @@ internal static partial class PromptCorreoEntrante
         return enmascarado with { Texto = RegexDocumentoResidual().Replace(enmascarado.Texto, OcultarSiEsDocumento) };
     }
 
+    /// <summary>
+    /// Los nombres que acompañan al correo, con el mismo tratamiento que él y con su misma tabla de marcadores: quien apunta
+    /// un nombre de Centro puede escribir en él un documento de identidad con espacios o en ancho completo.
+    /// </summary>
+    public static IReadOnlyList<string> PrepararNombres(
+        TextoEnmascarado correo, IReadOnlyList<string> nombres, IEnumerable<string> camposDeLaRespuesta)
+    {
+        var campos = camposDeLaRespuesta.ToList();
+        var limpios = nombres
+            .Select(n => PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(
+                NeutralizadorTextoExterno.RepararSustitutos(n ?? string.Empty).Normalize(NormalizationForm.FormKC), campos)))
+            .ToList();
+        return EnmascaradorIdentificadores.EnmascararConTablaDe(correo, limpios)
+            .Select(n => RegexDocumentoResidual().Replace(n, OcultarSiEsDocumento))
+            .ToList();
+    }
+
     private static string OcultarSiEsDocumento(Match coincidencia)
     {
         // Con palabra clave (DNI, NIF, NIE) no hay duda de qué es.

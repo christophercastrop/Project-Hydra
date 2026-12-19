@@ -53,7 +53,7 @@ public class BuscarGlobalSinDniTests : IAsyncLifetime
 
         await using var contexto = CrearContexto();
         var handler = new BuscarGlobalQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-            new AlcanceDatosServiceFalso(empresaIds: [], clienteIds: [], subcontrataIds: []), new MediadorSinEstadoDocumental());
+            new AlcanceDatosServiceFalso(empresaIds: [], clienteIds: [], subcontrataIds: []), new MediadorSinEstadoDocumental(), CaeManager.IntegrationTests.PoliticaNotaInternaPruebas.Con("GestorCae"));
         var fuera = await handler.Handle(new BuscarGlobalQuery("B12345674"), CancellationToken.None);
         fuera.Empresas.Should().BeEmpty();
     }
@@ -75,7 +75,7 @@ public class BuscarGlobalSinDniTests : IAsyncLifetime
         await using var contexto = CrearContexto();
         var mediador = new MediadorSinEstadoDocumental();
         var handler = new BuscarGlobalQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-            new AlcanceDatosServiceFalso(trabajadorIds: []), mediador);
+            new AlcanceDatosServiceFalso(trabajadorIds: []), mediador, CaeManager.IntegrationTests.PoliticaNotaInternaPruebas.Con("GestorCae"));
         var resultado = await handler.Handle(new BuscarGlobalQuery(DniDeEmpresa), CancellationToken.None);
         resultado.Trabajadores.Should().BeEmpty();
         mediador.Enviados.Should().BeEmpty("fuera de cartera no se calcula el estado del Trabajador");
@@ -125,7 +125,7 @@ public class BuscarGlobalSinDniTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto();
         var handler = new BuscarGlobalQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new MediadorSinEstadoDocumental());
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new MediadorSinEstadoDocumental(), CaeManager.IntegrationTests.PoliticaNotaInternaPruebas.Con("GestorCae"));
 
         return await handler.Handle(new BuscarGlobalQuery(termino), CancellationToken.None);
     }

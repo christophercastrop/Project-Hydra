@@ -253,8 +253,9 @@ public class AnthropicDeteccionVisitaCorreoService(
     private static IReadOnlyList<CentroCandidatoVisitaDto> Enmascarar(
         TextoEnmascarado correo, IReadOnlyList<CentroCandidatoVisitaDto> centros)
     {
-        var textos = new Queue<string>(EnmascaradorIdentificadores.EnmascararConTablaDe(
-            correo, centros.SelectMany(c => new[] { c.Nombre }.Concat(c.OtrosNombres ?? []).Concat(c.NoConfundirCon ?? [])).ToList()));
+        var textos = new Queue<string>(PromptCorreoEntrante.PrepararNombres(
+            correo, centros.SelectMany(c => new[] { c.Nombre }.Concat(c.OtrosNombres ?? []).Concat(c.NoConfundirCon ?? [])).ToList(),
+            PromptCorreoEntrante.CamposDeLaRespuestaVisita));
 
         return centros
             .Select(c => new CentroCandidatoVisitaDto(c.Id, textos.Dequeue(), Siguientes(c.OtrosNombres), Siguientes(c.NoConfundirCon)))
