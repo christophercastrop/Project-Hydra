@@ -404,25 +404,32 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData(1, false, false)]
-    [InlineData(0, true, false)]
-    [InlineData(1, false, true)]
-    public void El_detalle_no_niega_el_documento_que_la_subida_sustituiria(int vigentes, bool sinDocumento, bool otroVigente)
+    [InlineData("pendiente de subir con otro original", 1, true, false)]
+    [InlineData("pendiente de subir con un original vencido", 0, true, false)]
+    [InlineData("sin documento", 0, false, true)]
+    [InlineData("bloqueada por otro original", 1, false, false)]
+    [InlineData("bloqueada por varios originales", 2, false, false)]
+    [InlineData("a la espera de validación", 1, false, false)]
+    public void El_detalle_anuncia_el_documento_que_la_subida_sustituiria_y_no_niega_los_que_hay(
+        string caso, int vigentes, bool avisa, bool sinDocumentos)
     {
-        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false) with
+        var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+        var aLaEspera = caso == "a la espera de validación";
+        var bloqueada = caso.StartsWith("bloqueada", StringComparison.Ordinal);
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: aLaEspera) with
         {
             DocumentosVigentes = vigentes,
-            AdmiteSubida = !otroVigente,
-            OtroOriginalVigente = otroVigente,
-            OriginalRechazado = sinDocumento || otroVigente ? null : new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()),
+            AdmiteSubida = !bloqueada,
+            OtroOriginalVigente = caso == "bloqueada por otro original",
+            OriginalRechazado = avisa ? original : null,
+            PendienteDeValidacion = aLaEspera ? original : null,
         };
 
         var detalle = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: false).Find("[role=dialog]");
 
-        detalle.QuerySelectorAll("[data-sustituye-sin-nombrar]").Length.Should().Be(sinDocumento || otroVigente ? 0 : 1);
-        detalle.QuerySelectorAll("[data-otro-vigente]").Length.Should().Be(otroVigente ? 1 : 0);
-        detalle.TextContent.Contains("Todavía no has subido ningún documento.").Should().Be(sinDocumento);
-        detalle.TextContent.Contains("Sin documentos anteriores.").Should().Be(sinDocumento);
+        detalle.QuerySelectorAll("[data-sustituye-sin-nombrar]").Length.Should().Be(avisa ? 1 : 0);
+        detalle.TextContent.Contains("Todavía no has subido ningún documento.").Should().Be(sinDocumentos);
+        detalle.TextContent.Contains("Sin documentos anteriores.").Should().Be(sinDocumentos);
     }
 
     [Fact]

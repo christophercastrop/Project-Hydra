@@ -8,6 +8,8 @@
 @if (Requerimiento is { } r)
 {
     var accion = r.Accion == AccionRequerimientoTec.Subir;
+    var avisaSustitucion = accion && r.SustituyeSinNombrar;
+    var sinNingunDocumento = !r.HayDocumento && r.Vigencias == 0 && !avisaSustitucion;
     <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
             Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
         <ChildContent>
@@ -55,11 +57,11 @@
                     {
                         <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
                     }
-                    @if (r.SustituyeSinNombrar)
+                    @if (avisaSustitucion)
                     {
                         <p class="det-sub" data-sustituye-sin-nombrar>@Textos["SbSustituyeSinNombrar"]</p>
                     }
-                    @if (!r.HayDocumento && !r.SustituyeSinNombrar && !r.OtroOriginalVigente)
+                    @if (sinNingunDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
                         {
@@ -129,7 +131,7 @@
                         </section>
                     }
 
-                    @if (!r.HayDocumento && !r.SustituyeSinNombrar && !r.OtroOriginalVigente || r.Historial.Count > 0)
+                    @if (sinNingunDocumento || r.Historial.Count > 0)
                     {
                         <section>
                             <h3 class="det-titulo">@Textos["DetHistorial"]</h3>
