@@ -1094,7 +1094,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         fila.AdmiteSubida.Should().Be(legible);
         fila.ProblemaTipoPropio.Should().Be(legible ? null : ProblemaTipoPropioTec.DeSalud);
         if (legible)
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
             (await SubirAsync(ambito.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
 
         await using var lector = Runtime(Tce);
         var leidos = await new LectorDocumentosInboundEnBase(lector).DocumentosAutorizadosAsync(inicial.ContratoAccesoId);

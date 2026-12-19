@@ -681,11 +681,12 @@ public static class TipoDocumentoSeedData
     };
 
     /// <summary>
-    /// Traduce el nombre a la sensibilidad propuesta — <b>único punto</b>,
-    /// junto con <see cref="TipoDocumento.RevelaSalud"/>, donde el nombre de
-    /// un tipo decide algo sobre salud. Para cualquier nombre que no esté en
-    /// <see cref="SensibilidadPorNombre"/> (un tipo nuevo del catálogo, o uno
-    /// creado por un tenant), el valor por defecto ya es el más protector
+    /// Traduce el nombre a la sensibilidad propuesta — <b>único punto</b> donde
+    /// el nombre de un tipo del catálogo inicial decide algo sobre salud. Los
+    /// escritos a mano por un Tenant no pasan por aquí: los mira
+    /// <c>IndiciosDeDatoDeSalud</c> al crearlos y al editarlos. Para cualquier
+    /// nombre que no esté en <see cref="SensibilidadPorNombre"/> (un tipo
+    /// nuevo del catálogo), el valor por defecto ya es el más protector
     /// desde el constructor de <see cref="TipoDocumento"/> — esta función
     /// devuelve el mismo valor por coherencia, nunca uno más débil.
     /// </summary>

@@ -92,10 +92,12 @@ public class TipoDocumento : EntidadConTenant
     /// usar REC-036 (purga de derivados de IA) y REC-099 (auditoría de
     /// acceso), y el único lugar permitido para decidirlo. Ningún otro código
     /// debe comparar <see cref="Nombre"/> para inferir si un tipo revela
-    /// salud (ver el ratchet en Architecture.Tests que lo vigila); la única
-    /// excepción es la propuesta de clasificación del catálogo semilla en
-    /// <see cref="Infrastructure.Persistence.Seed.TipoDocumentoSeedData"/>,
-    /// que alimenta este mismo eje.
+    /// salud (ver el ratchet en Architecture.Tests que lo vigila). Las dos
+    /// excepciones alimentan este mismo eje al escribir, nunca al leer: la
+    /// propuesta de clasificación del catálogo semilla en
+    /// <see cref="Infrastructure.Persistence.Seed.TipoDocumentoSeedData"/> y
+    /// los indicios médicos de un tipo escrito a mano
+    /// (<c>IndiciosDeDatoDeSalud</c>, en Application).
     ///
     /// <para>
     /// ⚠️ Igual que <see cref="CuentaParaCumplimiento"/>: propiedad calculada
@@ -174,7 +176,8 @@ public class TipoDocumento : EntidadConTenant
     /// nivel 2 (Gestor CAE, solo para su propia cartera). Un tipo que revela
     /// salud (<see cref="RevelaSalud"/>), el de aptitud incluido, nace apagado
     /// y lo enciende el Tenant propietario por tipo de documento (DPA 16.4);
-    /// el resto nace activo. Sin clasificar, el tipo cuenta como de salud.
+    /// el resto nace activo, salvo el creado desde la pantalla de tipos, que
+    /// también nace apagado. Sin clasificar, el tipo cuenta como de salud.
     /// </summary>
     public bool LecturaIaActiva { get; private set; }
 

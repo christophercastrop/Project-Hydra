@@ -13,8 +13,9 @@ namespace CaeManager.Application.TiposDocumento;
 /// Compara sin mayúsculas ni tildes (<see cref="TextoDeBusqueda.Normalizar"/>) y trata como separador todo lo que no sea una
 /// letra. Las raíces se buscan en cualquier punto de la palabra, así que cubren plurales, femeninos y palabras pegadas; las
 /// palabras cortas o con otros significados, solo enteras. Ante la duda, protege: un tipo protegido de más no se lee entre
-/// Tenants; uno protegido de menos enseña un dato de salud. No es exhaustiva: un nombre que no diga nada
-/// («Documento 3») no se detecta.
+/// Tenants; uno protegido de menos enseña un dato de salud. Es una salvaguarda, no una garantía: un nombre que no diga
+/// nada médico («Documento 3») nace legible, porque se decidió no preguntarlo. Si falta una palabra, se añade a la lista.
+/// Los nombres corrientes del catálogo inicial no pueden dar indicio (<c>SensibilidadDocumentalUnPuntoDeConsultaTests</c>).
 /// </para>
 /// </summary>
 public static partial class IndiciosDeDatoDeSalud
@@ -25,6 +26,8 @@ public static partial class IndiciosDeDatoDeSalud
         "MEDICO", "MEDICA", "MEDICIN", "MEDIQUES", "METGE", "SALUD", "SALUT", "SANITARI", "CLINIC", "CLINIQUE", "HOSPITAL",
         "ENFERM", "MALALT", "PATOLOG", "DIAGNOS", "SINTOMA", "QUIRURG", "CIRUGIA", "FISIOTERAP", "RECONOCIMIENTO", "RECONEIXEMENT",
         "APTITUD", "PSICOLOG", "PSIQUIATR", "PSICOTECNIC", "PSICOFISIC",
+        // Accidentes y lesiones: el documento puede describir el daño. El seguro, la mutua y la prevención se exceptúan abajo.
+        "ACCIDENT", "LESIO",
         // Pruebas.
         "ANALITIC", "ANALITIQUE", "SANGRE", "SANGUINE", "ORINA", "SEROLOG", "TOXICOLOG", "ALCOHOL", "DROGA", "DROGUE",
         "AUDIOMETR", "ESPIROMETR", "CARDIOGRAMA", "OFTALMOLOG", "RADIOGRAF", "ECOGRAF", "VACUNA", "INMUNIZ", "COVID",
@@ -34,17 +37,21 @@ public static partial class IndiciosDeDatoDeSalud
     ];
 
     private static readonly HashSet<string> Palabras =
-        ["MEDIC", "MEDICS", "APTO", "APTA", "APTOS", "APTAS", "APTE", "APTES", "PCR", "VIH", "SIDA"];
+        ["MEDIC", "MEDICS", "APTO", "APTA", "APTOS", "APTAS", "APTE", "APTES", "PCR", "VIH", "SIDA", "SANG", "PSICO"];
 
-    /// <summary>Un accidente o una baja solo son médicos si el documento los comunica o los investiga: un seguro de accidentes o un curso de baja tensión, no.</summary>
+    /// <summary>
+    /// «Baja», «IT» y «mutua» tienen usos corrientes (la baja tensión, el certificado de la mutua): solo son médicos si el
+    /// documento los comunica o los justifica.
+    /// </summary>
     private static readonly HashSet<string> Comunican =
     [
         "PARTE", "PARTES", "COMUNICADO", "COMUNICADOS", "INFORME", "INFORMES", "INVESTIGACION", "JUSTIFICANTE", "JUSTIFICANTES",
         "COMUNICAT", "COMUNICATS", "INVESTIGACIO", "JUSTIFICANT", "JUSTIFICANTS", "LABORAL", "LABORALES",
+        "COMUNICACION", "COMUNICACIO", "NOTIFICACION", "NOTIFICACIO", "VOLANTE", "VOLANT",
     ];
 
     private static readonly HashSet<string> Comunicados =
-        ["ACCIDENTE", "ACCIDENTES", "ACCIDENT", "ACCIDENTS", "BAJA", "BAJAS", "BAIXA", "BAIXES", "IT", "LESION", "LESIONES"];
+        ["BAJA", "BAJAS", "BAIXA", "BAIXES", "IT", "MUTUA"];
 
     /// <summary>¿Alguno de los textos sugiere información médica? Los nulos y los vacíos no sugieren nada.</summary>
     public static bool Hay(IEnumerable<string?> textos) => textos.Any(Hay);
@@ -72,13 +79,25 @@ public static partial class IndiciosDeDatoDeSalud
         var palabras = frase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
         return palabras.Any(p => Palabras.Contains(p) || Raices.Any(r => p.Contains(r, StringComparison.Ordinal)))
-            || (palabras.Any(Comunican.Contains) && palabras.Any(Comunicados.Contains));
+            || (palabras.Any(Comunican.Contains) && palabras.Any(Comunicados.Contains))
+            || ExpresionesMedicas().IsMatch(frase);
     }
 
     [GeneratedRegex(@"[^\p{L}]+")]
     private static partial Regex NoLetras();
 
-    /// <summary>Expresiones corrientes de prevención y de transporte que llevan una de esas palabras sin hablar de la salud de nadie.</summary>
-    [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL|BAJA TENSION|BAIXA TENSIO)\b")]
+    /// <summary>El alta médica y la confirmación de la incapacidad: «alta» a secas es la de la Seguridad Social. Y la protección especial de una persona.</summary>
+    [GeneratedRegex(@"\b(PARTES? (DE )?(ALTAS?|CONFIRMACION)|COMUNICATS? (D |DE )(ALTA|CONFIRMACIO)|ESPECIALMENTE? SENSIBLES?)\b")]
+    private static partial Regex ExpresionesMedicas();
+
+    /// <summary>
+    /// Expresiones corrientes de prevención, de transporte y de trámites que llevan una de esas palabras sin hablar de la salud
+    /// de nadie. Se quita solo la expresión: lo demás del nombre se sigue mirando.
+    /// </summary>
+    [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL"
+        + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI\w*|HIGIENICO ?SANITARI\w*"
+        + @"|(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|RETA)"
+        + @"|(?<=\b(CURSO|CURS|FORMACION|FORMACIO) ((DE|EN) )?)SALU[DT] LABORAL"
+        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (\w+ )?)(DE|D|CONTRA) ACCIDENT\w*)\b")]
     private static partial Regex OtrosUsos();
 }
