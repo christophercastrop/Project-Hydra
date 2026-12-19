@@ -337,8 +337,9 @@
                             // La versión con la que se pinta este selector viaja con cada elección. Si cambia el archivo descargado,
                             // el selector es otro: una elección que venía de camino llega con la versión anterior y se rechaza.
                             var descargada = _huellaDescargada;
+                            var claves = new ClavesDeHermanos();
                         }
-                        <select @key="(doc.Id, descargada, _eleccionesRechazadas)" id="vd-conclusion" class="vd-campo" value="@(_conclusion?.ToString() ?? string.Empty)"
+                        <select @key="claves.De((doc.Id, descargada, _eleccionesRechazadas))" id="vd-conclusion" class="vd-campo" value="@(_conclusion?.ToString() ?? string.Empty)"
                                 @onchange="e => ElegirConclusionAsync(e.Value?.ToString(), doc.Id, descargada)" disabled="@(!PuedeIniciarValidacion || descargada is null)" autocomplete="off">
                             <option value="">@(PuedeIniciarValidacion ? TextosValidacion["AptitudConConclusion"].Value : "—")</option>
                             <option value="@ConclusionAptitud.Apto">@TextosValidacion["Apto"]</option>
