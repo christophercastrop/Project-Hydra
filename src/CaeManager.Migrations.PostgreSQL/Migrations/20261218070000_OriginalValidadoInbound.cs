@@ -36,8 +36,8 @@ public sealed class OriginalValidadoInbound : Migration
             ALTER TABLE public."EvidenciasInbound" ADD COLUMN "TuvoAceptacion" boolean NOT NULL DEFAULT false;
             -- Conserva lo aceptado antes de esta migración. La lectura de hoy no sirve para juzgarlo (una revocación
             -- posterior no invalida una aceptación legítima), pero sí se exige que el original exista y sea del Tenant TEC
-            -- que participa en el contrato: una referencia a un tercero no protege nada. «>=»: se puede rechazar en el
-            -- mismo instante en que se validó.
+            -- que participa en el contrato: una referencia a un tercero no protege nada. Una rechazada con las dos horas
+            -- iguales es ambigua (nació rechazada o se rechazó en ese instante): se conserva por prevención y se cuenta.
             UPDATE public."EvidenciasInbound" e SET "TuvoAceptacion" = true
              WHERE (e."Estado" = 'Aceptada' OR e."RechazadaEnUtc" >= e."ValidadaEnUtc")
                AND EXISTS (SELECT 1 FROM public."Documentos" d
@@ -45,6 +45,28 @@ public sealed class OriginalValidadoInbound : Migration
                AND EXISTS (SELECT 1 FROM public."ContratosAcceso" c
                             WHERE c."TenantId" = e."TenantId" AND c."Id" = e."ContratoAccesoId"
                               AND c."TenantContratistaId" = e."TenantOrigenId");
+
+            DO $procedencia$
+            DECLARE
+                sin_procedencia bigint;
+                por_prevencion bigint;
+            BEGIN
+                -- Una aceptada viva cuenta para el cumplimiento y el acceso. El alta normal exige el vínculo con el Tenant TEC,
+                -- así que una sin él es una escritura ajena al producto: alguien tiene que revisarla antes de seguir.
+                SELECT count(*) INTO sin_procedencia FROM public."EvidenciasInbound" e
+                 WHERE e."Estado" = 'Aceptada' AND NOT e."EstaEliminado" AND NOT e."TuvoAceptacion"
+                   AND EXISTS (SELECT 1 FROM public."Documentos" d
+                                WHERE d."TenantId" = e."TenantOrigenId" AND d."Id" = e."DocumentoOrigenId");
+                IF sin_procedencia > 0 THEN
+                    RAISE EXCEPTION 'Hay % evidencias aceptadas de un original ajeno al Tenant TEC de su contrato.', sin_procedencia
+                        USING ERRCODE = '23514', CONSTRAINT = 'CK_Migracion_AceptadasConProcedencia';
+                END IF;
+                SELECT count(*) INTO por_prevencion FROM public."EvidenciasInbound" e
+                 WHERE e."TuvoAceptacion" AND e."Estado" <> 'Aceptada' AND e."RechazadaEnUtc" = e."ValidadaEnUtc";
+                RAISE NOTICE 'Histórico Inbound: % originales conservados por prevención, de rechazos con la misma hora que su alta.',
+                    por_prevencion;
+            END
+            $procedencia$;
             """);
 
         // Decisión del 2026-12-18: solo la sustitución explícita (SustituirPor, al renovar) enlaza
@@ -153,8 +175,8 @@ public sealed class OriginalValidadoInbound : Migration
                 IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
                     RAISE EXCEPTION 'La aceptación de una evidencia exige READ COMMITTED.' USING ERRCODE = '25000';
                 END IF;
-                -- Dos vueltas: la primera decide si se puede mirar el documento, antes de bloquearlo o de contar nada de
-                -- él (ni siquiera que está sustituido); la segunda, con la fila bloqueada, ve lo confirmado en la espera.
+                -- Dos vueltas: la primera decide si se puede mirar el documento antes de bloquearlo; la segunda, con la fila
+                -- bloqueada, ve lo confirmado en la espera. Un solo rechazo: no dice si se sustituyó, se revocó o no existe.
                 FOR vuelta IN 1..2 LOOP
                     legible := public.app_ctx_tenant_id() IS NOT DISTINCT FROM p_tenant
                         AND EXISTS (
@@ -163,13 +185,6 @@ public sealed class OriginalValidadoInbound : Migration
                              WHERE l.tenant_contratista = p_origen
                                AND p_documento IN (SELECT public.app_inbound_documentos_del_contrato(
                                    l.tenant_contratista, p_tenant, p_contrato, l.centro_id)));
-                    IF vuelta = 2 AND EXISTS (
-                            SELECT 1 FROM public."Documentos" o
-                             WHERE o."TenantId" = p_origen AND o."Id" = p_documento
-                               AND o."SustituidoPorDocumentoId" IS NOT NULL) THEN
-                        RAISE EXCEPTION 'El documento ya se ha sustituido por una versión nueva.'
-                            USING ERRCODE = '23514', CONSTRAINT = 'CK_EvidenciasInbound_OrigenSustituido';
-                    END IF;
                     IF legible IS NOT TRUE THEN
                         RAISE EXCEPTION 'El documento de origen no está disponible para este contrato.'
                             USING ERRCODE = '42501', CONSTRAINT = 'CK_EvidenciasInbound_OrigenNoDisponible';

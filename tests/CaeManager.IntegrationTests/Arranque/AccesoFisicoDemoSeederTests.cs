@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Arranque;
@@ -135,7 +136,12 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
                     new(null, InboundDemoSeeder.Moncayo, InboundDemoSeeder.CifDeTec(0)), original.FechaEmision, original.FechaVencimiento,
                     false, null, new("manual.pdf", new string('b', EvidenciaInbound.LongitudHuellaSha256)), gestora, DateTime.UtcNow);
                 db.EvidenciasInbound.Add(manual);
+                // La del contrato finalizado es histórica: se aceptó cuando aún se leía. Solo su alta prescinde de la procedencia.
+                if (enOtroContrato)
+                    await ProcedenciaAlAceptarAsync("DISABLE");
                 await db.SaveChangesAsync();
+                if (enOtroContrato)
+                    await ProcedenciaAlAceptarAsync("ENABLE");
                 if (previa == EstadoEvidenciaInbound.Rechazada)
                 {
                     manual.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", gestora, DateTime.UtcNow);
@@ -191,5 +197,14 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             .Build();
         return AccesoFisicoDemoSeeder.SeedAsync(servicios.GetRequiredService<CaeManagerDbContext>(),
             servicios.GetRequiredService<UserManager<ApplicationUser>>(), configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+    }
+
+    private async Task ProcedenciaAlAceptarAsync(string accion)
+    {
+        await using var conexion = new NpgsqlConnection(_lote.Arnes.CadenaPropietario);
+        await conexion.OpenAsync();
+        await using var orden = new NpgsqlCommand(
+            $"""ALTER TABLE public."EvidenciasInbound" {accion} TRIGGER enlazar_evidencia_anterior""", conexion);
+        await orden.ExecuteNonQueryAsync();
     }
 }

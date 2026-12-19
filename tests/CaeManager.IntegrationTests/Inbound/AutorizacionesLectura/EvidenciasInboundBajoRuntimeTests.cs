@@ -1096,6 +1096,53 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Aceptar_una_evidencia_exige_READ_COMMITTED()
+    {
+        // Con otra instantánea se aceptaría con un consentimiento ya revocado.
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        await using var transaccion = await tce.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+        tce.EvidenciasInbound.Add(EvidenciaInbound.Registrar(new(_contrato.Id, _contratista.Id, _formacion, _autorizacion),
+            _tipoFormacionX, new(_ana, "Ana Pérez", "12345678Z"), _hoy, _hoy.AddMonths(6),
+            false, null, new($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('b', 64)),
+            _usuarioLector, DateTime.UtcNow, DateTime.UtcNow));
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => tce.SaveChangesAsync());
+        error.GetBaseException().Should().BeOfType<PostgresException>().Which.SqlState.Should().Be("25000");
+    }
+
+    [Fact]
+    public async Task La_migracion_se_detiene_ante_una_aceptada_de_un_contrato_sin_Tenant_TEC()
+    {
+        await RegistrarAsync(_formacion, _tipoFormacionX);
+        await using var propietario = Contexto(_lector.Id);
+        await using var transaccion = await propietario.Database.BeginTransactionAsync();
+        var migracion = new OriginalValidadoInbound();
+        await AplicarAsync(migracion.DownOperations);
+        // El vínculo es irreversible en el producto: solo se retira aquí, para reproducir una fila ajena a él.
+        await propietario.Database.ExecuteSqlInterpolatedAsync($"""
+            ALTER TABLE public."ContratosAcceso" DISABLE TRIGGER USER;
+            """);
+        (await propietario.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE public."ContratosAcceso" SET "TenantContratistaId" = NULL WHERE "Id" = {_contrato.Id}
+            """)).Should().Be(1);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => AplicarAsync(migracion.UpOperations));
+
+        error.ConstraintName.Should().Be("CK_Migracion_AceptadasConProcedencia");
+
+        async Task AplicarAsync(IReadOnlyList<MigrationOperation> operaciones)
+        {
+            foreach (var comando in propietario.GetService<IMigrationsSqlGenerator>().Generate(operaciones))
+            {
+                await using var orden = propietario.Database.GetDbConnection().CreateCommand();
+                orden.Transaction = transaccion.GetDbTransaction();
+                orden.CommandText = comando.CommandText;
+                await orden.ExecuteNonQueryAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task El_historico_no_enlaza_en_circulo_una_cadena_malformada_con_dos_raices()
     {
         // A→B→C→B y D→C: desde A se recorrería B→C y desde D, C→B; cada raíz por separado no ve el ciclo entero.

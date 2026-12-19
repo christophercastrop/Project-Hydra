@@ -337,16 +337,16 @@ public static class InboundVolumenSeeder
         // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente. Límite conocido: si un
         // Tenant TEC no quedó sembrado se avisa y se omiten sus evidencias, y como la guarda es «ninguna evidencia en el Tenant TCE»
         // no se completan en una pasada posterior: para rehacerlas hay que retirar los Tenants de demo y sembrar de nuevo.
-        bool evidenciasSembradas;
+        List<Guid> tecsConEvidencias;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
-            evidenciasSembradas = await dbContext.EvidenciasInbound.AnyAsync(cancellationToken);
+            tecsConEvidencias = await TecsConEvidenciasAsync();
             dbContext.ChangeTracker.Clear();
         }
 
         // Las lecturas de los Tenants TEC solo hacen falta para sembrar las evidencias: con ellas ya sembradas, un arranque no
         // lee nada más.
-        if (!evidenciasSembradas)
+        if (tecsConEvidencias.Count == 0)
         {
             var lecturas = new Dictionary<int, LecturaTec>();
             foreach (var tec in tecs)
@@ -367,17 +367,20 @@ public static class InboundVolumenSeeder
                 await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce,
                     c => new ConstructorEvidencias(dbContext, tceId, gestora.Id, lecturas, contratoPorNotas, logger).ConstruirAsync(c),
                     cancellationToken);
+                tecsConEvidencias = await TecsConEvidenciasAsync();
                 dbContext.ChangeTracker.Clear();
             }
         }
 
         // La revocación es una transición del consentimiento ya guardado (la base rechaza uno que nazca revocado) y queda después
-        // de las evidencias de ese Tenant TEC, que se aceptaron mientras el consentimiento estaba vigente.
-        foreach (var tec in tecs.Where(t => !PerfilVolumenInbound.ConsentimientoVigente(t.Indice)))
+        // de las evidencias de ese Tenant TEC, que se aceptaron mientras el consentimiento estaba vigente. Solo con ellas ya
+        // guardadas y solo el consentimiento de esta siembra: uno otorgado después desde la aplicación no se toca.
+        foreach (var tec in tecs.Where(t => !PerfilVolumenInbound.ConsentimientoVigente(t.Indice) && tecsConEvidencias.Contains(t.Id)))
             using (AmbitoTenantExplicito.Establecer(tec.Id))
             {
                 var consentimiento = await dbContext.ConsentimientosLecturaDocumental.AsTracking()
-                    .SingleOrDefaultAsync(c => c.RevocadoEnUtc == null, cancellationToken);
+                    .SingleOrDefaultAsync(c => c.RevocadoEnUtc == null
+                        && c.VersionTexto == PerfilVolumenInbound.VersionTextoConsentimiento, cancellationToken);
                 if (consentimiento is not null)
                 {
                     consentimiento.Revocar(consentimiento.OtorgadoPorUsuarioId, DateTime.UtcNow);
@@ -385,6 +388,9 @@ public static class InboundVolumenSeeder
                 }
                 dbContext.ChangeTracker.Clear();
             }
+
+        Task<List<Guid>> TecsConEvidenciasAsync() =>
+            dbContext.EvidenciasInbound.Select(e => e.TenantOrigenId).Distinct().ToListAsync(cancellationToken);
     }
 
     // Pieza independiente del historial de vigencia para completar también la siembra anterior. El acta y las cuatro
