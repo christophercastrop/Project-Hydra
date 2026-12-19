@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using System.Xml;
 using System.Xml.Linq;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Infrastructure.Integraciones.VerificacionOficial;
@@ -25,6 +26,9 @@ internal sealed class TransporteSoapPruebas : IDisposable
 
     // shortcut: ninguna de las dos guías publica tiempos de respuesta; medirlo con la primera prueba real.
     public static readonly TimeSpan LimiteDeTiempo = TimeSpan.FromSeconds(60);
+
+    /// <summary>Tope de la RFC 2046 para el separador de un multipart.</summary>
+    private const int LongitudMaximaSeparador = 70;
 
     private readonly HttpClient _http;
     private readonly ILogger _logger;
@@ -151,13 +155,14 @@ internal sealed class TransporteSoapPruebas : IDisposable
         }
     }
 
-    // shortcut: una respuesta MTOM (multipart/related) sale como no interpretable. La política del WSDL de la TGSS la marca
-    // opcional y aquí se envía en línea; leerla solo hace falta si la prueba real demuestra que contesta así.
     private async Task<XElement?> LeerContenidoAsync(HttpResponseMessage respuesta, CancellationToken cancellationToken)
     {
         try
         {
-            await using var flujo = await respuesta.Content.ReadAsStreamAsync(cancellationToken);
+            await using var flujo = await AbrirSobreAsync(respuesta.Content, cancellationToken);
+            if (flujo is null)
+                return null;
+
             using var lector = XmlReader.Create(flujo, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
@@ -170,9 +175,46 @@ internal sealed class TransporteSoapPruebas : IDisposable
                 ? unico
                 : null;
         }
-        catch (XmlException)
+        // IOException e InvalidDataException: un multipart cortado o fuera de los límites del lector.
+        catch (Exception ex) when (ex is XmlException or IOException or InvalidDataException)
         {
             return null;
         }
     }
+
+    /// <summary>
+    /// El flujo del sobre, venga suelto o en MTOM: la TGSS contesta en <c>multipart/related</c> aunque se le escriba en
+    /// <c>text/xml</c>. Solo se admite una parte, la del XML: ninguna respuesta conocida trae adjuntos, y con uno detrás el
+    /// sobre ya no sería todo el mensaje.
+    /// </summary>
+    private async Task<Stream?> AbrirSobreAsync(HttpContent contenido, CancellationToken cancellationToken)
+    {
+        var tipo = contenido.Headers.ContentType;
+        if (!string.Equals(tipo?.MediaType, "multipart/related", StringComparison.OrdinalIgnoreCase))
+            return await contenido.ReadAsStreamAsync(cancellationToken);
+
+        var separador = tipo!.Parameters
+            .FirstOrDefault(p => string.Equals(p.Name, "boundary", StringComparison.OrdinalIgnoreCase))?.Value?.Trim('"');
+        if (separador is not { Length: > 0 and <= LongitudMaximaSeparador })
+            return null;
+
+        await using var flujo = await contenido.ReadAsStreamAsync(cancellationToken);
+        var partes = new MultipartReader(separador, flujo) { BodyLengthLimit = _tamanoMaximo };
+        if (await partes.ReadNextSectionAsync(cancellationToken) is not { } parte || !EsXmlSinCodificar(parte))
+            return null;
+
+        var sobre = new MemoryStream();
+        await parte.Body.CopyToAsync(sobre, cancellationToken);
+        if (await partes.ReadNextSectionAsync(cancellationToken) is not null)
+            return null;
+
+        sobre.Position = 0;
+        return sobre;
+    }
+
+    private static bool EsXmlSinCodificar(MultipartSection parte) =>
+        MediaTypeHeaderValue.TryParse(parte.ContentType, out var tipo)
+        && string.Equals(tipo.MediaType, "application/xop+xml", StringComparison.OrdinalIgnoreCase)
+        && (!parte.Headers!.TryGetValue("Content-Transfer-Encoding", out var codificacion)
+            || codificacion.ToString().ToLowerInvariant() is "binary" or "8bit" or "7bit");
 }

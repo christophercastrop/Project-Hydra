@@ -57,8 +57,68 @@ public sealed class VerificadorCeaTgssTests : IDisposable
         (await Verificar()).Desenlace.ToString().Should().Be(esperado);
     }
 
+    // Cabeceras y forma como las devolvió el entorno de pruebas de la TGSS el 2026-12-19.
+    private const string Separador = "MIMEBoundary_2cf18a28e76fcfcec5c0d2ad2f6aa28f069235d8acb5d2ec";
+    private const string TipoMtom =
+        $"multipart/related; boundary=\"{Separador}\"; type=\"application/xop+xml\"; start=\"<0.3cf18a28@apache.org>\"; start-info=\"text/xml\"";
+    private const string CabecerasMtom =
+        "Content-Type: application/xop+xml; charset=utf-8; type=\"text/xml\"\r\nContent-Transfer-Encoding: binary\r\nContent-ID: <0.3cf18a28@apache.org>";
+    private const string Cierre = $"--{Separador}--\r\n";
+
+    private static string Parte(string contenido, string cabeceras = CabecerasMtom) => $"--{Separador}\r\n{cabeceras}\r\n\r\n{contenido}\r\n";
+
     [Theory]
-    [InlineData("1905", nameof(Desenlace.PeticionInvalida))]
+    [InlineData("OK", nameof(Desenlace.Coincide))]
+    [InlineData("KO", nameof(Desenlace.NoCoincide))]
+    public async Task Una_respuesta_MTOM_como_las_de_la_TGSS_se_lee_igual_que_una_suelta(string retorno, string esperado)
+    {
+        _red.ResponderConTipo(HttpStatusCode.OK, TipoMtom, Parte(Retorno(retorno)) + Cierre);
+
+        (await Verificar()).Desenlace.ToString().Should().Be(esperado);
+        _registro.Todo.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_Fault_en_MTOM_conserva_su_codigo()
+    {
+        _red.ResponderConTipo(HttpStatusCode.InternalServerError, TipoMtom, Parte(Excepcion("<codigo>1914</codigo>")) + Cierre);
+
+        (await Verificar()).Should().Be(new ResultadoVerificacionOficial(Desenlace.CodigoInexistente, "1914"));
+    }
+
+    [Fact]
+    public async Task Un_MTOM_con_otra_forma_no_es_interpretable_aunque_diga_OK()
+    {
+        var ok = Parte(Retorno("OK"));
+        var conDtd = Retorno("&r;").Replace("?><env", "?><!DOCTYPE env:Envelope [<!ENTITY r \"OK\">]><env", StringComparison.Ordinal);
+        conDtd.Should().Contain("<!DOCTYPE");
+        var separadorLargo = new string('a', 71);
+
+        foreach (var (caso, tipo, cuerpo) in new[]
+        {
+            ("sin separador", "multipart/related; type=\"application/xop+xml\"", ok + Cierre),
+            ("separador vacío", "multipart/related; boundary=\"\"", ok + Cierre),
+            ("separador más largo que el de la RFC", $"multipart/related; boundary=\"{separadorLargo}\"",
+                (ok + Cierre).Replace(Separador, separadorLargo, StringComparison.Ordinal)),
+            ("otro separador", "multipart/related; boundary=\"otro\"", ok + Cierre),
+            ("sin partes", TipoMtom, Cierre),
+            ("con un adjunto", TipoMtom, ok + Parte("%PDF-1.4", "Content-Type: application/pdf") + Cierre),
+            ("cortado dentro de la parte", TipoMtom, ok.TrimEnd()),
+            ("cortado antes de la segunda", TipoMtom, ok + $"--{Separador}\r\n"),
+            ("parte que no es XML", TipoMtom, Parte(Retorno("OK"), "Content-Type: text/html") + Cierre),
+            ("parte sin tipo", TipoMtom, Parte(Retorno("OK"), "Content-ID: <0.3cf18a28@apache.org>") + Cierre),
+            ("parte codificada", TipoMtom, Parte(Retorno("OK"), "Content-Type: application/xop+xml\r\nContent-Transfer-Encoding: base64") + Cierre),
+            ("DTD", TipoMtom, Parte(conDtd) + Cierre),
+        })
+        {
+            _red.ResponderConTipo(HttpStatusCode.OK, tipo, cuerpo);
+
+            (await Verificar()).Should().Be(new ResultadoVerificacionOficial(Desenlace.RespuestaNoInterpretable), "el caso era: {0}", caso);
+        }
+    }
+
+    [Theory]
+    [InlineData("1905",nameof(Desenlace.PeticionInvalida))]
     [InlineData("1906", nameof(Desenlace.PeticionInvalida))]
     [InlineData("1907", nameof(Desenlace.PeticionInvalida))]
     [InlineData("1908", nameof(Desenlace.PeticionInvalida))]

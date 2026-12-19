@@ -13,7 +13,10 @@ namespace CaeManager.Web.Tests.Integraciones;
 /// </summary>
 public class VerificacionOficialEntornoRealTests
 {
-    /// <summary>Ruta del fichero <c>archivo_ok.pdf</c> que viene adjunto dentro del PDF del manual de la TGSS.</summary>
+    /// <summary>
+    /// Ruta del fichero <c>archivo_ok.pdf</c>. El manual lo anuncia, pero el PDF publicado solo trae su icono: hay que pedirlo
+    /// al buzón de contacto del propio manual. Con cualquier otro PDF la TGSS contesta <c>KO</c>.
+    /// </summary>
     private const string VariableArchivoOk = "VERIFICACION_OFICIAL_TGSS_ARCHIVO_OK";
 
     [FactSiHayCertificadoDePruebas(VariableArchivoOk)]

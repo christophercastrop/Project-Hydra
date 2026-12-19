@@ -17,9 +17,10 @@ namespace CaeManager.Infrastructure.Integraciones.VerificacionOficial;
 /// </para>
 ///
 /// <para>
-/// <b>Dos diferencias con el ejemplo, sin confirmar contra el servicio.</b> Usa RSA-SHA256 y SHA-256 donde el ejemplo lleva
-/// SHA-1, que el texto no exige. Y omite los <c>InclusiveNamespaces</c>, que son opcionales en la canonicalización exclusiva
-/// y van declarados en la propia firma.
+/// <b>Dos diferencias con el ejemplo.</b> Usa RSA-SHA256 y SHA-256 donde el ejemplo lleva SHA-1, que el texto no exige. Y
+/// omite los <c>InclusiveNamespaces</c>, que son opcionales en la canonicalización exclusiva y van declarados en la propia
+/// firma. El entorno de pruebas contestó a este sobre con normalidad el 2026-12-19, igual que con SHA-1; no consta que ese
+/// entorno compruebe la firma, así que no demuestra que la aplicación de datos reales la acepte.
 /// </para>
 /// </summary>
 internal static class FirmaWsSecurity

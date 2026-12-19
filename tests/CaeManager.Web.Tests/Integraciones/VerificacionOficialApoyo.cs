@@ -38,6 +38,14 @@ internal sealed class ManejadorSoapFalso : HttpMessageHandler
     public void Responder(HttpStatusCode codigo, string cuerpo) => _respuesta = _ => Task.FromResult(
         new HttpResponseMessage(codigo) { Content = new StringContent(cuerpo, Encoding.UTF8, "text/xml") });
 
+    /// <summary>Un cuerpo con su <c>Content-Type</c> tal cual, para los multipart.</summary>
+    public void ResponderConTipo(HttpStatusCode codigo, string tipo, string cuerpo) => _respuesta = _ =>
+    {
+        var contenido = new ByteArrayContent(Encoding.UTF8.GetBytes(cuerpo));
+        contenido.Headers.Add("Content-Type", tipo);
+        return Task.FromResult(new HttpResponseMessage(codigo) { Content = contenido });
+    };
+
     public void Redirigir(string destino) => _respuesta = _ =>
     {
         var respuesta = new HttpResponseMessage(HttpStatusCode.Found) { Content = new StringContent(string.Empty) };
