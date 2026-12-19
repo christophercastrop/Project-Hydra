@@ -1648,6 +1648,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         documento.Valor!.Criterio.Texto.Should().BeEmpty();
         documento.Valor.Criterio.SinEscribir.Should().BeFalse("no se sabe si está escrito");
+        _mediador.CriteriosPedidos.Should().ContainSingle("control: se intentó leer");
     }
 
     [Fact]

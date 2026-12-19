@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -16,12 +17,13 @@ public partial class EvidenciasInboundTests
     private readonly List<AjusteRequisitoContrato> _incluidos = [];
 
     private Task<CriterioAceptacionInboundDto?> CriterioDeAsync(TipoDocumento tipo, Guid? trabajador, string? rol = "GestorCae",
-        Guid? clienteVisible = null, IAutorizacionInbound? autorizacion = null)
+        Guid? clienteVisible = null, IAutorizacionInbound? autorizacion = null, IAlcanceDatosService? alcance = null,
+        IInvalidadorAlcance? invalidador = null)
     {
         var plantillas = new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas);
         plantillas.Ajustes.AddRange(_incluidos);
-        return new ObtenerCriterioAceptacionInboundQueryHandler(_contratos, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol),
-                plantillas, _tipos, autorizacion ?? new AutorizacionInboundQuePermite())
+        return new ObtenerCriterioAceptacionInboundQueryHandler(_contratos, alcance ?? Alcance(clienteVisible ?? _cliente), new UsuarioLecturaInboundFalso(rol: rol, usuarioId: _gestor),
+                plantillas, _tipos, autorizacion ?? new AutorizacionInboundQuePermite(), invalidador)
             .Handle(new(_contrato.Id, tipo.Id, trabajador), CancellationToken.None);
     }
 
@@ -44,22 +46,29 @@ public partial class EvidenciasInboundTests
         delCentro.AnadirRequisito(_tipoEmpresa, null, ConCriterio("Póliza al corriente de pago."));
         PedirConCriterio(delCentro, _tipoFormacion, "Con sello del formador.");
         PedirConCriterio(PlantillaRequisitos.ParaExigenciasDe(_cliente), _tipoFormacion, "Mínimo 20 horas.");
+        Incluir("Con sello del formador.");
 
         var deTrabajador = await CriterioDeAsync(_tipoFormacion, Guid.NewGuid());
         var deEmpresa = await CriterioDeAsync(_tipoEmpresa, null);
 
-        deTrabajador!.Texto!.Split(" · ").Should().BeEquivalentTo("Con sello del formador.", "Mínimo 20 horas.");
+        deTrabajador!.Texto!.Split(" · ").Should().BeEquivalentTo(["Con sello del formador.", "Mínimo 20 horas."],
+            "el mismo texto en dos niveles sale una vez");
         deEmpresa!.Texto.Should().Be("Póliza al corriente de pago.");
+    }
+
+    private void Incluir(string criterio)
+    {
+        var desde = new DateOnly(2026, 3, 1);
+        _incluidos.Add(AjusteRequisitoContrato.Incluir(_contrato.Id, _tipoFormacion, new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, criterio,
+                AmbitoDocumentoRequisito.GeneralTec),
+            "Lo pide la dirección de la obra", Guid.NewGuid(), desde, null, desde));
     }
 
     [Fact]
     public async Task El_criterio_de_un_requisito_incluido_en_el_contrato_tambien_se_muestra()
     {
-        var desde = new DateOnly(2026, 3, 1);
-        _incluidos.Add(AjusteRequisitoContrato.Incluir(_contrato.Id, _tipoFormacion, new AtributosInclusionRequisito(
-                ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, "Con las dos caras.",
-                AmbitoDocumentoRequisito.GeneralTec),
-            "Lo pide la dirección de la obra", Guid.NewGuid(), desde, null, desde));
+        Incluir("Con las dos caras.");
 
         (await CriterioDeAsync(_tipoFormacion, Guid.NewGuid()))!.Texto.Should().Be("Con las dos caras.");
     }
@@ -84,6 +93,43 @@ public partial class EvidenciasInboundTests
         (await CriterioDeAsync(_tipoFormacion, trabajador, clienteVisible: Guid.NewGuid())).Should().BeNull("el contrato no está en su cartera");
         (await CriterioDeAsync(_tipoFormacion, trabajador, autorizacion: new SinValidarInbound())).Should().BeNull();
         _orden.Should().BeEmpty("leer el criterio no deja traza en el Tenant de la Empresa contratista");
+    }
+
+    [Fact]
+    public async Task Una_cartera_retirada_antes_de_abrir_el_documento_no_da_el_criterio_aunque_siga_memoizada()
+    {
+        PedirConCriterio(PlantillaRequisitos.ParaCentro(_centro.Id), _tipoFormacion, "Con sello del formador.");
+        var alcance = new AlcanceMemoizadoFalso(Alcance(_cliente));
+        (await CriterioDeAsync(_tipoFormacion, Guid.NewGuid(), alcance: alcance)).Should().NotBeNull("control: con cartera se lee");
+        await alcance.ObtenerClienteIdsVisiblesAsync();
+
+        alcance.Revocar();
+
+        (await CriterioDeAsync(_tipoFormacion, Guid.NewGuid(), alcance: alcance)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_cartera_retirada_mientras_se_resuelve_el_criterio_tampoco_lo_da()
+    {
+        PedirConCriterio(PlantillaRequisitos.ParaCentro(_centro.Id), _tipoFormacion, "Con sello del formador.");
+        var alcance = new AlcanceMemoizadoFalso(Alcance(_cliente));
+        var retirada = new RevocaAlSegundoDescarte(alcance);
+
+        (await CriterioDeAsync(_tipoFormacion, Guid.NewGuid(), alcance: alcance, invalidador: retirada)).Should().BeNull();
+
+        retirada.Descartes.Should().Be(2, "control: se llegó a resolver el criterio y se volvió a comprobar");
+    }
+
+    private sealed class RevocaAlSegundoDescarte(AlcanceMemoizadoFalso alcance) : IInvalidadorAlcance
+    {
+        public int Descartes { get; private set; }
+
+        public void Invalidar()
+        {
+            if (++Descartes == 2)
+                alcance.Revocar();
+            alcance.Invalidar();
+        }
     }
 
     private sealed class SinValidarInbound : IAutorizacionInbound
