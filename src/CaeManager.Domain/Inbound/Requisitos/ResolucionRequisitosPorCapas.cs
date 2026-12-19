@@ -82,6 +82,9 @@ public sealed record NivelExigido(
 {
     public IReadOnlyList<VigenciaNivel> Vigencias { get; } = Vigencias.ToImmutableArray();
     public IReadOnlySet<Guid> TiposQueLoCubren { get; } = TiposQueLoCubren.ToFrozenSet();
+
+    /// <summary>El criterio de validación escrito en el requisito o en el «Incluir». Solo informa: no decide qué se exige.</summary>
+    public string? Criterio { get; init; } = Requisito?.Criterio;
 }
 
 /// <summary>
@@ -406,11 +409,14 @@ public static class ResolucionRequisitosPorCapas
         var modo = inclusion.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento;
         var meses = modo == ModoVigenciaRequisito.Fija ? inclusion.VigenciaMeses : null;
         var tolerancia = modo == ModoVigenciaRequisito.SinVencimiento ? 0 : inclusion.ToleranciaDias ?? 0;
-        // El «Incluir» guarda su bloqueo de pago (decisión 6 del 2026-12-03); sin él, se da por cierto (falla cerrado). Ámbito y
-        // criterio no deciden lo que se exige y esta resolución no los lee.
+        // El «Incluir» guarda su bloqueo de pago (decisión 6 del 2026-12-03); sin él, se da por cierto (falla cerrado). El ámbito no
+        // decide lo que se exige y esta resolución no lo lee; el criterio solo se copia para mostrarlo.
         return new NivelExigido(
             null, null, inclusion.NivelOrigenRequisito, [new VigenciaNivel(modo, meses)], tolerancia,
-            inclusion.BloqueaAcceso ?? true, inclusion.BloqueaPago ?? true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value });
+            inclusion.BloqueaAcceso ?? true, inclusion.BloqueaPago ?? true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value })
+        {
+            Criterio = inclusion.Criterio
+        };
     }
 
     private sealed record Valores(IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso);

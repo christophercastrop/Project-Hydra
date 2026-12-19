@@ -223,7 +223,10 @@
     <value>Criterio de aceptación</value>
   </data>
   <data name="CriterioNoDisponible" xml:space="preserve">
-    <value>El criterio de aceptación de este requerimiento aún no está disponible en esta pantalla. Compara el documento con lo que pide el requerimiento.</value>
+    <value>El criterio de aceptación de este requerimiento no está disponible. Compara el documento con lo que pide el requerimiento.</value>
+  </data>
+  <data name="CriterioSinEscribir" xml:space="preserve">
+    <value>Este requerimiento no tiene un criterio de aceptación escrito.</value>
   </data>
   <data name="VerMenos" xml:space="preserve">
     <value>Ver menos</value>

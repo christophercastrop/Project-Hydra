@@ -1620,6 +1620,37 @@ public class ValidacionInboundConBackendTests : BunitContext
             "la ficha vuelve a leer el original en vez de seguir mostrando el vencimiento anterior");
     }
 
+    [Theory]
+    [InlineData("Firmado por el servicio de prevención.", false)]
+    [InlineData(null, true)]
+    public async Task El_documento_abierto_lleva_el_criterio_de_su_requerimiento(string? texto, bool sinEscribir)
+    {
+        _mediador.Criterio = () => new(texto);
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        _mediador.CriteriosPedidos.Should().BeEmpty("la cola no lee criterios");
+
+        var documento = await servicio.ObtenerDocumentoAsync(Fila(DocA));
+
+        documento.Valor!.Criterio.Texto.Should().Be(texto ?? string.Empty);
+        documento.Valor.Criterio.SinEscribir.Should().Be(sinEscribir);
+        var fila = _mediador.Cola.Single(p => p.DocumentoOrigenId == DocA);
+        _mediador.CriteriosPedidos.Should().ContainSingle().Which.Should().Be(
+            new ObtenerCriterioAceptacionInboundQuery(fila.ContratoAccesoId, fila.TipoDocumentoId!.Value, fila.TrabajadorId));
+    }
+
+    [Fact]
+    public async Task Si_el_criterio_no_se_puede_leer_el_documento_se_abre_igual()
+    {
+        _mediador.Criterio = () => throw new InvalidOperationException("sin base de datos");
+
+        var documento = await Services.GetRequiredService<IServicioValidacionInbound>().ObtenerDocumentoAsync(Fila(DocA));
+
+        documento.Valor!.Criterio.Texto.Should().BeEmpty();
+        documento.Valor.Criterio.SinEscribir.Should().BeFalse("no se sabe si está escrito");
+        _mediador.CriteriosPedidos.Should().ContainSingle("control: se intentó leer");
+    }
+
     [Fact]
     public void Un_tipo_que_el_catalogo_del_Tenant_TCE_no_tiene_no_llega_al_backend()
     {
@@ -1696,6 +1727,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         public List<RegistrarVeredictoInboundCommand> Comandos { get; } = [];
         public List<RegistrarEvidenciaInboundCommand> Transcripciones { get; } = [];
         public List<DeshacerVeredictoInboundCommand> Deshechos { get; } = [];
+        public List<ObtenerCriterioAceptacionInboundQuery> CriteriosPedidos { get; } = [];
+        public Func<CriterioAceptacionInboundDto?> Criterio { get; set; } = () => null;
         public List<string> Orden { get; } = [];
         public Result RespuestaDeshacer { get; set; } = Result.Exito();
         public int Consultas { get; private set; }
@@ -1730,6 +1763,11 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is ObtenerCriterioAceptacionInboundQuery criterio)
+            {
+                CriteriosPedidos.Add(criterio);
+                return (TResponse)(object?)Criterio()!;
+            }
             object respuesta = request switch
             {
                 MaterializarVeredictosInboundCommand => Materializar(),

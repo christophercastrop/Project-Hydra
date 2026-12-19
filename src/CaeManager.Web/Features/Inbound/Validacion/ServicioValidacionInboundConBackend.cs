@@ -145,9 +145,28 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<DocumentoAValidar>.NoDisponible;
         if (!_filas.ContainsKey(id))
             await ObtenerColaAsync(new(Localizar: id), cancellationToken);
-        return _filas.TryGetValue(id, out var fila)
-            ? RespuestaValidacion<DocumentoAValidar>.Correcta(ADocumento(id, fila))
-            : RespuestaValidacion<DocumentoAValidar>.Rechazada(textos["NoEncontrado"]);
+        if (!_filas.TryGetValue(id, out var fila))
+            return RespuestaValidacion<DocumentoAValidar>.Rechazada(textos["NoEncontrado"]);
+        var criterio = await EnContextoAsync(() => LeerCriterioAsync(fila, cancellationToken), cancellationToken);
+        return RespuestaValidacion<DocumentoAValidar>.Correcta(ADocumento(id, fila, criterio));
+    }
+
+    // El criterio orienta la revisión. Si no se puede leer, el documento se abre igual y la pantalla lo dice.
+    private async Task<CriterioAceptacion> LeerCriterioAsync(DocumentoPendienteInboundDto fila, CancellationToken cancellationToken)
+    {
+        if (fila.TipoDocumentoId is not { } tipo)
+            return new(string.Empty, []);
+        try
+        {
+            var criterio = await mediator.Send(
+                new ObtenerCriterioAceptacionInboundQuery(fila.ContratoAccesoId, tipo, fila.TrabajadorId), cancellationToken);
+            return new(criterio?.Texto ?? string.Empty, [], SinEscribir: criterio is { Texto: null });
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(error, "No se pudo leer el criterio de aceptación de un documento por validar.");
+            return new(string.Empty, []);
+        }
     }
 
     public async Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default)
@@ -314,12 +333,12 @@ public sealed class ServicioValidacionInboundConBackend(
             RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, fila.FechaEmision, fila.FechaVencimiento,
             ResultadoLectura.SinDetectar, DatosAfectados: 0, Propio: fila.SubidoPorQuienValida);
 
-    private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila) =>
+    private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila, CriterioAceptacion criterio) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
             fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, fila.CifEmpresaContratista ?? "—", [fila.Centro], fila.SubidoUtc,
             Origen: "Empresa contratista", Requisito: fila.TipoDocumentoNombre, NombreArchivo: fila.TipoDocumentoNombre,
-            UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], new CriterioAceptacion(string.Empty, []),
+            UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], criterio,
             fila.FechaEmision, fila.FechaVencimiento, VigenciaMeses: null, Vigencia(fila.FechaVencimiento), Anteriores: [],
             Destinos: [], Propuesta: null, NotaSinPropuesta: textos["SinPropuesta"],
             MotivoRechazoSugerido: string.Empty, FaltaSugerida: string.Empty, ExplicacionSugerida: string.Empty,

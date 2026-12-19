@@ -131,7 +131,8 @@ public sealed record DatoAVerificar(
 public sealed record ChequeoLectura(string Campo, string Etiqueta, ResultadoLectura Resultado, string? Detalle, int? Pagina);
 
 /// <summary>El criterio de aceptación del requerimiento (configuración del Tenant TCE) y los datos que lee la IA.</summary>
-public sealed record CriterioAceptacion(string Texto, IReadOnlyList<string> CamposLeidos);
+/// <param name="SinEscribir">El requerimiento existe y nadie ha escrito su criterio, que no es lo mismo que no poder leerlo.</param>
+public sealed record CriterioAceptacion(string Texto, IReadOnlyList<string> CamposLeidos, bool SinEscribir = false);
 
 public sealed record VersionAnterior(
     Guid Id,
