@@ -15,7 +15,7 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICredencialAccesoRepository
 {
     public async Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
-        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,
         Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
@@ -29,7 +29,7 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
 
             // FOR SHARE espera al UPDATE del cierre y al FOR NO KEY UPDATE de la decisión del Tenant TCE, en el contrato de
             // la instantánea y en todos los que pueden sostener el carné (A-3), y al UPDATE de la baja de sus Centros (A-4).
-            await BloqueoContratosAcceso.TomarDelCarneAsync(dbContext, contratoId, tenantOrigenId, trabajadorId, ct);
+            await BloqueoContratosAcceso.TomarDelCarneAsync(dbContext, contratoId, tenantOrigenId, trabajadorId, incluirTodosLosDelTenantTec, ct);
             // Compartido: frente al exclusivo de RetirarTrabajadorContratoAccesoCommandHandler, no frente a otra emisión.
             await dbContext.BloquearAsignacionAsync(contratoId, trabajadorId, compartido: true, ct);
 

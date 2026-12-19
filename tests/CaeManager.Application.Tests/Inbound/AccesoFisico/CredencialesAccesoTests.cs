@@ -41,7 +41,8 @@ public class CredencialesAccesoTests
     {
         _unidad = new UnidadDeTrabajoFalsa(_repositorio);
         _repositorio.ClienteEmpresarialVigente = (contratoId, _, _) =>
-            _contratos.ListaContratos.Single(c => c.Id == contratoId).ClienteEmpresarialId;
+            _contratos.ListaContratos.SingleOrDefault(c => c.Id == contratoId
+                && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null)?.ClienteEmpresarialId;
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
@@ -522,6 +523,53 @@ public class CredencialesAccesoTests
         (await Revocar(Alcance(_cliente)).Handle(orden, default)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         (await handler.Handle(orden, default)).EsExitoso.Should().BeTrue();
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    /// <summary>
+    /// Un Activo con cierre real lo deja la versión anterior durante el relevo azul/verde, y da acceso hasta ese día, inclusive
+    /// (CredencialesTecBajoRuntimeTests.Un_Activo_con_cierre_real_da_acceso_hasta_ese_dia_inclusive_en_las_dos_lecturas).
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, true)]
+    public async Task El_dia_del_cierre_real_de_un_Activo_todavia_no_es_el_fin_de_la_relacion(int dias, bool revoca)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!
+            .SetValue(_contrato, new DateOnly(2026, 11, 18).AddDays(dias));
+
+        var resultado = await Revocar(new AlcanceDatosServiceFalso()).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version) { ContratoFinalizadoId = _contrato.Id }, default);
+
+        resultado.EsExitoso.Should().Be(revoca);
+        credencial.Estado.Should().Be(revoca ? EstadoCredencialAcceso.Revocada : EstadoCredencialAcceso.Emitida);
+    }
+
+    [Fact]
+    public async Task Perder_el_alcance_mientras_se_espera_el_bloqueo_impide_revocar_por_fin()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso());
+        _repositorio.DuranteLaEspera = alcance.Revocar;
+
+        var resultado = await Revocar(alcance).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version) { ContratoFinalizadoId = _contrato.Id }, default);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+        _repositorio.BloqueosDeTodoElTenantTec.Last().Should().BeTrue("llegó a esperar el bloqueo, con todos los contratos del Tenant TEC");
+    }
+
+    [Fact]
+    public async Task Emitir_y_regenerar_no_bloquean_los_demas_contratos_del_Tenant_TEC()
+    {
+        var credencial = await EmitidaAsync();
+        (await Regenerar().Handle(new(credencial.Id, VersionDe(credencial.Id)), default)).EsExitoso.Should().BeTrue();
+
+        _repositorio.BloqueosDeTodoElTenantTec.Should().Equal(false, false);
     }
 
     [Fact]
@@ -1082,9 +1130,18 @@ public class CredencialesAccesoTests
         public Func<Guid, Guid, Guid, Guid?> ClienteEmpresarialVigente { get; set; } = (_, _, _) => null;
 
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
-            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
-            operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), OtrosContratosAsignados, cancellationToken);
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,
+            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
+        {
+            BloqueosDeTodoElTenantTec.Add(incluirTodosLosDelTenantTec);
+            DuranteLaEspera?.Invoke();
+            return operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), OtrosContratosAsignados, cancellationToken);
+        }
+
+        public List<bool> BloqueosDeTodoElTenantTec { get; } = [];
+
+        /// <summary>Lo que otra operación confirma mientras esta espera el bloqueo.</summary>
+        public Action? DuranteLaEspera { get; set; }
 
         public IReadOnlyCollection<Guid> OtrosContratosAsignados { get; set; } = [];
 

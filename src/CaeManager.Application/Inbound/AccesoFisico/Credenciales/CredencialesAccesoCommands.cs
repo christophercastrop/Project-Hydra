@@ -258,7 +258,8 @@ public class RevocarCredencialCommandHandler(
                 return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
 
             return await repositorio.ConVigenciaBloqueadaAsync<bool>(
-                contratoId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, async (vigente, otros, ct) =>
+                contratoId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, incluirTodosLosDelTenantTec: true,
+                async (vigente, otros, ct) =>
                 {
                     invalidadorAlcance.Invalidar();
                     if (vigente is not null || otros.Count != 0
@@ -329,7 +330,7 @@ internal static class SujetoAcreditable
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             ICredencialAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
             Func<IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> guardar, CancellationToken cancellationToken) =>
-            repositorio.ConVigenciaBloqueadaAsync<T>(ContratoId, Datos.TenantOrigenId, Datos.TrabajadorOrigenId,
+            repositorio.ConVigenciaBloqueadaAsync<T>(ContratoId, Datos.TenantOrigenId, Datos.TrabajadorOrigenId, incluirTodosLosDelTenantTec: false,
                 async (clienteEmpresarialId, otros, ct) =>
                 {
                     invalidadorAlcance.Invalidar();
@@ -518,9 +519,14 @@ internal static class SujetoAcreditable
                     c.Id,
                     c.CentroId,
                     Vivo = c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null,
-                    Terminado = (c.Estado == EstadoContratoAcceso.Finalizado || c.Estado == EstadoContratoAcceso.Activo
-                        || c.Estado == EstadoContratoAcceso.Suspendido)
-                        && (c.FechaCierreReal <= hoy || (c.FechaCierreReal == null && c.FechaFin < hoy)),
+                    // Un Activo con cierre real (relevo azul/verde) da acceso hasta ese día, inclusive: hoy aún no ha
+                    // terminado. Un Finalizado o un Suspendido ya no lo dan.
+                    Terminado = (c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal < hoy)
+                        || ((c.Estado == EstadoContratoAcceso.Finalizado || c.Estado == EstadoContratoAcceso.Suspendido)
+                            && c.FechaCierreReal <= hoy)
+                        || ((c.Estado == EstadoContratoAcceso.Finalizado || c.Estado == EstadoContratoAcceso.Activo
+                             || c.Estado == EstadoContratoAcceso.Suspendido)
+                            && c.FechaCierreReal == null && c.FechaFin < hoy),
                     CentroVigente = centrosVigentes.Contains(c.CentroId),
                 })
                 .ToListAsync(cancellationToken))

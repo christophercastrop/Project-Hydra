@@ -74,6 +74,8 @@ public partial class LecturaInboundBajoRuntimeTests
             resultado = await revocar;
         }
         resultado.EsExitoso.Should().Be(!confirmarRenovacion);
+        if (confirmarRenovacion)
+            resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         await using var lectura = Contexto(_lector.Id);
         var final = await lectura.CredencialesAcceso.SingleAsync(c => c.Id == inicial.Id);
         final.Estado.Should().Be(confirmarRenovacion ? EstadoCredencialAcceso.Emitida : EstadoCredencialAcceso.Revocada);

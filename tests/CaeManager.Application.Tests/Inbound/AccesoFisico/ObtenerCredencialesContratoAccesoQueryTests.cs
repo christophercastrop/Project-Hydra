@@ -532,7 +532,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     private sealed class CredencialesFalsas(List<CredencialAcceso> filas) : ICredencialAccesoRepository
     {
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
-            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, bool incluirTodosLosDelTenantTec,
             Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

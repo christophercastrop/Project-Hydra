@@ -158,6 +158,38 @@ public class PanelCredencialesContratoTests : BunitContext
         cut.Find("[role=menu]").QuerySelectorAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal("Revocar credencial");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_fin_de_la_relacion_solo_se_ofrece_si_la_lectura_lo_permite_y_va_con_el_contrato_de_la_ficha(bool terminado)
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+        [
+            Fila(Sara, "Sara Lahoz Pérez", null, Emitida(CredencialSara, 1), regenerar: false) with { RevisarRevocacionPorFin = terminado },
+        ]);
+        var cut = Panel();
+        await FilaDe(cut, Sara).QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
+        await cut.Find("[role=menu] [role=menuitem]").ClickAsync(new MouseEventArgs());
+
+        var fin = cut.FindAll("[data-pieza=motivos-revocacion] input")
+            .SingleOrDefault(i => i.GetAttribute("value") == nameof(MotivoRevocacionCredencial.FinDeLaRelacion));
+        if (!terminado)
+        {
+            fin.Should().BeNull("el Command lo rechazaría");
+            cut.FindAll("[data-pieza=motivos-revocacion] input").Should().HaveCount(3);
+            return;
+        }
+
+        await fin!.ChangeAsync(new ChangeEventArgs { Value = nameof(MotivoRevocacionCredencial.FinDeLaRelacion) });
+        await PulsarAsync(cut, "Revocar credencial");
+
+        _mediador.Enviadas.OfType<RevocarCredencialCommand>().Should().ContainSingle()
+            .Which.Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.FinDeLaRelacion, VersionSara)
+            {
+                ContratoFinalizadoId = ContratoId
+            });
+    }
+
     // ------------------------------------------------------------ Tablero 3.5: estados
 
     [Fact]
@@ -383,7 +415,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("Revocar la credencial de Sara Lahoz Pérez").And.Contain("No se puede reactivar.");
         var motivos = cut.FindAll("[data-pieza=motivos-revocacion] label");
-        motivos.Select(m => m.TextContent.Trim()).Should().Equal("Pérdida o extravío", "Uso indebido", "Fin de la relación", "Otro");
+        motivos.Select(m => m.TextContent.Trim()).Should().Equal("Pérdida o extravío", "Uso indebido", "Otro");
         cut.Find("[data-pieza=motivos-revocacion] input:checked").GetAttribute("value").Should().Be(nameof(MotivoRevocacionCredencial.PerdidaOExtravio));
         cut.FindAll("[role=dialog] textarea, [role=dialog] input[type=text]").Should().BeEmpty("«Otro» no abre un campo de texto");
         cut.Find("[role=dialog] .modal-pie .boton-destructivo").TextContent.Trim().Should().Be("Revocar credencial");
