@@ -44,8 +44,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
               AND NOT "SoloConclusionAptitud";
             """;
 
-        // Nada marcaba un tipo antes de esta migración, así que deshacerla quita la marca a los mismos tipos. Si la conservara, la
-        // función restaurada dejaría leer las renuncias.
+        // Deshacerla quita todas las marcas: si alguna quedara, la función restaurada dejaría leer las renuncias. Antes solo
+        // marcaba un tipo la siembra de la demo; en ese entorno hay que volver a sembrar para recuperarla.
         internal const string DesmarcarCopiasDelCertificado = """
             UPDATE public."TiposDocumento"
             SET "SoloConclusionAptitud" = false

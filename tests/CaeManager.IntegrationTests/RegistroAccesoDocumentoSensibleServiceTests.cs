@@ -86,7 +86,7 @@ public class RegistroAccesoDocumentoSensibleServiceTests : IAsyncLifetime
         await _dbContext.SaveChangesAsync();
 
         var resultado = await new CaeManager.Application.Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQueryHandler(
-                _dbContext, _dbContext, _dbContext)
+                _dbContext, _dbContext, _dbContext, _dbContext)
             .Handle(new CaeManager.Application.Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQuery(), CancellationToken.None);
 
         resultado.Elementos.Should().HaveCount(2, "control del instrumento: los dos accesos quedaron registrados");

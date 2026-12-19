@@ -262,7 +262,7 @@ public class TipoDocumento : EntidadConTenant
     /// efectos y ninguno más:
     /// <list type="bullet">
     /// <item>En el catálogo del Tenant propietario de la Empresa contratista, la lectura entre Tenants
-    /// (<c>app_inbound_documentos_del_alcance</c>) deja leer los Documentos de este tipo, y solo de este tipo de salud:
+    /// (<c>app_inbound_documentos_del_contrato</c>) deja leer los Documentos de este tipo, y solo de este tipo de salud:
     /// cualquier otro tipo <see cref="SensibilidadDocumental.CategoriaEspecialSalud"/>, el informe médico incluido, sigue
     /// excluido. El tipo inicial «Certificado de aptitud médica» nace marcado: el Cliente
     /// empresarial siempre necesita ese certificado (Chris, 2026-12-19). Que el binario sea de verdad un certificado y no un

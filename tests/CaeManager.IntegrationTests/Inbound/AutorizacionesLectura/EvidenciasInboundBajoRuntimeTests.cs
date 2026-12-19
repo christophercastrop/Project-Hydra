@@ -1832,6 +1832,68 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await Marcado(tec, sembrado)).Should().BeFalse("al deshacer, las renuncias no pueden quedar legibles");
     }
 
+    [Theory]
+    [InlineData("Certificado de aptitud médica", true)]
+    [InlineData("Informe médico", false)]
+    public async Task La_migracion_no_marca_el_tipo_inicial_si_su_Tenant_lo_renombro(string nombre, bool marcado)
+    {
+        var sentencia = new CopiaCertificadoAptitudInbound().UpOperations.OfType<SqlOperation>()
+            .Single(o => o.Sql.Contains("\"Nombre\" <> 'Certificado de aptitud médica'", StringComparison.Ordinal)).Sql;
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        await using var transaccion = await propietario.BeginTransactionAsync();
+        const string inicial = "\"Id\" = '10000000-0000-0000-0000-000000000001'";
+
+        (await EjecutarAsync(propietario,
+            $"UPDATE public.\"TiposDocumento\" SET \"Nombre\" = '{nombre}', \"SoloConclusionAptitud\" = true WHERE {inicial}"))
+            .Should().Be(1, "control: el tipo inicial existe");
+        await EjecutarAsync(propietario, sentencia);
+
+        (await EscalarAsync(propietario, $"SELECT \"SoloConclusionAptitud\" FROM public.\"TiposDocumento\" WHERE {inicial}"))
+            .Should().Be(marcado);
+    }
+
+    [Fact]
+    public async Task Deshacer_la_migracion_se_detiene_si_hay_copias_y_restaura_la_funcion_de_lectura()
+    {
+        await InsertarMedicaAsync(ConclusionAptitud.Apto);
+        var migracion = new CopiaCertificadoAptitudInbound();
+        var guarda = migracion.DownOperations[0]
+            .Should().BeOfType<SqlOperation>().Subject.Sql;
+        const string funcion = "app_inbound_documentos_del_contrato(uuid, uuid, uuid, uuid)";
+        string Reescritura(IEnumerable<MigrationOperation> operaciones) =>
+            operaciones.OfType<SqlOperation>().Single(o => o.Sql.Contains(funcion, StringComparison.Ordinal)).Sql;
+        const string definicion = $"SELECT pg_get_functiondef('public.{funcion}'::regprocedure)";
+
+        (await EjecutarComoPropietarioAsync(guarda))!.MessageText.Should().Contain("hay evidencias de aptitud con copia");
+
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        await using var transaccion = await propietario.BeginTransactionAsync();
+        await EjecutarAsync(propietario, "UPDATE \"EvidenciasInbound\" SET \"ArchivoUrl\" = NULL, \"HuellaSha256\" = NULL WHERE \"SoloConclusionAptitud\"");
+        await EjecutarAsync(propietario, guarda);
+
+        var conExclusion = (string)(await EscalarAsync(propietario, definicion))!;
+        conExclusion.Should().Contain("AND NOT d.\"EsRenuncia\"");
+        await EjecutarAsync(propietario, Reescritura(migracion.DownOperations));
+        (await EscalarAsync(propietario, definicion)).Should().Be(
+            conExclusion.Replace(" AND NOT d.\"EsRenuncia\"", "", StringComparison.Ordinal));
+        await EjecutarAsync(propietario, Reescritura(migracion.UpOperations));
+        (await EscalarAsync(propietario, definicion)).Should().Be(conExclusion);
+    }
+
+    private static async Task<int> EjecutarAsync(NpgsqlConnection conexion, string sentencia)
+    {
+        await using var orden = new NpgsqlCommand(sentencia, conexion);
+        return await orden.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<object?> EscalarAsync(NpgsqlConnection conexion, string sentencia)
+    {
+        await using var orden = new NpgsqlCommand(sentencia, conexion);
+        return await orden.ExecuteScalarAsync();
+    }
+
     [Fact]
     public async Task Una_evidencia_con_archivo_no_puede_ser_de_un_tipo_marcado_del_catalogo_propio()
     {
@@ -2487,6 +2549,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using var lector = Contexto(_lector.Id);
         var registro = await lector.RegistrosAccesoDocumentoSensible.AsNoTracking().SingleAsync();
         (registro.TenantId, registro.DocumentoId, registro.ActorRealUsuarioId).Should().Be((_lector.Id, evidencia, (Guid?)_usuarioLector));
+        var accesos = await new CaeManager.Application.Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQueryHandler(lector, lector, lector, lector)
+            .Handle(new(), CancellationToken.None);
+        accesos.Elementos.Should().ContainSingle().Which.DocumentoTitulo.Should().Be(
+            await lector.TiposDocumento.Where(t => t.Id == _tipoAptitudX).Select(t => t.Nombre).SingleAsync(),
+            "el Administrador ve qué se abrió, no un identificador");
         foreach (var tenant in new[] { _otro.Id, _contratista.Id })
         {
             await using var otro = Contexto(tenant);
