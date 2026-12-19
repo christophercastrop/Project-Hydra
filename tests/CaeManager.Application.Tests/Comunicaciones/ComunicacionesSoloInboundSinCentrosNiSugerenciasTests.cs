@@ -174,6 +174,27 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
             resultado.Elementos.Should().ContainSingle(c => c.Id == mensaje.ConversacionId);
     }
 
+    /// <summary>Por «no confundir con» no encuentra nadie: es el nombre de otro sitio.</summary>
+    [Theory]
+    [InlineData("GestorCae", ClaseAliasCentro.OtroNombre, 1)]
+    [InlineData("GestorCae", ClaseAliasCentro.NoConfundir, 0)]
+    [InlineData("Cliente", ClaseAliasCentro.OtroNombre, 0)]
+    [InlineData(null, ClaseAliasCentro.OtroNombre, 0)]
+    public async Task La_bandeja_encuentra_por_un_nombre_apuntado_solo_a_quien_puede_leerlo(string? rol, ClaseAliasCentro clase, int esperados)
+    {
+        var escenario = new Escenario();
+        var mensaje = escenario.HiloConEmpresaYMensaje();
+        var centro = escenario.Centro("Fábrica Norte");
+        escenario.NombreApuntado(centro, "Río Claro", clase);
+        escenario.Comunicaciones.ListaParticipantesConversacion.Add(new ParticipanteConversacion(
+            mensaje.ConversacionId, "centro@ejemplo.test", RolParticipante.Cc, TipoParticipanteOrigen.Centro, centro.Id));
+
+        (await escenario.Bandeja(rol).Handle(new ObtenerConversacionesQuery(Busqueda: "Río Claro"), CancellationToken.None))
+            .TotalElementos.Should().Be(esperados);
+        (await escenario.Bandeja(rol).Handle(new ObtenerConversacionesQuery(Busqueda: "Fábrica"), CancellationToken.None))
+            .TotalElementos.Should().Be(1, "control: por el nombre del Centro sí");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -332,10 +353,13 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
                 new MotorQueNoSeUsa(), PoliticaNotaInternaPruebas.Con("GestorCae"));
         }
 
-        public ObtenerConversacionesQueryHandler Bandeja() => new(
+        public void NombreApuntado(Centro centro, string texto, ClaseAliasCentro clase) => _centros.ListaCentrosAlias.Add(
+            new CentroAlias(centro.Id, texto, clase, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow));
+
+        public ObtenerConversacionesQueryHandler Bandeja(string? rolNotaInterna = "GestorCae") => new(
             new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), _centros,
             new GestionesVacias(), new VisitasFijas(_visitas), Alcance(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
-            new SinTenant());
+            new SinTenant(), politicaNotaInterna: rolNotaInterna is null ? null : PoliticaNotaInternaPruebas.Con(rolNotaInterna));
     }
 
     private sealed class VisitasFijas(List<Visita> visitas) : IVisitasQueryContext

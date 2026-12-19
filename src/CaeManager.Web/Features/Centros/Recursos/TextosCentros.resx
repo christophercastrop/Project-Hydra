@@ -962,4 +962,77 @@
   </data>
   <data name="ReqDescartarSeguir" xml:space="preserve">
     <value>Seguir editando</value>
-  </data></root>
+  </data>
+  <data name="AliasTitulo360" xml:space="preserve">
+    <value>Nombres alternativos</value>
+  </data>
+  <data name="AliasVacio360" xml:space="preserve">
+    <value>Nadie ha apuntado todavía otro nombre para este Centro.</value>
+  </data>
+  <data name="AliasError360" xml:space="preserve">
+    <value>No pudimos cargar los nombres de este Centro.</value>
+  </data>
+  <data name="AliasErrorGuardar360" xml:space="preserve">
+    <value>No pudimos guardar el cambio. Inténtalo de nuevo.</value>
+  </data>
+  <data name="AliasNoConfundirCon360" xml:space="preserve">
+    <value>No confundir con {0}</value>
+  </data>
+  <data name="AliasQuitar360" xml:space="preserve">
+    <value>Quitar</value>
+  </data>
+  <data name="AliasQuitarDe360" xml:space="preserve">
+    <value>Quitar el nombre {0}</value>
+  </data>
+  <data name="AliasProcedencia360" xml:space="preserve">
+    <value>{0} · lo apuntó {1} el {2}</value>
+  </data>
+  <data name="AliasAutorDesconocido360" xml:space="preserve">
+    <value>una persona del equipo</value>
+  </data>
+  <data name="AliasCompartido360" xml:space="preserve">
+    <value>También se llama así: {0}. Con este nombre hay que elegir el Centro a mano.</value>
+  </data>
+  <data name="AliasCampo360" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="AliasClase360" xml:space="preserve">
+    <value>Qué es</value>
+  </data>
+  <data name="AliasClaseOtroNombre360" xml:space="preserve">
+    <value>Otro nombre de este Centro</value>
+  </data>
+  <data name="AliasClaseNoConfundir360" xml:space="preserve">
+    <value>Un nombre parecido que no es este Centro</value>
+  </data>
+  <data name="AliasOrigen360" xml:space="preserve">
+    <value>De dónde sale</value>
+  </data>
+  <data name="AliasOrigenCorreo360" xml:space="preserve">
+    <value>Correo</value>
+  </data>
+  <data name="AliasOrigenPlataforma360" xml:space="preserve">
+    <value>Plataforma CAE</value>
+  </data>
+  <data name="AliasOrigenExcel360" xml:space="preserve">
+    <value>Hoja de Excel</value>
+  </data>
+  <data name="AliasOrigenEmpresa360" xml:space="preserve">
+    <value>La Empresa</value>
+  </data>
+  <data name="AliasOrigenOtro360" xml:space="preserve">
+    <value>Otro sitio</value>
+  </data>
+  <data name="AliasAnadir360" xml:space="preserve">
+    <value>Apuntar nombre</value>
+  </data>
+  <data name="AliasRecordarCampo" xml:space="preserve">
+    <value>¿Con qué nombre lo llama el correo? (opcional)</value>
+  </data>
+  <data name="AliasRecordar" xml:space="preserve">
+    <value>Recordar nombre</value>
+  </data>
+  <data name="AliasRecordado" xml:space="preserve">
+    <value>Recordaremos «{0}» como nombre de este Centro.</value>
+  </data>
+</root>

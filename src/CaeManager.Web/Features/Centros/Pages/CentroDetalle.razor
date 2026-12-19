@@ -325,6 +325,7 @@
                    Cliente no le llega ni la tarjeta vacía. *@
                 @if (_detalle.NotaInternaVisible)
                 {
+                    <NombresAlternativosCentro CentroId="_detalle.Id" />
                     <NotaInternaEditable @key="_detalle.Id" Texto="@_detalle.Notas" Guardar="GuardarNotaInternaAsync" OnGuardada="RecargarTrasNotaInternaAsync" />
                 }
             </Lateral>

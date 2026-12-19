@@ -2,7 +2,9 @@ using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -127,6 +129,110 @@ public class GateNivel0EnDeteccionesDeIngestaTests
         // Sin Centros el servicio se para ahí por su propia regla (v1 no sugiere crear
         // el Centro): lo que demuestra el paso del gate es que llegó a consultarlos.
         centros.Consultas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cada_Centro_candidato_llega_con_sus_otros_nombres_y_sus_no_confundir_sin_cruzarse()
+    {
+        var centro = CentroDelCliente();
+        var centros = new CentrosQueryContextEspia(centro);
+        CentroAlias Nombre(Guid centroId, string texto, ClaseAliasCentro clase) =>
+            new(centroId, texto, clase, OrigenAliasCentro.Correo, Guid.NewGuid(), DateTime.UtcNow);
+        centros.Alias.AddRange([
+            Nombre(centro.Id, "Río Claro", ClaseAliasCentro.OtroNombre), Nombre(centro.Id, "Monte Alto", ClaseAliasCentro.NoConfundir),
+            Nombre(Guid.NewGuid(), "De otro Centro", ClaseAliasCentro.OtroNombre)]);
+        var deteccion = new DeteccionVisitaCapturadora();
+        var servicio = new SugerenciaVisitaCorreoService(
+            centros, deteccion, new SugerenciaVisitaRepositorioQueLanzaSiSeInvoca(),
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+
+        await servicio.ProcesarAsync(MensajeEntrante(), ClienteId, CancellationToken.None);
+
+        var candidato = deteccion.Candidatos.Should().ContainSingle().Subject;
+        candidato.OtrosNombres.Should().Equal("Río Claro");
+        candidato.NoConfundirCon.Should().Equal("Monte Alto");
+    }
+
+    /// <summary>
+    /// La sugerencia sin Centro la lee quien ve el hilo, y el hilo puede pasar a otro Cliente empresarial. El
+    /// detector devuelve aquí un resumen de la IA que sí habla del Centro: no puede llegar a quien recibe el hilo, se
+    /// escriba como se escriba el nombre.
+    /// </summary>
+    [Theory]
+    [InlineData("Visita a Río Claro")]
+    [InlineData("Visita a Ríos Claros")]
+    [InlineData("Visita a Río, sector Claro")]
+    [InlineData("Visita al Centro del Cliente")]
+    public async Task Al_reasignar_el_hilo_la_sugerencia_sin_Centro_no_dice_nada_de_lo_que_escribio_la_IA(string resumenIa)
+    {
+        var conversacion = new Conversacion("Acceso", ClienteId);
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@ejemplo.test", "<p>Entramos el lunes.</p>");
+        var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
+        var servicio = new SugerenciaVisitaCorreoService(
+            new CentrosQueryContextEspia(CentroDelCliente()), new DeteccionVisitaFija(resumenIa), repositorio,
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+        await servicio.ProcesarAsync(conversacion.Mensajes.Single(), ClienteId, CancellationToken.None);
+        var sugerencia = repositorio.Sugerencias.Should().ContainSingle().Subject;
+
+        var otroCliente = Guid.NewGuid();
+        conversacion.AsignarCliente(otroCliente);
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        comunicaciones.ListaConversaciones.Add(conversacion);
+        comunicaciones.ListaMensajes.AddRange(conversacion.Mensajes);
+        comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
+
+        var leida = await new ObtenerSugerenciaVisitaCorreoQueryHandler(
+                comunicaciones, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [otroCliente]))
+            .Handle(new ObtenerSugerenciaVisitaCorreoQuery(sugerencia.Id), CancellationToken.None);
+
+        leida.Should().NotBeNull("sin Centro no hay cartera que la oculte: por eso importa lo que dice");
+        leida!.CentroId.Should().BeNull();
+        leida.Resumen.Should().Be("El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.");
+        leida.FechaInicio.Should().Be(new DateOnly(2026, 10, 26), "las fechas se siguen proponiendo");
+    }
+
+    /// <summary>Un resumen en blanco de la IA es como si no hubiera resumen: la sugerencia se guarda y el correo no falla.</summary>
+    [Theory]
+    [InlineData(false, "El correo parece solicitar una visita el 26/10/2026. Falta elegir el Centro.")]
+    [InlineData(true, "El correo parece solicitar una visita.")]
+    public async Task Un_resumen_en_blanco_no_hace_fallar_la_lectura_del_correo(bool conCentro, string esperado)
+    {
+        var centro = CentroDelCliente();
+        var conversacion = new Conversacion("Acceso", ClienteId);
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@ejemplo.test", "<p>Entramos el lunes.</p>");
+        var repositorio = new SugerenciaVisitaCorreoRepositorioFalso();
+        var servicio = new SugerenciaVisitaCorreoService(
+            new CentrosQueryContextEspia(centro), new DeteccionVisitaFija(" ", conCentro ? centro.Id : null), repositorio,
+            new InstruccionTratamientoIaFalsa(habilitada: true), new TenantActualFalso(TenantId),
+            new LoggerRecolector<SugerenciaVisitaCorreoService>());
+
+        await servicio.ProcesarAsync(conversacion.Mensajes.Single(), ClienteId, CancellationToken.None);
+
+        repositorio.Sugerencias.Should().ContainSingle().Which.Resumen.Should().Be(esperado);
+    }
+
+    /// <summary>Lo que devuelve el detector, sin pasar por la IA.</summary>
+    private sealed class DeteccionVisitaFija(string resumenIa, Guid? centroId = null) : IDeteccionVisitaCorreoService
+    {
+        public Task<Result<DeteccionVisitaCorreoDto>> DetectarAsync(
+            string cuerpoMensaje, IReadOnlyList<CentroCandidatoVisitaDto> centrosDisponibles, DateOnly fechaReferencia,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(true, centroId, new DateOnly(2026, 10, 26), null, resumenIa, 80, 0, 70)));
+    }
+
+    private sealed class DeteccionVisitaCapturadora : IDeteccionVisitaCorreoService
+    {
+        public IReadOnlyList<CentroCandidatoVisitaDto> Candidatos { get; private set; } = [];
+
+        public Task<Result<DeteccionVisitaCorreoDto>> DetectarAsync(
+            string cuerpoMensaje, IReadOnlyList<CentroCandidatoVisitaDto> centrosDisponibles, DateOnly fechaReferencia,
+            CancellationToken cancellationToken = default)
+        {
+            Candidatos = centrosDisponibles;
+            return Task.FromResult(Result.Exito(new DeteccionVisitaCorreoDto(false, null, null, null, null, 0, 0, 0)));
+        }
     }
 
     // ─────────────────────────── Sugerencia de gestión ───────────────────────────
@@ -436,6 +542,10 @@ public class GateNivel0EnDeteccionesDeIngestaTests
                 return new TestAsyncQueryable<Centro>(centros.AsQueryable());
             }
         }
+
+        public List<CentroAlias> Alias { get; } = [];
+
+        public IQueryable<CentroAlias> CentrosAlias => new TestAsyncQueryable<CentroAlias>(Alias.AsQueryable());
 
         public IQueryable<CanalGestionDocumental> CanalesGestionDocumental =>
             new TestAsyncQueryable<CanalGestionDocumental>(new List<CanalGestionDocumental>().AsQueryable());
