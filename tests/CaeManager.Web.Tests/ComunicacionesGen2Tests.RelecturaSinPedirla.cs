@@ -31,18 +31,24 @@ public partial class ComunicacionesGen2Tests
     [Fact]
     public async Task Un_mensaje_de_otro_hilo_revisa_el_abierto_sin_desmontar_la_respuesta_a_medias()
     {
-        var (escenario, actual, _) = HiloAbierto();
+        var (escenario, actual, cambiar) = HiloAbierto();
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, "Documentación pendiente");
         await cut.Find(".composer-correo textarea").InputAsync(new ChangeEventArgs { Value = "Estoy escribiendo" });
         var editor = cut.FindComponent<CaeManager.Web.Features.Comunicaciones.Components.ComposerBar>().Instance;
         var lecturas = DetallesPedidos(mediador, actual()!.Id);
+        var pintado = cut.FindComponent<CabeceraConversacion>().Instance.Detalle;
+        var alertas = mediador.Enviados.OfType<ObtenerAlertaCriticaQuery>().Count();
+        // Cada lectura devuelve otro objeto con el mismo contenido, como la base.
+        cambiar(actual()! with { });
 
         await RecibirMensajeAsync(cut, Guid.NewGuid());
 
         DetallesPedidos(mediador, actual()!.Id).Should().Be(lecturas + 1);
         cut.FindComponent<CaeManager.Web.Features.Comunicaciones.Components.ComposerBar>().Instance
             .Should().BeSameAs(editor, "el hilo no ha cambiado: no hay nada que volver a pintar");
+        cut.FindComponent<CabeceraConversacion>().Instance.Detalle.Should().BeSameAs(pintado);
+        mediador.Enviados.OfType<ObtenerAlertaCriticaQuery>().Should().HaveCount(alertas);
     }
 
     [Fact]
