@@ -43,7 +43,7 @@
     <value>Código de la credencial</value>
   </data>
   <data name="CodigoAyuda" xml:space="preserve">
-    <value>Lee la credencial con el lector o escribe el código y pulsa Intro.</value>
+    <value>Escanea el QR del carné con el lector o pega aquí el contenido completo del QR. Pulsa Intro para comprobar la credencial.</value>
   </data>
   <data name="VeredictoAnterior" xml:space="preserve">
     <value>Credencial anterior: {0}</value>

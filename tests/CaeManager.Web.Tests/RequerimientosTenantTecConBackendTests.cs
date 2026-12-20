@@ -268,10 +268,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = Render<Requerimientos>();
 
-        cut.WaitForAssertion(() => cut.Find("tbody [data-sustituta]").TextContent.Should().Be("Otro documento subido: Pendiente de validar"));
+        cut.WaitForAssertion(() => cut.Find("tbody [data-sustituta]").TextContent.Should().Be("Estado del otro documento · Pendiente de validar"));
         cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Vigente");
         cut.Find("tbody .req-nombre").Click();
-        cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Otro documento subido: Pendiente de validar")
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Estado del otro documento · Pendiente de validar")
             .And.Contain("Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027."));
     }
 
@@ -305,9 +305,9 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
 
-        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Otro documento subido: Rechazado").And.Contain("Falta la firma.");
-        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir");
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Otro documento subido: Rechazado")
+        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Estado del otro documento · Rechazado").And.Contain("Falta la firma.");
+        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir documento");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Estado del otro documento · Rechazado")
             .And.Contain("Rechazado el 10/11/2026. Motivo: Falta la firma.").And.Contain("el documento validado sigue contando");
     }
 
@@ -372,7 +372,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
 
-        cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Be($"Otro documento subido: {estado}");
+        cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Be($"Estado del otro documento · {estado}");
         cut.FindAll("[role=dialog] .det-motivo").Select(p => p.TextContent).Should().Equal(explicacion is null ? [] : [explicacion]);
     }
 
@@ -444,7 +444,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             .Should().Be(DocumentoOrigenId, "control: la lista se ha releído"));
         Pintado().Should().Equal(esperado);
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        cut.FindAll("[role=dialog] button").Single(x => x.TextContent.Trim() == "Subir").Click();
+        cut.FindAll("[role=dialog] button").Single(x => x.TextContent.Trim() == "Subir documento").Click();
 
         cut.WaitForAssertion(() => subida.Recibida.Should().NotBeNull());
         subida.Recibida!.Original.Should().BeSameAs(visto, "se envía el mismo objeto del que salen las fechas");
@@ -484,7 +484,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         var cut = PantallaCon(ConSustitutaPendiente(), EstadoLecturaTenantTce.RevocadaPorTi, subir: false);
 
-        cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Otro documento subido: Guardado");
+        cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Estado del otro documento · Guardado");
         cut.Find("[role=dialog] p[role=note]").TextContent.Should().Contain("Ahora mismo no se entregan ni se validan.");
     }
 
@@ -505,7 +505,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
         cut.Find("tbody [data-revision-pago]").TextContent.Should().Be($"Revisión para el pago: {esperado}");
-        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir", "corregir para el pago es una tarea pendiente");
+        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir documento", "corregir para el pago es una tarea pendiente");
         cut.Find("[role=dialog] [data-revision-pago]").TextContent.Should().Be($"Revisión para el pago: {esperado}");
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
@@ -702,10 +702,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var filas = cut.FindAll("tbody tr");
         var validado = filas.Single(f => f.TextContent.Contains("Formación en altura"));
         validado.TextContent.Should().Contain("Validado").And.Contain("Vigente").And.NotContain("Motivo");
-        validado.QuerySelectorAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Subir", "un Validado se puede sustituir");
+        validado.QuerySelectorAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Subir documento", "un Validado se puede sustituir");
         var rechazado = filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social"));
         rechazado.TextContent.Should().Contain("Rechazado").And.Contain("Motivo: Falta el sello de la entidad.");
-        rechazado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir");
+        rechazado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir documento");
         var pendiente = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
         pendiente.TextContent.Should().Contain("Pendiente de validar").And.NotContain("Validado ");
     }
@@ -783,7 +783,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var selector = $"tr[data-requerimiento='{fila.Id}']";
         await cut.WaitForAssertionAsync(() => cut.Find(selector).TextContent.Should().Contain("Pendiente de subir"));
 
-        var accionesEsperadas = admiteSubida ? new[] { "Subir" } : Array.Empty<string>();
+        var accionesEsperadas = admiteSubida ? new[] { "Subir documento" } : Array.Empty<string>();
         cut.FindAll($"{selector} .req-accion button").Select(b => b.TextContent.Trim()).Should().Equal(accionesEsperadas);
 
         cut.Find($"{selector} .req-nombre").Click();
@@ -791,7 +791,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var detalle = cut.Find("[role=dialog]");
         detalle.TextContent.Should().Contain("Todavía no has subido ningún documento.")
             .And.NotContain("No hay que subir ningún documento.");
-        detalle.QuerySelectorAll("button").Count(b => b.TextContent.Trim() == "Subir")
+        detalle.QuerySelectorAll("button").Count(b => b.TextContent.Trim() == "Subir documento")
             .Should().Be(admiteSubida ? 1 : 0);
     }
 
@@ -978,10 +978,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var filas = cut.FindAll("tbody tr");
         var pendiente = filas.Single(f => f.TextContent.Contains("Formación en altura"));
         pendiente.TextContent.Should().Contain("Pendiente de subir").And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
-        pendiente.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir");
+        pendiente.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir documento");
         var subido = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
         subido.TextContent.Should().Contain("Pendiente de validar");
-        subido.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Subir");
+        subido.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim().StartsWith("Subir"));
         cut.FindAll("tbody").Single().TextContent.Should().NotContain("Validado").And.NotContain("Rechazado").And.NotContain("Motivo");
     }
 

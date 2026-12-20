@@ -281,7 +281,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
         await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar").ClickAsync();
         var aviso = gestora.Locator(".avd-mensaje");
-        await Expect(aviso).ToHaveTextAsync("Validado tras confirmarlo", new() { Timeout = EsperaMs });
+        await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         // Una lectura de la cola tras vencer «Deshacer» materializa el veredicto.
         await Expect(aviso).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         await AbrirAsync(gestora, "inbound/validacion");

@@ -97,7 +97,7 @@
 
     private string Empresa => Detalle.EmpresaPropia ?? string.Empty;
 
-    /// <summary>Todo o nada (2.4, «Error»): no se guardó ninguna y la selección sigue marcada.</summary>
+    /// <summary>El fallo puede llegar antes o después de guardar (al recargar o al cerrar): el texto no afirma ni una cosa ni la otra.</summary>
     private string? MensajeError => _error ? $"{Textos["AcErrorTitulo"]}. {Textos["AcErrorTexto"]}" : null;
 
     /// <summary>«Sin permiso» y «Vacío» (2.4) van en lugar de la lista; sin selección, el contador dice por qué no se puede asignar.</summary>

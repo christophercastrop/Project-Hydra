@@ -187,13 +187,13 @@
     <value>No aptes</value>
   </data>
   <data name="Apto" xml:space="preserve">
-    <value>Apte</value>
+    <value>Apte per a l’accés</value>
   </data>
   <data name="VencidoEnTolerancia" xml:space="preserve">
     <value>Vençut · en tolerància</value>
   </data>
   <data name="NoApto" xml:space="preserve">
-    <value>No apte</value>
+    <value>No apte per a l’accés</value>
   </data>
   <data name="NoPuedeEntrar" xml:space="preserve">
     <value>No pot entrar avui</value>

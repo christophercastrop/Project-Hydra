@@ -322,7 +322,7 @@ public class CentroInboundPantallasTests : BunitContext
 
         var filas = cut.FindAll("tbody tr").Select(f => f.TextContent).ToList();
         filas.Should().HaveCount(3);
-        filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
+        filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto para el acceso").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
         filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto")
             .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
