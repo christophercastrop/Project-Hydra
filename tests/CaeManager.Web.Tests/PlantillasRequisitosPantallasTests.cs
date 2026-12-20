@@ -281,6 +281,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Markup.Should().Contain("Formulario del Centro");
         cut.Markup.Should().Contain("Contratos a los que se aplica");
         cut.FindAll("[data-pieza='insignia-proximamente']").Count.Should().BeGreaterOrEqualTo(3);
+        cut.Find("[role=dialog] [data-pieza=formulario-centro] a").GetAttribute("href").Should().EndWith("/formulario");
     }
 
     [Fact]
@@ -296,6 +297,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().ContainSingle());
         cut.Find("button[role='option']").Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
+        cut.FindAll("[role=dialog] [data-pieza='insignia-proximamente']").Should().BeEmpty("en el alta no hay nada que configurar en esos bloques");
         cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == "Guardar").Should().NotBeEmpty());
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
 

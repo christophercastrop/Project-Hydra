@@ -265,14 +265,14 @@ public class ValidacionInboundConBackendTests : BunitContext
             cola.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should().NotContain("Nueva versión");
 
             var nota = Detalle(DocA).Find(".vd-nota-version").TextContent;
-            nota.Should().Contain("Hay un documento anterior ya validado. Mientras no valides este, el anterior conserva su estado.");
+            nota.Should().Contain("El documento anterior se validó. Eso no garantiza que siga vigente.");
             Detalle(DocB).FindAll(".vd-nota-version").Should().BeEmpty();
         });
         EnIdioma("ca-ES", () =>
         {
             Render<DocumentosPorValidar>().Find($"tr[data-documento='{Fila(DocA)}']").TextContent.Should().Contain("Nova versió");
             Detalle(DocA).Find(".vd-nota-version").TextContent.Should().Contain("Nova versió")
-                .And.Contain("Hi ha un document anterior ja validat. Mentre no validis aquest, l'anterior conserva el seu estat.");
+                .And.Contain("El document anterior es va validar. Això no garanteix que continuï vigent.");
         });
     }
 
@@ -1081,7 +1081,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.Find("section.vd-datos").TextContent.Should().Contain("Ana Pérez").And.Contain("12345678Z").And.Contain("No detectado",
             "sin lectura con IA se ve de quién es el documento por la ficha, sin inventar lo que pone el documento");
-        cut.Markup.Should().Contain("La lectura con IA no está disponible todavía");
+        cut.Markup.Should().Contain("Descarga el documento y comprueba los datos.").And.NotContain("Propuesta de la IA");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
 
         // Demo P6: «Descargar» lleva al endpoint Inbound del par (contrato, Documento original) de la fila, no al de Outbound.
@@ -1121,7 +1121,23 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Should().BeEmpty();
         cut.FindAll("#vd-conclusion").Should().BeEmpty();
         cut.Markup.Should().NotContain("Deshacer (");
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Equal("Conclusión registrada.");
     }
+
+    [Theory]
+    [InlineData("es-ES", "Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.")]
+    [InlineData("ca-ES", "Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.")]
+    public void Validar_tras_confirmar_dice_que_la_decision_aun_no_se_ha_aplicado(string idioma, string esperado) =>
+        EnIdioma(idioma, () =>
+        {
+            var cut = Detalle(DocA);
+            cut.Find(".vd-botones .boton-primario").Click();
+            cut.Find("[role=dialog] .boton-primario").Click();
+
+            cut.WaitForAssertion(() => cut.Markup.Should().Contain(esperado));
+            _mediador.Comandos.Should().ContainSingle();
+            Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
+        });
 
     [Fact]
     public void Sin_haber_descargado_el_certificado_no_se_valida_aunque_se_descargue_despues_de_elegir_la_conclusion()
