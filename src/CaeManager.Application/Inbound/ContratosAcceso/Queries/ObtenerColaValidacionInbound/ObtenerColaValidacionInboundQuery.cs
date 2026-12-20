@@ -282,7 +282,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.FechaEmision,
                     documento.FechaVencimiento,
                     documento.EstadoVigencia,
-                    // Basta con que lo sea el original o el tipo del Tenant TCE: el Command pediría la conclusión.
+                    // Basta un tipo para tratarlo como certificado en pantalla; si el otro no lo es, el Command no copia nada y dice qué hacer.
                     documento.SoloConclusionAptitud || tipo?.SoloConclusionAptitud == true,
                     documento.SubidoPorQuienLee,
                     documento.SubidoUtc)

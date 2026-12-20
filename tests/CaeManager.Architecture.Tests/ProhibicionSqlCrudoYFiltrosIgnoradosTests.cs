@@ -242,6 +242,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // El veredicto bloquea el Documento original autorizado. Los dos identificadores y la referencia van parametrizados.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
             """var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);""")] = 1,
+        // El mismo bloqueo, autorizado por la función anterior, cuando el original es un certificado de aptitud.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
+            """var certificados = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_certificado_aptitud({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);""")] = 1,
 
         // IN-43b: app_inbound_perfiles_del_contrato de la migración AnadeLecturaPerfilesDelContratoInbound. El perfil es del
         // Tenant TEC y RLS lo oculta, como debe, a la conexión del Tenant TCE; la función toma el Tenant lector y el usuario del

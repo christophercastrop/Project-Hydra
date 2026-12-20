@@ -34,6 +34,10 @@ namespace CaeManager.Architecture.Tests;
 /// ninguna palabra de salud en su nombre. Una comparación multi-línea, un
 /// `switch` sobre el nombre, o una constante indirecta se le escaparían: si
 /// se descubre un caso así, se refuerza el patrón, no se ignora el hueco.
+/// Caso conocido y admitido: <c>TipoDocumento.EsNombreCertificadoAptitud</c>.
+/// No decide la sensibilidad, que sigue siendo el eje: solo exige el nombre
+/// exacto para la marca «solo conclusión de aptitud», y ante otro nombre
+/// deja el tipo más protegido, nunca menos.
 /// </para>
 /// </summary>
 public class SensibilidadDocumentalUnPuntoDeConsultaTests

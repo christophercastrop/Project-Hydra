@@ -65,6 +65,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         ["/extension/acreditaciones/{id:guid}/archivo"] = PruebaDeDescargas,
         ["/tenants/{id:guid}/logo"] = PruebaDelLogo,
         ["/inbound/validacion/contratos/{contratoAccesoId:guid}/documentos/{documentoId:guid}/archivo"] = PruebaDeLaValidacionInbound,
+        ["/inbound/evidencias/{evidenciaId:guid}/certificado"] = PruebaDeLaValidacionInbound,
         ["/inbound/informacion-centro-tec/versiones/{versionId:guid}/archivo"] = PruebaDeLaInformacionDelCentro,
     };
 
@@ -91,6 +92,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         ["src/CaeManager.Web/Features/Tenants/LogoTenantEndpoints.cs"] = (1, "por Id: logo del Tenant"),
         ["src/CaeManager.Web/Features/Extension/EntregaArchivoExtensionEndpoints.cs"] = (1, "por Id: archivo de una Acreditación pendiente, con ticket"),
         ["src/CaeManager.Web/Features/Inbound/Validacion/ArchivoValidacionInboundEndpoints.cs"] = (1, "por Id: original del Tenant TEC desde la validación Inbound (contrato y Documento en la ruta)"),
+        ["src/CaeManager.Web/Features/Inbound/ContratosAcceso/CopiaCertificadoAptitudEndpoints.cs"] = (1, "por Id: copia del certificado de aptitud guardada en el Tenant TCE (la evidencia en la ruta)"),
         ["src/CaeManager.Web/Features/Inbound/TenantTec/InformacionCentroTecEndpoints.cs"] = (1, "por Id: PDF de una versión de la Información del Centro para el visor del Tenant TEC (la versión en la ruta)"),
         ["src/CaeManager.Web/Features/Inbound/AccesoFisico/BitacoraIngresosEndpoints.cs"] = (3, "sin Id de ruta: exportación CSV y Excel de la bitácora de ingresos y PDF del resumen de permanencia; reciben centro y empresa por query como filtros de ObtenerBitacoraIngresosQuery y ObtenerInformePermanenciaQuery, acotadas por el Tenant, LeerInbound y la Asignación de Cartera (BitacoraIngresosBajoRuntimeTests; el PDF, en el unit BitacoraIngresosEndpointsTests)"),
         ["src/CaeManager.Web/Features/Asignaciones/AsignacionesEndpoints.cs"] = (1, "sin Id: exportación"),

@@ -20,7 +20,7 @@ public sealed class SerializacionFechasDocumentoOriginal(
         Func<CancellationToken, Task<TResult?>> comprobarCartera,
         Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
         CancellationToken cancellationToken,
-        Action? confirmarOConservarEfectos = null)
+        Action? confirmarOConservarEfectos = null, bool esCertificadoAptitud = false)
         where TResult : Result
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
@@ -47,7 +47,7 @@ public sealed class SerializacionFechasDocumentoOriginal(
                     FechasDocumentoOriginalBloqueado? fechas = null;
                     if (original is not null)
                     {
-                        fechas = await BloquearAsync(contratoAccesoId, documentoId, referenciaArchivoAutorizado, dentro);
+                        fechas = await BloquearAsync(contratoAccesoId, documentoId, referenciaArchivoAutorizado, esCertificadoAptitud, dentro);
 
                         invalidadorAlcance.Invalidar();
                         if (await comprobarCartera(dentro) is { } revocada)
@@ -71,13 +71,23 @@ public sealed class SerializacionFechasDocumentoOriginal(
         return resultado!;
     }
 
-    public async Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
-        Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, CancellationToken dentro)
+    public Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
+        Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, CancellationToken dentro) =>
+        BloquearAsync(contratoAccesoId, documentoId, referenciaArchivoAutorizado, esCertificadoAptitud: false, dentro);
+
+    private async Task<FechasDocumentoOriginalBloqueado?> BloquearAsync(
+        Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado, bool esCertificadoAptitud, CancellationToken dentro)
     {
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException("El bloqueo del Documento original exige una transacción.");
 
         var referencia = new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)referenciaArchivoAutorizado ?? DBNull.Value };
+        if (esCertificadoAptitud)
+        {
+            var certificados = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_certificado_aptitud({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);
+            return certificados.SingleOrDefault();
+        }
+
         var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);
         return filas.SingleOrDefault();
     }
