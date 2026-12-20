@@ -3,6 +3,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
@@ -39,6 +40,7 @@ public class ObtenerVisitasQueryOrdenPorGestionarTests : IAsyncLifetime
         await using var c = CrearContexto();
         await c.Database.MigrateAsync();
         c.ParametrosSistema.Add(new ParametroSistema(30, 15, horasAvisoVisita: 48, horasCriticasVisita: 24));
+        c.TiposDocumento.Add(new TipoDocumento("Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si));
 
         var cliente = Empresa.CrearComoCliente("Cliente Orden Visita S.L.", "B12345674", false, null, null);
         var empresa = new Empresa("Empresa Orden Visita S.L.", "B87654323");
@@ -53,12 +55,12 @@ public class ObtenerVisitasQueryOrdenPorGestionarTests : IAsyncLifetime
         c.Trabajadores.Add(ana);
         await c.SaveChangesAsync();
 
-        // Sin trabajadores y sin tipos obligatorios → documentos «completos» las dos; solo
+        // Sin trabajadores y sin tipos obligatorios de Empresa → documentos «completos» las dos; solo
         // una está marcada como gestionada. La otra es el caso que decide la regla nueva.
         var gestionada = new Visita(conGestion.Id, _hoy.AddDays(1), _hoy.AddDays(1), null);
         gestionada.MarcarDocumentacionGestionada(DateTime.UtcNow);
         var vigenteSinGestionar = new Visita(conGestion.Id, _hoy.AddDays(6), _hoy.AddDays(6), null);
-        // Con una trabajadora sin ningún documento → por gestionar.
+        // Con una trabajadora sin el documento exigido → por gestionar.
         var lejana = new Visita(conGestion.Id, _hoy.AddDays(8), _hoy.AddDays(8), null);
         var cercana = new Visita(conGestion.Id, _hoy.AddDays(5), _hoy.AddDays(5), null);
         var sinGestionCae = new Visita(sinGestion.Id, _hoy.AddDays(2), _hoy.AddDays(2), null);

@@ -436,8 +436,9 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// <summary>
     /// Un Trabajador está «listo» cuando toda la documentación que el Centro le exige está al
     /// día. «Al día» es la regla de los porcentajes (<see cref="CumplimientoDocumental.EsConforme(EstadoDocumento)"/>:
-    /// Próximo y Urgente cuentan, Sin confirmar no) más «En tolerancia», que aquí ya llega resuelto
-    /// con la tolerancia del Centro de la Visita (decisión del 2026-10-03). Cuenta solo la
+    /// Próximo y Urgente cuentan, Sin confirmar no) más «En tolerancia» (decisión del 2026-10-03), un
+    /// estado que <see cref="ObtenerDocumentacionVisitaQuery"/> no devuelve hoy: no lee la tolerancia del
+    /// Centro, y un documento vencido dentro de ella llega como «Vencido». Cuenta solo la
     /// documentación del propio Trabajador, como el anillo del mockup.
     /// </summary>
     public static bool EstaListo(SeccionDocumentacionDto documentacion) =>

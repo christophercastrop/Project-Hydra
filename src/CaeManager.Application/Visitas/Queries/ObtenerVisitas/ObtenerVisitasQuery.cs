@@ -108,16 +108,9 @@ public record VisitaListaDto(
 /// Lo que sigue describe solo <c>DocumentacionCompleta</c>, el dato calculado que acompaña
 /// a una Visita por gestionar.
 /// <para/>
-/// Igual que Dashboard/Alertas, el semáforo de cada Documento se calcula en
-/// memoria con CalculadoraEstadoDocumento — nunca en SQL — para que nunca
-/// pueda haber un resultado distinto entre pantallas. "Documentación
-/// completa" de la Empresa exige que exista, para cada TipoDocumento
-/// obligatorio de ámbito Empresa (EsObligatorio = true), al menos un
-/// Documento de ese tipo en estado Vigente o SinCaducidad — un tipo obligatorio
-/// sin ningún Documento cuenta como pendiente de gestionar, igual que uno
-/// vencido. Para cada Trabajador de la visita se usa el criterio anterior
-/// (al menos un Documento y todos Vigente/SinCaducidad) porque EsObligatorio
-/// todavía no se aplica a documentos de Trabajador.
+/// Lo que se exige y cuándo está en regla lo decide <see cref="DocumentacionExigidaEnVisita"/>, la misma regla que el detalle
+/// de la Visita: cuentan las exigencias, las exclusiones y la modalidad de gestión del Centro, y un documento exigido que
+/// falta deja la documentación incompleta y al Trabajador fuera de los listos, aunque el resto de los suyos esté vigente.
 /// </summary>
 public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ITrabajadoresQueryContext trabajadoresContext, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerVisitasQuery, ResultadoPaginado<VisitaListaDto>>,
@@ -395,99 +388,61 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
         var trabajadoresVisibles = filtrarNombresPorTrabajador
             ? await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken)
             : null;
-        var trabajadoresParaMostrar = trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIdsImplicados.Contains(t.Id));
-        if (trabajadoresVisibles is not null)
-            trabajadoresParaMostrar = trabajadoresParaMostrar.Where(t => trabajadoresVisibles.Contains(t.Id));
-
-        var nombresTrabajadores = await trabajadoresParaMostrar
+        // Los de toda la Visita, no solo los visibles: la preparación documental abarca a todos. Sin leer, un eliminado.
+        var trabajadoresLeidos = await trabajadoresContext.Trabajadores
+            .Where(t => trabajadorIdsImplicados.Contains(t.Id))
             .OrderBy(t => t.Apellidos).ThenBy(t => t.Nombre)
-            .Select(t => new { t.Id, NombreCompleto = t.Nombre + " " + t.Apellidos })
+            .Select(t => new { t.Id, NombreCompleto = t.Nombre + " " + t.Apellidos, t.TipoContratacion })
             .ToListAsync(cancellationToken);
+        var idsParaMostrar = trabajadoresVisibles?.ToHashSet();
 
-        var vencimientosTrabajadores = await documentosContext.Documentos.Operativos()
-            .Where(d => d.TrabajadorId != null && trabajadorIdsImplicados.Contains(d.TrabajadorId!.Value))
-            .Select(d => new { TrabajadorId = d.TrabajadorId!.Value, d.EstadoVigencia, d.FechaVencimiento })
-            .ToListAsync(cancellationToken);
-
-        var vencimientosEmpresas = await documentosContext.Documentos.Operativos()
-            .Where(d => d.EmpresaId != null && empresaIdsImplicadas.Contains(d.EmpresaId!.Value))
-            .Select(d => new { EmpresaId = d.EmpresaId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento })
-            .ToListAsync(cancellationToken);
-
-        var tiposObligatoriosEmpresa = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa && t.Requerido == RequisitoDocumental.Si)
-            .Select(t => t.Id)
-            .ToListAsync(cancellationToken);
-
-        // Un documento sin vigencia confirmada no deja la documentación «OK»:
-        // «no lo sé» no es «sí».
-        bool DocumentacionOk(IEnumerable<(EstadoVigenciaDocumento Estado, DateOnly? Fecha)> vigencias)
-        {
-            var lista = vigencias.ToList();
-            if (lista.Count == 0) return false;
-
-            return lista.All(v =>
-                CalculadoraEstadoDocumento.Calcular(v.Estado, v.Fecha, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
-                    is EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad);
-        }
-
-        bool TipoVigenteParaEmpresa(Guid empresaId, Guid tipoDocumentoId) =>
-            vencimientosEmpresas
-                .Where(v => v.EmpresaId == empresaId && v.TipoDocumentoId == tipoDocumentoId)
-                .Any(v => CalculadoraEstadoDocumento.Calcular(v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
-                    is EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad);
+        var exigida = await DocumentacionExigidaEnVisita.CargarAsync(
+            tiposDocumentoContext, documentosContext, pagina.Select(p => p.CentroId).Distinct().ToList(), empresaIdsImplicadas,
+            trabajadorIdsImplicados, hoy, parametros, cancellationToken);
 
         var elementos = pagina.Select(p =>
         {
             var trabajadorIdsDeEstaVisita = trabajadoresPorVisita
                 .Where(t => t.VisitaId == p.Id)
                 .Select(t => t.TrabajadorId)
-                .ToList();
+                .ToHashSet();
+            var trabajadoresDeEstaVisita = trabajadoresLeidos.Where(t => trabajadorIdsDeEstaVisita.Contains(t.Id)).ToList();
 
-            var empresaOk = tiposObligatoriosEmpresa.Count == 0
-                || tiposObligatoriosEmpresa.All(tipoId => TipoVigenteParaEmpresa(p.EmpresaId, tipoId));
+            var centro = new CentroDeLaVisita(p.CentroId, p.EmpresaId, p.GestionCae != ModalidadGestionCae.SinGestionCae);
+            var seccionesTrabajadores = trabajadoresDeEstaVisita
+                .Select(t => exigida.DeTrabajador(centro, t.Id, t.TipoContratacion, p.FechaFin)).ToList();
+            var secciones = seccionesTrabajadores.Prepend(exigida.DeEmpresa(centro, p.FechaFin)).ToList();
 
-            var trabajadoresOk = trabajadorIdsDeEstaVisita.All(trabajadorId =>
-                DocumentacionOk(
-                    vencimientosTrabajadores.Where(v => v.TrabajadorId == trabajadorId).Select(v => (v.EstadoVigencia, v.FechaVencimiento))));
-
-            // La misma documentación que define DocumentacionCompleta y TrabajadoresListos, sin otra consulta ni otro universo.
-            var estadosDocumentales = vencimientosTrabajadores
-                .Where(v => trabajadorIdsDeEstaVisita.Contains(v.TrabajadorId))
-                .Select(v => CalculadoraEstadoDocumento.Calcular(v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
-                .Concat(vencimientosEmpresas.Where(v => v.EmpresaId == p.EmpresaId && tiposObligatoriosEmpresa.Contains(v.TipoDocumentoId))
-                    .Select(v => CalculadoraEstadoDocumento.Calcular(v.EstadoVigencia, v.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)))
-                .ToList();
-            if (trabajadorIdsDeEstaVisita.Any(id => !vencimientosTrabajadores.Any(v => v.TrabajadorId == id))
-                || tiposObligatoriosEmpresa.Any(tipoId => !vencimientosEmpresas.Any(v => v.EmpresaId == p.EmpresaId && v.TipoDocumentoId == tipoId)))
-                estadosDocumentales.Add(EstadoDocumento.Faltante);
+            // Un Trabajador eliminado no se puede comprobar: ni cuenta como listo ni deja dar la documentación por completa.
+            var hayNoEncontrados = trabajadoresDeEstaVisita.Count < trabajadorIdsDeEstaVisita.Count;
+            var estados = secciones.Select(s => s.PeorEstado);
+            if (hayNoEncontrados)
+                estados = estados.Append(EstadoDocumento.SinConfirmar);
 
             return new VisitaListaDto(
                 p.Id, p.CentroId, p.CentroNombre, p.ClienteId, p.ClienteRazonSocial, p.EmpresaId, p.EmpresaRazonSocial,
                 p.FechaInicio, p.FechaFin, trabajadorIdsDeEstaVisita.Count,
-                DocumentacionCompleta: empresaOk && trabajadoresOk,
+                DocumentacionCompleta: !hayNoEncontrados && secciones.All(DocumentacionExigidaEnVisita.EnRegla),
                 p.NotificadoCliente, p.Origen,
                 // Una cancelada no es urgente, aunque sus fechas lo fueran.
                 NivelUrgencia: p.EstaCancelada
                     ? NivelUrgenciaVisita.Normal
                     : CalculadoraUrgenciaVisita.Calcular(
                         p.FechaInicio, p.FechaFin, hoy, parametros.HorasAvisoVisita, parametros.HorasCriticasVisita),
-                CentroRequiereGestionCae: p.GestionCae != ModalidadGestionCae.SinGestionCae,
+                CentroRequiereGestionCae: centro.RequiereGestionCae,
                 EstaCancelada: p.EstaCancelada,
                 MotivoCancelacion: p.MotivoCancelacion,
                 Tramo: p.Tramo,
                 AntelacionNominalHoras: p.AntelacionNominalHoras,
                 AntelacionEfectivaHoras: p.AntelacionEfectivaHoras,
                 Version: p.Version,
-                Trabajadores: nombresTrabajadores
-                    .Where(t => trabajadorIdsDeEstaVisita.Contains(t.Id))
+                Trabajadores: trabajadoresDeEstaVisita
+                    .Where(t => idsParaMostrar is null || idsParaMostrar.Contains(t.Id))
                     .Select(t => t.NombreCompleto)
                     .ToList(),
                 DocumentacionGestionadaEnUtc: p.DocumentacionGestionadaEnUtc,
-                TrabajadoresListos: trabajadorIdsDeEstaVisita.Count(trabajadorId => DocumentacionOk(
-                    vencimientosTrabajadores.Where(v => v.TrabajadorId == trabajadorId).Select(v => (v.EstadoVigencia, v.FechaVencimiento)))),
-                PeorEstadoDocumental: estadosDocumentales.OrderBy(SeveridadEstadoDocumento.Rango).Cast<EstadoDocumento?>().FirstOrDefault(),
+                TrabajadoresListos: seccionesTrabajadores.Count(DocumentacionExigidaEnVisita.EnRegla),
+                PeorEstadoDocumental: estados.OrderBy(SeveridadEstadoDocumento.Rango).First(),
                 HoraEstimadaAcceso: p.HoraEstimadaAcceso);
         }).ToList();
 
