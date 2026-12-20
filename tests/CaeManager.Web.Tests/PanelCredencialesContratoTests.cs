@@ -100,7 +100,7 @@ public class PanelCredencialesContratoTests : BunitContext
         var cut = Panel();
 
         cut.Find("[data-pieza=credenciales-alcance]").TextContent.Should()
-            .Contain("La entrada se comprueba en cada Centro").And.Contain("Montajes Moncayo S.L. descarga el carné en «Carnés de mis trabajadores»")
+            .Contain("La entrada se comprueba en cada Centro").And.Contain("El carné lo gestiona Montajes Moncayo S.L. en «Carnés de mis trabajadores»").And.NotContain("descarga")
             .And.Contain("«Hoy en el Centro» se calcula solo con los contratos que puedes ver").And.NotContain("vale en todos los Centros");
         // Cada aclaración va en su línea con un salto del propio marcado: sin él saldría pegada a la etiqueta anterior.
         var aclaraciones = cut.FindAll("td > .inbound-secundario").Where(e => e.PreviousElementSibling is not null).ToList();

@@ -766,7 +766,7 @@
     <value>No se ha podido vincular con el CIF {0}</value>
   </data>
   <data name="VincSinCoincAviso" xml:space="preserve">
-    <value>No se ha completado el vínculo con el CIF {0}. Lo más habitual es que no tenga cuenta o que falte acreditar su CIF.</value>
+    <value>No se ha completado el vínculo con el CIF {0}. Lo más habitual es que la Empresa contratista no tenga cuenta o que falte acreditar su CIF.</value>
   </data>
   <data name="VincSinCoincPide" xml:space="preserve">
     <value>Invita a {0} a solicitar el alta. Si ya tiene cuenta, vuelve a intentarlo más tarde.</value>
@@ -1150,7 +1150,7 @@
     <value>Abrir Documentos por validar</value>
   </data>
   <data name="CredAvisoAlcance" xml:space="preserve">
-    <value>Cada Trabajador usa una sola credencial en esta organización. La entrada se comprueba en cada Centro: «Hoy en el Centro» se calcula solo con los contratos que puedes ver. {0} descarga el carné en «Carnés de mis trabajadores».</value>
+    <value>Cada Trabajador usa una sola credencial en esta organización. La entrada se comprueba en cada Centro: «Hoy en el Centro» se calcula solo con los contratos que puedes ver. El carné lo gestiona {0} en «Carnés de mis trabajadores».</value>
   </data>
   <data name="CredSinPermiso" xml:space="preserve">
     <value>Puedes consultar las credenciales, pero emitirlas, regenerarlas y revocarlas requiere el permiso de gestión de Valida. Pídeselo a un Gestor CAE con ese permiso.</value>
@@ -1258,7 +1258,7 @@
     <value>El carné incluye el nombre, los Centros y el código QR. También muestra la empresa y el puesto cuando constan. Nunca datos médicos.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
-    <value>El carné se descarga en «Carnés de mis trabajadores», desde la cuenta de {0}. TALVEG no se lo envía al Trabajador.</value>
+    <value>TALVEG no envía el carné al Trabajador: lo gestiona {0} en «Carnés de mis trabajadores».</value>
   </data>
   <data name="CredEmitirNotaPresencia" xml:space="preserve">
     <value>Emitir o descargar el carné no cuenta como presencia: la entrada se registra en el Centro.</value>

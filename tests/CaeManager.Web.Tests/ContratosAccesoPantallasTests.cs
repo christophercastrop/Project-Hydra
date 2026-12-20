@@ -1384,6 +1384,23 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Con_el_resultado_a_la_vista_una_ficha_con_otro_CIF_no_cambia_el_que_se_cotejo()
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        var dialogo = cut.FindComponent<DialogoVincularContrato>();
+        cut.WaitForAssertion(() => dialogo.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("SinCoincidencia"));
+
+        dialogo.Render(p => p.Add(c => c.Fila, dialogo.Instance.Fila! with { EmpresaCif = "B10380186" }));
+
+        dialogo.Find(".modal-contenido h2").TextContent.Should().Be("No se ha podido vincular con el CIF B12345674");
+        dialogo.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain("CIF B12345674").And.NotContain("B10380186");
+        dialogo.FindComponent<BotonCopiar>().Instance.Valor.Should().Be("B12345674");
+    }
+
+    [Fact]
     public async Task Sin_coincidencia_no_recomienda_invitar_si_no_se_puede_releer_la_invitacion()
     {
         var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));

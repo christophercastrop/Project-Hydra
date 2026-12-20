@@ -766,7 +766,7 @@
     <value>No s'ha pogut vincular amb el CIF {0}</value>
   </data>
   <data name="VincSinCoincAviso" xml:space="preserve">
-    <value>No s'ha completat el vincle amb el CIF {0}. El més habitual és que no tingui compte o que falti acreditar-ne el CIF.</value>
+    <value>No s'ha completat el vincle amb el CIF {0}. El més habitual és que l'Empresa contractista no tingui compte o que falti acreditar-ne el CIF.</value>
   </data>
   <data name="VincSinCoincPide" xml:space="preserve">
     <value>Convida {0} a sol·licitar l'alta. Si ja té compte, torna-ho a provar més tard.</value>
@@ -1150,7 +1150,7 @@
     <value>Obrir Documents per validar</value>
   </data>
   <data name="CredAvisoAlcance" xml:space="preserve">
-    <value>Cada Treballador fa servir una sola credencial en aquesta organització. L'entrada es comprova a cada Centre: «Avui al Centre» es calcula només amb els contractes que pots veure. {0} descarrega el carnet a «Carnets dels meus treballadors».</value>
+    <value>Cada Treballador fa servir una sola credencial en aquesta organització. L'entrada es comprova a cada Centre: «Avui al Centre» es calcula només amb els contractes que pots veure. El carnet el gestiona {0} a «Carnets dels meus treballadors».</value>
   </data>
   <data name="CredSinPermiso" xml:space="preserve">
     <value>Pots consultar les credencials, però emetre-les, regenerar-les i revocar-les requereix el permís de gestió de Valida. Demana-l&apos;hi a un Gestor CAE amb aquest permís.</value>
@@ -1258,7 +1258,7 @@
     <value>El carnet inclou el nom, els Centres i el codi QR. També mostra l'empresa i el lloc de treball quan consten. Mai dades mèdiques.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
-    <value>El carnet es descarrega a «Carnets dels meus treballadors», des del compte de {0}. TALVEG no l'envia al Treballador.</value>
+    <value>TALVEG no envia el carnet al Treballador: el gestiona {0} a «Carnets dels meus treballadors».</value>
   </data>
   <data name="CredEmitirNotaPresencia" xml:space="preserve">
     <value>Emetre o descarregar el carnet no compta com a presència: l&apos;entrada es registra al Centre.</value>
