@@ -29,7 +29,8 @@ public class DescargaAcotadaEnCiTests
         extracciones.Should().HaveCount(3, "la usan integración, E2E y k6; un consumidor nuevo se añade aquí");
         pasos.SelectMany(p => p).Count(l => l == Artefacto).Should().Be(extracciones.Count * 2,
             "nadie pide ese artefacto fuera de los dos intentos que preceden a su extracción");
-        // Un consumidor que la descargara con otra forma (pattern, sin name) necesita igualmente esperar a ese job.
+        // Detecta también al que declare ese needs y la descargue de otra forma (pattern, sin name). No ve al que dependa
+        // de ella a través de otro job.
         File.ReadAllLines(RutaDelWorkflow()).Select(l => l.Trim())
             .Count(l => EsperaALaCompilacion.IsMatch(l)).Should().Be(extracciones.Count,
                 "solo esos jobs dependen de la compilación compartida; otro tiene que acotar también su descarga");
