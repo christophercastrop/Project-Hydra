@@ -43,6 +43,57 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     private static TrabajadorImportadoDto Trabajador() =>
         new(Proveedora, "Lucía", "Fernández", "99999999R", null, null, YaExiste: false, Fila: 2);
 
+    /// <summary>
+    /// La Empresa propia no está en la lista de Clientes de una autoridad acotada. Aun así, la razón social que declara la fila
+    /// con su CIF no lleva al Cliente empresarial visible que ya la usa, y el motivo no distingue la causa si la cartera recorta.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_fila_con_el_CIF_de_la_Empresa_propia_no_escribe_en_otro_Cliente_con_la_cartera_acotada(bool carteraUniversal)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var propia = new Empresa(Proveedora, "B10380202");
+        var visible = Cliente(ClienteDentro, "B12345674");
+        var planta = new Centro(visible.Id, propia.Id, "Planta Norte");
+        escenario.EmpresaRepositorio.Empresas.AddRange([propia, visible]);
+        escenario.CentrosContexto.ListaCentros.Add(planta);
+        IAlcanceDatosService alcance = carteraUniversal
+            ? new CarteraUniversalConListaExplicita([visible.Id], [propia.Id], [planta.Id])
+            : Cartera(clientes: [visible.Id], empresas: [propia.Id], centros: [planta.Id]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto(ClienteDentro, "B10380202", false, YaExiste: true, Fila: 2)],
+            // Si se resolviera, se crearía una Relación Empresarial: el doble de este escenario lanza.
+            empresas: [new EmpresaCombinadaImportadaDto(Proveedora, [ClienteDentro], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Planta Norte", ClienteDentro, Proveedora, "C-9", "Calle Nueva, 1", null, null, YaExiste: true, Fila: 4)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true, alcance: alcance, autoridad: AutoridadCargaMasiva.Acotada);
+
+        (planta.CodigoCentro, planta.Direccion, propia.EsCritico).Should().Be((null, null, (bool?)null));
+        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3, 4);
+        resultado.Omitidos.Should().OnlyContain(o => o.Motivo.Contains(carteraUniversal ? "la empresa de tu organización" : "fuera de tu ámbito"));
+    }
+
+    /// <summary>Con una razón social que nadie más usa, la Empresa propia no queda como Cliente: un Centro propio no se modifica.</summary>
+    [Fact]
+    public async Task La_fila_con_el_CIF_de_la_Empresa_propia_no_abre_sus_Centros_propios_a_la_cartera_universal()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var propia = new Empresa(Proveedora, "B10380202");
+        var centroPropio = new Centro(propia.Id, propia.Id, "Nave norte");
+        escenario.EmpresaRepositorio.Empresas.Add(propia);
+        escenario.CentrosContexto.ListaCentros.Add(centroPropio);
+        var alcance = new CarteraUniversalConListaExplicita([], [propia.Id], [centroPropio.Id]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto("Nombre Nuevo S.L.", "B10380202", false, YaExiste: true, Fila: 2)],
+            centros: [new CentroImportadoDto("Nave norte", "Nombre Nuevo S.L.", Proveedora, "C-9", "Calle Nueva, 1", null, null, YaExiste: true, Fila: 3)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true, alcance: alcance, autoridad: AutoridadCargaMasiva.Acotada);
+
+        (centroPropio.CodigoCentro, centroPropio.Direccion, resultado.CentrosActualizados).Should().Be((null, null, 0));
+        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3);
+    }
+
     [Fact]
     public async Task Coordinador_no_actualiza_un_Cliente_empresarial_existente_fuera_de_su_ambito()
     {
@@ -471,9 +522,10 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     /// Asignación de Cartera universal expresada como lista explícita: la lista trae los Clientes empresariales vivos (el
     /// filtro global deja fuera la baja), pero el acto alcanza el Tenant entero (#2117).
     /// </summary>
-    private sealed class CarteraUniversalConListaExplicita(IReadOnlyList<Guid> clientes)
-        : ClientesFalsos.AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes, empresaIdsParaGestion: [],
-            centroIdsParaGestion: [], trabajadorIdsVisibles: []), IAlcanceDatosService
+    private sealed class CarteraUniversalConListaExplicita(
+        IReadOnlyList<Guid> clientes, IReadOnlyList<Guid>? empresas = null, IReadOnlyList<Guid>? centros = null)
+        : ClientesFalsos.AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes, empresaIdsParaGestion: empresas ?? [],
+            centroIdsParaGestion: centros ?? [], trabajadorIdsVisibles: []), IAlcanceDatosService
     {
         public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
     }

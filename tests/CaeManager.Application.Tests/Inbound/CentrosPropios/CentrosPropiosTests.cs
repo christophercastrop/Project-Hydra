@@ -46,12 +46,12 @@ public class CentrosPropiosTests
 
     private Task<Result<Guid>> CrearAsync(
         IAlcanceDatosService? alcance = null, string rol = "Administrador", bool sinTenant = false, bool soloInbound = true,
-        PapelActivo papel = PapelActivo.TenantDeOrigen) =>
+        PapelActivo papel = PapelActivo.TenantDeOrigen, CrearCentroPropioCommand? alta = null) =>
         new CrearCentroPropioCommandHandler(new AutorizacionInbound(new Usuario(rol, _tenant, papel)), _empresas,
             new TenantActualFijo(sinTenant ? null : _tenant), alcance ?? new AlcanceDatosServiceFalso(),
             new SoloInbound(_tenant, soloInbound), LimitesDePrueba.Sobre(_empresas, new(), _tenant, _candado), _repositorio, _unidad,
             alcance as IInvalidadorAlcance ?? new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso()))
-            .Handle(Alta, CancellationToken.None);
+            .Handle(alta ?? Alta, CancellationToken.None);
 
     private Task<CentrosPropiosDto> LeerAsync(IAlcanceDatosService? alcance = null, string rol = "Administrador", bool soloInbound = true) =>
         new ObtenerCentrosPropiosQueryHandler(new AutorizacionInbound(new Usuario(rol, _tenant)), _centros, _empresas,
@@ -173,8 +173,8 @@ public class CentrosPropiosTests
     }
 
     /// <summary>
-    /// Otras escrituras de Centros no pasan por el candado ni recortan el nombre antes de comparar, así que la base puede traer
-    /// ya dos Centros propios con el mismo nombre. El alta lo rechaza con su motivo y los demás nombres siguen libres.
+    /// Otras escrituras de Centros no pasan por el candado ni recortan el nombre antes de comparar (issue 770), así que la base
+    /// puede traer ya dos Centros propios con el mismo nombre. El alta lo rechaza con su motivo y los demás nombres siguen libres.
     /// </summary>
     [Fact]
     public async Task Con_nombres_ya_repetidos_por_otra_via_el_alta_rechaza_ese_nombre_y_admite_los_demas()
@@ -185,6 +185,7 @@ public class CentrosPropiosTests
 
         (await CrearAsync()).Error.Should().Be(CentroPropioErrores.NombreDuplicado);
         (await LeerAsync()).Centros.Should().HaveCount(2);
+        (await CrearAsync(alta: Alta with { Nombre = "Nave este" })).EsExitoso.Should().BeTrue();
 
         repetidos[0].MarcarComoEliminado(Guid.NewGuid());
         repetidos[1].MarcarComoEliminado(Guid.NewGuid());

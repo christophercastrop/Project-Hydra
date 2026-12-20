@@ -171,18 +171,19 @@ namespace CaeManager.IntegrationTests.Inbound.Comercial
         }
 
         /// <summary>
-        /// Las otras escrituras que crean Centros y no comprueban si el titular es la Empresa propia (issue 748): con el papel
-        /// de Tenant de origen no llegan a ejecutarse en un Tenant solo Inbound, que es el único que crea Centros propios.
+        /// Las otras escrituras que crean Centros y no comprueban si el titular es la Empresa propia (issue 770). Con el papel de
+        /// Tenant de origen, la guarda cierra las dos importaciones a un Tenant solo Inbound, pero no el alta general: los
+        /// Centros son del Núcleo. Si esa vía se cierra, este caso debe cambiar.
         /// </summary>
         [Theory]
         [InlineData(Lineas.Ambas, false)]
         [InlineData(Lineas.SoloInbound, true)]
-        public async Task El_alta_general_de_un_Centro_y_las_importaciones_no_se_ejecutan_en_un_Tenant_solo_Inbound(Lineas lineas, bool cierra)
+        public async Task La_guarda_cierra_las_importaciones_a_un_Tenant_solo_Inbound_y_no_el_alta_general_de_un_Centro(Lineas lineas, bool cierra)
         {
             var composicion = Componer(lineas);
 
             (await SeEjecutaAsync<CrearCentroCommand, Guid>(composicion,
-                new(Guid.NewGuid(), Guid.NewGuid(), "Nave norte", null, null, null, null))).Should().Be(!cierra);
+                new(Guid.NewGuid(), Guid.NewGuid(), "Nave norte", null, null, null, null))).Should().BeTrue();
             (await SeEjecutaAsync<EjecutarImportacionCombinadaCommand, ResultadoImportacionCombinadaDto>(composicion,
                 new(null!, ReemplazarExistentes: false))).Should().Be(!cierra);
             (await SeEjecutaAsync<EjecutarImportacionMaestraCommand, ResultadoImportacionMaestraDto>(composicion,

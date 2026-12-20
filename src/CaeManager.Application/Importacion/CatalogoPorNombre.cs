@@ -17,7 +17,7 @@ internal enum ResultadoBusquedaPorNombre
 /// <summary>
 /// Diccionario nombre → entidad para los emparejamientos de la importación (Centros, razón social de Empresa y
 /// Tipos de documento), sin distinguir mayúsculas y que NO falla ni elige al azar cuando dos entidades distintas
-/// comparten nombre: la búsqueda devuelve «no existe», «único» o «ambiguo».
+/// comparten nombre: la búsqueda devuelve «no existe», «único», «ambiguo» o «rechazado».
 ///
 /// Sustituye a <c>ToDictionaryAsync</c> (lanzaba <see cref="ArgumentException"/> con una clave repetida y tumbaba
 /// la importación entera, contra el éxito parcial de DCR-12 B) y a <c>TryAdd</c> (asignaba a la entidad que
