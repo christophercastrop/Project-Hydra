@@ -171,21 +171,16 @@
                 <EstadoVacio NombreIcono="vacio" Titulo="@Textos["AptosNoDisponible"]"
                              Descripcion="@Textos["AptosNoDisponibleDescripcion"]" />
             }
-            else if (_aptos.Count == 0 && HayContratoActivoVigenteHoy)
+            else if (_aptos.Count == 0)
             {
-                @* Ensayo del 2026-12-15 (P0 n.º 4): con contratos activos, una asignación confirmada sin evidencia aceptada todavía no
-                   cuenta en Aptos hoy (ObtenerAptosHoyDelCentroQuery). Se explica sin desglosar asignaciones de otros contratos. *@
-                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinAptitudEvaluable"]"
-                             Descripcion="@Textos["SinAptitudEvaluableDescripcion"]">
+                @* La lista vacía no dice por qué lo está (asignaciones, documentos, contrato o alcance): se explica qué hace falta para
+                   salir aquí (ObtenerAptosHoyDelCentroQuery), sin afirmar cuál de esas cosas falta. *@
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinAptos"]"
+                             Descripcion="@Textos["SinAptosDescripcion"]">
                     <Accion>
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => CambiarPestana(PestanaEmpresas)">@Textos["VerEmpresasContratistas"]</Boton>
                     </Accion>
                 </EstadoVacio>
-            }
-            else if (_aptos.Count == 0)
-            {
-                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinTrabajadores"]"
-                             Descripcion="@Textos["SinTrabajadoresDescripcion"]" />
             }
             else
             {

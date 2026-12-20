@@ -995,4 +995,7 @@
   <data name="AccesoRetiradoDescripcion" xml:space="preserve">
     <value>Actualitza la pàgina per veure el que tens disponible ara.</value>
   </data>
+  <data name="MenuInicio" xml:space="preserve">
+    <value>Inici</value>
+  </data>
 </root>

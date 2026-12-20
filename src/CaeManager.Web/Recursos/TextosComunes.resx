@@ -1010,4 +1010,7 @@
   <data name="AccesoRetiradoDescripcion" xml:space="preserve">
     <value>Actualiza la página para ver lo que tienes disponible ahora.</value>
   </data>
+  <data name="MenuInicio" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
 </root>

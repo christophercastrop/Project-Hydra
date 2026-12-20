@@ -3,6 +3,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Layout;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -223,6 +224,54 @@ public class CatalogoMenuLateralRepartoTests
 
         Pintados(Contexto(Roles.Administrador, lineaInbound: true), guardado).Select(g => g.Grupo.Id).Should().Equal(
             ["control", "inicio", "dashboards", "negocio", "operacion", "inbound", "inbound-config", "administracion", "plataforma"]);
+    }
+
+    /// <summary>El orden completo que guardaba la pantalla antes de separar Inicio y mover Plantillas: los enlaces, concatenados por grupo.</summary>
+    [Fact]
+    public void Un_orden_antiguo_completo_conserva_sus_grupos_y_enlaces_con_Inicio_delante_de_Dashboards()
+    {
+        string[] grupos = ["dashboards", "negocio", "operacion", "control", "inbound", "inbound-control-acceso", "inbound-config", "inbound-tec",
+            "administracion", "plataforma"];
+        string[] enlaces = ["dashboard", "vision-cartera", "dashboard-ejecutivo", "indicadores-ia-bpo",
+            "empresas", "subcontratas", "trabajadores", "clientes", "centros", "documentos", "plantillas", "vehiculos", "proyectos",
+            "mi-trabajo", "comunicaciones", "gestiones", "visitas", "herramientas-pdf", "incidencias",
+            "alertas", "calendario", "reportes", "facturacion", "conectar-extension", "usuarios-equipo",
+            "inbound-contratos", "inbound-centros", "inbound-validacion", "inbound-bitacora", "inbound-informacion-centro", "inbound-control-acceso-centros",
+            "inbound-plantillas", "inbound-reglas-aviso", "inbound-gobierno",
+            "inbound-requerimientos", "inbound-mis-contratos-acceso", "inbound-quien-lee", "inbound-credenciales", "inbound-mis-ingresos",
+            "usuarios", "configuracion", "auditoria",
+            "plataforma-administracion", "delegaciones", "estado-comercial", "conectores-cae", "contactos-seguridad"];
+        enlaces.Should().BeEquivalentTo(CatalogoMenuLateral.Enlaces.Select(e => e.Id), "el orden antiguo nombraba todos los enlaces");
+        var contexto = Contexto(Roles.Administrador, lineaInbound: true);
+
+        var visibles = CatalogoMenuLateral.Visibles(contexto, grupos, enlaces);
+
+        visibles.Select(g => g.Grupo.Id).Should().Equal(
+            "inicio", "dashboards", "negocio", "operacion", "control", "inbound", "inbound-config", "administracion", "plataforma");
+        visibles.SelectMany(g => g.Enlaces).Select(e => e.Id).Should().Equal(
+            "dashboard", "vision-cartera", "dashboard-ejecutivo", "indicadores-ia-bpo",
+            "empresas", "subcontratas", "trabajadores", "clientes", "centros", "documentos", "plantillas", "vehiculos", "proyectos",
+            "mi-trabajo", "comunicaciones", "gestiones", "visitas", "herramientas-pdf", "incidencias",
+            "alertas", "calendario", "reportes", "facturacion", "conectar-extension",
+            "inbound-contratos", "inbound-centros", "inbound-validacion", "inbound-bitacora", "inbound-informacion-centro", "inbound-plantillas",
+            "inbound-reglas-aviso", "inbound-gobierno",
+            "usuarios", "configuracion", "auditoria",
+            "delegaciones", "estado-comercial", "conectores-cae");
+        Ids(visibles, "inicio").Should().Equal("dashboard");
+        Ids(visibles, "inbound").Should().HaveCount(6).And.EndWith("inbound-plantillas");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Inicio")]
+    [InlineData("ca-ES", "Inici")]
+    public void Inicio_se_rotula_en_el_idioma_activo_en_el_grupo_y_en_el_enlace(string cultura, string rotulo)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        using var servicios = new Microsoft.Extensions.DependencyInjection.ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
+        var textos = servicios.GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes>>();
+
+        CatalogoMenuLateral.Grupos.Single(g => g.Id == "inicio").TituloEn(textos).Should().Be(rotulo);
+        CatalogoMenuLateral.Enlaces.Single(e => e.Id == "dashboard").RotuloEn(textos).Should().Be(rotulo);
     }
 
     [Fact]

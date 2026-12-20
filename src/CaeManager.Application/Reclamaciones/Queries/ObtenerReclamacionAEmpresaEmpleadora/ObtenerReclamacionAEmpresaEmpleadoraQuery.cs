@@ -221,7 +221,7 @@ public class ObtenerReclamacionPorAccesoQueryHandler(
             .Select(t => new { t.Id, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si })
             .ToListAsync(cancellationToken);
         var tipoIds = tipos.Select(t => t.Id).ToList();
-        var filasDelCentro = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasDelCentro = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tc.CentroId == centroId && tipoIds.Contains(tc.TipoDocumentoId))
                 .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

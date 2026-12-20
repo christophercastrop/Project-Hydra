@@ -181,7 +181,7 @@ public class ObtenerFichaDocumento360QueryHandler(
         var clientesEmpresariales = centros.Where(c => exigidos.Contains(c.Id)).Select(c => c.ClienteEmpresarialId).Distinct().ToList();
         var toleranciasDeClientes = await VigenciaEnCentro.CargarToleranciasDeClientesAsync(
             tiposDocumentoContext, clientesEmpresariales, [documento.TipoDocumentoId], cancellationToken);
-        var nombresDeClientes = await empresasContext.Empresas
+        var nombresDeClientes = await empresasContext.Empresas.AsNoTracking()
             .Where(e => clientesEmpresariales.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
         var plataformas = await PlataformaPrincipalPorCentroAsync(exigidos, cancellationToken);
@@ -255,7 +255,7 @@ public class ObtenerFichaDocumento360QueryHandler(
         if (canales.Count == 0) return [];
 
         var proveedorIds = canales.Select(c => c.ProveedorId).Distinct().ToList();
-        var nombres = await proveedoresContext.ProveedoresPlataformaCae
+        var nombres = await proveedoresContext.ProveedoresPlataformaCae.AsNoTracking()
             .Where(p => proveedorIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
 
