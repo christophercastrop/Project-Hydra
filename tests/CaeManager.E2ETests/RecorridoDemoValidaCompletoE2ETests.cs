@@ -192,7 +192,9 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(pagador).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
         await continuar.ClickAsync();
         // Sin esta declaración la organización conserva Acredita y no puede crear Centros propios.
-        await beneficiario.Locator("#alta-tce-declara-solo-inbound").CheckAsync();
+        // Se marca por su etiqueta, que cubre la tarjeta entera: es donde pulsa una persona.
+        await beneficiario.Locator("label[for=alta-tce-declara-solo-inbound]").ClickAsync();
+        await Expect(beneficiario.Locator("#alta-tce-declara-solo-inbound")).ToBeCheckedAsync(new() { Timeout = EsperaMs });
         await BotonExacto(beneficiario, "Dar de alta").ClickAsync();
         await Expect(beneficiario.GetByRole(AriaRole.Heading, new() { Name = $"{Demo.OrganizacionCliente} dado de alta", Exact = true }))
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
