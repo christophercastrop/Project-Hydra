@@ -5,13 +5,21 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 
 @* Autorización única de reutilización (consentimiento único, CA-22): se concede una vez por Empresa. Es la misma
-   autorización que «Quién lee mis documentos» muestra como concedida (plan de pantallas, § 5 bis). *@
+   autorización que «Quién lee mis documentos» muestra como concedida (plan de pantallas, § 5 bis).
+   En la ventana del primer acceso (OnContinuarSinAutorizar) la casilla es opcional: sin marcar, el botón continúa sin
+   autorizar; cerrar la ventana no responde nada. *@
 <ModalFormulario Visible="true" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande"
                  Titulo="@Texto.Titulo" IdiomaTitulo="es" HayCambios="() => _marcado"
-                 TextoGuardar="@Texto.Boton" IdiomaTextoGuardar="es" TextoCancelar="@Textos["Cancelar"]"
-                 Guardando="Enviando" OnGuardar="GuardarAsync"
-                 MotivoGuardarDeshabilitado="@(_marcado ? null : Textos["AuMotivoCasilla"].Value)">
+                 TextoGuardar="@(ContinuaSinAutorizar ? Textos["AuContinuarSinAutorizar"] : Texto.Boton)"
+                 IdiomaTextoGuardar="@(ContinuaSinAutorizar ? null : "es")"
+                 TextoCancelar="@(EsPrimerAcceso ? Textos["AuDecidirMasTarde"] : Textos["Cancelar"])"
+                 Guardando="Enviando" OnGuardar="GuardarAsync" MensajeError="@MensajeError"
+                 MotivoGuardarDeshabilitado="@(_marcado || EsPrimerAcceso ? null : Textos["AuMotivoCasilla"].Value)">
         <div class="au-cuerpo" lang="es">
+            @if (!Texto.Aprobado)
+            {
+                <p class="alerta-info" lang="@System.Globalization.CultureInfo.CurrentUICulture.Name">@Textos["AuTextoProvisional"]</p>
+            }
             <p>@Texto.Introduccion</p>
             <ul>
                 @foreach (var punto in Texto.Puntos)
@@ -76,7 +84,30 @@
     [Parameter] public bool Enviando { get; set; }
     [Parameter] public EventCallback OnAutorizar { get; set; }
 
-    private Task GuardarAsync() => _marcado && !Enviando ? OnAutorizar.InvokeAsync() : Task.CompletedTask;
+    /// <summary>Con delegado es la ventana del primer acceso: la casilla es opcional y sin ella se continúa sin autorizar.</summary>
+    [Parameter] public EventCallback OnContinuarSinAutorizar { get; set; }
+
+    /// <summary>Por qué no se guardó la última respuesta, con la ventana todavía abierta.</summary>
+    [Parameter] public string? MensajeError { get; set; }
+
+    private EmpresaAutorizanteTec? _empresaLeida;
+
+    private bool EsPrimerAcceso => OnContinuarSinAutorizar.HasDelegate;
+
+    private bool ContinuaSinAutorizar => EsPrimerAcceso && !_marcado;
+
+    protected override void OnParametersSet()
+    {
+        // La casilla se marcó en nombre de la Empresa que figuraba: si cambia con la ventana abierta, hay que volver a leer.
+        if (_empresaLeida is not null && _empresaLeida != Empresa)
+            _marcado = false;
+        _empresaLeida = Empresa;
+    }
+
+    private Task GuardarAsync() =>
+        Enviando ? Task.CompletedTask
+        : _marcado ? OnAutorizar.InvokeAsync()
+        : OnContinuarSinAutorizar.InvokeAsync();
 
     private void AlternarInformacion() => _informacion = !_informacion;
 

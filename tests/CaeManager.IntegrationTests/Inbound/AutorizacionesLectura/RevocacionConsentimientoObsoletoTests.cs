@@ -152,6 +152,17 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
 
         public void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento) => real.AgregarConsentimiento(consentimiento);
 
+        public Task TomarCandadoDeDecisionAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            real.TomarCandadoDeDecisionAsync(tenantId, cancellationToken);
+
+        public Task<bool> HuboConsentimientoDeVersionAsync(string versionTexto, CancellationToken cancellationToken = default) =>
+            real.HuboConsentimientoDeVersionAsync(versionTexto, cancellationToken);
+
+        public Task<bool> ContinuoSinAutorizarAsync(string versionTexto, CancellationToken cancellationToken = default) =>
+            real.ContinuoSinAutorizarAsync(versionTexto, cancellationToken);
+
+        public void AgregarContinuacion(ContinuacionSinAutorizacion continuacion) => real.AgregarContinuacion(continuacion);
+
         public Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
             real.ObtenerRevocacionVigenteAsync(tenantTceId, cancellationToken);
 

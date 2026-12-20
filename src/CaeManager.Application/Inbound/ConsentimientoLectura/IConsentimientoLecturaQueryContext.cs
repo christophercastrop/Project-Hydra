@@ -38,6 +38,9 @@ public interface IConsentimientoLecturaQueryContext
 
     IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental { get; }
 
+    /// <summary>Quien continuó sin autorizar en su primer acceso. Solo evita volver a ofrecerlo: nunca cuenta como permiso.</summary>
+    IQueryable<ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion { get; }
+
     IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce { get; }
 
     IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce { get; }

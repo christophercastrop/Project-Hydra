@@ -151,6 +151,12 @@ services:
       # quien lo enruta; aquí se repite por el mismo motivo y debe cambiar a la vez.
       # `localhost` es el Host del healthcheck y de las sondas por `docker exec`.
       AllowedHosts: "staging.talveg.es;localhost"
+      # Autorización única de lectura con texto provisional: solo en staging (Chris, 2026-12-19).
+      # Hacen falta las dos líneas. El identificador va literal aquí, no en `.env.staging`:
+      # la app corre como Production en los dos despliegues y es lo único que los distingue.
+      # Para apagarla, quitar la opción o ponerla en "false".
+      Despliegue__Identificador: "staging"
+      Inbound__AutorizacionUnica__Habilitada: "true"
     volumes:
       - caemanager-staging-data:/data
       # P44b — certificado de cliente del conector de Microsoft 365 (PEM); ver el

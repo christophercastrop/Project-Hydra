@@ -263,6 +263,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", ".SqlQuery<DateOnly?>(")] = 1,
 
+        // Primer acceso de la Empresa contratista: pone en fila, por Tenant, autorizar y continuar sin autorizar, que escriben en
+        // tablas distintas. Solo toma pg_advisory_xact_lock con la clave parametrizada; no toca filas.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/ConsentimientoLecturaRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+
         // El día de negocio de la transacción activa, al proponer en el panel o confirmar la revocación de un carné por fin de
         // la relación, con la misma expresión que las funciones de asignaciones: se compara con el de la aplicación. No lee
         // ninguna tabla ni dato de un Tenant.
