@@ -350,7 +350,18 @@ jobs:
       - name: Restaurar dependencias
         run: dotnet restore CaeManager.slnx
 
+      # Acotada y con un reintento: ver el job compilacion-compartida.
       - name: Descargar compilación compartida
+        id: descargar-compilacion
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compilacion-compartida.outputs.artefacto }}
+
+      - name: Descargar compilación compartida (segundo intento)
+        if: steps.descargar-compilacion.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.compilacion-compartida.outputs.artefacto }}
@@ -649,6 +660,16 @@ jobs:
   # El nombre del artefacto viaja como salida: al relanzar solo los jobs
   # fallidos este job no se repite y conserva la salida del intento que lo
   # subió, mientras que github.run_attempt en el consumidor ya sería otro.
+  #
+  # DESCARGA ACOTADA. Cada consumidor descarga con 5 min de límite y un solo
+  # reintento. El 2026-12-20 (run 50606110394) una descarga tardó 44,5 min y
+  # agotó el techo de 60 del bloque 2 de E2E. Medido ese día en 48 runs: 342 de
+  # 343 descargas tardaron 65 s o menos; la otra es esa. El primer intento lleva
+  # continue-on-error para que el segundo pueda correr; el segundo no, así que
+  # si también falla, el job queda en rojo y no se extrae nada (el rojo de k6
+  # no bloquea el run: ese job ya era informativo). La acción comprueba el
+  # digest en los dos (digest-mismatch: error, su valor por defecto). Va escrito en cada job porque un paso de una acción compuesta no
+  # admite timeout-minutes. Lo vigila DescargaAcotadaEnCiTests.
   compilacion-compartida:
     name: Compilación compartida (integración, E2E y k6)
     runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
@@ -1861,7 +1882,18 @@ jobs:
       - name: Restaurar dependencias
         run: dotnet restore CaeManager.slnx
 
+      # Acotada y con un reintento: ver el job compilacion-compartida.
       - name: Descargar compilación compartida
+        id: descargar-compilacion
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compilacion-compartida.outputs.artefacto }}
+
+      - name: Descargar compilación compartida (segundo intento)
+        if: steps.descargar-compilacion.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.compilacion-compartida.outputs.artefacto }}
@@ -2241,7 +2273,18 @@ jobs:
       - name: Restaurar dependencias
         run: dotnet restore CaeManager.slnx
 
+      # Acotada y con un reintento: ver el job compilacion-compartida.
       - name: Descargar compilación compartida
+        id: descargar-compilacion
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.compilacion-compartida.outputs.artefacto }}
+
+      - name: Descargar compilación compartida (segundo intento)
+        if: steps.descargar-compilacion.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.compilacion-compartida.outputs.artefacto }}
