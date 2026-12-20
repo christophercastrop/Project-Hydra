@@ -339,6 +339,7 @@ builder.Services.Configure<CaeManager.Infrastructure.Autorizacion.VistaDemoOptio
     builder.Configuration.GetSection(CaeManager.Infrastructure.Autorizacion.VistaDemoOptions.SeccionConfiguracion));
 // Mi trabajo oculto para la demo del 2026-11-10 (MiTrabajo:Oculto=false lo devuelve): ver MiTrabajoVisibilidad.
 CaeManager.Web.Components.Layout.MiTrabajoVisibilidad.RegistrarOpcion(builder.Services, builder.Configuration);
+builder.Services.AddScoped<CaeManager.Web.Features.Cumplimiento.VentanasObligatorias>();
 // Pantallas de Inbound (contratos de acceso): sus lecturas sin backend fusionado van detrás de interfaces de Web con
 // implementación vacía (marca «shortcut: sin backend»). La línea Inbound la lee LineaInboundVigenteQuery y falla cerrado.
 CaeManager.Web.Features.Inbound.InboundServicios.Registrar(builder.Services, builder.Configuration);

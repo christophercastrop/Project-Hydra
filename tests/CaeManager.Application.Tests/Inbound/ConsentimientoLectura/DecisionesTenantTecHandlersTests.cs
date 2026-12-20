@@ -1134,6 +1134,7 @@ public class DecisionesTenantTecHandlersTests
         public IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro => throw new NotSupportedException();
         public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => Vacio<EmpresaAutorizanteTec>();
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Vacio<ConsentimientoLecturaDocumental>();
+        public IQueryable<ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion => Vacio<ContinuacionSinAutorizacion>();
         public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce =>
             new TestAsyncQueryable<RevocacionLecturaTenantTce>(repositorio.Revocaciones.AsQueryable());
         public IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce =>
@@ -1358,6 +1359,7 @@ public class DecisionesTenantTecHandlersTests
         public IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro => throw new NotSupportedException();
         public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => Vacia<EmpresaAutorizanteTec>();
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Vacia<ConsentimientoLecturaDocumental>();
+        public IQueryable<ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion => Vacia<ContinuacionSinAutorizacion>();
         public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Vacia<RevocacionLecturaTenantTce>();
         public IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce => Vacia<ConfirmacionTenantTce>();
         public IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso =>

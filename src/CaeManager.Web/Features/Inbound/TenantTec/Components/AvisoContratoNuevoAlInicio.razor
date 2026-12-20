@@ -1,3 +1,4 @@
+@using CaeManager.Web.Features.Cumplimiento
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
@@ -5,6 +6,8 @@
 @inject IAvisoContratoTenantTec Avisos
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<AvisoContratoNuevoAlInicio> Registro
+@inject VentanasObligatorias Ventanas
+@implements IDisposable
 
 @* El aviso de contrato nuevo (PLAN-B09 § aviso de contrato nuevo). El diálogo recorre solo los pares con contratos pendientes.
    «Más tarde» los deja para la próxima visita. Los pares con solo contratos activos se muestran en la página.
@@ -12,7 +15,9 @@
    cualquier otro una lista vacía (o un fallo que el adaptador traduce a «sin avisos»), así que no se enseña nada. Lo engancha el Inicio
    por el punto de extensión del Núcleo (ComponenteDeInicio, registrado en InboundServicios): Inicio es del módulo Outbound y la
    arista Outbound -> Inbound está cerrada (ADR-013). Un componente embebido no pasa por el [Authorize] de una página: la barrera es
-   la autoridad de la Query. Sin @key: tras una
+   la autoridad de la Query. El diálogo
+   espera su turno (VentanasObligatorias): primero las ventanas obligatorias y la autorización única, y al cerrarse la última sale
+   este, que confirma a cada Cliente empresarial en un paso aparte. Sin @key: tras una
    confirmación con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
 @foreach (var aviso in _soloActivos)
 {
@@ -22,7 +27,7 @@
 }
 @if (_indice < _pendientes.Count)
 {
-    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@_visible" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@(_visible && !Ventanas.HayAlguna)" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
 }
 
 @code {
@@ -37,8 +42,13 @@
             ? Textos["AvSoloActivosSinNombre"]
             : Textos["AvSoloActivos", aviso.Cliente];
 
+    private void AlCambiarElTurno() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Ventanas.Cambio -= AlCambiarElTurno;
+
     protected override async Task OnInitializedAsync()
     {
+        Ventanas.Cambio += AlCambiarElTurno;
         if (!Avisos.Disponible)
         {
             return;

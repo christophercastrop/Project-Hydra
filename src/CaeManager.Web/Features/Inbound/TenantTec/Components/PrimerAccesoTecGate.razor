@@ -1,0 +1,281 @@
+@*
+    Ventana del primer acceso de la Empresa contratista: ofrece la autorización única de lectura, con la casilla sin marcar y
+    opcional. La monta el marco una vez por circuito (ComponenteDeEntrada, registrado en InboundServicios). No bloquea: se puede
+    autorizar, continuar sin autorizar o cerrarla. Cerrarla o recargar no responde nada, y vuelve a ofrecerse en la siguiente entrada.
+
+    A quién se le enseña lo decide ObtenerPrimerAccesoTecQuery; aquí no hay ninguna comprobación de autoridad, y cada Command
+    la repite al guardar. Sale después de las dos ventanas obligatorias (términos personales y documentos contractuales), aunque
+    no haya ninguna pendiente: son decisiones distintas. Si una se abre después, esta se oculta hasta que se cierre.
+    Y va antes que los avisos de la página, como el de contrato nuevo del Inicio: mientras consulta o está abierta, cuenta
+    en el turno (VentanasObligatorias) y ellos esperan. Si su consulta falla, deja de contar; si lo obligatorio falta
+    o no se puede comprobar, sigue contando hasta que una lectura posterior diga que ya no falta, haya o no algo que ofrecer.
+
+    En «Quién lee mis documentos» no se enseña, porque esa pantalla ya es donde se autoriza, salvo que la persona llegue allí con
+    su respuesta guardándose: sigue a la vista hasta que termina, y la página no abre su diálogo. Al salir de ella se vuelve a consultar.
+
+    Se consulta al montarse, en cada navegación (una organización puede acreditarse con la sesión abierta), al cerrarse una
+    ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
+    concede nada; si falla el guardado, la ventana lo dice y sigue abierta.
+*@
+@using CaeManager.Application.Common
+@using CaeManager.Application.Inbound.ConsentimientoLectura
+@using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.ContinuarSinAutorizarLectura
+@using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura
+@using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerPrimerAccesoTec
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using CaeManager.Web.Features.Cumplimiento
+@using MediatR
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ToastService Toasts
+@inject NavigationManager Navegacion
+@inject IServiceProvider Servicios
+@inject VentanasObligatorias Obligatorias
+@inject AvisoAutorizacionUnica Aviso
+@inject ILogger<PrimerAccesoTecGate> Registro
+
+@if (_pendiente is { } pendiente && PuedeVerse)
+{
+    <AutorizacionUnicaDialogo Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
+                              MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
+                              OnAutorizar="AutorizarAsync" OnContinuarSinAutorizar="ContinuarAsync" />
+}
+
+@code {
+    private PrimerAccesoTecDto? _pendiente;
+    private string? _error;
+    // Cerrada sin responder: no se vuelve a abrir en cada navegación de este circuito.
+    private bool _cerrada;
+    private bool _desechado;
+    // Sube con cada consulta: una anterior que tarda no pisa lo que ya leyó la siguiente.
+    private int _generacion;
+    // Falta saber si hay algo que ofrecer: desde que se monta y en cada consulta, hasta que la última responde o
+    // falla. Sigue así mientras lo obligatorio falte o no se pueda comprobar.
+    private bool _porSaber = true;
+    // Lo que dijo la última lectura vigente de lo obligatorio. Solo otra lectura favorable lo quita, aunque ya no haya oferta.
+    private bool _quedaLoObligatorio;
+    private bool _habiaObligatoria;
+    private IAvisoSeleccionRetirada? _avisoRetirada;
+
+    private bool PuedeVerse => !Obligatorias.HayObligatoria && (_enviando || !DondeYaSeAutoriza);
+
+    // Compartido con «Quién lee mis documentos», que entretanto no abre la otra vía.
+    private bool _enviando => Aviso.EnvioEnCurso;
+
+    private bool DondeYaSeAutoriza => Navegacion.ToBaseRelativePath(Navegacion.Uri).Split('?', '#')[0].Trim('/')
+        .Equals("inbound/quien-lee", StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        Navegacion.LocationChanged += AlNavegar;
+        _avisoRetirada = Servicios.GetService<ITenantActual>() as IAvisoSeleccionRetirada;
+        if (_avisoRetirada is not null)
+            _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
+        _habiaObligatoria = Obligatorias.HayObligatoria;
+        Obligatorias.Cambio += AlCambiarLasVentanas;
+        Obligatorias.Marcar(this, abierta: true, obligatoria: false);
+    }
+
+    // En el circuito y no al prerenderizar: la ventana no bloquea nada, así que no retrasa la primera pintura de la página.
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? ConsultarAsync() : Task.CompletedTask;
+
+    /// <summary>Tras pintarse, para ceder el turno solo cuando ya no está en pantalla.</summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_desechado)
+            Obligatorias.Marcar(this, _porSaber || _enviando || _pendiente is not null, obligatoria: false);
+    }
+
+    private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(ConsultarAsync);
+
+    private void AlCambiarLasVentanas()
+    {
+        // También avisa de sí misma: solo cuenta que se abra la primera obligatoria o se cierre la última.
+        if (Obligatorias.HayObligatoria == _habiaObligatoria)
+            return;
+        _habiaObligatoria = !_habiaObligatoria;
+        _ = InvokeAsync(() =>
+        {
+            if (_desechado)
+                return Task.CompletedTask;
+            StateHasChanged();
+            return ConsultarAsync();
+        });
+    }
+
+    private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
+    {
+        // Lo que hubiera en pantalla era de otro Tenant.
+        _pendiente = null;
+        _error = null;
+        _cerrada = false;
+        return ConsultarAsync();
+    });
+
+    private async Task ConsultarAsync()
+    {
+        if (_cerrada || _enviando || _desechado)
+            return;
+
+        _porSaber = true;
+        Obligatorias.Marcar(this, abierta: true, obligatoria: false);
+        // También si no se llega a preguntar: lo que traiga una consulta anterior ya no decide si se cede el turno.
+        var generacion = ++_generacion;
+        // Con una obligatoria abierta no se pregunta: al cerrarse vuelve a entrar aquí.
+        if (Obligatorias.HayObligatoria)
+            return;
+        // Tampoco donde ya se autoriza: lo que hubiera por ofrecer puede quedar respondido en la propia página.
+        if (DondeYaSeAutoriza)
+        {
+            _pendiente = null;
+            _error = null;
+            StateHasChanged();
+            return;
+        }
+
+        PrimerAccesoTecDto? pendiente = null;
+        try
+        {
+            pendiente = await Mediator.Send(new ObtenerPrimerAccesoTecQuery());
+        }
+        catch (Exception ex)
+        {
+            Registro.LogWarning(ex, "No se pudo comprobar si hay que ofrecer la autorización única en el primer acceso.");
+        }
+
+        // Las dos obligatorias van antes; su consulta solo se hace a quien tendría algo que ver aquí o si quedaron sin resolver.
+        var queda = pendiente is not null || _quedaLoObligatorio;
+        if (queda)
+        {
+            try
+            {
+                queda = await Obligatorias.QuedaAlgunaObligatoriaAsync();
+            }
+            catch (Exception ex)
+            {
+                Registro.LogWarning(ex, "No se pudo comprobar si queda algo obligatorio antes de la autorización única.");
+            }
+        }
+
+        if (generacion != _generacion || _cerrada || _desechado)
+            return;
+        _porSaber = _quedaLoObligatorio = queda;
+        _pendiente = queda ? null : pendiente;
+        if (_pendiente is null)
+            _error = null;
+        StateHasChanged();
+    }
+
+    private void AlCambiarVisibilidad(bool visible)
+    {
+        // Con una respuesta en curso no se cierra: el servidor puede guardarla igualmente y hay que decir en qué quedó.
+        if (visible || _enviando)
+            return;
+        _cerrada = true;
+        _porSaber = false;
+        _pendiente = null;
+        _error = null;
+    }
+
+    private Task AutorizarAsync() => ResponderAsync(
+        p => new DarConsentimientoLecturaCommand(p.VersionTexto, p.Autorizante, DesdePrimerAcceso: true), "AuPrimerAccesoGuardada");
+
+    private Task ContinuarAsync() => ResponderAsync(
+        p => new ContinuarSinAutorizarLecturaCommand(p.VersionTexto, p.Autorizante), "AuPrimerAccesoSinAutorizar");
+
+    private async Task ResponderAsync(Func<PrimerAccesoTecDto, IRequest<Result>> comando, string claveHecho)
+    {
+        if (_enviando || _pendiente is not { } pendiente)
+            return;
+
+        Aviso.MarcarEnvio(true);
+        _error = null;
+        // Una consulta en vuelo leyó antes de esta respuesta.
+        _generacion++;
+        _porSaber = false;
+        Result? resultado;
+        try
+        {
+            resultado = await Mediator.Send(comando(pendiente));
+        }
+        catch (Exception ex)
+        {
+            // Puede haber fallado después de guardar: no se dice ni que se guardó ni que no.
+            Registro.LogWarning(ex, "No se pudo confirmar la respuesta a la autorización única en el primer acceso.");
+            resultado = null;
+        }
+        finally
+        {
+            Aviso.MarcarEnvio(false);
+        }
+
+        // También si no se sabe en qué quedó: la página de debajo relee y enseña lo que haya.
+        if (resultado is null || resultado.EsExitoso
+            || resultado.Error.Codigo == ConsentimientoLecturaErrores.YaDado.Codigo
+            || resultado.Error.Codigo == ConsentimientoLecturaErrores.YaDecidido.Codigo)
+            Aviso.Avisar();
+
+        // Si la selección de Tenant se retiró mientras tanto, la respuesta ya no es de lo que hay en pantalla.
+        if (_pendiente != pendiente)
+        {
+            await ConsultarAsync();
+            return;
+        }
+
+        if (resultado is null)
+        {
+            _error = Textos["QlResultadoIncierto"];
+            return;
+        }
+
+        if (resultado.EsExitoso)
+        {
+            _pendiente = null;
+            Toasts.Mostrar(Textos[claveHecho], TonoToast.Exito);
+            return;
+        }
+
+        var codigo = resultado.Error.Codigo;
+        if (codigo == ConsentimientoLecturaErrores.TextoCambiado.Codigo)
+        {
+            // Cambió la identificación de la Empresa o el texto: se vuelve a leer antes de responder.
+            await ConsultarAsync();
+            if (_pendiente is null)
+                Toasts.Mostrar(Textos["AuNoGuardado"], TonoToast.Advertencia);
+            else
+                _error = Textos["AuTextoCambiado"];
+            return;
+        }
+
+        // Lo que no se arregla reintentando cierra la ventana y lo dice; lo demás la deja abierta con su motivo.
+        string? cierre = codigo == ConsentimientoLecturaErrores.YaDado.Codigo ? "QlYaConcedida"
+            : codigo == ConsentimientoLecturaErrores.YaDecidido.Codigo ? "AuYaDecidido"
+            : codigo == ConsentimientoLecturaErrores.NoDisponible.Codigo ? "QlAutorizarNoDisponible"
+            : null;
+        if (cierre is null)
+        {
+            _error = Textos["AuNoGuardado"];
+            return;
+        }
+
+        _pendiente = null;
+        Toasts.Mostrar(Textos[cierre], TonoToast.Advertencia);
+    }
+
+    public void Dispose()
+    {
+        _desechado = true;
+        Navegacion.LocationChanged -= AlNavegar;
+        if (_avisoRetirada is not null)
+            _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
+        Obligatorias.Cambio -= AlCambiarLasVentanas;
+        Obligatorias.Marcar(this, abierta: false, obligatoria: false);
+    }
+}

@@ -52,6 +52,8 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (IN-43a2, D-8): lo declara su Administrador o el del Operador CAE externo Outbound; " +
             "lo autorizan ParticipanteTec y el rol efectivo Administrador; la consulta de cartera se conserva como defensa en profundidad, pero con rol Administrador el alcance es total y no recorta",
         // B-09b: el consentimiento único y la revocación por Tenant TCE son del lado del Tenant TEC, como las autorizaciones M1.
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.ContinuarSinAutorizarLectura.ContinuarSinAutorizarLecturaCommand"] =
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadAutorizacionUnica (AutoridadDecisionTenantTec y, además, Actor real igual a la cuenta que responde)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommand"] =
             "Lado del Tenant TEC (DN-2): lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura.RevocarConsentimientoLecturaCommand"] =

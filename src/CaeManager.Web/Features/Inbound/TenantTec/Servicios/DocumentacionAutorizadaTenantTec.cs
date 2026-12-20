@@ -206,8 +206,10 @@ public static class InboundTenantTecServiceCollectionExtensions
         {
             var entorno = sp.GetRequiredService<IHostEnvironment>();
             var configuracion = sp.GetRequiredService<IConfiguration>();
-            return new DisponibilidadAutorizacionUnica(entorno.EnvironmentName, () => configuracion[DisponibilidadAutorizacionUnica.Clave]);
+            return new DisponibilidadAutorizacionUnica(entorno.EnvironmentName, () => configuracion[DisponibilidadAutorizacionUnica.Clave],
+                () => IdentificadorDeDespliegue.Leer(configuracion, Environment.GetEnvironmentVariables()));
         });
+        servicios.AddScoped<AvisoAutorizacionUnica>();
         servicios.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
         servicios.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
         servicios.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();

@@ -73,6 +73,8 @@ public partial class InicioGen2Tests : BunitContext
 
     public InicioGen2Tests()
     {
+        // Sin ninguna ventana por delante, el aviso de contrato sale en cuanto llega su lectura.
+        Services.AddScoped(_ => new CaeManager.Web.Features.Cumplimiento.VentanasObligatorias(null!));
         JSInterop.Mode = JSRuntimeMode.Loose;
         _moduloMarca = JSInterop.SetupModule("./js/marca-aterrizaje.js");
     }

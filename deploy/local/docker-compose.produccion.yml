@@ -217,6 +217,10 @@ services:
       # `localhost` es el Host del healthcheck y de las sondas por `docker exec`.
       # Sin esto la app aceptaba cualquier Host (appsettings.json: "*").
       AllowedHosts: "${DOMINIO};localhost"
+      # Identidad del despliegue, literal a propósito: `environment:` gana a `.env`, así que
+      # un `.env` copiado de staging no abre aquí la autorización única de lectura, cerrada
+      # en producción hasta que su texto legal esté aprobado.
+      Despliegue__Identificador: "produccion"
     volumes:
       - caemanager-data:/data
       # P44b — certificado de cliente del conector de Microsoft 365 (PEM). Fuera del
