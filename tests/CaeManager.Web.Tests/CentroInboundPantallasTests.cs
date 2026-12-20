@@ -324,7 +324,7 @@ public class CentroInboundPantallasTests : BunitContext
         filas.Should().HaveCount(3);
         filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto para el acceso").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
-        filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto")
+        filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto para el acceso")
             .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
         cut.Markup.Should().Contain("***4512**");
         cut.Find("[data-kpi=aptos]").TextContent.Should().Contain("2").And.Contain("de 3 Trabajadores").And.Contain("En tolerancia: 1 · No aptos: 1");
@@ -395,6 +395,28 @@ public class CentroInboundPantallasTests : BunitContext
             .And.NotContain("Todavía no hay Trabajadores con aptitud evaluable");
     }
 
+    [Theory]
+    [InlineData("es-ES", "Apto para el acceso", "No apto para el acceso")]
+    [InlineData("ca-ES", "Apte per a l’accés", "No apte per a l’accés")]
+    public async Task Aptos_hoy_dice_que_la_aptitud_es_para_el_acceso_y_no_medica(string idioma, string apto, string noApto)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            AptoHoyDto Fila(string nombre, EstadoAptitudInbound estado) => new(Guid.NewGuid(), nombre, "12345678Z", ContratoId, EmpresaId,
+                TipoContratoAcceso.Recurrente, estado, null, null, null, null);
+            Preparar(aptosDelBackend: [Fila("Ana Pérez", EstadoAptitudInbound.NoApto), Fila("Luis Gil", EstadoAptitudInbound.Apto)], contratos: Contrato());
+
+            var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+            var filas = cut.FindAll("[data-pieza=aptos-hoy] tbody tr").Select(f => f.TextContent).ToList();
+            filas.Single(f => f.Contains("Ana Pérez")).Should().Contain(noApto);
+            filas.Single(f => f.Contains("Luis Gil")).Should().Contain(apto);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Fact]
     public async Task Aptos_hoy_explica_la_reemision_sin_decir_que_todo_esta_validado()
     {
@@ -405,7 +427,7 @@ public class CentroInboundPantallasTests : BunitContext
         ], contratos: Contrato());
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
-        cut.Find("[data-pieza=aptos-hoy] tbody tr").TextContent.Should().Contain("No apto")
+        cut.Find("[data-pieza=aptos-hoy] tbody tr").TextContent.Should().Contain("No apto para el acceso")
             .And.Contain("La credencial de acceso ya no permite entrar. Revócala o regenérala.")
             .And.NotContain("Sin requisitos que impidan la entrada").And.NotContain("Todo validado").And.NotContain("12345678Z");
     }

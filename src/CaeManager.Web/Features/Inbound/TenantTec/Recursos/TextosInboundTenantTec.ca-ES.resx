@@ -1207,7 +1207,7 @@
     <value>Tots els teus Treballadors ja estan assignats a aquest contracte, o encara no n&apos;has donat d&apos;alta cap.</value>
   </data>
   <data name="AcErrorTitulo" xml:space="preserve">
-    <value>Incidència en assignar els treballadors</value>
+    <value>Incidència en assignar els Treballadors</value>
   </data>
   <data name="AcErrorTexto" xml:space="preserve">
     <value>Revisa les assignacions del contracte abans de tornar-ho a provar.</value>
