@@ -28,7 +28,11 @@
 {
     <nav class="migas" aria-label="@Textos["CabeceraRuta"]" data-testid="migas-pagina">
         <ol class="migas-lista">
-            <li class="miga miga-grupo">@miga.Grupo</li>
+            @* «Inicio» es un grupo de un solo enlace con su mismo nombre: no se repite. *@
+            @if (miga.Grupo != miga.Niveles[0].Texto)
+            {
+                <li class="miga miga-grupo">@miga.Grupo</li>
+            }
             @for (var i = 0; i < miga.Niveles.Count; i++)
             {
                 var nivel = miga.Niveles[i];

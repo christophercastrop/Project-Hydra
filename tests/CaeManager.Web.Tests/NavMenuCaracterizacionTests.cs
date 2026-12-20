@@ -123,7 +123,8 @@ public class NavMenuCaracterizacionTests
 
         var administrador = Describir(
             new Combinacion(Roles.Administrador, null, true, true, PerfilVocabularioTenant.Consultora, 1), iconos);
-        administrador.Should().Contain("dashboards(open)<nav-grupo-detalle|Dashboards>[\"\"@inicio/icono icono-medio'Inicio'<nav-item>")
+        administrador.Should().Contain("inicio<nav-grupo-detalle nav-grupo-plano|>[\"\"@inicio/icono icono-medio'Inicio'<nav-item>")
+            .And.Contain("dashboards(open)<nav-grupo-detalle|Dashboards>[")
             .And.Contain("plataforma<nav-grupo-detalle|Plataforma>[")
             .And.Contain("\"configuracion\"@configuracion/icono icono-medio'Configuración'")
             .And.NotContain("@?");
@@ -568,19 +569,25 @@ public class NavMenuCaracterizacionTests
         var cut = PintarConLineaInbound(inboundVigente: true);
 
         var rotulos = cut.FindAll(".nav-linea-rotulo");
-        rotulos.Select(r => r.GetAttribute("data-linea")).Should().Equal("outbound", "inbound");
-
-        var outbound = cut.Find(".nav-linea-rotulo[data-linea=outbound]");
-        outbound.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("dashboards", "Inicio queda arriba, común a las dos líneas");
-        outbound.NextElementSibling!.GetAttribute("data-grupo").Should().Be("negocio");
+        rotulos.Select(r => r.GetAttribute("data-linea")).Should().Equal(["inbound", "outbound"], "primero Valida, y cada rótulo una sola vez");
 
         var inbound = cut.Find(".nav-linea-rotulo[data-linea=inbound]");
-        inbound.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("control", "Inbound abre justo tras el último grupo de Outbound");
+        inbound.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("inicio", "Inicio queda arriba, común a las dos líneas");
         inbound.NextElementSibling!.GetAttribute("data-grupo").Should().Be("inbound");
+
+        var cierreDeInbound = cut.Find("[data-grupo=dashboards]").PreviousElementSibling!;
+        cierreDeInbound.LocalName.Should().Be("hr", "Dashboards es común a las dos líneas: una regla sin texto cierra el tramo de Valida");
+        cierreDeInbound.ClassList.Should().Contain("nav-linea-fin");
+        cierreDeInbound.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("inbound-config");
+
+        var outbound = cut.Find(".nav-linea-rotulo[data-linea=outbound]");
+        outbound.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("dashboards");
+        outbound.NextElementSibling!.GetAttribute("data-grupo").Should().Be("negocio");
+
         var cierre = cut.Find("[data-grupo=administracion]").PreviousElementSibling!;
-        cierre.LocalName.Should().Be("hr", "Administración queda fuera del tramo de Inbound, cerrado por una regla sin texto");
+        cierre.LocalName.Should().Be("hr", "Administración queda fuera del tramo de Outbound, cerrado por una regla sin texto");
         cierre.ClassList.Should().Contain("nav-linea-fin");
-        cierre.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("inbound-config");
+        cierre.PreviousElementSibling!.GetAttribute("data-grupo").Should().Be("control");
     }
 
     [Theory]
@@ -728,6 +735,7 @@ public class NavMenuCaracterizacionTests
     {
         CatalogoMenuLateral.Grupos.ToDictionary(g => g.Id, g => g.Linea).Should().BeEquivalentTo(new Dictionary<string, LineaMenu>
         {
+            ["inicio"] = LineaMenu.SinLinea,
             ["dashboards"] = LineaMenu.SinLinea,
             ["negocio"] = LineaMenu.Outbound,
             ["operacion"] = LineaMenu.Outbound,

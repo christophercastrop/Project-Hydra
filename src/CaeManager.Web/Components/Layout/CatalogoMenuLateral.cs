@@ -58,7 +58,7 @@ public sealed record ContextoMenuLateral(
 /// </summary>
 public enum LineaMenu
 {
-    /// <summary>Grupo común a las dos líneas (Dashboards) o de administración de la plataforma: no lleva rótulo.</summary>
+    /// <summary>Grupo común a las dos líneas (Inicio, Dashboards) o de administración de la plataforma: no lleva rótulo.</summary>
     SinLinea,
 
     /// <summary>Negocio, Operación y Control.</summary>
@@ -214,15 +214,42 @@ public static class CatalogoMenuLateral
     /// </summary>
     public static string RutaMiTrabajo(bool variosTenants) => variosTenants ? "mi-trabajo" : "bandeja";
 
+    private const string GrupoInicio = "inicio";
+    private const string GrupoDashboards = "dashboards";
+
     public static IReadOnlyList<GrupoMenuLateral> Grupos { get; } =
     [
+        // Inicio va solo y arriba, común a las dos líneas: salió de «Dashboards» cuando la Validación de contratistas pasó a ser lo
+        // primero del menú (Chris, 2026-12-19). Con un único enlace se pinta plano, sin cabecera.
+        new(GrupoInicio, "Inicio", AbiertoPorDefecto: true, c => c.TieneAlgunRol(RolesConMenuCompleto)),
+
+        // El tramo completo de la línea Inbound va antes que el resto (Chris, 2026-12-19). Sus tres grupos se mueven juntos:
+        // RotulosDeLinea rotula cada cambio de línea, y con uno suelto el rótulo «Valida» saldría dos veces.
+        // Inbound (plan de pantallas Inbound, § 1): la sección del Tenant beneficiario que recibe contratistas en sus Centros
+        // (Contratos de acceso, Documentos por validar y Plantillas de requisitos, entre otros). Existe solo con la línea Inbound activa en el Producto Contratado
+        // (ContextoMenuLateral.LineaInboundVigente) y con los roles del menú completo.
+        // El título no puede ser «Inbound»: es el nombre interno de la línea y no debe llegar a la pantalla (D2 de Chris, 2026-11-19).
+        new("inbound", "MenuGrupoInbound", AbiertoPorDefecto: true, c => c.LineaInboundVigente && c.TieneAlgunRol(RolesConMenuCompleto),
+            Linea: LineaMenu.Inbound, ClaveTitulo: "MenuGrupoInbound"),
+
+        // Control de acceso (AF-01 del plan de control de acceso físico): el menú reducido de la persona de portería del Tenant TCE.
+        // Solo el rol «Control de acceso» (no está en el menú completo) y con la línea Inbound vigente; un único enlace, a «Mis Centros».
+        new("inbound-control-acceso", "Control de acceso", AbiertoPorDefecto: true,
+            c => c.LineaInboundVigente && c.TieneAlgunRol(Roles.ControlAcceso), Linea: LineaMenu.Inbound,
+            ClaveTitulo: "MenuGrupoControlAcceso"),
+
+        // Configuración de Inbound (pantallas 18 y 20 del plan): los ajustes del Tenant TCE, Reglas de aviso y Gobierno. Mismo gate que «Inbound» (línea vigente), pero
+        // sin el rol Consulta: ninguna de sus páginas lo autoriza. «Reglas de aviso» hereda esta condición (un test la compara con el [Authorize] de su página); Gobierno añade la suya.
+        new("inbound-config", "Configuración", AbiertoPorDefecto: true,
+            c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound),
+
         // Dashboard / Visión de cartera / Dashboard Ejecutivo son tres Operational Home distintos
         // (DDL-004 § 1.1), con conjuntos de roles no anidados (Consulta ve Dashboard+Ejecutivo pero
         // no Cartera; CoordinadorCae ve Dashboard+Cartera pero no Ejecutivo) — no se pliegan en
         // pestañas de una sola pantalla porque Pestanas no autoriza por pestaña hoy y sus layouts
         // son incompatibles. Agruparlos solo bajo un mismo encabezado visual "Dashboards" (informe
         // de consolidación de menú, 2026-09-01 § 6) deja esa pregunta de producto abierta.
-        new("dashboards", "Dashboards", AbiertoPorDefecto: true, c => c.TieneAlgunRol(RolesConMenuCompleto)),
+        new(GrupoDashboards, "Dashboards", AbiertoPorDefecto: true, c => c.TieneAlgunRol(RolesConMenuCompleto)),
 
         // Reparto y orden por mandato explícito del propietario (2026-09-29), que sustituye al de
         // DDL-073 (cadena de titularidad, Documentos al final). Negocio, desde el 2026-10-18 en el
@@ -240,24 +267,6 @@ public static class CatalogoMenuLateral
         // 2026-10-18: en el marco de Design (marco-talveg.js, DDL-083) solo Administración y Plataforma
         // llevan «closed»; el colapsado de Control venía del informe de consolidación de 2026-09-01.
         new("control", "Control", AbiertoPorDefecto: true, c => c.TieneAlgunRol(RolesConMenuCompleto), Linea: LineaMenu.Outbound),
-
-        // Inbound (plan de pantallas Inbound, § 1): la sección del Tenant beneficiario que recibe contratistas en sus Centros
-        // (Contratos de acceso y Documentos por validar). Existe solo con la línea Inbound activa en el Producto Contratado
-        // (ContextoMenuLateral.LineaInboundVigente) y con los roles del menú completo.
-        // El título no puede ser «Inbound»: es el nombre interno de la línea y no debe llegar a la pantalla (D2 de Chris, 2026-11-19).
-        new("inbound", "MenuGrupoInbound", AbiertoPorDefecto: true, c => c.LineaInboundVigente && c.TieneAlgunRol(RolesConMenuCompleto),
-            Linea: LineaMenu.Inbound, ClaveTitulo: "MenuGrupoInbound"),
-
-        // Control de acceso (AF-01 del plan de control de acceso físico): el menú reducido de la persona de portería del Tenant TCE.
-        // Solo el rol «Control de acceso» (no está en el menú completo) y con la línea Inbound vigente; un único enlace, a «Mis Centros».
-        new("inbound-control-acceso", "Control de acceso", AbiertoPorDefecto: true,
-            c => c.LineaInboundVigente && c.TieneAlgunRol(Roles.ControlAcceso), Linea: LineaMenu.Inbound,
-            ClaveTitulo: "MenuGrupoControlAcceso"),
-
-        // Configuración de Inbound (pantallas 18 y 20 del plan): los ajustes del Tenant TCE. Mismo gate que «Inbound» (línea vigente), pero
-        // sin el rol Consulta: ninguna de sus páginas lo autoriza. «Reglas de aviso» hereda esta condición (un test la compara con el [Authorize] de su página); Gobierno añade la suya.
-        new("inbound-config", "Configuración", AbiertoPorDefecto: true,
-            c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound),
 
         // «Mis Clientes» (demo de Inbound, pieza P4): el menú del Tenant TEC, la Empresa contratista que autoriza la lectura de
         // sus documentos. EsTenantTecInbound exige ParticipanteTec y conserva «Quién lee» aunque se oculte el último
@@ -288,7 +297,7 @@ public static class CatalogoMenuLateral
 
     public static IReadOnlyList<EnlaceMenuLateral> Enlaces { get; } =
     [
-        new("dashboard", "dashboards", "", "inicio", "Inicio", CoincidenciaExacta: true),
+        new("dashboard", GrupoInicio, "", "inicio", "Inicio", CoincidenciaExacta: true),
         new("vision-cartera", "dashboards", "vision-cartera", "cartera", "Visión de cartera",
             Condicion: c => c.TieneAlgunRol(RolesDeCartera)),
         // «Solicitudes de cartera» (/cartera/solicitudes) ya NO tiene enlace en el menú (2026-10-18): el
@@ -366,6 +375,10 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundCentros"),
         new("inbound-validacion", "inbound", "inbound/validacion", "seleccion", "MenuInboundValidacion",
             ClaveRotulo: "MenuInboundValidacion"),
+        // Plantillas de requisitos estaba en «Configuración» hasta el 2026-12-19. Lleva condición propia porque este grupo
+        // admite al rol Consulta y sus páginas no: son los roles de su [Authorize] (un test los compara).
+        new("inbound-plantillas", "inbound", "inbound/plantillas", "editar", "MenuInboundPlantillas",
+            Condicion: c => c.TieneAlgunRol(RolesDeGestionDocumental), ClaveRotulo: "MenuInboundPlantillas"),
         // Bitácora de ingresos (AF-08, tarjeta 43): las entradas y salidas de portería. Cuelga del grupo del Tenant TCE, no del grupo
         // del rol «Control de acceso»: ese rol no tiene LeerInbound y la consulta no le devolvería nada.
         new("inbound-bitacora", "inbound", "inbound/bitacora", "reloj", "MenuInboundBitacora",
@@ -375,8 +388,6 @@ public static class CatalogoMenuLateral
         // Mis Centros (AF-01): los Centros en los que la persona de portería opera. La portería (AF-07) cuelga de aquí.
         new("inbound-control-acceso-centros", "inbound-control-acceso", "inbound/control-acceso", "check", "MenuInboundControlAccesoCentros",
             ClaveRotulo: "MenuInboundControlAccesoCentros"),
-        new("inbound-plantillas", "inbound-config", "inbound/plantillas", "editar", "MenuInboundPlantillas",
-            ClaveRotulo: "MenuInboundPlantillas"),
         // Reglas de aviso (pantalla 18, CA-19). La cartera determina qué reglas se pueden modificar.
         new("inbound-reglas-aviso", "inbound-config", "inbound/reglas-aviso", "correo", "MenuInboundReglasAviso",
             ClaveRotulo: "MenuInboundReglasAviso"),
@@ -551,7 +562,7 @@ public static class CatalogoMenuLateral
     {
         var enlaces = Reconciliar(Enlaces, e => e.Id, ordenEnlaces);
 
-        return Reconciliar(Grupos, g => g.Id, ordenGrupos)
+        return Reconciliar(Grupos, g => g.Id, OrdenGuardadoDeGrupos(ordenGrupos))
             .Where(g => g.Visible(contexto))
             .Select(g => new GrupoVisible(g, enlaces
                 .Where(e => e.GrupoId == g.Id && (e.Condicion?.Invoke(contexto) ?? true))
@@ -565,9 +576,9 @@ public static class CatalogoMenuLateral
     /// enseña grupos con enlaces de las DOS líneas; con una sola el menú queda como si los rótulos no existieran.
     /// Se rotula cada cambio de línea en el orden pintado (con el orden por defecto, un rótulo por línea; si el
     /// orden guardado por el Actor de Plataforma TALVEG las intercala, el rótulo se repite en vez de mentir sobre
-    /// qué línea es cada grupo). El primer grupo sin línea (Administración, Plataforma) que sigue a un tramo con
+    /// qué línea es cada grupo). El primer grupo sin línea (Dashboards, Administración, Plataforma) que sigue a un tramo con
     /// rótulo lleva <see cref="LineaMenu.SinLinea"/>: no es un rótulo sino el cierre del tramo, para que no parezca
-    /// parte de Inbound. Los grupos sin línea previos a todo tramo (Dashboards) no llevan nada.
+    /// parte de Inbound. Los grupos sin línea previos a todo tramo (Inicio) no llevan nada.
     /// </summary>
     /// <returns>Id del grupo → línea que lo precede con rótulo, o <see cref="LineaMenu.SinLinea"/> si lo que lo precede
     /// es el cierre de un tramo. Vacío si no hay dos líneas.</returns>
@@ -587,6 +598,20 @@ public static class CatalogoMenuLateral
         }
 
         return rotulos;
+    }
+
+    /// <summary>
+    /// El orden de grupos guardado, con «Inicio» en su sitio. Un orden guardado cuando Inicio aún era un enlace de «Dashboards» no
+    /// nombra su grupo, y <see cref="Reconciliar{T}"/> lo mandaría al final del menú, debajo de Plataforma: hereda el puesto de
+    /// Dashboards, justo delante. Si el orden ya lo nombra, o no nombra Dashboards, queda como está.
+    /// </summary>
+    public static IReadOnlyList<string>? OrdenGuardadoDeGrupos(IReadOnlyList<string>? guardado)
+    {
+        if (guardado is null || guardado.Contains(GrupoInicio) || !guardado.Contains(GrupoDashboards))
+            return guardado;
+
+        var puesto = guardado.TakeWhile(id => id != GrupoDashboards).Count();
+        return [.. guardado.Take(puesto), GrupoInicio, .. guardado.Skip(puesto)];
     }
 
     /// <summary>
