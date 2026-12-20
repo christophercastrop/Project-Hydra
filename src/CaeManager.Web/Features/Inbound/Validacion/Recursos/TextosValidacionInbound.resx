@@ -181,7 +181,7 @@
     <value>La decisión todavía no se ha aplicado. Se volverá a intentar la próxima vez que se consulte la cola de Documentos por validar.</value>
   </data>
   <data name="DecisionDescartada" xml:space="preserve">
-    <value>La decisión no se ha aplicado porque el documento ya no está como cuando lo revisaste. Compruébalo en Documentos por validar.</value>
+    <value>La decisión no se ha aplicado porque algo ha cambiado desde que revisaste el documento. Compruébalo en Documentos por validar.</value>
   </data>
   <data name="DecisionSinComprobar" xml:space="preserve">
     <value>No se ha podido comprobar si la decisión se ha aplicado. Consulta la cola de Documentos por validar.</value>

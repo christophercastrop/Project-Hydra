@@ -251,8 +251,19 @@ public sealed class ServicioValidacionInboundConBackend(
     {
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
-        var resultado = await EnContextoAsync(
-            () => mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken), cancellationToken);
+        Result resultado;
+        try
+        {
+            resultado = await EnContextoAsync(
+                () => mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken), cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // Pudo fallar antes o después de guardar: la pantalla lo comprueba.
+            logger.LogError(error, "No se pudo deshacer un veredicto de validación Inbound.");
+            return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
+        }
+
         // El documento vuelve a la cola: la pantalla la relee al reabrirlo.
         return resultado.EsFallido
             ? RespuestaValidacion<VeredictoRegistrado>.Rechazada(resultado.Error.Mensaje)

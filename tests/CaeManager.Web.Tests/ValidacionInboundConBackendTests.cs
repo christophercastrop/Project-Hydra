@@ -2019,7 +2019,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     [Theory]
     [InlineData(EstadoVeredictoInbound.Materializado, false, "La decisión ya está aplicada.")]
     [InlineData(EstadoVeredictoInbound.EnVentana, false, "La decisión todavía no se ha aplicado.")]
-    [InlineData(EstadoVeredictoInbound.Descartado, false, "La decisión no se ha aplicado porque el documento ya no está como cuando lo revisaste.")]
+    [InlineData(EstadoVeredictoInbound.Descartado, false, "La decisión no se ha aplicado porque algo ha cambiado desde que revisaste el documento.")]
     [InlineData(EstadoVeredictoInbound.Materializado, true, "No se ha podido comprobar si la decisión se ha aplicado.")]
     public async Task Al_vencer_el_plazo_se_aplica_la_decision_y_se_dice_en_que_quedo_segun_el_servidor(
         EstadoVeredictoInbound destino, bool revocado, string texto)
@@ -2079,6 +2079,22 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("La decisión ya está aplicada.");
         await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
         _mediador.Pedidos.Should().ContainSingle("el rechazo ya lo comprobó");
+    }
+
+    [Fact]
+    public async Task Si_Deshacer_lanza_se_comprueba_en_que_quedo_la_decision()
+    {
+        // Mutante: dejar escapar la excepción. El plazo ya se había retirado y nadie decía en qué quedaba.
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        _mediador.FallaAlDeshacer = true;
+        _mediador.Vencer();
+
+        await DeshacerAviso(cut);
+
+        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("La decisión ya está aplicada.");
+        Avisos.Should().ContainSingle().Which.Should().NotContain("conexión perdida");
     }
 
     [Theory]
@@ -2173,6 +2189,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         public EstadoVeredictoInbound Destino { get; set; } = EstadoVeredictoInbound.Materializado;
         public bool Revocado { get; set; }
         public bool VeredictosDistintos { get; set; }
+        public bool FallaAlDeshacer { get; set; }
 
         /// <summary>El reloj del servidor da por vencidos los plazos sin que haya corrido el de la pantalla.</summary>
         public void Vencer()
@@ -2272,6 +2289,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         {
             _lecturaCanceladaAlDeshacer.TrySetResult(_lecturaRetenida.IsCancellationRequested);
             Deshechos.Add(comando);
+            if (FallaAlDeshacer)
+                throw new InvalidOperationException("conexión perdida");
             if (RespuestaDeshacer.EsExitoso)
             {
                 _enVentana.Remove(comando.VeredictoId);

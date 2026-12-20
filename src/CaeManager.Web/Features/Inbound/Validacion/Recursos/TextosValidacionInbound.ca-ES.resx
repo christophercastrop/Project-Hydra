@@ -181,7 +181,7 @@
     <value>La decisió encara no s'ha aplicat. Es tornarà a intentar la pròxima vegada que es consulti la cua de Documents per validar.</value>
   </data>
   <data name="DecisionDescartada" xml:space="preserve">
-    <value>La decisió no s'ha aplicat perquè el document ja no està com quan el vas revisar. Comprova-ho a Documents per validar.</value>
+    <value>La decisió no s'ha aplicat perquè alguna cosa ha canviat des que vas revisar el document. Comprova-ho a Documents per validar.</value>
   </data>
   <data name="DecisionSinComprobar" xml:space="preserve">
     <value>No s'ha pogut comprovar si la decisió s'ha aplicat. Consulta la cua de Documents per validar.</value>
