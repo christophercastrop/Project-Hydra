@@ -106,11 +106,6 @@ public partial class PanelCredencialesContrato : IDisposable
     // Nulo si la relectura retiró el motivo elegido: se vuelve a pedir, sin poner en su lugar otro que nadie ha elegido.
     private MotivoRevocacionCredencial? _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
     private string? _nombreEmitido;
-    private int? _serieEmitida;
-
-    // La relectura trae la credencial que acaba de devolver el comando y sigue valiendo: solo entonces se anuncia la descarga.
-    private bool _emitidaVigente;
-    private DateTime? _emitidaEnUtc;
 
     // El aviso de revocación con «Emitir credencial» que sigue a la vista, para retirarlo si una relectura quita el permiso.
     private (Guid Id, TrabajadorCredencialDto Sujeto)? _avisoRevocacion;
@@ -121,10 +116,6 @@ public partial class PanelCredencialesContrato : IDisposable
     private string NombreEmpresa => string.IsNullOrWhiteSpace(Empresa) ? Textos["EmpresaNoDisponible"].Value : Empresa;
 
     private string HoraLectura => _datos is null ? string.Empty : _datos.LeidoEnUtc.EnHoraPeninsular().ToString("HH:mm");
-
-    private string FechaHoraEmision => _emitidaEnUtc is { } emitida
-        ? Textos["CredFechaHoraEmision", emitida.EnHoraPeninsular()].Value
-        : Textos["SinDato"].Value;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -348,14 +339,9 @@ public partial class PanelCredencialesContrato : IDisposable
                 ToastService.Mostrar(aviso, TonoToast.Exito);
                 return;
             }
-            // Otra persona pudo revocarla o emitir otra mientras se releía: su serie y su fecha no son las de esta emisión.
-            var fila = FilaDe(sujeto);
-            var emitida = fila?.Credencial is { } leida && leida.Id == resultado.Valor ? leida : null;
-            // El diálogo de éxito habla del Trabajador de esta emisión, capturado al empezarla, no del que haya en _sujeto.
+            // El diálogo de éxito solo cuenta lo que el Command confirmó, del Trabajador capturado al empezar. Serie, estado y
+            // descarga los enseña la fila, que sale de la lectura y puede haber cambiado.
             _nombreEmitido = sujeto.Nombre;
-            _serieEmitida = emitida?.Serie;
-            _emitidaVigente = emitida is not null && TieneCredencialQueVale(fila!);
-            _emitidaEnUtc = emitida?.EmitidaEnUtc;
             _dialogo = DialogoCredencial.Emitida;
         });
     }

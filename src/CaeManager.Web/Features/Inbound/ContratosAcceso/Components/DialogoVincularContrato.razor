@@ -34,7 +34,7 @@
                     break;
 
                 case Fase.SinCoincidencia:
-                    <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincSinCoincAviso", Cif]</span></p>
+                    <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincSinCoincAviso", _cifEnviado]</span></p>
                     @if (PuedeInvitar)
                     {
                         <p>@Textos["VincSinCoincPide", Empresa]</p>
@@ -97,7 +97,7 @@
     <Pie>
         @if (_fase == Fase.SinCoincidencia)
         {
-            <BotonCopiar Valor="@Cif" Texto="@Textos["VincBotonCopiarCif"]" Etiqueta="@Textos["VincEtiquetaCif"]" MensajeExito="@Textos["VincCifCopiado"]" />
+            <BotonCopiar Valor="@_cifEnviado" Texto="@Textos["VincBotonCopiarCif"]" Etiqueta="@Textos["VincEtiquetaCif"]" MensajeExito="@Textos["VincCifCopiado"]" />
         }
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="Ocupado" OnClick="CerrarAsync">@(EsResultado ? Textos["VincBotonCerrar"] : Textos["BotonCancelar"])</Boton>
         @if (TienePrincipal)
@@ -153,6 +153,9 @@
     private bool _eraVisible;
     private bool _atajoCaducado;
     private string? _cifDesactualizado;
+
+    // El CIF que se cotejó: «sin coincidencia» habla siempre de ese, aunque la ficha se relea con otro.
+    private string _cifEnviado = string.Empty;
     private ContratoReferenciaVinculoDto? _referencia;
     private string? _centroReferencia;
 
@@ -244,7 +247,7 @@
     private string Titulo => _fase switch
     {
         Fase.Atajo => Textos["VincAtajoTitulo", Empresa],
-        Fase.SinCoincidencia => Textos["VincSinCoincTitulo", Cif],
+        Fase.SinCoincidencia => Textos["VincSinCoincTitulo", _cifEnviado],
         Fase.YaVinculado => Textos["VincYaTitulo"],
         Fase.Limite => Textos["VincLimiteTitulo"],
         _ => Textos["VincTitulo"],
@@ -324,7 +327,7 @@
         _cifDesactualizado = null;
         try
         {
-            var cifConfirmado = Cif;
+            var cifConfirmado = _cifEnviado = Cif;
             Result resultado = _fase == Fase.Atajo
                 ? await Mediator.Send(new VincularComoEnContratoCommand(ContratoId, Version, cifConfirmado))
                 : await Mediator.Send(new VincularTenantContratistaCommand(ContratoId, Version, cifConfirmado));
@@ -364,7 +367,10 @@
         {
             // También responde así un contrato que otra persona cerró o eliminó a la vez: antes de recomendar la invitación se relee.
             await OnFallo.InvokeAsync();
-            _fase = Fase.SinCoincidencia;
+            if (Cif == cifConfirmado)
+                _fase = Fase.SinCoincidencia;
+            else
+                _cifDesactualizado = cifConfirmado;
         }
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
         {

@@ -796,7 +796,7 @@
     <value>Has alcanzado el límite de consultas</value>
   </data>
   <data name="VincLimiteAviso" xml:space="preserve">
-    <value>TALVEG limita cuántas veces puede buscar una cuenta por CIF cada persona y cada organización. El contrato sigue sin vincular.</value>
+    <value>TALVEG limita cuántas veces puede buscar una cuenta por CIF cada persona y cada organización.</value>
   </data>
   <data name="VincLimiteTexto" xml:space="preserve">
     <value>Prueba de nuevo más tarde.</value>
@@ -1150,7 +1150,7 @@
     <value>Abrir Documentos por validar</value>
   </data>
   <data name="CredAvisoAlcance" xml:space="preserve">
-    <value>Cada Trabajador usa una sola credencial en esta organización. La entrada se comprueba en cada Centro. {0} descarga el carné en «Carnés de mis trabajadores».</value>
+    <value>Cada Trabajador usa una sola credencial en esta organización. La entrada se comprueba en cada Centro: «Hoy en el Centro» se calcula solo con los contratos que puedes ver. {0} descarga el carné en «Carnés de mis trabajadores».</value>
   </data>
   <data name="CredSinPermiso" xml:space="preserve">
     <value>Puedes consultar las credenciales, pero emitirlas, regenerarlas y revocarlas requiere el permiso de gestión de Valida. Pídeselo a un Gestor CAE con ese permiso.</value>
@@ -1258,7 +1258,7 @@
     <value>El carné incluye el nombre, los Centros y el código QR. También muestra la empresa y el puesto cuando constan. Nunca datos médicos.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
-    <value>{0} lo descarga en «Carnés de mis trabajadores» mientras la credencial esté vigente. TALVEG no se lo envía al Trabajador.</value>
+    <value>El carné se descarga en «Carnés de mis trabajadores», desde la cuenta de {0}. TALVEG no se lo envía al Trabajador.</value>
   </data>
   <data name="CredEmitirNotaPresencia" xml:space="preserve">
     <value>Emitir o descargar el carné no cuenta como presencia: la entrada se registra en el Centro.</value>
@@ -1272,17 +1272,8 @@
   <data name="CredEmitidaTitulo" xml:space="preserve">
     <value>Credencial emitida</value>
   </data>
-  <data name="CredDatoSerie" xml:space="preserve">
-    <value>Serie</value>
-  </data>
-  <data name="CredDatoEmitida" xml:space="preserve">
-    <value>Emitida</value>
-  </data>
-  <data name="CredEmitidaDescarga" xml:space="preserve">
-    <value>{0} ya puede descargar el carné en «Carnés de mis trabajadores».</value>
-  </data>
-  <data name="CredEmitidaSinComprobar" xml:space="preserve">
-    <value>No hemos podido comprobar que esta credencial siga vigente. Revisa su estado en el contrato.</value>
+  <data name="CredEmitidaTexto" xml:space="preserve">
+    <value>Se ha emitido la credencial de acceso. Consulta su estado en el contrato.</value>
   </data>
   <data name="CredVolverAlContrato" xml:space="preserve">
     <value>Volver al contrato de acceso</value>
@@ -1343,9 +1334,6 @@
   </data>
   <data name="CredToastRevocada" xml:space="preserve">
     <value>Credencial revocada por {0}.</value>
-  </data>
-  <data name="CredFechaHoraEmision" xml:space="preserve">
-    <value>{0:d 'de' MMMM 'de' yyyy, HH:mm}</value>
   </data>
   <data name="CredErrorNoEncontrada" xml:space="preserve">
     <value>No encontramos al Trabajador o su credencial de acceso.</value>

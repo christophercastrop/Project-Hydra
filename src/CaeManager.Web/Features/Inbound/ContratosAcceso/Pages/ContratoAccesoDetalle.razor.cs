@@ -120,7 +120,10 @@ public partial class ContratoAccesoDetalle
     // crea contratos Activos sin vincular y quitarlos dejaría un contrato ya empezado sin salida. La autoridad es la de
     // VincularTenantContratistaCommand; la pantalla solo ofrece el botón a quien escribe.
     private bool PuedeVincular =>
-        !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
+        _fila is { } f && AdmiteVinculo(f.Contrato);
+
+    private static bool AdmiteVinculo(ContratoAccesoDto contrato) => !contrato.Vinculado
+        && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
     // La búsqueda es por CIF: con DNI o NIE el contrato sigue sin vincular, pero no se ofrece buscar. La invitación al alta no cambia.
     private bool PuedeBuscarCuenta => PuedeVincular && !ContratoAccesoUi.EsPersonaFisica(_fila?.EmpresaCif);
@@ -449,9 +452,11 @@ public partial class ContratoAccesoDetalle
     {
         var lectura = _lecturaFicha;
         ReiniciarInvitacion();
-        var leido = await ReleerContratoAsync();
+        // El cierre lo decide el contrato recibido, aunque después falle la lectura de los nombres.
+        ContratoAccesoDto? recibido = null;
+        var leido = await ReleerContratoAsync(c => recibido = c);
         if (lectura != _lecturaFicha) return;
-        if (leido == false || (leido == true && !PuedeVincular))
+        if (leido == false || (recibido is { } contrato && !AdmiteVinculo(contrato)))
         {
             _vinculando = false;
             ToastService.Mostrar(Textos["VincYaNoProcede"], TonoToast.Advertencia);
@@ -479,7 +484,7 @@ public partial class ContratoAccesoDetalle
     }
 
     /// <summary>Verdadero si la ficha tiene la lectura nueva, falso si el contrato ya no se ve y nulo si no se pudo saber.</summary>
-    private async Task<bool?> ReleerContratoAsync()
+    private async Task<bool?> ReleerContratoAsync(Action<ContratoAccesoDto>? alRecibir = null)
     {
         var lectura = _lecturaFicha;
         try
@@ -489,6 +494,7 @@ public partial class ContratoAccesoDetalle
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id) { IncluirActividades = true });
             if (lectura != _lecturaFicha) return null;
             if (contrato is null) return false;
+            alRecibir?.Invoke(contrato);
             var ficha = await Resolutor.ResolverFichaAsync(contrato);
             if (lectura != _lecturaFicha) return null;
             (_fila, _nombresPorParticipacion) = ficha;

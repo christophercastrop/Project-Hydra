@@ -86,7 +86,7 @@ else
                                     @* La entrada se registra con el código de la credencial (RegistrarEntradaCommand): sin una que valga, cumplir no basta. *@
                                     @if (fila.AccesoHoy is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia && !TieneCredencialQueVale(fila))
                                     {
-                                        <span class="inbound-secundario">@Textos["CredFaltaVigente"]</span>
+                                        <br /><span class="inbound-secundario">@Textos["CredFaltaVigente"]</span>
                                     }
                                 </td>
                             }
@@ -96,7 +96,7 @@ else
                                     <span class="inbound-secundario">@Textos["CredEmitidaSerie", emitida.Serie]</span>
                                     @if (fila.RequiereReemision)
                                     {
-                                        <span class="inbound-secundario">@Textos["CredRequiereReemision"]</span>
+                                        <br /><span class="inbound-secundario">@Textos["CredRequiereReemision"]</span>
                                     }
                                 }
                                 else
@@ -104,20 +104,20 @@ else
                                     <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos[ClaveEstado(fila.Credencial)]</Badge>
                                     @if (DetalleNoVigente(fila) is { } detalle)
                                     {
-                                        <span class="inbound-secundario">@detalle</span>
+                                        <br /><span class="inbound-secundario">@detalle</span>
                                     }
                                     @if (!fila.TieneDocumentoValidado)
                                     {
-                                        <span class="inbound-secundario">@Textos["CredSinDocumentos"]</span>
+                                        <br /><span class="inbound-secundario">@Textos["CredSinDocumentos"]</span>
                                     }
                                     else if (_datos.PuedeGestionar && !fila.PuedeEmitir && !fila.FaltaValidarDocumento)
                                     {
-                                        <span class="inbound-secundario">@Textos["CredSinAsignacionVigente"]</span>
+                                        <br /><span class="inbound-secundario">@Textos["CredSinAsignacionVigente"]</span>
                                     }
                                 }
                                 @if (fila.FaltaValidarDocumento)
                                 {
-                                    <span class="inbound-secundario">@Textos["CredFaltaValidarDocumento"]</span>
+                                    <br /><span class="inbound-secundario">@Textos["CredFaltaValidarDocumento"]</span>
                                 }
                             </td>
                             @if (_datos.PuedeGestionar)
@@ -204,10 +204,8 @@ else
         <ChildContent>
             <dl class="inbound-vinculo-datos" data-pieza="credencial-emitida">
                 <dt>@Textos["CredDatoTrabajador"]</dt><dd>@_nombreEmitido</dd>
-                <dt>@Textos["CredDatoSerie"]</dt><dd>@(_serieEmitida?.ToString() ?? Textos["SinDato"].Value)</dd>
-                <dt>@Textos["CredDatoEmitida"]</dt><dd>@FechaHoraEmision</dd>
             </dl>
-            <p class="inbound-secundario" data-pieza="descarga-emitida">@(_emitidaVigente ? Textos["CredEmitidaDescarga", NombreEmpresa] : Textos["CredEmitidaSinComprobar"])</p>
+            <p class="inbound-secundario">@Textos["CredEmitidaTexto"]</p>
         </ChildContent>
         <Pie>
             <Boton Variante="VarianteBoton.Primario" OnClick="() => CerrarDialogo(false)">@Textos["CredVolverAlContrato"]</Boton>

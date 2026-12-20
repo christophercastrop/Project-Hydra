@@ -141,6 +141,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         /// <summary>Lo que responden VincularTenantContratistaCommand y VincularComoEnContratoCommand: por defecto, vinculado.</summary>
         public Result RespuestaVinculo { get; set; } = Result.Exito();
         public string CifEmpresaContratista { get; set; } = "B12345674";
+        public bool FallanLosNombres { get; set; }
 
         /// <summary>El contrato de referencia del atajo: por defecto, ninguno (se vincula por CIF).</summary>
         public ContratoReferenciaVinculoDto? Referencia { get; set; }
@@ -195,6 +196,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerAsignacionesContratoAccesoQuery => Asignaciones!,
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
+                ObtenerDatosDeFilasContratoAccesoQuery when FallanLosNombres => throw new InvalidOperationException("sin nombres"),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                     id, "Montajes Moncayo S.L.", CifEmpresaContratista, id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
                     "Logística Delta Sur S.A.")).ToList(),
@@ -948,7 +950,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find(".modal-contenido h2").TextContent.Should().Be("Has alcanzado el límite de consultas"));
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]").TextContent;
-        dialogo.Should().Contain("Prueba de nuevo más tarde.").And.Contain("El contrato sigue sin vincular");
+        dialogo.Should().Contain("Prueba de nuevo más tarde.").And.NotContain("sigue sin vincular");
         dialogo.Should().NotMatchRegex(@"\d", "sin cifras ni hora de desbloqueo");
         BotonesDelPie(cut).Should().Equal("Cerrar");
     }
@@ -1341,6 +1343,44 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().NotContain("Enviar invitación al alta").And.NotContain("Invita a");
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
             .Which.Mensaje.Should().Be("El contrato ha cambiado y ya no se puede vincular desde aquí.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_contrato_recibido_cierra_el_dialogo_aunque_falle_la_lectura_de_los_nombres(bool vinculado)
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(Error.Crear("X.Conflicto", "otra version")) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.FallanLosNombres = true;
+        mediador.Contratos = [vinculado
+            ? Contrato(EstadoContratoAcceso.Activo, fin: FinFuturo, vinculado: true)
+            : Contrato(EstadoContratoAcceso.Finalizado, fin: new DateOnly(2021, 1, 1), vinculado: false)];
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=dialogo-vincular]").Should().BeEmpty());
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("B10380186", "Al confirmar, TALVEG buscará la cuenta por el nuevo CIF", false)]
+    [InlineData(Dni, "Con un DNI o NIE, TALVEG no busca la cuenta.", true)]
+    public async Task Si_el_CIF_cambia_tras_sin_coincidencia_vuelve_a_la_confirmacion_y_no_le_atribuye_el_resultado(
+        string nuevo, string aviso, bool bloqueado)
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.CifEmpresaContratista = nuevo;
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain(aviso));
+        cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("Confirmar");
+        cut.Find(".modal-contenido h2").TextContent.Should().NotContain(nuevo);
+        PrincipalDelDialogo(cut).HasAttribute("disabled").Should().Be(bloqueado);
     }
 
     [Fact]
