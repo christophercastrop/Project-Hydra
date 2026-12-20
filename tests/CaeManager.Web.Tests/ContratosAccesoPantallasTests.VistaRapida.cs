@@ -255,6 +255,22 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll(MasAcciones).Should().BeEmpty("ahora solo consulta");
     }
 
+    /// <summary>
+    /// Retiene la respuesta de la invitación, la última lectura del panel. <c>Pedida</c> avisa de que ya se ha pedido: mientras está
+    /// retenida el panel no se repinta, así que <c>WaitForAssertion</c> no volvería a mirar.
+    /// </summary>
+    private static (Task Pedida, TaskCompletionSource<EstadoInvitacionAltaTecDto?> Respuesta) RetenerInvitacion(MediadorDePrueba mediador)
+    {
+        var pedida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var respuesta = new TaskCompletionSource<EstadoInvitacionAltaTecDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.LeerInvitacionAsync = _ =>
+        {
+            pedida.TrySetResult();
+            return respuesta.Task;
+        };
+        return (pedida.Task, respuesta);
+    }
+
     private sealed class SeleccionRetirable : ITenantActual, IAvisoSeleccionRetirada
     {
         private static readonly Guid Seleccionado = Guid.NewGuid();
@@ -276,19 +292,19 @@ public partial class ContratosAccesoPantallasTests
     public async Task Al_retirarse_la_seleccion_el_panel_se_vacia_y_descarta_la_respuesta_pendiente(bool pendiente)
     {
         var seleccion = new SeleccionRetirable();
-        var invitacion = new TaskCompletionSource<EstadoInvitacionAltaTecDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var mediador = ConInvitacion(null);
-        if (pendiente) mediador.LeerInvitacionAsync = _ => invitacion.Task;
+        var (pedida, invitacion) = RetenerInvitacion(mediador);
+        if (!pendiente) invitacion.SetResult(null);
         Preparar(mediador);
         Services.AddScoped<ITenantActual>(_ => seleccion);
         var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle());
+        await pedida.WaitAsync(TimeSpan.FromSeconds(10));
         if (!pendiente) cut.WaitForAssertion(() => cut.Markup.Should().Contain("Moncayo"));
 
         // Como en producción, el aviso llega fuera del turno del componente.
         await Task.Run(seleccion.Retirar);
         cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
-        invitacion.SetResult(null);
+        invitacion.TrySetResult(null);
         await cut.InvokeAsync(() => Task.Delay(50));
 
         cut.Markup.Should().NotContain("Moncayo").And.NotContain("Cupo acordado");
@@ -304,12 +320,11 @@ public partial class ContratosAccesoPantallasTests
     {
         var rol = new RolCambiante();
         Services.AddScoped<AuthenticationStateProvider>(_ => rol);
-        var invitacion = new TaskCompletionSource<EstadoInvitacionAltaTecDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var mediador = ConInvitacion(null);
-        mediador.LeerInvitacionAsync = _ => invitacion.Task;
+        var (pedida, invitacion) = RetenerInvitacion(mediador);
         Preparar(mediador);
         var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle("ya leyó el rol anterior"));
+        await pedida.WaitAsync(TimeSpan.FromSeconds(10)); // Ya leyó el rol anterior.
 
         await cut.InvokeAsync(() => rol.Cambiar(Roles.Consulta));
         invitacion.SetResult(null);
