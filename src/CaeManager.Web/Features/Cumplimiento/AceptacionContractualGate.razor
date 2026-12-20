@@ -99,6 +99,7 @@ else if (_pendientes.Count > 0)
     private bool _consultando;
     // Se está leyendo lo del Tenant al que se ha vuelto: lo que termine mientras tanto no la da por cerrada.
     private bool _reconsultando;
+    private bool _desechado;
     private string? _error;
     private string? _ip;
     private PersistingComponentStateSubscription _persistencia;
@@ -236,6 +237,7 @@ else if (_pendientes.Count > 0)
 
     public void Dispose()
     {
+        _desechado = true;
         _ventanas?.Marcar(this, false);
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
@@ -250,6 +252,9 @@ else if (_pendientes.Count > 0)
 
     private async Task ReconsultarAsync()
     {
+        // La retirada puede llegar encolada detrás del desecho.
+        if (_desechado)
+            return;
         var generacion = ++_generacion;
         _marcados.Clear();
         _facultades = false;

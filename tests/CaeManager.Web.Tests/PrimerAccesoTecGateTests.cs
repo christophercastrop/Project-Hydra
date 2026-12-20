@@ -375,19 +375,26 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
-    public void Si_al_releer_ya_no_hay_quien_autorice_se_cierra_el_dialogo_abierto()
+    public async Task Una_retirada_que_llega_al_desecharse_no_deja_marcada_la_contractual()
     {
-        // Mutante: cerrarlo solo cuando la cuenta pierde el papel. Quedaría abierto un «Dar permiso» que no hace nada.
-        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
-        var pagina = Render<QuienLeeMisDocumentos>();
-        pagina.Find(".ql-autorizacion button").Click();
-        pagina.FindAll("[role=dialog]").Should().ContainSingle("control: está abierto");
-        _mediador.QuienLeeEnVuelo = new TaskCompletionSource<QuienLeeDto>();
-        _mediador.QuienLeeEnVuelo.SetResult(MediatorFalso.Panorama(concedida: false) with { Autorizante = null });
+        // Mutante: reconsultar ya desechada. Nadie volvería a desmarcarla, y lo que espera su turno no saldría hasta recargar.
+        var tenant = new TenantConAviso();
+        Services.AddSingleton<ITenantActual>(tenant);
+        var cut = Render<AceptacionContractualGate>();
+        cut.WaitForAssertion(() => _obligatorias.HayObligatoria.Should().BeFalse());
+        // Sin terminar: aquí el componente sigue montado, y un repintado posterior taparía la marca que quedó.
+        _mediador.ContractualEnVuelo = new TaskCompletionSource<IReadOnlyList<DocumentoContractualPendienteDto>>();
 
-        pagina.InvokeAsync(() => pagina.FindComponent<AsignacionesSinContratoVisible>().Instance.AlTerminar.InvokeAsync(("Retirada", true)));
+        await cut.InvokeAsync(() =>
+        {
+            // Desde otro hilo, la reconsulta queda en la cola del despachador, detrás del desecho.
+            Task.Run(tenant.Retirar).Wait();
+            cut.Instance.Dispose();
+        });
+        // Entra en la misma cola, detrás de la reconsulta.
+        await cut.InvokeAsync(() => { });
 
-        pagina.WaitForAssertion(() => pagina.FindAll("[role=dialog]").Should().BeEmpty());
+        _obligatorias.HayObligatoria.Should().BeFalse();
     }
 
     [Fact]

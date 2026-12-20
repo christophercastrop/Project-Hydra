@@ -1475,6 +1475,32 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task QuienLee_si_al_releer_ya_no_hay_quien_autorice_cierra_el_dialogo_abierto()
+    {
+        // Mutante: cerrarlo solo cuando la cuenta pierde el papel. Quedaría abierto un «Dar permiso» que no hace nada.
+        var antes = new PanoramaLecturaTec(new AutorizacionUnicaTec(false, null, null),
+            [
+                new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 0, [], 0, 0, null, null, EstadoLecturaClienteTec.SinContratoEnVigor)
+                {
+                    AsignacionesSinContratoVisible = [new AsignacionTec(Guid.NewGuid(), "Ana Prueba", null, "", false, true)],
+                },
+            ], TieneCuentaPropiaAdministradora: true, Autorizante: EmpresaPropia);
+        var doble = new QuienLeeDoble(antes) { TrasConceder = antes with { Autorizante = null } };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        Services.AddScoped<IAsignacionesContratoTenantTec>(_ => new AsignacionesContratoTenantTecConBackend(null!, null!));
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find(".ql-autorizacion button").Click();
+        cut.FindAll("[role=dialog]").Should().ContainSingle("control: está abierto");
+        // Otra cuenta respondió mientras tanto.
+        doble.Versiones.Add("otra cuenta");
+
+        await cut.InvokeAsync(() => cut.FindComponent<AsignacionesSinContratoVisible>().Instance.AlTerminar.InvokeAsync(("Retirada", true)));
+
+        doble.VecesObtenido.Should().Be(2, "control: ha releído");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
     public void QuienLee_sin_permiso_para_verlo_lo_dice_y_no_promete_que_se_activara()
     {
         Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(null));
