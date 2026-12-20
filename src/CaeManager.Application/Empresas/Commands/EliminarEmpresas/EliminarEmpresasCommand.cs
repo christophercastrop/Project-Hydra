@@ -19,10 +19,15 @@ public class EliminarEmpresasCommandValidator : AbstractValidator<EliminarEmpres
 
 public class EliminarEmpresasCommandHandler(
     IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService, ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarEmpresasCommand, Result<ResultadoEliminacionLoteDto>>
 {
-    public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarEmpresasCommand request, CancellationToken cancellationToken)
+    public Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarEmpresasCommand request, CancellationToken cancellationToken) =>
+        BajaDeEmpresaPropia.EjecutarLoteAsync(
+            request.Ids, repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+
+    private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(
+        EliminarEmpresasCommand request, CancellationToken cancellationToken)
     {
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
@@ -48,6 +53,12 @@ public class EliminarEmpresasCommandHandler(
             if (await repositorio.TieneTrabajadoresAsync(id, cancellationToken))
             {
                 errores.Add($"{empresa.RazonSocial}: tiene trabajadores.");
+                continue;
+            }
+
+            if (await BajaDeEmpresaPropia.TieneCentrosAsync(empresa, repositorio, cancellationToken))
+            {
+                errores.Add($"{empresa.RazonSocial}: tiene centros activos.");
                 continue;
             }
 

@@ -126,15 +126,20 @@ public class CentrosPropiosTests
     }
 
     [Theory]
-    [InlineData("GestorCae")]
-    [InlineData("CoordinadorCae")]
-    public async Task Una_cartera_que_no_incluye_la_Empresa_propia_no_crea_un_Centro_que_no_podria_elegir(string rol)
+    [InlineData("GestorCae", false)]
+    [InlineData("CoordinadorCae", false)]
+    [InlineData("GestorCae", true)]
+    [InlineData("CoordinadorCae", true)]
+    public async Task Con_una_Asignacion_de_Cartera_no_se_crea_ni_se_ofrece_aunque_incluya_la_Empresa_propia(string rol, bool incluyeLaPropia)
     {
-        _centros.ListaCentros.Add(new Centro(_propia.Id, _propia.Id, "Nave sur"));
-        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id]);
+        var propio = new Centro(_propia.Id, _propia.Id, "Nave sur");
+        _centros.ListaCentros.Add(propio);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [propio.Id],
+            clienteIdsVisibles: incluyeLaPropia ? [_cliente.Id, _propia.Id] : [_cliente.Id]);
 
         (await CrearAsync(cartera, rol)).Error.Should().Be(CentroPropioErrores.SinEmpresaPropia);
         (await LeerAsync(cartera, rol)).Should().BeEquivalentTo(CentrosPropiosDto.Ninguno);
+        _repositorio.Centros.Should().BeEmpty();
     }
 
     [Fact]

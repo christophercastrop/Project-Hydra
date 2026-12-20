@@ -42,6 +42,34 @@ public class EjecutarImportacionCombinadaPapeleraTests
         escenario.TrabajadorRepositorio.Trabajadores.Should().ContainSingle().Which.Dni.Should().Be(DniSano);
     }
 
+    /// <summary>
+    /// La Empresa propia es la titular de los Centros propios (issue 748): ni fusionar ni reemplazar la convierten en Cliente
+    /// empresarial, y el resto del archivo sigue.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Cliente_con_el_CIF_de_la_Empresa_propia_se_omite_sin_tocarla(bool reemplazar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var propia = new Empresa("Bodegas del Ebro S.L.", "B10380202");
+        escenario.EmpresaRepositorio.Empresas.Add(propia);
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes:
+            [
+                new ClienteImportadoDto("Bodegas Ebro Renombrada", "B10380202", true, YaExiste: true, Fila: 2),
+                new ClienteImportadoDto("Cliente Uno S.A.", "B12345674", false, YaExiste: false, Fila: 3),
+            ]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar);
+
+        var omitido = resultado.Omitidos.Should().ContainSingle().Subject;
+        (omitido.Hoja, omitido.Fila).Should().Be(("Clientes", 2));
+        omitido.Motivo.Should().Contain("la empresa de tu organización");
+        (propia.RazonSocial, propia.EsCritico, propia.EsPropia).Should().Be(("Bodegas del Ebro S.L.", (bool?)null, true));
+        (resultado.ClientesCreados, resultado.ClientesActualizados).Should().Be((1, 0));
+    }
+
     [Fact]
     public async Task Razones_sociales_que_solo_difieren_en_mayusculas_omiten_las_filas_que_las_citan_sin_elegir_una_al_azar()
     {

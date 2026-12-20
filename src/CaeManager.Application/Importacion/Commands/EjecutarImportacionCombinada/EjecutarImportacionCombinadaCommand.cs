@@ -226,6 +226,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     continue;
                 }
 
+                // La Empresa propia es la titular de los Centros propios (issue 748) y no se registra como Cliente
+                // empresarial, igual que rechaza EditarClienteCommand. La razón social no se fija: las filas de otras
+                // hojas que la citen como Cliente empresarial se omiten también, en vez de resolver a ella.
+                if (existente.EsPropia)
+                {
+                    omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial,
+                        "Este CIF es el de la empresa de tu organización, que no puede ser también un Cliente empresarial."));
+                    continue;
+                }
+
                 if (reemplazar && (existente.RazonSocial != fila.RazonSocial || existente.EsCritico != fila.EsCritico))
                 {
                     if (await RazonSocialOcupadaAsync(fila.RazonSocial, existente.Id) is { } razonSocialOcupada)

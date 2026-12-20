@@ -16,7 +16,8 @@ internal static class EmpresaPropiaTitular
     /// La Empresa propia activa del Tenant actual, o <c>null</c> si no hay exactamente una (D-P11 permite una sola, pero no hay
     /// índice único: con varias no se elige por la persona) o si el actor no puede gestionar contratos de acceso con ella.
     /// Esta última es la misma autoridad que usa el alta del contrato (<see cref="ContratoAccesoAutorizacion.GestionableAsync"/>):
-    /// nadie crea un Centro que después no podría elegir, y la cartera de nadie se amplía.
+    /// nadie crea un Centro que después no podría elegir, y la cartera de nadie se amplía. Además exige una cartera sin recorte:
+    /// quien trabaja con una Asignación de Cartera no crea Centros propios, aunque su cartera incluya la Empresa propia.
     /// </summary>
     internal static async Task<Guid?> ResolverAsync(
         IEmpresasQueryContext empresas, ITenantActual tenantActual, IAlcanceDatosService alcance, CancellationToken cancellationToken)
@@ -30,7 +31,9 @@ internal static class EmpresaPropiaTitular
             .Take(2)
             .ToListAsync(cancellationToken);
 
-        return propias is [var unica] && await ContratoAccesoAutorizacion.GestionableAsync(unica, alcance, cancellationToken)
+        return propias is [var unica]
+            && await ContratoAccesoAutorizacion.GestionableAsync(unica, alcance, cancellationToken)
+            && await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcance, cancellationToken) is null
             ? unica
             : null;
     }

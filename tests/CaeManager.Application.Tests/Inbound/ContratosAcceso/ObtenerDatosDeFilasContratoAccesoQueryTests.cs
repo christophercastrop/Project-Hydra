@@ -47,6 +47,29 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
             visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, _centro.Nombre, _clienteEmpresarial.RazonSocial));
     }
 
+    /// <summary>
+    /// La titular de un Centro propio es la Empresa propia: el nombre no llega ni al rol que solo lee, que no puede preguntar
+    /// qué Centros son propios (issue 748).
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    [InlineData(PapelActivo.Inbound)]
+    public async Task Un_Centro_propio_conserva_su_nombre_y_no_presenta_la_Empresa_propia_como_Cliente_empresarial(PapelActivo papel)
+    {
+        var propia = TenantDeEntidad.Fijar(new Empresa("Bodegas del Ebro S.L.", "B10380202"), _tenant);
+        _empresas.ListaEmpresas.Add(propia);
+        var centro = TenantDeEntidad.Fijar(new Centro(propia.Id, propia.Id, "Nave propia"), _tenant);
+        _centros.ListaCentros.Add(centro);
+        var contrato = TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(propia.Id, centro.Id, _empresaContratista.Id, new DateOnly(2026, 3, 1), null, null), _tenant);
+        _contratos.ListaContratos.Add(contrato);
+
+        var datos = await LeerAsync(papel, new AlcanceDatosServiceFalso(), contrato.Id);
+
+        datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
+            contrato.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, "Nave propia", null));
+    }
+
     [Fact]
     public async Task Un_Centro_fuera_del_ambito_efectivo_no_aporta_sus_datos_a_la_fila()
     {

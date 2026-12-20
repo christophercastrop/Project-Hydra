@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -16,19 +17,43 @@ public class RestaurarCentroCommandHandler(
     ICentrosQueryContext centrosContext, ITenantActual tenantActual,
     IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
     IAltaAcreditacionesPlataformaService altaAcreditaciones, ISerializacionAltasAcreditacionEmpresa serializacionAltas,
-    ICentroRepository centroRepositorio, IInvalidadorAlcance invalidadorAlcance)
+    ICentroRepository centroRepositorio, IInvalidadorAlcance invalidadorAlcance,
+    IEmpresasQueryContext empresasContext, ILimiteEmpresaPropia empresaPropia)
     : IRequestHandler<RestaurarCentroCommand, Result>
 {
     /// <summary>
     /// Un Centro restaurado vuelve a ser un Centro de su Empresa: sus accesos de plataforma, que la baja no tocó, reciben
     /// los Documentos de Empresa que el Centro exige (regla A-1), también los creados mientras estaba eliminado. Se
     /// serializa con el alta de un Documento de Empresa (ver <see cref="ISerializacionAltasAcreditacionEmpresa"/>), y el
-    /// Centro se lee y se restaura bajo el candado.
+    /// Centro se lee y se restaura bajo el candado. Un Centro propio toma además, después de ese, el de Empresa propia (ver
+    /// <see cref="CentroPropio"/>): mientras estaba eliminado pudo crearse otro con su nombre o darse de baja su Empresa.
     /// </summary>
     public async Task<Result> Handle(RestaurarCentroCommand request, CancellationToken cancellationToken) =>
         await serializacionAltas.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
 
+    private static Error NoEncontrado => Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado.");
+
     private async Task<Result> RestaurarAsync(RestaurarCentroCommand request, CancellationToken cancellationToken)
+    {
+        if (await ObtenerRestaurableAsync(request.Id, cancellationToken) is not { } centro)
+            return Result.Fallo(NoEncontrado);
+
+        if (await CentroPropio.TitularAsync(empresasContext, centro, cancellationToken) is null)
+            return await RestaurarAsync(centro, cancellationToken);
+
+        return await empresaPropia.SerializarAsync(async ct =>
+        {
+            if (await ObtenerRestaurableAsync(request.Id, ct) is not { } actual)
+                return Result.Fallo(NoEncontrado);
+            if (await CentroPropio.TitularAsync(empresasContext, actual, ct) is not { EstaEliminada: false })
+                return Result.Fallo(CentroPropio.EmpresaDadaDeBaja);
+            if (await CentroPropio.NombreOcupadoAsync(centroRepositorio, actual, actual.Nombre, ct))
+                return Result.Fallo(CentroPropio.NombreDuplicado);
+            return await RestaurarAsync(actual, ct);
+        }, cancellationToken);
+    }
+
+    private async Task<Centro?> ObtenerRestaurableAsync(Guid id, CancellationToken cancellationToken)
     {
         // Releído aunque el contexto (uno por circuito en Blazor Server) ya lo rastreara: si no, se decidiría con lo que
         // había antes de esperar el candado. Por la misma razón se descarta el alcance memoizado antes de comprobar la
@@ -36,10 +61,10 @@ public class RestaurarCentroCommandHandler(
         // BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync. Revisión Codex de la PR #2104, ronda 2.
         invalidadorAlcance.Invalidar();
         var centro = await centroRepositorio.ObtenerIncluidoEliminadoActualizadoAsync(
-            request.Id, tenantActual.TenantId, cancellationToken);
+            id, tenantActual.TenantId, cancellationToken);
 
         if (centro is null || !centro.EstaEliminado)
-            return Result.Fallo(Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado."));
+            return null;
 
         // Como en la baja, el ámbito efectivo del Tenant entero cubre los Centros de Trabajo del Tenant propietario,
         // también si su Empresa titular carece de la marca de Cliente empresarial. Para un ámbito acotado se comprueba
@@ -48,8 +73,13 @@ public class RestaurarCentroCommandHandler(
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)
             || (!await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken)
                 && !await alcanceDatos.ClienteVisibleAsync(centro.ClienteId, cancellationToken)))
-            return Result.Fallo(Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado."));
+            return null;
 
+        return centro;
+    }
+
+    private async Task<Result> RestaurarAsync(Centro centro, CancellationToken cancellationToken)
+    {
         centro.Restaurar();
         // Dos guardados en la misma transacción del candado: la regla A-1 lee el Centro, su Empresa y su modalidad de
         // gestión CAE de la base, donde el filtro de borrado lógico lo oculta hasta que la restauración se guarda.

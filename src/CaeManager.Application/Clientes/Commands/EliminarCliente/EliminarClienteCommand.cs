@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -11,10 +12,14 @@ public record EliminarClienteCommand(Guid Id) : ICommand;
 
 public class EliminarClienteCommandHandler(
     IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService, ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarClienteCommand, Result>
 {
-    public async Task<Result> Handle(EliminarClienteCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(EliminarClienteCommand request, CancellationToken cancellationToken) =>
+        BajaDeEmpresaPropia.EjecutarAsync(
+            [request.Id], repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+
+    private async Task<Result> EliminarAsync(EliminarClienteCommand request, CancellationToken cancellationToken)
     {
         var empresa = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (empresa is null || !await alcanceDatos.ClienteVisibleAsync(empresa.Id, cancellationToken))

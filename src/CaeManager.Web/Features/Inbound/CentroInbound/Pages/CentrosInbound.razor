@@ -103,13 +103,12 @@
             var resueltos = await Resolutor.ResolverAsync(contratos);
             var propios = await Mediator.Send(new ObtenerCentrosPropiosQuery());
             _puedeCrear = propios.PuedeCrear;
-            var idsPropios = propios.Centros.Select(c => c.Id).ToHashSet();
             var conContrato = contratos.Select(c => c.CentroId).ToHashSet();
-            // El titular de un Centro propio es la misma organización: en la columna de Cliente no se presenta como un cliente.
+            // En un Centro propio el nombre del Cliente llega vacío: su titular es la misma organización (lo decide la consulta).
             _filas = resueltos
                 .GroupBy(f => f.Contrato.CentroId)
                 .Select(g => new FilaCentro(
-                    g.Key, g.First().CentroNombre, idsPropios.Contains(g.Key) ? null : g.First().ClienteNombre,
+                    g.Key, g.First().CentroNombre, g.First().ClienteNombre,
                     g.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Activo)
                         .Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(),
                     g.Count()))
