@@ -516,7 +516,7 @@ public class PanelCredencialesContratoTests : BunitContext
     // ------------------------------------------------------------ Tablero 3.3: emitir
 
     [Fact]
-    public async Task Emitir_confirma_con_los_datos_del_Trabajador_envia_el_comando_y_enseña_la_serie_emitida()
+    public async Task Emitir_confirma_con_los_datos_del_Trabajador_envia_el_comando_y_la_fila_enseña_la_serie_emitida()
     {
         _mediador.Lectura = Ficha();
         var cut = Panel();
@@ -526,7 +526,8 @@ public class PanelCredencialesContratoTests : BunitContext
         var dialogo = cut.Find("[role=dialog]");
         dialogo.TextContent.Should().Contain("Credencial de acceso").And.Contain("Emitir credencial a Iván Sanz Lacasa")
             .And.Contain("Montajes Moncayo S.L.").And.Contain("Nueva, serie 1")
-            .And.Contain("los Centros y el código QR").And.Contain("Nunca datos médicos.").And.NotContain("plantilla").And.Contain("TALVEG no se lo envía al Trabajador.")
+            .And.Contain("los Centros y el código QR").And.Contain("Nunca datos médicos.").And.NotContain("plantilla")
+            .And.Contain("TALVEG no envía el carné al Trabajador: lo gestiona Montajes Moncayo S.L. en «Carnés de mis trabajadores».")
             .And.Contain("Emitir o descargar el carné no cuenta como presencia");
         _mediador.Enviadas.OfType<EmitirCredencialCommand>().Should().BeEmpty("abrir el diálogo no emite");
 
