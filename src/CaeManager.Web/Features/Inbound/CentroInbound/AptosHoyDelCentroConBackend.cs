@@ -51,9 +51,6 @@ public sealed class AptosHoyDelCentroConBackend(
         }
     }
 
-    public Task<bool?> HayAsignadosAsync(Guid centroId, CancellationToken cancellationToken = default) =>
-        mediator.Send(new ObtenerHayAsignadosEnCentroQuery(centroId), cancellationToken);
-
     // La Empresa de la fila primero y después las de los demás contratos del Trabajador en el Centro.
     private static IEnumerable<Guid> TodasLasEmpresas(AptoHoyDto fila) =>
         new[] { fila.EmpresaContratistaId }.Concat(fila.EmpresasContratistaIds ?? []).Distinct();

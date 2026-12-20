@@ -171,31 +171,16 @@
                 <EstadoVacio NombreIcono="vacio" Titulo="@Textos["AptosNoDisponible"]"
                              Descripcion="@Textos["AptosNoDisponibleDescripcion"]" />
             }
-            else if (_aptos.Count == 0 && _hayAsignados is { } hayAsignados)
-            {
-                <EstadoVacio NombreIcono="vacio" Titulo="@Textos[hayAsignados ? "SinDocumentoValidado" : "SinAsignacionVigente"]"
-                             Descripcion="@Textos[hayAsignados ? "SinDocumentoValidadoDescripcion" : "SinAsignacionVigenteDescripcion"]">
-                    <Accion>
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => CambiarPestana(PestanaEmpresas)">@Textos["VerEmpresasContratistas"]</Boton>
-                    </Accion>
-                </EstadoVacio>
-            }
-            else if (_aptos.Count == 0 && HayContratoActivoVigenteHoy)
-            {
-                @* Ensayo del 2026-12-15 (P0 n.º 4): con contratos activos, una asignación confirmada sin evidencia aceptada todavía no
-                   cuenta en Aptos hoy (ObtenerAptosHoyDelCentroQuery). Se explica sin desglosar asignaciones de otros contratos. *@
-                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinAptitudEvaluable"]"
-                             Descripcion="@Textos["SinAptitudEvaluableDescripcion"]">
-                    <Accion>
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => CambiarPestana(PestanaEmpresas)">@Textos["VerEmpresasContratistas"]</Boton>
-                    </Accion>
-                </EstadoVacio>
-            }
             else if (_aptos.Count == 0)
             {
-                @* Sin contratos activos y vigentes no se sabe nada de las asignaciones: pueden seguir confirmadas. *@
-                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinContratoEvaluable"]"
-                             Descripcion="@Textos["SinContratoEvaluableDescripcion"]" />
+                @* La lista vacía no dice por qué lo está (asignaciones, documentos, contrato o alcance): se explica qué hace falta para
+                   salir aquí (ObtenerAptosHoyDelCentroQuery), sin afirmar cuál de esas cosas falta. *@
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinAptos"]"
+                             Descripcion="@Textos["SinAptosDescripcion"]">
+                    <Accion>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => CambiarPestana(PestanaEmpresas)">@Textos["VerEmpresasContratistas"]</Boton>
+                    </Accion>
+                </EstadoVacio>
             }
             else
             {

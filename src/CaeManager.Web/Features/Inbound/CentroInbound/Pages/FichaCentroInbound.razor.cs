@@ -36,8 +36,6 @@ public partial class FichaCentroInbound
     private CentroInboundDetalleDto? _centro;
     private IReadOnlyList<ContratoAccesoFila> _contratos = [];
     private IReadOnlyList<TrabajadorAptoHoy>? _aptos;
-    // Solo con Aptos hoy vacío y para quien valida: nulo deja la explicación general.
-    private bool? _hayAsignados;
     private IReadOnlyDictionary<Guid, int> _aptosPorContrato = new Dictionary<Guid, int>();
     private QueSeLePediraInboundDto? _requisitos;
     private IReadOnlyList<DocumentoInformacionCentro>? _informacion;
@@ -106,19 +104,6 @@ public partial class FichaCentroInbound
                 .ThenBy(f => f.EmpresaNombre, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
             var aptos = await AptosHoy.ObtenerAsync(centroId);
-            bool? hayAsignados = null;
-            if (aptos is { Count: 0 })
-            {
-                try
-                {
-                    hayAsignados = await AptosHoy.HayAsignadosAsync(centroId);
-                }
-                catch (Exception)
-                {
-                    // Sin saber por qué está vacía no se da una explicación: la pestaña dice que no está disponible.
-                    aptos = null;
-                }
-            }
             var informacion = await InformacionCentro.ListarAsync(centroId);
             if (carga != _carga)
                 return;
@@ -130,7 +115,6 @@ public partial class FichaCentroInbound
             _centro = centro;
             _contratos = contratos;
             _aptos = aptos;
-            _hayAsignados = hayAsignados;
             _aptosPorContrato = ContarAptos(contratos, aptos, hoy);
             _requisitos = requisitos;
             _informacion = informacion;
@@ -231,10 +215,6 @@ public partial class FichaCentroInbound
     private int EmpresasConContratoActivo => _contratos
         .Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo)
         .Select(c => c.Contrato.EmpresaContratistaId).Distinct().Count();
-
-    // La consulta de aptos solo evalúa contratos Activos y vigentes hoy: un Activo fuera de su periodo no explica un Aptos hoy vacío.
-    private bool HayContratoActivoVigenteHoy => _contratos
-        .Any(c => c.Contrato.Estado == EstadoContratoAcceso.Activo && c.Contrato.VigenteHoy);
 
     private string ResumenContratos => Textos["ResumenContratos",
         _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar),

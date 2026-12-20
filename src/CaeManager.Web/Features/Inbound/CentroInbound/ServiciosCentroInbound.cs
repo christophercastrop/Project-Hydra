@@ -37,10 +37,4 @@ public sealed record TrabajadorAptoHoy(
 public interface IAptosHoyDelCentro
 {
     Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(Guid centroId, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Con la lista vacía, si hay algún Trabajador con asignación confirmada y vigente. Nulo a quien no se le dice. Si no se puede
-    /// leer, lanza: no se elige una de las dos explicaciones sin saberlo.
-    /// </summary>
-    Task<bool?> HayAsignadosAsync(Guid centroId, CancellationToken cancellationToken = default);
 }
