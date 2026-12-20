@@ -1,4 +1,3 @@
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -161,16 +160,6 @@ public class MigracionesTests : IAsyncLifetime
     // --- Descubrimiento de migraciones ---
 
     [Fact]
-    public void El_modelo_de_la_migracion_de_huella_conserva_los_tres_tokens_de_revision()
-    {
-        var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.VinculaVerificacionOficialAlOriginal();
-        var revision = migracion.TargetModel.FindEntityType(typeof(RevisionIaDocumento).FullName!)!;
-        revision.FindProperty(nameof(RevisionIaDocumento.Motivo))!.IsConcurrencyToken.Should().BeTrue();
-        revision.FindProperty(nameof(RevisionIaDocumento.Resuelta))!.IsConcurrencyToken.Should().BeTrue();
-        revision.FindProperty(nameof(RevisionIaDocumento.FechaEmisionDetectada))!.IsConcurrencyToken.Should().BeTrue();
-    }
-
-    [Fact]
     public void EF_descubre_todas_las_clases_Migration_del_ensamblado()
     {
         // AddTarifasCliente se saltaba en silencio: es una migración escrita a
@@ -222,7 +211,8 @@ public class MigracionesTests : IAsyncLifetime
             "20261214000000_ContrastaIdentidadCredencialAcceso",
             "20261214020000_AnadeConfirmacionParaCaducidadesInbound",
             "20261214040000_SerializaConcesionAdministradorConCartera",
-            "20261216195802_VinculaVerificacionOficialAlOriginal");
+            "20261216195802_VinculaVerificacionOficialAlOriginal",
+            "20261216203527_ReservaObservacionesSombraInbound");
     }
 
     [Fact]

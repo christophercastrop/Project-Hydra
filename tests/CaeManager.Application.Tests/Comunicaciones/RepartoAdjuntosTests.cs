@@ -4,6 +4,7 @@ using CaeManager.Application.Comunicaciones.Commands.AsignarAdjuntosLote;
 using CaeManager.Application.Comunicaciones.Commands.FijarDestinoAdjunto;
 using CaeManager.Application.Comunicaciones.Commands.ResolverAdjunto;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
+using CaeManager.Application.Comunicaciones.Queries;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
@@ -61,6 +62,36 @@ public class RepartoAdjuntosTests
         _contexto.ListaMensajes.Add(mensaje);
         _contexto.ListaAdjuntosMensaje.Add(adjunto);
         return adjunto;
+    }
+
+    [Fact]
+    public async Task La_procedencia_de_un_pdf_exige_hilo_version_ingesta_y_permisos_sin_repartir_el_adjunto()
+    {
+        var adjunto = Sembrar();
+        var mensaje = _contexto.ListaMensajes.Single();
+        foreach (var fila in new EntidadConTenant[] { adjunto, mensaje, _conversacion })
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(fila, _tenant);
+        var origen = new ReferenciaAdjuntoRecibido(_conversacion.Id, adjunto.Id, adjunto.Version);
+        var consulta = new ObtenerProcedenciaAdjuntoQuery(_tenant, _empresaConversacionId, origen);
+        Task<ProcedenciaAdjuntoDto?> Leer(ObtenerProcedenciaAdjuntoQuery peticion, bool interno = true,
+            IAlcanceDatosService? alcance = null, string rol = "GestorCae") =>
+            new ObtenerProcedenciaAdjuntoQueryHandler(_contexto, alcance ?? Total(),
+                new CurrentUserServiceFalso(Guid.NewGuid(), rol), new PoliticaNotaInternaFalsa(interno),
+                new TenantActualFijo(_tenant), TimeProvider.System).Handle(peticion, default);
+
+        (await Leer(consulta)).Should().BeNull();
+        var fecha = DateTime.UtcNow;
+        adjunto.RegistrarIngesta(fecha);
+        (await Leer(consulta)).Should().Be(new ProcedenciaAdjuntoDto(origen, mensaje.Id, fecha));
+        (await Leer(consulta, interno: false)).Should().BeNull();
+        (await Leer(consulta, alcance: SinCartera())).Should().BeNull();
+        (await Leer(consulta, rol: "Cliente")).Should().BeNull();
+        (await Leer(consulta with { EmpresaId = Guid.NewGuid() })).Should().BeNull();
+        (await Leer(consulta with { TenantPropietarioId = Guid.NewGuid() })).Should().BeNull();
+        (await Leer(consulta with { Referencia = origen with { Version = Guid.NewGuid() } })).Should().BeNull();
+        adjunto.EstaPendiente.Should().BeTrue();
+        adjunto.FijarDestino(null, _empresaConversacionId, null);
+        (await Leer(consulta)).Should().BeNull();
     }
 
     private static AlcanceDatosServiceFalso Total() => new();

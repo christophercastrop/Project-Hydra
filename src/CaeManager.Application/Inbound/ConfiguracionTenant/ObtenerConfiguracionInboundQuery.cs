@@ -37,7 +37,11 @@ public sealed record ConfiguracionInboundDto(
     bool EsPorOmision,
     IReadOnlyList<InterruptorCadenaInboundDto> Cadenas,
     ModoAltaPorCif AltaPorCif,
-    IReadOnlyList<CambioConfiguracionInboundDto> Historial);
+    IReadOnlyList<CambioConfiguracionInboundDto> Historial)
+{
+    public ModoAltaSubcontratacion AltaSubcontratacion { get; init; } = ConfiguracionInboundTenant.AltaSubcontratacionPorOmision;
+    public int? PlazoRegistrosAccesoDias { get; init; }
+}
 
 /// <summary>
 /// La configuración de Inbound del Tenant TCE activo (IN-40b), o la de por omisión si todavía no ha cambiado nada, con su
@@ -74,13 +78,13 @@ public class ObtenerConfiguracionInboundQueryHandler(
         if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
             return null;
 
-        var guardada = await contexto.ConfiguracionesInboundTenant.SingleOrDefaultAsync(cancellationToken);
+        var guardada = await contexto.ConfiguracionesInboundTenant.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var configuracion = guardada ?? ConfiguracionInboundTenant.PorOmision();
 
         IReadOnlyList<CambioConfiguracionInboundDto> historial = guardada is null
             ? []
             : await contexto.CambiosConfiguracionInbound
-                .Where(c => c.ConfiguracionInboundTenantId == guardada.Id)
+                .Where(c => c.ConfiguracionInboundTenantId == guardada.Id && c.VersionNueva <= guardada.NumeroVersion)
                 .Where(c => request.AntesDeVersion == null || c.VersionNueva < request.AntesDeVersion)
                 .OrderByDescending(c => c.VersionNueva)
                 .Take(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial)
@@ -95,6 +99,10 @@ public class ObtenerConfiguracionInboundQueryHandler(
             [.. Enum.GetValues<CadenaInbound>().Select(c =>
                 new InterruptorCadenaInboundDto(c, CambioConfiguracionInbound.CodigoDe(c), configuracion.ModoDe(c)))],
             configuracion.AltaPorCif,
-            historial);
+            historial)
+        {
+            AltaSubcontratacion = configuracion.AltaSubcontratacion,
+            PlazoRegistrosAccesoDias = configuracion.PlazoRegistrosAccesoDias
+        };
     }
 }

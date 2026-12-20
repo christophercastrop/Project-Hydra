@@ -86,6 +86,8 @@ public class AlmacenDeDiscoSoloPorSusPuertosTests
         "src/CaeManager.Application/Inbound/ContratosAcceso/EvidenciasInbound/RegistrarEvidenciaInboundCommand.cs",
         // B-22: el veredicto previo lee el original para guardar su huella, tras decidir la autoridad.
         "src/CaeManager.Application/Inbound/ContratosAcceso/EvidenciasInbound/VeredictosInboundCommands.cs",
+        // B-23 compara el SHA-256 con la evidencia después de comprobar la cartera, el nivel y la autorización X-1.
+        "src/CaeManager.Application/Inbound/ContratosAcceso/EvidenciasInbound/DecidirRevalidacionInboundCommand.cs",
         Adaptador,
         Registro,
     ];
@@ -207,7 +209,7 @@ public class AlmacenDeDiscoSoloPorSusPuertosTests
             .Select(f => f.Key)
             .ToList();
         ficheros.Should().BeEquivalentTo(FicherosQueNombranElPuertoDeOriginales,
-            "la definición, los dos handlers que deciden antes la autoridad, el adaptador que lo implementa y su registro; " +
+            "la definición, los handlers que deciden antes la autoridad, el adaptador que lo implementa y su registro; " +
             "un fichero nuevo que lo nombre, también en Application Inbound, pasa por esta lista");
         FuentesDeSrc.Analisis[Registro].Palabras[nameof(IAlmacenOriginalesInbound)].Should().Be(1, "un solo registro");
     }

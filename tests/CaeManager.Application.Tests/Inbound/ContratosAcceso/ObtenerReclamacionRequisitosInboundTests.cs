@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -48,6 +49,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly List<PendienteValidacionInbound> _subidos = [];
+    private readonly List<VeredictoInbound> _veredictos = [];
     private readonly RegistroQueCapturaTodo<ObtenerReclamacionRequisitosInboundQueryHandler> _registro = new();
     private readonly Centro _centro;
     private readonly Empresa _montajes = new("Montajes Moncayo S.L.");
@@ -83,13 +85,23 @@ public class ObtenerReclamacionRequisitosInboundTests
         var corte = Ahora.UtcDateTime.AddHours(-1);
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar", _formacion, Dia.AddMonths(-1));
-        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id, corte.AddDays(-2)));
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
+            corte.AddDays(-2), subidoEnUtc: corte.AddDays(-2)));
         var otroTec = Guid.NewGuid();
         var otra = AnadirParticipacion(otroTec, Dia.AddDays(-2));
         Dar(null, otra.RazonSocial, _seguro, Dia, venc: Dia.AddDays(90), tenantTecId: otroTec);
         _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
         _contrato.AnadirParticipacion(_montajes.Id, Dia, tratamiento, _usuario, corte);
 
+        var interactiva = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+        if (tratamiento == TratamientoRequisitosReingreso.Conservar)
+            interactiva.Comprobaciones.Should().BeEmpty();
+        else
+        {
+            interactiva.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+                new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+            interactiva.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotContain(p => p.TrabajadorOrigenId == pilar);
+        }
         var reclamacion = await Consultar();
         if (tratamiento == TratamientoRequisitosReingreso.Conservar)
             reclamacion.EmpresasContratistas.Should().BeEmpty();
@@ -105,6 +117,45 @@ public class ObtenerReclamacionRequisitosInboundTests
         Subido(null, _seguro);
         Subido(pilar, _formacion);
         (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_consulta_de_hoy_distingue_asignaciones_sin_evidencia_y_subidas_indexadas_sin_generar_reclamos()
+    {
+        var trabajador = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, trabajador);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        Dar(null, "Montajes", _seguro, Dia, venc: Dia.AddYears(1));
+        const ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.Proximos30Dias;
+        var listado = await Pedir(Dia, modo: modo);
+        listado.EmpresasContratistas.Should().BeEmpty();
+        listado.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 1, 0));
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), trabajador, _formacion.Id,
+            Ahora.UtcDateTime.AddMinutes(-1)));
+        var revisando = await Pedir(Dia, modo: modo);
+        revisando.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+            new ComprobacionDocumentalInboundDto(_centro.Id, _contrato.Id, _montajes.Id, 1, 0, 1));
+        revisando.EmpresasContratistas.Should().BeEmpty();
+        (await Pedir(Dia.AddDays(1), modo: modo)).Comprobaciones.Should().BeEmpty();
+        (await Consultar()).Comprobaciones.Should().BeEmpty();
+        var visibles = new List<Guid> { _centro.Id };
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true },
+            alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
+                centroIdsVisibles: visibles, centroIdsParaGestion: visibles), invalidador: new RetirarCartera(visibles));
+        (await handler.Handle(new(Dia, modo), default)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task El_recuento_sin_vinculo_no_sobrevive_a_perder_el_Cliente_empresarial_aunque_el_Centro_siga_visible()
+    {
+        _contrato.AnadirParticipacion(Guid.NewGuid(), Dia);
+        var cartera = new List<Guid> { _cliente };
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: cartera,
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]);
+        (await Consultar(alcance: alcance)).ParticipacionesSinValorar.Should().Be(1);
+        var handler = CrearHandler(new MediatorFalso { Respuesta = true }, alcance: alcance, invalidador: new RetirarCartera(cartera));
+        (await handler.Handle(new(Dia), default)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
     }
 
     [Fact]
@@ -682,6 +733,103 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Una_subida_del_Tenant_TEC_vinculado_no_oculta_el_seguro_de_otra_Participacion()
+    {
+        var otra = AnadirParticipacion(Guid.NewGuid());
+        Subido(null, _seguro);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Which;
+        empresa.EmpresaContratistaId.Should().Be(otra.Id);
+        empresa.Pendientes.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(_seguro.Id);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task Una_indexacion_tardia_no_acredita_por_si_sola_una_subida_posterior_al_reingreso(int? minutos, bool reclamar)
+    {
+        var corte = Ahora.UtcDateTime.AddHours(-1);
+        AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(-2));
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
+            Ahora.UtcDateTime, minutos is { } m ? corte.AddMinutes(m) : null));
+
+        (await Consultar()).EmpresasContratistas.Any(e => e.EmpresaContratistaId == _montajes.Id).Should().Be(reclamar);
+    }
+
+    [Fact]
+    public async Task El_rechazo_solo_se_reclama_al_materializar_la_misma_subida_aunque_el_indice_siga_pendiente()
+    {
+        var ahora = Ahora.UtcDateTime;
+        var subida = ahora.AddMinutes(-3);
+        var original = Guid.NewGuid();
+        var pendiente = PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, subida, subida);
+        _subidos.Add(pendiente);
+        var emision = Dia.AddDays(-2);
+        var huella = new string('b', 64);
+        var decision = VeredictoInbound.Rechazar(new(_contrato.Id, _tenantContratista, original, huella, _seguro.Id,
+            emision, null), ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Incompleto, "Falta una hoja",
+            _usuario, ahora.AddMinutes(-1));
+        _veredictos.Add(decision);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+
+        var evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _tenantContratista, original, Guid.NewGuid()),
+            _seguro.Id, new(null, "Montajes", null), emision, null, false, null, new("archivo.pdf", huella),
+            _usuario, ahora.AddSeconds(-5), subida, veredictoPrevio: decision);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+        _evidencias.Add(evidencia);
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle();
+        pendiente.EstaPendiente.Should().BeTrue();
+
+        _subidos.Clear();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, ahora.AddSeconds(-55), subida));
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle();
+        evidencia.Validar(Guid.NewGuid(), ahora.AddSeconds(-3));
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", _usuario, ahora);
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle();
+
+        _subidos.Clear();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, subida, subida.AddSeconds(-1)));
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+
+        _subidos.Clear();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, ahora, subida));
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deshacer_o_descartar_una_validacion_no_reclama_de_nuevo_el_seguro(bool deshacer)
+    {
+        var registro = Ahora.UtcDateTime.AddMinutes(-1);
+        var subida = registro.AddSeconds(-1);
+        var original = Guid.NewGuid();
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, original), null, _seguro.Id, subida, subida));
+        var decision = VeredictoInbound.Validar(new(_contrato.Id, _tenantContratista, original, new string('b', 64),
+            _seguro.Id, Dia.AddDays(-2), null), ViaVeredictoInbound.Manual, _usuario, registro);
+        if (deshacer)
+            decision.Deshacer(_usuario, registro.AddSeconds(1));
+        else
+            decision.Descartar(Ahora.UtcDateTime);
+        _veredictos.Add(decision);
+        (await Consultar()).EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_indexacion_posterior_al_corte_no_oculta_el_seguro_ni_al_consultar_manana()
+    {
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id,
+            Ahora.UtcDateTime.AddSeconds(1), subidoEnUtc: Ahora.UtcDateTime));
+        foreach (var dia in new[] { Dia, Dia.AddDays(1) })
+            (await Pedir(dia)).EmpresasContratistas.Single(e => e.EmpresaContratistaId == _montajes.Id)
+                .Pendientes.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Un_requisito_sin_documento_validado_con_un_documento_subido_sin_veredicto_no_se_reclama()
     {
         // IN-D7 (Chris, 2026-11-30): la Empresa contratista ya subió el seguro y espera veredicto.
@@ -1115,6 +1263,72 @@ public class ObtenerReclamacionRequisitosInboundTests
         (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
     }
 
+    [Fact]
+    public async Task La_previa_cuenta_solo_originales_aceptados_del_nivel_incluso_por_equivalencia()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        Dar(null, "Montajes", poliza, Dia);
+        Dar(null, "Montajes", _seguro, Dia);
+        Dar(null, "Montajes", _seguro, Dia)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", _usuario, Ahora.UtcDateTime);
+        Dar(null, "Otra", _seguro, Dia, tenantTecId: Guid.NewGuid());
+        Dar(Guid.NewGuid(), "Pilar", _formacion, Dia);
+
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 2));
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, _seguroDelCentro, null, "Exento", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, Dia, null, Dia));
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+    }
+
+    [Fact]
+    public async Task La_previa_respeta_el_corte_de_reingreso_y_exige_version_y_permisos_de_edicion_y_validacion()
+    {
+        Dar(null, "Montajes", _seguro, Dia);
+        (await Impacto(version: Guid.NewGuid())).Should().BeNull();
+        (await Impacto(puerta: new AutorizacionInboundSoloCon(CapacidadInbound.ValidarInbound))).Should().BeNull();
+        (await Impacto(alcance: new AlcanceDatosServiceFalso(ladoDeGestion: false))).Should().BeNull();
+        (await Impacto(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []))).Should().BeNull();
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 1));
+        AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(-2));
+        var corte = Ahora.UtcDateTime.AddHours(-1);
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        (await Impacto()).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+    }
+
+    [Fact]
+    public async Task La_previa_reserva_el_nivel_con_equivalencia_de_salud_y_recomprueba_la_cartera()
+    {
+        var requisito = _plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        Dar(Guid.NewGuid(), "Pilar", _formacion, Dia);
+        (await Impacto(requisito: requisito.Id)).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 1, 1));
+        EquivalenteMedico();
+        (await Impacto(requisito: requisito.Id)).Should().Be(new ImpactoRequisitoInboundDto(Ahora.UtcDateTime, 0, 0));
+        var visibles = new List<Guid> { _centro.Id };
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: visibles,
+            centroIdsParaGestion: visibles);
+        (await Impacto(alcance: alcance)).Should().NotBeNull();
+        (await Impacto(alcance: alcance, invalidador: new RetirarCartera(visibles))).Should().BeNull();
+    }
+
+    private sealed class RetirarCartera(List<Guid> visibles) : IInvalidadorAlcance
+    {
+        public void Invalidar() => visibles.Clear();
+    }
+
+    private Task<ImpactoRequisitoInboundDto?> Impacto(
+        Guid? version = null, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
+        Guid? requisito = null, IInvalidadorAlcance? invalidador = null) =>
+        new ObtenerImpactoRequisitoInboundQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
+            alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite(),
+            new MediatorFalso { Respuesta = true }, new RelojFijo(Ahora),
+            invalidador ?? new InvalidadorAlcanceInerte(), new CurrentUserServiceFalso(_usuario),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuario)), new Configuracion.TenantActualFijo(Guid.NewGuid()))
+            .Handle(new(_plantilla.Id, requisito ?? _seguroDelCentro.Id, version ?? _plantilla.Version), CancellationToken.None);
+
     private Task<ReclamacionRequisitosInboundDto> Consultar(IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
         Pedir(Dia, puerta, alcance);
 
@@ -1130,12 +1344,72 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     private ObtenerReclamacionRequisitosInboundQueryHandler CrearHandler(
-        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null) =>
+        MediatorFalso mediador, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
+        IInvalidadorAlcance? invalidador = null) =>
         new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
-            _plantillasConsulta, _tipos,
+            new VeredictosFalsos(_veredictos), _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, _registro);
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador,
+            invalidador ?? new InvalidadorAlcanceInerte(), _registro, new RelojFijo(Ahora));
+
+    private sealed class ActorPrevia(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
+    private Task<PreviaAportacionAsistidaDto?> Preparar(ObtenerPreviaAportacionAsistidaQuery consulta,
+        Guid? real = null, bool linea = true) =>
+        new ObtenerPreviaAportacionAsistidaQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
+            new VeredictosFalsos(_veredictos), _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = linea }, new InvalidadorAlcanceInerte(),
+            new CurrentUserServiceFalso(_usuario), new ActorPrevia(ActorAuditoria.Normal(real ?? _usuario)), new RelojFijo(Ahora))
+            .Handle(consulta, default);
+
+    [Fact]
+    public async Task La_previa_asistida_distingue_la_cola_de_la_falta_de_datos_y_exige_el_vinculo_y_el_actor()
+    {
+        var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato.Id, _montajes.Id, _seguro.Id);
+        (await Preparar(consulta, Guid.NewGuid())).Should().BeNull();
+        (await Preparar(consulta, linea: false)).Should().BeNull();
+        (await Preparar(consulta with { EmpresaContratistaId = Guid.NewGuid() })).Should().BeNull();
+        (await Preparar(consulta))!.Situacion.Should().Be(SituacionAportacionAsistida.ComprobarOriginal);
+        Subido(null, _seguro);
+        (await Preparar(consulta))!.Situacion.Should().Be(SituacionAportacionAsistida.RevisarCola);
+        Dar(null, "Montajes", _seguro, Dia, venc: Dia.AddDays(10));
+        (await Preparar(consulta)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_previa_asistida_excluye_salud_y_trabajadores_sin_evidencia_visible()
+    {
+        var trabajador = Guid.NewGuid();
+        var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato.Id, _montajes.Id, _formacion.Id, trabajador);
+        (await Preparar(consulta)).Should().BeNull();
+        Dar(trabajador, "Pilar", _formacion, Dia.AddYears(-2));
+        (await Preparar(consulta))!.TrabajadorOrigenId.Should().Be(trabajador);
+        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
+        (await Preparar(consulta with { TipoDocumentoId = aptitud.Id })).Should().BeNull();
+        var otro = Guid.NewGuid();
+        Dar(otro, "Luis", aptitud, Dia);
+        (await Preparar(consulta with { TrabajadorOrigenId = otro })).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_previa_no_arrastra_una_entrada_sin_fecha_a_un_reingreso()
+    {
+        var corte = Ahora.UtcDateTime;
+        _subidos.Add(PendienteValidacionInbound.Indexar(new(_contrato.Id, Guid.NewGuid()), null, _seguro.Id, corte.AddDays(-2)));
+        AnadirParticipacion(Guid.NewGuid(), Dia.AddDays(-2));
+        _contrato.RetirarParticipacion(_montajes.Id, Dia.AddDays(-1), _usuario, corte.AddDays(-1));
+        _contrato.AnadirParticipacion(_montajes.Id, Dia, TratamientoRequisitosReingreso.Limpiar, _usuario, corte);
+        var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato.Id, _montajes.Id, _seguro.Id);
+        (await Preparar(consulta))!.Situacion.Should().Be(SituacionAportacionAsistida.ComprobarOriginal);
+    }
 
     private Empresa AnadirParticipacion(Guid tenantTecId, DateOnly? inicio = null)
     {
@@ -1196,9 +1470,14 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var subido = PendienteValidacionInbound.Indexar(
             new PendienteValidacionInbound.Procedencia((contrato ?? _contrato).Id, Guid.NewGuid()), trabajador, tipo?.Id,
-            Ahora.UtcDateTime);
+            Ahora.UtcDateTime, subidoEnUtc: Ahora.UtcDateTime);
         _subidos.Add(subido);
         return subido;
+    }
+
+    private sealed class VeredictosFalsos(List<VeredictoInbound> decisiones) : IVeredictosInboundQueryContext
+    {
+        public IQueryable<VeredictoInbound> VeredictosInbound => new TestAsyncQueryable<VeredictoInbound>(decisiones.AsQueryable());
     }
 
     private sealed class PendientesValidacionQueryContextFalso(List<PendienteValidacionInbound> subidos)

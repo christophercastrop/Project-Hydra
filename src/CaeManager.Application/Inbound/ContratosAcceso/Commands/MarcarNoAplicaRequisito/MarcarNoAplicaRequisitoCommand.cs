@@ -161,9 +161,10 @@ public class MarcarNoAplicaRequisitoCommandHandler(
                 contrato, alcanceDatos, plantillasContext, contratosContext, cancellationToken) is not { } alcanzan)
             return null;
 
-        return await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext)
+        var requisito = await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext)
             .Where(r => r.Id == requisitoId)
             .FirstOrDefaultAsync(cancellationToken);
+        return requisito?.HistorialEdiciones.ParaContrato(requisito, contrato.OrdenAltaRequisitos);
     }
 
     /// <summary>La clave de Q12: el sujeto concreto o, si no lo hay, todo el contrato.</summary>

@@ -608,13 +608,22 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             ["app_inbound_autorizacion_del_contrato"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
+            ["app_inbound_documentos_autorizados_v2"] = "p_contrato uuid",
+            ["app_inbound_documentos_autorizados_v3"] = "p_contrato uuid",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
+            ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
+            ["app_inbound_cierre_reserva_sombra"] = "p_observacion uuid",
+            ["app_inbound_registrar_sombra"] = "p_contrato uuid, p_documento uuid, p_archivo text, p_origen uuid, p_tipo uuid, p_huella text, p_emision date, p_vencimiento date, p_reglas text, p_motivo text",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
+            ["app_inbound_tec_idiomas_formulario"] = "p_contrato uuid",
+            ["app_inbound_tec_formulario"] = "p_contrato uuid, p_publicacion uuid, p_idioma text",
             // Lectura inversa X-2 (P0b): los veredictos, con la asignación Confirmada y el Trabajador vivo
             // (LecturaVeredictosTecPorAsignacion); su consumidor es ObtenerRequerimientosTecQuery.
             ["app_inbound_tec_veredictos"] = "",
+            ["app_inbound_tec_veredictos_v2"] = "",
+            ["app_inbound_tec_veredictos_v3"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -684,6 +693,18 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
         };
+        var invocablesSinElevacion = new Dictionary<string, string>
+        {
+            ["app_inbound_tec_copia_devolvible"] = "p_generacion uuid",
+        };
+        // Solo los disparadores consultan las aceptaciones sin depender de la visibilidad de quien edita.
+        var disparadores = new[] { "app_inbound_orden_edicion_requisito", "app_inbound_comprobar_version_plantilla" };
+        var disparadoresElevados = new Dictionary<string, string>
+        {
+            ["app_inbound_enlazar_version"] = "",
+            ["app_inbound_enlazar_evidencia"] = "",
+            ["app_inbound_impedir_edicion_original_validado"] = ""
+        };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
@@ -697,8 +718,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "app_inbound_trabajadores_con_perfil_del_contrato",
         };
         funciones.Keys.Should().BeEquivalentTo(
-            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares),
-            "toda función app_inbound_* se clasifica aquí, en publicas, sinConsumidor, publicasSinGrantTodavia o auxiliares, " +
+            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares)
+                .Concat(invocablesSinElevacion.Keys).Concat(disparadores).Concat(disparadoresElevados.Keys),
+            "toda función app_inbound_* se clasifica aquí según sus privilegios y su modo de ejecución, " +
             "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
             "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
         funciones["app_inbound_tce_coteja_identidad"].Propietario
@@ -708,7 +730,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
             .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
 
-        foreach (var (nombre, argumentos) in sinConsumidor)
+        foreach (var (nombre, argumentos) in sinConsumidor.Concat(disparadoresElevados))
         {
             var f = funciones[nombre];
             f.Definer.Should().BeTrue($"{nombre}: SECURITY DEFINER");
@@ -716,7 +738,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
             f.Argumentos.Should().Be(argumentos, nombre);
             (f.Runtime || f.Soporte || f.Aprovisionamiento || f.Public).Should().BeFalse(
-                $"{nombre}: sin consumidor, ningún rol de aplicación tiene EXECUTE");
+                $"{nombre}: ningún rol de aplicación tiene EXECUTE");
             f.Volatilidad.Should().Be('v', nombre);
         }
 
@@ -732,8 +754,20 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
             f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas"
+                or "app_inbound_cierre_reserva_sombra"
                 or "app_inbound_tce_asignaciones_pendientes"
                 or "app_inbound_evidencias_confirmadas_para_caducidades" ? 's' : 'v', nombre);
+        }
+
+        foreach (var nombre in invocablesSinElevacion.Keys.Concat(disparadores))
+        {
+            var f = funciones[nombre];
+            f.Definer.Should().BeFalse(nombre);
+            f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
+            f.Argumentos.Should().Be(invocablesSinElevacion.GetValueOrDefault(nombre, ""), nombre);
+            f.Runtime.Should().Be(invocablesSinElevacion.ContainsKey(nombre), nombre);
+            (f.Soporte || f.Aprovisionamiento || f.Public).Should().BeFalse(nombre);
+            f.Volatilidad.Should().Be('v', nombre);
         }
 
         foreach (var nombre in auxiliares)
@@ -801,10 +835,17 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("app_inbound_autorizacion_del_contrato(uuid)", "SELECT * FROM public.app_inbound_autorizacion_del_contrato(NULL)")]
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
+    [InlineData("app_inbound_documentos_autorizados_v2(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v2(NULL)")]
+    [InlineData("app_inbound_documentos_autorizados_v3(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v3(NULL)")]
+    [InlineData("app_inbound_cierre_reserva_sombra(uuid)", "SELECT public.app_inbound_cierre_reserva_sombra(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
+    [InlineData("app_inbound_tec_idiomas_formulario(uuid)", "SELECT * FROM public.app_inbound_tec_idiomas_formulario(NULL)")]
+    [InlineData("app_inbound_tec_formulario(uuid,uuid,text)", "SELECT * FROM public.app_inbound_tec_formulario(NULL,NULL,NULL)")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
+    [InlineData("app_inbound_tec_veredictos_v2()", "SELECT * FROM public.app_inbound_tec_veredictos_v2()")]
+    [InlineData("app_inbound_tec_veredictos_v3()", "SELECT * FROM public.app_inbound_tec_veredictos_v3()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tce_coteja_salida(uuid,uuid,integer,boolean)", "SELECT public.app_inbound_tce_coteja_salida(NULL, NULL, NULL, false)")]

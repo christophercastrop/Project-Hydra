@@ -29,7 +29,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// hoy»); aquí se prueba el recuento y la autorización. Los datos son ficticios. La RLS entre Tenants TCE no se prueba en esta
 /// capa: los dobles no tienen Tenants.
 /// </summary>
-public class ObtenerInformeCumplimientoInboundTests
+public partial class ObtenerInformeCumplimientoInboundTests
 {
     // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
     private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);
@@ -65,6 +65,65 @@ public class ObtenerInformeCumplimientoInboundTests
         Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
         Requisito(_plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
         _plantillas.Plantillas.Add(_plantilla);
+    }
+
+    [Fact]
+    public async Task Si_se_pierde_la_cartera_durante_la_lectura_no_entrega_el_recuento_anterior()
+    {
+        var clientes = new List<Guid> { _cliente };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes,
+            centroIdsVisibles: [_centro.Id]);
+        _contratos.AlLeerAsignaciones = _ => clientes.Clear();
+        (await Consultar(alcance: cartera)).Should().Be(InformeCumplimientoInboundDto.Vacio);
+        clientes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cuenta_una_sola_vez_por_Empresa_a_quien_trabaja_en_dos_Centros_sin_unificar_sus_requisitos()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(plantilla);
+        var segundo = Contrato(sur.Id, _montajes.Id);
+        var ana = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, Guid.NewGuid());
+
+        var informe = await Consultar();
+
+        var empresa = informe.TotalesPorEmpresaContratista.Should().ContainSingle().Which;
+        empresa.EmpresaContratistaId.Should().Be(_montajes.Id);
+        empresa.TrabajadoresConfirmados.Should().Be(2);
+        empresa.Recuento.Should().Be(informe.Total);
+        empresa.Recuento.RequisitosTrabajadorNoAlDia.Should().Be(3);
+        informe.Centros.Single(c => c.CentroId == _centro.Id).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        informe.Centros.Single(c => c.CentroId == sur.Id).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(2);
+
+        var acotado = await Consultar(alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+        var visible = acotado.TotalesPorEmpresaContratista.Should().ContainSingle().Which;
+        visible.TrabajadoresConfirmados.Should().Be(1);
+        visible.Recuento.RequisitosTrabajadorNoAlDia.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cuenta_a_quien_no_ha_subido_nada_una_vez_por_Empresa_y_sus_requisitos_en_cada_contrato()
+    {
+        var segundo = Contrato(_centro.Id, _montajes.Id);
+        var ana = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, ana);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        _contratos.SembrarAsignacion(segundo, _tenantContratista, Guid.NewGuid()).Retirar(_usuario, Ahora.UtcDateTime);
+        var lecturas = new List<Guid>();
+        _contratos.AlLeerAsignaciones = lecturas.Add;
+        var informe = await Consultar();
+        informe.Centros.Single().EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 0, 2));
+        lecturas.Should().Equal(_tenantContratista);
     }
 
     [Fact]
@@ -648,6 +707,77 @@ public class ObtenerInformeCumplimientoInboundTests
         deIvan.Pendientes.Should().BeEmpty();
     }
 
+    [Fact]
+    public void La_revalidacion_de_un_nivel_no_oculta_otro_sin_acreditar_ni_revela_datos_reservados()
+    {
+        var tipo = _seguro.Id;
+        var valor = new RequisitoValorado("Seguro", SujetoDelRequisitoInbound.EmpresaContratista,
+            new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null),
+            false, false)
+        { HayRevalidacionPendiente = true };
+        var pendiente = new RequisitoDeSujetoInbound(tipo, null, null, valor, []);
+        var mixto = pendiente with { Valorado = valor with { TiposPorNivelBloqueado = [new HashSet<Guid> { tipo }] } };
+        var reservado = pendiente with { ReservadoEnPrevision = true };
+        var dia = new DateOnly(2026, 11, 17);
+        ObtenerPreviaDocumentalPagoQueryHandler.Resumir(dia, [pendiente, mixto, reservado])
+            .Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 0, 1, 1, 0));
+    }
+
+    private async Task<PreviaDocumentalPagoDto?> Pago(AlcanceDatosServiceFalso? alcance = null, Guid? participacion = null)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var handler = new ObtenerPreviaDocumentalPagoQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
+            alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+            new UsuarioLecturaInboundFalso(), new MediatorFalso { Respuesta = true },
+            new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        return await handler.Handle(new ObtenerPreviaDocumentalPagoQuery(_centro.Id, _contrato.Id,
+            participacion ?? _contrato.Participaciones.Single(p => p.EmpresaContratistaId == _montajes.Id).Id), CancellationToken.None);
+    }
+
+    private TipoDocumento ExigirParaPago(AmbitoAplicacion ambito)
+    {
+        var tipo = Tipo("Justificante para el pago", ambito, GrupoTipoDocumento.SegurosYMutua);
+        _plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, false, null,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        { BloqueaPago = true });
+        return tipo;
+    }
+
+    [Fact]
+    public async Task El_pago_solo_cuenta_sus_niveles_y_las_evidencias_de_la_participacion_elegida()
+    {
+        var dia = new DateOnly(2026, 11, 17);
+        (await Pago()).Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 0, 0, 0, 0));
+        var tipo = ExigirParaPago(AmbitoAplicacion.Empresa);
+        var otro = Guid.NewGuid();
+        AnadirEmpresaParticipante(otro);
+        Dar(null, "Cinca", tipo, dia.AddDays(-10), venc: dia.AddDays(2), tenantTecId: otro);
+        (await Pago()).Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 0, 1, 0, 0));
+        (await Pago(participacion: _contrato.Participaciones.Single(p => p.TenantContratistaId == otro).Id))
+            .Should().Be(new PreviaDocumentalPagoDto(dia, 1, 0, 0, 0, 0, 0));
+        Dar(null, "Montajes", tipo, dia.AddDays(-10), venc: dia.AddDays(-1));
+        (await Pago()).Should().Be(new PreviaDocumentalPagoDto(dia, 0, 0, 1, 0, 0, 0));
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 0, 0));
+    }
+
+    [Fact]
+    public async Task La_previa_de_pago_incluye_asignaciones_confirmadas_y_se_descarta_si_cambia_la_cartera()
+    {
+        ExigirParaPago(AmbitoAplicacion.Trabajador);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid());
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        (await Pago())!.SinAcreditar.Should().Be(1);
+        (await Pago(participacion: Guid.NewGuid())).Should().BeNull();
+        var clientes = new List<Guid> { _cliente };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes,
+            centroIdsVisibles: [_centro.Id]);
+        _contratos.AlLeerAsignaciones = _ => clientes.Clear();
+        (await Pago(cartera)).Should().BeNull();
+        clientes.Should().BeEmpty();
+    }
+
     private async Task<EvaluacionAptitudCentro> EvaluarAptitud()
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
@@ -670,7 +800,7 @@ public class ObtenerInformeCumplimientoInboundTests
         new(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador);
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), mediador, new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
     // El certificado de aptitud es de solo conclusión (Apto / No apto) y entra como requisito del Trabajador en el Centro.
     private TipoDocumento Aptitud()

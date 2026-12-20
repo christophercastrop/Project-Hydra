@@ -9,5 +9,8 @@ public interface IActividadContratoRepository
     /// <summary>La Actividad del contrato, del Tenant actual, con tracking.</summary>
     Task<ActividadContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Recupera la versión persistida tras la espera sin descartar cambios locales.</summary>
+    Task<ActividadContrato?> ReleerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
+
     void Agregar(ActividadContrato actividad);
 }

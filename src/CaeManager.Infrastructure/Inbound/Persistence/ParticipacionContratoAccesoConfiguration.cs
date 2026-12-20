@@ -81,6 +81,11 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
         // Para las lecturas por Empresa contratista (AlcanceEmpresasContratistas, en la parte 2 de IN-44).
         builder.HasIndex(p => new { p.TenantId, p.EmpresaContratistaId });
 
+        builder.HasOne<ParticipacionContratoAcceso>().WithMany()
+            .HasForeignKey(p => new { p.TenantId, p.ContratoAccesoId, p.ParticipacionPadreId })
+            .HasPrincipalKey(p => new { p.TenantId, p.ContratoAccesoId, p.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+
         // La Empresa contratista es una Empresa del mismo Tenant propietario.
         builder.HasOne<Empresa>().WithMany()
             .HasForeignKey(p => new { p.TenantId, p.EmpresaContratistaId })

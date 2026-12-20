@@ -873,6 +873,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ConsentimientoLectura.AsignarTrabajadoresContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "ITrabajadoresQueryContext"),
         // Su Empresa propia única (EP-6), solo la razón social, como ObtenerRequerimientosTecQuery.
+        ("ConsentimientoLectura.GestionarPropuestaSubcontratacionTecCommandHandler", "IEmpresasQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "IEmpresasQueryContext"),
         // Aceptar o rechazar un contrato de acceso (B-09b, PR 2): la base no audita la transición de
         // app_inbound_tec_decidir_contrato, así que el handler escribe la fila de RegistroAuditoria (ContratoAceptado o
@@ -888,6 +889,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.
+        // X-7. El PDF se rellena en el Tenant TEC con su Empresa propia y los Trabajadores con asignación confirmada.
+        ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "IEmpresasQueryContext"),
+        ("FormulariosCentro.DescargarFormularioCentroTecQueryHandler", "ITrabajadoresQueryContext"),
+        ("AutorizacionesLectura.ObtenerPlanDocumentalTecQueryHandler", "ITrabajadoresQueryContext"),
+        ("AutorizacionesLectura.ObtenerPlanDocumentalTecQueryHandler", "IConsentimientoLecturaQueryContext"),
+        ("AutorizacionesLectura.ObtenerHistorialDocumentalTecQueryHandler", "ITiposDocumentoQueryContext"),
+        ("AutorizacionesLectura.ObtenerHistorialDocumentalTecQueryHandler", "IDocumentosQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IEmpresasQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),
@@ -936,6 +944,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IUsuarioControlAccesoCentroRepository"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IPendientesValidacionInboundQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IVeredictosInboundQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),
@@ -962,6 +972,23 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaInboundQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
+        ("AccesoFisico.ObtenerConcurrenciaCentroQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerPlanificacionCentroQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerPreviaPermisoTrabajoQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerPreviaPermisoTrabajoQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ObtenerPreviaPermisoTrabajoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ObtenerPreviaPermisoTrabajoQueryHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.ObtenerSolicitudesPermisoTrabajoQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerSolicitudesPermisoTrabajoQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ObtenerSolicitudesPermisoTrabajoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ObtenerSolicitudesPermisoTrabajoQueryHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.ObtenerSucesosCentroQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ObtenerConciliacionAccesoQueryHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.ObtenerListaEvacuacionDelCentroQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerListaEvacuacionEnPorteriaQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "ICentrosQueryContext"),
         ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "IEmpresasQueryContext"),
         ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "ICentrosQueryContext"),
@@ -979,12 +1006,16 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.RegistrarSalidaManualCommandHandler", "IUsuarioControlAccesoCentroRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),
         // B-22: el veredicto previo valida el tipo del catálogo propio, como el registro de la evidencia.
         ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.DecidirRevalidacionInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.DecidirRevalidacionInboundCommandHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.DecidirRevalidacionInboundCommandHandler", "IRevalidacionInboundRepository"),
         ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IPlantillasRequisitosQueryContext"),
         // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
         // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
@@ -1001,14 +1032,42 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Cliente empresarial; no lee nada de otro Tenant.
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.PrepararExpedienteInspeccionInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "ICentrosQueryContext"),
+        ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "IEmpresasQueryContext"),
         // Informe de cumplimiento (IN-53a): el mismo valorador de requisitos que «Aptos hoy» (plantillas y tipos), más el nombre
         // del Centro y de la Empresa contratista local de cada fila, solo para pintar.
+        // B-42 agrega las marcas No aplica y las decisiones por nivel sin identificar personas.
+        ("ContratosAcceso.ObtenerRendimientoTceQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerRendimientoTceQueryHandler", "ILineaInboundQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ICentrosQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaDocumentalPagoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaDocumentalPagoQueryHandler", "ITiposDocumentoQueryContext"),
+        // IN-10. El mismo valorador del informe proyecta los requisitos a la fecha de renovación.
+        ("ContratosAcceso.ObtenerPrevisionAccesoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPrevisionAccesoInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaAportacionAsistidaQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaAportacionAsistidaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerPrevisionRenovacionInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPrevisionRenovacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         // Selector de reclamación (IN-52a): la misma valoración de requisitos que el informe, y la razón social de cada Empresa
         // contratista local, solo para agrupar.
+        // La previa resuelve las capas vigentes y descarta tipos reservados antes de contar originales.
+        ("ContratosAcceso.ObtenerImpactoRequisitoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerImpactoRequisitoInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaEdicionGeneralQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaEdicionGeneralQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerPreviaEdicionGeneralQueryHandler", "ICatalogoBaseQueryContext"),
+        ("ContratosAcceso.AplicarEdicionGeneralCommandHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.AplicarEdicionGeneralCommandHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.AplicarEdicionGeneralCommandHandler", "ICatalogoBaseQueryContext"),
+        ("ContratosAcceso.AplicarEdicionGeneralCommandHandler", "IPlantillaRequisitosRepository"),
+        ("ContratosAcceso.AplicarEdicionGeneralCommandHandler", "IRevalidacionInboundRepository"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IEmpresasQueryContext"),
@@ -1043,6 +1102,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerDecisionesRevalidacionQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerDecisionesRevalidacionQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
@@ -1054,7 +1115,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Configuración de Inbound del Tenant TCE (IN-40b): la entidad vive en Domain.Inbound.Configuracion y las
         // peticiones en Application.Inbound.ConfiguracionTenant, fuera de la carpeta del área clasificada Configuracion del
         // núcleo porque llevan la marca ContratosAcceso (AreaDelEncargoPorTipoTests). Es la misma feature con dos nombres.
+        ("ConfiguracionTenant.CambiarAltaSubcontratacionCommandHandler", "IConfiguracionInboundTenantRepository"),
+        ("ConfiguracionTenant.CambiarPlazoRegistrosAccesoCommandHandler", "IConfiguracionInboundTenantRepository"),
         ("ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler", "IConfiguracionInboundTenantRepository"),
+        // La preparación de un Centro vigente requiere una instantánea de lectura aun antes del primer contrato.
+        ("ConfiguracionCentro.ObtenerPreparacionCentroQueryHandler", "IContratosAccesoQueryContext"),
         // Plantillas de requisitos del Tenant TCE (B-14): un requisito se acredita con un Tipo de documento del catálogo
         // propio y puede adoptar un requisito del catálogo base; el alta comprueba que la Actividad, el riesgo, el Centro o
         // la Empresa Cliente empresarial existen, solo por su Id. El requisito propio crea su Tipo de documento.
@@ -1065,6 +1130,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
+        // Al copiar requisitos se comprueba cada tipo vigente igual que en el alta individual.
+        ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ITipoDocumentoRepository"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
         // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
         ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),
@@ -1079,7 +1146,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
         ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
         // Actividades del contrato de acceso (B15b-5): la Actividad que se añade es del catálogo base, solo por su Id.
+        ("ContratosAcceso.CrearContratoAccesoCommandHandler", "ICatalogoBaseQueryContext"),
         ("ContratosAcceso.AnadirActividadContratoCommandHandler", "ICatalogoBaseQueryContext"),
+        ("ContratosAcceso.GestionarRiesgoContratoCommandHandler", "ICatalogoBaseQueryContext"),
+        ("ContratosAcceso.ObtenerRiesgosContratoQueryHandler", "ICatalogoBaseQueryContext"),
         // «¿Es alguno de estos?» (D-28): compara con los Tipos de documento y sus alias y con el catálogo base.
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ITiposDocumentoQueryContext"),
@@ -1245,6 +1315,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("TiposDocumento.EditarTipoDocumentoCommandHandler", "ITipoDocumentoRepository"),
         ("TiposDocumento.ObtenerTiposDocumentoQueryHandler", "ICentrosQueryContext"),
         ("Trabajadores.CrearTrabajadorCommandHandler", "IEmpresasQueryContext"),
+        ("Trabajadores.ImportarTrabajadoresTecCommandHandler", "IEmpresasQueryContext"),
         ("Trabajadores.CrearTrabajadorCommandHandler", "ISubcontratasQueryContext"),
         ("Trabajadores.EliminarTrabajadorCommandHandler", "IAsignacionRepository"),
         ("Trabajadores.EliminarTrabajadoresCommandHandler", "IAsignacionRepository"),

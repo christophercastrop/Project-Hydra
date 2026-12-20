@@ -57,7 +57,7 @@ public class RevisionIaDocumento : EntidadConTenant
         FechaEmisionDetectada = fechaEmisionDetectada;
         FechaVencimientoDetectada = fechaVencimientoDetectada;
         TieneFirmaDetectada = tieneFirmaDetectada;
-        Motivo = MotivosRevisionIa.Acotar(motivo);
+        Motivo = motivo.Length > LongitudMaximaMotivo ? motivo[..LongitudMaximaMotivo] : motivo;
     }
 
     public static RevisionIaDocumento Crear(
@@ -65,26 +65,13 @@ public class RevisionIaDocumento : EntidadConTenant
         DateOnly? fechaVencimientoDetectada, bool? tieneFirmaDetectada, string motivo) =>
         new(documentoId, confianzaGeneral, tipoDetectado, fechaEmisionDetectada, fechaVencimientoDetectada, tieneFirmaDetectada, motivo);
 
-    public void ActualizarLecturaOficial(string motivo, DateOnly? fechaEmision)
-    {
-        if (Resuelta) return;
-        // Si el nuevo archivo no aporta fecha, tampoco se puede aceptar la del anterior.
-        FechaEmisionDetectada = fechaEmision;
-        IncorporarAlertaOficial(motivo);
-    }
-
     public void IncorporarAlertaOficial(string motivo)
     {
         if (Resuelta || !MotivosRevisionIa.ContieneAlerta(motivo) || Motivo.StartsWith(motivo, StringComparison.Ordinal))
             return;
+        // Priorizar la alerta nueva sin borrar una alerta previa al recibir una lectura sin incidencias.
         var actualizado = $"{motivo} {Motivo}";
-        if (actualizado.Length > LongitudMaximaMotivo && TieneAlertaDeterminista)
-        {
-            var anteriores = MotivosRevisionIa.ExtraerAlertas(Motivo).Distinct(StringComparer.Ordinal)
-                .Where(a => !motivo.Contains(a, StringComparison.Ordinal));
-            actualizado = string.Join(" ", anteriores.Prepend(motivo));
-        }
-        Motivo = MotivosRevisionIa.Acotar(actualizado);
+        Motivo = actualizado.Length > LongitudMaximaMotivo ? actualizado[..LongitudMaximaMotivo] : actualizado;
     }
 
     public void Resolver() => Resuelta = true;

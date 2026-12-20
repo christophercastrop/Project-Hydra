@@ -17,6 +17,9 @@ public class PendienteValidacionInboundConfiguration : IEntityTypeConfiguration<
         builder.ToTable("PendientesValidacionInbound", t =>
         {
             t.HasCheckConstraint(
+                "CK_PendientesValidacionInbound_SubidaNoPosterior",
+                "\"SubidoEnUtc\" IS NULL OR (isfinite(\"SubidoEnUtc\") AND \"SubidoEnUtc\" <= \"IndexadoEnUtc\")");
+            t.HasCheckConstraint(
                 "CK_PendientesValidacionInbound_Estado",
                 $"\"{nameof(PendienteValidacionInbound.Estado)}\" IN ('{pendiente}', " +
                 $"'{nameof(EstadoPendienteValidacionInbound.ConVeredicto)}', '{nameof(EstadoPendienteValidacionInbound.Retirado)}')");

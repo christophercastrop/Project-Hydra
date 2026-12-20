@@ -11,6 +11,7 @@ using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.Trabajadores;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
@@ -44,6 +45,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
+using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Application.Inbound.ReglasAviso;
@@ -54,6 +56,9 @@ using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocume
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio;
 using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Excepciones;
+using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
@@ -357,6 +362,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         // Los listados no reciben un identificador. Se comprueba su resultado por la clave que exponen.
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_contratos_vinculados() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_participacion_vigente() WHERE "ContratoAccesoId" = @id""");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tec_idiomas_formulario(@id)");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_requerimientos() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_veredictos() WHERE "ContratoAccesoId" = @id""");
         await ComprobarAsync(_credencial.Id, """SELECT 1 FROM public.app_inbound_tec_credenciales() WHERE "CredencialId" = @id""");
@@ -420,6 +426,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
 
     private static readonly Dictionary<Type, string> Exclusiones = new()
     {
+        [typeof(CambiarAltaSubcontratacionCommand)] = "Configura la tramitación de altas de Empresas subcontratadas del Tenant TCE activo.",
+        [typeof(CambiarPlazoRegistrosAccesoCommand)] = "Configura el plazo de los registros de acceso del Tenant TCE activo.",
         [typeof(CambiarInterruptorCadenaInboundCommand)] = "Configura una cadena del Tenant actual por enumeración.",
         [typeof(CrearOActualizarPlantillaCredencialCommand)] = "Plantilla única por Tenant. El Guid es de concurrencia.",
         [typeof(RotarClaveFirmaCredencialesCommand)] = "Rota la clave vigente sin seleccionar una clave por identificador.",
@@ -432,6 +440,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(ImportarEmpresasContratistasCommand)] = "Importa filas de Empresas por CIF.",
         [typeof(RegistrarEntradaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
         [typeof(RegistrarSalidaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
+        [typeof(RegistrarSalidaManualCommand)] = "Sin capacidad de control en el Centro se rechaza antes de buscar la entrada.",
     };
 
     [Fact]
@@ -602,6 +611,11 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new RetirarParticipacionContratoAccesoCommand(id, participacion, _hoy, c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new AnadirActividadContratoCommand(id, _actividad.ActividadId));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new GestionarExcepcionAccesoCommand(id, c.Version,
+                new CambioExcepcionAcceso.Retirar(Guid.NewGuid(), null, "Cambio de turno")));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new GestionarRiesgoContratoCommand(id, c.Version, new CambioRiesgoContrato.Proponer(_actividad.ActividadId)));
         yield return new(_actividad.Id, ActividadContratoErrores.NoEncontrada,
             id => new QuitarActividadContratoCommand(id, _hoy, "Fin de trabajos", _actividad.Version));
         yield return new(c.Id, DecisionAsignacionTrabajadorErrores.NoEncontrada,
@@ -614,6 +628,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new RegistrarEvidenciaInboundCommand(id, _documento.Id, tipo, null, fechas));
         yield return new(c.Id, EvidenciaInboundErrores.NoEncontrada,
             id => new RegistrarVeredictoInboundCommand(id, _documento.Id, tipo, fechas));
+        yield return new(c.Id, VeredictoInboundErrores.NoEncontrado,
+            id => new DecidirRevalidacionInboundCommand(id, _documento.Id,
+                new(tipo, tipo, tipo, tipo, DateTime.UnixEpoch, null, [], 0, true, false), AccionRevalidacionInbound.Validar));
         yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
             id => new DeshacerVeredictoInboundCommand(id));
         yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
@@ -633,6 +650,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
             id => new EditarRequisitoPlantillaCommand(id, _requisito.Id, Atributos, version));
         yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new AplicarEdicionGeneralCommand(new(id, _requisito.Id, version, Atributos), new(1, 0, default, "previa")));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
             id => new RetirarRequisitoPlantillaCommand(id, _requisito.Id, version));
         yield return new(_requisito.Id, EquivalenciaDocumentalErrores.RequisitoNoEncontrado,
             id => new CrearEquivalenciaDocumentalCommand(tipo, id));
@@ -647,9 +666,18 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_ajuste.Id, AjusteRequisitoContratoErrores.NoEncontrado,
             id => new AnularAjusteRequisitoContratoCommand(id, "Duplicado", _ajuste.Version));
 
+        yield return new(c.Id, FormularioCentroErrores.NoDisponible,
+            id => new GenerarFormularioCentroTecCommand(new(id, Guid.NewGuid(), "es", [trabajador], [])));
+        yield return new(c.Id, FormularioCentroErrores.NoDisponible,
+            id => new SubirFormularioCentroTecCommand(id, null, Stream.Null, 0));
         yield return new(c.Id, SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
             id => new SubirDocumentoRequerimientoTecCommand(id, _tipoSubida, SujetoRequerimientoTec.Trabajador,
                 trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
+        yield return new(_empresaContratistaLocal, ImportarTrabajadoresTecCommandHandler.EmpresaNoDisponible,
+            id => new ImportarTrabajadoresTecCommand(id, [new(2, "Ana", "Vidal", "12345678Z", "Cuenta ajena")]));
+        yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
+            id => new GestionarPropuestaSubcontratacionTecCommand(
+                new OperacionPropuestaTec.Proponer(id, Guid.NewGuid(), _hoy, "Ana", "ana@example.org")));
         yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
             id => new AsignarTrabajadorContratoAccesoCommand(id, c.CentroId, trabajador));
         yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
@@ -673,9 +701,24 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new GuardarReglaAvisoInboundCommand(AccionReglaAviso.Pausar, new(id, null, _reglaAjena.Revision)));
         yield return new(_informacion.VersionVigente.Id, InformacionCentroErrores.VersionNoEncontrada,
             id => new AcusarInformacionCentroCommand(id, null, null));
+        yield return new(c.CentroId, CaeManager.Application.Inbound.AccesoFisico.Presentes.GestionarSucesoCentroCommandHandler.NoDisponible,
+            id => new CaeManager.Application.Inbound.AccesoFisico.Presentes.GestionarSucesoCentroCommand(id,
+                new CaeManager.Application.Inbound.AccesoFisico.Presentes.CerrarSuceso(Guid.NewGuid(), Guid.NewGuid())));
+        yield return new(c.CentroId, CaeManager.Application.Inbound.AccesoFisico.Presentes.PlanificarCentroCommandHandler.NoDisponible,
+            id => new CaeManager.Application.Inbound.AccesoFisico.Presentes.PlanificarCentroCommand(id,
+                new CaeManager.Application.Inbound.AccesoFisico.Presentes.CrearZona("Muelle")));
+        yield return new(c.CentroId, CaeManager.Application.Inbound.AccesoFisico.Presentes.ConfigurarMatrizConcurrenciaCentroCommandHandler.NoDisponible,
+            id => new CaeManager.Application.Inbound.AccesoFisico.Presentes.ConfigurarMatrizConcurrenciaCentroCommand(id, null, []));
+        yield return new(c.CentroId, FormularioCentroErrores.NoDisponible,
+            id => new PublicarFormularioCentroCommand(id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "es", [], [], null, null));
+        yield return new(c.CentroId, FormularioCentroErrores.NoDisponible,
+            id => new RetirarFormularioCentroCommand(id, Guid.NewGuid()));
         yield return new(c.CentroId, InformacionCentroErrores.CentroNoEncontrado,
             id => new PublicarInformacionCentroCommand(id, "Normas", TipoInformacionCentro.InformacionRiesgos,
                 ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));
+        yield return new(_informacion.Id, InformacionCentroErrores.DocumentoNoEncontrado,
+            id => new ConfigurarCuestionarioInduccionCommand(id, _informacion.VersionVigente.Id, null, 80,
+                [new PreguntaInduccion("Pregunta", ["Uno", "Dos"], 0)]));
         yield return new(_informacion.Id, InformacionCentroErrores.DocumentoNoEncontrado,
             id => new PublicarVersionInformacionCentroCommand(id, Pdf, "normas.pdf", "Revisión",
                 _informacion.Version, _reservaGuardado));

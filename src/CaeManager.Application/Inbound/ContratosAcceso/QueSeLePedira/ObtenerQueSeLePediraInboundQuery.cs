@@ -43,7 +43,26 @@ public record RequisitoQueSePideDto(
 /// </summary>
 public record QueSeLePediraInboundDto(
     Guid CentroId, Guid ClienteEmpresarialId, Guid? ContratoAccesoId, string? PaisEmpresaContratista,
-    IReadOnlyList<RequisitoQueSePideDto> EmpresaContratista, IReadOnlyList<RequisitoQueSePideDto> Trabajadores);
+    IReadOnlyList<RequisitoQueSePideDto> EmpresaContratista, IReadOnlyList<RequisitoQueSePideDto> Trabajadores)
+{
+    public IReadOnlyList<CambioRequisitoHipotetico>? Comparacion { get; init; }
+}
+
+/// <summary>Selección de catálogo sin identidad. Las actividades y los riesgos individuales se suman a los del contrato.</summary>
+public sealed record PerfilHipotetico(IReadOnlyList<Guid>? ActividadIds = null, IReadOnlyList<Guid>? RiesgoIds = null)
+{
+    internal bool Admisible => (ActividadIds?.Count ?? 0) <= ObtenerQueSeLePediraInboundQuery.MaximoDeActividadesORiesgos
+        && (RiesgoIds?.Count ?? 0) <= ObtenerQueSeLePediraInboundQuery.MaximoDeActividadesORiesgos;
+}
+
+public sealed record CompararPerfilesHipoteticos(PerfilHipotetico Actual, PerfilHipotetico Propuesto)
+{
+    internal bool Admisible => Actual is { Admisible: true } && Propuesto is { Admisible: true };
+}
+
+/// <summary>Un tipo compartido puede cambiar de niveles. No implica que un documento anterior siga siendo suficiente.</summary>
+public sealed record CambioRequisitoHipotetico(Guid TipoDocumentoId, RequisitoQueSePideDto? Actual,
+    RequisitoQueSePideDto? Propuesto, int NivelesAnadidos, int NivelesRetirados);
 
 /// <summary>
 /// Simulador «qué se le pedirá» (IN-08): para un contrato de acceso guardado (<paramref name="ContratoAccesoId"/>) o hipotético
@@ -60,6 +79,8 @@ public record ObtenerQueSeLePediraInboundQuery(
     /// <summary>Hasta cuántas Actividades o riesgos admite un contrato hipotético; acota la consulta.</summary>
     public const int MaximoDeActividadesORiesgos = 100;
 
+    public CompararPerfilesHipoteticos? CompararPerfiles { get; init; }
+
     public static ObtenerQueSeLePediraInboundQuery DeUnContrato(Guid contratoAccesoId) => new(ContratoAccesoId: contratoAccesoId);
 
     public static ObtenerQueSeLePediraInboundQuery DeUnContratoHipotetico(
@@ -72,6 +93,8 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
 {
     public ObtenerQueSeLePediraInboundQueryValidator()
     {
+        RuleFor(q => q).Must(AdmiteComparacion)
+            .WithMessage("La comparación requiere dos perfiles acotados y un contrato hipotético.");
         RuleFor(q => q).Must(q => q.ContratoAccesoId is null != (q.CentroId is null))
             .WithMessage("Indica un contrato de acceso o un Centro de trabajo, no los dos ni ninguno.");
         RuleFor(q => q.ContratoAccesoId).NotEqual(Guid.Empty).When(q => q.ContratoAccesoId is not null);
@@ -87,6 +110,10 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
         RuleFor(q => q.PaisEmpresaContratista).Must(p => string.IsNullOrWhiteSpace(p) || ParaIso(p) is not null)
             .WithMessage("El país es un código ISO 3166-1 alfa-2: dos letras.");
     }
+
+    internal static bool AdmiteComparacion(ObtenerQueSeLePediraInboundQuery q) =>
+        q.CompararPerfiles is null || (q.ContratoAccesoId is null && q.CentroId is not null
+            && q.CompararPerfiles.Admisible && new PerfilHipotetico(q.ActividadIds, q.RiesgoIds).Admisible);
 
     internal static string? ParaIso(string? pais)
     {
@@ -130,7 +157,8 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
     ICentrosQueryContext centrosContext,
     ICatalogoBaseQueryContext catalogoContext,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IInvalidadorAlcance invalidador, ITenantActual tenantActual, ICurrentUserService usuario)
     : IRequestHandler<ObtenerQueSeLePediraInboundQuery, Result<QueSeLePediraInboundDto>>
 {
     private static readonly Error NoEncontrado = Error.Crear(
@@ -150,6 +178,9 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(AutorizacionInboundErrores.SinCapacidad);
 
+        if (!ObtenerQueSeLePediraInboundQueryValidator.AdmiteComparacion(request))
+            return Result.Fallo<QueSeLePediraInboundDto>(Error.Crear("QueSeLePedira.ComparacionNoValida",
+                "Comprueba los dos perfiles y el Centro del contrato hipotético."));
         var hoy = DiaDeNegocio.Hoy();
         return request.ContratoAccesoId is { } contratoId
             ? await DeUnContratoGuardadoAsync(contratoId, hoy, cancellationToken)
@@ -186,10 +217,10 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
         }
 
         // Un único error para «no existe» y «no lo ves»: como el alta del contrato, no sirve de oráculo de qué Centros hay.
-        var centro = await centrosContext.Centros
+        var referenciaCentro = centrosContext.Centros
             .Where(c => c.Id == centroId)
-            .Select(c => new { ClienteEmpresarialId = c.ClienteId })
-            .FirstOrDefaultAsync(cancellationToken);
+            .Select(c => new { ClienteEmpresarialId = c.ClienteId });
+        var centro = await referenciaCentro.FirstOrDefaultAsync(cancellationToken);
         if (centro is null
             || !await ContratoAccesoAutorizacion.VisibleAsync(centro.ClienteEmpresarialId, alcanceDatos, cancellationToken)
             || !await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken))
@@ -197,15 +228,59 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
 
         // Como al añadirlas a un contrato (ActividadContrato.Anadir, RiesgoContrato.Proponer): una Actividad o un riesgo retirado del
         // catálogo base, o que no existe, no se simula. Un único error, que no distingue entre ambos.
+        var tenant = tenantActual.TenantId;
+        var actor = request.CompararPerfiles is null ? null : await usuario.ObtenerUsuarioActualIdAsync();
+        if (request.CompararPerfiles is not null && (tenant.GetValueOrDefault() == Guid.Empty || actor.GetValueOrDefault() == Guid.Empty))
+            return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
+
         var actividadIds = (request.ActividadIds ?? []).Distinct().ToList();
         var riesgoIds = (request.RiesgoIds ?? []).Distinct().ToList();
-        if (!await SeAdmitenAsync(actividadIds, riesgoIds, cancellationToken))
+        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteEmpresarialId, actividadIds, riesgoIds);
+        ValoradorRequisitoInbound.ContratoParaCapas ConPerfil(PerfilHipotetico perfil) => hipotetico with
+        {
+            ActividadIds = actividadIds.Union(perfil.ActividadIds ?? []).ToArray(),
+            RiesgoIdsValidados = riesgoIds.Union(perfil.RiesgoIds ?? []).ToArray()
+        };
+        ValoradorRequisitoInbound.ContratoParaCapas[] variantes = request.CompararPerfiles is { } perfiles
+            ? [ConPerfil(perfiles.Actual), ConPerfil(perfiles.Propuesto)] : [];
+        var actividades = variantes.SelectMany(v => v.ActividadIds).Union(actividadIds).ToList();
+        var riesgos = variantes.SelectMany(v => v.RiesgoIdsValidados).Union(riesgoIds).ToList();
+        if (!await SeAdmitenAsync(actividades, riesgos, cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(ActividadORiesgoNoValido);
 
-        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteEmpresarialId, actividadIds, riesgoIds);
-        var exigencias = await ValoradorRequisitoInbound.ExigidosDeUnContratoHipoteticoAsync(
-            plantillasContext, tiposContext, centroId, hipotetico, hoy, cancellationToken);
-        return Result.Exito(await ComponerAsync(exigencias, centroId, centro.ClienteEmpresarialId, null, hipotetico.Id, pais, cancellationToken));
+        var (exigencias, capas) = await ValoradorRequisitoInbound.ExigidosDeUnContratoHipoteticoAsync(
+            plantillasContext, tiposContext, centroId, hipotetico, hoy, cancellationToken, variantes);
+        var resultado = await ComponerAsync(exigencias, centroId, centro.ClienteEmpresarialId, null, hipotetico.Id, pais, cancellationToken);
+        if (variantes.Length == 0)
+            return Result.Exito(resultado);
+
+        var actual = exigencias.PedidosEnHipotesis(capas(variantes[0]), EntidadRequisito.Trabajador, pais);
+        var propuesto = exigencias.PedidosEnHipotesis(capas(variantes[1]), EntidadRequisito.Trabajador, pais);
+        var fundamentos = await FundamentosDeLaBaseAsync(actual.Concat(propuesto), cancellationToken);
+        var antes = Mapear(exigencias, actual, fundamentos).ToDictionary(r => r.TipoDocumentoId);
+        var despues = Mapear(exigencias, propuesto, fundamentos).ToDictionary(r => r.TipoDocumentoId);
+        var anteriores = Niveles(actual);
+        var posteriores = Niveles(propuesto);
+        var cambios = antes.Keys.Union(despues.Keys).Order().Select(id =>
+        {
+            var previos = anteriores.GetValueOrDefault(id) ?? [];
+            var nuevos = posteriores.GetValueOrDefault(id) ?? [];
+            return new CambioRequisitoHipotetico(id, antes.GetValueOrDefault(id), despues.GetValueOrDefault(id),
+                nuevos.Except(previos).Count(), previos.Except(nuevos).Count());
+        }).ToList();
+
+        invalidador.Invalidar();
+        if (DiaDeNegocio.Hoy() != hoy || tenantActual.TenantId != tenant || await usuario.ObtenerUsuarioActualIdAsync() != actor
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken)
+            || !await ContratoAccesoAutorizacion.GestionableAsync(centro.ClienteEmpresarialId, alcanceDatos, cancellationToken)
+            || !await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken)
+            || !await referenciaCentro.AnyAsync(c => c.ClienteEmpresarialId == centro.ClienteEmpresarialId, cancellationToken))
+            return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
+        return Result.Exito(resultado with { Comparacion = cambios });
+
+        static Dictionary<Guid, Guid[]> Niveles(IReadOnlyList<RequisitoEfectivo> requisitos) =>
+            requisitos.ToDictionary(r => r.TipoDocumentoId,
+                r => r.Niveles.Select(n => n.Requisito!.Id).ToArray());
     }
 
     /// <summary>

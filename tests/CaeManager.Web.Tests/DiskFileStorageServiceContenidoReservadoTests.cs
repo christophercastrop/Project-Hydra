@@ -45,6 +45,22 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
             new TenantActualAmbiental { TenantId = _tenant }, _proteccion, new AlertaInerte(),
             NullLogger<DiskFileStorageService>.Instance, presupuesto);
 
+    [Fact]
+    public async Task Compensar_tras_cambiar_de_tenant_solo_retira_la_copia_recien_creada()
+    {
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        IFileStorageService servicio = new DiskFileStorageService(
+            Options.Create(new DiskFileStorageServiceOptions { Ruta = _ruta }), null!, tenant,
+            _proteccion, new AlertaInerte(), NullLogger<DiskFileStorageService>.Instance,
+            PresupuestoAlMinimo(TimeSpan.FromSeconds(1)));
+        var anterior = await servicio.GuardarContenidoReservadoAsync([1], "anterior.pdf");
+        var (_, deshacer) = await servicio.GuardarReversibleAsync([2], "copia.pdf");
+        tenant.TenantId = Guid.NewGuid();
+        var otro = await servicio.GuardarContenidoReservadoAsync([3], "otro.pdf");
+        await deshacer();
+        FicherosEnDisco().Select(Path.GetFileName).Should().BeEquivalentTo(Path.GetFileName(anterior), Path.GetFileName(otro));
+    }
+
     private string[] FicherosEnDisco() =>
         Directory.Exists(_ruta) ? Directory.GetFiles(_ruta, "*", SearchOption.AllDirectories) : [];
 

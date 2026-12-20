@@ -218,6 +218,27 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task El_veredicto_manual_conserva_el_periodo_exigido_al_decidir_sin_otra_apertura()
+    {
+        var tenant = Guid.NewGuid();
+        _tipoEmpresa.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro.Id);
+        var requisito = plantilla.AnadirRequisito(_tipoEmpresa, null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, true, null,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        {
+            PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, 1)
+        });
+        foreach (var entidad in new EntidadConTenant[] { _contrato, _tipoEmpresa, plantilla, requisito })
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenant);
+        _plantillas.Agregar(plantilla);
+        _lector.Documentos[0] = Documento(_documento, soloConclusion: false, deTrabajador: false);
+        var comando = ComandoVeredicto() with { TipoDocumentoId = _tipoEmpresa.Id };
+        (await RegistrarVeredicto().Handle(comando, default)).EsExitoso.Should().BeTrue();
+        _veredictos.Lista.Single().CriterioOficial.Should().MatchRegex("^Rnt/2026-09/[A-F0-9]{64}$");
+    }
+
+    [Fact]
     public async Task Un_Documento_de_Empresa_toma_como_sujeto_la_Empresa_contratista_local_del_contrato()
     {
         var documento = Guid.NewGuid();
@@ -1004,6 +1025,64 @@ public partial class EvidenciasInboundTests
         ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible ?? _cliente],
             empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cola_solo_muestra_decisiones_firmes_previas_del_mismo_requisito_y_Trabajador(bool rechazo)
+    {
+        var comando = rechazo ? ComandoRechazo() : Comando();
+        (await Registrar().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var previa = _repositorio.Agregadas.Single();
+        var decision = previa.RechazadaEnUtc ?? previa.ValidadaEnUtc;
+        var actual = _lector.Documentos.Single() with
+        {
+            DocumentoId = Guid.NewGuid(),
+            TipoDocumentoNombre = _tipoFormacion.Nombre,
+            EvidenciaAnteriorId = previa.Id,
+            SubidoUtc = decision.AddMinutes(1)
+        };
+        _lector.Documentos.Clear();
+        _lector.Documentos.Add(actual);
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), TrabajadorId = Guid.NewGuid() });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), TipoDocumentoNombre = "Sin correspondencia" });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SoloConclusionAptitud = true });
+        _lector.Documentos.Add(actual with { DocumentoId = Guid.NewGuid(), SubidoUtc = decision, EvidenciaAnteriorId = null });
+
+        var cola = await Cola().Handle(new(), CancellationToken.None);
+
+        cola.Should().HaveCount(5);
+        cola.Single(d => d.DocumentoOrigenId == actual.DocumentoId).NuevaVersionEnRevision.Should().Be(!rechazo);
+        cola.Where(d => d.DocumentoOrigenId != actual.DocumentoId).Should().OnlyContain(d => !d.NuevaVersionEnRevision);
+        cola.Single(d => d.DocumentoOrigenId == actual.DocumentoId).Anteriores.Should().ContainSingle()
+            .Which.Should().Be(new AntecedenteValidacionInboundDto(decision, previa.Estado, previa.CausaRechazo, previa.FechaEmision));
+        cola.Where(d => d.DocumentoOrigenId != actual.DocumentoId).SelectMany(d => d.Anteriores).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_revalidacion_posterior_a_la_subida_no_se_anticipa_ni_arrastra_la_causa_anterior()
+    {
+        (await Registrar().Handle(ComandoRechazo(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var previa = _repositorio.Agregadas.Single();
+        var aceptada = previa.RechazadaEnUtc!.Value.AddHours(1);
+        previa.Validar(Guid.NewGuid(), aceptada);
+        var entreAmbas = _lector.Documentos.Single() with
+        {
+            DocumentoId = Guid.NewGuid(),
+            TipoDocumentoNombre = _tipoFormacion.Nombre,
+            SubidoUtc = aceptada.AddMinutes(-1)
+        };
+        var posterior = entreAmbas with { DocumentoId = Guid.NewGuid(), SubidoUtc = aceptada.AddMinutes(1) };
+        _lector.Documentos.Clear();
+        _lector.Documentos.Add(entreAmbas);
+        _lector.Documentos.Add(posterior);
+
+        var cola = await Cola().Handle(new(), CancellationToken.None);
+
+        cola.Single(d => d.DocumentoOrigenId == entreAmbas.DocumentoId).Anteriores.Should().BeEmpty();
+        cola.Single(d => d.DocumentoOrigenId == posterior.DocumentoId).Anteriores.Should().ContainSingle()
+            .Which.Should().Be(new AntecedenteValidacionInboundDto(aceptada, EstadoEvidenciaInbound.Aceptada, null, previa.FechaEmision));
+    }
+
     private async Task<bool> EnCola() =>
         (await Cola().Handle(new(), CancellationToken.None)).Any(d => d.DocumentoOrigenId == _documento);
 
@@ -1448,7 +1527,7 @@ public partial class EvidenciasInboundTests
 
     private ObtenerColaValidacionInboundQueryHandler ColaCon(
         AlcanceDatosServiceFalso alcance, string? rol = "GestorCae", PapelActivo papel = PapelActivo.TenantDeOrigen) =>
-        new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol), _lector,
+        new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol, _gestor), _lector,
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
             new VeredictosQueryContextFalso(_veredictos.Lista));
 

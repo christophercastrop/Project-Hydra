@@ -33,26 +33,43 @@ public class EliminarDocumentosCommandHandler(
             return Result.Fallo<ResultadoEliminacionLoteDto>(
                 Error.Crear("Documento.SinIdentidad", "No se pudo confirmar tu identidad. Vuelve a iniciar sesión e inténtalo de nuevo."));
 
-        var eliminados = 0;
+        var eliminados = new List<Guid>();
         var errores = new List<string>();
-        var idsEliminados = new List<Guid>();
 
-        foreach (var id in request.Ids)
+        foreach (var id in request.Ids.Distinct())
         {
             var documento = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
             if (documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
             {
-                errores.Add("Un documento ya no existía.");
+                errores.Add($"No se pudo borrar el documento {id} porque no está disponible.");
+                continue;
+            }
+
+            if (!DocumentoOperativo.Es(documento))
+            {
+                errores.Add($"No se pudo borrar el documento {id} porque está en el historial.");
                 continue;
             }
 
             documento.MarcarComoEliminado(usuarioId.Value);
-            eliminados++;
-            idsEliminados.Add(documento.Id);
+            // Cada baja tiene su propio guardado. Un conflicto descarta el seguimiento de ese intento.
+            try
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                eliminados.Add(id);
+            }
+            catch (DocumentoValidadoException)
+            {
+                documento.Restaurar();
+                errores.Add($"No se pudo borrar el documento {id} porque está en uso.");
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
+                documento.Restaurar();
+                errores.Add($"No se pudo borrar el documento {id} porque cambió durante el borrado.");
+            }
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return Result.Exito(new ResultadoEliminacionLoteDto(eliminados, errores, idsEliminados));
+        return Result.Exito(new ResultadoEliminacionLoteDto(eliminados.Count, errores, eliminados));
     }
 }

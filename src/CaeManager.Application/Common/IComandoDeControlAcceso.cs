@@ -14,7 +14,7 @@ namespace CaeManager.Application.Common;
 /// <item>Es un acto de portería: registrar el paso de una persona por un Centro.</item>
 /// <item>El handler exige <c>CapacidadInbound.ControlarAcceso</c> y, para el rol ControlAcceso, solo en un Centro que el Gestor
 /// CAE le asignó (<c>UsuarioControlAccesoCentro</c>); fuera de él deniega igual que sin capacidad. Este marcador abre el rol,
-/// no el Centro: el acotado lo pone el handler, por <c>ComprobadorCredencialEnCentro</c>.</item>
+/// no el Centro. El handler comprueba la asignación o la cartera también en la salida manual.</item>
 /// <item>No lee ni devuelve contratos, documentos ni validación (el rol no tiene <c>LeerInbound</c>).</item>
 /// </list>
 ///
@@ -23,7 +23,7 @@ namespace CaeManager.Application.Common;
 /// ControlAcceso, sin combinar con ningún otro.
 ///
 /// Sin miembros a propósito, igual que <see cref="IComandoDeAutoservicio"/>: la lista es explícita y la congela
-/// <c>ComandosDeControlAccesoInventariadosTests</c> (Architecture.Tests): hoy, <c>RegistrarEntradaCommand</c> y
-/// <c>RegistrarSalidaCommand</c>.
+/// <c>ComandosDeControlAccesoInventariadosTests</c> (Architecture.Tests) incluye la entrada, la salida con QR
+/// y la salida manual de una estancia abierta.
 /// </summary>
 public interface IComandoDeControlAcceso;

@@ -560,6 +560,7 @@ public class ObtenerInformePermanenciaQueryTests
     private sealed class BitacoraAccesoQueryContextFalso(List<RegistroAcceso> lista) : IBitacoraAccesoQueryContext
     {
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable());
+        public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) => throw new NotSupportedException();
     }
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound

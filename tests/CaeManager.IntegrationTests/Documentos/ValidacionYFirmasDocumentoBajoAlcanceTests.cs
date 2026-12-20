@@ -66,7 +66,7 @@ public class ValidacionYFirmasDocumentoBajoAlcanceTests : IAsyncLifetime
         contexto.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(
             documento.Id, PerfilDocumentoOficial.CorrienteTgss, NivelConfianzaDocumental.FirmaValidaSinRevocacion,
             "CSV-123", null, null, null, null, ResultadoCotejoDocumentoOficial.Coincide,
-            DecisionValidacionOficial.AutoValidado, "", [1, 2, 3]));
+            DecisionValidacionOficial.AutoValidado, ""));
         contexto.FirmasDigitalesDocumento.Add(new FirmaDigitalDocumento(
             documento.Id, 0, EstadoFirmaPdf.Valida, cadenaConfiable: true, ComprobacionRevocacion.EmbebidaLtv,
             "Emisor de prueba", "SN-1", esSelloDeOrgano: false, "Firmante de prueba", Nif, ahora,

@@ -409,7 +409,7 @@ public class AislamientoPorAgregadoTests : IAsyncLifetime
             () => new VerificacionDocumentoOficial(
                 documentoId, PerfilDocumentoOficial.CorrienteTgss, NivelConfianzaDocumental.FirmaValida,
                 "CEA123", "Q0000000J", "Organismo de Pruebas", new DateOnly(2026, 8, 1), "2026-07",
-                ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.AutoValidado, string.Empty, [1, 2, 3]),
+                ResultadoCotejoDocumentoOficial.Coincide, DecisionValidacionOficial.AutoValidado, string.Empty),
             async contexto => documentoId = await SembrarDocumentoAsync(contexto));
     }
 

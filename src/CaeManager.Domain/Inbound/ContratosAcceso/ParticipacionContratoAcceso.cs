@@ -46,6 +46,7 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 public class ParticipacionContratoAcceso : EntidadBase
 {
     public Guid ContratoAccesoId { get; private set; }
+    public Guid? ParticipacionPadreId { get; private set; }
 
     /// <summary>
     /// Es una copia del <see cref="ContratoAcceso.ClienteEmpresarialId"/> de su contrato, y la FK compuesta
@@ -166,13 +167,14 @@ public class ParticipacionContratoAcceso : EntidadBase
 
     internal ParticipacionContratoAcceso(Guid contratoAccesoId, Guid clienteEmpresarialId, Guid empresaContratistaId, DateOnly fechaAlta,
         TratamientoRequisitosReingreso? tratamiento = null, Guid? usuarioId = null, DateTime? ahoraUtc = null,
-        ParticipacionContratoAcceso? corteAnterior = null)
+        ParticipacionContratoAcceso? corteAnterior = null, Guid? participacionPadreId = null)
     {
         if (contratoAccesoId == Guid.Empty)
             throw new ArgumentException("La participación debe pertenecer a un contrato de acceso.", nameof(contratoAccesoId));
         ExigirContratistaValida(empresaContratistaId, clienteEmpresarialId);
 
         ContratoAccesoId = contratoAccesoId;
+        ParticipacionPadreId = participacionPadreId;
         ClienteEmpresarialId = clienteEmpresarialId;
         EmpresaContratistaId = empresaContratistaId;
         FechaAlta = fechaAlta;

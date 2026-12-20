@@ -95,6 +95,14 @@ public interface IFileStorageService
     /// llamador a distinguir un caso que le da igual.
     /// </summary>
     Task EliminarAsync(string identificador, CancellationToken cancellationToken = default);
+
+    /// <summary>Permite deshacer solo esta escritura hasta confirmar la transacción, aunque cambie el Tenant activo.</summary>
+    async Task<(string Clave, Func<Task> Deshacer)> GuardarReversibleAsync(
+        byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+    {
+        var clave = await GuardarContenidoReservadoAsync(contenido, nombreArchivoOriginal, cancellationToken);
+        return (clave, () => EliminarAsync(clave, CancellationToken.None));
+    }
 }
 
 /// <summary>El archivo almacenado pasa del tope que pidió quien lo abre (<see cref="IFileStorageService.AbrirHastaAsync"/>).</summary>

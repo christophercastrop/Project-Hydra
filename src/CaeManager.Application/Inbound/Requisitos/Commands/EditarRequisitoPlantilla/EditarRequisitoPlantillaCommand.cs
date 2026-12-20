@@ -32,7 +32,8 @@ public class EditarRequisitoPlantillaCommandValidator : AbstractValidator<Editar
 
 public class EditarRequisitoPlantillaCommandHandler(
     IPlantillaRequisitosRepository repositorio, ITipoDocumentoRepository tipos, ICatalogoBaseQueryContext catalogo,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    EscrituraHistorialRequisitos? escritura = null)
     : IRequestHandler<EditarRequisitoPlantillaCommand, Result>
 {
     public async Task<Result> Handle(EditarRequisitoPlantillaCommand request, CancellationToken cancellationToken)
@@ -52,6 +53,8 @@ public class EditarRequisitoPlantillaCommandHandler(
         var requisito = plantilla.Requisitos.FirstOrDefault(r => r.Id == request.RequisitoId);
         if (requisito is null)
             return Result.Fallo(PlantillaRequisitosErrores.NoEncontrada);
+        if (escritura?.LectoresCompatibles != true)
+            return Result.Fallo(EscrituraHistorialRequisitos.RelevoEnCurso);
 
         var (tipo, requisitoBase, error) = await CargaRequisito.CargarAsync(
             tipos, catalogo, requisito.TipoDocumentoId, requisito.RequisitoBaseId, cancellationToken);
@@ -60,7 +63,8 @@ public class EditarRequisitoPlantillaCommandHandler(
 
         try
         {
-            plantilla.EditarRequisito(request.RequisitoId, tipo!, requisitoBase, request.Atributos);
+            if (!plantilla.EditarRequisitoParaAltasPosteriores(request.RequisitoId, tipo!, requisitoBase, request.Atributos))
+                return Result.Exito();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {

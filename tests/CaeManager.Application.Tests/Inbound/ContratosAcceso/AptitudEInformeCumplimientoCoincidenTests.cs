@@ -452,7 +452,8 @@ public class AptitudEInformeCumplimientoCoincidenTests
             .EvaluarAsync(_centro.Id, null, CancellationToken.None);
         var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
                 _contratos, evidencias, _plantillasConsulta, _tipos, _centros, _empresas, new AlcanceDatosServiceFalso(),
-                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), new MediatorFalso { Respuesta = true })
+                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso(), new MediatorFalso { Respuesta = true },
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
             .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
             ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
 

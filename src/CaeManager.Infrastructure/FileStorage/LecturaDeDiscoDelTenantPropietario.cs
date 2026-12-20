@@ -14,6 +14,6 @@ namespace CaeManager.Infrastructure.FileStorage;
 internal sealed class LecturaDeDiscoDelTenantPropietario(DiskFileStorageService disco) : IAlmacenArchivosDelTenantPropietario
 {
     public Task<Stream> AbrirDelTenantPropietarioAsync(
-        string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default) =>
-        disco.AbrirDelTenantPropietarioAsync(identificador, tenantPropietarioId, cancellationToken);
+        string identificador, Guid tenantPropietarioId, CancellationToken cancellationToken = default, long? maximoBytes = null) =>
+        disco.AbrirDelTenantPropietarioAsync(identificador, tenantPropietarioId, cancellationToken, maximoBytes);
 }

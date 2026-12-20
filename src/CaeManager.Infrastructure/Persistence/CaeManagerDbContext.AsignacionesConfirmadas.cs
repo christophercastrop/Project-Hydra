@@ -26,7 +26,7 @@ public partial class CaeManagerDbContext
 
     async Task<IReadOnlyList<AsignacionIndividualConfirmada>> IContratosAccesoQueryContext.ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        bool cotejarIdentidad, Guid? evidenciaParaEmitir)
+        bool cotejarIdentidad, Guid? evidenciaParaEmitir, Guid[]? contratosVisibles)
     {
         var centro = new NpgsqlParameter("centro", NpgsqlDbType.Uuid) { Value = (object?)centroId ?? DBNull.Value };
         var trabajador = new NpgsqlParameter("trabajador", NpgsqlDbType.Uuid) { Value = (object?)trabajadorId ?? DBNull.Value };
@@ -49,7 +49,9 @@ public partial class CaeManagerDbContext
                 """;
         }
 
-        return await Database.SqlQuery<AsignacionIndividualConfirmada>(
-            consulta).ToListAsync(cancellationToken);
+        var filas = Database.SqlQuery<AsignacionIndividualConfirmada>(consulta);
+        if (contratosVisibles is not null)
+            filas = filas.Where(a => contratosVisibles.Contains(a.ContratoAccesoId));
+        return await filas.ToListAsync(cancellationToken);
     }
 }

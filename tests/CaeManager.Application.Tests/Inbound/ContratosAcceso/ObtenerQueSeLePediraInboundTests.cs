@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
@@ -137,6 +138,67 @@ public class ObtenerQueSeLePediraInboundTests
                 aptitud.Select(r => (r.TipoDocumentoId, Bloquean: r.Niveles.Count)).OrderBy(x => x.TipoDocumentoId),
                 $"lo que bloquea el acceso a {entidad} es lo que la aptitud valora, nivel por nivel");
         }
+    }
+
+    [Fact]
+    public async Task Comparar_perfiles_suma_solo_al_Trabajador_y_separa_los_niveles_del_mismo_documento()
+    {
+        var actividad = _plantillas.Plantillas.Single(p => p.ActividadId == _actividad.Id);
+        var extra = Tipo("Empresa en montaje", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        Requisito(actividad, extra);
+        var peticion = ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id) with
+        {
+            CompararPerfiles = new(new(RiesgoIds: [_riesgo.Id]), new([_actividad.Id, _actividad.Id]))
+        };
+        var resultado = (await Pedir(peticion)).Valor;
+        resultado.EmpresaContratista.Should().NotContain(r => r.TipoDocumentoId == extra.Id);
+        resultado.Trabajadores.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(_formacion.Id);
+        var cambios = resultado.Comparacion!;
+        cambios.Should().HaveCount(3);
+        var formacion = cambios.Single(r => r.TipoDocumentoId == _formacion.Id);
+        formacion.Actual!.Niveles.Should().ContainSingle();
+        formacion.Propuesto!.Niveles.Should().HaveCount(2);
+        formacion.NivelesAnadidos.Should().Be(1);
+        formacion.NivelesRetirados.Should().Be(0);
+        cambios.Single(r => r.TipoDocumentoId == _carne.Id).Actual.Should().BeNull();
+        cambios.Single(r => r.TipoDocumentoId == _arnes.Id).Propuesto.Should().BeNull();
+
+        var comun = (await Pedir(peticion with { ActividadIds = [_actividad.Id] })).Valor;
+        comun.EmpresaContratista.Should().Contain(r => r.TipoDocumentoId == extra.Id);
+        comun.Comparacion!.Single(r => r.TipoDocumentoId == _formacion.Id).NivelesAnadidos.Should().Be(0);
+        comun.Comparacion!.Single(r => r.TipoDocumentoId == _carne.Id).Actual.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Comparar_perfiles_no_admite_contrato_guardado_ni_catalogo_invalido_ni_perdida_de_cartera()
+    {
+        var valida = ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id) with
+        {
+            CompararPerfiles = new(new(), new([_actividad.Id]))
+        };
+        var validador = new ObtenerQueSeLePediraInboundQueryValidator();
+        validador.Validate(valida).IsValid.Should().BeTrue();
+        foreach (var invalida in new[]
+        {
+            valida with { ContratoAccesoId = _contrato.Id, CentroId = null },
+            valida with { CompararPerfiles = new(new(), new(RiesgoIds: Enumerable.Repeat(_riesgo.Id, 101).ToList())) },
+            valida with { CompararPerfiles = new(null!, new()) }
+        })
+        {
+            validador.Validate(invalida).IsValid.Should().BeFalse();
+            (await Pedir(invalida)).Error.Codigo.Should().Be("QueSeLePedira.ComparacionNoValida");
+        }
+        var ausente = valida with { CompararPerfiles = new(new([Guid.NewGuid()]), new()) };
+        (await Pedir(ausente)).Error.Codigo.Should().Be("QueSeLePedira.ActividadORiesgoNoValido");
+        var centros = new List<Guid> { _centro.Id };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: centros);
+        (await Pedir(valida, alcance: cartera, invalidador: new RetirarCentro(centros))).Error.Codigo.Should().Be("QueSeLePedira.NoEncontrado");
+        centros.Should().BeEmpty();
+    }
+
+    private sealed class RetirarCentro(List<Guid> centros) : IInvalidadorAlcance
+    {
+        public void Invalidar() => centros.Clear();
     }
 
     [Fact]
@@ -572,12 +634,14 @@ public class ObtenerQueSeLePediraInboundTests
         dto.EmpresaContratista.Concat(dto.Trabajadores).Single(r => r.Nombre == nombre).Efecto;
 
     private async Task<Result<QueSeLePediraInboundDto>> Pedir(
-        ObtenerQueSeLePediraInboundQuery peticion, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null)
+        ObtenerQueSeLePediraInboundQuery peticion, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
+        IInvalidadorAlcance? invalidador = null)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerQueSeLePediraInboundQueryHandler(
             _contratos, _plantillasConsulta, _tipos, _centros, _catalogo, alcance ?? new AlcanceDatosServiceFalso(),
-            puerta ?? new AutorizacionInboundQuePermite());
+            puerta ?? new AutorizacionInboundQuePermite(), invalidador ?? new InvalidadorAlcanceInerte(),
+            new Configuracion.TenantActualFijo(Guid.NewGuid()), new CurrentUserServiceFalso(_usuario));
         return await handler.Handle(peticion, CancellationToken.None);
     }
 

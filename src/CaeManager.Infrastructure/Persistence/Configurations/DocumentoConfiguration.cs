@@ -54,6 +54,8 @@ public class DocumentoConfiguration : IEntityTypeConfiguration<Documento>
         // que las une es una vista de solo lectura que valida la coherencia al
         // leer, no una tercera columna.
         builder.Property(d => d.EstadoVigencia).HasConversion<int>();
+        // Durante el relevo solo el código que sabe compensar una firma rechazada solicita el cotejo.
+        builder.Property<bool?>("ComprobarCondicionesInbound");
         builder.Ignore(d => d.Vigencia);
 
         builder.Property(d => d.MotivoSustitucion).HasConversion<int?>();

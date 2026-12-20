@@ -17,10 +17,23 @@ internal sealed class PublicadorCumplimientoInbound(CaeManagerDbContext contexto
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .Where(c => c.Participaciones.Any(p => p.TenantContratistaId != null)).Select(c => c.Id);
         var materializados = contexto.EstadosCumplimientoInbound.Where(e => e.Estado != null).Select(e => e.ContratoAccesoId);
-        var contratos = await activos.Union(materializados).ToListAsync(cancellationToken);
+        // Durante el relevo una ranura anterior puede haber publicado ya el día con la valoración
+        // conjunta. Solo esos contratos necesitan otra clave para que se reevalúen por Tenant TEC.
+        var contratos = await activos.Union(materializados)
+            .Select(id => new
+            {
+                Id = id,
+                OrigenDistinto = contexto.ParticipacionesContratoAcceso.Any(p =>
+                    p.ContratoAccesoId == id && p.TenantContratistaId != null && !p.EstaEliminado
+                    && p.FechaAlta <= hoy && (p.Estado == EstadoParticipacionContrato.Activa
+                        || (p.Estado == EstadoParticipacionContrato.Retirada && hoy < p.FechaRetirada))
+                    && contexto.EvidenciasInbound.Any(e => e.ContratoAccesoId == id && e.TenantOrigenId != p.TenantContratistaId))
+            }).ToListAsync(cancellationToken);
         foreach (var lote in contratos.Chunk(500))
         {
-            var eventos = lote.Select(id => new RecalcularCumplimientoInbound(id, $"dia:{hoy.DayNumber}:{id:N}")).ToList();
+            var eventos = lote.Select(c => new RecalcularCumplimientoInbound(c.Id, c.OrigenDistinto
+                ? $"dia:origen-2:{hoy.DayNumber}:{c.Id:N}"
+                : $"dia:{hoy.DayNumber}:{c.Id:N}")).ToList();
             var registrados = await claves.YaRegistradasAsync(RecalcularCumplimientoInbound.TipoEstable,
                 eventos.Select(e => e.ClaveIdempotencia).ToList(), cancellationToken);
             foreach (var evento in eventos.Where(e => !registrados.Contains(e.ClaveIdempotencia)))

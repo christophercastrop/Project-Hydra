@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Persistence;
@@ -17,6 +18,20 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
     : FuncionesLecturaDocumentalInbound, ILectorDocumentosInbound
 {
     internal int TamanoLote { get; init; } = 4096;
+    private bool ConCadenaCompleta { get; init; }
+
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+        IReadOnlyCollection<Guid> contratoAccesoIds, bool conCadenaCompleta, CancellationToken cancellationToken)
+    {
+        ExigirFueraDeTransaccion();
+        // El modo de lectura pertenece a esta operación, incluidos sus reintentos, nunca al circuito.
+        var lectura = new LectorDocumentosInboundEnBase(dbContext)
+        {
+            TamanoLote = TamanoLote,
+            ConCadenaCompleta = conCadenaCompleta
+        };
+        return lectura.DocumentosAutorizadosAsync(contratoAccesoIds, cancellationToken);
+    }
 
     public async Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
@@ -30,13 +45,16 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
     public async Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
         ExigirFueraDeTransaccion();
-        var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);
+        var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados_v2({contratoAccesoId})").ToListAsync(cancellationToken);
 
         return filas
             .Select(d => new DocumentoInboundDto(
                 d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
                 d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
-                d.SubidoPorQuienLee, d.SubidoUtc))
+                d.SubidoPorQuienLee, d.SubidoUtc)
+            {
+                EvidenciaAnteriorId = d.EvidenciaAnteriorId
+            })
             .ToList();
     }
 
@@ -70,7 +88,8 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
         foreach (var lote in vigentes.Chunk(tamanoLote))
-            filas.AddRange(await dbContext.FromExpression(Originales(lote)).ToListAsync(cancellationToken));
+            filas.AddRange(await dbContext.FromExpression(ConCadenaCompleta ? OriginalesConCadena(lote) : Originales(lote))
+                .ToListAsync(cancellationToken));
         if (transaccion is not null)
             await transaccion.CommitAsync(cancellationToken);
 
@@ -86,6 +105,26 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         return fila.SingleOrDefault() is { } a
             ? new ArchivoInboundDto(a.DocumentoId, a.TenantPropietarioId, a.ArchivoUrl, a.SoloConclusionAptitud)
             : null;
+    }
+
+    public async Task<(ArchivoInboundDto Archivo, LecturaOficialSombra? Lectura)?> AperturaSombraAsync(
+        Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default)
+    {
+        ExigirFueraDeTransaccion();
+        var fila = await dbContext.Database.SqlQuery<FilaSombra>($"SELECT * FROM public.app_inbound_apertura_sombra({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);
+        if (fila.SingleOrDefault() is not { } a)
+            return null;
+
+        var archivo = new ArchivoInboundDto(a.DocumentoId, a.TenantPropietarioId, a.ArchivoUrl, a.SoloConclusionAptitud);
+        LecturaOficialSombra? lectura = null;
+        if (a.Huella is { } huella && a.AnalizadaEnUtc is { } fecha
+            && Enum.TryParse<PerfilDocumentoOficial>(a.Perfil, out var perfil) && perfil.ToString() == a.Perfil
+            && Enum.TryParse<NivelConfianzaDocumental>(a.Confianza, out var confianza) && Enum.IsDefined(confianza)
+            && confianza.ToString() == a.Confianza
+            && Enum.TryParse<ResultadoCotejoDocumentoOficial>(a.Cotejo, out var cotejo) && Enum.IsDefined(cotejo)
+            && cotejo.ToString() == a.Cotejo)
+            lectura = new(a.TenantPropietarioId, a.DocumentoId, huella, perfil, fecha, confianza, cotejo, a.Emision, a.Periodo);
+        return (archivo, lectura);
     }
 
     // La traza de AccesosLecturaInbound la inserta la propia función en la sentencia que da la lectura. Dentro de una
@@ -128,9 +167,21 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         // (migración MarcaInboundSubidoPorQuienLee); ningún identificador de usuario del Tenant propietario sale de ella.
         public bool SubidoPorQuienLee { get; init; }
         public DateTime SubidoUtc { get; init; }
+        public Guid? EvidenciaAnteriorId { get; init; }
     }
 
-    private sealed class FilaArchivo
+    private sealed class FilaSombra : FilaArchivo
+    {
+        public string? Huella { get; init; }
+        public string? Perfil { get; init; }
+        public DateTime? AnalizadaEnUtc { get; init; }
+        public string? Confianza { get; init; }
+        public string? Cotejo { get; init; }
+        public DateOnly? Emision { get; init; }
+        public string? Periodo { get; init; }
+    }
+
+    private class FilaArchivo
     {
         public Guid DocumentoId { get; init; }
         public Guid TenantPropietarioId { get; init; }

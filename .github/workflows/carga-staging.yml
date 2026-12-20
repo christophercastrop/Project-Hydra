@@ -68,7 +68,7 @@ env:
 jobs:
   carga:
     name: Carga progresiva contra staging
-    # Solo desde main: el job usa VPS_SSH_KEY_STAGING, y un workflow_dispatch lanzado
+    # Solo desde main: el job usa VPS_SSH_KEY, y un workflow_dispatch lanzado
     # desde otra rama ejecutaría el YAML de esa rama con el secreto.
     if: github.ref == 'refs/heads/main'
     # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
@@ -89,7 +89,7 @@ jobs:
       - name: Preparar clave SSH
         run: |
           install -m 600 -D /dev/null ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY_STAGING }}" > ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
           # Clave de host FIJADA, no aprendida (mismo criterio que deploy.yml).
           echo "$VPS_HOST_KEY" >> ~/.ssh/known_hosts
 

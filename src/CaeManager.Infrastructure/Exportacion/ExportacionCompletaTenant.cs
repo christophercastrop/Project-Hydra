@@ -71,6 +71,13 @@ namespace CaeManager.Infrastructure.Exportacion;
 /// </summary>
 public static class ExportacionCompletaTenant
 {
+    // Los módulos aportan filtros para el mismo recorrido por tipo, tanto en el proceso de fondo como en la CLI.
+    private static readonly IReadOnlyDictionary<Type, ILecturaExportacionTenant> Lecturas =
+        typeof(ExportacionCompletaTenant).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && typeof(ILecturaExportacionTenant).IsAssignableFrom(t))
+            .Select(t => (ILecturaExportacionTenant)Activator.CreateInstance(t)!)
+            .ToDictionary(l => l.Entidad);
+
     public const string Argumento = "--exportar-tenant";
     public const string ArgumentoSolicitante = "--solicitante";
     public const string ArgumentoDestino = "--destino";
@@ -126,6 +133,10 @@ public static class ExportacionCompletaTenant
     private static readonly IReadOnlyDictionary<string, string> NoIncluido = new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
         [NoIncluidoActividadSoporte] = MotivoActividadSoporte,
+        ["PropuestasSubcontratacionTec"] =
+            "La consulta de propuestas requiere una sesión del Administrador del Tenant TEC. La exportación se ejecuta sin esa sesión.",
+        ["Observaciones en sombra pendientes de decisión humana"] =
+            "Para preservar la revisión ciega, las propuestas se mantienen ocultas hasta que se aplica o se descarta un veredicto posterior para cada copia del PDF. En el mismo contrato, cuenta el veredicto del documento original o de cualquiera de los que lo hayan sustituido, incluso tras varias renovaciones.",
         ["TareaAsistente, TurnoTareaAsistente, PasoTareaAsistente"] =
             "RLS las acota a la persona que las creó; la exportación corre sin sesión de usuario y no las ve.",
         ["Asignaciones de Operación y de Cartera, encargos, solicitudes y propuestas de cartera"] =
@@ -194,7 +205,8 @@ public static class ExportacionCompletaTenant
             .Where(t => t.BaseType is null && !t.IsOwned() && t.FindPrimaryKey() is not null &&
                         t.GetTableName() is not null && !t.HasSharedClrType &&
                         typeof(EntidadConTenant).IsAssignableFrom(t.ClrType) && !AcotadasALaPersona.Contains(t.ClrType.Name) &&
-                        !RegistroDeSeguridadDeTalveg.Contains(t.ClrType.Name))
+                        !RegistroDeSeguridadDeTalveg.Contains(t.ClrType.Name) &&
+                        t.ClrType.Name != "PropuestaSubcontratacionTec")
             .OrderBy(t => t.ClrType.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -533,8 +545,12 @@ public static class ExportacionCompletaTenant
         escritor.WriteEndObject();
     }
 
-    private static IAsyncEnumerable<object> Leer(CaeManagerDbContext contexto, Type tipo, Guid tenantId) =>
-        (IAsyncEnumerable<object>)LeerConjuntoGenerico.MakeGenericMethod(tipo).Invoke(null, [contexto, tenantId])!;
+    private static IAsyncEnumerable<object> Leer(CaeManagerDbContext contexto, Type tipo, Guid tenantId)
+    {
+        if (Lecturas.TryGetValue(tipo, out var lectura))
+            return lectura.Leer(contexto, tenantId);
+        return (IAsyncEnumerable<object>)LeerConjuntoGenerico.MakeGenericMethod(tipo).Invoke(null, [contexto, tenantId])!;
+    }
 
     private static IAsyncEnumerable<object> LeerConjunto<T>(CaeManagerDbContext contexto, Guid tenantId) where T : EntidadConTenant =>
         ConsultaDeTenant<T>(contexto, tenantId).AsAsyncEnumerable();

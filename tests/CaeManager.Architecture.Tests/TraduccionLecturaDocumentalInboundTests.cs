@@ -21,8 +21,8 @@ public class TraduccionLecturaDocumentalInboundTests
     [Theory]
     [InlineData("ContratosVigentes", "app_inbound_autorizacion_del_contrato", 1)]
     [InlineData("ContratosVigentes", "app_inbound_autorizacion_del_contrato", 23)]
-    [InlineData("Originales", "app_inbound_documentos_autorizados", 1)]
-    [InlineData("Originales", "app_inbound_documentos_autorizados", 23)]
+    [InlineData("Originales", "app_inbound_documentos_autorizados_v2", 1)]
+    [InlineData("Originales", "app_inbound_documentos_autorizados_v2", 23)]
     public void La_lectura_agrupada_se_traduce_con_un_parametro_por_contrato(string forma, string funcion, int contratos)
     {
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()

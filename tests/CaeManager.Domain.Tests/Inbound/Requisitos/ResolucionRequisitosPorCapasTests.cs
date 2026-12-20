@@ -1,5 +1,7 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
@@ -43,6 +45,75 @@ public class ResolucionRequisitosPorCapasTests
         string? pais = null) =>
         ResolucionRequisitosPorCapas.Resolver(
             capas, Contrato, pais, excepciones ?? [], equivalencias ?? [], ajustes ?? [], entidad, sujeto, tipoContratacion, Hoy);
+
+    [Fact]
+    public void La_previa_suma_puesto_actividad_y_riesgo_sin_repetir_documento_ni_nivel_compartido()
+    {
+        var actividad = new ActividadCatalogo("montaje", "Montaje");
+        var riesgo = RiesgoCatalogo.Nuevo("altura", "Altura");
+        var puesto = PuestoCatalogo.Nuevo("electricidad", "Electricidad");
+        var tce = Guid.NewGuid();
+        var lectura = new PerfilLeidoParaSimulacion(tce, Contrato, Guid.NewGuid(), Guid.NewGuid(),
+            puesto.Id, [actividad.Id], [riesgo.Id]);
+        var tipo = Tipo();
+        var oficio = Sellar(PlantillaRequisitos.ParaPuesto(puesto), tce);
+        var porActividad = Sellar(PlantillaRequisitos.ParaActividad(actividad), tce);
+        var porRiesgo = Sellar(PlantillaRequisitos.ParaRiesgo(riesgo), tce);
+        var otro = Sellar(PlantillaRequisitos.ParaPuesto(puesto), Guid.NewGuid());
+        var comun = Sellar(porActividad.AnadirRequisito(tipo, null, Basicos), tce);
+        var individual = Sellar(oficio.AnadirRequisito(tipo, null, Basicos with { BloqueaAcceso = true }), tce);
+        Sellar(porRiesgo.AnadirRequisito(tipo, null, Basicos), tce);
+        Sellar(otro.AnadirRequisito(Tipo(), null, Basicos), otro.TenantId);
+
+        RequisitoEfectivo Simular(params ExcepcionRequisito[] excepciones) =>
+            ResolucionRequisitosPorCapas.SimularParaTrabajador([EnCapa(porActividad, comun)], tce, Contrato, 0,
+                lectura.TenantTecId, lectura.TrabajadorId, null, Hoy, lectura, [], [oficio, porActividad, porRiesgo, otro],
+                excepciones, [], []).Single();
+
+        Simular().CubreNiveles.Should().Be(3);
+        Simular().BloqueaAcceso.Should().BeTrue();
+        var exceptuado = Simular(Sellar(NoAplica(individual, lectura.TrabajadorId), tce));
+        exceptuado.CubreNiveles.Should().Be(2);
+        exceptuado.BloqueaAcceso.Should().BeFalse();
+        porRiesgo.Retirar();
+        Simular().CubreNiveles.Should().Be(2);
+    }
+
+    [Fact]
+    public void La_correccion_solo_sustituye_el_perfil_del_contrato_desde_su_vigencia_y_con_lectura()
+    {
+        var tce = Guid.NewGuid();
+        var tec = Guid.NewGuid();
+        var persona = Guid.NewGuid();
+        var oficina = PuestoCatalogo.Nuevo("oficina", "Oficina");
+        var obra = PuestoCatalogo.Nuevo("obra", "Obra");
+        var lectura = new PerfilLeidoParaSimulacion(tce, Contrato, tec, persona, oficina.Id, [], []);
+        var plantilla = Sellar(PlantillaRequisitos.ParaPuesto(obra), tce);
+        Sellar(plantilla.AnadirRequisito(Tipo(), null, Basicos), tce);
+        var comun = Sellar(_centro.AnadirRequisito(Tipo(), null, Basicos), tce);
+        var primera = Sellar(CorreccionPerfilTrabajador.Corregir(Contrato, tec, persona, obra, [], [], Hoy), tce);
+        var segunda = Sellar(primera.Cambiar(oficina, [], [], Hoy), tce);
+        var ajena = Sellar(CorreccionPerfilTrabajador.Corregir(Guid.NewGuid(), tec, persona, oficina, [], [], Hoy), tce);
+
+        IReadOnlyList<RequisitoEfectivo> Simular(PerfilLeidoParaSimulacion? perfil, DateOnly dia) =>
+            ResolucionRequisitosPorCapas.SimularParaTrabajador([EnCapa(_centro, comun)], tce, Contrato, 0,
+                tec, persona, null, dia, perfil, [ajena, segunda, primera], [plantilla], [], [], []);
+
+        Simular(lectura, Hoy).Should().HaveCount(2);
+        Simular(lectura, Hoy.AddDays(1)).Should().ContainSingle();
+        Simular(null, Hoy).Should().ContainSingle().Which.Niveles.Single().Requisito.Should().Be(comun);
+        var cruzada = () => Simular(lectura with { TrabajadorId = Guid.NewGuid() }, Hoy);
+        cruzada.Should().Throw<ArgumentException>();
+        var mismoTenant = () => ResolucionRequisitosPorCapas.SimularParaTrabajador([], tce, Contrato, 0,
+            tce, persona, null, Hoy, lectura with { TenantTecId = tce }, [], [], [], [], []);
+        mismoTenant.Should().Throw<ArgumentException>();
+    }
+
+    private static T Sellar<T>(T entidad, Guid tenant) where T : EntidadConTenant
+    {
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenant);
+        return entidad;
+    }
 
     [Fact]
     public void La_resolucion_del_contrato_no_reparte_el_nivel_por_puesto()

@@ -24,5 +24,17 @@ public class ActividadContratoRepository(CaeManagerDbContext dbContext) : IActiv
     public Task<ActividadContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ActividadesContrato.FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
 
+    public Task<ActividadContrato?> ReleerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var seguida = dbContext.ChangeTracker.Entries<ActividadContrato>().SingleOrDefault(e => e.Entity.Id == id);
+        if (seguida is not null)
+        {
+            if (seguida.State != EntityState.Unchanged)
+                throw new InvalidOperationException("La actividad tiene cambios sin guardar y no se puede releer.");
+            seguida.State = EntityState.Detached;
+        }
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
+
     public void Agregar(ActividadContrato actividad) => dbContext.ActividadesContrato.Add(actividad);
 }

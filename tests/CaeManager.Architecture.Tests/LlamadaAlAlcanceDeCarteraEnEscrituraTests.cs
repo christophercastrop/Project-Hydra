@@ -242,6 +242,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // Asignaciones confirmables, PR 2: la cartera del contrato antes de llamar a la función, que exige que la asignación sea suya.
         "ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler",
         // B-29: publicar la Información del Centro y una versión nueva comprueban el Centro con CentroParaGestionVisibleAsync.
+        "FormulariosCentro.PublicarFormularioCentroCommandHandler",
+        "FormulariosCentro.RetirarFormularioCentroCommandHandler",
+        "InformacionCentro.ConfigurarCuestionarioInduccionCommandHandler",
         "InformacionCentro.PublicarInformacionCentroCommandHandler",
         "InformacionCentro.PublicarVersionInformacionCentroCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
@@ -259,6 +262,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // del actor que sostenga la credencial; revocar, si ya no la sostiene ninguno, uno de la cartera con evidencia Aceptada
         // (SujetoAcreditable.AccionesAsync, R4-01; ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del
         // contrato, en la consulta).
+        "AccesoFisico.ConfigurarMatrizConcurrenciaCentroCommandHandler",
+        "AccesoFisico.GestionarSucesoCentroCommandHandler",
+        "AccesoFisico.PlanificarCentroCommandHandler",
         "AccesoFisico.EmitirCredencialCommandHandler",
         "AccesoFisico.RegenerarCredencialCommandHandler",
         "AccesoFisico.RevocarCredencialCommandHandler",
@@ -266,6 +272,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // Control de acceso, sin cartera, por su Centro asignado (ComprobadorCredencialEnCentro).
         "AccesoFisico.RegistrarEntradaCommandHandler",
         "AccesoFisico.RegistrarSalidaCommandHandler",
+        "AccesoFisico.RegistrarSalidaManualCommandHandler",
         // CarteraReglasAviso exige cartera de gestión y, para escribir sobre una regla existente,
         // visibilidad de todos los Centros de Trabajo a los que se aplica la regla.
         "ReglasAviso.GuardarReglaAvisoInboundCommandHandler",
@@ -276,6 +283,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.ValidarEvidenciaInboundCommandHandler",
         // B-22: el veredicto previo y su Deshacer, con la misma autoridad (LecturaInboundAutoridad) por el contrato del veredicto.
         "ContratosAcceso.RegistrarVeredictoInboundCommandHandler",
+        "ContratosAcceso.DecidirRevalidacionInboundCommandHandler",
+        "ContratosAcceso.AplicarEdicionGeneralCommandHandler",
         "ContratosAcceso.DeshacerVeredictoInboundCommandHandler",
         "ContratosAcceso.MaterializarVeredictosInboundCommandHandler",
         // Plantillas de requisitos del Tenant TCE (Inbound B-14): PlantillaRequisitosAutorizacion, por el Centro (cartera de
@@ -296,6 +305,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.CambiarAjusteRequisitoContratoCommandHandler",
         "Requisitos.CrearAjusteRequisitoContratoCommandHandler",
         "ContratosAcceso.AnadirActividadContratoCommandHandler",
+        "ContratosAcceso.GestionarExcepcionAccesoCommandHandler",
+        "ContratosAcceso.GestionarRiesgoContratoCommandHandler",
         "ContratosAcceso.QuitarActividadContratoCommandHandler",
 
         // Proyectos
@@ -349,6 +360,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Trabajadores.EliminarTrabajadorCommandHandler",
         "Trabajadores.EliminarTrabajadoresCommandHandler",
         "Trabajadores.FijarDelegacionEmpresaYOficioTrabajadorCommandHandler",
+        "Trabajadores.ImportarTrabajadoresTecCommandHandler",
         "Trabajadores.GuardarNotaInternaTrabajadorCommandHandler",
         "Trabajadores.ResolverDeteccionAusenteCommandHandler",
         "Trabajadores.ResolverDeteccionNuevoCommandHandler",
@@ -547,6 +559,19 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "mismo motivo que CrearTarifaClienteCommandHandler", Guardas: TarifasPorRol),
 
         // ── Configuración del Tenant, no filas de una cartera ───────────────────────────────────
+        ["AutorizacionesLectura.SubirDocumentoRequerimientoTecCommandHandler"] = new(
+            "La subida requiere Administrador del Tenant TEC y delega la cartera en CrearDocumentoCommand o RenovarDocumentoCommand.",
+            Guardas: [new(typeof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad),
+                nameof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad.EsAdministradorAsync))]),
+        ["FormulariosCentro.SubirFormularioCentroTecCommandHandler"] = new(
+            "La devolución permanece en la Empresa propia del Tenant TEC. Exige Administrador de Tenant y ParticipanteTec.",
+            Guardas: [new(typeof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad),
+                nameof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad.EsAdministradorAsync))]),
+        ["FormulariosCentro.GenerarFormularioCentroTecCommandHandler"] = new(
+            "La copia pertenece al Tenant TEC. Solo su Administrador de Tenant con ParticipanteTec puede generarla " +
+            "para la Empresa propia y las asignaciones confirmadas del contrato según X-2 y X-7.",
+            Guardas: [new(typeof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad),
+                nameof(CaeManager.Application.Inbound.AutorizacionesLectura.AutorizacionLecturaAutoridad.EsAdministradorAsync))]),
         ["InformacionCentro.AcusarInformacionCentroCommandHandler"] = new(
             "lado del Tenant TEC (B-29): el acuse es del Tenant TCE y lo escribe la función definer con el Tenant TEC, el usuario y " +
             "el Tenant de origen del contexto firmado; su alcance es la lectura efectiva de hoy en un contrato de acceso del Centro, " +
@@ -654,7 +679,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 54;
+    private const int MaximoDeExentos = 57;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;
@@ -679,15 +704,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         ["ContactosSeguridad"] =
             "contacto de seguridad del Tenant beneficiario: lo propone su Administrador para toda la organización y lo " +
             "valida un Actor de Plataforma TALVEG; no escribe filas de una cartera",
-        ["AutorizacionesLectura"] =
-            "autorización de lectura documental que el Tenant de la Empresa contratista concede al Tenant del Cliente " +
-            "empresarial (Inbound M1): plano de Propiedad, solo rol Administrador (AutorizacionLecturaAutoridad), cuyo " +
-            "alcance es null (sin restricción de cartera); ninguna fila con cartera. La subida a un requerimiento (demo " +
-            "P2, SubirDocumentoRequerimientoTecCommand) sí escribe un Documento, pero lo delega por el mediador en " +
-            "CrearDocumentoCommand o RenovarDocumentoCommand, cuyos handlers comprueban la cartera. Vale SOLO mientras la autoridad sea " +
-            "únicamente Administrador: si DN-2 la amplía a un rol con cartera, la característica sale de esta lista. Lo " +
-            "ata EscriturasSobreEntidadesConCarteraTests.La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
         ["ConsentimientoLectura"] =
+            "Las propuestas de subcontratación son del Tenant TEC y requieren su Administrador con cuenta propia " +
+            "por AutoridadDecisionTenantTec. No conceden acceso a datos de otro Tenant. También incluye el " +
             "consentimiento único de lectura documental del Tenant TEC y revocación de la lectura de un Tenant TCE (B-09b): " +
             "plano de Propiedad, con la misma autoridad que AutorizacionesLectura (AutorizacionLecturaAutoridad, solo rol " +
             "Administrador, alcance null); escriben ConsentimientosLecturaDocumental y RevocacionesLecturaTenantTce, que no " +
@@ -903,7 +922,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// la añada decida si comprueba la cartera o amplía el motivo, y actualice la lista.
     /// </summary>
     [Fact]
-    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_nueve_escrituras_de_hoy()
+    public void La_exencion_de_ConsentimientoLectura_cubre_solo_las_escrituras_de_cuenta_propia_inventariadas()
     {
         const string carpeta = "CaeManager.Application.Inbound.ConsentimientoLectura";
         var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
@@ -925,12 +944,13 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
                 "DarConsentimientoLecturaCommandHandler",
                 "DecidirContratoAccesoTecCommandHandler",
                 "DecidirTenantTceCommandHandler",
+                "GestionarPropuestaSubcontratacionTecCommandHandler",
                 "RestablecerLecturaTenantTceCommandHandler",
                 "RetirarTrabajadorContratoAccesoCommandHandler",
                 "RevocarConsentimientoLecturaCommandHandler",
                 "RevocarLecturaTenantTceCommandHandler",
             ],
-            "la exención por carpeta de ConsentimientoLectura se justificó para estas nueve escrituras; una nueva tiene " +
+            "la exención por carpeta de ConsentimientoLectura se justificó para estas escrituras; una nueva tiene " +
             "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
     }
 

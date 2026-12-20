@@ -17,7 +17,6 @@ public class SoporteSinJsonSensiblesTests : IAsyncLifetime
     [InlineData("SELECT \"ExtraccionJson\" FROM \"ExtraccionesIaCache\"")]
     [InlineData("SELECT \"Id\" FROM \"SolicitudesConexionMicrosoft365\"")]
     [InlineData("SELECT \"CodigoVerificacion\" FROM \"VerificacionesDocumentoOficial\"")]
-    [InlineData("SELECT \"HuellaOriginalSha256\" FROM \"VerificacionesDocumentoOficial\"")]
     [InlineData("SELECT * FROM \"VerificacionesDocumentoOficial\"")]
     [InlineData("SELECT \"PayloadCrudo\" FROM \"EventosWebhook\"")]
     [InlineData("SELECT * FROM \"EventosWebhook\"")]
@@ -56,11 +55,11 @@ public class SoporteSinJsonSensiblesTests : IAsyncLifetime
 
     /// <summary>Contra el catálogo: una columna que falte en el GRANT dejaría en 42501 a las proyecciones.</summary>
     [Theory]
-    [InlineData("VerificacionesDocumentoOficial", "CodigoVerificacion", "HuellaOriginalSha256")]
+    [InlineData("VerificacionesDocumentoOficial", "CodigoVerificacion")]
     [InlineData("EventosWebhook", "PayloadCrudo")]
     [InlineData("LotesGeneracionDocumento", "ContextoJson")]
     [InlineData("ExtraccionesIaCache", "ExtraccionJson")]
-    public async Task Soporte_lee_todas_las_columnas_salvo_las_retiradas(string tabla, params string[] retiradas)
+    public async Task Soporte_lee_todas_las_columnas_salvo_la_retirada(string tabla, string retirada)
     {
         await using var conexion = new NpgsqlConnection(_cadenaConexion);
         await conexion.OpenAsync();
@@ -81,7 +80,7 @@ public class SoporteSinJsonSensiblesTests : IAsyncLifetime
                 legibles.Add(lector.GetString(0));
         }
 
-        todas.Should().Contain(retiradas, "control del instrumento: las columnas existen");
-        legibles.Should().BeEquivalentTo(todas.Except(retiradas));
+        todas.Should().Contain(retirada, "control del instrumento: la columna existe");
+        legibles.Should().BeEquivalentTo(todas.Where(c => c != retirada));
     }
 }

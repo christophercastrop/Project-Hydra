@@ -39,6 +39,10 @@ Auditoria.Queries :: ObtenerRegistroAuditoriaPorIdQueryHandler[Auditoria.Queries
 # campos lleva el carne), no filas de una cartera. Decide la capacidad LeerInbound de IAutorizacionInbound y el lado de gestion;
 # escribirla exige AlcanzaElTenantEnteroAsync (CrearOActualizarPlantillaCredencialCommandHandler).
 Inbound.AccesoFisico.PlantillasCredencial :: ObtenerPlantillaCredencialQueryHandler[Inbound.AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQuery] = 1
+# Solo compone la copia de ObtenerPresentesAhoraDelCentroQuery, que comprueba Centro y cartera antes y después de la traza.
+Inbound.AccesoFisico.Presentes :: ObtenerListaEvacuacionDelCentroQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerListaEvacuacionDelCentroQuery] = 1
+# ObtenerPresentesAhoraEnPorteriaQuery comprueba el Centro asignado o la cartera en las dos lecturas de la copia de portería.
+Inbound.AccesoFisico.Presentes :: ObtenerListaEvacuacionEnPorteriaQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerListaEvacuacionEnPorteriaQuery] = 1
 Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura :: ObtenerAutorizacionesLecturaQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQuery] = 1
 # Fue el gate del grupo «Mis Clientes» del menu (Tenant TEC, D6) hasta la opcion A del bloqueo de usabilidad n.º 4
 # (2026-12-05), que lo sustituyo por TieneContratoAccesoVinculadoQueryHandler; se conserva sin consumidor en la interfaz hasta
@@ -51,6 +55,9 @@ Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida :: Tiene
 # alcance de datos es el Tenant entero; como el resto de AutorizacionesLectura, no recorta por cartera. Si la autoridad se abre a
 # otro rol, la Query tiene que recortar por IAlcanceDatosService y esta línea sale.
 Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequerimientosTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQuery] = 1
+# El plan combina únicamente los requerimientos del contrato y el panorama de lectura del Administrador del Tenant TEC.
+# Ambas consultas y el plan exigen ParticipanteTec y AutorizacionLecturaAutoridad. El rol tiene acceso al Tenant entero.
+Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerPlanDocumentalTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerPlanDocumentalTecQuery] = 1
 # Configuracion de Inbound del Tenant TCE (IN-40b): una fila por Tenant con los interruptores de las cadenas y el alta por CIF, y su
 # historial; configuracion del Tenant entero, no filas de una cartera. Decide la capacidad GobernarInbound de IAutorizacionInbound
 # (solo el Administrador en su propio Tenant, que no tiene Asignacion de Cartera) mas la linea Inbound vigente. Si la lectura se
@@ -60,6 +67,8 @@ Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.C
 # ILectorContratosVinculadosTec (DEFINER) y las asignaciones y los Trabajadores son filas del propio Tenant TEC. Solo para la capacidad
 # ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), como ObtenerQuienLeeQuery, cuyo alcance de datos es el Tenant
 # entero. Si la autoridad se abre a otro rol, esta linea sale.
+# Solo las propuestas del Tenant propietario. AutoridadDecisionTenantTec exige la cuenta propia de su Administrador.
+Inbound.ConsentimientoLectura :: ObtenerPropuestasSubcontratacionTecQueryHandler[Inbound.ConsentimientoLectura.ObtenerPropuestasSubcontratacionTecQuery] = 1
 Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesContratoTecQuery] = 1
 Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesSinContratoVisibleTecQuery] = 1
 # Aviso de contrato nuevo del Tenant TEC (B-09b): lee los contratos vinculados por ILectorContratosVinculadosTec (DEFINER) y las
@@ -92,6 +101,9 @@ Inbound.AccesoFisico.IngresosTec :: ObtenerIngresosTecQueryHandler[Inbound.Acces
 # lectura entre Tenants ILectorInformacionCentroTec (lectura efectiva de hoy en un contrato de acceso del Centro). Como
 # ObtenerCarnesTec, solo para la capacidad ParticipanteTec y el rol Administrador, cuyo alcance es el Tenant entero; no recorta
 # por cartera. Si la autoridad se abre a otro rol, tienen que recortar por IAlcanceDatosService y estas lineas salen.
+Inbound.FormulariosCentro :: DescargarCopiaFormularioCentroTecQueryHandler[Inbound.FormulariosCentro.DescargarCopiaFormularioCentroTecQuery] = 1
+Inbound.FormulariosCentro :: DescargarFormularioCentroTecQueryHandler[Inbound.FormulariosCentro.DescargarFormularioCentroTecQuery] = 1
+Inbound.FormulariosCentro :: ObtenerCopiasFormularioCentroTecQueryHandler[Inbound.FormulariosCentro.ObtenerCopiasFormularioCentroTecQuery] = 1
 Inbound.InformacionCentro :: DescargarInformacionCentroTecQueryHandler[Inbound.InformacionCentro.DescargarInformacionCentroTecQuery] = 1
 Inbound.InformacionCentro :: ObtenerInformacionCentroTecQueryHandler[Inbound.InformacionCentro.ObtenerInformacionCentroTecQuery] = 1
 Bandeja.Queries.ObtenerBandejaAgrupada :: ObtenerBandejaAgrupadaQueryHandler[Bandeja.Queries.ObtenerBandejaAgrupada.ObtenerBandejaAgrupadaQuery] = 1
@@ -99,6 +111,9 @@ Bandeja.Queries.ObtenerBandejaGestor :: ObtenerBandejaGestorQueryHandler[Bandeja
 BusquedaGlobal.Queries.ObtenerRecientes :: ObtenerRecientesQueryHandler[BusquedaGlobal.Queries.ObtenerRecientes.ObtenerRecientesQuery] = 1
 Calendario.Queries :: ObtenerCapasCalendarioQueryHandler[Calendario.Queries.ObtenerCapasCalendarioQuery] = 1
 Inbound.CatalogoBase.Queries :: ObtenerCatalogoBaseQueryHandler[Inbound.CatalogoBase.Queries.ObtenerCatalogoBaseQuery] = 1
+# B-42 entrega solo totales del Tenant TCE. Exige AlcanzaElTenantEnteroAsync, gestión y línea vigente
+# antes y después de agregar veredictos y marcas No aplica. No admite consultas de una cartera parcial.
+Inbound.ContratosAcceso.Informes :: ObtenerRendimientoTceQueryHandler[Inbound.ContratosAcceso.Informes.ObtenerRendimientoTceQuery] = 1
 # Cotejo de CIF del alta de una Empresa contratista (B-07b): no lee filas del Tenant activo; pregunta por un CIF escrito por
 # quien da el alta a app_inbound_empresa_por_cif (ICotejoCifInbound), que devuelve solo razon social y CIF de un Tenant TEC.
 # Decide la capacidad GestionarInbound de IAutorizacionInbound (la del alta de la Empresa contratista, que cualquier Gestor

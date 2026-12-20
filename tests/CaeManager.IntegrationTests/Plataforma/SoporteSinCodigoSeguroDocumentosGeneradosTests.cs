@@ -59,7 +59,7 @@ public class SoporteSinCodigoSeguroDocumentosGeneradosTests : IAsyncLifetime
         contexto.VerificacionesDocumentoOficial.Add(new VerificacionDocumentoOficial(
             documento.Id, PerfilDocumentoOficial.CorrienteTgss, NivelConfianzaDocumental.FirmaValidaSinRevocacion,
             "CSV-123", null, null, null, null, ResultadoCotejoDocumentoOficial.Coincide,
-            DecisionValidacionOficial.AutoValidado, "", [1, 2, 3]));
+            DecisionValidacionOficial.AutoValidado, ""));
         _documentoId = documento.Id;
         var generado = new DocumentoGenerado(
             version.Id, documento.Id, "{}", Guid.NewGuid(), DateTime.UtcNow, empresaId: empresa.Id, conAvisos: true);

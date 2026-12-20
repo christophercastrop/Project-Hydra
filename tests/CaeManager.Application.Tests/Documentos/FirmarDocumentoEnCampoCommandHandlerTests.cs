@@ -142,6 +142,24 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
     }
 
     [Fact]
+    public async Task La_firma_rechazada_por_validacion_conserva_solo_el_archivo_original()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var anterior = documento.ArchivoUrl!;
+        contexto.UnitOfWork.ExcepcionAlGuardar = new DocumentoValidadoException(new InvalidOperationException());
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, "Madrid"), default);
+
+        resultado.Error.Codigo.Should().Be("Documento.EnUso");
+        contexto.Publisher.Publicados.Should().BeEmpty();
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(1);
+        await using var conservado = await contexto.Almacenamiento.AbrirAsync(anterior);
+        conservado.Length.Should().BePositive();
+    }
+
+    [Fact]
     public async Task Caso_feliz_reemplaza_el_archivo_registra_la_firma_y_publica_el_evento()
     {
         var contexto = new Contexto();

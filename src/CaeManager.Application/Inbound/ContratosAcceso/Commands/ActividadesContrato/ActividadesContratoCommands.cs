@@ -51,7 +51,8 @@ public class AnadirActividadContratoCommandValidator : AbstractValidator<AnadirA
 public class AnadirActividadContratoCommandHandler(
     IContratoAccesoRepository contratos, IActividadContratoRepository actividades, ICatalogoBaseQueryContext catalogo,
     IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, ITransaccionDeComando transaccion,
-    IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual, IInvalidadorAlcance invalidador, IContratosAccesoQueryContext consultas)
     : IRequestHandler<AnadirActividadContratoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(AnadirActividadContratoCommand request, CancellationToken cancellationToken)
@@ -59,17 +60,25 @@ public class AnadirActividadContratoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
+        if (tenantActual.TenantId is not { } tenant || tenant == Guid.Empty)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.SinUsuario);
+
         var id = Guid.Empty;
         // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto: el alta
         // rechazada no queda pendiente para el siguiente guardado del circuito.
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
             // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
-            var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, ct);
-            if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
+            var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.ContratoAccesoId,
+                contratos, alcanceDatos, invalidador, ct, bloquearCierre: true);
+            if (contrato is null || contrato.TenantId != tenant || tenantActual.TenantId != tenant
+                || !await consultas.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, ct))
                 return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
-            if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-                return Result.Fallo(ContratoAccesoErrores.SinUsuario);
+            if (await currentUserService.ObtenerUsuarioActualIdAsync() != usuarioId
+                || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, ct))
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
             var actividad = await catalogo.CatalogoActividades.FirstOrDefaultAsync(a => a.Id == request.ActividadId, ct);
             if (actividad is null)
@@ -159,7 +168,8 @@ public class QuitarActividadContratoCommandValidator : AbstractValidator<QuitarA
 
 public class QuitarActividadContratoCommandHandler(
     IContratoAccesoRepository contratos, IActividadContratoRepository actividades, IAlcanceDatosService alcanceDatos,
-    ICurrentUserService currentUserService, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    ICurrentUserService currentUserService, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual, IInvalidadorAlcance invalidador, IContratosAccesoQueryContext consultas, ITransaccionDeComando transaccion)
     : IRequestHandler<QuitarActividadContratoCommand, Result>
 {
     public async Task<Result> Handle(QuitarActividadContratoCommand request, CancellationToken cancellationToken)
@@ -167,21 +177,36 @@ public class QuitarActividadContratoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        if (tenantActual.TenantId is not { } tenant || tenant == Guid.Empty)
+            return Result.Fallo(ActividadContratoErrores.NoEncontrada);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId || usuarioId == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
+        return await transaccion.EjecutarAsync(ct => QuitarAsync(request, tenant, usuarioId, ct), cancellationToken);
+    }
+
+    private async Task<Result> QuitarAsync(QuitarActividadContratoCommand request, Guid tenant, Guid usuarioId,
+        CancellationToken cancellationToken)
+    {
         var actividad = await actividades.ObtenerPorIdAsync(request.ActividadContratoId, cancellationToken);
         if (actividad is null)
             return Result.Fallo(ActividadContratoErrores.NoEncontrada);
-        var contrato = await contratos.ObtenerPorIdAsync(actividad.ContratoAccesoId, cancellationToken);
-        if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+        var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(actividad.ContratoAccesoId,
+            contratos, alcanceDatos, invalidador, cancellationToken, bloquearCierre: true);
+        if (contrato is null || contrato.TenantId != tenant || tenantActual.TenantId != tenant
+            || !await consultas.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, cancellationToken))
             return Result.Fallo(ActividadContratoErrores.NoEncontrada);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() != usuarioId
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         if (request.Version == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
+        actividad = await actividades.ReleerPorIdAsync(request.ActividadContratoId, cancellationToken);
+        if (actividad is null || actividad.ContratoAccesoId != contrato.Id)
+            return Result.Fallo(ActividadContratoErrores.NoEncontrada);
         if (ConcurrenciaOptimista.Verificar(actividad, request.Version, "esta Actividad del contrato") is { } conflicto)
             return Result.Fallo(conflicto);
-        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
-
         var ahoraUtc = reloj.GetUtcNow().UtcDateTime;
         try
         {

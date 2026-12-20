@@ -20,6 +20,24 @@ public class FechaSubidaLecturaInboundEsquemaTests
     }
 
     [Fact]
+    public void El_vinculo_de_sustitucion_solo_amplia_la_proyeccion_y_revierte_a_la_definicion_anterior()
+    {
+        var migracion = new VinculoVersionValidadaInbound();
+        var anterior = Normalizar(new AnadeFechaSubidaLecturaInbound().UpOperations.OfType<SqlOperation>().Single().Sql);
+        Normalizar(migracion.DownOperations.OfType<SqlOperation>().Single().Sql)
+            .Should().Be($"DROP FUNCTION {Funcion}_v2(uuid);");
+        var sql = Normalizar(migracion.UpOperations.OfType<SqlOperation>().Single().Sql);
+        sql.Should().NotContain($"FUNCTION {Funcion}(").And.Contain($"CREATE FUNCTION {Funcion}_v2(");
+        var desde = sql.IndexOf(", CASE WHEN NOT td.", StringComparison.Ordinal);
+        var hasta = sql.IndexOf(" END FROM public.\"Documentos\" d", desde, StringComparison.Ordinal);
+        sql.Remove(desde, hasta + 4 - desde).Replace(", \"EvidenciaAnteriorId\" uuid", "")
+            .Replace($"{Funcion}_v2(", $"{Funcion}(")
+            .Should().Be(anterior.Replace($"DROP FUNCTION {Funcion}(uuid); ", ""));
+        sql.Should().Contain("e.\"TenantId\" = v_lector").And.Contain("e.\"ContratoAccesoId\" = p_contrato")
+            .And.Contain("e.\"TenantOrigenId\" = d.\"TenantId\"").And.Contain("NOT e.\"SoloConclusionAptitud\"");
+    }
+
+    [Fact]
     public void El_Up_solo_anade_la_fecha_de_subida_y_el_Down_restaura_la_lectura_con_sus_privilegios()
     {
         var migracion = new AnadeFechaSubidaLecturaInbound();

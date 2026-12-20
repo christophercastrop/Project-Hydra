@@ -19,6 +19,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -89,20 +91,61 @@ public class PlantillasRequisitosBajoRuntimeTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
+    public async Task Periodo_sombra_impide_perder_el_mes_en_curso_al_revertir_la_migracion()
+    {
+        await using var contexto = Contexto(_propietario.Id);
+        var tipo = new TipoDocumento("Liquidación RNT", null, false, 0, AmbitoAplicacion.Empresa);
+        tipo.EstablecerPerfilDocumentoOficial(PerfilDocumentoOficial.Rnt);
+        contexto.TiposDocumento.Add(tipo);
+        var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.Id == _plantilla);
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos with
+        {
+            PeriodoLiquidacionSombra = new(PerfilDocumentoOficial.Rnt, 0),
+            Equivalencias = []
+        });
+        await contexto.SaveChangesAsync();
+
+        var migracion = new global::CaeManager.Migrations.PostgreSQL.Migrations.PeriodoLiquidacionSombraInbound();
+        var comandos = contexto.GetService<IMigrationsSqlGenerator>().Generate(migracion.DownOperations);
+        var sql = string.Join(Environment.NewLine, comandos.Select(c => c.CommandText));
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var revertir = new NpgsqlCommand(sql, conexion);
+        var fallo = await FluentActions.Awaiting(() => revertir.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        fallo.Which.ConstraintName.Should().Be("CK_RequisitosPlantilla_ReversionSinPeriodoSombra");
+        await conexion.CloseAsync();
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var conservado = await lectura.RequisitosPlantilla.SingleAsync(r => r.Id == requisito.Id);
+        conservado.MesesAtrasLiquidacionSombra.Should().Be(0);
+        conservado.PerfilLiquidacionSombra.Should().Be(PerfilDocumentoOficial.Rnt);
+    }
+
+    [Fact]
     public async Task La_ficha_resuelve_la_plantilla_del_Centro_y_no_distingue_un_Centro_ajeno_de_uno_inexistente()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
         await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
-        static ObtenerQueSeLePediraInboundQueryHandler Consulta(CaeManagerDbContext db) =>
-            new(db, db, db, db, db, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+        static ObtenerQueSeLePediraInboundQueryHandler Consulta(CaeManagerDbContext db, Guid propietario, Guid usuario) =>
+            new(db, db, db, db, db, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+                new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = propietario },
+                new CurrentUserServiceFalso(usuario));
 
         var peticion = ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro);
-        var propio = await Consulta(contexto).Handle(peticion, default);
+        var consulta = Consulta(contexto, _propietario.Id, _administrador);
+        var propio = await consulta.Handle(peticion, default);
         propio.EsExitoso.Should().BeTrue();
         propio.Valor.EmpresaContratista.Should().BeEmpty();
         propio.Valor.Trabajadores.Should().ContainSingle().Which.Nombre.Should().Be("Formación del puesto");
 
-        var consultaAjena = Consulta(ajeno);
+        var comparar = peticion with { CompararPerfiles = new(new(), new()) };
+        var comparacion = (await consulta.Handle(comparar, default)).Valor.Comparacion!.Single();
+        comparacion.Actual!.Nombre.Should().Be("Formación del puesto");
+        comparacion.Propuesto!.Nombre.Should().Be(comparacion.Actual.Nombre);
+        comparacion.NivelesAnadidos.Should().Be(0);
+        comparacion.NivelesRetirados.Should().Be(0);
+
+        var consultaAjena = Consulta(ajeno, _ajeno.Id, _administradorAjeno);
+        (await consultaAjena.Handle(comparar, default)).Error.Codigo.Should().Be("QueSeLePedira.NoEncontrado");
         var invisible = await consultaAjena.Handle(peticion, default);
         var inexistente = await consultaAjena.Handle(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(Guid.NewGuid()), default);
         invisible.EsExitoso.Should().BeFalse();

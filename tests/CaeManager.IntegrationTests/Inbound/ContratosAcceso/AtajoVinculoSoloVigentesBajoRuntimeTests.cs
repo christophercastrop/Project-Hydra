@@ -124,7 +124,8 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         var politica = PoliticaNotaInternaPruebas.Con(Roles.Administrador);
         var editar = new ActualizarContratoAccesoCommandHandler(new ContratoAccesoRepository(pantalla), cartera, pantalla,
             new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id), TimeProvider.System,
-            permiso, politica, new TransaccionDeComando(pantalla));
+            permiso, politica, new TransaccionDeComando(pantalla), new InvalidadorAlcanceInerte(), pantalla,
+            new TenantActualAmbiental { TenantId = _propietario.Id });
         (await editar.Handle(new(_contrato, null, CambioNotasContrato.Fijar("Revisión"), _versionContrato), default))
             .EsExitoso.Should().BeTrue();
         var seguido = pantalla.ContratosAcceso.Local.Single(c => c.Id == _contrato);

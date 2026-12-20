@@ -5,6 +5,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 
@@ -29,7 +30,8 @@ public class ActualizarContratoAccesoCommandValidator : AbstractValidator<Actual
 public class ActualizarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
-    IPoliticaNotaInterna politicaNotaInterna, ITransaccionDeComando transaccion)
+    IPoliticaNotaInterna politicaNotaInterna, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidador,
+    IContratosAccesoQueryContext consultas, ITenantActual tenantActual)
     : IRequestHandler<ActualizarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(ActualizarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -37,14 +39,23 @@ public class ActualizarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        return await transaccion.EjecutarAsync(ct => ActualizarAsync(request, ct), cancellationToken);
+        if (tenantActual.TenantId is not { } tenant || tenant == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        var actor = await currentUserService.ObtenerUsuarioActualIdAsync();
+        return await transaccion.EjecutarAsync(ct => ActualizarAsync(request, tenant, actor, ct), cancellationToken);
     }
 
-    private async Task<Result> ActualizarAsync(ActualizarContratoAccesoCommand request, CancellationToken cancellationToken)
+    private async Task<Result> ActualizarAsync(ActualizarContratoAccesoCommand request, Guid tenant, Guid? actor,
+        CancellationToken cancellationToken)
     {
-        var contrato = await repositorio.ReleerConParticipacionesPorIdAsync(request.Id, cancellationToken);
-        if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-            return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
+        var contrato = await ContratoAccesoAutorizacion.ReleerParaTransicionAsync(request.Id, repositorio,
+            alcanceDatos, invalidador, cancellationToken, conParticipaciones: true);
+        if (contrato is null || contrato.TenantId != tenant || tenantActual.TenantId != tenant
+            || !await consultas.CentrosVigentes.AnyAsync(c => c == contrato.CentroId, cancellationToken))
+            return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() != actor
+            || !await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         // Única fuente del código contractual: el validador no rechaza la versión vacía, porque su ValidationException se saltaría este código.
         if (request.Version == Guid.Empty)
@@ -61,7 +72,7 @@ public class ActualizarContratoAccesoCommandHandler(
         var usuarioId = Guid.Empty;
         if (request.FechaFin != contrato.FechaFin)
         {
-            if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuario)
+            if (actor is not { } usuario || usuario == Guid.Empty)
                 return Result.Fallo(ContratoAccesoErrores.SinUsuario);
             usuarioId = usuario;
         }

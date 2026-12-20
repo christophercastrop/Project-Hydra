@@ -1,4 +1,7 @@
 using System.Text.Json;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -8,6 +11,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -866,6 +870,9 @@ public class AptosHoyDelCentroTests
         completa.ContratoAccesoId.Should().Be(_contrato.Id, "quien valida ve el contrato que da el estado");
         restringida.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         restringida.ContratoAccesoId.Should().Be(reciente.Id, "citar el menos favorable delataría dónde está el motivo");
+        var impresion = (await Consultar(diaImpresion: DiaDeNegocio.De(Ahora.UtcDateTime))).Should().ContainSingle().Subject;
+        impresion.Should().BeEquivalentTo(restringida, "la copia del Gestor CAE tampoco debe identificar el contrato que causó el bloqueo");
+        (await Consultar(diaImpresion: new DateOnly(2000, 1, 1))).Should().BeEmpty("el día de la copia precede al contrato");
         restringida.EmpresaContratistaId.Should().Be(reciente.EmpresaContratistaId);
         restringida.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, reciente.EmpresaContratistaId]);
     }
@@ -1147,7 +1154,112 @@ public class AptosHoyDelCentroTests
             || n.Contains("Clinic", StringComparison.OrdinalIgnoreCase));
     }
 
-    // ---------------------------------------------------------------- Soporte
+    private sealed class TenantDelRecuento : ITenantActual
+    {
+        public Guid? TenantId { get; set; } = Guid.NewGuid();
+    }
+
+    private sealed class BitacoraConciliacion(RegistroAcceso entrada) : IBitacoraAccesoQueryContext
+    {
+        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(new[] { entrada }.AsQueryable());
+        public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
+            RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Conciliacion_no_confunde_la_participacion_vigente_con_una_entrada_anterior_del_mismo_Trabajador(bool vigente)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var participacion = _contrato.ParticipacionVigenteDe(_tenantContratista, DiaDeNegocio.Hoy())!;
+        var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new(_centro, _contrato.Id, participacion.EmpresaContratistaId, vigente ? participacion.Id : Guid.NewGuid()),
+            new(Guid.NewGuid(), _tenantContratista, persona, "Pilar Sanjuán"), VeredictoRegistroAcceso.Autorizado,
+            Ahora.UtcDateTime, Ahora.UtcDateTime, _usuario, null, Guid.NewGuid());
+        var handler = new ObtenerConciliacionAccesoQueryHandler(new BitacoraConciliacion(entrada), _contratos,
+            new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = true },
+            new InvalidadorAlcanceInerte(), new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario));
+
+        var resultado = (await handler.Handle(new(_centro), default))!;
+        resultado.Presentes.Should().Be(1);
+        if (vigente)
+            resultado.Incidencias.Should().BeEmpty();
+        else
+            resultado.Incidencias.Single().VinculoActual.Should().Be(EstadoVinculoEntrada.ParticipacionNoAcreditada);
+    }
+
+    private sealed class Retirada(List<Guid> centros) : IInvalidadorAlcance
+    {
+        private int _lecturas;
+        public void Invalidar()
+        {
+            if (++_lecturas == 2)
+                centros.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task Recuento_de_un_mismo_Trabajador_en_dos_Centros_solo_coteja_la_identidad_dentro_de_cada_Centro_visible()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var visible = Guid.NewGuid();
+        foreach (var centro in new[] { visible, Guid.NewGuid() })
+        {
+            var plantilla = PlantillaRequisitos.ParaCentro(centro);
+            var otro = ContratoNuevoEnOtroCentro(plantilla);
+            Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: null);
+            Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        }
+
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro, visible],
+            clienteIdsVisibles: [_cliente]);
+        var resultado = await new ContarAutorizacionesHoyQueryHandler(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, cartera, new AutorizacionInboundQuePermite(),
+            new MediatorFalso { Respuesta = true }, new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario),
+            new InvalidadorAlcanceInerte()).Handle(new(), default);
+
+        resultado.Should().Be(2);
+        _contratos.CentrosDelCotejo.Should().BeEquivalentTo(new Guid?[] { _centro, visible });
+    }
+
+    [Fact]
+    public async Task Recuento_por_lote_respeta_cartera_baja_y_reemision_del_carne_como_Aptos_hoy()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        Task<int?> Contar(AlcanceDatosServiceFalso? cartera = null, IInvalidadorAlcance? invalidador = null) =>
+            new ContarAutorizacionesHoyQueryHandler(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+                new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, cartera ?? new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = true }, new TenantDelRecuento(),
+                new CurrentUserServiceFalso(_usuario), invalidador ?? new InvalidadorAlcanceInerte()).Handle(new(), default);
+
+        var visibles = new List<Guid> { _centro };
+        (await Contar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: visibles,
+            clienteIdsVisibles: [_cliente]), new Retirada(visibles))).Should().BeNull();
+
+        (await Contar()).Should().Be(1);
+        (await Contar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []))).Should().Be(0);
+        (await Contar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro], clienteIdsVisibles: []))).Should().Be(0);
+        _contratos.CentrosDeBaja.Add(_centro);
+        (await Contar()).Should().Be(0);
+        _contratos.CentrosDeBaja.Clear();
+        _contratos.Credenciales = [CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(_tenantContratista, persona, "Pilar Sanjuán", "12345678Z"),
+            Guid.NewGuid(), Ahora.UtcDateTime, serieAnterior: null)];
+        _contratos.DocumentosActuales[(_tenantContratista, persona)] = "87654321X";
+        (await Consultar()).Single().Causa.Should().Be(CausaNoAptitudInbound.RequiereReemision);
+        (await Contar()).Should().Be(0);
+    }
 
     private ContratoAcceso NuevoContrato(Guid empresa)
     {
@@ -1249,13 +1361,17 @@ public class AptosHoyDelCentroTests
     }
 
     private async Task<IReadOnlyList<AptoHoyDto>> Consultar(
-        AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, DateTimeOffset? ahora = null, IAutorizacionInbound? autorizacion = null)
+        AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, DateTimeOffset? ahora = null, IAutorizacionInbound? autorizacion = null,
+        DateOnly? diaImpresion = null)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(ahora ?? Ahora));
         var handler = new ObtenerAptosHoyDelCentroQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
             alcance ?? new AlcanceDatosServiceFalso(), autorizacion ?? new AutorizacionInboundQuePermite());
-        return await handler.Handle(new ObtenerAptosHoyDelCentroQuery(centro ?? _centro), CancellationToken.None);
+        return await handler.Handle(new ObtenerAptosHoyDelCentroQuery(centro ?? _centro)
+        {
+            DiaImpresion = diaImpresion
+        }, CancellationToken.None);
     }
 
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound

@@ -122,6 +122,7 @@ public partial class CaeManagerDbContext(
 
     // Plantillas de requisitos del Tenant TCE (B-14), con RLS por Tenant.
     public DbSet<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> PlantillasRequisitos => Set<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos>();
+    public DbSet<CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro> PublicacionesFormularioCentro => Set<CaeManager.Domain.Inbound.FormulariosCentro.PublicacionFormularioCentro>();
     public DbSet<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> RequisitosPlantilla => Set<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla>();
     public DbSet<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> ExcepcionesRequisito => Set<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito>();
     public DbSet<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> EquivalenciasDocumentales => Set<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental>();
@@ -139,9 +140,14 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> AjustesRequisitoContrato => Set<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ActividadesContrato => ActividadesContrato.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.RiesgosContrato => RiesgosContrato.AsNoTracking();
+    bool CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.HayTransaccionAbierta =>
+        Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null;
+
     Task<T> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken) =>
         InstantaneaDeLectura.EjecutarEstrictaAsync(this, lectura, cancellationToken);
     IQueryable<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.AjustesRequisitoContrato => AjustesRequisitoContrato.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RevalidacionesRequisito =>
+        Set<CaeManager.Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound>().AsNoTracking();
 
     // Catálogo base de Plataforma (B-13): global, sin Tenant ni RLS; el runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo> CatalogoActividades => Set<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo>();
@@ -472,6 +478,7 @@ public partial class CaeManagerDbContext(
 
     // B-22: veredicto previo a la copia, con su ventana de Deshacer; la evidencia nace al materializarse.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> VeredictosInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound>();
+    public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound> ObservacionesSombraInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.ObservacionSombraInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
     // Traza y contador compartidos por el cotejo y el vínculo por CIF (B-07). El runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound> ConsultasCifInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound>();
@@ -481,6 +488,11 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> RegistrosAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso>();
     // La bitácora de ingresos (AF-08) la lee por aquí, con el filtro de Tenant y la RLS del DbSet.
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.RegistrosAcceso => RegistrosAcceso;
+    IQueryable<Guid> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.EntradasConCredencialEmitida(Guid centroId) =>
+        RegistrosAcceso.Where(r => r.CentroId == centroId && r.Tipo == CaeManager.Domain.Inbound.AccesoFisico.TipoRegistroAcceso.Entrada
+            && CredencialesAcceso.Any(c => c.Id == r.CredencialId && c.TenantOrigenId == r.TenantOrigenId
+                && c.TrabajadorOrigenId == r.TrabajadorOrigenId && c.Estado == CaeManager.Domain.Inbound.AccesoFisico.EstadoCredencialAcceso.Emitida))
+            .Select(r => r.Id);
     // Control de acceso físico (AF-16a): qué campos lleva el carné del Tenant TCE, una plantilla por Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> PlantillasCredencial => Set<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial>();
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext.PlantillasCredencial => PlantillasCredencial.AsNoTracking();
@@ -969,6 +981,14 @@ public partial class CaeManagerDbContext(
             throw new DbUpdateConcurrencyException(
                 "La versión vigente de la Información del Centro ya la sustituyó otra publicación.", ex);
         }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.CheckViolation, ConstraintName: "CK_Documentos_OriginalValidado"
+        })
+        {
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new DocumentoValidadoException(ex);
+        }
         catch (DbUpdateException ex) when (RechazoDelPerfilTrabajador(ex) is { } motivo)
         {
             // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.
@@ -1125,6 +1145,9 @@ public partial class CaeManagerDbContext(
     internal static bool TrabajadorAsignadoAlContrato(Guid contratoId, Guid trabajadorId) =>
         throw new InvalidOperationException("La asignación del Trabajador solo se comprueba en PostgreSQL.");
 
+    internal static DateTime? CierreReservaSombra(Guid observacionId) =>
+        throw new InvalidOperationException("El cierre de la reserva de sombra solo se comprueba en PostgreSQL.");
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -1134,12 +1157,15 @@ public partial class CaeManagerDbContext(
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
         FuncionesLecturaDocumentalInbound.MapearLecturaDocumentalInbound(builder);
+        LectorVeredictosTecEnBase.Mapear(builder);
         builder.HasDbFunction(() => ContadorAsignacionesPendientesTceEnBase.Pendientes(default!))
             .HasSchema("public").HasName("app_inbound_tce_asignaciones_pendientes");
         builder.HasDbFunction(() => EvidenciasConfirmadasParaCaducidades(default!, default))
             .HasSchema("public").HasName("app_inbound_evidencias_confirmadas_para_caducidades");
         builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
             .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
+        builder.HasDbFunction(() => CierreReservaSombra(default))
+            .HasSchema("public").HasName("app_inbound_cierre_reserva_sombra");
 
         // Cifrado en reposo de credenciales de plataformas externas (ver Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Datos sensibles").
         var conversorCredenciales = new ValueConverter<string?, string?>(

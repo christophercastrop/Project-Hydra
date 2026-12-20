@@ -17,6 +17,89 @@ public class ParticipacionContratoAccesoTests
     private static ContratoAcceso Contrato(Guid contratista, DateOnly? fin = null) =>
         ContratoAcceso.Crear(Cliente, Guid.NewGuid(), contratista, Inicio, fin ?? Fin, null);
 
+    [Theory]
+    [InlineData(null, 3)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(5, 5)]
+    public void La_profundidad_cuenta_desde_cada_Empresa_directa_y_respeta_el_limite_del_contrato(int? nivel, int esperado)
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        contrato.FijarCondiciones(new(null, null, nivel, null, null, null));
+        contrato.NivelMaxSubcontrata.Should().Be(nivel);
+        contrato.Condiciones.NivelMaximoEfectivo.Should().Be(esperado);
+        var padre = contrato.Participaciones.Single();
+        for (var i = 0; i < esperado; i++)
+        {
+            var hija = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: padre.Id);
+            hija.ParticipacionPadreId.Should().Be(padre.Id);
+            padre = hija;
+        }
+        var version = contrato.Version;
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: padre.Id))
+            .Should().Throw<InvalidOperationException>();
+        contrato.Version.Should().Be(version);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio).ParticipacionPadreId.Should().BeNull();
+    }
+
+    [Fact]
+    public void El_cupo_cuenta_todas_las_ramas_activas_y_no_se_reduce_por_debajo_de_lo_ya_acordado()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var raiz = contrato.Participaciones.Single();
+        var otra = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        contrato.FijarCondiciones(new(null, null, 2, null, 2, "Dos Empresas"));
+        var primera = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: raiz.Id);
+        var segunda = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: primera.Id);
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: otra.Id))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => contrato.FijarCondiciones(new(null, null, 1, null, 2, "Dos Empresas")))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => contrato.FijarCondiciones(new(null, null, 2, null, 1, "Una Empresa")))
+            .Should().Throw<InvalidOperationException>();
+        contrato.CupoSubcontratas.Should().Be(2);
+        contrato.NivelMaxSubcontrata.Should().Be(2);
+        FluentActions.Invoking(() => contrato.RetirarParticipacionPorId(primera.Id, Inicio, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        contrato.RetirarParticipacionPorId(segunda.Id, Inicio.AddDays(2), Usuario, Ahora);
+        FluentActions.Invoking(() => contrato.RetirarParticipacionPorId(primera.Id, Inicio, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        contrato.RetirarParticipacionPorId(primera.Id, Inicio.AddDays(2), Usuario, Ahora);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(3), participacionPadreId: otra.Id);
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(3), participacionPadreId: primera.Id))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void La_retirada_libera_plaza_desde_su_fecha_pero_no_para_un_alta_retroactiva_anterior()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var raiz = contrato.Participaciones.Single();
+        contrato.FijarCondiciones(new(null, null, null, null, 1, "Una Empresa"));
+        var hija = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(3), participacionPadreId: raiz.Id);
+        contrato.RetirarParticipacionPorId(hija.Id, Inicio.AddDays(7), Usuario, Ahora);
+        foreach (var dia in new[] { Inicio, Inicio.AddDays(6) })
+            FluentActions.Invoking(() => contrato.AnadirParticipacion(Guid.NewGuid(), dia, participacionPadreId: raiz.Id))
+                .Should().Throw<InvalidOperationException>();
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(7), participacionPadreId: raiz.Id);
+    }
+
+    [Fact]
+    public void Cada_alta_exige_una_Participacion_padre_del_mismo_contrato_que_cubra_su_inicio()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var ajena = Contrato(Guid.NewGuid()).Participaciones.Single();
+        var futura = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(15));
+        foreach (var id in new[] { futura.Id, ajena.Id, Guid.Empty })
+            FluentActions.Invoking(() => contrato.AnadirParticipacion(Guid.NewGuid(), Inicio, participacionPadreId: id))
+                .Should().Throw<InvalidOperationException>();
+        var hija = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(16), participacionPadreId: futura.Id);
+        FluentActions.Invoking(() => contrato.AnularParticipacionPorId(futura.Id, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        contrato.AnularParticipacionPorId(hija.Id, Usuario, Ahora);
+        contrato.AnularParticipacionPorId(futura.Id, Usuario, Ahora);
+    }
+
     [Fact]
     public void El_alta_crea_la_primera_participacion_activa_con_la_Empresa_del_alta_desde_el_inicio()
     {

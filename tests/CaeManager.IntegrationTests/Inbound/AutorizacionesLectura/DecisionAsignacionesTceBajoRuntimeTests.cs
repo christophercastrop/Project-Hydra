@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Queries;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
@@ -10,6 +11,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -313,8 +315,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             .BuildServiceProvider();
         var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
         var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
-            usuario, new Mediator(servicios))
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            usuario, new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte())
             .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
             ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
 
@@ -330,7 +332,122 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         {
             empresa.Avisos.Should().BeEmpty();
             empresa.Pendientes.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(tipo.Id);
+            var hilo = new Conversacion("Seguro", empresaId: _contratistaEnTce);
+            var mensaje = new Mensaje(hilo.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente", "seguro", DateTime.UtcNow);
+            var adjunto = new AdjuntoMensaje(mensaje.Id, "seguro.pdf", "application/pdf", 200, "ficticio");
+            adjunto.RegistrarIngesta(DateTime.UtcNow.AddSeconds(-1));
+            contexto.AddRange(hilo, mensaje, adjunto);
+            await contexto.SaveChangesAsync();
+            var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+            var alcance = new AlcanceDatosServiceFalso();
+            var politica = new LecturaDeAdjuntoRevocable(new PoliticaNotaInterna(usuario, new SinSesionPrivilegiada(), tenant));
+            using var serviciosAdjunto = new ServiceCollection()
+                .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                    contexto, tenant, TimeProvider.System))
+                .AddSingleton<IRequestHandler<ObtenerProcedenciaAdjuntoQuery, ProcedenciaAdjuntoDto?>>(
+                    new ObtenerProcedenciaAdjuntoQueryHandler(contexto, alcance, usuario, politica, tenant, TimeProvider.System))
+                .BuildServiceProvider();
+            var asistencia = new ObtenerPreviaAportacionAsistidaQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, new PuertaQuePermite(),
+                new Mediator(serviciosAdjunto), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario,
+                new ActorFijo(ActorAuditoria.Normal(_gestorTce)), TimeProvider.System);
+            var consulta = new ObtenerPreviaAportacionAsistidaQuery(_contrato, _contratistaEnTce, tipo.Id)
+            {
+                Adjunto = new ReferenciaAdjuntoRecibido(hilo.Id, adjunto.Id, adjunto.Version)
+            };
+            var resultado = await asistencia.Handle(consulta, default);
+            resultado!.Procedencia!.MensajeId.Should().Be(mensaje.Id);
+            politica.LecturasRestantes = 2;
+            (await asistencia.Handle(consulta, default)).Should().BeNull();
+            politica.LecturasRestantes = int.MaxValue;
+            adjunto.FijarDestino(null, _contratistaEnTce, null);
+            await contexto.SaveChangesAsync();
+            (await asistencia.Handle(consulta, default)).Should().BeNull();
         }
+    }
+
+    [Fact]
+    public async Task Avisos_de_vigencia_se_descartan_al_renovar_y_el_cierre_solo_propone_la_participacion_vinculada()
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+        contrato.Actualizar(_hoy.AddDays(10), CambioNotasContrato.Conservar, _gestorTce, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+            .BuildServiceProvider();
+        var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id);
+        var avisos = new ObtenerAvisosVigenciaContratoQueryHandler(contexto, new AlcanceDatosServiceFalso(),
+            new PuertaQuePermite(), new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario);
+        var inicial = new ObtenerAvisosVigenciaContratoQuery(_contrato, contrato.Version);
+        (await avisos.Handle(inicial, default))!.Propuestas.Should().HaveCount(2);
+        var prevision = new ObtenerPrevisionRenovacionInboundQueryHandler(contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new PuertaQuePermite(), new Mediator(servicios),
+            new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario);
+        (await prevision.Handle(new(_contrato, _hoy.AddDays(60)), default))!.Version.Should().Be(contrato.Version);
+
+        contrato.Renovar(_hoy.AddDays(60), _gestorTce, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
+        (await avisos.Handle(inicial, default)).Should().BeNull();
+        (await avisos.Handle(new(_contrato, contrato.Version), default)).Should().BeNull();
+        contrato.Finalizar(_hoy, _hoy);
+        await contexto.SaveChangesAsync();
+        var cierre = await avisos.Handle(new(_contrato, contrato.Version), default);
+        cierre!.Motivo.Should().Be(MotivoAvisoVigenciaContrato.CierreAnticipado);
+        cierre.Propuestas.Should().ContainSingle().Which.Destino.Should().Be(DestinoAvisoVigenciaContrato.EmpresaParticipante);
+    }
+
+    [Fact]
+    public async Task Informe_de_cumplimiento_distingue_asignacion_confirmada_sin_evidencias_de_una_pendiente()
+    {
+        var centro = await CentroDelContratoAsync(_contrato);
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        var tipo = new TipoDocumento("Formación de acceso", null, false, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+        var plantilla = PlantillaRequisitos.ParaCentro(centro);
+        plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec)
+        { BloqueaPago = true });
+        contexto.PlantillasRequisitos.Add(plantilla);
+        await contexto.SaveChangesAsync();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaInboundVigenteQueryHandler(
+                contexto, new TenantActualAmbiental { TenantId = _tce.Id }, TimeProvider.System))
+            .BuildServiceProvider();
+        var handler = new ObtenerInformeCumplimientoInboundQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
+            new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        var previa = await handler.Handle(new(), default);
+        var reclamacion = new ObtenerReclamacionRequisitosInboundQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+            new PuertaQuePermite(), new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
+            new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        var listado = new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+        var pago = new ObtenerPreviaDocumentalPagoQueryHandler(contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), new PuertaQuePermite(),
+            new CurrentUserServiceFalso(_gestorTce, Roles.GestorCae, tenantOrigenId: _tce.Id),
+            new Mediator(servicios), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
+        var participacion = (await contexto.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
+            .SingleAsync(c => c.Id == _contrato)).Participaciones.Single().Id;
+        var consultaPago = new ObtenerPreviaDocumentalPagoQuery(centro, _contrato, participacion);
+        (await pago.Handle(consultaPago, default))!.SinAcreditar.Should().Be(0);
+        (await reclamacion.Handle(listado, default))!.Comprobaciones.Should().BeEmpty();
+        previa!.Total.Should().Be(RecuentoCumplimientoInbound.Cero);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        var informe = await handler.Handle(new(), default);
+        informe!.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, 1));
+        (await pago.Handle(consultaPago, default))!.SinAcreditar.Should().Be(1);
+        informe.Centros.Single(c => c.CentroId == centro).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
+        var lectura = (await reclamacion.Handle(listado, default))!;
+        lectura.Comprobaciones.Should().ContainSingle().Which.Should().Be(
+            new ComprobacionDocumentalInboundDto(centro, _contrato, _contratistaEnTce, 1, 1, 0));
+        lectura.EmpresasContratistas.Should().BeEmpty();
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -396,18 +513,29 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
                 .BuildServiceProvider();
             var mediador = new Mediator(servicios);
             var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba un informe.");
             informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, contratosDeLuis.Length));
+            informe.Centros.Single().EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
 
             var reclamacion = await new ObtenerReclamacionRequisitosInboundQueryHandler(
-                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador)
+                contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, usuario, mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new ObtenerReclamacionRequisitosInboundQuery(), CancellationToken.None)
                 ?? throw new InvalidOperationException("Con línea Inbound vigente se esperaba una reclamación.");
             var pendientes = reclamacion.EmpresasContratistas.Single().Pendientes;
             pendientes.Should().OnlyContain(p => p.TrabajadorOrigenId == _trabajadorLuis);
             pendientes.Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(contratosDeLuis);
+            var asistencia = new ObtenerPreviaAportacionAsistidaQueryHandler(
+                contexto, contexto, contexto, contexto, contexto, contexto, alcance, puerta, mediador,
+                new CaeManager.Application.Common.InvalidadorAlcanceInerte(), usuario,
+                new ActorFijo(ActorAuditoria.Normal(_gestorTce)), TimeProvider.System);
+            var consulta = new ObtenerPreviaAportacionAsistidaQuery(
+                _contrato, _contratistaEnTce, pendientes.First().TipoDocumentoId, _trabajadorLuis);
+            (await asistencia.Handle(consulta, default) is not null).Should().Be(contratosDeLuis.Contains(_contrato));
+            (await asistencia.Handle(consulta with { TrabajadorOrigenId = ana }, default)).Should().BeNull();
         }
     }
 
@@ -906,6 +1034,17 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     private sealed class PuertaQuePermite : IAutorizacionInbound
     {
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class LecturaDeAdjuntoRevocable(IPoliticaNotaInterna politica) : IPoliticaNotaInterna
+    {
+        public int LecturasRestantes { get; set; } = int.MaxValue;
+
+        public Task<bool> PuedeLeerAsync(CancellationToken cancellationToken = default) =>
+            LecturasRestantes-- > 0 ? politica.PuedeLeerAsync(cancellationToken) : Task.FromResult(false);
+
+        public Task<bool> TieneAccesoTotalAlTenantAsync(CancellationToken cancellationToken = default) =>
+            politica.TieneAccesoTotalAlTenantAsync(cancellationToken);
     }
 
     private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual

@@ -168,8 +168,8 @@ public partial class ComprobarCredencialTests
         _registros.Traza.Should().ContainInOrder($"lee:{_credencial.Id}", "abre", cerrojo,
             $"usuario:{_credencial.TenantId}:{_portero}", $"vigencia:{_centro}", "clave",
             $"credencial:{_credencial.TenantId}:{_credencial.Id}", "ultimo", "hora", $"lee:{_credencial.Id}",
-            "evalua", "guarda", "confirma");
-        _registros.Traza.Count(t => t == "hora").Should().Be(1);
+            "evalua", "hora", "guarda", "hora", "confirma");
+        _registros.Traza.Count(t => t == "hora").Should().Be(3);
     }
 
     [Theory]

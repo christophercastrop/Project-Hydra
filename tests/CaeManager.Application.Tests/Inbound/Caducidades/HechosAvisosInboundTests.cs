@@ -53,6 +53,24 @@ public class HechosAvisosInboundTests
 
         Hechos([anterior], participacion: nueva).Should().HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
         Hechos([anterior, posterior], participacion: nueva).Should().ContainSingle();
+        var diferida = PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), null, _tipo, Ahora, corte);
+        Hechos([], pendientes: [diferida], participacion: nueva).Should()
+            .HaveCount(tratamiento == TratamientoRequisitosReingreso.Conservar ? 1 : 0);
+        var reciente = PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), null, _tipo, Ahora, corte.AddSeconds(1));
+        Hechos([], pendientes: [reciente], participacion: nueva).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void La_sustituta_aceptada_fija_el_aviso_de_Empresa_aunque_venza_antes()
+    {
+        var a = Evidencia(Hoy.AddMonths(9), Ahora.AddDays(-2));
+        var b = Evidencia(Hoy.AddMonths(3), Ahora.AddDays(-1), anterior: a.Id);
+        Hechos([a, b]).Should().Equal(Hechos([b]));
+        Hechos([b]).Should().ContainSingle();
+        b.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Ilegible", _usuario, Ahora);
+        Hechos([b, a]).Should().Contain(Hechos([a]).Single());
+        var c = Evidencia(Hoy.AddMonths(2), Ahora, anterior: b.Id);
+        Hechos([a, b, c]).Should().Equal(Hechos([c]));
     }
 
     [Fact]
@@ -325,7 +343,7 @@ public class HechosAvisosInboundTests
                 Acreditar(contrato, otroOrigen, seguro, 20);
             }
             Acreditar(contrato, _origen, i == 0 ? poliza : seguro, i + 1);
-            datos.Pendientes.Add(PendienteValidacionInbound.Indexar(new(contrato.Id, Guid.NewGuid()), null, seguro.Id, Ahora));
+            datos.Pendientes.Add(PendienteValidacionInbound.Indexar(new(contrato.Id, Guid.NewGuid()), null, seguro.Id, Ahora, Ahora));
         }
 
         var lote = await HechosAvisosInbound.LeerLoteAsync(datos, tenant, centros, Ahora, CancellationToken.None);
@@ -334,7 +352,8 @@ public class HechosAvisosInboundTests
         foreach (var centro in centros)
             lote[centro.CentroId].Should().Equal(await LecturaAnteriorAsync(datos, centro));
         var hechos = lote.Values.SelectMany(h => h).ToList();
-        hechos.Where(h => h.Estado == EstadoParaAvisoInbound.PendienteDeValidar).Should().ContainSingle();
+        hechos.Where(h => h.Estado == EstadoParaAvisoInbound.PendienteDeValidar).Should().HaveCount(2,
+            "el contrato con dos Tenants TEC simulados solo atribuye la subida al vínculo que consta en el contrato");
         hechos.Where(h => h.Vencimiento.HasValue).Select(h => h.Vencimiento!.Value)
             .Should().BeEquivalentTo(new[] { Hoy.AddDays(1), Hoy.AddDays(3), Hoy.AddDays(20) });
 
@@ -365,7 +384,7 @@ public class HechosAvisosInboundTests
             {
                 var propias = datos.EvidenciasDeEmpresa.Where(e => e.ContratoAccesoId == contrato.Id
                     && e.TenantOrigenId == participacion.TenantContratistaId).ToList();
-                var subidas = datos.Pendientes.Where(p => contrato.Participaciones.Count == 1
+                var subidas = datos.Pendientes.Where(p => participacion.TenantContratistaId == contrato.TenantContratistaId
                     && p.ContratoAccesoId == contrato.Id).ToList();
                 foreach (var requisito in exigencias.De(contrato, EntidadRequisito.Empresa, null))
                     hechos.AddRange(HechosAvisosInbound.DeRequisito(centro.CentroId, contrato.Id, participacion,
@@ -390,6 +409,7 @@ public class HechosAvisosInboundTests
         public IQueryable<RequisitoPlantilla> RequisitosPlantilla => Consulta(Plantillas.SelectMany(p => p.Requisitos));
         public IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales => Consulta(Equivalencias);
         public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato => Consulta(Ajustes);
+        public IQueryable<RevalidacionRequisitoInbound> RevalidacionesRequisito => Consulta(Array.Empty<RevalidacionRequisitoInbound>());
         public IQueryable<ExcepcionRequisito> ExcepcionesRequisito => Consulta<ExcepcionRequisito>([]);
         public IQueryable<TipoDocumento> TiposDocumento => Consulta(Tipos);
         public IQueryable<EvidenciaInbound> EvidenciasInbound => Consulta(EvidenciasDeEmpresa);
@@ -404,10 +424,11 @@ public class HechosAvisosInboundTests
         public IQueryable<RegistroAccesoDocumentoSensible> RegistrosAccesoDocumentoSensible => throw new NotSupportedException();
     }
 
-    private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null, DateTime? subida = null) =>
+    private EvidenciaInbound Evidencia(DateOnly vence, DateTime validada, Guid? trabajador = null, DateTime? subida = null,
+        Guid? anterior = null) =>
         EvidenciaInbound.Registrar(new(_contrato, _origen, Guid.NewGuid(), Guid.NewGuid()), _tipo,
             new(trabajador, "Sujeto de prueba", null), Hoy.AddMonths(-1), vence, false, null,
-            new("copia.pdf", new string('a', 64)), _usuario, validada, subida);
+            new("copia.pdf", new string('a', 64)), _usuario, validada, subida, evidenciaAnteriorId: anterior);
 
     private PendienteValidacionInbound Pendiente(Guid? trabajador) =>
         PendienteValidacionInbound.Indexar(new(_contrato, Guid.NewGuid()), trabajador, _tipo, Ahora);

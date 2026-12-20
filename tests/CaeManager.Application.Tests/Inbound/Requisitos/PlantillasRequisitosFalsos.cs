@@ -39,12 +39,17 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
 
     public List<AjusteRequisitoContrato> Ajustes { get; } = [];
 
+    public List<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> Revalidaciones { get; } = [];
+    public IQueryable<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound> RevalidacionesRequisito =>
+        new TestAsyncQueryable<Domain.Inbound.EvidenciasInbound.RevalidacionRequisitoInbound>(Revalidaciones.AsQueryable());
+
     public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato =>
         new TestAsyncQueryable<AjusteRequisitoContrato>(Ajustes.AsQueryable());
 }
 
 public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
 {
+    public List<PuestoCatalogo> Puestos { get; } = [];
     public List<ActividadCatalogo> Actividades { get; } = [];
     public List<RiesgoCatalogo> Riesgos { get; } = [];
     public List<RequisitoBase> Requisitos { get; } = [];
@@ -57,7 +62,7 @@ public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
     public IQueryable<ReglaRiesgoRequisito> CatalogoReglasRiesgoRequisito =>
         new TestAsyncQueryable<ReglaRiesgoRequisito>(Enumerable.Empty<ReglaRiesgoRequisito>().AsQueryable());
     public IQueryable<PuestoCatalogo> CatalogoPuestos =>
-        new TestAsyncQueryable<PuestoCatalogo>(Enumerable.Empty<PuestoCatalogo>().AsQueryable());
+        new TestAsyncQueryable<PuestoCatalogo>(Puestos.AsQueryable());
     public IQueryable<ReglaPuestoRequisito> CatalogoReglasPuestoRequisito =>
         new TestAsyncQueryable<ReglaPuestoRequisito>(Enumerable.Empty<ReglaPuestoRequisito>().AsQueryable());
 }

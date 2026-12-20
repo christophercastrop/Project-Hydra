@@ -23,7 +23,9 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// documento efectivo): el comando devuelve el Id del Documento que queda en uso, y quien guarde enlaces tiene que
 /// usar ese; un enlace al Id antiguo abre el historial con «sustituido por…». <b>Sin archivo nuevo</b> no hay nada que
 /// sustituir: es una corrección de fechas o comentarios del mismo registro (<see cref="Documento.CorregirVigencia"/>) y
-/// devuelve el mismo Id. Un Documento que ya está en el historial no se renueva ni se corrige.
+/// devuelve el mismo Id. Tras la aceptación del Tenant TCE, las condiciones solo se cambian por sustitución.
+/// Los comentarios internos siguen siendo editables.
+/// Un Documento que ya está en el historial no se renueva ni se corrige.
 ///
 /// <paramref name="Version"/> es la del registro tal como lo vio quien
 /// renueva (llega en <c>DocumentoDetalleDto</c>) — mismo patrón que
@@ -53,6 +55,9 @@ public record RenovarDocumentoCommand(
 
     /// <summary>Registra el hecho del llamante en el mismo guardado, solo si nace un Documento.</summary>
     internal Action<Guid>? RegistrarAlta { get; init; }
+
+    /// <summary>Condición del llamante que debe seguir vigente tras bloquear el original.</summary>
+    internal Func<CancellationToken, Task<Error?>>? ComprobarSustitucion { get; init; }
 }
 
 public class RenovarDocumentoCommandValidator : AbstractValidator<RenovarDocumentoCommand>
@@ -116,13 +121,20 @@ public class RenovarDocumentoCommandHandler(
                 "Documento.TipoDocumentoArchivado",
                 $"\"{tipoDocumento.Nombre}\" está archivado y ya no admite documentos nuevos: sube el documento con su tipo sustituto."));
 
-        var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
-            tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
-            request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
-
         // Un archivo «nuevo» es uno distinto del que ya tiene el documento: el formulario de edición reenvía el existente
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
+
+        // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
+        // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
+        var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
+            && request.Comentarios != documento.Comentarios && !request.NoCaduca
+            && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
+        var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
+            ? documento.Vigencia
+            : CalculadoraEstadoDocumento.ResolverVigencia(
+                tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
+                request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: un archivo nuevo entra como Documento, así que se valida por la firma de su
         // contenido real (no basta el nombre) antes de sustituir al vigente. Si no hay archivo nuevo no hay nada que validar.
@@ -146,7 +158,11 @@ public class RenovarDocumentoCommandHandler(
     {
         Documento? nuevo = null;
         if (anterior.Ambito != AmbitoAplicacion.Empresa)
+        {
+            if (await ComprobarAsync(cancellationToken) is { } error)
+                return Result.Fallo<Guid>(error);
             nuevo = await SustituirPorUnoNuevoAsync(anterior, tipoDocumento, request, vigencia, cancellationToken);
+        }
         else
         {
             var guardado = await serializacionAltas.EjecutarAsync(async ct =>
@@ -168,11 +184,24 @@ public class RenovarDocumentoCommandHandler(
                 if (ConcurrenciaOptimista.Verificar(vigente, request.Version, "este documento") is { } conflicto)
                     return Result.Fallo(conflicto);
 
+                if (await ComprobarAsync(ct) is { } error)
+                    return Result.Fallo(error);
                 nuevo = await SustituirPorUnoNuevoAsync(vigente, tipoDocumento, request, vigencia, ct);
                 return Result.Exito();
             }, cancellationToken);
             if (guardado.EsFallido)
                 return Result.Fallo<Guid>(guardado.Error);
+        }
+
+        async Task<Error?> ComprobarAsync(CancellationToken ct)
+        {
+            if (request.ComprobarSustitucion is null)
+                return null;
+            var actual = await repositorio.BloquearYObtenerIncluidoEliminadoSinRastrearAsync(anterior.Id, anterior.TenantId, ct);
+            if (actual is null || actual.EstaEliminado || !DocumentoOperativo.Es(actual))
+                return DocumentoEnHistorial.NuevoError();
+            return ConcurrenciaOptimista.Verificar(actual, request.Version, "este documento")
+                ?? await request.ComprobarSustitucion(ct);
         }
 
         // Renovar puede sacar de "Vencido" el último documento que bloqueaba el expediente de una visita pendiente. El
@@ -185,8 +214,8 @@ public class RenovarDocumentoCommandHandler(
     }
 
     /// <summary>
-    /// Sin archivo nuevo no hay nada que sustituir: se corrigen las fechas y los comentarios del mismo registro y se
-    /// reinician sus acreditaciones (los datos que se validaron en el portal ya no son estos). El Id no cambia.
+    /// Sin archivo nuevo se corrigen los comentarios y, si no hay aceptación Inbound, también las fechas.
+    /// Se reinician las acreditaciones de plataforma. El Id no cambia.
     /// </summary>
     private async Task<Result<Guid>> CorregirEnElMismoRegistroAsync(
         Documento documento, RenovarDocumentoCommand request, VigenciaDocumento vigencia, CancellationToken cancellationToken)
@@ -204,9 +233,9 @@ public class RenovarDocumentoCommandHandler(
         foreach (var acreditacion in acreditaciones)
             acreditacion.ReiniciarPorRenovacionDocumento();
 
-        // El UPDATE de EF toma el bloqueo de la fila del Documento en el Tenant propietario y lo retiene hasta confirmar
-        // el reinicio de acreditaciones. Ese bloqueo serializa los cambios de fechas con los veredictos Inbound.
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // El rechazo de la edición revierte también el reinicio de las acreditaciones.
+        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+            return Result.Fallo<Guid>(error);
 
         if (!request.DifierePublicacion)
             await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);

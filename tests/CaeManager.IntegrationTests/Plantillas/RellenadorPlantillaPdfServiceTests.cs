@@ -48,7 +48,7 @@ public class RellenadorPlantillaPdfServiceTests
     /// Widget /FT /Tx → AcroForm), verificado por separado que PdfSharp lo
     /// abre, rellena y guarda sin problemas.
     /// </summary>
-    private static byte[] CrearPdfConCampoAcroForm(string nombreCampo)
+    internal static byte[] CrearPdfConCampoAcroForm(string nombreCampo)
     {
         var offsets = new List<int>();
         var sb = new StringBuilder();

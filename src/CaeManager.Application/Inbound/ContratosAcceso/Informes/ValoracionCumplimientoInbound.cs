@@ -23,6 +23,8 @@ internal sealed record RequisitoDeSujetoInbound(
     Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado,
     IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivel)
 {
+    internal bool ReservadoEnPrevision { get; init; }
+
     /// <summary>
     /// IN-D7: lo subido sin validar cubre el requisito si cada nivel que lo exige tiene algo subido de un tipo de ese nivel
     /// (<paramref name="subidoDelTipo"/> dice si hay una entrada pendiente de veredicto de ese tipo para este contrato y este
@@ -30,7 +32,9 @@ internal sealed record RequisitoDeSujetoInbound(
     /// Sin niveles («No aplica» en todos) no lo cubre nada: el valorador ya lo da por cumplido.
     /// </summary>
     public bool LoCubreLoSubidoSinValidar(Func<Guid, bool> subidoDelTipo) =>
-        TiposPorNivel.Count > 0 && TiposPorNivel.All(tipos => tipos.Any(subidoDelTipo));
+        Valorado.HayRevalidacionPendiente
+            ? Valorado.TiposPorNivelBloqueado.All(tipos => tipos.Any(subidoDelTipo))
+            : TiposPorNivel.Count > 0 && TiposPorNivel.All(tipos => tipos.Any(subidoDelTipo));
 }
 
 /// <summary>Un contrato de acceso visible que cuenta en el Centro, con el valor de todos sus requisitos obligatorios.</summary>
@@ -109,7 +113,7 @@ internal static class ValoracionCumplimientoInbound
     /// El informe y la reclamación cuentan una vez por participación vigente, incluso sin evidencias de Empresa.
     /// Como en la aptitud, solo acreditan las evidencias propias de ese Tenant TEC dentro del contrato.
     /// </summary>
-    public static List<ParticipacionValoradaInbound> ValorarPorParticipacion(DatosCentro datos, DateOnly hoy)
+    public static List<ParticipacionValoradaInbound> ValorarPorParticipacion(DatosCentro datos, DateOnly hoy, bool paraPago = false)
     {
         var resultado = new List<ParticipacionValoradaInbound>();
         foreach (var contrato in datos.Contratos)
@@ -122,7 +126,7 @@ internal static class ValoracionCumplimientoInbound
                     continue;
 
                 resultado.Add(new ParticipacionValoradaInbound(
-                    contrato.Id, participacion, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy, participacion)));
+                    contrato.Id, participacion, ValorarSujetos(datos, contrato, porTenantTec[tenantTecId], hoy, participacion, paraPago)));
             }
         }
 
@@ -131,13 +135,16 @@ internal static class ValoracionCumplimientoInbound
 
     internal sealed record DatosCentro(
         Guid CentroId, IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, EvidenciaInbound> Evidencias,
-        ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias);
+        ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias,
+        ILookup<(Guid TenantTec, Guid Contrato), Guid>? AsignadosDelInforme = null);
 
     public static async Task<List<DatosCentro>> CargarCentrosAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos,
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
-        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null)
+        ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null,
+        Guid? soloContrato = null, HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null,
+        bool incluirAsignadosSinEvidencia = false)
     {
         if (centroIds.Count == 0)
             return [];
@@ -146,8 +153,11 @@ internal static class ValoracionCumplimientoInbound
             contratosContext.ContratosAcceso.AsNoTracking().Where(c => centroIds.Contains(c.CentroId)), alcanceDatos, cancellationToken);
         var sinVinculo = 0;
         var conVinculoAmbiguo = 0;
+        // En una previsión solo se valora un contrato. Los demás visibles siguen aportando
+        // los bloqueos del Centro en la consulta de «otros» de más abajo.
+        var seleccion = soloContrato is { } idElegido ? visibles.Where(c => c.Id == idElegido) : visibles;
         var contratos = await ValoradorRequisitoInbound.ContratosDelLoteQueCuentanAsync(
-            visibles, hoy, cancellationToken, informarSinValorar is null && registroVinculos is null ? null : RevisarVinculos);
+            seleccion, hoy, cancellationToken, informarSinValorar is null && registroVinculos is null ? null : RevisarVinculos);
         informarSinValorar?.Invoke(sinVinculo + conVinculoAmbiguo);
         if (sinVinculo > 0)
             registroVinculos?.LogWarning(
@@ -181,10 +191,24 @@ internal static class ValoracionCumplimientoInbound
             .ToLookup(e => centroPorContrato.TryGetValue(e.ContratoAccesoId, out var centro) ? centro : otros[e.ContratoAccesoId]);
 
         IReadOnlyList<EvidenciaInbound> evidencias;
-        if (confirmadasDeProceso is null)
+        ILookup<(Guid TenantTec, Guid Contrato), Guid>? asignados = null;
+        if (incluirAsignadosSinEvidencia)
+        {
+            if (confirmadasDeProceso is not null || reemisiones is not null)
+                throw new InvalidOperationException("La consulta de asignaciones completas es exclusiva del informe interactivo.");
+            var universo = contratos.SelectMany(c => c.Participaciones
+                .Where(p => p.TenantContratistaId is { } tec && c.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id)
+                .Select(p => (p.TenantContratistaId!.Value, c.Id)));
+            var todas = await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(
+                contratosContext, universo, null, id => centroPorContrato[id], cancellationToken);
+            asignados = todas.ToLookup(a => (a.TenantTec, a.Contrato), a => a.Trabajador);
+            evidencias = delLote.Where(e => e.TrabajadorOrigenId is not { } trabajador
+                || todas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroPorContrato[e.ContratoAccesoId]))).ToList();
+        }
+        else if (confirmadasDeProceso is null)
         {
             evidencias = await ValoradorRequisitoInbound.FiltrarConfirmadosDelLoteAsync(
-                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken);
+                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken, reemisiones);
         }
         else
         {
@@ -205,7 +229,7 @@ internal static class ValoracionCumplimientoInbound
 
         return centroIds.Where(porCentro.Contains)
             .Select(id => new DatosCentro(id, porCentro[id].ToList(), porContrato,
-                noAptos[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias))
+                noAptos[id].ToLookup(e => e.TrabajadorOrigenId!.Value), exigencias, asignados))
             .ToList();
 
         // Se comprueba antes de descartar los contratos sin ninguna Participación vinculada.
@@ -227,20 +251,23 @@ internal static class ValoracionCumplimientoInbound
 
     private static List<RequisitoDeSujetoInbound> ValorarSujetos(
         DatosCentro datos, ContratoAcceso contrato, IEnumerable<EvidenciaInbound> evidencias, DateOnly hoy,
-        ParticipacionContratoAcceso? participacion)
+        ParticipacionContratoAcceso? participacion, bool paraPago = false)
     {
         var requisitos = Valorar(
-            datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
+            datos.Exigencias.De(contrato, EntidadRequisito.Empresa, null, paraPago), evidencias.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
             SujetoDelRequisitoInbound.EmpresaContratista, null, null, contrato, participacion);
-        foreach (var porTrabajador in evidencias.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
+        var porTrabajador = evidencias.Where(e => e.TrabajadorOrigenId is not null).ToLookup(e => e.TrabajadorOrigenId!.Value);
+        var trabajadores = datos.AsignadosDelInforme is { } asignados && participacion?.TenantContratistaId is { } tec
+            ? asignados[(tec, contrato.Id)] : porTrabajador.Select(g => g.Key);
+        foreach (var trabajador in trabajadores)
         {
             // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
-            var propias = porTrabajador.ToList();
-            var ajenas = datos.NoAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-            var nombre = propias.OrderBy(e => e.Id).First().SujetoNombre;
+            var propias = porTrabajador[trabajador].ToList();
+            var ajenas = datos.NoAptosDelCentro[trabajador].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+            var nombre = propias.MinBy(e => e.Id)?.SujetoNombre;
             requisitos.AddRange(Valorar(
-                datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
+                datos.Exigencias.De(contrato, EntidadRequisito.Trabajador, trabajador, paraPago), propias.Concat(ajenas).ToList(), hoy,
+                SujetoDelRequisitoInbound.Trabajador, trabajador, nombre, contrato, participacion, ajenas.Select(e => e.Id).ToHashSet()));
         }
 
         return requisitos;
@@ -272,7 +299,10 @@ internal static class ValoracionCumplimientoInbound
         return exigidos
             .Select((exigido, i) => new RequisitoDeSujetoInbound(
                 exigido.TipoDocumentoId, trabajadorId, trabajadorNombre, valorados[i],
-                exigido.Niveles.Select(IReadOnlySet<Guid> (n) => n.Tipos).ToList()))
+                exigido.Niveles.Select(IReadOnlySet<Guid> (n) => n.Tipos).ToList())
+            {
+                ReservadoEnPrevision = exigido.ReservadoEnPrevision(delSujeto)
+            })
             .ToList();
     }
 }

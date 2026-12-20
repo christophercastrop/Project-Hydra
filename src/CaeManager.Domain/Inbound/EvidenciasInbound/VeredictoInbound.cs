@@ -120,6 +120,9 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     public DateOnly FechaEmisionVista { get; private set; }
     public DateOnly? FechaVencimientoVista { get; private set; }
 
+    /// <summary>Perfil, periodo y huella del requisito efectivo al decidir. Nulo si no se acreditaron.</summary>
+    public string? CriterioOficial { get; private set; }
+
     public Guid RegistradoPorUsuarioId { get; private set; }
     public DateTime RegistradoEnUtc { get; private set; }
 
@@ -144,12 +147,14 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
         Guid ContratoAccesoId, Guid TenantOrigenId, Guid DocumentoOrigenId, string? HuellaOriginalSha256, Guid TipoDocumentoId,
         DateOnly FechaEmision, DateOnly? FechaVencimiento);
 
-    public static VeredictoInbound Validar(Objeto objeto, ViaVeredictoInbound via, Guid usuarioId, DateTime ahoraUtc) =>
-        Nuevo(objeto, TipoVeredictoInbound.Validado, via, causa: null, motivo: null, usuarioId, ahoraUtc);
+    public static VeredictoInbound Validar(Objeto objeto, ViaVeredictoInbound via, Guid usuarioId, DateTime ahoraUtc,
+        string? criterioOficial = null) =>
+        Nuevo(objeto, TipoVeredictoInbound.Validado, via, causa: null, motivo: null, usuarioId, ahoraUtc, criterioOficial);
 
     /// <summary>Rechazo con causa tipificada y motivo literal, los dos obligatorios, como <see cref="EvidenciaInbound.Rechazar(CausaRechazoEvidenciaInbound, string, Guid, DateTime)"/>.</summary>
     public static VeredictoInbound Rechazar(
-        Objeto objeto, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound causa, string motivo, Guid usuarioId, DateTime ahoraUtc)
+        Objeto objeto, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound causa, string motivo, Guid usuarioId, DateTime ahoraUtc,
+        string? criterioOficial = null)
     {
         if (!Enum.IsDefined(causa) || (causa == CausaRechazoEvidenciaInbound.Incompleto && via != ViaVeredictoInbound.Manual))
             throw new ArgumentException("La causa del rechazo no es válida.", nameof(causa));
@@ -157,12 +162,12 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             throw new ArgumentException("El motivo del rechazo es obligatorio.", nameof(motivo));
         if (motivo.Trim().Length > LongitudMaximaMotivoRechazo)
             throw new ArgumentException($"El motivo no puede superar {LongitudMaximaMotivoRechazo} caracteres.", nameof(motivo));
-        return Nuevo(objeto, TipoVeredictoInbound.Rechazado, via, causa, motivo.Trim(), usuarioId, ahoraUtc);
+        return Nuevo(objeto, TipoVeredictoInbound.Rechazado, via, causa, motivo.Trim(), usuarioId, ahoraUtc, criterioOficial);
     }
 
     private static VeredictoInbound Nuevo(
         Objeto objeto, TipoVeredictoInbound tipo, ViaVeredictoInbound via, CausaRechazoEvidenciaInbound? causa, string? motivo,
-        Guid usuarioId, DateTime ahoraUtc)
+        Guid usuarioId, DateTime ahoraUtc, string? criterioOficial)
     {
         ArgumentNullException.ThrowIfNull(objeto);
         ExigirId(objeto.ContratoAccesoId, "el contrato de acceso");
@@ -191,6 +196,7 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
             MotivoRechazo = motivo,
             FechaEmisionVista = objeto.FechaEmision,
             FechaVencimientoVista = objeto.FechaVencimiento,
+            CriterioOficial = criterioOficial,
             RegistradoPorUsuarioId = usuarioId,
             RegistradoEnUtc = ahoraUtc,
             EfectivoDesdeUtc = ahoraUtc + VentanaDeshacer,

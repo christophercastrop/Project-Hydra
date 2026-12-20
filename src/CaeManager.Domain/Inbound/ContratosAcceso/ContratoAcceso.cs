@@ -78,6 +78,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public Guid ClienteEmpresarialId { get; private set; }
     public Guid CentroId { get; private set; }
 
+    /// <summary>Orden asignado por la base al dar de alta en el Tenant TCE. Las altas anteriores al versionado comparten el cero.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long OrdenAltaRequisitos { get; private set; }
+
     /// <summary>
     /// La Empresa contratista con la que se dio de alta el contrato, que es la de su primera participación
     /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,
@@ -144,9 +148,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
 
     /// <summary>
     /// Las participaciones de las Empresas contratistas, activas, retiradas y anuladas (IN-44). El alta del contrato
-    /// crea la primera. Antes de añadir, retirar o anular una participación, los comandos releen el contrato y sus
-    /// participaciones con <c>ReleerConParticipacionesPorIdAsync</c> para comprobar la versión y las invariantes
-    /// con los datos actuales.
+    /// crea la primera. Las escrituras de participaciones cargan toda la colección con
+    /// <c>ObtenerConParticipacionesPorIdAsync</c> para comprobar sus invariantes.
     /// </summary>
     public IReadOnlyList<ParticipacionContratoAcceso> Participaciones => _participaciones.AsReadOnly();
 
@@ -225,7 +228,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
     public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta,
-        TratamientoRequisitosReingreso? tratamiento = null, Guid? usuarioId = null, DateTime? ahoraUtc = null)
+        TratamientoRequisitosReingreso? tratamiento = null, Guid? usuarioId = null, DateTime? ahoraUtc = null,
+        Guid? participacionPadreId = null)
     {
         ExigirEstado("ampliar con otra Empresa contratista",
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
@@ -259,7 +263,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
                 .MaxBy(p => p.CorteRequisitosEnUtc)
             : null;
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta,
-            tratamiento, usuarioId, ahoraUtc, corteAnterior);
+            tratamiento, usuarioId, ahoraUtc, corteAnterior, participacionPadreId);
+        if (participacionPadreId.HasValue)
+            ExigirCadenaValida(Condiciones, participacion);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
         if (empresaContratistaId == EmpresaContratistaId && TenantContratistaId is { } tenantContratista)
             participacion.ReflejarTenantContratista(tenantContratista);
@@ -314,6 +320,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (FechaFin is { } fin && fechaRetirada > fin)
             throw new ArgumentException("La retirada no puede ser posterior al fin contratado.", nameof(fechaRetirada));
         participacion.ExigirRetirable(fechaRetirada, usuarioId);
+        if (_participaciones.Any(p => p.ParticipacionPadreId == participacion.Id
+            && p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada > fechaRetirada))
+            throw new InvalidOperationException("La retirada no puede preceder a la de una Empresa subcontratada.");
         // D3: el día de fechaRetirada la retirada ya no cuenta, así que otra tiene que estar vigente ese mismo día.
         if (!_participaciones.Any(p => p != participacion && p.EstaActiva && p.FechaAlta <= fechaRetirada))
             throw new InvalidOperationException(
@@ -362,6 +371,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         ExigirEstado(accion, EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
         var participacion = _participaciones.SingleOrDefault(p => p.EstaActiva && coincide(p))
             ?? throw new InvalidOperationException("La Empresa contratista no participa en este contrato de acceso.");
+        if (_participaciones.Any(p => p.ParticipacionPadreId == participacion.Id && p.EstaActiva))
+            throw new InvalidOperationException("Primero retira o anula las Participaciones de las Empresas subcontratadas.");
         if (_participaciones.Count(p => p.EstaActiva) == 1)
             throw new InvalidOperationException(
                 "Un contrato de acceso conserva al menos una Empresa contratista: para dejarlo sin ninguna, finalízalo o cancélalo.");
@@ -415,6 +426,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (condiciones == Condiciones)
             return false;
 
+        ExigirCadenaValida(condiciones);
         AplicarCondiciones(condiciones);
         _accionAuditoria = RegistroAuditoria.AccionCondicionesFijadas;
         return true;
@@ -475,6 +487,57 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (codigo.Length != LongitudPais || !codigo.All(c => c is >= 'A' and <= 'Z'))
             throw new ArgumentException("El país es un código ISO 3166-1 alfa-2: dos letras.", nameof(pais));
         return codigo;
+    }
+
+    private void ExigirCadenaValida(CondicionesContratoAcceso condiciones, ParticipacionContratoAcceso? nueva = null)
+    {
+        var activas = _participaciones.Where(p => p.EstaActiva).ToDictionary(p => p.Id);
+        if (nueva is not null)
+            activas.Add(nueva.Id, nueva);
+        var cantidad = 0;
+        foreach (var participacion in activas.Values)
+        {
+            if (participacion.ParticipacionPadreId is null)
+                continue;
+            cantidad++;
+            var actual = participacion;
+            var nivel = 0;
+            while (actual.ParticipacionPadreId is { } padreId)
+            {
+                if (!activas.TryGetValue(padreId, out var padre) || padre.ContratoAccesoId != Id
+                    || padre.FechaAlta > actual.FechaAlta)
+                    throw new InvalidOperationException("La Participación padre debe estar activa en este contrato desde el alta de la Empresa subcontratada.");
+                if (++nivel > condiciones.NivelMaximoEfectivo)
+                    throw new InvalidOperationException("Se supera el nivel máximo de subcontratación del contrato de acceso.");
+                actual = padre;
+            }
+        }
+        if (condiciones.CupoSubcontratas is not { } cupo)
+            return;
+        if (cantidad > cupo)
+            throw new InvalidOperationException("Se supera el cupo de Empresas subcontratadas del contrato de acceso.");
+        if (nueva is null)
+            return;
+
+        // Una incorporación retroactiva también ocupa plaza durante las Participaciones ya retiradas.
+        var cambios = new SortedDictionary<DateOnly, int>();
+        foreach (var p in _participaciones)
+        {
+            if (p.ParticipacionPadreId is null || p.EstaEliminado || p.Estado == EstadoParticipacionContrato.Anulada
+                || p.FechaRetirada <= nueva.FechaAlta)
+                continue;
+            var inicio = p.FechaAlta > nueva.FechaAlta ? p.FechaAlta : nueva.FechaAlta;
+            cambios[inicio] = cambios.GetValueOrDefault(inicio) + 1;
+            if (p.FechaRetirada is { } fin)
+                cambios[fin] = cambios.GetValueOrDefault(fin) - 1;
+        }
+        var plazas = 1;
+        foreach (var cambio in cambios.Values)
+        {
+            plazas += cambio;
+            if (plazas > cupo)
+                throw new InvalidOperationException("El cupo de Empresas subcontratadas se supera desde la fecha de alta solicitada.");
+        }
     }
 
     private void AplicarCondiciones(CondicionesContratoAcceso condiciones)

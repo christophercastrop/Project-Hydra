@@ -156,6 +156,9 @@ public class VersionVistaComandosContratoTests
     public async Task Sin_version_vista_se_comprueba_la_cartera_y_no_se_modifica_el_contrato(string accion)
     {
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(5), null, null);
+        TenantDeEntidad.Fijar(contrato, Guid.NewGuid());
+        var consultas = new ContratosAccesoQueryContextFalso();
+        consultas.ListaContratos.Add(contrato);
         var inicial = (contrato.Version, contrato.Estado, contrato.Tipo, contrato.EstaEliminado);
         var repositorio = new ContratoAccesoRepositorioFalso();
         repositorio.Agregar(contrato);
@@ -163,7 +166,8 @@ public class VersionVistaComandosContratoTests
         var permiso = new AutorizacionInboundQuePermite();
 
         var ajeno = await EjecutarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: false));
-        var propio = await EjecutarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [contrato.ClienteEmpresarialId]));
+        var propio = await EjecutarAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [contrato.ClienteEmpresarialId], centroIdsVisibles: [contrato.CentroId]));
 
         ajeno.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
         propio.Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
@@ -172,7 +176,9 @@ public class VersionVistaComandosContratoTests
 
         Task<Result> EjecutarAsync(IAlcanceDatosService cartera) => accion switch
         {
-            "condiciones" => new FijarCondicionesContratoAccesoCommandHandler(repositorio, cartera, unidad, permiso)
+            "condiciones" => new FijarCondicionesContratoAccesoCommandHandler(repositorio, cartera, unidad, permiso,
+                new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), consultas,
+                new TenantActualFijo(contrato.TenantId), new CurrentUserServiceFalso(Guid.NewGuid()))
                 .Handle(new(contrato.Id, new(Tipo: TipoContratoAcceso.Obra), Guid.Empty), CancellationToken.None),
             "cancelar" => new CancelarContratoAccesoCommandHandler(repositorio, new EvidenciasFalsas(), cartera, unidad, TimeProvider.System, permiso)
                 .Handle(new(contrato.Id, Guid.Empty), CancellationToken.None),

@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Documentos;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -63,12 +64,23 @@ public interface ILectorDocumentosInbound
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
         IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Para la edición general, cada original tiene una fila sin vínculo y otra por cada
+    /// evidencia aceptada del Tenant TCE que lo precede en la cadena de sustitución acreditada.</summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+        IReadOnlyCollection<Guid> contratoAccesoIds, bool conCadenaCompleta, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Esta lectura no acredita la cadena completa de sustituciones.");
+
     /// <summary>
     /// La referencia del archivo de un Documento autorizado. Null si el Documento no está en el alcance de una autorización
     /// aplicable; un <see cref="ArchivoInboundDto"/> con <see cref="ArchivoInboundDto.ArchivoUrl"/> null si lo está pero no
     /// tiene archivo.
     /// </summary>
     Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default);
+
+    /// <summary>Apertura X-1 con señales para el cotejo ciego. Solo tras verificar la cartera y ambas capacidades.</summary>
+    Task<(ArchivoInboundDto Archivo, LecturaOficialSombra? Lectura)?> AperturaSombraAsync(
+        Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("El lector no admite cotejo en sombra.");
 }
 
 /// <param name="AutorizacionId">
@@ -118,7 +130,12 @@ public record DocumentoInboundDto(
     EstadoVigenciaDocumento EstadoVigencia,
     bool SoloConclusionAptitud,
     bool SubidoPorQuienLee,
-    DateTime SubidoUtc);
+    DateTime SubidoUtc)
+{
+    /// <summary>CA-18. Solo la evidencia propia del Tenant TCE vinculada por una cadena de sustitución acreditada.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? EvidenciaAnteriorId { get; init; }
+}
 
 /// <summary>
 /// La apertura de un Documento original autorizado, tal como la devuelve <c>app_inbound_archivo_autorizado</c>. Es la única

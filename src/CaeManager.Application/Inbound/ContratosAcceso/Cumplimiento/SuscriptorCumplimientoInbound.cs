@@ -89,19 +89,19 @@ public sealed class SuscriptorCumplimientoInbound(
             var exigencias = exigenciasEn(hoy);
             var participaciones = contrato.Participaciones.Where(p => p.TenantContratistaId is { } tec
                 && contrato.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id).ToList();
-            // El historial de las demás Participaciones conserva la valoración del contrato completo.
-            // Solo la que empieza de nuevo exige subidas propias del Tenant TEC después del corte.
-            var delContratoPorTrabajador = delContrato.ToLookup(e => e.TrabajadorOrigenId);
+            // Una evidencia solo acredita a su Tenant TEC, también en la primera Participación sin corte.
+            var porTenantTec = delContrato.ToLookup(e => e.TenantOrigenId);
             foreach (var participacion in participaciones)
             {
-                var porTrabajador = participacion.CorteRequisitosEnUtc is null
-                    ? delContratoPorTrabajador
-                    : delContrato.Where(e => e.TenantOrigenId == participacion.TenantContratistaId
-                        || ValoradorRequisitoInbound.EsNoApto(e)).ToLookup(e => e.TrabajadorOrigenId);
+                var origen = participacion.TenantContratistaId!.Value;
+                var porTrabajador = porTenantTec[origen].ToLookup(e => e.TrabajadorOrigenId);
                 Valorar(participacion, null, porTrabajador[null].ToList(), []);
                 foreach (var trabajador in porTrabajador.Where(g => g.Key.HasValue))
                 {
-                    var ajenas = noAptosDelCentro[trabajador.Key!.Value].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+                    // El «No apto» del Centro puede bloquear a un Trabajador ya identificado,
+                    // pero por sí solo no lo incorpora a la Participación de otra Empresa.
+                    var ajenas = noAptosDelCentro[trabajador.Key!.Value]
+                        .Where(e => e.ContratoAccesoId != contrato.Id || e.TenantOrigenId != origen).ToList();
                     Valorar(participacion, trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas);
                 }
             }
