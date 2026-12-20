@@ -5,13 +5,13 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// Toda pieza de la web que reacciona sola (un reloj o un aviso en vivo) vuelve a comprobar el acceso antes de releer, con
-/// <c>AccesoDeRelecturaAutomatica</c>, o está en la lista de las que no lo necesitan, con su motivo.
+/// Cada fichero de la web con un disparador conocido (un reloj o un aviso en vivo) llama a <c>AccesoDeRelecturaAutomatica</c> y
+/// usa su resultado, o está en la lista de los que no lo necesitan, con su motivo.
 ///
 /// <para>
-/// Cada fichero tiene al menos tantas comprobaciones como disparadores, y cada una decide con su resultado si se relee.
-/// <b>Lo que no observa:</b> el orden dentro del fichero ni qué comprobación cubre cada relectura; eso lo fijan los tests de
-/// cada pantalla. Tampoco ve un disparador que no use ninguna de las formas de <see cref="Disparador"/>.
+/// <b>Lo que no observa:</b> si la comprobación cubre todas las relecturas del fichero ni su orden, que fijan los tests de cada
+/// pantalla; un disparador que no use ninguna de las formas de <see cref="Disparador"/>; ni un consumidor nuevo de un mecanismo
+/// que ya está en la lista (issue #772).
 /// </para>
 /// </summary>
 public class RelecturasAutomaticasRevalidanElAccesoTests
@@ -49,7 +49,7 @@ public class RelecturasAutomaticasRevalidanElAccesoTests
             .ToList();
 
         conDisparador.Should().Contain(f => f.Ruta.EndsWith("Pages/Bandeja.razor.cs", StringComparison.Ordinal), "el instrumento ve la bandeja");
-        conDisparador.Where(f => Revalida.Count(f.Texto) < Disparador.Count(f.Texto)).Select(f => f.Ruta)
+        conDisparador.Where(f => !Revalida.IsMatch(f.Texto)).Select(f => f.Ruta)
             .Should().BeEquivalentTo(SinRevalidar.Keys,
                 "lo que llega sin que la persona lo pida no se enseña con un alcance memoizado: llama antes a "
                 + "RevalidarAccesoAntesDeReleerAsync, o añade el fichero a la lista con el motivo si no relee datos");

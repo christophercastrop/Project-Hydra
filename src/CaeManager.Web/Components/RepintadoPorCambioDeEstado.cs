@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.EstadoMaterializado.Frescura;
 
 namespace CaeManager.Web.Components;
@@ -23,7 +24,8 @@ namespace CaeManager.Web.Components;
 ///
 /// <para>
 /// Al liberarlo se cancela lo que esté en vuelo. Un fallo de la relectura se registra y la pantalla se queda con lo que ya
-/// enseñaba; la siguiente lectura lo corrige.
+/// enseñaba; lo pedido mientras tanto se relee igual. Si se retira la selección de organización, lo pendiente de la anterior se
+/// descarta.
 /// </para>
 /// </summary>
 public sealed class RepintadoPorCambioDeEstado : IDisposable
@@ -38,19 +40,28 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     private readonly CancellationToken _alLiberar;
     private readonly Action<Exception> _registrarFallo;
     private bool _recargando;
-    private bool _pendiente;
+    private readonly IAvisoSeleccionRetirada? _avisoRetirada;
+    private readonly Action? _alRetirarse;
     private int _programado;
+    // Cuántas selecciones se han retirado: lo pedido con otra cuenta es de la organización anterior y no se lee.
+    private int _seleccion;
+    private int _seleccionDelProgramado;
+    private int? _seleccionDelPendiente;
     private volatile bool _liberado;
 
     private RepintadoPorCambioDeEstado(
-        CacheEstadoCircuito cache, Func<Func<Task>, Task> enDespachador, Func<CancellationToken, Task> recargar, Action<Exception> registrarFallo)
+        CacheEstadoCircuito cache, Func<Func<Task>, Task> enDespachador, Func<CancellationToken, Task> recargar, Action<Exception> registrarFallo,
+        IAvisoSeleccionRetirada? avisoRetirada, Action? alRetirarse)
     {
         _cache = cache;
         _enDespachador = enDespachador;
         _recargar = recargar;
         _registrarFallo = registrarFallo;
         _alLiberar = _cancelacion.Token;
+        _avisoRetirada = avisoRetirada;
+        _alRetirarse = alRetirarse;
         _cache.CambioRecibido += AlCambiar;
+        if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
     }
 
     /// <summary>
@@ -59,13 +70,15 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     /// </summary>
     /// <param name="enDespachador">El <c>InvokeAsync</c> del componente.</param>
     /// <param name="recargar">Vuelve a pedir los datos y repinta (<c>StateHasChanged</c>); corre en el despachador. Su cancelación es la de <see cref="Dispose"/>.</param>
+    /// <param name="alRetirarse">Se retiró la selección de organización; corre en el hilo de quien la retira.</param>
     public static RepintadoPorCambioDeEstado? Escuchar(
-        CacheEstadoCircuito? cache, Func<Func<Task>, Task> enDespachador, Func<CancellationToken, Task> recargar, Action<Exception> registrarFallo)
+        CacheEstadoCircuito? cache, Func<Func<Task>, Task> enDespachador, Func<CancellationToken, Task> recargar, Action<Exception> registrarFallo,
+        IAvisoSeleccionRetirada? avisoRetirada = null, Action? alRetirarse = null)
     {
         ArgumentNullException.ThrowIfNull(enDespachador);
         ArgumentNullException.ThrowIfNull(recargar);
         ArgumentNullException.ThrowIfNull(registrarFallo);
-        return cache is null ? null : new RepintadoPorCambioDeEstado(cache, enDespachador, recargar, registrarFallo);
+        return cache is null ? null : new RepintadoPorCambioDeEstado(cache, enDespachador, recargar, registrarFallo, avisoRetirada, alRetirarse);
     }
 
     /// <summary>
@@ -80,6 +93,7 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
             return;
         _liberado = true;
         _cache.CambioRecibido -= AlCambiar;
+        if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
         _cancelacion.Cancel();
         _cancelacion.Dispose();
     }
@@ -88,8 +102,16 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     // relectura, sin esperar, para no retener a quien publicó.
     private void AlCambiar(AvisoCambioEstado aviso) => Programar();
 
+    private void AlRetirarseLaSeleccion(Guid retirado)
+    {
+        Interlocked.Increment(ref _seleccion);
+        _alRetirarse?.Invoke();
+    }
+
     private void Programar()
     {
+        // Antes de mirar si ya hay una programada: si lo de ahora es de otra selección, esa espera pasa a ser suya.
+        Volatile.Write(ref _seleccionDelProgramado, Volatile.Read(ref _seleccion));
         if (_liberado || Interlocked.Exchange(ref _programado, 1) == 1)
             return;
         _ = SaltarAlDespachadorAsync();
@@ -102,9 +124,10 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
             await Task.Delay(Amortiguacion);
             // Desde aquí, un aviso nuevo programa otra relectura: esta puede haber empezado a leer antes de su cambio.
             Volatile.Write(ref _programado, 0);
-            if (_liberado)
+            var seleccion = Volatile.Read(ref _seleccionDelProgramado);
+            if (_liberado || seleccion != Volatile.Read(ref _seleccion))
                 return;
-            await _enDespachador(RecargarAsync);
+            await _enDespachador(() => RecargarAsync(seleccion));
         }
         catch (Exception excepcion) when (excepcion is ObjectDisposedException or OperationCanceledException)
         {
@@ -117,13 +140,13 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     }
 
     // En el despachador: un solo hilo lógico, así que las dos marcas no necesitan cerrojo.
-    private async Task RecargarAsync()
+    private async Task RecargarAsync(int seleccion)
     {
-        if (_liberado)
+        if (_liberado || seleccion != Volatile.Read(ref _seleccion))
             return;
         if (_recargando)
         {
-            _pendiente = true;
+            _seleccionDelPendiente = seleccion;
             return;
         }
 
@@ -132,18 +155,22 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
         {
             do
             {
-                _pendiente = false;
-                await _recargar(_alLiberar);
+                _seleccionDelPendiente = null;
+                try
+                {
+                    await _recargar(_alLiberar);
+                }
+                catch (OperationCanceledException) when (_liberado)
+                {
+                    // La pantalla se retiró mientras releía.
+                }
+                catch (Exception excepcion)
+                {
+                    // Lo que haya llegado mientras tanto se relee igual.
+                    _registrarFallo(excepcion);
+                }
             }
-            while (_pendiente && !_liberado);
-        }
-        catch (OperationCanceledException) when (_liberado)
-        {
-            // La pantalla se retiró mientras releía.
-        }
-        catch (Exception excepcion)
-        {
-            _registrarFallo(excepcion);
+            while (_seleccionDelPendiente == Volatile.Read(ref _seleccion) && !_liberado);
         }
         finally
         {

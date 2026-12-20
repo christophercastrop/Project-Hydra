@@ -80,6 +80,11 @@
         }
     }
 
+    @if (CambiosDeLaBandejaSinCargar)
+    {
+        <AvisoCambiosSinCargar OnActualizar="ActualizarBandejaAsync" />
+    }
+
     @{
         // Vacíos de la lista por vista (lienzo «Pulida: bandeja de la cartera», L-15): «Sin resultados» con búsqueda, «Sin buzones
         // conectados», «No quedan conversaciones» con «Al día» en la vista por defecto y «Nada en «vista»» en las demás. Los textos

@@ -158,6 +158,7 @@ public partial class Empresa360PaginaTests
             () => mediador.Enviadas.OfType<ObtenerEmpresasQuery>().Count().Should().BeGreaterThan(lecturas), CircuitoFrescuraDePrueba.EsperaPositiva);
         await Task.Delay(CircuitoFrescuraDePrueba.EsperaNegativa);
         ChipEstado(cut)!.TextContent.Trim().Should().Be("Pendiente", "un fallo de relectura no borra un estado ya enseñado");
+        cut.FindAll("[data-testid=cambios-sin-cargar]").Should().ContainSingle("y la página dice que faltan cambios");
     }
 
     [Fact]

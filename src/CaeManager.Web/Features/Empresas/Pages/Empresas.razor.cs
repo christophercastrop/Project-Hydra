@@ -509,6 +509,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
         {
             _cargando = true;
             _errorCarga = false;
+            RetirarAvisoDeCambiosSinCargar();
             StateHasChanged();
         }
 

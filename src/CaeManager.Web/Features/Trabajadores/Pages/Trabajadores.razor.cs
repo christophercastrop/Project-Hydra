@@ -642,6 +642,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         {
             _cargando = true;
             _errorCarga = false;
+            RetirarAvisoDeCambiosSinCargar();
             StateHasChanged();
         }
         try

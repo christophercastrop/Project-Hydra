@@ -1,0 +1,14 @@
+@using CaeManager.Web.Components.DesignSystem
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosComunes> Comunes
+
+@*
+    Una relectura que nadie pidió (un aviso en vivo, un reloj) falló y la pantalla sigue con lo que ya enseñaba. Va en el flujo
+    de la página, sin tapar nada, y se queda hasta que una lectura sale bien.
+*@
+<BandaAccion Tono="TonoBanda.Advertencia" TextoEnlace="@Comunes["CambiosSinCargarActualizar"]" OnEnlace="OnActualizar"><span data-testid="cambios-sin-cargar">@Comunes["CambiosSinCargar"]</span></BandaAccion>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback OnActualizar { get; set; }
+}

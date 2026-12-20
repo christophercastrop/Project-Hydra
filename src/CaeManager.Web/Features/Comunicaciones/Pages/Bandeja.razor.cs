@@ -224,17 +224,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             while (await reloj.WaitForNextTickAsync(_ciclo.Token))
                 await InvokeAsync(async () =>
                 {
-                    try
-                    {
-                        if (_vista != "personal" && await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token))
-                            await CargarListaAsync();
-                    }
-                    catch (Exception ex) when (!_ciclo.IsCancellationRequested)
-                    {
-                        // Sin poder comprobar el acceso no se relee: la lista se queda como estaba hasta el minuto siguiente.
-                        Logger.LogWarning("No se pudo comprobar el acceso antes de refrescar los plazos de la bandeja. {Diagnostico}",
-                            DiagnosticoExcepcion.Describir(ex));
-                    }
+                    // «Mi buzón personal» no tiene plazos: ahí el minuto solo sirve para lo que no se pudo leer.
+                    if (_vista != "personal" || RefrescoPendiente)
+                        await RefrescarSinPedirloAsync(delHiloAbierto: false);
                     StateHasChanged();
                 });
         }
@@ -607,6 +599,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // una suscripción, y su oyente de la retirada, que nadie soltaría hasta el cierre del circuito.
         if (_ciclo.IsCancellationRequested)
             return;
+        _seleccionDelRefresco = TenantActual.TenantId;
+        if (TenantActual is IAvisoSeleccionRetirada retirada) retirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
         _suscripcionTiempoReal = SuscripcionMensajesDelTenantActual.Abrir(Notificador, TenantActual, AlRecibirMensajeAsync);
 
         if (_vista == "personal")
@@ -945,6 +939,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     public async ValueTask DisposeAsync()
     {
         _suscripcionTiempoReal?.Dispose();
+        if (TenantActual is IAvisoSeleccionRetirada retirada) retirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
 
         // Antes de soltar nada más: cancelar lo que siga en vuelo. Cancelar y
         // liberar aquí es el equivalente asíncrono del IDisposable del patrón
@@ -952,7 +947,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // llama, y añadir además IDisposable lo liberaría dos veces.
         await _ciclo.CancelAsync();
         if (_refrescoPlazos is not null) await _refrescoPlazos;
-        if (_reintentoAvisos is not null) await _reintentoAvisos;
         _ciclo.Dispose();
 
         if (_moduloClipboard is not null)
@@ -971,76 +965,127 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>Llega desde el hilo del job de fondo — todo lo que toque estado del componente va dentro de InvokeAsync.</summary>
     private Task AlRecibirMensajeAsync(MensajeWhatsAppRecibidoEvent aviso) =>
-        InvokeAsync(async () =>
-        {
-            _conversacionesConAviso.Add(aviso.ConversacionId);
-            // Sin esperar los reintentos: quien publica entrega los avisos uno tras otro.
-            if (!await AtenderAvisosAsync() && _reintentoAvisos is not { IsCompleted: false })
-                _reintentoAvisos = ReintentarAvisosAsync();
-        });
+        InvokeAsync(() =>
+            // La selección pudo retirarse entre la entrega y este turno del despachador.
+            aviso.TenantId == TenantActual.TenantId
+                ? RefrescarSinPedirloAsync(delHiloAbierto: aviso.ConversacionId == _conversacionSeleccionadaId)
+                : Task.CompletedTask);
 
-    /// <summary>Conversaciones con un aviso que aún no se ha releído. Solo se toca en el despachador.</summary>
-    private readonly HashSet<Guid> _conversacionesConAviso = [];
-    private Task? _reintentoAvisos;
+    // Lo que se refresca solo (un mensaje que llega, el minuto de los plazos y «Actualizar») se numera. Cada lectura correcta de la
+    // lista o del hilo anota el último número pedido antes de empezar: lo posterior sigue debiéndose. Solo se toca en el despachador.
+    private int _ultimoRefresco;
+    private int _ultimoRefrescoDelHilo;
+    private int _listaAlDia;
+    private int _hiloAlDia;
+    private bool _refrescando;
+    private bool _refrescoFallido;
+    private Guid? _seleccionDelRefresco;
+
+    private bool HiloAtrasado => _conversacionSeleccionadaId is not null && _hiloAlDia < _ultimoRefrescoDelHilo;
+    private bool RefrescoPendiente => _listaAlDia < _ultimoRefresco || HiloAtrasado;
+
+    /// <summary>Un refresco falló y lo que trae sigue sin leerse: la pantalla lo dice hasta que una lectura correcta lo cubre.</summary>
+    private bool CambiosDeLaBandejaSinCargar => _refrescoFallido && RefrescoPendiente;
+
+    private Task ActualizarBandejaAsync() => RefrescarSinPedirloAsync(delHiloAbierto: false);
 
     /// <summary>
-    /// Relee lo avisado. Quien perdió el acceso con el hilo abierto no recibe lo que llega después: sin comprobarlo antes, el
-    /// alcance memoizado se lo seguía enseñando hasta 60 s.
+    /// Pide un refresco. Uno solo los atiende: lo que llega mientras tanto se lee al terminar, también si la lectura falló. Lo que
+    /// no se pudo leer queda pendiente para el aviso, el minuto o el «Actualizar» siguientes.
     /// </summary>
-    /// <returns><c>false</c> si no se pudo comprobar el acceso: los avisos quedan apuntados para el reintento.</returns>
-    private async Task<bool> AtenderAvisosAsync()
+    private async Task RefrescarSinPedirloAsync(bool delHiloAbierto)
+    {
+        DescartarRefrescosDeOtraSeleccion();
+        _ultimoRefresco++;
+        if (delHiloAbierto) _ultimoRefrescoDelHilo = _ultimoRefresco;
+        if (_refrescando) return;
+
+        _refrescando = true;
+        try
+        {
+            int atendido;
+            do
+            {
+                atendido = _ultimoRefresco;
+                await AtenderRefrescoAsync();
+            }
+            while (atendido != _ultimoRefresco && !_ciclo.IsCancellationRequested);
+        }
+        finally
+        {
+            _refrescando = false;
+        }
+
+        if (!_ciclo.IsCancellationRequested) StateHasChanged();
+    }
+
+    /// <summary>
+    /// Vuelve a comprobar el acceso y relee lo pendiente. Quien perdió el acceso con el hilo abierto no recibe lo que llega después.
+    /// </summary>
+    private async Task AtenderRefrescoAsync()
     {
         try
         {
             if (!await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token))
             {
-                _conversacionesConAviso.Clear();
-                return true;
+                DarRefrescosPorAtendidos();
+                return;
             }
-        }
-        catch (Exception ex)
-        {
-            if (_ciclo.IsCancellationRequested) return true;
-            Logger.LogWarning("No se pudo comprobar el acceso antes de refrescar la bandeja por un aviso de tiempo real. {Diagnostico}",
-                DiagnosticoExcepcion.Describir(ex));
-            return false;
-        }
 
-        // Otro aviso que esperaba la misma comprobación ya se lo llevó, y su relectura empieza después de este.
-        if (_conversacionesConAviso.Count == 0) return true;
-        var delHiloAbierto = _conversacionSeleccionadaId is { } abierta && _conversacionesConAviso.Contains(abierta);
-        _conversacionesConAviso.Clear();
-        try
-        {
+            if (DescartarRefrescosDeOtraSeleccion()) return;
+
             // El hilo, antes que la lista: es el que trae el contenido nuevo y así se lee pegado a la comprobación.
             // Refresco ligero: NO pasa por SeleccionarConversacionAsync
             // para no perder lo que el gestor esté escribiendo a mitad
             // de una respuesta cuando llega un mensaje nuevo.
-            if (delHiloAbierto)
-                await CargarDetalleAsync();
-            await CargarListaAsync();
-            StateHasChanged();
+            var hiloLeido = !HiloAtrasado || await CargarDetalleAsync(automatica: true);
+            if (_ciclo.IsCancellationRequested || DescartarRefrescosDeOtraSeleccion()) return;
+            var listaLeida = await CargarListaAsync(automatica: true);
+            if (!DescartarRefrescosDeOtraSeleccion() && !(hiloLeido && listaLeida)) _refrescoFallido = true;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning("No se pudo refrescar la bandeja al recibir un aviso de tiempo real. {Diagnostico}",
+            if (_ciclo.IsCancellationRequested) return;
+            Logger.LogWarning("No se pudo refrescar la bandeja sin que lo pidiera la persona. {Diagnostico}",
                 DiagnosticoExcepcion.Describir(ex));
+            if (!DescartarRefrescosDeOtraSeleccion()) _refrescoFallido = true;
         }
+    }
 
+    private void DarRefrescosPorAtendidos()
+    {
+        _listaAlDia = _hiloAlDia = _ultimoRefresco;
+        _refrescoFallido = false;
+    }
+
+    /// <summary>Lo pendiente de una organización no se lee con otra seleccionada.</summary>
+    private bool DescartarRefrescosDeOtraSeleccion()
+    {
+        var actual = TenantActual.TenantId;
+        if (_seleccionDelRefresco == actual) return false;
+        _seleccionDelRefresco = actual;
+        DarRefrescosPorAtendidos();
         return true;
     }
 
-    private async Task ReintentarAvisosAsync()
-    {
-        try
+    private void AlRetirarseLaSeleccion(Guid retirado) =>
+        _ = InvokeAsync(() =>
         {
-            foreach (var espera in EsperasDeReintento)
-            {
-                await Task.Delay(espera, Reloj, _ciclo.Token);
-                if (_conversacionesConAviso.Count == 0 || await AtenderAvisosAsync()) return;
-            }
-        }
-        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested) { }
+            if (_ciclo.IsCancellationRequested) return;
+            DescartarRefrescosDeOtraSeleccion();
+            StateHasChanged();
+        });
+
+    private void AnotarListaAlDia(int leidoHasta)
+    {
+        _listaAlDia = Math.Max(_listaAlDia, leidoHasta);
+        if (!RefrescoPendiente) _refrescoFallido = false;
+    }
+
+    private void AnotarHiloAlDia(int leidoHasta)
+    {
+        _hiloAlDia = Math.Max(_hiloAlDia, leidoHasta);
+        if (!RefrescoPendiente) _refrescoFallido = false;
     }
 
     /// <summary>
@@ -1151,8 +1196,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             await CargarListaAsync();
     }
 
-    private async Task CargarBuzonPersonalAsync()
+    private Task CargarBuzonPersonalAsync() => CargarBuzonPersonalAsync(automatica: false);
+
+    /// <inheritdoc cref="CargarListaAsync(bool)" />
+    private async Task<bool> CargarBuzonPersonalAsync(bool automatica)
     {
+        var conservar = automatica && !_cargandoLista && !_errorCargaLista;
+        var leidoHasta = _ultimoRefresco;
+        var seleccion = automatica ? TenantActual.TenantId : null;
         var carga = ++_cargaListaVigente;
         _cargandoLista = true;
         _errorCargaLista = false;
@@ -1161,11 +1212,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var mensajes = await Mediator.Send(new ObtenerMensajesBuzonPersonalQuery(), _ciclo.Token);
-            if (carga != _cargaListaVigente) return;
+            if (carga != _cargaListaVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
 
             _mensajesBuzonPersonal = mensajes;
+            AnotarListaAlDia(leidoHasta);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!automatica || _ciclo.IsCancellationRequested)
         {
             // Retirada de la pantalla: no hay nada que contar al usuario.
         }
@@ -1174,9 +1226,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             Logger.LogError(
                 "Error al cargar el buzón personal dentro de Comunicaciones. {Diagnostico}",
                 DiagnosticoExcepcion.Describir(ex));
-            if (carga != _cargaListaVigente) return;
+            if (carga != _cargaListaVigente) return true;
 
-            _errorCargaLista = true;
+            _errorCargaLista = !conservar;
+            return false;
         }
         finally
         {
@@ -1186,23 +1239,32 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 StateHasChanged();
             }
         }
+
+        return true;
     }
 
-    private async Task CargarListaAsync()
+    private Task CargarListaAsync() => CargarListaAsync(automatica: false);
+
+    /// <param name="automatica">
+    /// Nadie la ha pedido: si falla, se queda lo que se veía en vez del estado de error, salvo que ya hubiera un error o una carga a
+    /// medias, cuyo resultado se ha sustituido.
+    /// </param>
+    /// <returns><c>false</c> si la lectura vigente falló.</returns>
+    private async Task<bool> CargarListaAsync(bool automatica)
     {
         // En «Mi buzón personal» la lista de la vista es el buzón: un aviso de tiempo real, un reintento o una acción sobre un
         // hilo abierto desde el buzón no puede cargar la lista de Clientes, que además dejaría de ser vigente la carga del buzón en
         // vuelo y apagaría su indicador con el buzón vacío (inventario de la revisión Codex r6 de la #2167).
         if (_vista == "personal")
-        {
-            await CargarBuzonPersonalAsync();
-            return;
-        }
+            return await CargarBuzonPersonalAsync(automatica);
 
+        var conservar = automatica && !_cargandoLista && !_errorCargaLista;
+        var leidoHasta = _ultimoRefresco;
+        var seleccion = automatica ? TenantActual.TenantId : null;
         var carga = ++_cargaListaVigente;
         _cargandoLista = true;
         _errorCargaLista = false;
-        _recuentosCanal = new int?[3];
+        if (!conservar) _recuentosCanal = new int?[3];
         StateHasChanged();
 
         try
@@ -1214,13 +1276,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // Guarda de carga vigente: si mientras esta consulta viajaba se
             // pidió otra —otro filtro, otra página, la otra vista—, lo que
             // vuelve aquí ya no es la lista que el gestor está mirando.
-            if (carga != _cargaListaVigente) return;
+            if (carga != _cargaListaVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
 
             // Solo con la lista vacía y sin ningún filtro: «Sin buzones conectados» (L-15). Se resuelve antes de pintar el resultado
             // para que la lista no pase por un «No quedan conversaciones» que luego se corrige.
             var sinBuzones = resultado.TotalElementos == 0 && sinFiltrosAlPedir && await NoHayBuzonConectadoAsync(_ciclo.Token);
-            if (carga != _cargaListaVigente) return;
+            if (carga != _cargaListaVigente) return true;
             _sinBuzonesConectados = sinBuzones;
+            _recuentosCanal = new int?[3];
 
             // El canal es un filtro opcional de la lista (chips de canal, lienzo L-10, D1 del 2026-11-17): con «Todos» —lo de siempre—
             // el Gestor CAE ve las conversaciones sin separar «correo» y «WhatsApp»; con un chip, solo las de ese canal. Así lo recoge el
@@ -1229,8 +1292,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _conversaciones = resultado.Elementos;
             _totalConversaciones = resultado.TotalElementos;
             _cargaListaAplicada = carga;
+            AnotarListaAlDia(leidoHasta);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!automatica || _ciclo.IsCancellationRequested)
         {
         }
         catch (Exception ex)
@@ -1241,9 +1305,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             Logger.LogError(
                 "Error al cargar la lista de conversaciones de la bandeja. {Diagnostico}",
                 DiagnosticoExcepcion.Describir(ex));
-            if (carga != _cargaListaVigente) return;
+            if (carga != _cargaListaVigente) return true;
 
-            _errorCargaLista = true;
+            _errorCargaLista = !conservar;
+            return false;
         }
         finally
         {
@@ -1257,6 +1322,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // La lista ya se ve: las cifras (chips de canal y, con el panel abierto, las del selector de vistas) se piden después y no se
         // esperan aquí; un fallo suyo no tumba la lista.
         if (carga == _cargaListaVigente && !_errorCargaLista) _ = CargarRecuentosTrasListaAsync(carga);
+        return true;
     }
 
     /// <summary>
@@ -1936,10 +2002,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     // Un único acceso a ese campo del detalle para el contexto: deuda terminológica heredada (Empresa.Id en posición de Cliente empresarial).
     private static Guid? ClienteDelDetalle(ConversacionDetalleDto detalle) => detalle.ClienteId;
 
-    private async Task CargarDetalleAsync()
-    {
-        if (_conversacionSeleccionadaId is not { } id) return;
+    private Task CargarDetalleAsync() => CargarDetalleAsync(automatica: false);
 
+    /// <inheritdoc cref="CargarListaAsync(bool)" />
+    private async Task<bool> CargarDetalleAsync(bool automatica)
+    {
+        if (_conversacionSeleccionadaId is not { } id) return true;
+
+        var leidoHasta = _ultimoRefresco;
+        var seleccion = automatica ? TenantActual.TenantId : null;
         var carga = ++_cargaDetalleVigente;
         _cargandoDetalle = true;
         _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1954,7 +2025,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // no tiene abierto no puede sobrescribir el que sí. Sin esto, abrir
             // dos hilos seguidos dejaba en pantalla el que respondiera último,
             // que no es necesariamente el elegido.
-            if (carga != _cargaDetalleVigente) return;
+            if (carga != _cargaDetalleVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
 
             // Las notas internas viajan aparte del detalle (su audiencia es más
             // estrecha: ver ObtenerNotasInternasConversacionQuery) y se asignan
@@ -1965,7 +2036,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             IReadOnlyDictionary<Guid, string> avatares = new Dictionary<Guid, string>();
             if (detalle is not null)
                 (notas, autores, avatares) = await CargarNotasInternasAsync(id);
-            if (carga != _cargaDetalleVigente) return;
+            if (carga != _cargaDetalleVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
 
             _detalle = detalle;
             // Otra conversación o el mismo hilo con otro Cliente empresarial: el contexto en memoria deja de ser el suyo y lo que
@@ -1989,7 +2060,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 _conversacionSeleccionadaId = null;
                 CambiarApertura();
                 NavigationManager.ActualizarFiltroEnUrl("conversacion", null);
-                return;
+                AnotarHiloAlDia(leidoHasta);
+                return true;
             }
 
             _ejecutivoSeleccionado = _detalle.EjecutivoAsignadoId?.ToString() ?? string.Empty;
@@ -1999,7 +2071,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 var clienteActivo = await Mediator.Send(new ObtenerClientePorIdQuery(_detalle.ClienteId.Value), _ciclo.Token);
                 var macros = await Mediator.Send(new ObtenerMacrosQuery(_detalle.ClienteId), _ciclo.Token);
                 var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(ClienteId: _detalle.ClienteId), _ciclo.Token);
-                if (carga != _cargaDetalleVigente) return;
+                if (carga != _cargaDetalleVigente) return true;
 
                 _clienteActivo = clienteActivo;
                 _macrosDisponibles = macros;
@@ -2011,7 +2083,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // Las macros se asignan después de comprobar la carga vigente, como en la rama con Cliente empresarial: una lectura
                 // tardía de una carga antigua no sustituye las macros de la conversación abierta (revisión Codex r3 de la #2167, MEDIO 2).
                 var macros = await Mediator.Send(new ObtenerMacrosQuery(), _ciclo.Token);
-                if (carga != _cargaDetalleVigente) return;
+                if (carga != _cargaDetalleVigente) return true;
 
                 _clienteActivo = null;
                 _macrosDisponibles = macros;
@@ -2028,13 +2100,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // Trabajador fuera de la Asignación de Cartera del Gestor CAE.
             var tiposDocumento = await Mediator.Send(new ObtenerTiposDocumentoQuery(ParaAltaNueva: true), _ciclo.Token);
             var trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera), _ciclo.Token);
-            if (carga != _cargaDetalleVigente) return;
+            if (carga != _cargaDetalleVigente) return true;
 
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
             _contextoDe = (id, ClienteDelDetalle(_detalle));
+            AnotarHiloAlDia(leidoHasta);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!automatica || _ciclo.IsCancellationRequested)
         {
         }
         catch (Exception ex)
@@ -2042,7 +2115,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             Logger.LogError(
                 "Error al abrir la conversación {ConversacionId}. {Diagnostico}",
                 id, DiagnosticoExcepcion.Describir(ex));
-            if (carga != _cargaDetalleVigente) return;
+            if (carga != _cargaDetalleVigente) return true;
+
+            // Sin que nadie la haya pedido, el hilo que se veía se queda y quien avisa es la banda de la página, no un toast.
+            if (automatica && _detalle is { } visible && ContextoEs(id, ClienteDelDetalle(visible))) return false;
 
             _errorDetalle = true;
             // Sin hilo ni contexto de la conversación anterior: la columna de acciones no puede operar sobre otra (revisión puente).
@@ -2063,6 +2139,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 if (!NotaFijaEnEdicionDeLaConversacion(id)) _detalle = null;
             }
             ToastService.Mostrar(ErroresTextos["ErrorAbrirConversacion"].Value, TonoToast.Error);
+            return false;
         }
         finally
         {
@@ -2073,6 +2150,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 StateHasChanged();
             }
         }
+
+        return true;
     }
 
     /// <summary>

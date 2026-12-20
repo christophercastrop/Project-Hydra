@@ -141,21 +141,75 @@ public abstract class RaizInteractiva : ComponentBase, IHandleEvent, IHandleAfte
     /// Vuelve a pedir los datos y repinta cada vez que cambia el estado materializado de un Tenant que este circuito ha
     /// leído (<see cref="RepintadoPorCambioDeEstado"/>, diseño § 13.11). Quien lo pide lo libera en su <c>Dispose</c>. Sin
     /// caché en el ámbito no escucha nada (<c>null</c>). Antes de cada relectura vuelve a comprobar el acceso
-    /// (<see cref="RevalidarAccesoAntesDeReleerAsync"/>); si la comprobación falla, no relee hasta que un reintento la complete
-    /// (<see cref="EsperasDeReintento"/>).
+    /// (<see cref="RevalidarAccesoAntesDeReleerAsync"/>). Si falla la comprobación o la relectura, la página conserva lo que
+    /// enseñaba y lo dice (<see cref="CambiosSinCargar"/>).
     /// </summary>
-    /// <param name="recargar">Relee y pinta (<c>StateHasChanged</c>); corre en el despachador del componente.</param>
+    /// <param name="recargar">Relee y pinta (<c>StateHasChanged</c>), y lanza si no pudo leer; corre en el despachador del componente.</param>
     protected RepintadoPorCambioDeEstado? EscucharCambiosDeEstado(Func<Task> recargar) =>
-        RepintadoPorCambioDeEstado.Escuchar(
+        _cambiosDeEstado = RepintadoPorCambioDeEstado.Escuchar(
             Servicios.GetService(typeof(CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito))
                 as CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito,
             InvokeAsync,
-            async cancelacion =>
+            cancelacion => ReleerPorCambioDeEstadoAsync(recargar, cancelacion),
+            excepcion => LimiteDeErrores.Registrar(Servicios, excepcion),
+            Servicios.GetService(typeof(ITenantActual)) as IAvisoSeleccionRetirada,
+            AlRetirarseLaSeleccionDeLosCambios);
+
+    private RepintadoPorCambioDeEstado? _cambiosDeEstado;
+    private int _seleccionesRetiradas;
+
+    /// <summary>
+    /// Hay cambios avisados que no se pudieron cargar y la página sigue con lo anterior: <see cref="LimiteDeErrores"/> lo dice
+    /// sobre el contenido, con «Actualizar». Se retira con la relectura siguiente que salga bien o al empezar una carga pedida por
+    /// la persona (<see cref="RetirarAvisoDeCambiosSinCargar"/>), que enseña su propio resultado o su propio error.
+    /// </summary>
+    internal bool CambiosSinCargar { get; private set; }
+
+    /// <summary>«Actualizar» del aviso: la misma relectura, con la misma comprobación del acceso.</summary>
+    internal void ActualizarCambios() => _cambiosDeEstado?.PedirRelectura();
+
+    /// <summary>La página va a cargar de nuevo lo que enseña. Un fallo posterior, también durante esa carga, vuelve a avisar.</summary>
+    protected void RetirarAvisoDeCambiosSinCargar() => CambiosSinCargar = false;
+
+    private async Task ReleerPorCambioDeEstadoAsync(Func<Task> recargar, CancellationToken cancelacion)
+    {
+        var retiradas = Volatile.Read(ref _seleccionesRetiradas);
+        try
+        {
+            if (!await RevalidarAccesoAntesDeReleerAsync(cancelacion)) return;
+            await recargar();
+        }
+        catch (OperationCanceledException) when (Servicios.GetService<PuertaAccesoDatos>() is { Cerrada: true })
+        {
+            // El circuito se cerró: ni es un fallo ni hay a quién decírselo.
+            return;
+        }
+        catch (Exception) when (!cancelacion.IsCancellationRequested)
+        {
+            if (retiradas == Volatile.Read(ref _seleccionesRetiradas))
             {
-                if (await RevalidarAccesoConReintentosAsync(cancelacion))
-                    await recargar();
-            },
-            excepcion => LimiteDeErrores.Registrar(Servicios, excepcion));
+                CambiosSinCargar = true;
+                StateHasChanged();
+            }
+
+            throw;
+        }
+
+        if (!CambiosSinCargar) return;
+        CambiosSinCargar = false;
+        StateHasChanged();
+    }
+
+    // En el hilo de quien retira la selección. Lo que no se pudo cargar era de la organización anterior.
+    private void AlRetirarseLaSeleccionDeLosCambios()
+    {
+        Interlocked.Increment(ref _seleccionesRetiradas);
+        _ = InvokeAsync(() =>
+        {
+            CambiosSinCargar = false;
+            StateHasChanged();
+        });
+    }
 
     /// <summary>
     /// Va antes de toda relectura que la persona no ha pedido (<see cref="AccesoDeRelecturaAutomatica"/>): lo que llega solo
@@ -163,34 +217,6 @@ public abstract class RaizInteractiva : ComponentBase, IHandleEvent, IHandleAfte
     /// </summary>
     protected Task<bool> RevalidarAccesoAntesDeReleerAsync(CancellationToken cancellationToken = default) =>
         Servicios.GetRequiredService<AccesoDeRelecturaAutomatica>().RevalidarAsync(cancellationToken);
-
-    /// <summary>
-    /// Lo que se espera antes de cada reintento cuando la comprobación del acceso falla: el aviso no vuelve a llegar, así que
-    /// sin reintentar la pantalla se quedaría con lo anterior. Agotados, lo corrige el aviso o la lectura siguiente.
-    /// </summary>
-    protected static readonly IReadOnlyList<TimeSpan> EsperasDeReintento =
-        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)];
-
-    /// <summary>Lanza el último fallo cuando se agotan los reintentos, o al cancelar <paramref name="cancelacion"/>.</summary>
-    private async Task<bool> RevalidarAccesoConReintentosAsync(CancellationToken cancelacion)
-    {
-        var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
-        foreach (var espera in EsperasDeReintento)
-        {
-            try
-            {
-                return await RevalidarAccesoAntesDeReleerAsync(cancelacion);
-            }
-            catch (Exception ex) when (ex is not ObjectDisposedException && !cancelacion.IsCancellationRequested)
-            {
-                // Se reintenta; el fallo se registra si el último intento también falla.
-            }
-
-            await Task.Delay(espera, reloj, cancelacion);
-        }
-
-        return await RevalidarAccesoAntesDeReleerAsync(cancelacion);
-    }
 
     private static bool DebeContenerse(Exception excepcion) =>
         excepcion is not NavigationException;

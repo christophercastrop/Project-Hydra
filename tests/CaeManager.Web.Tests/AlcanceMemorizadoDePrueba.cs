@@ -19,6 +19,12 @@ internal sealed class AlcanceMemorizadoDePrueba : IInvalidadorAlcance
     /// <summary>Con <see cref="Falla"/>, el fallo es una cancelación que nadie ha pedido (un plazo vencido de la base).</summary>
     public volatile bool FallaCancelando;
 
+    /// <summary>La comprobación sale bien y lo que falla es esta consulta, al leer.</summary>
+    public volatile Type? ConsultaQueFalla;
+
+    /// <summary>La lectura del hilo se queda esperando a esta tarea.</summary>
+    public volatile Task<object?>? Retenida;
+
     public bool Visible { get; private set; } = true;
     public int Invalidaciones => Volatile.Read(ref _invalidaciones);
 

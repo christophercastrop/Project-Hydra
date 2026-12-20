@@ -231,10 +231,11 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
             if (_detalle is null)
                 return;
             // El chip lee el mismo estado materializado que los recuentos: si vencía algo de la Empresa, se entera aquí. Va antes que
-            // los Trabajadores, de los que es independiente (cada relectura recoge su propio fallo).
-            await CargarEstadoDocumentalAsync(conservarSiFalla: true);
+            // los Trabajadores, de los que es independiente: su fallo no impide releerlos, pero la página dice que faltan cambios.
+            var chipLeido = await CargarEstadoDocumentalAsync(conservarSiFalla: true);
             await CargarTrabajadoresAsync(soloLaLista: false, conservarSiFalla: true);
             StateHasChanged();
+            if (!chipLeido) throw new InvalidOperationException("No se pudo releer el estado documental de la Empresa.");
         });
     }
 
@@ -254,6 +255,7 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
         {
             _empresaCargada = EmpresaId;
             ReiniciarParaNuevaEmpresa();
+            RetirarAvisoDeCambiosSinCargar();
             await CargarAsync();
             return;
         }
@@ -976,8 +978,10 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
     /// tiene documentos y la ficha diría «Sin documentos» donde la lista dice «Sin incidencias»). Hereda el alcance del listado. Un fallo no tumba la
     /// página: sin chip.
     /// </summary>
-    private async Task CargarEstadoDocumentalAsync(bool conservarSiFalla = false)
+    /// <returns><c>false</c> si la lectura vigente falló.</returns>
+    private async Task<bool> CargarEstadoDocumentalAsync(bool conservarSiFalla = false)
     {
+        var leido = true;
         var carga = ++_cargaEstadoDocumental;
         var empresaId = EmpresaId;
         try
@@ -990,11 +994,13 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
         catch (Exception ex)
         {
             Logger.LogWarning("No se pudo leer el estado documental de la Empresa {EmpresaId}: {TipoExcepcion}.", empresaId, ex.GetType().Name);
-            if (carga == _cargaEstadoDocumental && !conservarSiFalla)
+            leido = carga != _cargaEstadoDocumental;
+            if (!leido && !conservarSiFalla)
                 _filaDelListado = null;
         }
         if (carga == _cargaEstadoDocumental)
             StateHasChanged();
+        return leido;
     }
 
     /// <summary>

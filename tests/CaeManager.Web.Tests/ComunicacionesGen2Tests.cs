@@ -453,7 +453,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         // Con Tenant activo (selector «Empresa gestionada», PR-S2b) la página se suscribe al notificador: uno inerte.
         if (tenantActivo is { } activo)
         {
-            Services.AddScoped<ITenantActual>(_ => new TenantActualConId(activo));
+            // TryAdd: un caso que retira la selección pone la suya antes de renderizar.
+            Services.TryAddScoped<ITenantActual>(_ => new TenantActualConId(activo));
             Services.TryAddScoped<INotificadorMensajesTiempoReal, NotificadorInerte>();
         }
         else
@@ -1009,8 +1010,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
         var clic = Boton(cut, ".rs-bloque button", "Insertar para revisar").ClickAsync(new MouseEventArgs());
         var lecturas = mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count();
-        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), primera.Id)])!);
+        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
         cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count().Should().BeGreaterThan(lecturas,
             "el mensaje entrante recarga el hilo abierto"));
 
@@ -1167,8 +1168,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await Boton(cut, ".rs-bloque button", "Insertar para revisar").ClickAsync(new MouseEventArgs());
 
         var lecturas = mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count();
-        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), primera.Id)])!);
+        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
         cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count().Should().BeGreaterThan(lecturas));
 
         cut.WaitForAssertion(() => OfreceLoHeRevisado(cut).Should().BeTrue("la recarga no cambia la apertura"));
@@ -1397,8 +1398,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
         var mensajeDeLaura = DetalleDe(deLaura).Mensajes[0] with { FechaUtc = DateTime.UtcNow.AddMinutes(5) };
         detalle = detalle with { Id = conversacion.Id, Mensajes = [.. detalle.Mensajes, mensajeDeLaura] };
-        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), conversacion.Id)])!);
+        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
 
         cut.WaitForAssertion(() => cut.Find(".nota-fija-area").GetAttribute("value").Should().Be("Llamar por la tarde.",
             "la edición en curso no se vacía porque haya escrito otro participante"));
@@ -1427,11 +1428,10 @@ public partial class ComunicacionesGen2Tests : BunitContext
         escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery
             ? Task.FromException<object?>(new InvalidOperationException("boom"))
             : null;
-        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), conversacion.Id)])!);
+        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
 
-        cut.WaitForAssertion(() => Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(
-            m => m.Mensaje.StartsWith("No pudimos abrir la conversación"), "el fallo de la recarga se avisa"));
+        cut.WaitForAssertion(() => CambiosSinCargar(cut).Should().ContainSingle("el fallo de la recarga se avisa"));
         cut.Find(".nota-fija-area").GetAttribute("value").Should().Be("Llamar por la tarde.", "el borrador sobrevive a la recarga fallida");
         cut.FindComponent<NotaFijaContacto>().Instance.TieneTextoSinGuardar.Should().BeTrue();
         cut.Find(".bandeja-centro-titulo-fila h2").TextContent.Trim().Should().Be("Documentación pendiente", "el hilo abierto sigue en pantalla");
@@ -1507,8 +1507,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
         var mensajeDeLaura = DetalleDe(deLaura).Mensajes[0] with { FechaUtc = DateTime.UtcNow.AddMinutes(5) };
         detalle = detalle with { Id = conversacion.Id, Mensajes = [.. detalle.Mensajes, mensajeDeLaura] };
-        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), conversacion.Id)])!);
+        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
         cut.Find(".nota-fija").TextContent.Should().Contain("Carmen Ruiz", "mientras se edita, el interlocutor no cambia");
 
         await Boton(cut, ".nota-fija button", "Cancelar").ClickAsync(new MouseEventArgs());
@@ -1882,8 +1882,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var apertura = SeleccionarFila(cut, "Segunda conversación");
         cut.WaitForAssertion(() => lecturasDeLaSegunda.Should().Be(1, "la primera carga ya asignó el detalle y espera al Cliente empresarial"));
 
-        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), segunda.Id)])!);
+        await cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
 
         cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
         cut.FindAll(".bandeja-cliente").Should().BeEmpty("el contexto del Cliente empresarial de la primera no puede quedar bajo la segunda");
@@ -1917,12 +1917,12 @@ public partial class ComunicacionesGen2Tests : BunitContext
                 Task.FromException<object?>(new InvalidOperationException("boom")),
             _ => null
         };
-        Task Recibir() => cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), primera.Id)])!);
+        Task Recibir() => cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
         var primeraRecarga = Recibir();
         cut.WaitForAssertion(() => lecturas.Should().Be(1, "la primera recarga ya asignó el detalle y espera al Cliente empresarial nuevo"));
 
-        await Recibir();
+        await RecargarElHiloAsync(cut);
 
         cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
         cut.FindAll(".bandeja-cliente").Should().BeEmpty("el contexto del Cliente empresarial anterior no puede quedar bajo el hilo del nuevo");
@@ -1930,9 +1930,14 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await cut.InvokeAsync(() => clienteNuevo.SetException(new InvalidOperationException("tarde")));
         await primeraRecarga;
     }
+    /// <summary>La recarga que pide una acción de la persona: no espera a la que llegó sola.</summary>
+    private static Task RecargarElHiloAsync(IRenderedComponent<Bandeja> cut) =>
+        cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("CargarDetalleAsync", BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)!
+            .Invoke(cut.Instance, null)!);
+
     private static Task RecibirMensajeAsync(IRenderedComponent<Bandeja> cut, Guid conversacionId) =>
-        cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), conversacionId)])!);
+        cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("RefrescarSinPedirloAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [true])!);
 
     private static ClienteDetalleDto FichaDeEbro() =>
         new(ClienteEbro.Id, ClienteEbro.RazonSocial, "A22222222", false, null, DateTime.UtcNow, null, Guid.NewGuid());
@@ -2011,7 +2016,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var primeraRecarga = RecibirMensajeAsync(cut, conversacion.Id);
         cut.WaitForAssertion(() => lecturas.Should().Be(1, "la primera recarga ya asignó el detalle y espera al Cliente empresarial nuevo"));
 
-        await RecibirMensajeAsync(cut, conversacion.Id);
+        await RecargarElHiloAsync(cut);
 
         cut.WaitForAssertion(() => Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(
             m => m.Mensaje.StartsWith("No pudimos abrir la conversación"), "el fallo de la recarga se avisa"));

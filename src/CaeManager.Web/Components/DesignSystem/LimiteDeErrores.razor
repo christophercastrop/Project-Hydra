@@ -48,6 +48,10 @@
 
 @if (CurrentException is null && Raiz?.FalloDeRaiz != true && Islote?.CargaNoDisponible != true)
 {
+    @if (Pagina?.CambiosSinCargar == true)
+    {
+        <AvisoCambiosSinCargar OnActualizar="Pagina.ActualizarCambios" />
+    }
     @ChildContent
 }
 else if (Islote is not null)

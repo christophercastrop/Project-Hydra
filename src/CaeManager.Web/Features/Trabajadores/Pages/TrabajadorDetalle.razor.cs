@@ -554,6 +554,7 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
         _cargando = true;
         _error = false;
         _noEncontrada = false;
+        RetirarAvisoDeCambiosSinCargar();
 
         try
         {

@@ -5,9 +5,11 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -59,48 +61,117 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public async Task El_mensaje_que_no_se_pudo_comprobar_se_ensena_al_recuperarse_sin_otro_aviso()
+    public async Task Si_no_se_puede_comprobar_el_acceso_la_pantalla_lo_dice_y_el_aviso_siguiente_lo_intenta_de_nuevo()
     {
-        Services.AddSingleton<TimeProvider>(new RelojDelMinuto { EsperasCortas = true });
         var (cut, alcance, llegar) = await HiloAbiertoAsync();
+        CambiosSinCargar(cut).Should().BeEmpty();
 
         alcance.Falla = true;
         await llegar();
-        alcance.Falla = false;
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain(Posterior), TimeSpan.FromSeconds(10));
+        await Task.Delay(300);
+        alcance.Invalidaciones.Should().Be(1, "nadie reintenta por su cuenta");
+        CambiosSinCargar(cut).Should().ContainSingle().Which.TextContent.Should().Contain("No se han podido cargar los últimos cambios.");
+
+        alcance.Falla = false;
+        await llegar();
+        cut.Markup.Should().Contain(Posterior);
+        CambiosSinCargar(cut).Should().BeEmpty("lo leído ya cubre el aviso que falló");
+    }
+
+    [Theory]
+    [InlineData(typeof(ObtenerConversacionPorIdQuery))]
+    [InlineData(typeof(ObtenerConversacionesQuery))]
+    public async Task Si_falla_la_propia_lectura_se_conserva_lo_que_habia_y_Actualizar_la_completa(Type consulta)
+    {
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
+
+        alcance.ConsultaQueFalla = consulta;
+        await llegar();
+
+        AsuntosVisibles(cut).Should().ContainSingle("la lista que se veía se queda");
+        cut.FindComponents<ComposerNotaInterna>().Should().ContainSingle("el hilo que se veía también");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("quien avisa es la banda");
+        CambiosSinCargar(cut).Should().ContainSingle();
+
+        alcance.ConsultaQueFalla = null;
+        await CambiosSinCargar(cut).Single().QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        alcance.Invalidaciones.Should().Be(2, "«Actualizar» también comprueba el acceso");
+        cut.Markup.Should().Contain(Posterior);
+        CambiosSinCargar(cut).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Los_reintentos_de_un_mensaje_son_un_numero_acotado_y_no_retienen_a_quien_publica()
+    public async Task Un_mensaje_que_llega_durante_una_lectura_que_falla_se_lee_al_terminar()
     {
-        Services.AddSingleton<TimeProvider>(new RelojDelMinuto { EsperasCortas = true });
         var (cut, alcance, llegar) = await HiloAbiertoAsync();
+        var enVuelo = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        alcance.Retenida = enVuelo.Task;
 
+        var primero = llegar();
+        alcance.Retenida = null;
+        await llegar();
+        alcance.Invalidaciones.Should().Be(1, "el segundo espera a que termine el primero");
+
+        enVuelo.SetException(new InvalidOperationException("Fallo de lectura provocado por el test."));
+        await primero;
+
+        alcance.Invalidaciones.Should().Be(2);
+        cut.Markup.Should().Contain(Posterior);
+        CambiosSinCargar(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_retirarse_la_seleccion_de_organizacion_lo_pendiente_de_la_anterior_se_descarta()
+    {
+        var seleccion = new SeleccionQueSeRetira();
+        Services.AddScoped<ITenantActual>(_ => seleccion);
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
         alcance.Falla = true;
         await llegar();
+        CambiosSinCargar(cut).Should().ContainSingle();
+        alcance.Falla = false;
 
-        SpinWait.SpinUntil(() => alcance.Invalidaciones == 4, TimeSpan.FromSeconds(10)).Should().BeTrue("el primer intento y tres más");
-        await Task.Delay(300);
-        alcance.Invalidaciones.Should().Be(4);
+        seleccion.Retirar();
+        cut.WaitForAssertion(() => CambiosSinCargar(cut).Should().BeEmpty());
+
+        await llegar();
+        alcance.Invalidaciones.Should().Be(1, "un aviso de la organización anterior ya no se atiende");
         cut.Markup.Should().NotContain(Posterior);
     }
 
     [Fact]
-    public async Task Con_una_Sesion_Privilegiada_seleccionada_que_ya_no_vale_el_mensaje_no_se_ensena_ni_se_reintenta()
+    public async Task Si_la_seleccion_se_retira_con_una_lectura_en_vuelo_su_respuesta_no_se_pinta()
     {
-        Services.AddSingleton<TimeProvider>(new RelojDelMinuto { EsperasCortas = true });
+        var seleccion = new SeleccionQueSeRetira();
+        Services.AddScoped<ITenantActual>(_ => seleccion);
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
+        var enVuelo = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        alcance.Retenida = enVuelo.Task;
+
+        var aviso = llegar();
+        seleccion.Retirar();
+        enVuelo.SetResult(null);
+        await aviso;
+
+        cut.FindComponents<ComposerNotaInterna>().Should().ContainSingle("una respuesta de otra organización no decide lo que se ve");
+        CambiosSinCargar(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_una_Sesion_Privilegiada_seleccionada_que_ya_no_vale_el_mensaje_no_se_ensena_ni_cuenta_como_fallo()
+    {
         var coordenada = new CoordenadaQueCambia();
         var (cut, alcance, llegar) = await HiloAbiertoAsync(coordenada);
 
         coordenada.HaySeleccionada = true;
         await llegar();
 
-        await Task.Delay(300);
-        alcance.Invalidaciones.Should().Be(1, "lo memoizado se descarta, y no es un fallo que reintentar");
+        alcance.Invalidaciones.Should().Be(1);
         cut.Markup.Should().NotContain(Posterior).And.NotContain("persona.nueva@ejemplo.test");
+        CambiosSinCargar(cut).Should().BeEmpty("denegar no es un fallo");
     }
-
     [Fact]
     public async Task El_hilo_se_lee_pegado_a_la_comprobacion_y_antes_que_la_lista()
     {
@@ -164,6 +235,8 @@ public partial class ComunicacionesGen2Tests
         escenario.Interceptar = p =>
         {
             pedidas?.Add(p.GetType());
+            if (p is ObtenerConversacionPorIdQuery && alcance.Retenida is { } retenida) return retenida;
+            if (alcance.ConsultaQueFalla == p.GetType()) throw new InvalidOperationException("Fallo de lectura provocado por el test.");
             if (p is ObtenerConversacionesQuery && !alcance.Visible) escenario.Conversaciones.Clear();
             return anterior?.Invoke(p);
         };
@@ -180,6 +253,21 @@ public partial class ComunicacionesGen2Tests
             return notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(TenantActivo, conversacion.Id));
         }
         );
+    }
+
+    private static IReadOnlyList<AngleSharp.Dom.IElement> CambiosSinCargar(IRenderedComponent<Bandeja> cut) =>
+        cut.FindAll(".banda-accion:has([data-testid=cambios-sin-cargar])");
+
+    private sealed class SeleccionQueSeRetira : ITenantActual, IAvisoSeleccionRetirada
+    {
+        public Guid? TenantId { get; private set; } = TenantActivo;
+        public event Action<Guid>? TenantSeleccionadoRetirado;
+
+        public void Retirar()
+        {
+            TenantId = TenantOtro;
+            TenantSeleccionadoRetirado?.Invoke(TenantActivo);
+        }
     }
 
     private sealed class CoordenadaQueCambia : ICoordenadaSesionPrivilegiada
@@ -211,16 +299,12 @@ public partial class ComunicacionesGen2Tests
     {
         private Action? _minuto;
 
-        /// <summary>Las esperas largas de una sola vez (los reintentos) vencen enseguida.</summary>
-        public bool EsperasCortas { get; init; }
-
         public void Minuto() => _minuto!();
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (period != TimeSpan.FromMinutes(1))
-                return base.CreateTimer(callback, state,
-                    EsperasCortas && dueTime >= TimeSpan.FromSeconds(1) ? TimeSpan.FromMilliseconds(20) : dueTime, period);
+                return base.CreateTimer(callback, state, dueTime, period);
             _minuto = () => callback(state);
             return new Manual();
         }

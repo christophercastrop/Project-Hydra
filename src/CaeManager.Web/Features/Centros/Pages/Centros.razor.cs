@@ -593,6 +593,7 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
         var carga = ++_cargasIniciadas;
         _cargando = true;
         _errorCarga = false;
+        RetirarAvisoDeCambiosSinCargar();
         StateHasChanged();
 
         try

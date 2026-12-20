@@ -8,10 +8,20 @@ namespace CaeManager.Web.Tests;
 /// conocen la empresa gestionada activa (selector de la barra lateral y cabecera
 /// de Trabajadores): la cookie de selección, sin cookie ni HttpContext.
 /// </summary>
-public sealed class SeleccionEmpresaGestionadaDePrueba(Guid? tenantSeleccionado = null) : IClienteActivoSeleccionado, ITenantActual
+public sealed class SeleccionEmpresaGestionadaDePrueba(Guid? tenantSeleccionado = null) : IClienteActivoSeleccionado, ITenantActual, IAvisoSeleccionRetirada
 {
-    public Guid? TenantIdSeleccionado { get; } = tenantSeleccionado;
+    public Guid? TenantIdSeleccionado { get; private set; } = tenantSeleccionado;
     Guid? ITenantActual.TenantId => TenantIdSeleccionado;
+    public event Action<Guid>? TenantSeleccionadoRetirado;
+    public int OyentesDeLaRetirada => TenantSeleccionadoRetirado?.GetInvocationList().Length ?? 0;
+
+    public void Retirar()
+    {
+        var retirado = TenantIdSeleccionado ?? Guid.Empty;
+        TenantIdSeleccionado = null;
+        TenantSeleccionadoRetirado?.Invoke(retirado);
+    }
+
     public Guid? AsignacionOperacionIdSeleccionada => null;
     public Guid? SesionPrivilegiadaIdSeleccionada => null;
 }

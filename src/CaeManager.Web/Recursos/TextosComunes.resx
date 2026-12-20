@@ -15,6 +15,12 @@
   <data name="Volver" xml:space="preserve">
     <value>Volver</value>
   </data>
+  <data name="CambiosSinCargar" xml:space="preserve">
+    <value>No se han podido cargar los últimos cambios.</value>
+  </data>
+  <data name="CambiosSinCargarActualizar" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
   <data name="Reintentar" xml:space="preserve">
     <value>Reintentar</value>
   </data>
