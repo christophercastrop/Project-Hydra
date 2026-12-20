@@ -174,7 +174,7 @@ public class ObtenerFichaDocumento360QueryHandler(
             : await CentrosQueExigenALaEmpresaAsync(documento, centroIds, cancellationToken);
         if (exigidos.Count == 0) return [];
 
-        var filasDeCentro = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasDeCentro = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tc.TipoDocumentoId == documento.TipoDocumentoId && exigidos.Contains(tc.CentroId))
                 .ToListAsync(cancellationToken))
             .ToDictionary(tc => tc.CentroId);
@@ -234,7 +234,7 @@ public class ObtenerFichaDocumento360QueryHandler(
             .Where(t => t.Id == documento.TipoDocumentoId)
             .Select(t => t.Requerido == RequisitoDocumental.Si)
             .FirstAsync(cancellationToken);
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tc.TipoDocumentoId == documento.TipoDocumentoId && centrosDeLaEmpresa.Contains(tc.CentroId))
                 .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

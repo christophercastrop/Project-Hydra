@@ -43,7 +43,7 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
     [
         "TiposDocumento", "TiposDocumentoAlias", "TiposDocumentoCentros", "ToleranciasDocumentoClienteEmpresarial", "Documentos",
         "AcreditacionesDocumentoPlataforma", "RechazosAcreditacionDocumentoPlataforma", "CanalesGestionDocumental", "Centros", "Empresas", "Trabajadores", "Asignaciones",
-        "ParametrosSistema", "Proyectos", "ProyectosTecnicos", "ProyectosRequisitos",
+        "ParametrosSistema", "ProveedoresPlataformaCae", "Proyectos", "ProyectosTecnicos", "ProyectosRequisitos",
         "AspNetUsers", "AsignacionesOperadorDelegado", "DelegacionesTenant", "AsignacionesOperacion", "Tenants"
     ];
 
@@ -220,13 +220,8 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
 
         (await LeerAsync(circuito)).Should().Be(Hoy.AddMonths(6));
 
-        async Task<DateOnly?> LeerAsync(CaeManagerDbContext db)
-        {
-            var requisitos = await RequisitosAsync(db);
-            return (await new ObtenerDocumentacionEmpresasDeCentroQueryHandler(
-                    db, db, db, db, db, db, Alcance, Doble.De<IMediator>(requisitos), Situacion)
-                .Handle(new(_centro.Id), default)).Single().Documentos.Single().FechaVencimiento;
-        }
+        async Task<DateOnly?> LeerAsync(CaeManagerDbContext db) =>
+            (await DocumentosDeEmpresasAsync(db)).Single().Documentos.Single().FechaVencimiento;
     }
 
     [Fact]
@@ -242,17 +237,81 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
 
         (await LeerAsync(circuito)).Should().Be(Hoy.AddMonths(6));
 
-        async Task<DateOnly?> LeerAsync(CaeManagerDbContext db)
+        async Task<DateOnly?> LeerAsync(CaeManagerDbContext db) =>
+            (await FichaAsync(db, documento, AmbitoAplicacion.Trabajador)).Versiones.Single().FechaVencimiento;
+    }
+
+    [Fact]
+    public async Task Ficha_del_Documento_ensena_si_el_Centro_que_lo_exige_bloquea_ahora()
+    {
+        var tipo = await SembrarTipoAsync(incluido: true);
+        var documento = await SembrarDocumentoAsync(
+            Documento.DeTrabajador(_trabajador.Id, tipo, Hoy.AddMonths(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1))));
+        await using var circuito = CrearContexto();
+        (await FichaAsync(circuito, documento, AmbitoAplicacion.Trabajador)).DondeSeExige.Should().ContainSingle()
+            .Which.BloqueaAcceso.Should().BeFalse();
+
+        await CambiarFilaAsync(tipo, incluido: true, bloqueaAcceso: true);
+
+        (await FichaAsync(circuito, documento, AmbitoAplicacion.Trabajador)).DondeSeExige.Should().ContainSingle()
+            .Which.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Ficha_del_Documento_de_una_Empresa_incluye_el_Centro_que_pasa_a_exigirlo()
+    {
+        var tipo = await SembrarTipoAsync(incluido: false, ambito: AmbitoAplicacion.Empresa);
+        var documento = await SembrarDocumentoAsync(
+            Documento.DeEmpresa(_empresa.Id, tipo, Hoy.AddMonths(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1))));
+        await using var circuito = CrearContexto();
+        (await FichaAsync(circuito, documento, AmbitoAplicacion.Empresa)).DondeSeExige.Should().BeEmpty();
+
+        await CambiarFilaAsync(tipo, incluido: true);
+
+        (await FichaAsync(circuito, documento, AmbitoAplicacion.Empresa)).DondeSeExige.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Documentos_de_las_Empresas_del_Centro_aparecen_cuando_pasa_a_tener_gestion_CAE()
+    {
+        await SembrarTipoAsync(incluido: true, ambito: AmbitoAplicacion.Empresa);
+        await CambiarGestionCaeAsync(ModalidadGestionCae.SinGestionCae);
+        await using var circuito = CrearContexto();
+        (await DocumentosDeEmpresasAsync(circuito)).Should().BeEmpty();
+
+        await CambiarGestionCaeAsync(ModalidadGestionCae.ConGestionCae);
+
+        (await DocumentosDeEmpresasAsync(circuito)).Should().ContainSingle();
+
+        async Task CambiarGestionCaeAsync(ModalidadGestionCae modalidad)
         {
-            // La cabecera no se prueba aquí: solo abre la puerta a las versiones.
-            var cabecera = (DocumentoDetalleDto)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(DocumentoDetalleDto));
-            return (await new ObtenerFichaDocumento360QueryHandler(
-                    Doble.De<IMediator>(cabecera with { PropietarioNombre = "Ana", TipoDocumentoNombre = "Formación" }),
-                    db, db, db, db, db, db, db, db, Calculo(db), Alcance)
-                .Handle(new(documento), default))!.Versiones.Single().FechaVencimiento;
+            await using var otro = CrearContexto();
+            (await otro.Centros.SingleAsync()).EstablecerGestionCae(modalidad);
+            await otro.SaveChangesAsync();
         }
     }
 
+    [Fact]
+    public async Task Requisitos_del_Centro_heredan_la_tolerancia_actual_del_Cliente_empresarial()
+    {
+        var tipo = await SembrarTipoAsync(incluido: true);
+        await using (var siembra = CrearContexto())
+        {
+            siembra.Add(new ToleranciaDocumentoClienteEmpresarial(_centro.ClienteId, tipo, 5));
+            await siembra.SaveChangesAsync();
+        }
+        await using var circuito = CrearContexto();
+        (await RequisitosAsync(circuito)).Single().ToleranciaHeredadaDias.Should().Be(5);
+
+        await using (var otro = CrearContexto())
+        {
+            var fila = await otro.Set<ToleranciaDocumentoClienteEmpresarial>().SingleAsync();
+            otro.Entry(fila).Property(t => t.ToleranciaDias).CurrentValue = 9;
+            await otro.SaveChangesAsync();
+        }
+
+        (await RequisitosAsync(circuito)).Single().ToleranciaHeredadaDias.Should().Be(9);
+    }
     [Fact]
     public async Task Documentos_que_faltan_siguen_la_exigencia_actual()
     {
@@ -339,6 +398,21 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
 
     private async Task<IReadOnlyList<DocumentacionRequeridaCentroDto>> RequisitosAsync(CaeManagerDbContext db) =>
         (await new ObtenerDocumentacionRequeridaDeCentroQueryHandler(db, db, Alcance).Handle(new(_centro.Id), default))!;
+
+    private async Task<FichaDocumento360Dto> FichaAsync(CaeManagerDbContext db, Guid documento, AmbitoAplicacion ambito)
+    {
+        // La cabecera no se prueba aquí: solo abre la puerta y dice el ámbito.
+        var cabecera = (DocumentoDetalleDto)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(DocumentoDetalleDto));
+        return (await new ObtenerFichaDocumento360QueryHandler(
+                Doble.De<IMediator>(cabecera with { PropietarioNombre = "Ana", TipoDocumentoNombre = "Formación", Ambito = ambito }),
+                db, db, db, db, db, db, db, db, Calculo(db), Alcance)
+            .Handle(new(documento), default))!;
+    }
+
+    private async Task<IReadOnlyList<DocumentacionEmpresaCentroDto>> DocumentosDeEmpresasAsync(CaeManagerDbContext db) =>
+        await new ObtenerDocumentacionEmpresasDeCentroQueryHandler(
+                db, db, db, db, db, db, Alcance, Doble.De<IMediator>(await RequisitosAsync(db)), Situacion)
+            .Handle(new(_centro.Id), default);
 
     /// <param name="incluido"><c>null</c>: sin fila del Centro, manda la serie del tipo.</param>
     private async Task<Guid> SembrarTipoAsync(

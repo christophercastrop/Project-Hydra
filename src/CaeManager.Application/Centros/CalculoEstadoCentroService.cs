@@ -1102,8 +1102,7 @@ public class CalculoEstadoCentroService(
 
     /// <summary>El Cliente empresarial de cada Centro, que lleva cada par exigido; una sola lectura para las dos vías.</summary>
     private Task<Dictionary<Guid, Guid>> ClienteEmpresarialPorCentroAsync(List<Guid> centroIds, CancellationToken cancellationToken) =>
-        centrosContext.Centros
+        centrosContext.Centros.AsNoTracking()
             .Where(c => centroIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.ClienteId })
             .ToDictionaryAsync(c => c.Id, c => c.ClienteId, cancellationToken);
 }

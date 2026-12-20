@@ -41,7 +41,8 @@ public class ObtenerDocumentacionEmpresasDeCentroQueryHandler(
     public async Task<IReadOnlyList<DocumentacionEmpresaCentroDto>> Handle(ObtenerDocumentacionEmpresasDeCentroQuery request, CancellationToken ct)
     {
         if (!await alcance.CentroVisibleAsync(request.CentroId, ct)) return [];
-        var centro = await centros.Centros.FirstOrDefaultAsync(c => c.Id == request.CentroId, ct);
+        var centro = await centros.Centros.Where(c => c.Id == request.CentroId)
+            .Select(c => new { c.GestionCae, c.EmpresaId }).FirstOrDefaultAsync(ct);
         if (centro is null || centro.GestionCae == CaeManager.Domain.Centros.ModalidadGestionCae.SinGestionCae) return [];
         var requisitos = (await mediator.Send(new ObtenerDocumentacionRequeridaDeCentroQuery(request.CentroId), ct) ?? [])
             .Where(r => r.Aplica && r.AmbitoAplicacion == AmbitoAplicacion.Empresa).ToList();
