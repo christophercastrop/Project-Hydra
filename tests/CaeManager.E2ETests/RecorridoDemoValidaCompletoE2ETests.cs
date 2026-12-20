@@ -145,7 +145,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             await SubirDocumentoAsync(await RequerimientoAsync(contratista, EntregaEpi, "Pendiente de subir"), contratista,
                 original, hoy.AddDays(-45), vencimiento);
             paso = "Paso 33: validar el justificante";
-            await ValidarEntregaEpiAsync(cliente, original);
+            await ValidarEntregaEpiAsync(cliente, original, esRenovacion: false);
             // El resultado guardado, no solo la cola vacía: la cola tampoco enseña lo que todavía se puede deshacer.
             paso = "Después del paso 33: la Empresa contratista ve el documento «Validado»";
             var acreditado = await RequerimientoAsync(contratista, EntregaEpi, "Validado");
@@ -176,7 +176,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             await ComprobarPuedeEntrarAsync(porteria, centro, token);
 
             paso = "Paso 39: validar la renovación";
-            await ValidarEntregaEpiAsync(cliente, renovado);
+            await ValidarEntregaEpiAsync(cliente, renovado, esRenovacion: true);
             var relevado = await RequerimientoAsync(contratista, EntregaEpi, "Validado");
             await Expect(relevado).ToContainTextAsync($"hasta {Fecha(vencimientoNuevo)}", new() { Timeout = EsperaMs });
             await Expect(relevado.Locator("[data-sustituta]")).ToHaveCountAsync(0);
@@ -387,14 +387,27 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(detalle).Not.ToContainTextAsync(resultado);
     }
 
-    private async Task ValidarEntregaEpiAsync(IPage cliente, FilePayload justificante)
+    private async Task ValidarEntregaEpiAsync(IPage cliente, FilePayload justificante, bool esRenovacion)
     {
+        // La cola dice si releva a uno ya validado. El vencimiento posterior no lo demuestra: con dos documentos sueltos
+        // también se enseñaría el que vence más tarde.
+        await AbrirAsync(cliente, "validacion");
+        await BotonExacto(cliente, "Sin agrupar").ClickAsync();
+        var enCola = cliente.GetByRole(AriaRole.Row, new() { Name = Demo.Trabajador });
+        await Expect(enCola).ToContainTextAsync(EntregaEpi, new() { Timeout = EsperaMs });
+        if (esRenovacion)
+            await Expect(enCola).ToContainTextAsync("Nueva versión");
+        else
+            await Expect(enCola).Not.ToContainTextAsync("Nueva versión");
+
         await AbrirDocumentoAsync(cliente, Demo.Centro, EntregaEpi, Demo.Trabajador);
         await ComprobarPdfAsync(cliente, cliente.GetByRole(AriaRole.Link, new() { Name = "Descargar" }), justificante.Buffer);
         await BotonExacto(cliente, "Validar").ClickAsync();
         await BotonDelDialogo(cliente, "Validar").ClickAsync();
         await Expect(AvisoVeredicto(cliente)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
-        await Expect(AvisoVeredicto(cliente).GetByRole(AriaRole.Button, new() { NameRegex = new Regex(@"^Deshacer \(\d+ s\)$") })).ToBeEnabledAsync();
+        // Solo el tope del plazo: cuántos segundos quedan al mirar depende de la máquina. Los diez exactos los fijan
+        // ValidacionInboundTests (el aviso) y VeredictoInboundTests (el servidor).
+        await Expect(AvisoVeredicto(cliente).GetByRole(AriaRole.Button, new() { NameRegex = new Regex(@"^Deshacer \(([1-9]|10) s\)$") })).ToBeEnabledAsync();
         await EsperarVeredictoFirmeAsync(cliente);
         await Expect(cliente.GetByRole(AriaRole.Heading, new() { Name = "No te queda nada por validar" }))
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
