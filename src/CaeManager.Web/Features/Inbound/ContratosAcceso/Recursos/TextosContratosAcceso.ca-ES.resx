@@ -1095,6 +1095,48 @@
   <data name="AsigSuperar" xml:space="preserve">
     <value>Confirmar i superar el màxim</value>
   </data>
+  <data name="CertTitulo" xml:space="preserve">
+    <value>Certificats d’aptitud</value>
+  </data>
+  <data name="CertAviso" xml:space="preserve">
+    <value>Còpies desades en validar cada certificat. Cada vegada que n’obres una, queda registrat qui l’ha oberta i quan.</value>
+  </data>
+  <data name="CertVer" xml:space="preserve">
+    <value>Veure els certificats</value>
+  </data>
+  <data name="CertError" xml:space="preserve">
+    <value>No s’han pogut carregar els certificats. Torna-ho a provar.</value>
+  </data>
+  <data name="CertVacio" xml:space="preserve">
+    <value>Encara no hi ha certificats d’aptitud revisats en aquest contracte.</value>
+  </data>
+  <data name="CertColEmision" xml:space="preserve">
+    <value>Emissió</value>
+  </data>
+  <data name="CertColVencimiento" xml:space="preserve">
+    <value>Venciment</value>
+  </data>
+  <data name="CertColDecision" xml:space="preserve">
+    <value>Revisió</value>
+  </data>
+  <data name="CertColCopia" xml:space="preserve">
+    <value>Còpia</value>
+  </data>
+  <data name="CertValidado" xml:space="preserve">
+    <value>Validat</value>
+  </data>
+  <data name="CertRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="CertAbrir" xml:space="preserve">
+    <value>Obrir el certificat</value>
+  </data>
+  <data name="CertAbrirDe" xml:space="preserve">
+    <value>Obrir el certificat de {0} en una altra pestanya</value>
+  </data>
+  <data name="CertSinCopia" xml:space="preserve">
+    <value>Sense còpia desada</value>
+  </data>
   <data name="CredErrorCargaTitulo" xml:space="preserve">
     <value>No s&apos;han pogut carregar les credencials</value>
   </data>

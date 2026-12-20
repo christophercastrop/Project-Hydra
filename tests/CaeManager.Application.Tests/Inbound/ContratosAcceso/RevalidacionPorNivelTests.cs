@@ -126,8 +126,7 @@ public class RevalidacionPorNivelTests
     public void Una_conclusion_no_apta_vigente_sigue_bloqueando_sin_revelar_la_revision()
     {
         var medica = EvidenciaInbound.Registrar(new(_contrato.Id, _origen, Guid.NewGuid(), Guid.NewGuid()), _tipo,
-            new(Guid.NewGuid(), "Ana Pérez", "12345678Z"), Hoy, Hoy.AddMonths(1), true, ConclusionAptitud.NoApto,
-            null, Guid.NewGuid(), Ahora.AddMinutes(-1));
+            new(Guid.NewGuid(), "Ana Pérez", "12345678Z"), Hoy, Hoy.AddMonths(1), true, ConclusionAptitud.NoApto, new("apto.pdf", new string('c', 64)), Guid.NewGuid(), Ahora.AddMinutes(-1));
         var valorado = Valorar(Nivel(), adicional: medica);
         valorado.Resultado.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         valorado.RevelaSalud.Should().BeTrue();

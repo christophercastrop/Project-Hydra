@@ -31,6 +31,13 @@ public class RegistroAccesoDocumentoSensibleService(
             await EmitirAsync(senal, cancellationToken);
     }
 
+    public async Task RegistrarDatoDeSaludAsync(
+        Guid recursoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default)
+    {
+        if (await RegistrarAsync(recursoId, SensibilidadDocumental.CategoriaEspecialSalud, tipoAcceso, cancellationToken) is { } senal)
+            await EmitirAsync(senal, cancellationToken);
+    }
+
     public ILoteAccesosSensibles IniciarLote() => new LoteDeAccesos(this);
 
     /// <summary>

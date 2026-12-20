@@ -1095,6 +1095,48 @@
   <data name="AsigSuperar" xml:space="preserve">
     <value>Confirmar y superar el máximo</value>
   </data>
+  <data name="CertTitulo" xml:space="preserve">
+    <value>Certificados de aptitud</value>
+  </data>
+  <data name="CertAviso" xml:space="preserve">
+    <value>Copias guardadas al validar cada certificado. Cada vez que abres una, queda registrado quién la abrió y cuándo.</value>
+  </data>
+  <data name="CertVer" xml:space="preserve">
+    <value>Ver certificados</value>
+  </data>
+  <data name="CertError" xml:space="preserve">
+    <value>No se han podido cargar los certificados. Inténtalo de nuevo.</value>
+  </data>
+  <data name="CertVacio" xml:space="preserve">
+    <value>Todavía no hay certificados de aptitud revisados en este contrato.</value>
+  </data>
+  <data name="CertColEmision" xml:space="preserve">
+    <value>Emisión</value>
+  </data>
+  <data name="CertColVencimiento" xml:space="preserve">
+    <value>Vencimiento</value>
+  </data>
+  <data name="CertColDecision" xml:space="preserve">
+    <value>Revisión</value>
+  </data>
+  <data name="CertColCopia" xml:space="preserve">
+    <value>Copia</value>
+  </data>
+  <data name="CertValidado" xml:space="preserve">
+    <value>Validado</value>
+  </data>
+  <data name="CertRechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="CertAbrir" xml:space="preserve">
+    <value>Abrir certificado</value>
+  </data>
+  <data name="CertAbrirDe" xml:space="preserve">
+    <value>Abrir certificado de {0} en otra pestaña</value>
+  </data>
+  <data name="CertSinCopia" xml:space="preserve">
+    <value>Sin copia guardada</value>
+  </data>
   <data name="CredErrorCargaTitulo" xml:space="preserve">
     <value>No se pudieron cargar las credenciales</value>
   </data>

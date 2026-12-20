@@ -245,6 +245,7 @@
                                            HoraLectura="@_horaAsignaciones" Actualizar="id => SiSigueEnLaFicha(() => ActualizarTrabajadoresAsync(id))" />
                 <PanelCredencialesContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre"
                                            Revision="_revisionTrabajadores" AvisoDeOtraFicha="AvisoDeOtraFicha" />
+                <CertificadosAptitudContrato @key="claves.De(contrato.Id)" ContratoId="@contrato.Id" Serie="_serie" />
             }
             else if (_pestanaActiva == PestanaActividades)
             {

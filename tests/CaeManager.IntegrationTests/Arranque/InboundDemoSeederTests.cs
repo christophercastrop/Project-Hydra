@@ -520,12 +520,13 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         {
             var lector = new LectorDocumentosInboundEnBase(tce);
             var documentos = await lector.DocumentosAutorizadosAsync(activo.Id);
-            // De los cinco documentos de los dos Trabajadores confirmados, la lectura excluye las dos aptitudes médicas
-            // (categoría especial de salud sin «solo conclusión de aptitud»): quedan dos Formaciones PRL y una Entrega de EPI.
-            documentos.Should().HaveCount(6, "se leen tres documentos de la Empresa propia y tres de los dos Trabajadores confirmados");
+            // De los dos Trabajadores confirmados se leen dos Formaciones PRL, una Entrega de EPI y los dos certificados de
+            // aptitud, que nacen marcados «solo conclusión de aptitud» (Chris, 2026-12-19).
+            documentos.Should().HaveCount(8, "se leen tres documentos de la Empresa propia y cinco de los dos Trabajadores confirmados");
             documentos.Count(d => d.TrabajadorId == null).Should().Be(3);
-            documentos.Should().NotContain(d => d.TipoDocumentoNombre == "Certificado de aptitud médica",
-                "un documento de salud sin «solo conclusión de aptitud» no se lee entre Tenants");
+            documentos.Where(d => d.TipoDocumentoNombre == "Certificado de aptitud médica").Should().HaveCount(2)
+                .And.OnlyContain(d => d.SoloConclusionAptitud);
+            documentos.Count(d => d.SoloConclusionAptitud).Should().Be(2);
             documentos.Where(d => d.TrabajadorId != null).Select(d => d.TrabajadorId!.Value).Distinct()
                 .Should().BeEquivalentTo(trabajadoresActivos);
             (await lector.DocumentosAutorizadosAsync(finalizado.Id)).Should().BeEmpty();

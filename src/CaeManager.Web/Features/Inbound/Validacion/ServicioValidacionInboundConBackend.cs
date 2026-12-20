@@ -19,7 +19,7 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
 /// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar, Rechazar y Marcar incompleto, uno a uno, de
 /// <see cref="RegistrarVeredictoInboundCommand"/>. Los certificados de solo conclusión solo admiten Validar
-/// con <see cref="RegistrarEvidenciaInboundCommand"/>, sin copia ni plazo de Deshacer. La autoridad la
+/// con <see cref="RegistrarEvidenciaInboundCommand"/>, que guarda la copia del certificado y no tiene plazo de Deshacer. La autoridad la
 /// decide Application en cada llamada. La cola, el documento y los veredictos
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo
@@ -38,7 +38,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// </summary>
 public sealed class ServicioValidacionInboundConBackend(
     ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos,
-    ILogger<ServicioValidacionInboundConBackend> logger, IStringLocalizerFactory localizadores)
+    ILogger<ServicioValidacionInboundConBackend> logger, IStringLocalizerFactory localizadores,
+    AperturasValidacionInbound aperturas, ICurrentUserService usuarioActual)
     : IServicioValidacionInbound
 {
     private const string RolEmpresaContratista = "Empresa contratista";
@@ -66,6 +67,9 @@ public sealed class ServicioValidacionInboundConBackend(
 
     private Dictionary<Guid, DocumentoPendienteInboundDto> _filas = [];
     private TaskCompletionSource? _operacionEnCurso;
+
+    // Va en el enlace de descarga de este circuito: distingue lo que abrió esta pantalla de lo que se abrió en otra.
+    private readonly Guid _apertura = Guid.NewGuid();
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
@@ -169,6 +173,16 @@ public sealed class ServicioValidacionInboundConBackend(
         }
     }
 
+    public async Task<string?> ObtenerHuellaDescargadaAsync(Guid id) =>
+        _filas.TryGetValue(id, out var fila) ? await HuellaDescargadaAsync(fila) : null;
+
+    public IDisposable AlCambiarDescarga(Action aviso) => aperturas.AlCambiar(_apertura, aviso);
+
+    private async Task<string?> HuellaDescargadaAsync(DocumentoPendienteInboundDto fila) =>
+        await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId
+            ? aperturas.Huella(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId)
+            : null;
+
     public async Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default)
     {
         if (!opciones.Value.Habilitado)
@@ -182,7 +196,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
         return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
-            solicitud.Conclusion, rechazo: null, VeredictoValidacion.Validado, cancellationToken);
+            solicitud.Conclusion, solicitud.HuellaConclusion, rechazo: null, VeredictoValidacion.Validado, cancellationToken);
     }
 
     public Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default) =>
@@ -228,7 +242,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return ConflictoOriginal();
 
         return await RegistrarAsync(
-            fila, id, new FechasDocumentoVistas(emision.Value, vencimiento), conclusion: null,
+            fila, id, new FechasDocumentoVistas(emision.Value, vencimiento), conclusion: null, huellaConclusion: null,
             new RechazoInicialEvidenciaInbound(causa, motivo), incompleto ? VeredictoValidacion.Incompleto : VeredictoValidacion.Rechazado,
             cancellationToken);
     }
@@ -264,7 +278,7 @@ public sealed class ServicioValidacionInboundConBackend(
 
     private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarAsync(
         DocumentoPendienteInboundDto fila, Guid id, FechasDocumentoVistas fechasVistas,
-        ConclusionAptitud? conclusion, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
+        ConclusionAptitud? conclusion, string? huellaConclusion, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
         CancellationToken cancellationToken)
     {
         if (fila.TipoDocumentoId is not { } tipoId)
@@ -274,12 +288,16 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["AptitudConConclusion"]);
         if (!fila.SoloConclusionAptitud && conclusion is not null)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["NoEncontrado"]);
+        // La conclusión solo vale para el archivo con el que se eligió. Si después se empezó a descargar otro, se vuelve a elegir.
+        if (fila.SoloConclusionAptitud && (huellaConclusion is null || huellaConclusion != await HuellaDescargadaAsync(fila)))
+            return RepetirConclusion();
 
         Result<Guid> resultado;
         try
         {
             IRequest<Result<Guid>> comando = fila.SoloConclusionAptitud
-                ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas)
+                ? new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas,
+                    HuellaVista: huellaConclusion)
                 : new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo);
             resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
@@ -297,6 +315,9 @@ public sealed class ServicioValidacionInboundConBackend(
                 _filas.Remove(id);
                 return ConflictoOriginal();
             }
+            // El original cambió en el Tenant de la Empresa contratista después de la descarga.
+            if (resultado.Error == EvidenciaInboundErrores.OriginalNoExaminado)
+                return RepetirConclusion();
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(MensajeDeFallo(resultado.Error, fila.SoloConclusionAptitud));
         }
 
@@ -313,6 +334,9 @@ public sealed class ServicioValidacionInboundConBackend(
     {
         if (error == EvidenciaInboundErrores.EmisionFutura) return textos["EmisionFutura"];
         if (error == EvidenciaInboundErrores.ValidaLoQueSubio) return textos["SubidoPorTi"];
+        if (error == EvidenciaInboundErrores.CertificadoSinTipoPropio) return textos["CertificadoSinTipoPropio"];
+        if (error == EvidenciaInboundErrores.CertificadoSinTipoDeOrigen)
+            return textos["CertificadoSinTipoDeOrigen", TipoDocumento.NombreCertificadoAptitud];
         if (error == EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible)
             return soloConclusion ? textos["TranscripcionBajoImpersonacion"] : textos["ValidarBajoImpersonacion"];
         return error.Mensaje;
@@ -320,6 +344,9 @@ public sealed class ServicioValidacionInboundConBackend(
 
     private RespuestaValidacion<VeredictoRegistrado> ConflictoOriginal() =>
         RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ConflictoOriginal"]) with { EsConflicto = true };
+
+    private RespuestaValidacion<VeredictoRegistrado> RepetirConclusion() =>
+        RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["CertificadoNoExaminado"]) with { RepetirConclusion = true };
 
     private RespuestaValidacion<VeredictoRegistrado> NoEncontrado() =>
         RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["NoEncontrado"]);
@@ -339,7 +366,7 @@ public sealed class ServicioValidacionInboundConBackend(
             fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, fila.CifEmpresaContratista ?? "—", [fila.Centro], fila.SubidoUtc,
             Origen: "Empresa contratista", Requisito: fila.TipoDocumentoNombre, NombreArchivo: fila.TipoDocumentoNombre,
-            UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], criterio,
+            UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId, _apertura), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], criterio,
             fila.FechaEmision, fila.FechaVencimiento, VigenciaMeses: null, Vigencia(fila.FechaVencimiento), Anteriores: null,
             Destinos: [], Propuesta: null, NotaSinPropuesta: textos["SinPropuesta"],
             MotivoRechazoSugerido: string.Empty, FaltaSugerida: string.Empty, ExplicacionSugerida: string.Empty,

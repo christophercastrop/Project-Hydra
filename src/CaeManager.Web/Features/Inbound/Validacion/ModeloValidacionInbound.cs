@@ -193,8 +193,9 @@ public sealed record DocumentoAValidar(
     public bool EsNuevaVersion { get; init; }
 }
 
+/// <param name="HuellaConclusion">La huella del archivo descargado cuando se eligió <paramref name="Conclusion"/>.</param>
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
-    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null);
+    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null);
 
 public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento);
 
@@ -234,6 +235,9 @@ public sealed record RespuestaValidacion<T>(bool Disponible, T? Valor, string? M
     public static RespuestaValidacion<T> Rechazada(string mensaje) => new(true, default, mensaje);
 
     public bool EsConflicto { get; init; }
+
+    /// <summary>El archivo no es el que se descargó al elegir la conclusión: hay que volver a elegirla.</summary>
+    public bool RepetirConclusion { get; init; }
 
     public bool Aceptada => Disponible && Mensaje is null && Valor is not null;
 }
