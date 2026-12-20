@@ -14,6 +14,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.Trabajadores;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.ContinuarSinAutorizarLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
@@ -437,6 +438,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(DarDeBajaLineaInboundCommand)] = "Da de baja la línea del Tenant de aprovisionamiento sin parámetros.",
         [typeof(MaterializarVeredictosInboundCommand)] = "Procesa los veredictos vencidos sin recibir identificadores.",
         [typeof(DarConsentimientoLecturaCommand)] = "Recibe la versión del texto del consentimiento.",
+        [typeof(ContinuarSinAutorizarLecturaCommand)] = "Recibe la versión del texto y la Empresa propia que se mostraron.",
         [typeof(DarDeAltaEmpresaContratistaCommand)] = "Alta por CIF y razón social.",
         [typeof(ImportarEmpresasContratistasCommand)] = "Importa filas de Empresas por CIF.",
         [typeof(RegistrarEntradaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
