@@ -532,8 +532,6 @@ public partial class OrdenMenuLateral : CaeManager.Web.Components.PaginaInteract
         EsAdministradorPlataforma: false,
         _perfilVocabulario,
         VariosTenants: false,
-        // El orden es global: la vista previa enseña también la validación de contratistas, aunque el Tenant actual no la tenga.
-        LineaInboundVigente: true,
         RotulosPrimeraPersona: _rotulosPrimeraPersona);
 
     private Previa VistaPrevia

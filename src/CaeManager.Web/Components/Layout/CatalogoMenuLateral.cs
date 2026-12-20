@@ -223,7 +223,7 @@ public static class CatalogoMenuLateral
     [
         // Inicio va solo y arriba, común a las dos líneas: salió de «Dashboards» cuando la Validación de contratistas pasó a ser lo
         // primero del menú (Chris, 2026-12-19). Con un único enlace se pinta plano, sin cabecera.
-        new(GrupoInicio, "MenuInicio", AbiertoPorDefecto: true, c => c.TieneAlgunRol(RolesConMenuCompleto), ClaveTitulo: "MenuInicio"),
+        new(GrupoInicio, "Inicio", AbiertoPorDefecto: true, c => c.TieneAlgunRol(RolesConMenuCompleto)),
 
         // El tramo completo de la línea Inbound va antes que el resto (Chris, 2026-12-19). Sus tres grupos se mueven juntos:
         // RotulosDeLinea rotula cada cambio de línea, y con uno suelto el rótulo «Valida» saldría dos veces.
@@ -299,7 +299,7 @@ public static class CatalogoMenuLateral
 
     public static IReadOnlyList<EnlaceMenuLateral> Enlaces { get; } =
     [
-        new("dashboard", GrupoInicio, "", "inicio", "MenuInicio", CoincidenciaExacta: true, ClaveRotulo: "MenuInicio"),
+        new("dashboard", GrupoInicio, "", "inicio", "Inicio", CoincidenciaExacta: true),
         new("vision-cartera", "dashboards", "vision-cartera", "cartera", "Visión de cartera",
             Condicion: c => c.TieneAlgunRol(RolesDeCartera)),
         // «Solicitudes de cartera» (/cartera/solicitudes) ya NO tiene enlace en el menú (2026-10-18): el

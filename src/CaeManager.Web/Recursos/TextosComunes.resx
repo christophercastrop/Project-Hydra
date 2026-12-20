@@ -995,7 +995,4 @@
   <data name="TimelineOrigenDesconocido" xml:space="preserve">
     <value>Desconocido</value>
   </data>
-  <data name="MenuInicio" xml:space="preserve">
-    <value>Inicio</value>
-  </data>
 </root>

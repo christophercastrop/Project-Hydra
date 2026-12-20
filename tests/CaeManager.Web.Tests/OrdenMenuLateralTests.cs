@@ -436,27 +436,15 @@ public class OrdenMenuLateralTests : BunitContext
         cut.Find(Fila(TipoDeFila.Grupo, "", "control") + " [data-flecha='arriba']").Click();
 
         cut.FindAll("[data-grupo-previa]").Select(g => g.GetAttribute("data-grupo-previa"))
-            .Should().Equal("inicio", "inbound", "dashboards", "negocio", "control", "operacion");
+            .Should().Equal("inicio", "dashboards", "negocio", "control", "operacion");
         cut.FindAll("[data-enlace-previa]").Should().HaveCount(enlacesVistos);
 
         var esperados = CatalogoMenuLateral.Visibles(new ContextoMenuLateral(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.Consulta)], "prueba")),
-            null, true, false, PerfilVocabularioTenant.Consultora, false, LineaInboundVigente: true)).Sum(g => g.Enlaces.Count);
+            null, true, false, PerfilVocabularioTenant.Consultora, false)).Sum(g => g.Enlaces.Count);
         enlacesVistos.Should().Be(esperados, "la vista previa es CatalogoMenuLateral.Visibles, el mismo del menú real");
         cut.Find("[data-previa-texto]").TextContent.Should()
             .Be($"Ve {esperados} de {CatalogoMenuLateral.Enlaces.Count} enlaces; los demás no los ve por su rol, no por el orden.");
-    }
-
-    [Fact]
-    public void La_vista_previa_enseña_la_validacion_de_contratistas_y_no_repite_el_titulo_de_un_grupo_de_un_enlace()
-    {
-        var cut = Renderizar();
-
-        cut.FindAll("[data-grupo-previa='inicio'] .orden-menu-previa-titulo").Should().BeEmpty("como el menú real, que lo pinta plano");
-        cut.Find("[data-grupo-previa='inicio']").TextContent.Trim().Should().Be("Inicio");
-        cut.Find("[data-grupo-previa='inbound'] .orden-menu-previa-titulo").TextContent.Should().Be("Validación de contratistas");
-        cut.FindAll("[data-grupo-previa]").Where(g => g.QuerySelectorAll("[data-enlace-previa]").Length > 1)
-            .Should().OnlyContain(g => g.QuerySelector(".orden-menu-previa-titulo") != null);
     }
 
     [Fact]

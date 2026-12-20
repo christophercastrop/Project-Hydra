@@ -145,11 +145,7 @@
                         @foreach (var visible in VistaPrevia.Grupos)
                         {
                             <div class="orden-menu-previa-grupo" data-grupo-previa="@visible.Id">
-                                @* Como el menú real: un grupo de un solo enlace se pinta plano, sin título. *@
-                                @if (visible.Enlaces.Count > 1)
-                                {
-                                    <div class="orden-menu-previa-titulo">@visible.Titulo</div>
-                                }
+                                <div class="orden-menu-previa-titulo">@visible.Titulo</div>
                                 @foreach (var enlace in visible.Enlaces)
                                 {
                                     <span class="orden-menu-previa-enlace" data-enlace-previa="@enlace.Id"><Icono Nombre="@enlace.Icono" Tamano="TamanoIcono.Pequeno" /><span>@enlace.Rotulo</span></span>
