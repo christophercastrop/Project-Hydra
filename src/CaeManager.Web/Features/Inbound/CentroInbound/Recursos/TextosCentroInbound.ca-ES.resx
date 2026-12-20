@@ -129,20 +129,14 @@
   <data name="AptosNoDisponibleDescripcion" xml:space="preserve">
     <value>Encara no es pot consultar qui pot entrar avui en aquest Centre. Quan estigui disponible, apareixerà aquí.</value>
   </data>
-  <data name="SinAptitudEvaluable" xml:space="preserve">
-    <value>Encara no hi ha Treballadors amb aptitud avaluable</value>
+  <data name="SinAptos" xml:space="preserve">
+    <value>No hi ha Treballadors per mostrar com a aptes avui</value>
   </data>
-  <data name="SinAptitudEvaluableDescripcion" xml:space="preserve">
-    <value>Un Treballador apareix aquí quan la seva assignació al contracte d'accés està confirmada i vigent i té almenys un document validat. Revisa les assignacions de cada contracte d'accés d'aquest Centre.</value>
+  <data name="SinAptosDescripcion" xml:space="preserve">
+    <value>Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui en què participi la seva Empresa contractista, i almenys un document seu validat en aquest contracte.</value>
   </data>
   <data name="VerEmpresasContratistas" xml:space="preserve">
     <value>Veure Empreses contractistes</value>
-  </data>
-  <data name="SinTrabajadores" xml:space="preserve">
-    <value>Cap Treballador assignat a aquest Centre</value>
-  </data>
-  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
-    <value>Quan una Empresa contractista assigni Treballadors, apareixeran aquí amb el seu estat d'avui.</value>
   </data>
   <data name="FiltrarAptos" xml:space="preserve">
     <value>Filtrar Aptes avui</value>
