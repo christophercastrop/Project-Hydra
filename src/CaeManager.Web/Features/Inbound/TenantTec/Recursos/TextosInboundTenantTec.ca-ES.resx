@@ -1458,4 +1458,28 @@
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera que acabi la pujada del document anterior.</value>
   </data>
+  <data name="AuContinuarSinAutorizar" xml:space="preserve">
+    <value>Continua sense autoritzar</value>
+  </data>
+  <data name="AuDecidirMasTarde" xml:space="preserve">
+    <value>Decideix-ho més tard</value>
+  </data>
+  <data name="AuTextoProvisional" xml:space="preserve">
+    <value>Text provisional per a proves, encara sense revisió legal definitiva.</value>
+  </data>
+  <data name="AuPrimerAccesoGuardada" xml:space="preserve">
+    <value>S’ha desat l’autorització. Pots revisar-la o treure-la a «Qui llegeix els meus documents».</value>
+  </data>
+  <data name="AuPrimerAccesoSinAutorizar" xml:space="preserve">
+    <value>Has continuat sense autoritzar. Pots donar permís quan vulguis a «Qui llegeix els meus documents».</value>
+  </data>
+  <data name="AuYaDecidido" xml:space="preserve">
+    <value>La teva organització ja va respondre a aquesta autorització. Pots canviar-la a «Qui llegeix els meus documents».</value>
+  </data>
+  <data name="AuTextoCambiado" xml:space="preserve">
+    <value>Les dades de la teva empresa o el text han canviat. No s’ha desat res: torna’l a llegir abans de respondre.</value>
+  </data>
+  <data name="AuNoGuardado" xml:space="preserve">
+    <value>No s’ha desat la teva resposta. Torna-ho a provar o decideix-ho més tard.</value>
+  </data>
 </root>

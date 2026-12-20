@@ -33,10 +33,13 @@ public class QuienLeeTenantTecConBackendTests
     private static readonly Guid Consentimiento = Guid.NewGuid();
 
     [Theory]
-    [InlineData("Development", true)]
-    [InlineData("Staging", false)]
-    [InlineData("Production", false)]
-    public void La_publicacion_usa_el_entorno_del_servidor_y_relee_la_opcion(string entorno, bool habilitable)
+    [InlineData("Development", null, true)]
+    [InlineData("Development", "produccion", false)]
+    [InlineData("Staging", null, false)]
+    [InlineData("Production", null, false)]
+    [InlineData("Production", "staging", true)]
+    [InlineData("Production", "produccion", false)]
+    public void La_publicacion_usa_el_entorno_y_el_despliegue_del_servidor_y_relee_la_opcion(string entorno, string? despliegue, bool habilitable)
     {
         // Mutantes: registrar siempre Development, leer otra clave o congelar el valor al arrancar.
         var configuracion = new ConfigurationBuilder().AddInMemoryCollection().Build();
@@ -47,6 +50,8 @@ public class QuienLeeTenantTecConBackendTests
         using var proveedor = servicios.BuildServiceProvider();
         var publicacion = proveedor.GetRequiredService<DisponibilidadAutorizacionUnica>();
         publicacion.Disponible.Should().BeFalse();
+        configuracion["Despliegue:Identificador"] = despliegue;
+        publicacion.Disponible.Should().BeFalse("el identificador solo no la enciende");
         configuracion["Inbound:AutorizacionUnica:Habilitada"] = "true";
         publicacion.Disponible.Should().Be(habilitable);
         configuracion["Inbound:AutorizacionUnica:Habilitada"] = "false";

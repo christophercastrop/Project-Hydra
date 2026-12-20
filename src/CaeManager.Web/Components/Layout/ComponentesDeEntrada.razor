@@ -1,0 +1,14 @@
+@inject IEnumerable<ComponenteDeEntrada> Registrados
+@inherits CaeManager.Web.Components.IsloteInteractivo
+
+@* Monta lo que los módulos registran para la entrada (ComponenteDeEntrada). Solo con el circuito interactivo: pintado en
+   estático, lanzaría sus lecturas dos veces y enseñaría botones que aún no responden. *@
+<LimiteDeErrores Islote="this">
+@if (RendererInfo.IsInteractive)
+{
+    @foreach (var registrado in Registrados)
+    {
+        <DynamicComponent Type="registrado.Componente" />
+    }
+}
+</LimiteDeErrores>
