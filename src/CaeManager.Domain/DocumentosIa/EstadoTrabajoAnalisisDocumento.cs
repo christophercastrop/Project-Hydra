@@ -9,10 +9,12 @@ public enum EstadoTrabajoAnalisisDocumento
     Fallido,
 
     /// <summary>
-    /// El análisis llegó tarde: entre el encolado y la escritura, alguien
-    /// decidió el Documento a mano o el Documento dejó de ser el que se
-    /// encoló (ver <see cref="TrabajoAnalisisDocumento.MarcarDescartado"/>).
-    /// No escribió nada sobre el Documento, y no es un fallo: no se reintenta.
+    /// El análisis no se hizo porque no correspondía (p. ej. el Tenant
+    /// propietario no tiene habilitado el tratamiento con IA) o llegó tarde:
+    /// entre el encolado y la escritura, alguien decidió el Documento a mano o
+    /// el Documento dejó de ser el que se encoló (ver
+    /// <see cref="TrabajoAnalisisDocumento.MarcarDescartado"/>). No escribió
+    /// nada sobre el Documento, y no es un fallo: no se reintenta.
     /// </summary>
     Descartado
 }

@@ -353,12 +353,16 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 var motivoDescarte = await EjecutarAnalisisAsync(ambito.ServiceProvider, trabajo, stoppingToken);
                 if (motivoDescarte is not null)
                 {
-                    // Llegó tarde: alguien decidió el Documento a mano, o el
-                    // Documento cambió, entre el encolado y la escritura. No
-                    // escribió nada, no es un fallo y no se reintenta; ni la
-                    // campana de "ya está revisado" ni la métrica de abajo
-                    // cuentan un análisis que no se aplicó.
-                    logger.LogWarning(
+                    // No se hizo (p. ej. el Tenant propietario no tiene
+                    // habilitado el tratamiento con IA, o el Tipo de Documento
+                    // no lo tiene activo) o llegó tarde (alguien decidió el
+                    // Documento a mano, o el Documento cambió). No escribió
+                    // nada, no es un fallo y no se reintenta; ni la campana de
+                    // "ya está revisado" ni la métrica de abajo cuentan un
+                    // análisis que no se aplicó. Es un desenlace normal y el
+                    // motivo queda guardado en el trabajo: Information, para no
+                    // dejar una advertencia por cada Documento subido.
+                    logger.LogInformation(
                         "Análisis {Tipo} del trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}) descartado: {Motivo}",
                         trabajo.Tipo, trabajo.Id, trabajo.DocumentoId, tenantId, motivoDescarte);
                     trabajo.MarcarDescartado(motivoDescarte);
@@ -428,8 +432,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
     }
 
     /// <summary>
-    /// Devuelve el motivo de descarte cuando el análisis llegó tarde y no
-    /// escribió nada (hoy solo la verificación IA lo comprueba), o <c>null</c>.
+    /// Devuelve el motivo de descarte cuando el análisis no se hizo o llegó
+    /// tarde, y <c>null</c> cuando se hizo. La validación de firma digital
+    /// aún no distingue sus omisiones: siempre devuelve <c>null</c>.
     /// </summary>
     private static async Task<string?> EjecutarAnalisisAsync(
         IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, CancellationToken cancellationToken)
@@ -441,9 +446,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
                     .ProcesarDocumentoAsync(EncargoVerificacionIa.De(trabajo), cancellationToken);
 
             case TipoAnalisisDocumento.DeteccionTrabajadores:
-                await servicios.GetRequiredService<IDeteccionTrabajadoresService>()
+                return await servicios.GetRequiredService<IDeteccionTrabajadoresService>()
                     .ProcesarDocumentoAsync(trabajo.DocumentoId, cancellationToken);
-                return null;
 
             case TipoAnalisisDocumento.VerificacionFirmaDigital:
                 await servicios.GetRequiredService<IValidacionDocumentoOficialService>()

@@ -1,0 +1,208 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Verificacion;
+using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Tests.Common;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.HerramientasPdf;
+using CaeManager.Application.Tests.Proyectos;
+using CaeManager.Application.Trabajadores.Deteccion;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.DocumentosIa;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Notificaciones;
+using CaeManager.Domain.RelacionesEmpresariales;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace CaeManager.Application.Tests.DocumentosIa;
+
+/// <summary>
+/// Un análisis con IA que no llega a hacerse lo dice: el servicio devuelve el motivo, con el que
+/// <c>ProcesadorAnalisisDocumentoHostedService</c> descarta el trabajo. Devolver <c>null</c> en esos casos hacía que el
+/// trabajo quedara completado y que la persona recibiera la campana de «ya está revisado». Los puertos de archivo, de IA
+/// y de escritura fallan si alguien los llama: una omisión no lee ni escribe nada.
+/// </summary>
+public class OmisionesDeAnalisisIaTests
+{
+    private static readonly DateOnly Hoy = new(2026, 1, 15);
+
+    private readonly MundoAcreditaciones _mundo = new();
+    private readonly EmpresasQueryContextFalso _empresas = new();
+    private readonly List<string> _llamadasProhibidas = [];
+    private Guid? _tenantId = Guid.NewGuid();
+    private bool _tratamientoHabilitado = true;
+
+    private T Prohibido<T>() where T : class => DocumentoDeSaludNoDisparaLecturaIaTests.Prohibicion<T>.Crear(_llamadasProhibidas);
+
+    private TipoDocumento Tipo(AmbitoAplicacion ambito, bool lectura = true, bool funcion = true)
+    {
+        var tipo = _mundo.Tipo(RequisitoDocumental.Si, ambito);
+        tipo.EstablecerLecturaIaActiva(lectura);
+        tipo.EstablecerVerificacionIaActiva(funcion);
+        tipo.EstablecerDeteccionTrabajadoresActiva(funcion);
+        return tipo;
+    }
+
+    private Documento Guardado(Documento documento)
+    {
+        _mundo.DocumentosContexto.ListaDocumentos.Add(documento);
+        return documento;
+    }
+
+    private Documento DeTrabajador(Guid tipoId, string? archivo = "archivo.pdf") =>
+        Guardado(Documento.DeTrabajador(_mundo.Trabajador().Id, tipoId, Hoy, VigenciaDocumento.NoCaduca, archivo));
+
+    private Documento DeEmpresa(Guid tipoId, string? archivo = "archivo.pdf") =>
+        Guardado(Documento.DeEmpresa(_mundo.EmpresaId, tipoId, Hoy, VigenciaDocumento.NoCaduca, archivo));
+
+    [Theory]
+    [InlineData("sin habilitar", "no está habilitado")]
+    [InlineData("sin Tenant", "no está habilitado")]
+    [InlineData("Documento inexistente", "no hay nada que verificar")]
+    [InlineData("Documento de Empresa", "no hay nada que verificar")]
+    [InlineData("sin archivo", "no hay nada que verificar")]
+    [InlineData("Tipo inexistente", "no tiene activa la verificación")]
+    [InlineData("lectura desactivada", "no tiene activa la verificación")]
+    [InlineData("verificación desactivada", "no tiene activa la verificación")]
+    [InlineData("revisión abierta", "ya tenía una revisión")]
+    public async Task La_verificacion_que_no_se_hace_devuelve_su_motivo_sin_leer_ni_escribir(string caso, string motivo)
+    {
+        var tipo = Tipo(AmbitoAplicacion.Trabajador, lectura: caso != "lectura desactivada", funcion: caso != "verificación desactivada");
+        var documento = caso switch
+        {
+            "Documento inexistente" => Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, Hoy, VigenciaDocumento.NoCaduca, "archivo.pdf"),
+            "Documento de Empresa" => DeEmpresa(tipo.Id),
+            "sin archivo" => DeTrabajador(tipo.Id, archivo: null),
+            "Tipo inexistente" => DeTrabajador(Guid.NewGuid()),
+            _ => DeTrabajador(tipo.Id),
+        };
+        if (caso == "sin habilitar") _tratamientoHabilitado = false;
+        if (caso == "sin Tenant") _tenantId = null;
+        if (caso == "revisión abierta")
+            _mundo.DocumentosContexto.ListaRevisionesIaDocumento.Add(
+                RevisionIaDocumento.Crear(documento.Id, 50, null, null, null, null, "Confianza baja (50%)"));
+
+        var servicio = new VerificacionIaDocumentoService(
+            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
+            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            new Instruccion(_tratamientoHabilitado), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
+            Prohibido<IUnitOfWork>(), Prohibido<IPresupuestoMemoriaDocumentos>());
+
+        var resultado = await servicio.ProcesarDocumentoAsync(new EncargoVerificacionIa(documento.Id, DateTime.UtcNow, documento.Version));
+
+        resultado.Should().Contain(motivo);
+        resultado!.Length.Should().BeLessThanOrEqualTo(TrabajoAnalisisDocumento.LongitudMaximaMotivoDescarte);
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("sin habilitar", "no está habilitado")]
+    [InlineData("sin Tenant", "no está habilitado")]
+    [InlineData("Documento inexistente", "no hay nada que leer")]
+    [InlineData("Documento de Trabajador", "no hay nada que leer")]
+    [InlineData("sin archivo", "no hay nada que leer")]
+    [InlineData("Tipo inexistente", "no tiene activa la detección")]
+    [InlineData("lectura desactivada", "no tiene activa la detección")]
+    [InlineData("detección desactivada", "no tiene activa la detección")]
+    [InlineData("Clientes empresariales desactivados", "Todos los Clientes empresariales vinculados")]
+    [InlineData("detección abierta", "ya tenía una detección")]
+    public async Task La_deteccion_que_no_se_hace_devuelve_su_motivo_sin_leer_ni_escribir(string caso, string motivo)
+    {
+        var tipo = Tipo(AmbitoAplicacion.Empresa, lectura: caso != "lectura desactivada", funcion: caso != "detección desactivada");
+        var documento = caso switch
+        {
+            "Documento inexistente" => Documento.DeEmpresa(_mundo.EmpresaId, tipo.Id, Hoy, VigenciaDocumento.NoCaduca, "archivo.pdf"),
+            "Documento de Trabajador" => DeTrabajador(tipo.Id),
+            "sin archivo" => DeEmpresa(tipo.Id, archivo: null),
+            "Tipo inexistente" => DeEmpresa(Guid.NewGuid()),
+            _ => DeEmpresa(tipo.Id),
+        };
+        if (caso == "sin habilitar") _tratamientoHabilitado = false;
+        if (caso == "sin Tenant") _tenantId = null;
+        if (caso == "Clientes empresariales desactivados")
+        {
+            VincularCliente(tipo, lecturaActiva: false);
+            VincularCliente(tipo, lecturaActiva: false);
+        }
+        if (caso == "detección abierta")
+            _mundo.TrabajadoresContexto.ListaDeteccionesTrabajador.Add(
+                DeteccionTrabajador.Nuevo(documento.Id, _mundo.EmpresaId, "Ana", "Pérez", "12345678Z"));
+
+        var servicio = new DeteccionTrabajadoresService(
+            _mundo.DocumentosContexto, _empresas, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            Prohibido<IFileStorageService>(), Prohibido<IExtraccionTrabajadoresIaService>(),
+            Prohibido<IDeteccionTrabajadorRepository>(), Prohibido<INotificacionUsuarioRepository>(),
+            new Instruccion(_tratamientoHabilitado), new TenantFijo(_tenantId), Prohibido<IUnitOfWork>(),
+            Prohibido<IPresupuestoMemoriaDocumentos>());
+
+        var resultado = await servicio.ProcesarDocumentoAsync(documento.Id);
+
+        resultado.Should().Contain(motivo);
+        resultado!.Length.Should().BeLessThanOrEqualTo(TrabajoAnalisisDocumento.LongitudMaximaMotivoDescarte);
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// El control: un listado leído que no trae altas ni bajas es un análisis hecho, no un descarte. Con un Cliente
+    /// empresarial que sí tiene activa la lectura entre los vinculados, la detección corre.
+    /// </summary>
+    [Fact]
+    public async Task Una_deteccion_hecha_sin_altas_ni_bajas_no_es_un_descarte()
+    {
+        var tipo = Tipo(AmbitoAplicacion.Empresa);
+        var trabajador = _mundo.Trabajador();
+        VincularCliente(tipo, lecturaActiva: false);
+        VincularCliente(tipo, lecturaActiva: true);
+        var almacen = new FileStorageServiceFalso();
+        var documento = DeEmpresa(tipo.Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "ita.pdf"));
+        var extraccion = new ExtraccionFija(new TrabajadorExtraidoDto("Ana", "Pérez", trabajador.Dni!));
+
+        var servicio = new DeteccionTrabajadoresService(
+            _mundo.DocumentosContexto, _empresas, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            almacen, extraccion, Prohibido<IDeteccionTrabajadorRepository>(), Prohibido<INotificacionUsuarioRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<IUnitOfWork>(),
+            new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
+
+        var resultado = await servicio.ProcesarDocumentoAsync(documento.Id);
+
+        resultado.Should().BeNull();
+        extraccion.Llamadas.Should().Be(1);
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    private void VincularCliente(TipoDocumento tipo, bool lecturaActiva)
+    {
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial de prueba", "B12345674", false, null, null);
+        _empresas.ListaEmpresas.Add(cliente);
+        _empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(_mundo.EmpresaId, cliente.Id, DateTime.UtcNow));
+        _mundo.TiposDocumentoContexto.ListaConfiguracionesIaDocumentoCliente.Add(
+            new ConfiguracionIaDocumentoCliente(cliente.Id, tipo.Id, lecturaActiva));
+    }
+
+    private sealed class ExtraccionFija(params TrabajadorExtraidoDto[] listado) : IExtraccionTrabajadoresIaService
+    {
+        public int Llamadas { get; private set; }
+
+        public Task<Result<IReadOnlyList<TrabajadorExtraidoDto>>> ExtraerAsync(byte[] contenidoPdf, CancellationToken cancellationToken = default)
+        {
+            Llamadas++;
+            return Task.FromResult(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(listado));
+        }
+    }
+
+    private sealed class Instruccion(bool habilitada) : IInstruccionTratamientoIaService
+    {
+        public Task<bool> EstaHabilitadaAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(habilitada);
+    }
+
+    private sealed class TenantFijo(Guid? tenantId) : ITenantActual
+    {
+        public Guid? TenantId => tenantId;
+    }
+}

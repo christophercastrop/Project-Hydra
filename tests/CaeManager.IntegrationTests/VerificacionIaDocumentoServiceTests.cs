@@ -396,8 +396,9 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         var servicioLlamado = false;
         var servicio = CrearServicio(new ExtraccionIaFalsaConSenal(() => servicioLlamado = true));
 
-        await servicio.ProcesarDocumentoAsync(Encargo(documento));
+        var descarte = await servicio.ProcesarDocumentoAsync(Encargo(documento));
 
+        descarte.Should().Contain("no tiene activa la verificación");
         servicioLlamado.Should().BeFalse();
         (await _dbContext.RevisionesIaDocumento.AnyAsync(r => r.DocumentoId == documento.Id)).Should().BeFalse();
     }
@@ -416,8 +417,9 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         var servicioLlamado = false;
         var servicio = CrearServicio(new ExtraccionIaFalsaConSenal(() => servicioLlamado = true));
 
-        await servicio.ProcesarDocumentoAsync(Encargo(documento));
+        var descarte = await servicio.ProcesarDocumentoAsync(Encargo(documento));
 
+        descarte.Should().Contain("ya tenía una revisión");
         servicioLlamado.Should().BeFalse();
         (await _dbContext.RevisionesIaDocumento.CountAsync(r => r.DocumentoId == documento.Id)).Should().Be(1);
     }
