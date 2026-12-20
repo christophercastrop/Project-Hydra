@@ -96,6 +96,37 @@ public class IntentoAntiguoDeAnalisisIaTests : IAsyncLifetime
         (await lectura.TrabajosAnalisisDocumento.AsNoTracking().SingleAsync()).Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
     }
 
+    /// <summary>Devolver un trabajo al apagarse no suma intento: el reclamo siguiente solo se distingue por cuándo empezó.</summary>
+    [Fact]
+    public async Task Una_recuperacion_que_llega_tarde_no_da_por_fallido_un_reclamo_nuevo_tras_un_apagado()
+    {
+        await using var apagada = CrearContexto();
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), _solicitante, TipoAnalisisDocumento.VerificacionIa);
+        trabajo.RegistrarFallo("primero");
+        trabajo.RegistrarFallo("segundo");
+        trabajo.MarcarEnProceso();
+        apagada.TrabajosAnalisisDocumento.Add(trabajo);
+        await apagada.SaveChangesAsync();
+
+        await using var recuperacion = CrearContexto();
+        var estancado = await recuperacion.TrabajosAnalisisDocumento.SingleAsync();
+
+        trabajo.DevolverAPendienteTrasCancelacion();
+        await apagada.SaveChangesAsync();
+        await using var nueva = CrearContexto();
+        var reclamado = await ReclamarAsync(nueva);
+        reclamado!.Intentos.Should().Be(estancado.Intentos, "control: Estado e Intentos vuelven a coincidir");
+
+        estancado.RecuperarSiEstancado(TimeSpan.Zero, DateTime.UtcNow);
+        estancado.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido, "control: era el último intento");
+        await recuperacion.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+
+        reclamado.MarcarCompletado();
+        await nueva.SaveChangesAsync();
+        await using var lectura = CrearContexto();
+        (await lectura.TrabajosAnalisisDocumento.AsNoTracking().SingleAsync()).Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+    }
+
     /// <summary>Lo que hace la otra réplica: recupera el trabajo estancado, lo vuelve a reclamar y, si toca, lo termina.</summary>
     private async Task RecuperarDesdeOtroContextoAsync(bool termina)
     {

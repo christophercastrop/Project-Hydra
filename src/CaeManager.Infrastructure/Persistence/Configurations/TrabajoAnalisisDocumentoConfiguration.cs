@@ -12,13 +12,18 @@ public class TrabajoAnalisisDocumentoConfiguration : IEntityTypeConfiguration<Tr
         builder.HasKey(t => t.Id);
 
         builder.Property(t => t.Tipo).IsRequired().HasConversion<string>();
-        // Estado e Intentos son testigos de concurrencia del reclamo.
-        // Recuperar un trabajo estancado siempre suma un intento, así que un
-        // intento antiguo que despierta tarde no puede cerrar lo que otro ya
-        // recuperó. Y como cerrar no cambia Intentos pero sí Estado, una
-        // recuperación no puede reabrir un trabajo que se acaba de cerrar.
+        // Estado, Intentos e IniciadoEnUtc son los testigos de concurrencia
+        // del reclamo: quien guarda tiene que haber leído el mismo. Sin ellos,
+        // un intento antiguo podría cerrar lo que otro ya recuperó, y una
+        // recuperación tardía, reabrir un trabajo recién cerrado.
+        // IniciadoEnUtc, que cada reclamo renueva, hace falta porque devolver
+        // un trabajo al apagarse no suma intento: el reclamo siguiente vuelve
+        // a tener el mismo Estado y los mismos Intentos. Npgsql trunca a
+        // microsegundos igual al guardar que al comparar, así que el valor en
+        // memoria coincide con el de la fila.
         builder.Property(t => t.Estado).IsRequired().HasConversion<string>().IsConcurrencyToken();
         builder.Property(t => t.Intentos).IsConcurrencyToken();
+        builder.Property(t => t.IniciadoEnUtc).IsConcurrencyToken();
         builder.Property(t => t.UltimoError).HasMaxLength(TrabajoAnalisisDocumento.LongitudMaximaError);
         builder.Property(t => t.MotivoDescarte).HasMaxLength(TrabajoAnalisisDocumento.LongitudMaximaMotivoDescarte);
 

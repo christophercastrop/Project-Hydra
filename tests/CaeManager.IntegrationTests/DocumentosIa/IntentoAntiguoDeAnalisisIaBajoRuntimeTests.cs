@@ -29,25 +29,9 @@ public class IntentoAntiguoDeAnalisisIaBajoRuntimeTests
     [InlineData(false)]
     public async Task El_intento_antiguo_no_descarta_el_trabajo_que_otro_recupero(bool elOtroTermina)
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
-        {
-            s.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
-            s.AddScoped<ITrabajoAnalisisDocumentoRepository, TrabajoAnalisisDocumentoRepository>();
-            s.AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>();
-            s.AddScoped<IVerificacionIaDocumentoService>(sp =>
-                new VerificacionSuspendida(sp.GetRequiredService<IServiceScopeFactory>(), elOtroTermina));
-        });
-
-        var propietario = new Tenant("Tenant propietario de prueba");
-        await using (var siembra = CrearContextoPropietario(arnes.CadenaPropietario))
-        {
-            siembra.Tenants.Add(propietario);
-            await siembra.SaveChangesAsync();
-            using var _ = AmbitoTenantExplicito.Establecer(propietario.Id);
-            siembra.TrabajosAnalisisDocumento.Add(
-                new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.VerificacionIa));
-            await siembra.SaveChangesAsync();
-        }
+        await using var arnes = await CrearArnesAsync(elOtroTermina);
+        var propietario = await SembrarAsync(arnes.CadenaPropietario,
+            new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.VerificacionIa));
 
         var lider = new LiderDeUnCiclo();
         using (var procesador = new ProcesadorAnalisisDocumentoHostedService(
@@ -69,6 +53,68 @@ public class IntentoAntiguoDeAnalisisIaBajoRuntimeTests
         trabajo.Estado.Should().Be(elOtroTermina ? EstadoTrabajoAnalisisDocumento.Completado : EstadoTrabajoAnalisisDocumento.Procesando);
         trabajo.MotivoDescarte.Should().BeNull();
         campanas.Should().Be(elOtroTermina ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Una réplica lee un trabajo estancado y se queda suspendida; quien lo ejecutaba se apaga y lo devuelve, y otra lo
+    /// reclama. Estado e Intentos vuelven a coincidir: solo cambia <c>IniciadoEnUtc</c>, que PostgreSQL guarda en
+    /// microsegundos. Por eso el reclamo nuevo tiene que poder cerrar.
+    /// </summary>
+    [Fact]
+    public async Task Una_recuperacion_que_llega_tarde_no_da_por_fallido_un_reclamo_nuevo_tras_un_apagado()
+    {
+        await using var arnes = await CrearArnesAsync(elOtroTermina: false);
+        var sembrado = new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.VerificacionIa);
+        sembrado.RegistrarFallo("primero");
+        sembrado.RegistrarFallo("segundo");
+        sembrado.MarcarEnProceso();
+        var propietario = await SembrarAsync(arnes.CadenaPropietario, sembrado);
+
+        using var _ = AmbitoTenantExplicito.Establecer(propietario.Id);
+        using var apagada = arnes.Servicios.CreateScope();
+        using var recuperacion = arnes.Servicios.CreateScope();
+        using var nueva = arnes.Servicios.CreateScope();
+        var deLaApagada = apagada.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var deLaRecuperacion = recuperacion.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var deLaNueva = nueva.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+
+        var enCurso = await deLaApagada.TrabajosAnalisisDocumento.SingleAsync();
+        var estancado = await deLaRecuperacion.TrabajosAnalisisDocumento.SingleAsync();
+        enCurso.DevolverAPendienteTrasCancelacion();
+        await deLaApagada.SaveChangesAsync();
+        var reclamado = await nueva.ServiceProvider.GetRequiredService<ITrabajoAnalisisDocumentoRepository>().ReclamarSiguientePendienteAsync();
+        reclamado!.Intentos.Should().Be(estancado.Intentos, "control: Estado e Intentos vuelven a coincidir");
+
+        estancado.RecuperarSiEstancado(TimeSpan.Zero, DateTime.UtcNow);
+        estancado.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido, "control: era el último intento");
+        await deLaRecuperacion.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+
+        reclamado.MarcarCompletado();
+        await deLaNueva.SaveChangesAsync();
+        await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+        (await lectura.TrabajosAnalisisDocumento.AsNoTracking().SingleAsync()).Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+    }
+
+    private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool elOtroTermina) =>
+        ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
+        {
+            s.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+            s.AddScoped<ITrabajoAnalisisDocumentoRepository, TrabajoAnalisisDocumentoRepository>();
+            s.AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>();
+            s.AddScoped<IVerificacionIaDocumentoService>(sp =>
+                new VerificacionSuspendida(sp.GetRequiredService<IServiceScopeFactory>(), elOtroTermina));
+        });
+
+    private static async Task<Tenant> SembrarAsync(string cadena, TrabajoAnalisisDocumento trabajo)
+    {
+        var propietario = new Tenant("Tenant propietario de prueba");
+        await using var siembra = CrearContextoPropietario(cadena);
+        siembra.Tenants.Add(propietario);
+        await siembra.SaveChangesAsync();
+        using var _ = AmbitoTenantExplicito.Establecer(propietario.Id);
+        siembra.TrabajosAnalisisDocumento.Add(trabajo);
+        await siembra.SaveChangesAsync();
+        return propietario;
     }
 
     /// <summary>Mientras el intento antiguo está suspendido, otro recupera el trabajo desde su propio ámbito.</summary>
