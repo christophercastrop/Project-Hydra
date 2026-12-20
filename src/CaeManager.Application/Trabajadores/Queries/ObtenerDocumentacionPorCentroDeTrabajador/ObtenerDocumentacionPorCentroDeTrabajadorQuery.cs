@@ -115,7 +115,8 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
             .Select(t => t.TipoContratacion)
             .FirstAsync(cancellationToken);
 
-        var filasDeLosCentros = (await tiposDocumentoContext.TiposDocumentoCentros
+        // Sin rastreo: el contexto vive lo que el circuito y devolvería la fila de la primera lectura, no la de la base.
+        var filasDeLosCentros = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

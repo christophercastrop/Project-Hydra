@@ -9,13 +9,16 @@ using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
 using CaeManager.Application.Documentos.SituacionEnCentro;
 using CaeManager.Application.Subcontratas;
+using CaeManager.Application.Subcontratas.Queries.ObtenerTrabajadoresDocumentacionPorSubcontrata;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerEstadoTipoDocumento;
+using CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
@@ -51,12 +54,13 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
     private readonly SqliteConnection _conexion = new("Data Source=:memory:;Foreign Keys=False");
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Empresa _empresa = new("Empleadora Uno", "B12345674");
+    private readonly Empresa _cliente = new("Cliente Uno", "B87654323");
     private readonly Centro _centro;
     private readonly Trabajador _trabajador;
 
     public LecturasTrasUnCambioDeOtroCircuitoTests()
     {
-        _centro = new Centro(Guid.NewGuid(), _empresa.Id, "Centro Uno");
+        _centro = new Centro(_cliente.Id, _empresa.Id, "Centro Uno");
         _trabajador = Trabajador.DeEmpresa(_empresa.Id, "Ana", "Prueba", "12345678Z");
     }
 
@@ -78,7 +82,7 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
             await orden.ExecuteNonQueryAsync();
         }
 
-        contexto.AddRange(_empresa, _centro, _trabajador, new Asignacion(_trabajador.Id, _centro.Id, Hoy.AddMonths(-2)), new ParametroSistema(30, 15));
+        contexto.AddRange(_empresa, _cliente, _centro, _trabajador, new Asignacion(_trabajador.Id, _centro.Id, Hoy.AddMonths(-2)), new ParametroSistema(30, 15));
         await contexto.SaveChangesAsync();
     }
 
@@ -329,7 +333,7 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Cumplimiento_de_una_Subcontrata_sigue_la_exigencia_actual()
+    public async Task Detalle_y_cumplimiento_de_una_Subcontrata_siguen_la_exigencia_actual()
     {
         var tipo = await SembrarTipoAsync(incluido: false);
         var subcontrata = Guid.NewGuid();
@@ -346,9 +350,97 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
 
         (await RequeridosAsync(circuito)).Should().Be(1);
 
-        async Task<int> RequeridosAsync(CaeManagerDbContext db) =>
-            (await new CalculoEstadoSubcontrataService(db, db, db, db, db, db, Alcance, db, db)
+        async Task<int> RequeridosAsync(CaeManagerDbContext db)
+        {
+            var agregado = (await new CalculoEstadoSubcontrataService(db, db, db, db, db, db, Alcance, db, db)
                 .CalcularCumplimientoAsync([subcontrata], default)).Values.Sum(f => f.Requeridos);
+            var detalle = (await new ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(db, db, db, db, db, db, Alcance, db, db)
+                .Handle(new(subcontrata), default)).Single();
+            detalle.Cumplimiento.Requeridos.Should().Be(agregado);
+            detalle.Documentos.Should().HaveCount(agregado);
+            return agregado;
+        }
+    }
+    [Fact]
+    public async Task Documentacion_por_Centro_de_un_Trabajador_sigue_la_exigencia_actual()
+    {
+        var tipo = await SembrarTipoAsync(incluido: false);
+        await using var circuito = CrearContexto();
+        var antes = await LeerAsync(circuito);
+        antes.Documentos.Should().BeEmpty();
+        antes.Cumplimiento.Requeridos.Should().Be(0);
+
+        await CambiarFilaAsync(tipo, incluido: true, bloqueaAcceso: true);
+
+        var despues = await LeerAsync(circuito);
+        despues.Documentos.Should().ContainSingle().Which.Estado.Should().Be(EstadoDocumento.Faltante);
+        despues.Cumplimiento.Should().Be(new FraccionCumplimiento(0, 1));
+        despues.CumplimientoEnElCentro.Should().Be(new FraccionCumplimiento(0, 1));
+
+        async Task<CentroDocumentacionTrabajadorDto> LeerAsync(CaeManagerDbContext db) =>
+            (await new ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(db, db, db, db, db, db, db, Alcance, Situacion)
+                .Handle(new(_trabajador.Id), default)).Single();
+    }
+
+    [Fact]
+    public async Task Un_rechazo_y_un_par_exigido_llevan_el_nombre_y_el_Cliente_empresarial_actuales()
+    {
+        var tipo = await SembrarTipoAsync(incluido: true);
+        await SembrarAcreditacionAsync(tipo, rechazada: true);
+        await using var circuito = CrearContexto();
+        (await CausasAsync(circuito)).Should().ContainSingle(c => c.Bloqueante).Which.Descripcion.Should().Contain("Ana");
+        (await Calculo(circuito).ObtenerParesExigidosAsync([_centro.Id], default)).Single()
+            .ClienteEmpresarialId.Should().Be(_centro.ClienteId);
+
+        var otroCliente = Guid.NewGuid();
+        await using (var otro = CrearContexto())
+        {
+            otro.Entry(await otro.Trabajadores.SingleAsync()).Property(t => t.Nombre).CurrentValue = "Berta";
+            // Es parte de una clave y EF no deja cambiarla en la entidad: se escribe en la fila.
+            await otro.Centros.ExecuteUpdateAsync(c => c.SetProperty(x => x.ClienteId, otroCliente));
+            await otro.SaveChangesAsync();
+        }
+
+        (await CausasAsync(circuito)).Should().ContainSingle(c => c.Bloqueante).Which.Descripcion.Should().Contain("Berta");
+        (await Calculo(circuito).ObtenerParesExigidosAsync([_centro.Id], default)).Single()
+            .ClienteEmpresarialId.Should().Be(otroCliente);
+    }
+
+    [Fact]
+    public async Task Lo_que_pide_un_evento_lleva_el_nombre_actual_del_Tipo()
+    {
+        var tipo = await SembrarTipoAsync(incluido: null);
+        await using (var siembra = CrearContexto())
+        {
+            var evento = Proyecto.Crear(_centro.ClienteId, _centro.Id, "Evento", Hoy.AddDays(-1), Hoy.AddDays(30), null, TipoProyecto.Evento);
+            siembra.AddRange(evento, new ProyectoTecnico(evento.Id, _trabajador.Id, Hoy.AddDays(-1)), new ProyectoRequisito(evento.Id, tipo));
+            // Sin la Asignación, la única vía que lo exige es el evento.
+            siembra.Remove(await siembra.Asignaciones.SingleAsync());
+            await siembra.SaveChangesAsync();
+        }
+        await using var circuito = CrearContexto();
+        (await CausasAsync(circuito)).Should().ContainSingle().Which.Descripcion.Should().StartWith("Formación");
+
+        await using (var otro = CrearContexto())
+        {
+            otro.Entry(await otro.TiposDocumento.SingleAsync()).Property(t => t.Nombre).CurrentValue = "Aptitud";
+            await otro.SaveChangesAsync();
+        }
+
+        (await CausasAsync(circuito)).Should().ContainSingle().Which.Descripcion.Should().StartWith("Aptitud");
+    }
+
+    [Fact]
+    public async Task Pendiente_en_plataforma_bloquea_el_acceso_cuando_el_Centro_pasa_a_marcarlo()
+    {
+        var tipo = await SembrarTipoAsync(incluido: true);
+        await SembrarAcreditacionAsync(tipo, rechazada: false);
+        await using var circuito = CrearContexto();
+        (await CausasAsync(circuito)).Should().ContainSingle(c => c.PendienteEnPlataforma).Which.BloqueaAcceso.Should().BeFalse();
+
+        await CambiarFilaAsync(tipo, incluido: true, bloqueaAcceso: true);
+
+        (await CausasAsync(circuito)).Should().ContainSingle(c => c.PendienteEnPlataforma).Which.BloqueaAcceso.Should().BeTrue();
     }
 
     [Fact]
