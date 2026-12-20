@@ -59,6 +59,7 @@
             {
                 _mensajeError = resultado.Error.Codigo == CentroPropioErrores.NombreDuplicado.Codigo ? Textos["AltaCentroNombreDuplicado"].Value
                     : resultado.Error.Codigo == CentroPropioErrores.SinEmpresaPropia.Codigo ? Textos["AltaCentroSinEmpresa"].Value
+                    : resultado.Error.Codigo == CentroPropioErrores.NoDisponible.Codigo ? Textos["AltaCentroNoDisponible"].Value
                     : Textos["AltaCentroError"].Value;
                 return;
             }

@@ -1,8 +1,8 @@
 using CaeManager.Application.Centros;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
-using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Tenants.Encargo;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +27,7 @@ public sealed record ObtenerCentrosPropiosQuery : IRequest<CentrosPropiosDto>;
 
 public sealed class ObtenerCentrosPropiosQueryHandler(
     IAutorizacionInbound autorizacionInbound, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    ITenantActual tenantActual, IAlcanceDatosService alcanceDatos, ISender mediador)
+    ITenantActual tenantActual, IAlcanceDatosService alcanceDatos, ITenantSoloInbound tenantSoloInbound)
     : IRequestHandler<ObtenerCentrosPropiosQuery, CentrosPropiosDto>
 {
     public async Task<CentrosPropiosDto> Handle(ObtenerCentrosPropiosQuery request, CancellationToken cancellationToken)
@@ -43,6 +43,6 @@ public sealed class ObtenerCentrosPropiosQueryHandler(
         var filas = await centros.OrderBy(c => c.Nombre)
             .Select(c => new CentroPropioDto(c.Id, c.Nombre))
             .ToListAsync(cancellationToken);
-        return new CentrosPropiosDto(await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken), filas);
+        return new CentrosPropiosDto(await tenantSoloInbound.EsSoloInboundAsync(tenantActual.TenantId!.Value, cancellationToken), filas);
     }
 }

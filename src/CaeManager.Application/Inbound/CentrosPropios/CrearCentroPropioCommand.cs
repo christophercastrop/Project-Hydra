@@ -1,3 +1,4 @@
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -12,7 +13,9 @@ namespace CaeManager.Application.Inbound.CentrosPropios;
 /// <summary>
 /// Da de alta un Centro de Trabajo del propio Tenant TCE: la Empresa titular y la Empresa del Centro son su Empresa propia
 /// (DECISION_LOG, 2026-12-20). No admite identificadores de Empresa: los pone el servidor. Como <see cref="IComandoInbound"/>,
-/// no llega al handler sin la línea Inbound vigente. El alta con Cliente empresarial sigue siendo <c>CrearCentroCommand</c>.
+/// no llega al handler sin la línea Inbound vigente, y solo lo admite un Tenant solo Inbound (<see cref="ITenantSoloInbound"/>):
+/// con Outbound, el Centro se presentaría allí como el de un Cliente empresarial. El alta con Cliente empresarial sigue
+/// siendo <c>CrearCentroCommand</c>.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record CrearCentroPropioCommand(
@@ -37,10 +40,16 @@ public sealed class CrearCentroPropioCommandValidator : AbstractValidator<CrearC
 /// <summary>
 /// No añade el catálogo mínimo de Tipos de Documento que <c>CrearCentroCommand</c> pone a un Centro de Cliente empresarial: lo
 /// que se pide en un contrato de acceso sale de las plantillas de requisitos, no de <c>TipoDocumentoCentro</c>.
+///
+/// <para>
+/// La Empresa propia y el nombre se leen y se guardan bajo el candado de Empresa propia del Tenant: dos altas a la vez con el
+/// mismo nombre no crean dos Centros (no hay índice único), y la Empresa propia no cambia entre la lectura y el guardado.
+/// </para>
 /// </summary>
 public sealed class CrearCentroPropioCommandHandler(
     IAutorizacionInbound autorizacionInbound, IEmpresasQueryContext empresasContext, ITenantActual tenantActual,
-    IAlcanceDatosService alcanceDatos, ICentroRepository repositorio, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos, ITenantSoloInbound tenantSoloInbound, ILimiteEmpresaPropia empresaPropia,
+    ICentroRepository repositorio, IUnitOfWork unitOfWork)
     : IRequestHandler<CrearCentroPropioCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearCentroPropioCommand request, CancellationToken cancellationToken)
@@ -48,19 +57,30 @@ public sealed class CrearCentroPropioCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await EmpresaPropiaTitular.ResolverAsync(empresasContext, tenantActual, alcanceDatos, cancellationToken) is not { } propiaId)
+        if (tenantActual.TenantId is not { } tenantId)
             return Result.Fallo<Guid>(CentroPropioErrores.SinEmpresaPropia);
+        if (!await tenantSoloInbound.EsSoloInboundAsync(tenantId, cancellationToken))
+            return Result.Fallo<Guid>(CentroPropioErrores.NoDisponible);
 
+        // Normalizado antes de consultar: «Nave 1» y « Nave 1 » son el mismo Centro.
         var nombre = request.Nombre.Trim();
-        if (await repositorio.ExisteConNombreEnClienteAsync(propiaId, nombre, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(CentroPropioErrores.NombreDuplicado);
+        var centroId = Guid.Empty;
+        var resultado = await empresaPropia.SerializarAsync(async ct =>
+        {
+            if (await EmpresaPropiaTitular.ResolverAsync(empresasContext, tenantActual, alcanceDatos, ct) is not { } propiaId)
+                return Result.Fallo(CentroPropioErrores.SinEmpresaPropia);
+            if (await repositorio.ExisteConNombreEnClienteAsync(propiaId, nombre, cancellationToken: ct))
+                return Result.Fallo(CentroPropioErrores.NombreDuplicado);
 
-        var centro = new Centro(
-            propiaId, propiaId, nombre, Opcional(request.CodigoCentro), Opcional(request.Direccion), Opcional(request.Contacto));
-        repositorio.Agregar(centro);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            var centro = new Centro(
+                propiaId, propiaId, nombre, Opcional(request.CodigoCentro), Opcional(request.Direccion), Opcional(request.Contacto));
+            repositorio.Agregar(centro);
+            await unitOfWork.SaveChangesAsync(ct);
+            centroId = centro.Id;
+            return Result.Exito();
+        }, cancellationToken);
 
-        return Result.Exito(centro.Id);
+        return resultado.EsExitoso ? Result.Exito(centroId) : Result.Fallo<Guid>(resultado.Error);
     }
 
     private static string? Opcional(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

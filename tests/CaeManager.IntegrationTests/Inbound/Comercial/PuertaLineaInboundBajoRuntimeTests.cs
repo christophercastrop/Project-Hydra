@@ -144,8 +144,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             contexto.Empresas.Add(new Empresa("Talleres de otra organización S.L.", "B10380186"));
             await contexto.SaveChangesAsync();
         }
-        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
-        await SembrarLineaAsync(_otro.Id, dadaDeBaja: false);
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false, declaraSoloInbound: true);
+        await SembrarLineaAsync(_otro.Id, dadaDeBaja: false, declaraSoloInbound: true);
 
         var alta = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave norte", null, null, null));
         alta.EsExitoso.Should().BeTrue(alta.EsFallido ? $"código: {alta.Error.Codigo}" : string.Empty);
@@ -166,6 +166,56 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         var ajena = await EnviarComoAdministradorAsync(_otro.Id, [_otro.Id], new ObtenerCentrosPropiosQuery());
         ajena.PuedeCrear.Should().BeTrue();
         ajena.Centros.Should().BeEmpty("el Centro es de otro Tenant");
+    }
+
+    /// <summary>Sin la declaración «solo Inbound» el Tenant conserva Outbound, donde el Centro pasaría por el de un cliente.</summary>
+    [Fact]
+    public async Task Con_Outbound_abierto_el_alta_del_Centro_propio_se_rechaza_sin_escribir()
+    {
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Bodegas del Ebro S.L.", "B10380202"));
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
+
+        var resultado = await EnviarComoAdministradorAsync(
+            _tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave norte", null, null, null));
+
+        resultado.Error.Codigo.Should().Be(CentroPropioErrores.NoDisponible.Codigo);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// No hay índice único por nombre: quien lo impide es el candado. El test lo retiene hasta que la primera alta lo espera; si el
+    /// alta no lo tomara, esa espera no se vería y la prueba fallaría ahí.
+    /// </summary>
+    [Fact]
+    public async Task Dos_altas_a_la_vez_con_el_mismo_nombre_crean_un_solo_Centro_propio()
+    {
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Bodegas del Ebro S.L.", "B10380202"));
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false, declaraSoloInbound: true);
+
+        await using var retencion = ContextoDeSiembra(_tce.Id);
+        await using var tx = await retencion.Database.BeginTransactionAsync();
+        var clave = CandadoEmpresaPropia.Espacio + _tce.Id;
+        await retencion.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))");
+        var pid = ((NpgsqlConnection)retencion.Database.GetDbConnection()).ProcessID;
+        var primera = EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave 1", null, null, null));
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, primera, "la primera alta debe esperar el candado");
+        var segunda = EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand(" nave 1 ", null, null, null));
+        await tx.CommitAsync();
+        var resultados = await Task.WhenAll(primera, segunda);
+
+        resultados.Should().ContainSingle(r => r.EsExitoso);
+        resultados.Should().ContainSingle(r => r.EsFallido).Which.Error.Codigo.Should().Be(CentroPropioErrores.NombreDuplicado.Codigo);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().CountAsync()).Should().Be(1);
     }
 
     [Fact]
@@ -491,10 +541,11 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     /// La siembra va con la conexión de pruebas, como en <c>LineaInboundVigenteBajoRuntimeTests</c>: la única vía de escritura
     /// de la aplicación es la de cae_app_aprovisionamiento, que prueba <c>ContratarLineaInboundPorAprovisionamientoTests</c>.
     /// </summary>
-    private async Task SembrarLineaAsync(Guid tenantId, bool dadaDeBaja)
+    private async Task SembrarLineaAsync(Guid tenantId, bool dadaDeBaja, bool declaraSoloInbound = false)
     {
         var linea = ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorTalveg",
-            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, Desde, ahoraUtc: Desde);
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, Desde, ahoraUtc: Desde,
+            declaraSoloInbound: declaraSoloInbound);
         if (dadaDeBaja)
             linea.Finalizar(Desde.AddDays(1), ahoraUtc: Desde.AddDays(1));
 

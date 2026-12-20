@@ -44,6 +44,23 @@ public class EditarClienteConcurrenciaTests
     }
 
     [Fact]
+    public async Task La_Empresa_propia_no_se_convierte_en_Cliente_empresarial_al_editarla_como_tal()
+    {
+        var propia = new Empresa("Original S.L.", "B12345674");
+        var repositorio = new EmpresaRepositorioFalso();
+        repositorio.Agregar(propia);
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var handler = new EditarClienteCommandHandler(repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CaeManager.Application.Tests.Empresas.UsoCifEmpresaContratistaEnMemoria());
+
+        var resultado = await handler.Handle(
+            new EditarClienteCommand(propia.Id, "Editada S.L.", "B12345674", true, null, propia.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Cliente.EsEmpresaPropia");
+        (propia.RazonSocial, propia.EsCritico, unitOfWork.VecesGuardado).Should().Be(("Original S.L.", (bool?)null, 0));
+    }
+
+    [Fact]
     public async Task Con_la_version_vigente_la_edicion_se_aplica()
     {
         var cliente = Empresa.CrearComoCliente("Original S.L.", "B12345674", false, null, null);

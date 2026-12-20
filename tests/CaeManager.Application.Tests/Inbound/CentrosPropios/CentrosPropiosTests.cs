@@ -1,3 +1,4 @@
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CentrosPropios;
@@ -5,6 +6,7 @@ using CaeManager.Application.Tests.Centros;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Empresas;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Centros;
@@ -24,6 +26,8 @@ public class CentrosPropiosTests
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly CentroRepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unidad = new();
+    private readonly LimitesDePrueba.CandadoEnMemoria _candado;
+    private Action? _alTomarElCandado;
     private readonly Empresa _propia;
     private readonly Empresa _cliente;
 
@@ -33,18 +37,22 @@ public class CentrosPropiosTests
         _cliente = TenantDeEntidad.Fijar(Empresa.CrearComoCliente("Conservas Jalón S.A.", "B10380186", false, null, null), _tenant);
         var deOtroTenant = TenantDeEntidad.Fijar(new Empresa("Talleres Moncayo S.L.", "B10380194"), Guid.NewGuid());
         _empresas.ListaEmpresas.AddRange([deOtroTenant, _cliente, _propia]);
+        _candado = new() { AlTomarlo = () => _alTomarElCandado?.Invoke() };
+        _unidad.AlGuardar = () => _candado.Dentro.Should().BeTrue("se guarda con el candado tomado");
     }
 
     private static readonly CrearCentroPropioCommand Alta = new(" Nave norte ", " N-1 ", " ", null);
 
-    private Task<Result<Guid>> CrearAsync(IAlcanceDatosService? alcance = null, string rol = "Administrador", bool sinTenant = false) =>
+    private Task<Result<Guid>> CrearAsync(
+        IAlcanceDatosService? alcance = null, string rol = "Administrador", bool sinTenant = false, bool soloInbound = true) =>
         new CrearCentroPropioCommandHandler(new AutorizacionInbound(new Usuario(rol, _tenant)), _empresas,
-            new TenantActualFijo(sinTenant ? null : _tenant), alcance ?? new AlcanceDatosServiceFalso(), _repositorio, _unidad)
+            new TenantActualFijo(sinTenant ? null : _tenant), alcance ?? new AlcanceDatosServiceFalso(),
+            new SoloInbound(_tenant, soloInbound), LimitesDePrueba.Sobre(_empresas, new(), _tenant, _candado), _repositorio, _unidad)
             .Handle(Alta, CancellationToken.None);
 
-    private Task<CentrosPropiosDto> LeerAsync(IAlcanceDatosService? alcance = null, string rol = "Administrador", bool conLinea = true) =>
+    private Task<CentrosPropiosDto> LeerAsync(IAlcanceDatosService? alcance = null, string rol = "Administrador", bool soloInbound = true) =>
         new ObtenerCentrosPropiosQueryHandler(new AutorizacionInbound(new Usuario(rol, _tenant)), _centros, _empresas,
-            new TenantActualFijo(_tenant), alcance ?? new AlcanceDatosServiceFalso(), new MediatorFalso { Respuesta = conLinea })
+            new TenantActualFijo(_tenant), alcance ?? new AlcanceDatosServiceFalso(), new SoloInbound(_tenant, soloInbound))
             .Handle(new ObtenerCentrosPropiosQuery(), CancellationToken.None);
 
     [Fact]
@@ -122,10 +130,27 @@ public class CentrosPropiosTests
         deBaja.MarcarComoEliminado(Guid.NewGuid());
         _centros.ListaCentros.AddRange([propio, deBaja, new Centro(_cliente.Id, _propia.Id, "Planta del Cliente empresarial")]);
 
-        var conLinea = await LeerAsync();
-        conLinea.PuedeCrear.Should().BeTrue();
-        conLinea.Centros.Should().Equal(new CentroPropioDto(propio.Id, "Nave sur"));
-        (await LeerAsync(conLinea: false)).PuedeCrear.Should().BeFalse("sin la línea vigente el alta se rechazaría");
+        var lectura = await LeerAsync();
+        lectura.PuedeCrear.Should().BeTrue();
+        lectura.Centros.Should().Equal(new CentroPropioDto(propio.Id, "Nave sur"));
+        (await LeerAsync(soloInbound: false)).PuedeCrear.Should().BeFalse("el alta se rechazaría");
+    }
+
+    [Fact]
+    public async Task Una_organizacion_con_los_dos_productos_no_crea_un_Centro_propio()
+    {
+        (await CrearAsync(soloInbound: false)).Error.Should().Be(CentroPropioErrores.NoDisponible);
+        _repositorio.Centros.Should().BeEmpty();
+        _candado.Ejecuciones.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_nombre_que_otra_alta_confirma_mientras_se_espera_el_candado_se_detecta()
+    {
+        _alTomarElCandado = () => _repositorio.Centros.Add(new Centro(_propia.Id, _propia.Id, "Nave norte"));
+
+        (await CrearAsync()).Error.Should().Be(CentroPropioErrores.NombreDuplicado);
+        _repositorio.Centros.Should().ContainSingle();
     }
 
     [Fact]
@@ -136,6 +161,12 @@ public class CentrosPropiosTests
         validador.TestValidate(Alta with { Nombre = "  " }).ShouldHaveValidationErrorFor(c => c.Nombre);
         validador.TestValidate(Alta with { CodigoCentro = new string('x', Centro.LongitudMaximaCodigo + 1) })
             .ShouldHaveValidationErrorFor(c => c.CodigoCentro);
+    }
+
+    private sealed class SoloInbound(Guid tenant, bool respuesta) : ITenantSoloInbound
+    {
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(respuesta && tenantId == tenant);
     }
 
     private sealed class Usuario(string rol, Guid tenantOrigenId)

@@ -309,6 +309,9 @@
   <data name="AltaCentroSinEmpresa" xml:space="preserve">
     <value>No hem pogut identificar l'empresa de la teva organització. Revisa'n les dades abans de crear el centre.</value>
   </data>
+  <data name="AltaCentroNoDisponible" xml:space="preserve">
+    <value>La teva organització també gestiona centres dels seus clients: aquí encara no pots crear un centre propi.</value>
+  </data>
   <data name="AltaCentroError" xml:space="preserve">
     <value>No s'ha pogut crear el centre. Torna-ho a provar.</value>
   </data>

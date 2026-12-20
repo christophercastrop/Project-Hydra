@@ -42,6 +42,10 @@ public static class CentroPropioErrores
         "CentroPropio.SinEmpresaPropia",
         "No hemos podido identificar la empresa de tu organización. Revísala en tu organización antes de crear el centro.");
 
+    public static readonly Error NoDisponible = Error.Crear(
+        "CentroPropio.NoDisponible",
+        "Tu organización también gestiona centros de sus clientes: aquí todavía no puedes crear un centro propio.");
+
     public static readonly Error NombreDuplicado = Error.Crear(
         "CentroPropio.NombreDuplicado", "Tu organización ya tiene un centro con este nombre.");
 }
