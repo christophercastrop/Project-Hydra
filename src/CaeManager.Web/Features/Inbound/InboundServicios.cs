@@ -49,6 +49,7 @@ public static class InboundServicios
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
         servicios.AddSingleton(sp => new PanelDeWorkspace(EntidadWorkspace.ContratoAcceso, typeof(ContratoAccesoWorkspacePanel),
             () => sp.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>()["Kicker"].Value));
+        servicios.AddSingleton(new ComponenteDeEntrada(typeof(PrimerAccesoTecGate)));
         servicios.AddSingleton(new ComponenteFichaTrabajador(typeof(PanelPerfilTrabajador)));
         return servicios;
     }

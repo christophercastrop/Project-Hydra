@@ -19,6 +19,8 @@ namespace CaeManager.Web.Tests;
 
 public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 {
+    public RestablecerLecturaTenantTcePantallaTests() => Services.AddScoped<AvisoAutorizacionUnica>();
+
     private static MediadorPorFuncion SinAsignaciones(Func<object, object?> responder) =>
         new(p => p is ObtenerAsignacionesSinContratoVisibleTecQuery ? Array.Empty<AsignacionSinContratoVisibleTecDto>() : responder(p));
 

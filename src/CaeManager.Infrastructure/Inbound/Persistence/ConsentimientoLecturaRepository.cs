@@ -21,6 +21,29 @@ public class ConsentimientoLecturaRepository(CaeManagerDbContext dbContext) : IC
     public void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento) =>
         dbContext.ConsentimientosLecturaDocumental.Add(consentimiento);
 
+    /// <summary>Espacio de clave del candado: no lo comparte con ningún otro <c>pg_advisory_xact_lock</c> del repositorio.</summary>
+    public const string EspacioCandadoDeDecision = "app.autorizacion_unica_lectura:";
+
+    public async Task TomarCandadoDeDecisionAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        // Un candado de transacción fuera de una transacción se suelta al terminar su propia sentencia y no serializa nada.
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El candado de la autorización única exige una transacción en curso.");
+
+        var clave = EspacioCandadoDeDecision + tenantId;
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
+
+    public Task<bool> HuboConsentimientoDeVersionAsync(string versionTexto, CancellationToken cancellationToken = default) =>
+        dbContext.ConsentimientosLecturaDocumental.AnyAsync(c => c.VersionTexto == versionTexto, cancellationToken);
+
+    public Task<bool> ContinuoSinAutorizarAsync(string versionTexto, CancellationToken cancellationToken = default) =>
+        dbContext.ContinuacionesSinAutorizacion.AnyAsync(c => c.VersionTexto == versionTexto, cancellationToken);
+
+    public void AgregarContinuacion(ContinuacionSinAutorizacion continuacion) =>
+        dbContext.ContinuacionesSinAutorizacion.Add(continuacion);
+
     public Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
         dbContext.RevocacionesLecturaTenantTce.FirstOrDefaultAsync(
             r => r.TenantTceId == tenantTceId && r.RestablecidaEnUtc == null, cancellationToken);

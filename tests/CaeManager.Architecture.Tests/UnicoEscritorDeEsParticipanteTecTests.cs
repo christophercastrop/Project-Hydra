@@ -54,6 +54,9 @@ public class UnicoEscritorDeEsParticipanteTecTests
         // El lector de D3.
         "src/CaeManager.Application/Comercial/LineaOutbound/OutboundCerradoTenantTec.cs",
         SiembraDeDemo,
+        // Lector de Inbound (primer acceso, decidido por la coordinadora superior el 2026-12-20): a quién se le enseña la
+        // ventana de la autorización única. Solo lee el marcador del propio Tenant y nunca lo usa como autorización.
+        "src/CaeManager.Application/Inbound/ConsentimientoLectura/Queries/ObtenerPrimerAccesoTec/ObtenerPrimerAccesoTecQuery.cs",
         // Lector de Inbound (B-07, cotejo de CIF), confirmado por la coordinadora superior el 2026-12-02 como lector previsto
         // en el diseño de D3 (DECISION_LOG, «B-07: cotejo del CIF del Tenant TEC»): app_inbound_empresa_por_cif solo cuenta
         // como coincidencia un Tenant marcado. Aquí solo se lee, en un WHERE, y no se escribe.

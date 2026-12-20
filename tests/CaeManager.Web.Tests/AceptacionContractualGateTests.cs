@@ -4,13 +4,19 @@ using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento.AceptacionContractual;
+using CaeManager.Application.Cumplimiento.Queries.ObtenerEstadoAceptacionTerminos;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Cumplimiento;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Web.Tests;
 
@@ -75,6 +81,8 @@ public class AceptacionContractualGateTests : BunitContext
                         : Aceptaciones.Count == 0 ? pendientes
                         : ResultadoAceptar.EsExitoso ? [] : PendientesTrasFallo ?? pendientes;
                     return Task.FromResult((TResponse)(object)lista);
+                case ObtenerEstadoAceptacionTerminosQuery:
+                    return Task.FromResult((TResponse)(object)false);
                 case AceptarDocumentosContractualesCommand comando:
                     Aceptaciones.Add(comando);
                     return Task.FromResult((TResponse)(object)ResultadoAceptar);
@@ -98,6 +106,45 @@ public class AceptacionContractualGateTests : BunitContext
 
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
             where TNotification : INotification => Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(typeof(AceptacionContractualGate))]
+    [InlineData(typeof(AceptacionTerminosGate))]
+    public async Task Al_acabar_el_prerenderizado_se_desecha_sin_pedir_servicios_a_un_ambito_cerrado(Type ventana)
+    {
+        // Mutante: resolver el servicio en Dispose. El renderizador es del ámbito de la petición y se desecha con él ya cerrado.
+        var servicios = new ServiceCollection();
+        servicios.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        servicios.AddSingleton<IWebHostEnvironment>(new EntornoFalso());
+        servicios.AddLogging();
+        servicios.AddLocalization();
+        servicios.AddRazorComponents();
+        servicios.AddSingleton<IMediator>(new MediatorFalso());
+        servicios.AddSingleton<ICurrentUserService>(new UsuarioFalso());
+        servicios.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
+        servicios.AddScoped<VentanasObligatorias>();
+        servicios.AddScoped(s => new HtmlRenderer(s, s.GetRequiredService<ILoggerFactory>()));
+        await using var raiz = servicios.BuildServiceProvider();
+        var peticion = raiz.CreateAsyncScope();
+        var ventanas = peticion.ServiceProvider.GetRequiredService<VentanasObligatorias>();
+        var renderizador = peticion.ServiceProvider.GetRequiredService<HtmlRenderer>();
+        await renderizador.Dispatcher.InvokeAsync(() => renderizador.RenderComponentAsync(ventana, ParameterView.Empty));
+        ventanas.HayObligatoria.Should().BeTrue("control: el renderizador estático no llega a OnAfterRender");
+
+        await FluentActions.Awaiting(async () => await peticion.DisposeAsync()).Should().NotThrowAsync();
+
+        ventanas.HayObligatoria.Should().BeFalse("se dio de baja al desecharse");
+    }
+
+    private sealed class EntornoFalso : IWebHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Production";
+        public string ApplicationName { get; set; } = "CaeManager.Web.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string WebRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private sealed class UsuarioFalso : ICurrentUserService
@@ -243,6 +290,41 @@ public class AceptacionContractualGateTests : BunitContext
 
         mediador.Consultas.Should().Be(2);
         gate.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_se_cierra_sin_aceptar_aqui_avisa_a_quien_espera(bool porReintento)
+    {
+        // Mutante: avisar solo tras una aceptación propia.
+        var mediador = porReintento
+            ? new MediatorFalso { ConsultasQueFallan = 1 }
+            : new MediatorFalso(Condiciones, Encargo)
+            {
+                ResultadoAceptar = Result.Fallo(Error.Crear("AceptacionContractual.YaAceptado", "Ya aceptó otra cuenta.")),
+                PendientesTrasFallo = [],
+            };
+        var ventanas = new VentanasObligatorias(mediador);
+        Services.AddSingleton(ventanas);
+        var gate = RenderGate(mediador);
+        ventanas.HayObligatoria.Should().BeTrue();
+        var avisos = 0;
+        ventanas.Cambio += () => avisos++;
+
+        if (porReintento)
+        {
+            BotonReintentar(gate).Click();
+        }
+        else
+        {
+            MarcarTodo(gate);
+            Boton(gate).Click();
+        }
+
+        gate.FindAll("[role=dialog]").Should().BeEmpty();
+        avisos.Should().Be(1);
+        ventanas.HayObligatoria.Should().BeFalse();
     }
 
     [Fact]

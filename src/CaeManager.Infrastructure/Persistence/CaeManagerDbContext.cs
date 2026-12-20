@@ -415,6 +415,9 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.ConfirmacionesTenantTce => ConfirmacionesTenantTce;
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.ConsentimientosLecturaDocumental => ConsentimientosLecturaDocumental;
+    // Primer acceso de la Empresa contratista: constancia de que continuó sin autorizar. No da ni quita lectura.
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ContinuacionSinAutorizacion>();
+    IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.ContinuacionSinAutorizacion> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.ContinuacionesSinAutorizacion => ContinuacionesSinAutorizacion;
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
     IQueryable<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.RevocacionesLecturaTenantTce => RevocacionesLecturaTenantTce;
     // X-3: app_inbound_senalar entrega el aviso inmediato al Tenant TCE y app_inbound_recuperar_senal recupera

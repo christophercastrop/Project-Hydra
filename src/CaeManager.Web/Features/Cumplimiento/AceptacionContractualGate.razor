@@ -93,7 +93,13 @@ else if (_pendientes.Count > 0)
     private bool _facultades;
     private bool _aceptando;
     private bool _errorConsulta;
+    private bool _consultada;
+    // Resuelta al empezar: al desecharse en el prerenderizado, el ámbito de la petición ya está cerrado y no da servicios.
+    private VentanasObligatorias? _ventanas;
     private bool _consultando;
+    // Se está leyendo lo del Tenant al que se ha vuelto: lo que termine mientras tanto no la da por cerrada.
+    private bool _reconsultando;
+    private bool _desechado;
     private string? _error;
     private string? _ip;
     private PersistingComponentStateSubscription _persistencia;
@@ -116,6 +122,8 @@ else if (_pendientes.Count > 0)
 
     protected override async Task OnInitializedAsync()
     {
+        _ventanas = Servicios.GetService<VentanasObligatorias>();
+        _ventanas?.Marcar(this, true);
         // Primero el oyente y después la consulta, como SuscripcionMensajesDelTenantActual: al revés, una retirada
         // entre las dos dejaría lo leído del Tenant retirado sin nadie que lo corrigiera (revisión Codex, PR #2270).
         var generacion = _generacion;
@@ -158,6 +166,7 @@ else if (_pendientes.Count > 0)
             _pendientes = [];
             _errorConsulta = true;
         }
+        _consultada = true;
         _persistencia = EstadoPersistente.RegisterOnPersisting(PersistirAsync);
     }
 
@@ -186,6 +195,10 @@ else if (_pendientes.Count > 0)
             _consultando = false;
         }
     }
+
+    /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
+    protected override void OnAfterRender(bool firstRender) =>
+        _ventanas?.Marcar(this, !_consultada || _reconsultando || _errorConsulta || _pendientes.Count > 0);
 
     private string? IpDeLaPeticion()
     {
@@ -224,6 +237,8 @@ else if (_pendientes.Count > 0)
 
     public void Dispose()
     {
+        _desechado = true;
+        _ventanas?.Marcar(this, false);
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
         _persistencia.Dispose();
@@ -237,10 +252,16 @@ else if (_pendientes.Count > 0)
 
     private async Task ReconsultarAsync()
     {
+        // La retirada puede llegar encolada detrás del desecho.
+        if (_desechado)
+            return;
         var generacion = ++_generacion;
         _marcados.Clear();
         _facultades = false;
         _error = null;
+        // Hasta saber qué le falta al Tenant nuevo cuenta como abierta; el pintado siguiente dice en qué queda.
+        _reconsultando = true;
+        _ventanas?.Marcar(this, true);
         try
         {
             var pendientes = await Mediator.Send(new ObtenerAceptacionesContractualesPendientesQuery());
@@ -255,6 +276,7 @@ else if (_pendientes.Count > 0)
             _pendientes = [];
             _errorConsulta = true;
         }
+        _reconsultando = false;
         StateHasChanged();
     }
 

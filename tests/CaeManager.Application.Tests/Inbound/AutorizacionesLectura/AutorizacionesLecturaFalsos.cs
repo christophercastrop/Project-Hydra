@@ -81,6 +81,9 @@ public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLectu
     public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
         new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Enumerable.Empty<ConsentimientoLecturaDocumental>().AsQueryable());
 
+    public IQueryable<ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion =>
+        new TestAsyncQueryable<ContinuacionSinAutorizacion>(Enumerable.Empty<ContinuacionSinAutorizacion>().AsQueryable());
+
     public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce =>
         new TestAsyncQueryable<RevocacionLecturaTenantTce>(Enumerable.Empty<RevocacionLecturaTenantTce>().AsQueryable());
 
@@ -114,6 +117,9 @@ public sealed class AdministradoresDelTenantFalsos : IAdministradorDelTenantProp
         _administradores.Add((usuarioId, tenantId));
         return this;
     }
+
+    /// <summary>La cuenta pierde el rol o se desactiva, como si otra petición lo acabara de guardar.</summary>
+    public void Retirar(Guid usuarioId, Guid tenantId) => _administradores.Remove((usuarioId, tenantId));
 
     public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
     {
