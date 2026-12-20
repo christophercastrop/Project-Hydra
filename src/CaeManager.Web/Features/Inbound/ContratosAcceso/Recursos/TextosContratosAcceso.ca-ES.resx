@@ -640,19 +640,19 @@
     <value>Sense vincular</value>
   </data>
   <data name="VincPendiente" xml:space="preserve">
-    <value>Pendent de confirmar per l&apos;Empresa contractista</value>
+    <value>Pendent d'acceptació per l'Empresa contractista</value>
   </data>
   <data name="VincVinculado" xml:space="preserve">
     <value>Vinculat</value>
   </data>
   <data name="VincTextoSinVincular" xml:space="preserve">
-    <value>Aquest contracte encara no està unit al compte de {0} a TALVEG. Fins que el vinculis, l&apos;Empresa contractista no el pot confirmar.</value>
+    <value>Aquest contracte encara no està unit al compte de {0} a TALVEG. Fins que el vinculis, l'Empresa contractista no el pot acceptar.</value>
   </data>
   <data name="VincTextoSinPermiso" xml:space="preserve">
     <value>Aquest contracte encara no està unit al compte de {0} a TALVEG. El vincula un Gestor CAE amb permís de gestió.</value>
   </data>
   <data name="VincTextoPendiente" xml:space="preserve">
-    <value>El contracte està unit al compte de {0} a TALVEG. Queda «Pendent de confirmar» fins que l&apos;Empresa contractista el confirmi des del seu costat.</value>
+    <value>El contracte està unit al compte de {0} a TALVEG. Queda «Pendent de confirmar» fins que l'Empresa contractista l'accepti.</value>
   </data>
   <data name="VincTextoVinculado" xml:space="preserve">
     <value>El contracte està unit al compte de {0} a TALVEG.</value>
@@ -663,8 +663,8 @@
   <data name="VincAvisoCorregirEliminar" xml:space="preserve">
     <value>Només es vincula una vegada. Per corregir-ho, elimina aquest contracte i dona&apos;n d&apos;alta un altre.</value>
   </data>
-  <data name="VincAvisoCorregirRechazo" xml:space="preserve">
-    <value>Només es vincula una vegada. Si l&apos;empresa no és la correcta, l&apos;Empresa contractista pot rebutjar el contracte i després se&apos;n dona d&apos;alta un altre.</value>
+  <data name="VincAvisoCorregirSoporte" xml:space="preserve">
+    <value>Només es vincula una vegada. Si l'empresa no és la correcta, escriu a Suport TALVEG.</value>
   </data>
   <data name="VincRazonSocial" xml:space="preserve">
     <value>Raó social</value>
@@ -674,12 +674,6 @@
   </data>
   <data name="VincCuenta" xml:space="preserve">
     <value>Compte a TALVEG</value>
-  </data>
-  <data name="VincContrato" xml:space="preserve">
-    <value>Contracte</value>
-  </data>
-  <data name="VincVigencia" xml:space="preserve">
-    <value>Vigència</value>
   </data>
   <data name="VincEsteContrato" xml:space="preserve">
     <value>Aquest contracte</value>
@@ -712,10 +706,7 @@
     <value>Vincular a l&apos;Empresa contractista</value>
   </data>
   <data name="VincTitulo" xml:space="preserve">
-    <value>Vincular aquest contracte a {0}?</value>
-  </data>
-  <data name="VincExplicacion" xml:space="preserve">
-    <value>Aquestes dades surten del contracte i no s&apos;escriuen aquí. TALVEG cerca el compte de l&apos;Empresa contractista amb aquest CIF.</value>
+    <value>Vincular aquest contracte?</value>
   </data>
   <data name="VincAvisoUnaVez" xml:space="preserve">
     <value>Només es vincula una vegada.</value>
@@ -726,8 +717,8 @@
   <data name="VincAvisoUnaVezRestoEliminar" xml:space="preserve">
     <value>Si t&apos;equivoques, hauràs d&apos;eliminar aquest contracte i donar-ne d&apos;alta un altre.</value>
   </data>
-  <data name="VincAvisoUnaVezRestoRechazo" xml:space="preserve">
-    <value>Si t&apos;equivoques, l&apos;Empresa contractista pot rebutjar el contracte i després se&apos;n dona d&apos;alta un altre.</value>
+  <data name="VincAvisoUnaVezRestoSoporte" xml:space="preserve">
+    <value>Comprova el CIF abans de vincular. Si t'equivoques, escriu a Suport TALVEG.</value>
   </data>
   <data name="VincBuscando" xml:space="preserve">
     <value>Cercant el compte amb aquest CIF…</value>
@@ -748,7 +739,10 @@
     <value>El CIF de l&apos;Empresa contractista ha canviat. Falta el nou CIF per poder confirmar el vincle.</value>
   </data>
   <data name="VincErrorTexto" xml:space="preserve">
-    <value>No s&apos;ha canviat res. Torna-ho a provar.</value>
+    <value>Comprova el contracte abans de tornar-ho a provar.</value>
+  </data>
+  <data name="VincYaNoProcede" xml:space="preserve">
+    <value>El contracte ha canviat i ja no es pot vincular des d'aquí.</value>
   </data>
   <data name="VincAtajoTitulo" xml:space="preserve">
     <value>{0} ja està vinculada en un altre contracte</value>
@@ -756,17 +750,26 @@
   <data name="VincAtajoAviso" xml:space="preserve">
     <value>Pots unir aquest contracte al mateix compte, sense tornar a cercar-lo pel CIF.</value>
   </data>
+  <data name="VincConfirmaCuenta" xml:space="preserve">
+    <value>TALVEG cercarà el compte de {0} pel seu CIF, {1}, i vincularà el contracte si el troba.</value>
+  </data>
+  <data name="PasoPersonaFisicaTexto" xml:space="preserve">
+    <value>Amb un DNI o NIE, TALVEG no cerca el compte. Pots enviar a {0} una invitació a l'alta.</value>
+  </data>
+  <data name="PasoPersonaFisicaSinInvitar" xml:space="preserve">
+    <value>Amb un DNI o NIE, TALVEG no cerca el compte.</value>
+  </data>
   <data name="VincSinCoincSobretitulo" xml:space="preserve">
     <value>Sense coincidència</value>
   </data>
   <data name="VincSinCoincTitulo" xml:space="preserve">
-    <value>No hi ha cap compte amb el CIF {0}</value>
+    <value>No s'ha pogut vincular amb el CIF {0}</value>
   </data>
   <data name="VincSinCoincAviso" xml:space="preserve">
-    <value>{0} encara no té compte a TALVEG amb aquest CIF. El contracte continua sense vincular.</value>
+    <value>No s'ha completat el vincle amb el CIF {0}. El més habitual és que l'Empresa contractista no tingui compte o que falti acreditar-ne el CIF.</value>
   </data>
   <data name="VincSinCoincPide" xml:space="preserve">
-    <value>Demana a {0} que creï el seu compte a TALVEG amb el CIF {1}. Quan el tingui, torna a vincular aquest contracte.</value>
+    <value>Convida {0} a sol·licitar l'alta. Si ja té compte, torna-ho a provar més tard.</value>
   </data>
   <data name="VincCifCopiado" xml:space="preserve">
     <value>CIF copiat al porta-retalls.</value>
@@ -783,8 +786,8 @@
   <data name="VincYaTextoEliminar" xml:space="preserve">
     <value>Només es vincula una vegada. Si s&apos;ha de corregir, elimina aquest contracte i dona&apos;n d&apos;alta un altre.</value>
   </data>
-  <data name="VincYaTextoRechazo" xml:space="preserve">
-    <value>Només es vincula una vegada. Si l&apos;empresa no és la correcta, l&apos;Empresa contractista pot rebutjar el contracte i després se&apos;n dona d&apos;alta un altre.</value>
+  <data name="VincYaTextoSoporte" xml:space="preserve">
+    <value>Només es vincula una vegada. Si l'empresa no és la correcta, escriu a Suport TALVEG.</value>
   </data>
   <data name="VincLimiteSobretitulo" xml:space="preserve">
     <value>Límit assolit</value>
@@ -793,13 +796,13 @@
     <value>Has assolit el límit de consultes</value>
   </data>
   <data name="VincLimiteAviso" xml:space="preserve">
-    <value>TALVEG limita quantes vegades pot cercar un compte per CIF cada persona i cada organització. El contracte continua sense vincular.</value>
+    <value>TALVEG limita quantes vegades pot cercar un compte per CIF cada persona i cada organització.</value>
   </data>
   <data name="VincLimiteTexto" xml:space="preserve">
     <value>Prova-ho de nou més tard.</value>
   </data>
   <data name="ToastVinculado" xml:space="preserve">
-    <value>Has vinculat el contracte de {0} amb {1}. Ara l&apos;ha de confirmar l&apos;Empresa contractista.</value>
+    <value>Has vinculat el contracte de {0} amb {1}. Ara l'ha d'acceptar l'Empresa contractista.</value>
   </data>
   <data name="VincTextoSinVincularNeutro" xml:space="preserve">
     <value>Aquest contracte encara no està unit al compte de {0} a TALVEG.</value>
@@ -1144,10 +1147,10 @@
     <value>Apareixeran quan {0} els assigni a aquest contracte d&apos;accés i tinguin algun document validat.</value>
   </data>
   <data name="CredIrAPorValidar" xml:space="preserve">
-    <value>Anar a Per validar</value>
+    <value>Obrir Documents per validar</value>
   </data>
   <data name="CredAvisoAlcance" xml:space="preserve">
-    <value>Una credencial per Treballador: val a tots els Centres d&apos;aquesta organització i no es comparteix amb altres. {0} descarrega el carnet a «Credencials».</value>
+    <value>Cada Treballador fa servir una sola credencial en aquesta organització. L'entrada es comprova a cada Centre: «Avui al Centre» es calcula només amb els contractes que pots veure. El carnet el gestiona {0} a «Carnets dels meus treballadors».</value>
   </data>
   <data name="CredSinPermiso" xml:space="preserve">
     <value>Pots consultar les credencials, però emetre-les, regenerar-les i revocar-les requereix el permís de gestió de Valida. Demana-l&apos;hi a un Gestor CAE amb aquest permís.</value>
@@ -1159,7 +1162,7 @@
     <value>Treballador</value>
   </data>
   <data name="CredColAccesoHoy" xml:space="preserve">
-    <value>Accés avui</value>
+    <value>Avui al Centre</value>
   </data>
   <data name="CredColCredencial" xml:space="preserve">
     <value>Credencial</value>
@@ -1168,13 +1171,16 @@
     <value>Accions</value>
   </data>
   <data name="CredNoAutorizado" xml:space="preserve">
-    <value>No autoritzat</value>
+    <value>No apte</value>
   </data>
   <data name="CredAutorizado" xml:space="preserve">
-    <value>Autoritzat</value>
+    <value>Apte</value>
   </data>
   <data name="CredAutorizadoTolerancia" xml:space="preserve">
-    <value>Autoritzat en tolerància</value>
+    <value>En tolerància</value>
+  </data>
+  <data name="CredFaltaVigente" xml:space="preserve">
+    <value>Falta una credencial vigent</value>
   </data>
   <data name="CredEmitidaSerie" xml:space="preserve">
     <value>Emesa · sèrie {0}</value>
@@ -1192,7 +1198,7 @@
     <value>{0} · {1}</value>
   </data>
   <data name="CredSinDocumentos" xml:space="preserve">
-    <value>Per emetre el carnet cal una evidència acceptada del Treballador en aquest contracte.</value>
+    <value>Per emetre la credencial cal almenys un document validat del Treballador en aquest contracte.</value>
   </data>
   <data name="CredSinAsignacionVigente" xml:space="preserve">
     <value>Comprova que l’assignació del Treballador estigui confirmada i que el contracte i el Centre de Treball continuïn vigents.</value>
@@ -1249,10 +1255,10 @@
     <value>Nova, sèrie {0}</value>
   </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
-    <value>El carnet porta nom, lloc de treball i codi QR, més els camps de la teva plantilla de credencial. Mai dades mèdiques.</value>
+    <value>El carnet inclou el nom, els Centres i el codi QR. També mostra l'empresa i el lloc de treball quan consten. Mai dades mèdiques.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
-    <value>{0} el descarrega a «Credencials». TALVEG no l&apos;envia al Treballador.</value>
+    <value>TALVEG no envia el carnet al Treballador: el gestiona {0} a «Carnets dels meus treballadors».</value>
   </data>
   <data name="CredEmitirNotaPresencia" xml:space="preserve">
     <value>Emetre o descarregar el carnet no compta com a presència: l&apos;entrada es registra al Centre.</value>
@@ -1266,14 +1272,8 @@
   <data name="CredEmitidaTitulo" xml:space="preserve">
     <value>Credencial emesa</value>
   </data>
-  <data name="CredDatoSerie" xml:space="preserve">
-    <value>Sèrie</value>
-  </data>
-  <data name="CredDatoEmitida" xml:space="preserve">
-    <value>Emesa</value>
-  </data>
-  <data name="CredEmitidaDescarga" xml:space="preserve">
-    <value>{0} ja pot descarregar el carnet a «Credencials».</value>
+  <data name="CredEmitidaTexto" xml:space="preserve">
+    <value>S'ha emès la credencial d'accés. Consulta'n l'estat al contracte.</value>
   </data>
   <data name="CredVolverAlContrato" xml:space="preserve">
     <value>Tornar al contracte d&apos;accés</value>
@@ -1334,9 +1334,6 @@
   </data>
   <data name="CredToastRevocada" xml:space="preserve">
     <value>Credencial revocada per {0}.</value>
-  </data>
-  <data name="CredFechaHoraEmision" xml:space="preserve">
-    <value>{0:d 'de' MMMM 'de' yyyy, HH:mm}</value>
   </data>
   <data name="CredErrorNoEncontrada" xml:space="preserve">
     <value>No trobem el Treballador o la seva credencial d&apos;accés.</value>

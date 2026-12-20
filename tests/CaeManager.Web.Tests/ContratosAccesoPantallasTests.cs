@@ -141,9 +141,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         /// <summary>Lo que responden VincularTenantContratistaCommand y VincularComoEnContratoCommand: por defecto, vinculado.</summary>
         public Result RespuestaVinculo { get; set; } = Result.Exito();
         public string CifEmpresaContratista { get; set; } = "B12345674";
+        public bool FallanLosNombres { get; set; }
 
         /// <summary>El contrato de referencia del atajo: por defecto, ninguno (se vincula por CIF).</summary>
-        public ContratoReferenciaVinculoDto? Referencia { get; init; }
+        public ContratoReferenciaVinculoDto? Referencia { get; set; }
 
         /// <summary>Si se fija, el vínculo no responde hasta que se complete: para ver el diálogo mientras busca.</summary>
         public TaskCompletionSource? EsperaVinculo { get; init; }
@@ -195,6 +196,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerAsignacionesContratoAccesoQuery => Asignaciones!,
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
+                ObtenerDatosDeFilasContratoAccesoQuery when FallanLosNombres => throw new InvalidOperationException("sin nombres"),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                     id, "Montajes Moncayo S.L.", CifEmpresaContratista, id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
                     "Logística Delta Sur S.A.")).ToList(),
@@ -726,7 +728,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         datos.Should().Contain("Sin vincular").And.Contain("Pendiente de confirmar", "el indicador va aparte del estado, no lo sustituye");
         cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Vínculo con la Empresa contratista")
             .And.Contain("Sin vincular").And.Contain("Montajes Moncayo S.L.").And.Contain("B12345674")
-            .And.Contain("Hasta que lo vincules, la Empresa contratista no puede confirmarlo");
+            .And.Contain("Hasta que lo vincules, la Empresa contratista no puede aceptarlo");
         var botones = cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
         botones.Should().Contain("Vincular contrato").And.Contain("Editar").And.NotContain("Renovar").And.NotContain("Finalizar");
         cut.FindAll(".boton-primario").Should().ContainSingle("un solo primario por cabecera");
@@ -763,7 +765,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]");
         dialogo.TextContent.Should().Contain("Montajes Moncayo S.L.").And.Contain("B12345674").And.Contain("Solo se vincula una vez");
-        cut.Find(".modal-contenido h2").TextContent.Should().Be("¿Vincular este contrato a Montajes Moncayo S.L.?");
+        cut.Find(".modal-contenido h2").TextContent.Should().Be("¿Vincular este contrato?");
+        dialogo.QuerySelector("[data-pieza=confirma-cuenta]")!.TextContent.Trim().Should().Be(
+            "TALVEG buscará la cuenta de Montajes Moncayo S.L. por su CIF, B12345674, y vinculará el contrato si la encuentra.");
+        dialogo.QuerySelectorAll("[data-pieza=confirma-cuenta] strong").Select(d => d.TextContent).Should().Equal("Montajes Moncayo S.L.", "B12345674");
         dialogo.QuerySelectorAll("input, textarea, select").Should().BeEmpty("nadie teclea un identificador");
         BotonesDelPie(cut).Should().Equal("Cancelar", "Vincular contrato");
 
@@ -887,13 +892,13 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("Pendiente de confirmar"));
         cut.FindAll("[data-pieza=dialogo-vincular]").Should().BeEmpty();
-        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Pendiente de confirmar por la Empresa contratista")
+        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("Pendiente de aceptación por la Empresa contratista")
             .And.Contain("Solo se vincula una vez");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Vincular contrato");
         cut.FindAll("button.boton-primario").Should().BeEmpty("vinculado y sin renovar, la cabecera se queda sin primario");
         cut.Markup.Should().NotContain("Sin vincular");
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().ContainSingle()
-            .Which.Should().Be("Has vinculado el contrato de Planta Zaragoza Norte con Montajes Moncayo S.L. Ahora lo tiene que confirmar la Empresa contratista.");
+            .Which.Should().Be("Has vinculado el contrato de Planta Zaragoza Norte con Montajes Moncayo S.L. Ahora lo tiene que aceptar la Empresa contratista.");
     }
 
     [Fact]
@@ -925,10 +930,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Find(".modal-contenido h2").TextContent.Should().Be("No hay ninguna cuenta con el CIF B12345674"));
+        cut.WaitForAssertion(() => cut.Find(".modal-contenido h2").TextContent.Should().Be("No se ha podido vincular con el CIF B12345674"));
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]").TextContent;
-        dialogo.Should().Contain("Pide a Montajes Moncayo S.L. que cree su cuenta").And.Contain("El contrato sigue sin vincular");
-        dialogo.Should().NotContainAny("invit", "Enviar", "aviso desde TALVEG");
+        dialogo.Should().Contain("No se ha completado el vínculo con el CIF B12345674").And.NotContain("sigue dado de alta");
+        dialogo.Should().NotContainAny("Invita", "Enviar", "aviso desde TALVEG", "todavía no tiene cuenta");
         BotonesDelPie(cut).Should().Equal("Copiar el CIF", "Cerrar");
         cut.FindAll(".modal-pie button.boton-primario").Should().BeEmpty();
         cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("Sin vincular");
@@ -945,7 +950,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find(".modal-contenido h2").TextContent.Should().Be("Has alcanzado el límite de consultas"));
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]").TextContent;
-        dialogo.Should().Contain("Prueba de nuevo más tarde.").And.Contain("El contrato sigue sin vincular");
+        dialogo.Should().Contain("Prueba de nuevo más tarde.").And.NotContain("sigue sin vincular");
         dialogo.Should().NotMatchRegex(@"\d", "sin cifras ni hora de desbloqueo");
         BotonesDelPie(cut).Should().Equal("Cerrar");
     }
@@ -959,7 +964,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain("No se ha podido vincular el contrato").And.Contain("No se ha cambiado nada"));
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain("No se ha podido vincular el contrato").And.Contain("Comprueba el contrato antes de volver a intentarlo").And.NotContain("No se ha cambiado nada"));
         cut.Markup.Should().NotContain("detalle tecnico interno");
         PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse("el botón principal vuelve a estar activo");
     }
@@ -1025,7 +1030,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Renovar").And.Contain("Finalizar").And.Contain("Editar");
         cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("Activo").And.Contain("Sin vincular");
         var tarjeta = cut.Find("[data-pieza=vinculo-contrato]").TextContent;
-        tarjeta.Should().Contain("todavía no está unido").And.NotContain("no puede confirmarlo", "un contrato Activo no tiene nada que confirmar");
+        tarjeta.Should().Contain("todavía no está unido").And.NotContain("no puede aceptarlo", "un contrato Activo no tiene nada que confirmar");
 
         await AbrirVincularAsync(cut);
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
@@ -1063,7 +1068,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var cut = DetalleSinVincular(new MediadorDePrueba { Contratos = [Contrato(EstadoContratoAcceso.Cancelado, fin: FinFuturo, vinculado: false)] });
 
         var tarjeta = cut.Find("[data-pieza=vinculo-contrato]").TextContent;
-        tarjeta.Should().Contain("no está unido").And.NotContain("todavía").And.NotContain("no puede confirmarlo").And.NotContain("Gestor CAE con permiso");
+        tarjeta.Should().Contain("no está unido").And.NotContain("todavía").And.NotContain("no puede aceptarlo").And.NotContain("Gestor CAE con permiso");
     }
 
     [Fact]
@@ -1103,16 +1108,6 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     // ---- Salida para corregir un vínculo: el texto manda a lo que la pantalla ofrece de verdad en el estado del contrato (ronda 1, hallazgo 1)
 
-    private sealed class CulturaTemporal : IDisposable
-    {
-        private readonly System.Globalization.CultureInfo _anterior = System.Globalization.CultureInfo.CurrentUICulture;
-
-        public CulturaTemporal(string nombre) =>
-            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(nombre);
-
-        public void Dispose() => System.Globalization.CultureInfo.CurrentUICulture = _anterior;
-    }
-
     private static DateOnly InicioDelContrato(bool empezado) => empezado ? new DateOnly(2020, 1, 1) : new DateOnly(2098, 1, 1);
 
     private const string NingunaSalida = "finaliz|finalitz|elimin|rechaz|rebutj";
@@ -1126,12 +1121,12 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "finaliza este contrato y da de alta otro", "elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "elimina este contrato y da de alta otro", "finaliz|rechaz")]
-    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "la Empresa contratista puede rechazar el contrato y después se da de alta otro", "finaliz|elimin")]
+    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si la empresa no es la correcta, escribe a Soporte TALVEG", "finaliz|elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "finaliza este contrato y da de alta otro", "elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, false, "elimina este contrato y da de alta otro", "finaliz|rechaz")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "finalitza aquest contracte i dona'n d'alta un altre", "elimin|rebutj")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "elimina aquest contracte i dona'n d'alta un altre", "finalitz|rebutj")]
-    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre", "finalitz|elimin")]
+    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si l'empresa no és la correcta, escriu a Suport TALVEG", "finalitz|elimin|rebutj")]
     [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "finalitza aquest contracte i dona'n d'alta un altre", "elimin|rebutj")]
     public void Un_contrato_vinculado_dice_como_corregirlo_con_la_salida_que_la_pantalla_ofrece(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado, string prohibido)
@@ -1180,7 +1175,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [InlineData(EstadoContratoAcceso.Activo, 0, SalidaDeCorreccion.Finalizar)]
     [InlineData(EstadoContratoAcceso.Activo, 1, SalidaDeCorreccion.Eliminar)]
     [InlineData(EstadoContratoAcceso.Activo, -1, SalidaDeCorreccion.Finalizar)]
-    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 0, SalidaDeCorreccion.Rechazo)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 0, SalidaDeCorreccion.Soporte)]
     [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 1, SalidaDeCorreccion.Eliminar)]
     [InlineData(EstadoContratoAcceso.Suspendido, 0, SalidaDeCorreccion.Finalizar)]
     [InlineData(EstadoContratoAcceso.Suspendido, -1, SalidaDeCorreccion.Finalizar)]
@@ -1199,11 +1194,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si te equivocas, tendrás que eliminar este contrato y dar de alta otro.")]
-    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si te equivocas, la Empresa contratista puede rechazar el contrato y después se da de alta otro.")]
+    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Comprueba el CIF antes de vincular. Si te equivocas, escribe a Soporte TALVEG.")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "Si t'equivoques, hauràs de finalitzar aquest contracte i donar-ne d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si t'equivoques, hauràs d'eliminar aquest contracte i donar-ne d'alta un altre.")]
-    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si t'equivoques, l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre.")]
+    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Comprova el CIF abans de vincular. Si t'equivoques, escriu a Suport TALVEG.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Si t'equivoques, hauràs de finalitzar aquest contracte i donar-ne d'alta un altre.")]
     public async Task El_dialogo_de_vincular_avisa_de_la_salida_que_hay_para_corregir_un_vinculo_equivocado(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado)
@@ -1219,11 +1214,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "Si hay que corregirlo, finaliza este contrato y da de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si hay que corregirlo, elimina este contrato y da de alta otro.")]
-    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "la Empresa contratista puede rechazar el contrato y después se da de alta otro.")]
+    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si la empresa no es la correcta, escribe a Soporte TALVEG.")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Si hay que corregirlo, finaliza este contrato y da de alta otro.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "Si s'ha de corregir, finalitza aquest contracte i dona'n d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si s'ha de corregir, elimina aquest contracte i dona'n d'alta un altre.")]
-    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre.")]
+    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si l'empresa no és la correcta, escriu a Suport TALVEG.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Si s'ha de corregir, finalitza aquest contracte i dona'n d'alta un altre.")]
     public async Task El_resultado_ya_vinculado_manda_a_la_salida_que_la_pantalla_ofrece(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado)
@@ -1254,7 +1249,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var botones = cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
         botones.Should().Contain("Renovar").And.Contain("Finalizar");
         cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("Suspendido").And.Contain("Sin vincular");
-        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("todavía no está unido").And.NotContain("no puede confirmarlo");
+        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("todavía no está unido").And.NotContain("no puede aceptarlo");
 
         await AbrirVincularAsync(cut);
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
@@ -1268,8 +1263,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Has vinculado el contrato de Planta Zaragoza Norte con Montajes Moncayo S.L. Ahora lo tiene que confirmar la Empresa contratista.")]
-    [InlineData("ca-ES", "Has vinculat el contracte de Planta Zaragoza Norte amb Montajes Moncayo S.L. Ara l'ha de confirmar l'Empresa contractista.")]
+    [InlineData("es-ES", "Has vinculado el contrato de Planta Zaragoza Norte con Montajes Moncayo S.L. Ahora lo tiene que aceptar la Empresa contratista.")]
+    [InlineData("ca-ES", "Has vinculat el contracte de Planta Zaragoza Norte amb Montajes Moncayo S.L. Ara l'ha d'acceptar l'Empresa contractista.")]
     public async Task El_aviso_de_vinculado_sigue_el_texto_de_la_maqueta_en_es_y_en_ca(string cultura, string esperado)
     {
         using var _ = new CulturaTemporal(cultura);
@@ -1303,8 +1298,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("Confirmar"));
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]").TextContent;
-        dialogo.Should().Contain("El atajo ya no está disponible").And.NotContain("No hay ninguna cuenta");
-        cut.Find(".modal-contenido h2").TextContent.Should().Be("¿Vincular este contrato a Montajes Moncayo S.L.?");
+        dialogo.Should().Contain("El atajo ya no está disponible").And.NotContain("no se puede vincular");
+        cut.Find(".modal-contenido h2").TextContent.Should().Be("¿Vincular este contrato?");
         BotonesDelPie(cut).Should().Equal("Cancelar", "Vincular contrato");
         mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().BeEmpty("la búsqueda por CIF solo corre si la persona vuelve a pulsar");
     }
@@ -1323,6 +1318,104 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Count().Should().BeGreaterThan(lecturas, "OnFallo vuelve a leer la ficha"));
     }
 
+    [Theory]
+    [InlineData("finalizado", false)]
+    [InlineData("vinculado", false)]
+    [InlineData("eliminado", false)]
+    [InlineData("finalizado", true)]
+    [InlineData("eliminado", true)]
+    public async Task Si_la_relectura_dice_que_ya_no_admite_el_vinculo_el_dialogo_se_cierra_y_no_recomienda_invitar(string cambio, bool sinCoincidencia)
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(sinCoincidencia ? VinculoTenantContratistaErrores.SinCoincidencia : Error.Crear("X.Conflicto", "otra version"));
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.Contratos = cambio switch
+        {
+            "finalizado" => [Contrato(EstadoContratoAcceso.Finalizado, fin: new DateOnly(2021, 1, 1), vinculado: false)],
+            "vinculado" => [Contrato(EstadoContratoAcceso.Activo, fin: FinFuturo, vinculado: true)],
+            _ => [],
+        };
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=dialogo-vincular]").Should().BeEmpty());
+        cut.Markup.Should().NotContain("Enviar invitación al alta").And.NotContain("Invita a");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be("El contrato ha cambiado y ya no se puede vincular desde aquí.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_contrato_recibido_cierra_el_dialogo_aunque_falle_la_lectura_de_los_nombres(bool vinculado)
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(Error.Crear("X.Conflicto", "otra version")) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.FallanLosNombres = true;
+        mediador.Contratos = [vinculado
+            ? Contrato(EstadoContratoAcceso.Activo, fin: FinFuturo, vinculado: true)
+            : Contrato(EstadoContratoAcceso.Finalizado, fin: new DateOnly(2021, 1, 1), vinculado: false)];
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=dialogo-vincular]").Should().BeEmpty());
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("B10380186", "Al confirmar, TALVEG buscará la cuenta por el nuevo CIF", false)]
+    [InlineData(Dni, "Con un DNI o NIE, TALVEG no busca la cuenta.", true)]
+    public async Task Si_el_CIF_cambia_tras_sin_coincidencia_vuelve_a_la_confirmacion_y_no_le_atribuye_el_resultado(
+        string nuevo, string aviso, bool bloqueado)
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.CifEmpresaContratista = nuevo;
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain(aviso));
+        cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("Confirmar");
+        cut.Find(".modal-contenido h2").TextContent.Should().NotContain(nuevo);
+        PrincipalDelDialogo(cut).HasAttribute("disabled").Should().Be(bloqueado);
+    }
+
+    [Fact]
+    public async Task Con_el_resultado_a_la_vista_una_ficha_con_otro_CIF_no_cambia_el_que_se_cotejo()
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        var dialogo = cut.FindComponent<DialogoVincularContrato>();
+        cut.WaitForAssertion(() => dialogo.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("SinCoincidencia"));
+
+        dialogo.Render(p => p.Add(c => c.Fila, dialogo.Instance.Fila! with { EmpresaCif = "B10380186" }));
+
+        dialogo.Find(".modal-contenido h2").TextContent.Should().Be("No se ha podido vincular con el CIF B12345674");
+        dialogo.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain("CIF B12345674").And.NotContain("B10380186");
+        dialogo.FindComponent<BotonCopiar>().Instance.Valor.Should().Be("B12345674");
+    }
+
+    [Fact]
+    public async Task Sin_coincidencia_no_recomienda_invitar_si_no_se_puede_releer_la_invitacion()
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.LeerInvitacionAsync = _ => throw new InvalidOperationException("sin lectura");
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("SinCoincidencia"));
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().NotContain("Invita a");
+        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("No se ha podido consultar el estado de la invitación.");
+    }
+
     [Fact]
     public async Task Al_reabrir_el_dialogo_tras_un_resultado_empieza_de_nuevo_en_la_fase_de_confirmar()
     {
@@ -1337,8 +1430,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         await AbrirVincularAsync(cut);
 
         cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("Confirmar");
-        cut.Find(".modal-contenido h2").TextContent.Should().Be("¿Vincular este contrato a Montajes Moncayo S.L.?");
-        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().NotContain("No hay ninguna cuenta");
+        cut.Find(".modal-contenido h2").TextContent.Should().Be("¿Vincular este contrato?");
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().NotContain("no se puede vincular");
         BotonesDelPie(cut).Should().Equal("Cancelar", "Vincular contrato");
     }
 
@@ -1366,7 +1459,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var es = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
         var ca = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
         var claves = recursos.GetResourceSet(es, createIfNotExists: true, tryParents: true)!.Cast<System.Collections.DictionaryEntry>()
-            .Select(e => (string)e.Key).Where(k => k.StartsWith("Vinc", StringComparison.Ordinal) || k.StartsWith("ToastVinculado", StringComparison.Ordinal)).ToList();
+            .Select(e => (string)e.Key).Where(k => k.StartsWith("Vinc", StringComparison.Ordinal) || k.StartsWith("PasoPersonaFisica", StringComparison.Ordinal) || k.StartsWith("ToastVinculado", StringComparison.Ordinal)).ToList();
 
         claves.Should().HaveCountGreaterThan(30);
         foreach (var cultura in new[] { es, ca })
@@ -1385,6 +1478,108 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         recursos.GetString("VincCifModificado", ca).Should().Contain("l'Empresa contractista");
         recursos.GetString("VincCifRecargar", ca).Should().Contain("l'Empresa contractista");
     }
+
+    // ------------------------------------------------------------ DNI o NIE: no se busca la cuenta (B-07, «Autónomos»)
+
+    private const string Dni = "12345678Z";
+
+    private static IReadOnlyList<string> BotonesDeLaCabecera(IRenderedComponent<ContratoAccesoDetalle> cut) =>
+        cut.FindAll(".cabecera-identidad-acciones button").Select(b => b.TextContent.Trim()).ToList();
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, false, Dni)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, true, Dni)]
+    [InlineData(EstadoContratoAcceso.Activo, false, Dni)]
+    [InlineData(EstadoContratoAcceso.Activo, true, Dni)]
+    [InlineData(EstadoContratoAcceso.Suspendido, true, Dni)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, false, "X1234567L")]
+    [InlineData(EstadoContratoAcceso.Activo, true, "X1234567L")]
+    [InlineData(EstadoContratoAcceso.Suspendido, true, "X1234567L")]
+    public void Con_DNI_o_NIE_la_cabecera_solo_pierde_Vincular_contrato(EstadoContratoAcceso estado, bool empezado, string documento)
+    {
+        var mediador = new MediadorDePrueba { Contratos = [Contrato(estado, fin: FinFuturo, inicio: InicioDelContrato(empezado), vinculado: false)] };
+        var conCif = BotonesDeLaCabecera(DetalleSinVincular(mediador));
+        mediador.CifEmpresaContratista = documento;
+
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        conCif.Should().Contain("Vincular contrato");
+        BotonesDeLaCabecera(cut).Should().Equal(conCif.Where(b => b != "Vincular contrato"));
+        cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("Sin vincular");
+        if (conCif.Contains("Renovar"))
+            cut.Find("button.boton-primario").TextContent.Trim().Should().Be("Renovar");
+    }
+
+    [Theory]
+    [InlineData("12345678Z")]
+    [InlineData("12.345.678-z")]
+    [InlineData("X1234567L")]
+    public async Task Con_DNI_o_NIE_se_ofrece_la_invitacion_y_nunca_se_envia_un_vinculo(string documento)
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.CifEmpresaContratista = documento;
+        mediador.Referencia = new ContratoReferenciaVinculoDto(Guid.NewGuid(), CentroId, new DateOnly(2026, 1, 1), null);
+        var cut = DetalleSinVincular(mediador);
+
+        var tarjeta = cut.Find("[data-pieza=vinculo-contrato]");
+        tarjeta.TextContent.Should().Contain("Con un DNI o NIE, TALVEG no busca la cuenta. Puedes enviar a Montajes Moncayo S.L. una invitación al alta.");
+        await AbrirInvitacionAsync(cut);
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().BeEmpty();
+        mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Roles.Consulta, true)]
+    [InlineData(Roles.GestorCae, false)]
+    public void Con_DNI_y_sin_poder_invitar_el_texto_no_promete_ni_el_vinculo_ni_la_invitacion(string rol, bool invitacionEnviable)
+    {
+        this.ConRolDeEscritura(rol);
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], CifEmpresaContratista = Dni };
+        if (invitacionEnviable)
+            mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(null, null, false, true, Habilitada: true));
+        var cut = DetalleSinVincular(mediador);
+
+        var tarjeta = cut.Find("[data-pieza=vinculo-contrato]").TextContent;
+        tarjeta.Should().Contain("Con un DNI o NIE, TALVEG no busca la cuenta.")
+            .And.NotContainAny("Puedes enviar", "Lo vincula un Gestor CAE", "Hasta que lo vincules");
+    }
+
+    [Fact]
+    public async Task Si_el_CIF_pasa_a_ser_un_DNI_con_el_dialogo_abierto_no_se_puede_confirmar()
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.CifModificado) };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        mediador.CifEmpresaContratista = Dni;
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Be("Con un DNI o NIE, TALVEG no busca la cuenta."));
+        PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll("[data-pieza=confirma-cuenta]").Should().BeEmpty();
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(null, true, "Invita a Montajes Moncayo S.L. a solicitar el alta. Si ya tiene cuenta, vuelve a intentarlo más tarde.")]
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, false, "Se ha enviado la invitación al alta.")]
+    public async Task Sin_coincidencia_invita_solo_si_se_puede_enviar_y_si_no_dice_el_estado(
+        EstadoInvitacionAltaTecInbound? estado, bool puedeEnviar, string esperado)
+    {
+        var mediador = ConInvitacion(new(estado, estado is null ? null : Guid.NewGuid(), false, puedeEnviar, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("SinCoincidencia"));
+        cut.Find("[data-pieza=dialogo-vincular] p:not(.inbound-aviso)").TextContent.Should().Be(esperado);
+    }
+
     // ------------------------------------------------------------ Alta (tarjetas 1 a 3)
 
     [Fact]

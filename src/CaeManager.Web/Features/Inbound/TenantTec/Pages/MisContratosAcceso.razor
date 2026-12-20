@@ -86,7 +86,7 @@
                                             @if (!_soloLectura && cliente.Confirmacion != ConfirmacionClienteTec.Confirmado)
                                             {
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
-                                                @* La confirmación conjunta también acepta los pendientes ocultos por los filtros. *@
+                                                @* La confirmación conjunta también acepta los pendientes ocultos por los filtros y los que lleguen después de esta lectura: el botón no promete cuántos. *@
                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_enviando || cliente.Contratos.Any(AceptacionIncierta))"
                                                        OnClick="() => ConfirmarClienteAsync(cliente)">@Textos["McConfirmarCliente"]</Boton>
                                             }
@@ -113,7 +113,7 @@
                                                        OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
                                                 @if (incierta)
                                                 {
-                                                    <span class="mc-celda-secundaria" role="status">@Textos["AvPendiente"]</span>
+                                                    <span class="mc-celda-secundaria" role="status">@Textos["McAceptacionIncierta"]</span>
                                                 }
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                                 @if (declinado)
