@@ -43,6 +43,8 @@ public partial class ContratoAccesoWorkspacePanel
     private Task<AuthenticationState>? _identidadCargada;
     // Cambia con cada lectura, al retirarse la selección y al cerrar el panel: una respuesta anterior no toca lo que se enseña.
     private int _lectura;
+    // La lectura de la que salen los datos a la vista. Si ya no es la última, esos datos no piden nada más.
+    private int _lecturaMostrada;
 
     private ContratoAccesoFila? _fila;
     private IReadOnlyDictionary<Guid, string>? _nombresPorParticipacion;
@@ -163,6 +165,7 @@ public partial class ContratoAccesoWorkspacePanel
                 if (lectura != _lectura) return;
             }
 
+            _lecturaMostrada = lectura;
             _fila = fila;
             _nombresPorParticipacion = nombres;
             _actividad = actividad.GetValueOrDefault(id);
@@ -207,8 +210,9 @@ public partial class ContratoAccesoWorkspacePanel
     private async Task AsegurarAsignacionesAsync()
     {
         if (_asignacionesPedidas || PestanaVisible != PestanaHistorial || !_puedeEscribir || _fila is not { Contrato.Vinculado: true } fila) return;
+        var lectura = _lecturaMostrada;
+        if (lectura != _lectura) return;
         _asignacionesPedidas = true;
-        var lectura = _lectura;
         try
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
