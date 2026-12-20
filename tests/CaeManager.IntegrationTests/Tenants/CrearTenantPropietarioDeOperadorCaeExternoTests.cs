@@ -86,7 +86,7 @@ public class CrearTenantPropietarioDeOperadorCaeExternoTests : IAsyncLifetime
             new TenantRepository(contexto),
             tenantsContext,
             new DelegacionTenantRepository(contexto),
-            new ParametroSistemaRepository(contexto),
+            new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             new CurrentUserServiceFalso(usuarioId, _tenantActual.TenantDeSesion),
             _tenantActual,
@@ -140,6 +140,7 @@ public class CrearTenantPropietarioDeOperadorCaeExternoTests : IAsyncLifetime
 
         (await contexto.ParametrosSistema.IgnoreQueryFilters().AnyAsync(p => p.TenantId == propietarioId))
             .Should().BeTrue();
+        await CatalogoInicialComprobado.ComprobarAsync(contexto, propietarioId);
 
         // Auditoría: el alta del Tenant y de su delegación llevan el Actor real.
         var registros = await contexto.RegistrosAuditoria.IgnoreQueryFilters()

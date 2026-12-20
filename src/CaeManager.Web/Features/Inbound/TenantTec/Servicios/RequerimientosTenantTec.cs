@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -81,7 +82,8 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// abrir su detalle y subirle el documento. <paramref name="RevisionParaElPago"/> es Rechazado o Incompleto cuando el documento
 /// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
 /// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
-/// documento vigente no es el que enseña la fila.
+/// documento vigente no es el que enseña la fila. <paramref name="ProblemaTipo"/> dice por qué no se ofrece subir cuando el
+/// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -111,7 +113,8 @@ public sealed record RequerimientoTec(
     SustitutaTec? Sustituta = null,
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
-    bool OtroOriginalVigente = false);
+    bool OtroOriginalVigente = false,
+    ProblemaTipoPropioTec? ProblemaTipo = null);
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

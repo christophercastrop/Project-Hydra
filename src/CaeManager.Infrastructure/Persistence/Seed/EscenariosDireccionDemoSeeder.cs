@@ -105,7 +105,7 @@ public static class EscenariosDireccionDemoSeeder
 
         var tenantOperadorId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
             dbContext, DelegacionDemoSeeder.NombreTenantConsultora, PerfilVocabularioTenant.Consultora, logger, cancellationToken,
-            esOperadorCaeExterno: true);
+            esOperadorCaeExterno: true, sinTiposDeSalud: !entorno.IsDevelopment());
 
         // En el Tenant del Operador CAE externo, por la RLS de AspNetUsers (P1-M1).
         ApplicationUser? administradorExistente;
@@ -122,7 +122,7 @@ public static class EscenariosDireccionDemoSeeder
         {
             var tenantPropietarioId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
                 dbContext, rama.NombreTenant, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-                esOperadorCaeExterno: false);
+                esOperadorCaeExterno: false, sinTiposDeSalud: !entorno.IsDevelopment());
             // Duff y Pizza Planet llevan un nombre sin sufijo «demo»: la retirada exige además este marcador.
             await SiembraDemoDireccionAdministrativa.MarcarComoDemoAsync(dbContext, tenantPropietarioId, cancellationToken);
 

@@ -229,7 +229,7 @@ public class InboundDemoSoloDesdeElModoCliTests
         siembra.Should().Contain("Seccion = \"InboundDemo\"");
         foreach (var clave in new[] { "ConfirmarEntorno", "DominioCorreo", "DirectorioCredenciales", "FechaDemostracion" })
             siembra.Should().Contain($"Seccion + \":{clave}\"");
-        siembra.Should().Contain("SinTiposDeSalud: true", "D7: en staging el catálogo de cada Tenant se copia sin los tipos de salud");
+        siembra.Should().Contain("SinTiposDeSalud: true", "D7: en staging el catálogo de cada Tenant se copia sin los tipos de salud, salvo el certificado de aptitud");
     }
 
     private static string SinComentarios(string codigo) =>

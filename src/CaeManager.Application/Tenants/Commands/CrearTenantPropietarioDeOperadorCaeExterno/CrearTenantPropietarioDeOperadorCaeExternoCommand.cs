@@ -87,6 +87,7 @@ public class CrearTenantPropietarioDeOperadorCaeExternoCommandHandler(
     ITenantsQueryContext tenantsContext,
     IDelegacionTenantRepository vinculosRepositorio,
     IParametroSistemaRepository parametroSistemaRepositorio,
+    ICatalogoInicialTenant catalogoInicial,
     IAutorizacionAdminPlataforma autorizacion,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
@@ -171,6 +172,7 @@ public class CrearTenantPropietarioDeOperadorCaeExternoCommandHandler(
             {
                 tenantRepositorio.Agregar(tenantPropietario);
                 parametroSistemaRepositorio.Agregar(new ParametroSistema(UmbralAmbarDiasPorDefecto, UmbralRojoDiasPorDefecto));
+                catalogoInicial.AgregarAlTenantActivo();
                 await asignacionesWriter.AsegurarOperacionRaizAsync(
                     tenantPropietario.Id, tenantPropietario.CreadoEnUtc, ct);
 

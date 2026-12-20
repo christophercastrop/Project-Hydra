@@ -112,6 +112,11 @@ public sealed record RequerimientoTecDto(
 {
     /// <summary>Los niveles y el catálogo admiten la subida directa. Con veredictos se exige además que el original sea inequívoco.</summary>
     public bool AdmiteSubida { get; init; }
+    /// <summary>
+    /// Los niveles admiten la subida directa, pero el catálogo propio no da un tipo con el que subirlo: la fila dice cuál y por
+    /// qué en vez de quedarse sin acción. Nulo si hay un tipo utilizable o si el nivel pide un documento específico.
+    /// </summary>
+    public ProblemaTipoPropioTec? ProblemaTipoPropio { get; init; }
     internal bool BloqueadoPorVariosOriginales { get; init; }
     internal bool BloqueadoPorSustitutaRechazada { get; init; }
     /// <summary>
@@ -798,8 +803,10 @@ public class ObtenerRequerimientosTecQueryHandler(
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
         // Sin veredictos el historial consulta la aplicabilidad del tipo, incluso con varios originales.
-        var tipoAdmitido = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento))
-            && CriterioSubidaRequerimientoTec.ResolverTipoPropio(tiposDelNombre, primero.TipoDocumentoNombre, sujeto).EsExitoso;
+        var admiteGeneral = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento));
+        var problemaDelTipo = admiteGeneral
+            ? CriterioSubidaRequerimientoTec.ProblemaDelTipo(tiposDelNombre, primero.TipoDocumentoNombre, sujeto) : null;
+        var tipoAdmitido = admiteGeneral && problemaDelTipo is null;
         var varios = conVeredictos && documento is { Cuantos: > 1 };
         var admiteSubida = tipoAdmitido && !varios && (documento?.RechazoSustituta is not { } sustituta
             || documento.Rechazado?.DocumentoId == sustituta.DocumentoOrigenId);
@@ -830,6 +837,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {
             AdmiteSubida = admiteSubida,
+            ProblemaTipoPropio = problemaDelTipo,
             BloqueadoPorVariosOriginales = tipoAdmitido && varios,
             BloqueadoPorSustitutaRechazada = tipoAdmitido && !varios && !admiteSubida && documento?.RechazoSustituta is not null,
             RequiereRenovacion = documento?.RequiereRenovacion == true,
