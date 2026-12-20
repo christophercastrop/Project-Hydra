@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -470,7 +472,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         contenedor.GetByRole(AriaRole.Button, new() { Name = nombre, Exact = true });
 }
 
-// Los contextos no graban trazas. Los mensajes de Playwright pueden incluir el DOM, la URL o valores de campos.
+// Los contextos no graban trazas. Los mensajes de Playwright pueden incluir el DOM, la URL o valores de campos: de un fallo solo se
+// publican el paso, el tipo de la excepción y en qué método, fichero y línea de las pruebas ocurrió.
 internal static class RecorridoInbound
 {
     internal static async Task EjecutarAsync(Func<Task> recorrido, Func<string> paso, IEnumerable<Func<Task>> limpiezas)
@@ -496,8 +499,26 @@ internal static class RecorridoInbound
             }
             catch (Exception error)
             {
-                fallos.Add($"Falló el paso «{paso()}» ({error.GetType().Name}).");
+                fallos.Add($"Falló el paso «{paso()}» ({error.GetType().Name}) en {Lugar(error)}.");
             }
         }
+    }
+
+    /// <summary>De la comprobación que falló hacia quien la pidió, con los marcos de estas pruebas y sin argumentos ni mensajes.</summary>
+    private static string Lugar(Exception error)
+    {
+        var marcos = new StackTrace(error, fNeedFileInfo: true).GetFrames()
+            .Where(m => Path.GetFileName(m.GetFileName())?.Contains("E2ETests", StringComparison.Ordinal) == true)
+            .Select(m => $"{Metodo(m)} ({Path.GetFileName(m.GetFileName())}:{m.GetFileLineNumber()})")
+            .Distinct().ToList();
+        return marcos.Count == 0 ? "un lugar sin información de línea" : string.Join(" ← ", marcos);
+    }
+
+    // Un método asíncrono aparece en la pila como MoveNext de un tipo «<Nombre>d__N».
+    private static string Metodo(StackFrame marco)
+    {
+        var metodo = marco.GetMethod();
+        var nombre = metodo?.Name == "MoveNext" ? metodo.DeclaringType?.Name : metodo?.Name;
+        return nombre is null ? "?" : Regex.Match(nombre, @"<+(\w+)>") is { Success: true } hallado ? hallado.Groups[1].Value : nombre;
     }
 }

@@ -17,6 +17,8 @@ tests/CaeManager.E2ETests/EncargoAdministracionE2ETests.cs :: Task.Delay = 1
 tests/CaeManager.E2ETests/ExpiracionPorInactividadE2ETests.cs :: Task.Delay = 1
 # Pausa de un bucle de sondeo con vencimiento (20 mediciones de geometría hasta que dos seguidas coinciden).
 tests/CaeManager.E2ETests/Fidelidad360/Mockup360.cs :: WaitForTimeoutAsync = 1
+# Reloj del servidor: ventana de Deshacer de un veredicto (VeredictoInbound.VentanaDeshacer, 10 s) más un margen; la pantalla cuenta su propio plazo y no avisa de cuándo vence el del servidor.
+tests/CaeManager.E2ETests/RecorridoDemoInboundE2ETests.cs :: Task.Delay = 1
 # Reloj del servidor: intervalo de la revalidación periódica del circuito (6 s) sin señal observable de cada ciclo.
 tests/CaeManager.E2ETests/RecorridoFichas360.cs :: WaitForTimeoutAsync = 1
 tests/CaeManager.E2ETests/Rendimiento/MedidorConsultasSql.cs :: Task.Delay = 1
