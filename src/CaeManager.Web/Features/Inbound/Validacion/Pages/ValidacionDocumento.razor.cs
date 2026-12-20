@@ -732,7 +732,7 @@ public partial class ValidacionDocumento : IDisposable
         var respuesta = await Servicio.DeshacerAsync(veredicto.VeredictoId);
         if (!respuesta.Aceptada)
         {
-            Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorDeshacer"]);
+            Toast.Mostrar(!respuesta.Disponible ? TextosValidacion["DeshacerSinConfirmar"] : respuesta.Mensaje ?? TextosValidacion["ErrorDeshacer"]);
             if (ReferenceEquals(_veredicto, veredicto)) _veredicto = null;
             if (!_desechada && cargaInterrumpida == Id && _doc is null)
                 await CargarAsync();

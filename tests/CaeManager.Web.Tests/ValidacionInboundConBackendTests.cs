@@ -2081,20 +2081,23 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Pedidos.Should().ContainSingle("el rechazo ya lo comprobó");
     }
 
-    [Fact]
-    public async Task Si_Deshacer_lanza_se_comprueba_en_que_quedo_la_decision()
+    [Theory]
+    [InlineData(true, "La decisión ya está aplicada.")]
+    [InlineData(false, "La decisión todavía no se ha aplicado.")]
+    public async Task Si_Deshacer_lanza_se_comprueba_en_que_quedo_la_decision(bool vencido, string texto)
     {
-        // Mutante: dejar escapar la excepción. El plazo ya se había retirado y nadie decía en qué quedaba.
+        // Mutantes: dejar escapar la excepción, que nadie decía en qué quedaba, o dar el fallo por plazo vencido.
         var cut = Detalle(DocA);
         Pulsar(cut, "Validar");
         Confirmar(cut);
         _mediador.FallaAlDeshacer = true;
-        _mediador.Vencer();
+        if (vencido)
+            _mediador.Vencer();
 
         await DeshacerAviso(cut);
 
-        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("La decisión ya está aplicada.");
-        Avisos.Should().ContainSingle().Which.Should().NotContain("conexión perdida");
+        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain(texto);
+        Avisos.Should().Equal("No se ha podido confirmar si la decisión se ha deshecho.");
     }
 
     [Theory]

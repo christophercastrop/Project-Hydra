@@ -525,6 +525,9 @@
   <data name="ErrorVeredicto" xml:space="preserve">
     <value>No se pudo registrar el veredicto.</value>
   </data>
+  <data name="DeshacerSinConfirmar" xml:space="preserve">
+    <value>No se ha podido confirmar si la decisión se ha deshecho.</value>
+  </data>
   <data name="ErrorDeshacer" xml:space="preserve">
     <value>No se pudo deshacer: ya ha pasado el plazo.</value>
   </data>
