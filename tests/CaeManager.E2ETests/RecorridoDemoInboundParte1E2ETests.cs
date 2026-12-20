@@ -45,25 +45,35 @@ public partial class AccesoFisicoRecorridoE2ETests
         await sinCoincidencia.Locator(".modal-pie").GetByRole(AriaRole.Button, new() { Name = "Cerrar", Exact = true }).ClickAsync();
         await Expect(sinCoincidencia).ToBeHiddenAsync();
 
-        var concesion = await ConcederAprovisionamientoAsync(concedente, organizacion);
         await using var contextoBeneficiario = await fixture.Browser.NewContextAsync();
         var beneficiario = await contextoBeneficiario.NewPageAsync();
         await IniciarSesionSegundoActorAsync(beneficiario, claveSegundoActor);
-        await AcreditarYCerrarSesionAsync(beneficiario, concesion, organizacion, cif);
-        await AbrirAsync(tce, "contratos");
-        await tce.Locator($"tr[data-contrato='{contrato}']").GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
-        await IntentarVincularPorCifAsync(tce, cif);
-        var vinculo = tce.GetByRole(AriaRole.Region, new() { Name = "Vínculo con la Empresa contratista", Exact = true });
-        await EsperarEstadoVisibleAsync(vinculo, "Vinculado");
-        await Expect(tce.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Activo");
+        var terminado = false;
+        try
+        {
+            var concesion = await ConcederAprovisionamientoAsync(concedente, organizacion);
+            await AcreditarYCerrarSesionAsync(beneficiario, concesion, organizacion, cif);
+            await AbrirAsync(tce, "contratos");
+            await tce.Locator($"tr[data-contrato='{contrato}']").GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
+            await IntentarVincularPorCifAsync(tce, cif);
+            var vinculo = tce.GetByRole(AriaRole.Region, new() { Name = "Vínculo con la Empresa contratista", Exact = true });
+            await EsperarEstadoVisibleAsync(vinculo, "Vinculado");
+            await Expect(tce.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Activo");
 
-        await using var contextoTec = await fixture.Browser.NewContextAsync();
-        var tec = await contextoTec.NewPageAsync();
-        await ActivarCuentaConSegundoFactorAsync(tec, enlace, correo);
-        // Su organización ya está acreditada: antes del aviso del contrato, Inicio le ofrece la autorización única.
-        await ContinuarSinAutorizarAsync(tec);
-        await ConfirmarDeltaSurDesdeInicioAsync(tec, contrato);
-        await RevocarYComprobarDenegacionAsync(concedente, beneficiario, concesion);
+            await using var contextoTec = await fixture.Browser.NewContextAsync();
+            var tec = await contextoTec.NewPageAsync();
+            await ActivarCuentaConSegundoFactorAsync(tec, enlace, correo);
+            // Su organización ya está acreditada: antes del aviso del contrato, Inicio le ofrece la autorización única.
+            await ContinuarSinAutorizarAsync(tec);
+            await ConfirmarDeltaSurDesdeInicioAsync(tec, contrato);
+            await RevocarYComprobarDenegacionAsync(concedente, beneficiario, concesion);
+            terminado = true;
+        }
+        finally
+        {
+            if (!terminado)
+                await LimpiarAprovisionamientoTrasFalloAsync(concedente, beneficiario);
+        }
     }
 
     [Fact]
@@ -550,10 +560,73 @@ public partial class AccesoFisicoRecorridoE2ETests
     private static ILocator BotonExacto(IPage pagina, string nombre) =>
         pagina.GetByRole(AriaRole.Button, new() { Name = nombre, Exact = true });
 
-    private async Task RevocarYComprobarDenegacionAsync(IPage concedente, IPage beneficiario, Guid concesion)
+    private async Task AbrirGestionDeConcesionesAsync(IPage concedente)
     {
         await Ayudas.NavegarYEsperarAsync(concedente, $"{fixture.BaseUrl}/plataforma/conceder-aprovisionamiento");
-        await BotonExacto(concedente, "Revocar").ClickAsync();
+        // Este título se pinta a la vez que la lista: con él, cero filas significa que no queda ninguna.
+        await Expect(concedente.GetByRole(AriaRole.Heading, new() { Name = "Concesiones vigentes que puedes revocar", Exact = true }))
+            .ToBeVisibleAsync(new() { Timeout = EsperaMs });
+    }
+
+    private static ILocator FilasDeConcesion(IPage concedente, Guid? concesion = null) =>
+        concedente.GetByRole(AriaRole.Main).Locator("p")
+            .Filter(new() { HasTextRegex = new Regex($@" · Concesión {concesion?.ToString() ?? @"[\da-f-]{36}"}\s*$") });
+
+    /// <summary>Cada fila lleva su propio «Revocar»: con varias concesiones vigentes, el botón se busca dentro de la suya.</summary>
+    private static Task PedirRevocacionAsync(IPage concedente, Guid concesion) =>
+        FilasDeConcesion(concedente, concesion).Locator("xpath=..")
+            .GetByRole(AriaRole.Button, new() { Name = "Revocar", Exact = true }).ClickAsync();
+
+    private async Task RevocarConcesionesVigentesAsync(IPage concedente)
+    {
+        await AbrirGestionDeConcesionesAsync(concedente);
+        var filas = await FilasDeConcesion(concedente).AllInnerTextsAsync();
+        for (var quedan = filas.Count; quedan > 0; quedan--)
+        {
+            await PedirRevocacionAsync(concedente, Guid.Parse(filas[quedan - 1].Trim()[^36..]));
+            await BotonExacto(concedente, "Confirmar revocación").ClickAsync();
+            await Expect(concedente.GetByRole(AriaRole.Main).GetByRole(AriaRole.Status))
+                .ToHaveTextAsync("Se ha revocado la concesión.", new() { Timeout = EsperaMs });
+            await AbrirGestionDeConcesionesAsync(concedente);
+            await Expect(FilasDeConcesion(concedente)).ToHaveCountAsync(quedan - 1, new() { Timeout = EsperaMs });
+        }
+    }
+
+    private async Task CerrarSesionPrivilegiadaSiSigueAbiertaAsync(IPage beneficiario)
+    {
+        await Ayudas.NavegarYEsperarAsync(beneficiario, $"{fixture.BaseUrl}/");
+        if (await SalirDeLaSesion(beneficiario).CountAsync() == 0)
+            return;
+        await SalirDeLaSesion(beneficiario).ClickAsync();
+        await BotonExacto(beneficiario, "Cerrar la sesión de soporte").ClickAsync();
+        await Expect(beneficiario.GetByRole(AriaRole.Region, new() { Name = "Sesión de soporte", Exact = true }).GetByRole(AriaRole.Status))
+            .ToContainTextAsync("Sesión de soporte cerrada.", new() { Timeout = EsperaMs });
+    }
+
+    /// <summary>Deja la base como la espera el siguiente recorrido, sin tapar el fallo que trajo hasta aquí.</summary>
+    private async Task LimpiarAprovisionamientoTrasFalloAsync(IPage concedente, IPage beneficiario)
+    {
+        foreach (var limpieza in new Func<Task>[]
+                 {
+                     () => CerrarSesionPrivilegiadaSiSigueAbiertaAsync(beneficiario),
+                     () => RevocarConcesionesVigentesAsync(concedente),
+                 })
+        {
+            try
+            {
+                await limpieza();
+            }
+            catch (Exception)
+            {
+                // El recorrido ya ha fallado: se informa de aquel fallo y no del de su limpieza.
+            }
+        }
+    }
+
+    private async Task RevocarYComprobarDenegacionAsync(IPage concedente, IPage beneficiario, Guid concesion)
+    {
+        await AbrirGestionDeConcesionesAsync(concedente);
+        await PedirRevocacionAsync(concedente, concesion);
         var confirmar = BotonExacto(concedente, "Confirmar revocación");
         await Expect(confirmar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var gestion = concedente.GetByRole(AriaRole.Main);

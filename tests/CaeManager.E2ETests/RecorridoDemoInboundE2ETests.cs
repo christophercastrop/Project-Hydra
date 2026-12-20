@@ -540,7 +540,10 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private async Task EsperarVeredictoFirmeAsync(IPage gestora)
     {
+        // El aviso lo cuenta la pantalla y el plazo lo hace valer el servidor (10 s): el margen evita leer la cola antes de que venza.
+        var plazoDelServidor = Task.Delay(TimeSpan.FromSeconds(12));
         await Expect(AvisoVeredicto(gestora)).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await plazoDelServidor;
         // La lectura de la cola materializa las decisiones cuyo plazo de Deshacer ya venció.
         await AbrirAsync(gestora, "validacion");
         await Expect(gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
