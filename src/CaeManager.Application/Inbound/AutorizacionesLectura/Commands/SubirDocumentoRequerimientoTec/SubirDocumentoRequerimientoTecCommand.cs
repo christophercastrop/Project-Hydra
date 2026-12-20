@@ -152,8 +152,9 @@ public static class SubirDocumentoRequerimientoTecErrores
         "Este tipo de documento tiene datos de salud que la Empresa que pide el documento no puede ver: no se sube desde aquí.");
 
     /// <summary>
-    /// Sin un único tipo propio utilizable. Nunca se aconseja crearlo a mano: un tipo creado desde la interfaz nace protegido
-    /// como dato de salud, así que no serviría para subir y dejaría ocupado el nombre, que es único por Tenant propietario.
+    /// Sin un único tipo propio utilizable. No se aconseja crearlo a mano: con un nombre que sugiera información médica,
+    /// el del certificado de aptitud incluido, nacería protegido, no serviría para subir y dejaría ocupado el nombre, que es
+    /// único por Tenant propietario.
     /// </summary>
     public static Error TipoSinCorrespondencia(string nombre, int encontrados, bool existeNoUtilizable = false) => Error.Crear(
         "RequerimientoTec.TipoSinCorrespondencia",
