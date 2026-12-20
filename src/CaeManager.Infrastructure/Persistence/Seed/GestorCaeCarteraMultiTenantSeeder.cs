@@ -145,7 +145,7 @@ public static class GestorCaeCarteraMultiTenantSeeder
 
         var tenantOperadorId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
             dbContext, NombreTenantOperador, PerfilVocabularioTenant.Consultora, logger, cancellationToken,
-            esOperadorCaeExterno: true);
+            esOperadorCaeExterno: true, sinTiposDeSalud: !entorno.IsDevelopment());
 
         var gestor = await SembrarGestorCaeAsync(EmailGestorCae, "Olga Serrano (Gestora CAE, E2E)");
         var gestorDeApoyo = await SembrarGestorCaeAsync(EmailGestorCaeDeApoyo, NombreGestorCaeDeApoyo);
@@ -162,7 +162,7 @@ public static class GestorCaeCarteraMultiTenantSeeder
         {
             var tenantBeneficiarioId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
                 dbContext, rama.NombreTenant, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-                esOperadorCaeExterno: false);
+                esOperadorCaeExterno: false, sinTiposDeSalud: !entorno.IsDevelopment());
 
             // Revocada desde la interfaz, la rama no reabre nada: el writer lanzaría sin delegación vigente y el arranque
             // caería (PR #2237).

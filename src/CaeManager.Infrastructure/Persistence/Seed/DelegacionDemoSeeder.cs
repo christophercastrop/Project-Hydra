@@ -103,14 +103,14 @@ public static class DelegacionDemoSeeder
 
         var tenantConsultoraId = await AprovisionarTenantAsync(
             dbContext, NombreTenantConsultora, PerfilVocabularioTenant.Consultora, logger, cancellationToken,
-            esOperadorCaeExterno: true);
+            esOperadorCaeExterno: true, sinTiposDeSalud: !entorno.IsDevelopment());
         var administradorConsultora = await CrearAdministradorConsultoraAsync(
             dbContext, userManager, userStore, entorno, credenciales, logger, tenantConsultoraId, cancellationToken);
 
         // --- Refrielectric: la referencia principal de "empresa final" ---
         var refrielectricId = await AprovisionarTenantAsync(
             dbContext, NombreTenantRefrielectric, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-            esOperadorCaeExterno: false);
+            esOperadorCaeExterno: false, sinTiposDeSalud: !entorno.IsDevelopment());
         using (AmbitoTenantExplicito.Establecer(refrielectricId))
         {
             await DatosPruebaSeeder.SembrarSoloDatosCompletosAsync(dbContext, logger, cancellationToken);
@@ -123,7 +123,7 @@ public static class DelegacionDemoSeeder
         // --- Laboratorios Dexter: datos + usuarios prueba.<rol>, sin cambios ---
         var tenantClienteId = await AprovisionarTenantAsync(
             dbContext, NombreTenantClienteDemo, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-            esOperadorCaeExterno: false);
+            esOperadorCaeExterno: false, sinTiposDeSalud: !entorno.IsDevelopment());
 
         // Todos los datos operativos de prueba (clientes, empresas, centros,
         // trabajadores, documentos, usuarios prueba.<rol><n>@...) se siembran
@@ -146,7 +146,7 @@ public static class DelegacionDemoSeeder
         // --- Transportes Planet Express: solo datos + cartera a un único gestor ---
         var tenantCliente2Id = await AprovisionarTenantAsync(
             dbContext, NombreTenantClienteDemo2, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-            esOperadorCaeExterno: false);
+            esOperadorCaeExterno: false, sinTiposDeSalud: !entorno.IsDevelopment());
 
         using (AmbitoTenantExplicito.Establecer(tenantCliente2Id))
         {
@@ -159,7 +159,7 @@ public static class DelegacionDemoSeeder
         // --- Hosteleria Krusty Krab: sin datos, solo la delegación comercial revocada ---
         var tenantCliente3Id = await AprovisionarTenantAsync(
             dbContext, NombreTenantClienteDemo3, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-            esOperadorCaeExterno: false);
+            esOperadorCaeExterno: false, sinTiposDeSalud: !entorno.IsDevelopment());
         await CrearDelegacionRevocadaAsync(dbContext, tenantConsultoraId, tenantCliente3Id, logger, cancellationToken);
 
         await SembrarOperadoresConsultoraAsync(
@@ -782,7 +782,7 @@ public static class DelegacionDemoSeeder
 
     internal static async Task<Guid> AprovisionarTenantAsync(
         CaeManagerDbContext dbContext, string nombreTenant, PerfilVocabularioTenant perfil, ILogger logger, CancellationToken cancellationToken,
-        bool esOperadorCaeExterno, bool marcarComoDemo = false, bool sinTiposDeSalud = false)
+        bool esOperadorCaeExterno, bool sinTiposDeSalud, bool marcarComoDemo = false)
     {
         var tenantExistente = await dbContext.Tenants
             .FirstOrDefaultAsync(t => t.Nombre == nombreTenant, cancellationToken);
@@ -857,8 +857,9 @@ public static class DelegacionDemoSeeder
             // cuenta filas (ese conteo no necesita el join a TiposDocumento).
             // Ids nuevos a propósito — el Id de TipoDocumentoSeedData es
             // fijo para las filas del tenant #1, no reutilizable aquí.
-            // Con sinTiposDeSalud (las siembras que se lanzan en staging, D7 de 2026-11-17: los tipos de documento de salud
-            // existen solo en Development), la copia deja fuera los tipos de salud, salvo el certificado de aptitud (Chris, 2026-12-19).
+            // Con sinTiposDeSalud (toda siembra que corra fuera de Development, D7 de 2026-11-17: los tipos de documento de salud
+            // existen solo en Development; staging arranca como Production), la copia deja fuera los tipos de salud, salvo el
+            // certificado de aptitud (Chris, 2026-12-19).
             dbContext.TiposDocumento.AddRange(sinTiposDeSalud
                 ? TipoDocumentoSeedData.CrearCopiasSinTiposDeSaludSalvoAptitud()
                 : TipoDocumentoSeedData.CrearCopiasParaTenant());
