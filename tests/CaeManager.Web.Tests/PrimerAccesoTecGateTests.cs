@@ -440,19 +440,29 @@ public class PrimerAccesoTecGateTests : BunitContext
         ventana.WaitForAssertion(() => ventana.Find("[role=dialog]").TextContent.Should().Contain(mensaje, "el motivo no se pierde"));
     }
 
-    [Fact]
-    public void Si_se_desecha_mientras_guarda_no_deja_bloqueada_la_otra_via()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_se_desecha_mientras_guarda_la_otra_via_espera_a_que_termine_el_envio(bool lanza)
     {
-        // Mutante: no apagar el envío al desecharse; la página no volvería a dejar autorizar.
-        _mediador.EnVuelo = new TaskCompletionSource();
-        var aviso = Services.GetRequiredService<AvisoAutorizacionUnica>();
+        // Mutante: apagar el envío al desecharse. Sigue vivo, y su respuesta cerraría el diálogo que se abriera entretanto.
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        var enVuelo = _mediador.EnVuelo = new TaskCompletionSource();
+        if (lanza)
+            _mediador.Responder = () => throw new InvalidOperationException("conexión perdida");
         var ventana = Render<PrimerAccesoTecGate>();
-        _ = Boton(ventana, "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
-        aviso.EnvioEnCurso.Should().BeTrue();
+        var guardado = Boton(ventana, "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
+        var pagina = Render<QuienLeeMisDocumentos>();
 
         ventana.Instance.Dispose();
+        pagina.Render();
+        pagina.Find(".ql-autorizacion button").HasAttribute("disabled").Should().BeTrue();
 
-        aviso.EnvioEnCurso.Should().BeFalse();
+        enVuelo.SetResult();
+        await guardado;
+
+        pagina.Find(".ql-autorizacion button").Click();
+        pagina.FindAll("[role=dialog]").Should().ContainSingle();
     }
 
     [Theory]

@@ -272,7 +272,6 @@
     public void Dispose()
     {
         _desechado = true;
-        Aviso.MarcarEnvio(false);
         Navegacion.LocationChanged -= AlNavegar;
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
