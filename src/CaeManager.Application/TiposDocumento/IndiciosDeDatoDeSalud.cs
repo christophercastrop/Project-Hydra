@@ -100,8 +100,8 @@ public static partial class IndiciosDeDatoDeSalud
 
     /// <summary>
     /// Expresiones corrientes de prevención, de transporte y de trámites que llevan una de esas palabras sin hablar de la salud
-    /// de nadie. Se quita solo la expresión, con sus terminaciones exactas: lo demás del nombre, también si va pegado, se sigue mirando. Un parte de alta o de baja es médico aunque
-    /// nombre a la Seguridad Social.
+    /// de nadie. Se quita solo la expresión, con sus terminaciones exactas: lo demás del nombre, también si va pegado, se sigue
+    /// mirando. Un parte de alta o de baja es médico aunque nombre a la Seguridad Social.
     /// </summary>
     [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL"
         + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI(O|A|OS|AS|S|ES)?|HIGIENICO ?SANITARI(O|A|OS|AS|S|ES)?"

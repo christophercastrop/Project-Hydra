@@ -75,8 +75,8 @@ public class SensibilidadDeTiposCreadosAManoTests
     // Pegadas a una expresión corriente, o entre sí: la excepción no se lleva lo que sigue.
     [InlineData("Seguro de AccidentesInformeMédico")]
     [InlineData("Seguro de accidentesinformemedico")]
-    [InlineData("Productos fitosanitariosAnalítica")]
-    [InlineData("Mantenimiento higiénico-sanitarioReconocimiento")]
+    [InlineData("Productos fitosanitariosanalitica")]
+    [InlineData("Mantenimiento higiénico-sanitarioreconocimiento")]
     [InlineData("ParteDeBaja")]
     [InlineData("TrabajadorNoApto")]
     public void Un_nombre_con_informacion_medica_da_indicio(string nombre) => IndiciosDeDatoDeSalud.Hay(nombre).Should().BeTrue();
