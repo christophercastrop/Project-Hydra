@@ -22,7 +22,8 @@ namespace CaeManager.Web.Components;
 /// </para>
 ///
 /// <para>
-/// Al liberarlo se cancela lo que esté en vuelo. Un fallo de la relectura se registra y la pantalla se queda con lo que ya enseñaba; la siguiente lectura lo corrige.
+/// Al liberarlo se cancela lo que esté en vuelo. Un fallo de la relectura se registra y la pantalla se queda con lo que ya
+/// enseñaba; la siguiente lectura lo corrige.
 /// </para>
 /// </summary>
 public sealed class RepintadoPorCambioDeEstado : IDisposable

@@ -14,7 +14,6 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public sealed class ContextoDeSuscriptor
 {
-    // Un hilo del grupo al que no llega nada de quien lo pide: el contexto por defecto del proceso.
     private static readonly ExecutionContext Limpio = CapturarLimpio();
 
     private readonly CultureInfo _cultura = CultureInfo.CurrentCulture;
@@ -28,12 +27,16 @@ public sealed class ContextoDeSuscriptor
         entregar();
     }, null);
 
+    /// <summary>
+    /// El contexto por defecto del proceso, leído en un hilo propio que no hereda nada de quien lo pide (<c>UnsafeStart</c>).
+    /// Con <c>Task.Run</c> no vale: al esperarla puede ejecutarse en el mismo hilo, y con el flujo suprimido la captura es nula.
+    /// </summary>
     private static ExecutionContext CapturarLimpio()
     {
-        if (ExecutionContext.IsFlowSuppressed())
-            return Task.Run(ExecutionContext.Capture).GetAwaiter().GetResult()!;
-
-        using (ExecutionContext.SuppressFlow())
-            return Task.Run(ExecutionContext.Capture).GetAwaiter().GetResult()!;
+        ExecutionContext? limpio = null;
+        var hilo = new Thread(() => limpio = ExecutionContext.Capture()) { IsBackground = true };
+        hilo.UnsafeStart();
+        hilo.Join();
+        return limpio ?? throw new InvalidOperationException("No hay contexto de ejecución por defecto.");
     }
 }
