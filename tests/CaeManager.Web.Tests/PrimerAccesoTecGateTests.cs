@@ -413,7 +413,7 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData("incierta", "No hemos podido confirmar el resultado")]
     public async Task Si_llega_a_Quien_lee_mis_documentos_mientras_guarda_se_dice_en_que_quedo(string respuesta, string mensaje)
     {
-        // Mutante: dejar el error dentro de la ventana, que allí no se ve. Con la casilla marcada la navegación pide confirmar antes.
+        // Mutantes: dejar el error dentro de la ventana, que allí no se ve, o no repintar al navegar. Con la casilla marcada la navegación pide confirmar antes.
         var enVuelo = _mediador.EnVuelo = new TaskCompletionSource();
         _mediador.Responder = () => respuesta switch
         {
@@ -424,13 +424,36 @@ public class PrimerAccesoTecGateTests : BunitContext
         var cut = Render<PrimerAccesoTecGate>();
         var guardado = Boton(cut, "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
         Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/quien-lee");
-        cut.Render();
-        cut.FindAll("[role=dialog]").Should().BeEmpty("la página de debajo ya ofrece autorizar");
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty("la página de debajo ya ofrece autorizar"));
 
         enVuelo.SetResult();
         await guardado;
 
         cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Toast().Should().Contain(mensaje);
+    }
+
+    [Theory]
+    [InlineData("texto cambiado y los términos no se pueden comprobar", "No se ha guardado tu respuesta")]
+    [InlineData("incierta con una obligatoria abierta", "No hemos podido confirmar el resultado")]
+    public void Si_la_ventana_deja_de_verse_mientras_responde_se_dice_en_que_quedo(string caso, string mensaje)
+    {
+        // Mutante: escribir el motivo en una ventana que una obligatoria o el paso cerrado ya han ocultado.
+        _mediador.Responder = () =>
+        {
+            if (caso.StartsWith("incierta"))
+            {
+                _obligatorias.Marcar(this, abierta: true);
+                throw new InvalidOperationException("conexión perdida");
+            }
+
+            _mediador.FallosTerminos = 1;
+            return Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
+        };
+        var cut = Render<PrimerAccesoTecGate>();
+        Boton(cut, "Continuar sin autorizar").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
         Toast().Should().Contain(mensaje);
     }
 

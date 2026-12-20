@@ -41,7 +41,7 @@
 @inject AvisoAutorizacionUnica Aviso
 @inject ILogger<PrimerAccesoTecGate> Registro
 
-@if (_pendiente is { } pendiente && !Obligatorias.HayObligatoria && !DondeYaSeAutoriza)
+@if (_pendiente is { } pendiente && PuedeVerse)
 {
     <AutorizacionUnicaDialogo Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
                               MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
@@ -61,6 +61,8 @@
     private bool _porSaber = true;
     private bool _habiaObligatoria;
     private IAvisoSeleccionRetirada? _avisoRetirada;
+
+    private bool PuedeVerse => !Obligatorias.HayObligatoria && !DondeYaSeAutoriza;
 
     private bool DondeYaSeAutoriza => Navegacion.ToBaseRelativePath(Navegacion.Uri).Split('?', '#')[0].Trim('/')
         .Equals("inbound/quien-lee", StringComparison.OrdinalIgnoreCase);
@@ -86,7 +88,14 @@
             Obligatorias.Marcar(this, _porSaber || _enviando || _pendiente is not null, obligatoria: false);
     }
 
-    private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(ConsultarAsync);
+    private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(() =>
+    {
+        if (_desechado)
+            return Task.CompletedTask;
+        // Con una respuesta en curso no se consulta, pero puede haber dejado de tocar enseñarla.
+        StateHasChanged();
+        return ConsultarAsync();
+    });
 
     private void AlCambiarLasVentanas()
     {
@@ -230,10 +239,14 @@
         {
             // Cambió la identificación de la Empresa o el texto: se vuelve a leer antes de responder.
             await ConsultarAsync();
-            if (_pendiente is null)
-                Toasts.Mostrar(Textos["AuNoGuardado"], TonoToast.Advertencia);
-            else
+            if (_pendiente is not null && PuedeVerse)
+            {
                 _error = Textos["AuTextoCambiado"];
+                return;
+            }
+
+            _pendiente = null;
+            Toasts.Mostrar(Textos["AuNoGuardado"], TonoToast.Advertencia);
             return;
         }
 
@@ -252,10 +265,10 @@
         Toasts.Mostrar(Textos[cierre], TonoToast.Advertencia);
     }
 
-    /// <summary>En la propia ventana, que sigue abierta; si ya no se ve por haber ido a donde se autoriza, en un aviso.</summary>
+    /// <summary>En la propia ventana, que sigue abierta; si entretanto ha dejado de verse, en un aviso.</summary>
     private void DecirQueNoConsta(string clave)
     {
-        if (!DondeYaSeAutoriza)
+        if (PuedeVerse)
         {
             _error = Textos[clave];
             return;
