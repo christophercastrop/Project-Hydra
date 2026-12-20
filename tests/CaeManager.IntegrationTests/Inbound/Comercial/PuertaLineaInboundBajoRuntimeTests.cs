@@ -168,9 +168,9 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         ajena.Centros.Should().BeEmpty("el Centro es de otro Tenant");
     }
 
-    /// <summary>Sin la declaración «solo Inbound» el Tenant conserva Outbound, donde el Centro pasaría por el de un cliente.</summary>
+    /// <summary>La línea Inbound sin la declaración «solo Inbound» no basta: el Centro se vería en Outbound como el de un cliente.</summary>
     [Fact]
-    public async Task Con_Outbound_abierto_el_alta_del_Centro_propio_se_rechaza_sin_escribir()
+    public async Task Sin_la_declaracion_solo_Inbound_el_alta_del_Centro_propio_se_rechaza_sin_escribir()
     {
         await using (var contexto = ContextoDeSiembra(_tce.Id))
         {

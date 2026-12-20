@@ -44,7 +44,7 @@ public static class CentroPropioErrores
 
     public static readonly Error NoDisponible = Error.Crear(
         "CentroPropio.NoDisponible",
-        "Tu organización también gestiona centros de sus clientes: aquí todavía no puedes crear un centro propio.");
+        "Crear centros propios todavía no está disponible para tu organización.");
 
     public static readonly Error NombreDuplicado = Error.Crear(
         "CentroPropio.NombreDuplicado", "Tu organización ya tiene un centro con este nombre.");

@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Tests.Centros;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Empresas;
@@ -47,7 +48,8 @@ public class CentrosPropiosTests
         IAlcanceDatosService? alcance = null, string rol = "Administrador", bool sinTenant = false, bool soloInbound = true) =>
         new CrearCentroPropioCommandHandler(new AutorizacionInbound(new Usuario(rol, _tenant)), _empresas,
             new TenantActualFijo(sinTenant ? null : _tenant), alcance ?? new AlcanceDatosServiceFalso(),
-            new SoloInbound(_tenant, soloInbound), LimitesDePrueba.Sobre(_empresas, new(), _tenant, _candado), _repositorio, _unidad)
+            new SoloInbound(_tenant, soloInbound), LimitesDePrueba.Sobre(_empresas, new(), _tenant, _candado), _repositorio, _unidad,
+            alcance as IInvalidadorAlcance ?? new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso()))
             .Handle(Alta, CancellationToken.None);
 
     private Task<CentrosPropiosDto> LeerAsync(IAlcanceDatosService? alcance = null, string rol = "Administrador", bool soloInbound = true) =>
@@ -113,13 +115,26 @@ public class CentrosPropiosTests
     }
 
     [Fact]
-    public async Task Una_cartera_que_no_incluye_la_Empresa_propia_no_crea_un_Centro_que_no_podria_elegir()
+    public async Task Una_cartera_revocada_mientras_se_espera_el_candado_no_crea_el_Centro()
+    {
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso());
+        await alcance.ObtenerClienteIdsVisiblesAsync(); // lo que el circuito ya tenía memorizado
+        _alTomarElCandado = alcance.Revocar;
+
+        (await CrearAsync(alcance)).Error.Should().Be(CentroPropioErrores.SinEmpresaPropia);
+        _repositorio.Centros.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("CoordinadorCae")]
+    public async Task Una_cartera_que_no_incluye_la_Empresa_propia_no_crea_un_Centro_que_no_podria_elegir(string rol)
     {
         _centros.ListaCentros.Add(new Centro(_propia.Id, _propia.Id, "Nave sur"));
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id]);
 
-        (await CrearAsync(cartera, rol: "GestorCae")).Error.Should().Be(CentroPropioErrores.SinEmpresaPropia);
-        (await LeerAsync(cartera, rol: "GestorCae")).Should().BeEquivalentTo(CentrosPropiosDto.Ninguno);
+        (await CrearAsync(cartera, rol)).Error.Should().Be(CentroPropioErrores.SinEmpresaPropia);
+        (await LeerAsync(cartera, rol)).Should().BeEquivalentTo(CentrosPropiosDto.Ninguno);
     }
 
     [Fact]

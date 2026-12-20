@@ -16,7 +16,7 @@
     <value>Mis centros</value>
   </data>
   <data name="SubtituloCentros" xml:space="preserve">
-    <value>Los Centros que reciben Empresas contratistas con un contrato de acceso.</value>
+    <value>Los Centros con contratos de acceso y los de tu organización.</value>
   </data>
   <data name="ErrorCargaCentros" xml:space="preserve">
     <value>No se pudieron cargar los Centros</value>
@@ -310,10 +310,13 @@
     <value>No hemos podido identificar la empresa de tu organización. Revisa sus datos antes de crear el centro.</value>
   </data>
   <data name="AltaCentroNoDisponible" xml:space="preserve">
-    <value>Tu organización también gestiona centros de sus clientes: aquí todavía no puedes crear un centro propio.</value>
+    <value>Crear centros propios todavía no está disponible para tu organización.</value>
   </data>
   <data name="AltaCentroError" xml:space="preserve">
     <value>No se ha podido crear el centro. Inténtalo de nuevo.</value>
+  </data>
+  <data name="SinCentrosPropios" xml:space="preserve">
+    <value>Todavía no hay centros</value>
   </data>
   <data name="SinCentrosCrear" xml:space="preserve">
     <value>Crea el primer centro de tu organización para poder dar de alta un contrato de acceso.</value>

@@ -31,7 +31,7 @@
     }
     else if (_filas.Count == 0)
     {
-        <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["SinCentros"]"
+        <EstadoVacio NombreIcono="proyectos" Titulo="@Textos[_puedeCrear ? "SinCentrosPropios" : "SinCentros"]"
                      Descripcion="@Textos[_puedeCrear ? "SinCentrosCrear" : "SinCentrosDescripcion"]" />
     }
     else

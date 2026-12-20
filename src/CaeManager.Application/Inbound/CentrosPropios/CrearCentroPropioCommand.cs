@@ -49,7 +49,7 @@ public sealed class CrearCentroPropioCommandValidator : AbstractValidator<CrearC
 public sealed class CrearCentroPropioCommandHandler(
     IAutorizacionInbound autorizacionInbound, IEmpresasQueryContext empresasContext, ITenantActual tenantActual,
     IAlcanceDatosService alcanceDatos, ITenantSoloInbound tenantSoloInbound, ILimiteEmpresaPropia empresaPropia,
-    ICentroRepository repositorio, IUnitOfWork unitOfWork)
+    ICentroRepository repositorio, IUnitOfWork unitOfWork, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearCentroPropioCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearCentroPropioCommand request, CancellationToken cancellationToken)
@@ -67,6 +67,8 @@ public sealed class CrearCentroPropioCommandHandler(
         var centroId = Guid.Empty;
         var resultado = await empresaPropia.SerializarAsync(async ct =>
         {
+            // La cartera pudo cambiar mientras se esperaba el candado: se descarta la memorizada antes de comprobarla (issue #2118).
+            invalidadorAlcance.Invalidar();
             if (await EmpresaPropiaTitular.ResolverAsync(empresasContext, tenantActual, alcanceDatos, ct) is not { } propiaId)
                 return Result.Fallo(CentroPropioErrores.SinEmpresaPropia);
             if (await repositorio.ExisteConNombreEnClienteAsync(propiaId, nombre, cancellationToken: ct))
