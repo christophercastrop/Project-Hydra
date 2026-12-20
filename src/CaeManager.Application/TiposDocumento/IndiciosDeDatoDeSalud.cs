@@ -62,19 +62,23 @@ public static partial class IndiciosDeDatoDeSalud
         if (string.IsNullOrWhiteSpace(texto))
             return false;
 
-        string normalizado;
+        // Los caracteres invisibles (guion opcional, espacio de ancho cero) no separan: partirían la palabra que esconden.
+        var visible = string.Concat(texto.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format));
         try
         {
-            // Los caracteres invisibles (guion opcional, espacio de ancho cero) no separan: partirían la palabra que esconden.
-            normalizado = TextoDeBusqueda.Normalizar(string.Concat(
-                texto.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format)));
+            // Tal cual y con las palabras pegadas separadas por sus mayúsculas («ParteDeBaja»): basta con una de las dos.
+            return Sugiere(TextoDeBusqueda.Normalizar(visible))
+                || Sugiere(TextoDeBusqueda.Normalizar(Pegadas().Replace(visible.Normalize(), " ")));
         }
         catch (ArgumentException)
         {
             // No es Unicode válido: no se puede saber qué dice.
             return true;
         }
+    }
 
+    private static bool Sugiere(string normalizado)
+    {
         var frase = OtrosUsos().Replace(NoLetras().Replace(normalizado, " "), " ");
         var palabras = frase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
@@ -82,6 +86,10 @@ public static partial class IndiciosDeDatoDeSalud
             || (palabras.Any(Comunican.Contains) && palabras.Any(Comunicados.Contains))
             || ExpresionesMedicas().IsMatch(frase);
     }
+
+    /// <summary>Donde una minúscula da paso a una mayúscula.</summary>
+    [GeneratedRegex(@"(?<=\p{Ll})(?=\p{Lu})")]
+    private static partial Regex Pegadas();
 
     [GeneratedRegex(@"[^\p{L}]+")]
     private static partial Regex NoLetras();
@@ -92,13 +100,13 @@ public static partial class IndiciosDeDatoDeSalud
 
     /// <summary>
     /// Expresiones corrientes de prevención, de transporte y de trámites que llevan una de esas palabras sin hablar de la salud
-    /// de nadie. Se quita solo la expresión: lo demás del nombre se sigue mirando. Un parte de alta o de baja es médico aunque
+    /// de nadie. Se quita solo la expresión, con sus terminaciones exactas: lo demás del nombre, también si va pegado, se sigue mirando. Un parte de alta o de baja es médico aunque
     /// nombre a la Seguridad Social.
     /// </summary>
     [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL"
-        + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI\w*|HIGIENICO ?SANITARI\w*"
+        + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI(O|A|OS|AS|S|ES)?|HIGIENICO ?SANITARI(O|A|OS|AS|S|ES)?"
         + @"|(?<!\b(PARTES?|COMUNICADOS?|COMUNICATS?) ((DE|D) )?)(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|RETA)"
         + @"|(?<=\b(CURSO|CURS|FORMACION|FORMACIO) ((DE|EN) )?)SALU[DT] LABORAL"
-        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (COLECTIV[OA] |COL LECTIVA )?)(DE|D|CONTRA) ACCIDENT\w*)\b")]
+        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (COLECTIV[OA] |COL LECTIVA )?)(DE|D|CONTRA) ACCIDENT(E|ES|S)?)\b")]
     private static partial Regex OtrosUsos();
 }

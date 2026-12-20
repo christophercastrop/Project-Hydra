@@ -77,6 +77,9 @@ public class EditarTipoDocumentoCommandHandler(
     // Application no puede referenciar Infrastructure.Identity.Roles — mismo motivo que en AutorizacionEscrituraBehavior.
     private const string RolAdministrador = "Administrador";
 
+    private static readonly Error SoloAdministrador =
+        Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede editar tipos de documento.");
+
     /// <summary>
     /// La edición puede empezar a exigir el tipo (de serie o en Centros nuevos), así que se serializa con el alta de un
     /// Documento de Empresa (ver <see cref="ISerializacionAltasAcreditacionEmpresa"/>): sin ello, el Documento lee el
@@ -88,12 +91,15 @@ public class EditarTipoDocumentoCommandHandler(
     public async Task<Result> Handle(EditarTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
         if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
-            return Result.Fallo(Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede editar tipos de documento."));
+            return Result.Fallo(SoloAdministrador);
 
-        return await serializacionAltas.EjecutarAsync(ct =>
+        return await serializacionAltas.EjecutarAsync(async ct =>
         {
             invalidadorAlcance?.Invalidar();
-            return EditarAsync(request, ct);
+            // Otra vez bajo el candado: la Asignación de Operación de la que sale el rol pudo revocarse mientras se esperaba.
+            return await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador
+                ? await EditarAsync(request, ct)
+                : Result.Fallo(SoloAdministrador);
         }, cancellationToken);
     }
 
@@ -118,10 +124,12 @@ public class EditarTipoDocumentoCommandHandler(
         var exigidoDeSerieAntes = tipoDocumento.Requerido == RequisitoDocumental.Si;
 
         // Solo se mira lo que esta edición escribe de nuevo: guardar otro campo no reclasifica un tipo existente. Y solo
-        // protege: renombrarlo o quitarle el alias después no le retira la protección.
-        var textosAnteriores = tipoDocumento.Aliases.Select(a => a.Texto).Append(tipoDocumento.Nombre)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (IndiciosDeDatoDeSalud.Hay((request.Aliases ?? []).Append(request.Nombre).Where(t => !textosAnteriores.Contains(t.Trim()))))
+        // protege: renombrarlo o quitarle el alias después no le retira la protección. Cada campo se compara con lo que él
+        // mismo decía: pasar un alias antiguo a nombre, o al revés, es escribirlo de nuevo.
+        var nombreNuevo = !string.Equals(request.Nombre.Trim(), tipoDocumento.Nombre, StringComparison.OrdinalIgnoreCase);
+        var aliasAnteriores = tipoDocumento.Aliases.Select(a => a.Texto).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if ((nombreNuevo && IndiciosDeDatoDeSalud.Hay(request.Nombre))
+            || IndiciosDeDatoDeSalud.Hay((request.Aliases ?? []).Where(t => !aliasAnteriores.Contains(t.Trim()))))
             tipoDocumento.ProtegerComoDatoDeSalud();
 
         tipoDocumento.Actualizar(

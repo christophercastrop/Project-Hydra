@@ -1,5 +1,6 @@
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
@@ -71,6 +72,13 @@ public class SensibilidadDeTiposCreadosAManoTests
     [InlineData("Test de alcohol y drogas")]
     [InlineData(TipoDocumento.NombreCertificadoAptitud)]
     [InlineData("certificado de aptitud medica")]
+    // Pegadas a una expresión corriente, o entre sí: la excepción no se lleva lo que sigue.
+    [InlineData("Seguro de AccidentesInformeMédico")]
+    [InlineData("Seguro de accidentesinformemedico")]
+    [InlineData("Productos fitosanitariosAnalítica")]
+    [InlineData("Mantenimiento higiénico-sanitarioReconocimiento")]
+    [InlineData("ParteDeBaja")]
+    [InlineData("TrabajadorNoApto")]
     public void Un_nombre_con_informacion_medica_da_indicio(string nombre) => IndiciosDeDatoDeSalud.Hay(nombre).Should().BeTrue();
 
     /// <summary>En prueba propia: xUnit sustituye el carácter inválido si viaja como parámetro.</summary>
@@ -99,6 +107,7 @@ public class SensibilidadDeTiposCreadosAManoTests
     [InlineData("Curso de salud laboral")]
     [InlineData("Carné de aplicador de productos fitosanitarios")]
     [InlineData("Mantenimiento higiénico-sanitario")]
+    [InlineData("Manteniment higienicosanitari")]
     [InlineData("Informe de trabajadores en alta")]
     [InlineData("Informe de vida laboral")]
     [InlineData("Curso de soldadura")]
@@ -163,6 +172,47 @@ public class SensibilidadDeTiposCreadosAManoTests
         tipo.LecturaIaActiva.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("Curso de andamios", "Baja médica", "Baja médica", null)]
+    [InlineData("Curso de andamios", "Baja médica", "Baja médica", "Curso de andamios")]
+    [InlineData("Parte de accidente", null, "Curso de andamios", "Parte de accidente")]
+    public async Task Pasar_un_texto_medico_antiguo_de_alias_a_nombre_o_al_reves_protege(
+        string nombre, string? alias, string nuevoNombre, string? nuevoAlias)
+    {
+        // Mutante: comparar los dos campos con un solo conjunto de textos anteriores.
+        var tipo = Corriente(nombre, alias);
+
+        (await EditarAsync(tipo, nuevoNombre, nuevoAlias)).Should().BeNull();
+
+        tipo.RevelaSalud.Should().BeTrue();
+        tipo.LecturaIaActiva.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Si_el_rol_se_revoca_mientras_espera_el_candado_no_se_guarda_nada()
+    {
+        // Mutante: comprobar el rol solo antes de esperar.
+        var tipo = Corriente();
+        var usuario = new UsuarioConRol { Rol = "Administrador" };
+        var candado = new SerializacionAltasAcreditacionEmpresaFalsa { AlTomarElCandado = () => usuario.Rol = null };
+
+        (await EditarAsync(tipo, "Otro nombre", "Otro alias", usuario, candado)).Should().Be("TipoDocumento.SoloAdministrador");
+
+        candado.Llamadas.Should().Be(1, "control: ha llegado al candado con el rol en vigor");
+        tipo.Nombre.Should().Be("Curso de andamios");
+        tipo.Aliases.Should().BeEmpty();
+    }
+
+    private sealed class UsuarioConRol : ICurrentUserService
+    {
+        public string? Rol { get; set; }
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(Rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
     [Fact]
     public async Task Editar_un_tipo_que_ya_era_de_salud_respeta_la_IA_que_encendio_su_Administrador()
     {
@@ -209,12 +259,16 @@ public class SensibilidadDeTiposCreadosAManoTests
         return resultado.EsFallido ? resultado.Error.Codigo : null;
     }
 
-    private async Task<string?> EditarAsync(TipoDocumento tipo, string nombre, string? alias, string? rol = "Administrador")
+    private Task<string?> EditarAsync(TipoDocumento tipo, string nombre, string? alias, string? rol = "Administrador") =>
+        EditarAsync(tipo, nombre, alias, new UsuarioConRol { Rol = rol }, new SerializacionAltasAcreditacionEmpresaFalsa());
+
+    private async Task<string?> EditarAsync(
+        TipoDocumento tipo, string nombre, string? alias, ICurrentUserService usuario, SerializacionAltasAcreditacionEmpresaFalsa candado)
     {
         var resultado = await new EditarTipoDocumentoCommandHandler(
                 _repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(),
                 new AltaAcreditacionesPlataformaServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
-                new SerializacionAltasAcreditacionEmpresaFalsa(), new CurrentUserServiceFalso(rol: rol))
+                candado, usuario)
             .Handle(new(tipo.Id, nombre, null, false, 1, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
                 null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
         return resultado.EsFallido ? resultado.Error.Codigo : null;
