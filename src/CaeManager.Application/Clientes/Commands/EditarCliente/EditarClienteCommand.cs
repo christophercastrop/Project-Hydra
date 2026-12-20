@@ -65,6 +65,10 @@ public class EditarClienteCommandHandler(
         if (empresa is null || !await alcanceDatos.ClienteVisibleAsync(empresa.Id, cancellationToken))
             return Result.Fallo(NoEncontrado);
 
+        // Editarla por aquí le pondría EsCritico y la convertiría en Cliente empresarial de su propio Tenant (issue 748).
+        if (empresa.EsPropia)
+            return Result.Fallo(EsEmpresaPropia);
+
         if (ConcurrenciaOptimista.Verificar(empresa, request.Version, "este Cliente") is { } conflicto)
             return Result.Fallo(conflicto);
 
@@ -84,6 +88,9 @@ public class EditarClienteCommandHandler(
             return Result.Exito();
         }, cancellationToken);
     }
+
+    private static Error EsEmpresaPropia => Error.Crear(
+        "Cliente.EsEmpresaPropia", "Es la empresa de tu organización, no un Cliente: edítala desde Empresas.");
 
     private static Error NoEncontrado => Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente.");
 }
