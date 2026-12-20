@@ -105,6 +105,53 @@ public class LectorHuellaDeAlcanceTests
         _circuito.Pasos.Should().NotContain("acceso total");
     }
 
+    [Theory]
+    [InlineData(1, SituacionDeRelectura.AlDia)]
+    [InlineData(2, SituacionDeRelectura.Bloqueado)]
+    public async Task Un_fallo_al_comprobar_la_seleccion_se_repite_una_vez_y_despues_oculta_la_pagina(
+        int fallos, SituacionDeRelectura situacion)
+    {
+        (_circuito.TenantIdSeleccionado, _circuito.SesionPrivilegiadaIdSeleccionada) = (Guid.NewGuid(), Guid.NewGuid());
+        _circuito.SesionVigente = true;
+        var coordinador = await CoordinadorAsync();
+
+        _circuito.FallosAlRevalidarLaSesion = fallos;
+        coordinador.AnotarAviso();
+        var releido = await coordinador.ReleerAsync(() => Task.CompletedTask);
+
+        _circuito.Pasos.Count(p => p == "revalidar sesión").Should().Be(3, "una al abrir y dos por el aviso");
+        releido.Should().Be(fallos == 1);
+        coordinador.Situacion.Should().Be(situacion);
+    }
+
+    [Fact]
+    public async Task Un_fallo_posterior_a_comprobar_la_seleccion_no_oculta_la_pagina()
+    {
+        (_circuito.TenantIdSeleccionado, _circuito.SesionPrivilegiadaIdSeleccionada) = (Guid.NewGuid(), Guid.NewGuid());
+        _circuito.SesionVigente = true;
+        var coordinador = await CoordinadorAsync();
+
+        _circuito.FalloAlLeerElPapel = new InvalidOperationException("sin conexión");
+        coordinador.AnotarAviso();
+        await coordinador.ReleerAsync(() => Task.CompletedTask);
+
+        coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar);
+    }
+
+    private async Task<CoordinadorDeRelectura> CoordinadorAsync()
+    {
+        var puerta = new PuertaAccesoDatos();
+        var coordinador = new CoordinadorDeRelectura(Lector(puerta), puerta, new SinTenant(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<CoordinadorDeRelectura>.Instance);
+        await coordinador.GuardarHuellaInicialAsync();
+        return coordinador;
+    }
+
+    private sealed class SinTenant : ITenantActual
+    {
+        public Guid? TenantId => null;
+    }
+
     [Fact]
     public async Task La_huella_dice_de_quien_es()
     {
@@ -124,6 +171,8 @@ public class LectorHuellaDeAlcanceTests
         public PapelActivo Papel { get; set; } = PapelActivo.Outbound;
         public bool OutboundCerrado { get; set; }
         public Exception? FalloAlLeerElPapel { get; set; }
+        public bool SesionVigente { get; set; }
+        public int FallosAlRevalidarLaSesion { get; set; }
         public Guid Usuario { get; } = Guid.NewGuid();
         public Guid TenantDeOrigen { get; } = Guid.NewGuid();
         public Guid? TenantIdSeleccionado { get; set; }
@@ -156,7 +205,8 @@ public class LectorHuellaDeAlcanceTests
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default)
         {
             Pasos.Add("revalidar sesión");
-            return Task.FromResult<SesionPrivilegiadaActiva?>(null);
+            if (FallosAlRevalidarLaSesion-- > 0) throw new InvalidOperationException("sin conexión");
+            return Task.FromResult(SesionVigente ? default(SesionPrivilegiadaActiva) : (SesionPrivilegiadaActiva?)null);
         }
 
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Usuario);

@@ -12,8 +12,9 @@
 @*
     La persona ha perdido alcance con la página abierta (CoordinadorDeRelectura). Primero se quita de la vista todo lo demás
     (la regla de .acceso-retirado en base.css oculta el resto de <body>, sea de la raíz interactiva que sea) y después se
-    vuelve a pedir la página entera. Si esa recarga no llega a producirse (la persona la cancela al salir de un formulario,
-    el navegador no responde), queda este bloqueo con su enlace. Con SituacionDeRelectura.Bloqueado no se pide sola.
+    vuelve a pedir la página entera. Con cambios sin guardar, AvisoCambiosSinGuardar detiene esa recarga y su pregunta queda
+    oculta con lo demás: se queda este bloqueo, y quien decide es la persona con «Actualizar», que es un enlace del navegador
+    y no pasa por ese aviso. Igual si el navegador no responde. Con SituacionDeRelectura.Bloqueado no se pide sola.
 
     Se declara diálogo modal para que los atajos globales, que se oyen en todo el documento, no actúen por debajo
     (hayDialogoModalAbierto en atajos-contexto.js).

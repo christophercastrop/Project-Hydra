@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
 using CaeManager.Application.Comunicaciones.AlertasCriticas;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
@@ -150,6 +151,48 @@ public partial class ComunicacionesGen2Tests
         Services.GetRequiredService<ToastService>().Mensajes
             .Count(m => m.Mensaje.StartsWith("La conversación se ha actualizado mientras"))
             .Should().Be(cambiaElCliente ? 1 : 0, "solo avisa la petición vigente");
+    }
+
+    [Fact]
+    public async Task Elegir_un_Centro_del_Cliente_empresarial_anterior_con_el_contexto_ya_cambiado_no_llega_al_borrador()
+    {
+        var (escenario, _, cambiar) = HiloAbierto();
+        var conversacion = escenario.Conversaciones[0];
+        var fichaNueva = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fichasNuevas = 0;
+        var hilo = escenario.Interceptar;
+        escenario.Interceptar = p =>
+        {
+            switch (p)
+            {
+                case ObtenerClientePorIdQuery q when q.Id == ClienteEbro.Id:
+                    fichasNuevas++;
+                    return fichaNueva.Task;
+                case ObtenerCentrosParaSelectorQuery q:
+                    return Ya(q.ClienteId == ClienteEbro.Id
+                        ? new List<CentroSelectorDto> { new(Guid.NewGuid(), "Centro Ebro", ClienteEbro.RazonSocial, ClienteEbro.RazonSocial) }
+                        : [new(CentroNorteId, "Centro Norte", ClienteRefrielectric.RazonSocial, ClienteRefrielectric.RazonSocial)]);
+                case ObtenerFormatosRequeridosCentroQuery:
+                    return Ya("NORTE");
+                default:
+                    return hilo(p);
+            }
+        };
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        cut.WaitForAssertion(() => cut.FindAll(".composer-correo-prellenados select").Should().ContainSingle());
+        cambiar(DetalleConEbro(conversacion));
+        var aviso = RecibirMensajeAsync(cut, Guid.NewGuid());
+        cut.WaitForAssertion(() => fichasNuevas.Should().Be(1, "el detalle nuevo ya está puesto y espera su contexto"));
+
+        var eleccion = cut.Find(".composer-correo-prellenados select").ChangeAsync(new ChangeEventArgs { Value = CentroNorteId.ToString() });
+        fichaNueva.SetResult(FichaDeEbro());
+        await Task.WhenAll(aviso, eleccion);
+
+        mediador.Enviados.OfType<ObtenerFormatosRequeridosCentroQuery>().Should().ContainSingle("control: la elección se llegó a pedir");
+        cut.FindComponent<ComposerBar>().Instance.Texto.Should().BeEmpty();
+        Services.GetRequiredService<ToastService>().Mensajes
+            .Should().ContainSingle(m => m.Mensaje.StartsWith("La conversación se ha actualizado mientras"));
     }
 
     [Fact]

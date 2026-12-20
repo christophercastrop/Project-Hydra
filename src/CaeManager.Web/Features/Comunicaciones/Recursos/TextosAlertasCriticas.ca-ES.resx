@@ -42,4 +42,6 @@
   <data name="ErrorResolverIncidenciaQuedada" xml:space="preserve"><value>No s’ha pogut confirmar l’alerta i la incidència creada no s’ha pogut retirar. Revisa-la a Incidències.</value></data>
   <data name="ErrorDeshacer" xml:space="preserve"><value>No s’ha pogut desfer. La incidència i l’alerta continuen com estaven.</value></data>
   <data name="ErrorDeshacerOtraPendiente" xml:space="preserve"><value>No s’ha pogut desfer: ja hi ha una altra alerta pendent en aquesta conversa. La incidència i l’alerta continuen com estaven.</value></data>
+  <data name="AlertaSinComprobar" xml:space="preserve"><value>No s’ha pogut comprovar si hi ha una alerta crítica nova en aquesta conversa.</value></data>
+  <data name="ComprobarAlerta" xml:space="preserve"><value>Comprovar l’alerta</value></data>
 </root>

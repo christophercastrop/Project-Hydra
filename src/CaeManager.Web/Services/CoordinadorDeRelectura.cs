@@ -37,7 +37,8 @@ public enum EstadoDeLaSeleccion
 /// <list type="bullet">
 /// <item>igual o mayor: se guarda la nueva y se relee;</item>
 /// <item>menor, o de otra cuenta: no se relee, se oculta todo y la página entera se vuelve a pedir (<c>AccesoRetirado</c>);</item>
-/// <item>sin poder calcularla: no se relee y se avisa (<c>BandaCambiosSinCargar</c>), sin reintentos.</item>
+/// <item>sin poder comprobar la selección: no se relee y se oculta todo, sin recargar (<c>AccesoRetirado</c>);</item>
+/// <item>sin poder calcular lo demás: no se relee y se avisa (<c>BandaCambiosSinCargar</c>), sin reintentos.</item>
 /// </list>
 ///
 /// <para>
@@ -184,7 +185,8 @@ public sealed class CoordinadorDeRelectura : IDisposable
             // El circuito se cierra: ni es un fallo ni hay a quién decírselo.
             if (_puerta.Cerrada) return false;
             RegistrarFallo(excepcion);
-            Pasar(SituacionDeRelectura.SinCargar);
+            if (excepcion is SeleccionSinComprobarException) AlRevalidarLaSeleccion(EstadoDeLaSeleccion.SinComprobar);
+            else Pasar(SituacionDeRelectura.SinCargar);
             return false;
         }
 
@@ -213,8 +215,9 @@ public sealed class CoordinadorDeRelectura : IDisposable
         anterior is { Autorizada: true } ? SituacionDeRelectura.Retirado : SituacionDeRelectura.Bloqueado;
 
     /// <summary>
-    /// Lo que ha comprobado el ciclo del circuito (<see cref="RevalidacionCircuitoActivoHandler"/>). Se llama antes de retirar
-    /// la selección: una que no se pudo comprobar bloquea, y la retirada que viene detrás ya no la convierte en recarga.
+    /// Lo que se sabe de la selección, por el ciclo del circuito (<see cref="RevalidacionCircuitoActivoHandler"/>) o por un
+    /// aviso. El ciclo lo dice antes de retirarla: una que no se pudo comprobar bloquea, y la retirada que viene detrás ya no
+    /// la convierte en recarga.
     /// </summary>
     public void AlRevalidarLaSeleccion(EstadoDeLaSeleccion estado)
     {
@@ -224,12 +227,15 @@ public sealed class CoordinadorDeRelectura : IDisposable
 
     private void AlRetirarseLaSeleccion(Guid retirado) => AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
 
-    /// <summary>La situación solo empeora: se sale de ella recargando la página, que abre otro circuito.</summary>
+    /// <summary>
+    /// La situación solo empeora, y las dos que ocultan la página son finales: un fallo posterior no quita la recarga a una
+    /// denegación ya comprobada, ni al revés. Se sale de ellas recargando la página, que abre otro circuito.
+    /// </summary>
     private void Pasar(SituacionDeRelectura situacion)
     {
         lock (_cerrojo)
         {
-            if (situacion <= _situacion) return;
+            if (situacion <= _situacion || _situacion >= SituacionDeRelectura.Retirado) return;
             _situacion = situacion;
         }
 
@@ -238,7 +244,8 @@ public sealed class CoordinadorDeRelectura : IDisposable
 
     // Solo el tipo: el mensaje puede llevar datos de la consulta.
     private void RegistrarFallo(Exception excepcion) =>
-        _registro.LogWarning("No se pudo calcular el alcance del circuito ({TipoError}); no se relee.", excepcion.GetType().Name);
+        _registro.LogWarning("No se pudo calcular el alcance del circuito ({TipoError}); no se relee.",
+            (excepcion is SeleccionSinComprobarException { InnerException: { } causa } ? causa : excepcion).GetType().Name);
 
     public void Dispose()
     {

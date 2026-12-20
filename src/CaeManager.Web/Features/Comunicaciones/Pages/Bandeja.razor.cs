@@ -2298,7 +2298,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var confirmado = await ContextoConfirmadoAsync(vigencia);
             // Durante esa espera el selector sigue a la vista: si se ha elegido otro Centro, responde su petición.
             if (solicitud != _solicitudFormatosVigente) return;
-            if (!confirmado)
+            // Con el contexto ya cambiado, el selector sigue un momento con los Centros del Cliente empresarial anterior: la
+            // elección es del contexto nuevo, pero su Centro no.
+            if (!confirmado || CentroSeleccionadoVigente != centroId)
             {
                 // Misma apertura, contexto recargado: se avisa y se libera el selector para que pueda volver a elegirse.
                 if (MismaApertura(vigencia))

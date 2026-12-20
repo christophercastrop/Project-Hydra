@@ -48,9 +48,16 @@ public sealed record HuellaDeAlcance(
             && (TenantEntero || (!anterior.TenantEntero && Clientes.IsSupersetOf(anterior.Clientes))));
 }
 
+/// <summary>
+/// No se ha podido comprobar si la selección sigue autorizada. Va aparte de los demás fallos de la lectura: la página puede
+/// estar enseñando datos de un Tenant que la persona ya no alcanza, así que se oculta, como hace el ciclo del circuito.
+/// </summary>
+public sealed class SeleccionSinComprobarException(Exception causa) : Exception("No se pudo comprobar la selección.", causa);
+
 /// <summary>Lee la <see cref="HuellaDeAlcance"/> del circuito.</summary>
 public interface ILectorHuellaDeAlcance
 {
+    /// <exception cref="SeleccionSinComprobarException">La comprobación de la selección ha fallado.</exception>
     /// <param name="descartarMemoria">Descarta antes lo memoizado en el circuito, para no leer un alcance anterior.</param>
     Task<HuellaDeAlcance> LeerAsync(bool descartarMemoria);
 }
@@ -80,8 +87,7 @@ public sealed class LectorHuellaDeAlcance(
         // La misma comprobación que el middleware y el ciclo del circuito: Asignación de Operación, vía heredada o Sesión
         // Privilegiada, esta última siempre contra la base. Sin selección no consulta nada.
         var autorizada = tenant is not { } seleccionado
-            || await RevalidacionClienteActivoMiddleware.SigueAutorizadoAsync(
-                seleccion, usuario, tenants, operaciones, sesionPrivilegiada, seleccionado, CancellationToken.None);
+            || await SigueAutorizadaAsync(seleccionado);
         var usuarioId = await usuario.ObtenerUsuarioActualIdAsync();
         var tenantDeOrigen = await usuario.ObtenerTenantOrigenIdAsync();
 
@@ -101,4 +107,25 @@ public sealed class LectorHuellaDeAlcance(
         return new HuellaDeAlcance(true, usuarioId, tenantDeOrigen, rol, tenant, operacion, sesion, papel, outboundCerrado,
             cobertura.SinRecorte, cobertura.TenantEntero, cobertura.Clientes.ToHashSet());
     }, puerta.AlCerrarse);
+
+    /// <summary>Con los mismos intentos que el ciclo del circuito (<see cref="RevalidacionCircuitoActivoHandler"/>).</summary>
+    private async Task<bool> SigueAutorizadaAsync(Guid seleccionado)
+    {
+        for (var intento = 1; ; intento++)
+        {
+            try
+            {
+                return await RevalidacionClienteActivoMiddleware.SigueAutorizadoAsync(
+                    seleccion, usuario, tenants, operaciones, sesionPrivilegiada, seleccionado, CancellationToken.None);
+            }
+            catch (Exception) when (intento < RevalidacionCircuitoActivoHandler.IntentosPorCiclo && !puerta.Cerrada)
+            {
+                // Un fallo transitorio se repite una sola vez en el acto.
+            }
+            catch (Exception excepcion) when (!puerta.Cerrada)
+            {
+                throw new SeleccionSinComprobarException(excepcion);
+            }
+        }
+    }
 }

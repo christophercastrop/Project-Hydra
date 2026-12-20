@@ -238,6 +238,40 @@ public class CoordinadorDeRelecturaTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_aviso_con_la_seleccion_sin_comprobar_oculta_la_pagina_y_no_relee_ni_recarga_sola()
+    {
+        PrepararPantalla();
+        var bloqueada = JSInterop.SetupModule("./js/acceso-retirado.js").SetupVoid("bloquear", _ => true);
+        bloqueada.SetVoidResult();
+        var (coordinador, lector) = CoordinadorDePrueba.Crear();
+        Services.AddScoped(_ => coordinador);
+        var cut = Render<AccesoRetirado>();
+        var relecturas = 0;
+
+        lector.Fallo = new SeleccionSinComprobarException(new InvalidOperationException("sin conexión"));
+        (await PedirAsync(coordinador, () => relecturas++)).Should().BeFalse();
+        lector.Fallo = null;
+        (await PedirAsync(coordinador, () => relecturas++)).Should().BeFalse("ya no se sale de aquí sin recargar");
+
+        cut.WaitForAssertion(() => bloqueada.Invocations.Should().ContainSingle());
+        cut.Find(".acceso-retirado").TextContent.Should().Contain("Hay que actualizar la página");
+        cut.Find(".acceso-retirado a").TextContent.Trim().Should().Be("Actualizar");
+        relecturas.Should().Be(0);
+        Historial().Should().BeEmpty("un fallo no es una denegación");
+    }
+
+    [Fact]
+    public void Un_fallo_posterior_no_quita_la_recarga_a_una_denegacion_comprobada()
+    {
+        var (coordinador, _) = CoordinadorDePrueba.Crear();
+
+        coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
+        coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.SinComprobar);
+
+        coordinador.Situacion.Should().Be(SituacionDeRelectura.Retirado);
+    }
+
+    [Fact]
     public void La_huella_se_guarda_despues_de_fijar_la_seleccion_del_circuito()
     {
         var programa = SinComentarios(File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs")));
@@ -372,6 +406,26 @@ public class CoordinadorDeRelecturaTests : BunitContext
         await Task.Run(seleccion.Retirar);
 
         cut.WaitForAssertion(() => Historial().Should().ContainSingle().Which.Options.ForceLoad.Should().BeTrue());
+    }
+
+    [Fact]
+    public async Task Con_cambios_sin_guardar_la_recarga_se_detiene_y_queda_el_bloqueo_con_su_enlace()
+    {
+        PrepararPantalla();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var seleccion = new SeleccionRetirable();
+        var (coordinador, _) = CoordinadorDePrueba.Crear(seleccion);
+        Services.AddScoped(_ => coordinador);
+        Render<CaeManager.Web.Components.DesignSystem.AvisoCambiosSinGuardar>(p => p.Add(c => c.HayCambios, () => true));
+        var cut = Render<AccesoRetirado>();
+
+        await Task.Run(seleccion.Retirar);
+
+        cut.WaitForAssertion(() => Historial().Should().ContainSingle()
+            .Which.State.Should().Be(Bunit.TestDoubles.NavigationState.Prevented));
+        cut.Render();
+        Historial().Should().ContainSingle("no se insiste");
+        cut.Find(".acceso-retirado a").GetAttribute("data-enhance-nav").Should().Be("false", "la salida es del navegador, no del aviso");
     }
 
     // ── Suscripciones ──────────────────────────────────────────────────────

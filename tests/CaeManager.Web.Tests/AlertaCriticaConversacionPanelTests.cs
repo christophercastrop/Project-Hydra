@@ -40,6 +40,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     private sealed class MediatorFalso : IMediator
     {
         public AlertaCriticaDto Alerta { get; set; } = new(AlertaId, "Trabajador sin curso de altura en cubierta", EstadoAlertaCritica.Pendiente, true, true, 91);
+        public bool ConsultaFalla { get; set; }
         public bool ResolverFalla { get; set; }
         public bool ResolverLanza { get; set; }
         public bool EliminarFalla { get; set; }
@@ -56,7 +57,7 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
             Enviados.Add(request);
             object? respuesta = request switch
             {
-                ObtenerAlertaCriticaQuery => Alerta,
+                ObtenerAlertaCriticaQuery => ConsultaFalla ? throw new InvalidOperationException("Fallo de base de datos simulado.") : Alerta,
                 ObtenerCentrosParaSelectorQuery => (IReadOnlyList<CentroSelectorDto>)[new CentroSelectorDto(CentroId, "Centro Norte", "Constructora Norte", "Cubiertas Arrieta")],
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
                 CrearIncidenciaCommand => Result.Exito(IncidenciaId),
@@ -139,6 +140,32 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
         _mediator.Enviados.OfType<ObtenerAlertaCriticaQuery>().Should().HaveCount(2, "con el modal abierto no se vuelve a preguntar");
         cut.Find(".modal-pie .boton-primario").Click();
         _mediator.Enviados.OfType<CrearIncidenciaCommand>().Should().ContainSingle().Which.CentroId.Should().Be(CentroId);
+    }
+
+    [Fact]
+    public void Si_falla_la_consulta_de_una_recarga_se_dice_y_la_persona_puede_repetirla()
+    {
+        var pendiente = _mediator.Alerta;
+        _mediator.Alerta = pendiente with { Estado = EstadoAlertaCritica.Descartada, PuedeResolver = false };
+        var cut = Renderizar();
+        cut.FindAll(".banda-accion").Should().BeEmpty();
+        int Consultas() => _mediator.Enviados.OfType<ObtenerAlertaCriticaQuery>().Count();
+
+        (_mediator.Alerta, _mediator.ConsultaFalla) = (pendiente, true);
+        var recarga = new object();
+        cut.Render(p => p.Add(c => c.Recarga, recarga));
+        cut.Find(".banda-accion").TextContent.Should().Contain("No se ha podido comprobar si hay una alerta crítica nueva");
+        cut.Render(p => p.Add(c => c.Recarga, recarga));
+        Consultas().Should().Be(2, "volver a pintar no repite la consulta");
+
+        cut.Find(".banda-accion button").Click();
+        cut.FindAll(".banda-accion").Should().ContainSingle("ha vuelto a fallar");
+        _mediator.ConsultaFalla = false;
+        cut.Find(".banda-accion button").Click();
+
+        cut.Find("h2").TextContent.Trim().Should().Be("Alerta crítica");
+        cut.FindAll(".banda-accion").Should().BeEmpty();
+        Consultas().Should().Be(4);
     }
 
     [Fact]

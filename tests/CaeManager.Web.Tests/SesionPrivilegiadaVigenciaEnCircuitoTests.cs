@@ -50,6 +50,7 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
     private SesionPrivilegiadaActual _resolutor = null!;
     private RevalidacionCircuitoActivoHandler? _handler;
     private CoordinadorDeRelectura _coordinador = null!;
+    private readonly List<SituacionDeRelectura> _situaciones = [];
 
     [Theory]
     [InlineData(1, false)]
@@ -68,8 +69,8 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
 
         _plataforma.ConsultasDeSesion.Should().Be(consultasAntes + 2, "hay exactamente un reintento");
         _seleccion.TenantIdSeleccionado.Should().Be(fallos == 1 ? _tenantVisitado : null);
-        _coordinador.Situacion.Should().Be(fallos == 1 ? SituacionDeRelectura.AlDia : SituacionDeRelectura.Bloqueado,
-            "un fallo no es una denegación: se oculta la página, pero no se recarga sola");
+        _situaciones.Should().Equal(fallos == 1 ? [] : [SituacionDeRelectura.Bloqueado],
+            "un fallo no es una denegación, y la retirada de la selección que viene detrás no la convierte en una");
     }
 
     [Fact]
@@ -244,7 +245,10 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
         httpContext.Request.Headers.Cookie = $"{ClienteActivoSeleccionado.NombreCookie}={token}";
         _seleccion = new ClienteActivoSeleccionado(new HttpContextAccessor { HttpContext = httpContext }, _protector);
 
-        (_coordinador, _) = CoordinadorDePrueba.Crear();
+        // Conectado a la selección, como en el circuito: retirarla también llega al coordinador.
+        (_coordinador, _) = CoordinadorDePrueba.Crear(
+            new TenantActual(new PrincipalSinEncargo(), new HttpContextAccessor { HttpContext = httpContext }, _seleccion));
+        _coordinador.SituacionCambiada += () => _situaciones.Add(_coordinador.Situacion);
         var usuario = new UsuarioDePlataformaFalso(_usuarioPlataforma);
         _resolutor = new SesionPrivilegiadaActual(_plataforma, _seleccion, usuario, _reloj);
 

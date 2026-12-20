@@ -116,7 +116,7 @@ public class RevalidacionCircuitoActivoHandler(
     public const int IntervaloPorDefectoSegundos = 60;
 
     /// <summary>Comprobaciones por ciclo antes de dar la selección por no autorizada ante un error.</summary>
-    private const int IntentosPorCiclo = 2;
+    internal const int IntentosPorCiclo = 2;
 
     private CancellationTokenSource? _cts;
     private Task? _bucle;

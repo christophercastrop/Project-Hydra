@@ -15,6 +15,13 @@
 
 <BannerAlertaCritica Alerta="_alerta" />
 
+@if (_sinComprobar)
+{
+    <BandaAccion Tono="TonoBanda.Advertencia" TextoEnlace="@Textos["ComprobarAlerta"]" OnEnlace="() => VolverAPreguntarAsync(ConversacionId)">
+        @Textos["AlertaSinComprobar"]
+    </BandaAccion>
+}
+
 @* Quien puede decidir (Dirección CAE o Coordinador CAE) entra en la conversación y se encuentra el modal, que bloquea hasta decidir. *@
 @* Solo se monta mientras hay algo que decidir: el modal lleva su propio aviso de navegación y no debe estar en el árbol de cada conversación. *@
 @if (_alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true })
@@ -43,6 +50,9 @@
     private Guid _cargada;
     private object? _recargaCargada;
 
+    /// <summary>La última pregunta tras una recarga falló: puede haber una alerta que no se ve. Se repite si la persona lo pide o con otra recarga.</summary>
+    private bool _sinComprobar;
+
     private bool HayQueDecidir => _alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true };
 
     protected override async Task OnParametersSetAsync()
@@ -60,6 +70,7 @@
         _cargada = id;
         _alerta = null;
         _error = null;
+        _sinComprobar = false;
         var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
         if (ConversacionId != id) return;
         _alerta = alerta;
@@ -76,10 +87,14 @@
         }
         catch (Exception)
         {
-            return; // Se conserva lo que había: el próximo cambio del hilo vuelve a preguntar.
+            // Se conserva lo que había y se dice. Sin reintentos solos: cada render los repetiría.
+            if (ConversacionId == id) _sinComprobar = true;
+            return;
         }
 
-        if (ConversacionId != id || HayQueDecidir) return;
+        if (ConversacionId != id) return;
+        _sinComprobar = false;
+        if (HayQueDecidir) return;
         _alerta = alerta;
         if (HayQueDecidir) await CargarListasAsync(id);
     }
