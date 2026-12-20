@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -133,6 +134,15 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public void Sin_vinculo_los_Trabajadores_no_llevan_a_una_lista_que_la_ficha_no_tiene()
+    {
+        var cut = VistaRapida(new MediadorDePrueba { Contratos = [SinVincular()] }, "trabajadores");
+
+        cut.FindAll("[role=tabpanel] a").Should().BeEmpty();
+        cut.Find("[role=tabpanel]").TextContent.Should().Contain("Este contrato no está unido a la cuenta de Montajes Moncayo S.L. en TALVEG.");
+    }
+
+    [Fact]
     public void Sin_actividad_los_Trabajadores_dicen_Sin_dato_y_nunca_cero()
     {
         var cut = VistaRapida(new MediadorDePrueba { Contratos = [Contrato()], FallaLaActividad = true });
@@ -242,6 +252,71 @@ public partial class ContratosAccesoPantallasTests
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("B12345674"));
         cut.FindAll(MasAcciones).Should().BeEmpty("ahora solo consulta");
+    }
+
+    private sealed class SeleccionRetirable : ITenantActual, IAvisoSeleccionRetirada
+    {
+        private static readonly Guid Seleccionado = Guid.NewGuid();
+
+        public Guid? TenantId { get; private set; } = Seleccionado;
+        public event Action<Guid>? TenantSeleccionadoRetirado;
+        public bool ConOyentes => TenantSeleccionadoRetirado is not null;
+
+        public void Retirar()
+        {
+            TenantId = Guid.NewGuid();
+            TenantSeleccionadoRetirado?.Invoke(Seleccionado);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_retirarse_la_seleccion_el_panel_se_vacia_y_descarta_la_respuesta_pendiente(bool pendiente)
+    {
+        var seleccion = new SeleccionRetirable();
+        var invitacion = new TaskCompletionSource<EstadoInvitacionAltaTecDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = ConInvitacion(null);
+        if (pendiente) mediador.LeerInvitacionAsync = _ => invitacion.Task;
+        Preparar(mediador);
+        Services.AddScoped<ITenantActual>(_ => seleccion);
+        var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle());
+        if (!pendiente) cut.WaitForAssertion(() => cut.Markup.Should().Contain("Moncayo"));
+
+        // Como en producción, el aviso llega fuera del turno del componente.
+        await Task.Run(seleccion.Retirar);
+        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+        invitacion.SetResult(null);
+        await cut.InvokeAsync(() => Task.Delay(50));
+
+        cut.Markup.Should().NotContain("Moncayo").And.NotContain("Cupo acordado");
+        cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle("no se vuelve a pedir con otro Tenant");
+
+        cut.Instance.Dispose();
+        seleccion.ConOyentes.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_cambio_de_rol_durante_la_lectura_descarta_la_respuesta_pedida_con_el_anterior()
+    {
+        var rol = new RolCambiante();
+        Services.AddScoped<AuthenticationStateProvider>(_ => rol);
+        var invitacion = new TaskCompletionSource<EstadoInvitacionAltaTecDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = ConInvitacion(null);
+        mediador.LeerInvitacionAsync = _ => invitacion.Task;
+        Preparar(mediador);
+        var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().ContainSingle("ya leyó el rol anterior"));
+
+        await cut.InvokeAsync(() => rol.Cambiar(Roles.Consulta));
+        invitacion.SetResult(null);
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=vista-datos]").Should().ContainSingle());
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
+        Rotulos(cut).Should().NotContain("Trabajadores");
+        cut.FindAll($"a[title='Editar contrato'], {MasAcciones}, {Paso} a").Should().BeEmpty();
     }
 
     [Fact]

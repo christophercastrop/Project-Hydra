@@ -2390,13 +2390,6 @@
   margin: 0;
 }
 
-.inbound-paso > div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
 /* Pie de las tablas de la ficha del contrato: recuento y hora de lectura. */
 .lista-pie {
   display: flex;

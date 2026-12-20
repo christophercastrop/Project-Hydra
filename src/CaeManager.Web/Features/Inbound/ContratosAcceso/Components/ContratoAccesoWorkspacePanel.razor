@@ -54,8 +54,15 @@ else
         {
             case PestanaTrabajadores:
                 <CampoInfo Etiqueta="@Textos["KpiTrabajadores"]" Valor="@TrabajadoresDelContrato" />
-                <p class="inbound-secundario">@Textos["VistaTrabajadoresTexto"]</p>
-                <Boton Variante="VarianteBoton.Secundario" Href="@RutaFicha("pestana=Trabajadores")">@Textos["VistaAbrirTrabajadores"]</Boton>
+                @if (contrato.Vinculado)
+                {
+                    <p class="inbound-secundario">@Textos["VistaTrabajadoresTexto"]</p>
+                    <Boton Variante="VarianteBoton.Secundario" Href="@RutaFicha("pestana=Trabajadores")">@Textos["VistaAbrirTrabajadores"]</Boton>
+                }
+                else
+                {
+                    <p class="inbound-secundario">@Textos["VincTextoNoVinculado", Empresa]</p>
+                }
                 break;
             case PestanaDocumentacion:
                 <p class="inbound-secundario">@Textos["VistaDocumentacionTexto"]</p>

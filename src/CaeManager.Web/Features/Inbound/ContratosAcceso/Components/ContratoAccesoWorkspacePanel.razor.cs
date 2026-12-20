@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
@@ -16,7 +17,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// <summary>
 /// Vista rápida de un contrato de acceso. Solo lee: no envía ningún Command ni abre formularios. Ofrece las acciones de la ficha con las
 /// mismas condiciones (<see cref="ContratoAccesoUi"/>, <see cref="InvitacionAltaUi"/>), como enlaces a ella; la autoridad es la de cada
-/// Query. Cada lectura empieza vacía: los datos de la anterior no vuelven a la pantalla si la nueva falla o no trae el contrato.
+/// Query. Cada lectura empieza vacía: los datos de la anterior no vuelven a la pantalla si la nueva falla o no trae el contrato. Si se
+/// retira la selección de Tenant (<see cref="IAvisoSeleccionRetirada"/>) o cambia la identidad, lo leído y lo que esté en curso se descarta.
 /// </summary>
 public partial class ContratoAccesoWorkspacePanel
 {
@@ -34,10 +36,12 @@ public partial class ContratoAccesoWorkspacePanel
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
+    [Inject] private ITenantActual Tenant { get; set; } = default!;
 
     private readonly SerieDeLecturas _serie = new();
     private Guid? _idCargado;
-    // Cambia con cada lectura y al cerrar el panel: una respuesta de otra anterior no toca lo que se enseña.
+    private Task<AuthenticationState>? _identidadCargada;
+    // Cambia con cada lectura, al retirarse la selección y al cerrar el panel: una respuesta anterior no toca lo que se enseña.
     private int _lectura;
 
     private ContratoAccesoFila? _fila;
@@ -69,33 +73,58 @@ public partial class ContratoAccesoWorkspacePanel
     private string RutaFicha(string? consulta = null) =>
         consulta is null ? $"/inbound/contratos/{EntidadId}" : $"/inbound/contratos/{EntidadId}?{consulta}";
 
+    protected override void OnInitialized()
+    {
+        if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        if (_idCargado != EntidadId)
+        // La identidad llega como una tarea nueva cada vez que cambia: también se relee si el cambio pilla una lectura a medias.
+        if (_idCargado != EntidadId || !ReferenceEquals(_identidadCargada, EstadoAutenticacion))
         {
             _idCargado = EntidadId;
+            _identidadCargada = EstadoAutenticacion;
             await CargarAsync();
-            return;
-        }
-
-        var lectura = _lectura;
-        if (_puedeEscribir && !await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion))
-        {
-            if (lectura == _lectura) await CargarAsync();
             return;
         }
 
         await AsegurarAsignacionesAsync();
     }
 
-    private async Task CargarAsync()
+    // Llega en el hilo de quien retira la selección: la lectura en curso se invalida aquí mismo, sin esperar al turno del componente.
+    private void AlRetirarSeleccion(Guid tenantId)
     {
-        var lectura = ++_lectura;
-        var id = EntidadId;
+        var retirada = Interlocked.Increment(ref _lectura);
+        _ = InvokeAsync(() =>
+        {
+            if (retirada != _lectura) return;
+            Vaciar();
+            _noEncontrado = true;
+            StateHasChanged();
+        });
+    }
+
+    private void Vaciar()
+    {
         _fila = null;
+        _nombresPorParticipacion = null;
+        _actividad = null;
+        _asignaciones = null;
+        _asignacionesPedidas = false;
+        _invitacion = null;
+        _errorInvitacion = false;
+        _pestanas = [];
         _puedeEscribir = false;
         _noEncontrado = false;
         _errorCarga = false;
+    }
+
+    private async Task CargarAsync()
+    {
+        var lectura = Interlocked.Increment(ref _lectura);
+        var id = EntidadId;
+        Vaciar();
         try
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
@@ -140,8 +169,6 @@ public partial class ContratoAccesoWorkspacePanel
             _puedeEscribir = puedeEscribir;
             _invitacion = invitacion;
             _errorInvitacion = errorInvitacion;
-            _asignaciones = null;
-            _asignacionesPedidas = false;
             _pestanas = Pestanas(puedeEscribir, conHistorial);
         }
         catch (Exception)
@@ -195,5 +222,9 @@ public partial class ContratoAccesoWorkspacePanel
         }
     }
 
-    public void Dispose() => _lectura++;
+    public void Dispose()
+    {
+        if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
+        Interlocked.Increment(ref _lectura);
+    }
 }
