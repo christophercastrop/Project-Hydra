@@ -1106,16 +1106,6 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
     // ---- Salida para corregir un vínculo: el texto manda a lo que la pantalla ofrece de verdad en el estado del contrato (ronda 1, hallazgo 1)
 
-    private sealed class CulturaTemporal : IDisposable
-    {
-        private readonly System.Globalization.CultureInfo _anterior = System.Globalization.CultureInfo.CurrentUICulture;
-
-        public CulturaTemporal(string nombre) =>
-            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(nombre);
-
-        public void Dispose() => System.Globalization.CultureInfo.CurrentUICulture = _anterior;
-    }
-
     private static DateOnly InicioDelContrato(bool empezado) => empezado ? new DateOnly(2020, 1, 1) : new DateOnly(2098, 1, 1);
 
     private const string NingunaSalida = "finaliz|finalitz|elimin|rechaz|rebutj";
@@ -1129,12 +1119,12 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "finaliza este contrato y da de alta otro", "elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "elimina este contrato y da de alta otro", "finaliz|rechaz")]
-    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "la Empresa contratista puede rechazar el contrato y después se da de alta otro", "finaliz|elimin")]
+    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si la empresa no es la correcta, escribe a Soporte TALVEG", "finaliz|elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "finaliza este contrato y da de alta otro", "elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, false, "elimina este contrato y da de alta otro", "finaliz|rechaz")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "finalitza aquest contracte i dona'n d'alta un altre", "elimin|rebutj")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "elimina aquest contracte i dona'n d'alta un altre", "finalitz|rebutj")]
-    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre", "finalitz|elimin")]
+    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si l'empresa no és la correcta, escriu a Suport TALVEG", "finalitz|elimin|rebutj")]
     [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "finalitza aquest contracte i dona'n d'alta un altre", "elimin|rebutj")]
     public void Un_contrato_vinculado_dice_como_corregirlo_con_la_salida_que_la_pantalla_ofrece(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado, string prohibido)
@@ -1183,7 +1173,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [InlineData(EstadoContratoAcceso.Activo, 0, SalidaDeCorreccion.Finalizar)]
     [InlineData(EstadoContratoAcceso.Activo, 1, SalidaDeCorreccion.Eliminar)]
     [InlineData(EstadoContratoAcceso.Activo, -1, SalidaDeCorreccion.Finalizar)]
-    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 0, SalidaDeCorreccion.Rechazo)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 0, SalidaDeCorreccion.Soporte)]
     [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 1, SalidaDeCorreccion.Eliminar)]
     [InlineData(EstadoContratoAcceso.Suspendido, 0, SalidaDeCorreccion.Finalizar)]
     [InlineData(EstadoContratoAcceso.Suspendido, -1, SalidaDeCorreccion.Finalizar)]
@@ -1202,11 +1192,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si te equivocas, tendrás que eliminar este contrato y dar de alta otro.")]
-    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si te equivocas, la Empresa contratista puede rechazar el contrato y después se da de alta otro.")]
+    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Comprueba el CIF antes de vincular. Si te equivocas, escribe a Soporte TALVEG.")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "Si t'equivoques, hauràs de finalitzar aquest contracte i donar-ne d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si t'equivoques, hauràs d'eliminar aquest contracte i donar-ne d'alta un altre.")]
-    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si t'equivoques, l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre.")]
+    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Comprova el CIF abans de vincular. Si t'equivoques, escriu a Suport TALVEG.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Si t'equivoques, hauràs de finalitzar aquest contracte i donar-ne d'alta un altre.")]
     public async Task El_dialogo_de_vincular_avisa_de_la_salida_que_hay_para_corregir_un_vinculo_equivocado(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado)
@@ -1222,11 +1212,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "Si hay que corregirlo, finaliza este contrato y da de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si hay que corregirlo, elimina este contrato y da de alta otro.")]
-    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "la Empresa contratista puede rechazar el contrato y después se da de alta otro.")]
+    [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si la empresa no es la correcta, escribe a Soporte TALVEG.")]
     [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Si hay que corregirlo, finaliza este contrato y da de alta otro.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "Si s'ha de corregir, finalitza aquest contracte i dona'n d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si s'ha de corregir, elimina aquest contracte i dona'n d'alta un altre.")]
-    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre.")]
+    [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si l'empresa no és la correcta, escriu a Suport TALVEG.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Si s'ha de corregir, finalitza aquest contracte i dona'n d'alta un altre.")]
     public async Task El_resultado_ya_vinculado_manda_a_la_salida_que_la_pantalla_ofrece(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado)

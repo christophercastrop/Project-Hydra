@@ -982,10 +982,16 @@
     <value>puedes cambiar la decisión</value>
   </data>
   <data name="McConfirmarCliente" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Confirmar al Cliente</value>
+  </data>
+  <data name="McConfirmarCliente1" xml:space="preserve">
+    <value>Confirmar al Cliente y aceptar 1 contrato</value>
+  </data>
+  <data name="McConfirmarClienteN" xml:space="preserve">
+    <value>Confirmar al Cliente y aceptar {0} contratos</value>
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Aceptar contrato</value>
   </data>
   <data name="McConfirmaAntes" xml:space="preserve">
     <value>Confirma antes al Cliente</value>
@@ -1060,7 +1066,7 @@
     <value>Solo un Administrador con cuenta en esta Empresa contratista puede confirmar Clientes y aceptar contratos de acceso. Quien la gestiona desde otra organización ve la lista sin poder decidir.</value>
   </data>
   <data name="McAceptarTitulo" xml:space="preserve">
-    <value>¿Confirmar el contrato de acceso de {0}?</value>
+    <value>¿Aceptar el contrato de acceso de {0}?</value>
   </data>
   <data name="McAceptarMensaje" xml:space="preserve">
     <value>El contrato pasa a Activo. Después podrás asignarle Trabajadores.</value>

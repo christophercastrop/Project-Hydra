@@ -72,6 +72,11 @@ else
                                         case EstadoAptitudInbound.NoApto:
                                             <Badge Tono="TonoBadge.Peligro" Tamano="TamanoBadge.Pequeno">@Textos["CredNoAutorizado"]</Badge>
                                             break;
+                                        // La entrada se registra con el código de la credencial (RegistrarEntradaCommand): sin una que valga, cumplir no basta.
+                                        case EstadoAptitudInbound.EnTolerancia or EstadoAptitudInbound.Apto
+                                            when fila.Credencial is not { Estado: EstadoCredencialAcceso.Emitida } || fila.RequiereReemision:
+                                            <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["CredFaltaVigente"]</Badge>
+                                            break;
                                         case EstadoAptitudInbound.EnTolerancia:
                                             <Badge Tono="TonoBadge.Tolerancia" Tamano="TamanoBadge.Pequeno" ConIcono="true">@Textos["CredAutorizadoTolerancia"]</Badge>
                                             break;

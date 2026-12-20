@@ -174,7 +174,7 @@ public partial class ContratoAccesoDetalle
             _ when !_puedeEscribir => Textos["VincAvisoUnaVez"].Value,
             SalidaDeCorreccion.Finalizar => Textos["VincAvisoCorregir"].Value,
             SalidaDeCorreccion.Eliminar => Textos["VincAvisoCorregirEliminar"].Value,
-            SalidaDeCorreccion.Rechazo => Textos["VincAvisoCorregirRechazo"].Value,
+            SalidaDeCorreccion.Soporte => Textos["VincAvisoCorregirSoporte"].Value,
             _ => Textos["VincAvisoUnaVez"].Value,
         }
         : null;

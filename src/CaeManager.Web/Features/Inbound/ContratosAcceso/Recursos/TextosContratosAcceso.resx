@@ -663,8 +663,8 @@
   <data name="VincAvisoCorregirEliminar" xml:space="preserve">
     <value>Solo se vincula una vez. Para corregirlo, elimina este contrato y da de alta otro.</value>
   </data>
-  <data name="VincAvisoCorregirRechazo" xml:space="preserve">
-    <value>Solo se vincula una vez. Si la empresa no es la correcta, la Empresa contratista puede rechazar el contrato y después se da de alta otro.</value>
+  <data name="VincAvisoCorregirSoporte" xml:space="preserve">
+    <value>Solo se vincula una vez. Si la empresa no es la correcta, escribe a Soporte TALVEG.</value>
   </data>
   <data name="VincRazonSocial" xml:space="preserve">
     <value>Razón social</value>
@@ -717,8 +717,8 @@
   <data name="VincAvisoUnaVezRestoEliminar" xml:space="preserve">
     <value>Si te equivocas, tendrás que eliminar este contrato y dar de alta otro.</value>
   </data>
-  <data name="VincAvisoUnaVezRestoRechazo" xml:space="preserve">
-    <value>Si te equivocas, la Empresa contratista puede rechazar el contrato y después se da de alta otro.</value>
+  <data name="VincAvisoUnaVezRestoSoporte" xml:space="preserve">
+    <value>Comprueba el CIF antes de vincular. Si te equivocas, escribe a Soporte TALVEG.</value>
   </data>
   <data name="VincBuscando" xml:space="preserve">
     <value>Buscando la cuenta con ese CIF…</value>
@@ -783,8 +783,8 @@
   <data name="VincYaTextoEliminar" xml:space="preserve">
     <value>Solo se vincula una vez. Si hay que corregirlo, elimina este contrato y da de alta otro.</value>
   </data>
-  <data name="VincYaTextoRechazo" xml:space="preserve">
-    <value>Solo se vincula una vez. Si la empresa no es la correcta, la Empresa contratista puede rechazar el contrato y después se da de alta otro.</value>
+  <data name="VincYaTextoSoporte" xml:space="preserve">
+    <value>Solo se vincula una vez. Si la empresa no es la correcta, escribe a Soporte TALVEG.</value>
   </data>
   <data name="VincLimiteSobretitulo" xml:space="preserve">
     <value>Límite alcanzado</value>
@@ -1102,10 +1102,10 @@
     <value>Aparecerán cuando {0} los asigne a este contrato de acceso y tengan algún documento validado.</value>
   </data>
   <data name="CredIrAPorValidar" xml:space="preserve">
-    <value>Ir a Por validar</value>
+    <value>Abrir Documentos por validar</value>
   </data>
   <data name="CredAvisoAlcance" xml:space="preserve">
-    <value>Una credencial por Trabajador: vale en todos los Centros de esta organización y no se comparte con otras. {0} descarga el carné en «Credenciales».</value>
+    <value>Cada Trabajador tiene una credencial por organización. La entrada se comprueba en cada Centro. {0} descarga el carné en «Carnés de mis trabajadores».</value>
   </data>
   <data name="CredSinPermiso" xml:space="preserve">
     <value>Puedes consultar las credenciales, pero emitirlas, regenerarlas y revocarlas requiere el permiso de gestión de Valida. Pídeselo a un Gestor CAE con ese permiso.</value>
@@ -1126,13 +1126,16 @@
     <value>Acciones</value>
   </data>
   <data name="CredNoAutorizado" xml:space="preserve">
-    <value>No autorizado</value>
+    <value>No puede entrar por este contrato</value>
   </data>
   <data name="CredAutorizado" xml:space="preserve">
-    <value>Autorizado</value>
+    <value>Puede entrar por este contrato</value>
   </data>
   <data name="CredAutorizadoTolerancia" xml:space="preserve">
-    <value>Autorizado en tolerancia</value>
+    <value>Puede entrar por este contrato, en tolerancia</value>
+  </data>
+  <data name="CredFaltaVigente" xml:space="preserve">
+    <value>Falta una credencial vigente</value>
   </data>
   <data name="CredEmitidaSerie" xml:space="preserve">
     <value>Emitida · serie {0}</value>
@@ -1150,7 +1153,7 @@
     <value>{0} · {1}</value>
   </data>
   <data name="CredSinDocumentos" xml:space="preserve">
-    <value>Para emitir el carné se necesita una evidencia aceptada del Trabajador en este contrato.</value>
+    <value>Para emitir la credencial hace falta al menos un documento validado del Trabajador en este contrato.</value>
   </data>
   <data name="CredSinAsignacionVigente" xml:space="preserve">
     <value>Comprueba que la asignación del Trabajador esté confirmada y que el contrato y el Centro de Trabajo sigan vigentes.</value>
@@ -1207,10 +1210,10 @@
     <value>Nueva, serie {0}</value>
   </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
-    <value>El carné lleva nombre, puesto y código QR, más los campos de tu plantilla de credencial. Nunca datos médicos.</value>
+    <value>El carné incluye el nombre, los Centros y el código QR. También muestra la empresa y el puesto cuando constan. Nunca datos médicos.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
-    <value>{0} lo descarga en «Credenciales». TALVEG no se lo envía al Trabajador.</value>
+    <value>{0} puede descargarlo en «Carnés de mis trabajadores». TALVEG no se lo envía al Trabajador.</value>
   </data>
   <data name="CredEmitirNotaPresencia" xml:space="preserve">
     <value>Emitir o descargar el carné no cuenta como presencia: la entrada se registra en el Centro.</value>
@@ -1231,7 +1234,7 @@
     <value>Emitida</value>
   </data>
   <data name="CredEmitidaDescarga" xml:space="preserve">
-    <value>{0} ya puede descargar el carné en «Credenciales».</value>
+    <value>{0} ya puede descargar el carné en «Carnés de mis trabajadores».</value>
   </data>
   <data name="CredVolverAlContrato" xml:space="preserve">
     <value>Volver al contrato de acceso</value>

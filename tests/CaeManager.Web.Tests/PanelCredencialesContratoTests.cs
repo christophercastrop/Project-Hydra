@@ -100,23 +100,24 @@ public class PanelCredencialesContratoTests : BunitContext
         var cut = Panel();
 
         cut.Find("[data-pieza=credenciales-alcance]").TextContent.Should()
-            .Contain("vale en todos los Centros de esta organización").And.Contain("Montajes Moncayo S.L. descarga el carné en «Credenciales»");
+            .Contain("La entrada se comprueba en cada Centro").And.Contain("Montajes Moncayo S.L. descarga el carné en «Carnés de mis trabajadores»")
+            .And.NotContain("vale en todos los Centros");
         cut.FindAll("th").Select(t => t.TextContent).Should().Equal("Trabajador", "Acceso hoy", "Credencial", "Acciones");
 
         var ivan = FilaDe(cut, Ivan);
-        ivan.TextContent.Should().Contain("No autorizado").And.Contain("Sin emitir");
+        ivan.TextContent.Should().Contain("No puede entrar por este contrato").And.Contain("Sin emitir");
         ivan.QuerySelector("button")!.TextContent.Trim().Should().Be("Emitir credencial");
         ivan.QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse();
 
         var sara = FilaDe(cut, Sara);
-        sara.TextContent.Should().Contain("Autorizado").And.Contain("Emitida · serie 1").And.NotContain("Emitir credencial");
+        sara.TextContent.Should().Contain("Puede entrar por este contrato").And.Contain("Emitida · serie 1").And.NotContain("Emitir credencial");
         sara.QuerySelector("button[aria-haspopup=menu]")!.GetAttribute("aria-label").Should().Be("Más acciones de la credencial de Sara Lahoz Pérez");
 
-        FilaDe(cut, Jorge).TextContent.Should().Contain("Revocada").And.Contain("28/11/2026 · pérdida o extravío").And.Contain("Emitir credencial");
-        FilaDe(cut, Elena).TextContent.Should().Contain("Autorizado en tolerancia").And.Contain("Emitida · serie 2");
+        FilaDe(cut, Jorge).TextContent.Should().Contain("Falta una credencial vigente").And.NotContain("Puede entrar", "sin credencial no se registra la entrada").And.Contain("Revocada").And.Contain("28/11/2026 · pérdida o extravío").And.Contain("Emitir credencial");
+        FilaDe(cut, Elena).TextContent.Should().Contain("Puede entrar por este contrato, en tolerancia").And.Contain("Emitida · serie 2");
 
         var marina = FilaDe(cut, Marina);
-        marina.TextContent.Should().Contain("se necesita una evidencia aceptada del Trabajador en este contrato").And.Contain("—");
+        marina.TextContent.Should().Contain("hace falta al menos un documento validado del Trabajador en este contrato").And.Contain("—");
         marina.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue("sin ningún documento validado no se le puede emitir");
 
         cut.Find(".lista-pie").TextContent.Should().Contain("5 de 5 Trabajadores").And.Contain("Datos de las 08:05");
@@ -458,7 +459,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
         cut.Markup.Should().Contain("Todavía no hay Trabajadores a los que emitir credencial")
             .And.Contain("Aparecerán cuando Montajes Moncayo S.L. los asigne a este contrato de acceso y tengan algún documento validado.");
-        await PulsarAsync(cut, "Ir a Por validar");
+        await PulsarAsync(cut, "Abrir Documentos por validar");
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/validacion");
     }
@@ -521,7 +522,7 @@ public class PanelCredencialesContratoTests : BunitContext
         var dialogo = cut.Find("[role=dialog]");
         dialogo.TextContent.Should().Contain("Credencial de acceso").And.Contain("Emitir credencial a Iván Sanz Lacasa")
             .And.Contain("Montajes Moncayo S.L.").And.Contain("Nueva, serie 1")
-            .And.Contain("Nunca datos médicos.").And.Contain("TALVEG no se lo envía al Trabajador.")
+            .And.Contain("los Centros y el código QR").And.Contain("Nunca datos médicos.").And.NotContain("plantilla").And.Contain("TALVEG no se lo envía al Trabajador.")
             .And.Contain("Emitir o descargar el carné no cuenta como presencia");
         _mediador.Enviadas.OfType<EmitirCredencialCommand>().Should().BeEmpty("abrir el diálogo no emite");
 
@@ -534,7 +535,7 @@ public class PanelCredencialesContratoTests : BunitContext
         _mediador.Enviadas.OfType<EmitirCredencialCommand>().Should().ContainSingle().Which.Should().Be(new EmitirCredencialCommand(TenantTec, Ivan));
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Credencial emitida"));
         cut.Find("[data-pieza=credencial-emitida]").TextContent.Should().Contain("Iván Sanz Lacasa").And.Contain("Serie1");
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Montajes Moncayo S.L. ya puede descargar el carné en «Credenciales».");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Montajes Moncayo S.L. ya puede descargar el carné en «Carnés de mis trabajadores».");
 
         await PulsarAsync(cut, "Volver al contrato de acceso");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
@@ -793,6 +794,22 @@ public class PanelCredencialesContratoTests : BunitContext
         aviso.Tono.Should().Be(TonoToast.Error);
     }
 
+    [Theory]
+    [InlineData("es-ES", "Puede entrar por este contrato", "No puede entrar por este contrato", "Falta una credencial vigente")]
+    [InlineData("ca-ES", "Pot entrar per aquest contracte", "No pot entrar per aquest contracte", "Falta una credencial vigent")]
+    public void El_acceso_de_hoy_usa_la_misma_frase_y_no_afirma_que_entra_quien_no_tiene_credencial(
+        string cultura, string entra, string noEntra, string sinCredencial)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        _mediador.Lectura = Ficha();
+
+        var cut = Panel();
+
+        FilaDe(cut, Sara).TextContent.Should().Contain(entra);
+        FilaDe(cut, Ivan).TextContent.Should().Contain(noEntra);
+        FilaDe(cut, Jorge).TextContent.Should().Contain(sinCredencial).And.NotContain(entra);
+    }
+
     [Fact]
     public void La_revocacion_no_oculta_que_falta_una_evidencia_aceptada_para_volver_a_emitir()
     {
@@ -800,7 +817,7 @@ public class PanelCredencialesContratoTests : BunitContext
             [Fila(Jorge, "Jorge Ibáñez Royo", null, Revocada(2), validado: false)]);
 
         var fila = FilaDe(Panel(), Jorge);
-        fila.TextContent.Should().Contain("pérdida o extravío").And.Contain("una evidencia aceptada del Trabajador");
+        fila.TextContent.Should().Contain("pérdida o extravío").And.Contain("un documento validado del Trabajador");
         fila.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
     }
 

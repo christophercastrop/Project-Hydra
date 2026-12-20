@@ -982,10 +982,16 @@
     <value>pots canviar la decisió</value>
   </data>
   <data name="McConfirmarCliente" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Confirmar el Client</value>
+  </data>
+  <data name="McConfirmarCliente1" xml:space="preserve">
+    <value>Confirmar el Client i acceptar 1 contracte</value>
+  </data>
+  <data name="McConfirmarClienteN" xml:space="preserve">
+    <value>Confirmar el Client i acceptar {0} contractes</value>
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Acceptar el contracte</value>
   </data>
   <data name="McConfirmaAntes" xml:space="preserve">
     <value>Confirma abans el Client</value>
@@ -1060,7 +1066,7 @@
     <value>Només un Administrador amb compte en aquesta Empresa contractista pot confirmar Clients i acceptar contractes d&apos;accés. Qui la gestiona des d&apos;una altra organització veu la llista sense poder decidir.</value>
   </data>
   <data name="McAceptarTitulo" xml:space="preserve">
-    <value>Vols confirmar el contracte d’accés de {0}?</value>
+    <value>Vols acceptar el contracte d’accés de {0}?</value>
   </data>
   <data name="McAceptarMensaje" xml:space="preserve">
     <value>El contracte passa a Actiu. Després hi podràs assignar Treballadors.</value>

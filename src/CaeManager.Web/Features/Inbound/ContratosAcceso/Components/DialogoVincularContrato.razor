@@ -209,7 +209,7 @@
             : string.Empty;
 
     // La salida para corregir un vínculo equivocado es la que la ficha ofrece de verdad en el estado del contrato (finalizar, eliminar o,
-    // si espera la confirmación y no tiene ninguna de las dos, el rechazo de la Empresa contratista): el texto no promete otra.
+    // si espera la confirmación y no tiene ninguna de las dos, Soporte TALVEG): el texto no promete otra.
     private SalidaDeCorreccion Salida => Fila is { } f
         ? ContratoAccesoUi.SalidaParaCorregir(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy())
         : SalidaDeCorreccion.Ninguna;
@@ -218,7 +218,7 @@
     {
         SalidaDeCorreccion.Finalizar => Textos["VincAvisoUnaVezResto"].Value,
         SalidaDeCorreccion.Eliminar => Textos["VincAvisoUnaVezRestoEliminar"].Value,
-        SalidaDeCorreccion.Rechazo => Textos["VincAvisoUnaVezRestoRechazo"].Value,
+        SalidaDeCorreccion.Soporte => Textos["VincAvisoUnaVezRestoSoporte"].Value,
         _ => null,
     };
 
@@ -226,7 +226,7 @@
     {
         SalidaDeCorreccion.Finalizar => Textos["VincYaTexto"].Value,
         SalidaDeCorreccion.Eliminar => Textos["VincYaTextoEliminar"].Value,
-        SalidaDeCorreccion.Rechazo => Textos["VincYaTextoRechazo"].Value,
+        SalidaDeCorreccion.Soporte => Textos["VincYaTextoSoporte"].Value,
         _ => Textos["VincAvisoUnaVez"].Value,
     };
 
@@ -234,10 +234,10 @@
 
     private string? Sobretitulo => _fase switch
     {
-        Fase.SinCoincidencia => Textos["VincSinCoincSobretitulo"],
-        Fase.YaVinculado => Textos["VincYaSobretitulo"],
-        Fase.Limite => Textos["VincLimiteSobretitulo"],
-        Fase.Atajo => Textos["VincSobretitulo"],
+        Fase.SinCoincidencia => Textos["VincSinCoincSobretitulo"].Value,
+        Fase.YaVinculado => Textos["VincYaSobretitulo"].Value,
+        Fase.Limite => Textos["VincLimiteSobretitulo"].Value,
+        Fase.Atajo => Textos["VincSobretitulo"].Value,
         _ => null,
     };
 

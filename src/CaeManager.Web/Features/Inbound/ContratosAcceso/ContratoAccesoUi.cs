@@ -152,8 +152,8 @@ public static class ContratoAccesoUi
 
     /// <summary>
     /// La salida que la pantalla ofrece de verdad para corregir un vínculo equivocado, según el estado del contrato: finalizarlo,
-    /// eliminarlo (aún no ha empezado) o, si espera la confirmación de la Empresa contratista y no tiene ninguna de las dos, que ella
-    /// lo rechace (DecidirContratoAccesoTecCommand). Un contrato en estado final (Finalizado, Cancelado o Rechazado) no tiene nada que corregir.
+    /// eliminarlo (aún no ha empezado) o, si espera la confirmación de la Empresa contratista y no tiene ninguna de las dos, Soporte
+    /// TALVEG: la Empresa contratista no tiene botón para rechazarlo (decisión de Chris, 2026-12-05). Un contrato en estado final (Finalizado, Cancelado o Rechazado) no tiene nada que corregir.
     /// </summary>
     public static SalidaDeCorreccion SalidaParaCorregir(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy)
     {
@@ -163,7 +163,7 @@ public static class ContratoAccesoUi
             return SalidaDeCorreccion.Finalizar;
         if (PuedeEliminar(estado, inicio, hoy))
             return SalidaDeCorreccion.Eliminar;
-        return estado == EstadoContratoAcceso.PendienteDeConfirmar ? SalidaDeCorreccion.Rechazo : SalidaDeCorreccion.Ninguna;
+        return estado == EstadoContratoAcceso.PendienteDeConfirmar ? SalidaDeCorreccion.Soporte : SalidaDeCorreccion.Ninguna;
     }
 
     /// <summary>«N de cupo» / «Sin límite» según el cupo de Trabajadores del contrato.</summary>
@@ -183,8 +183,8 @@ public enum SalidaDeCorreccion
     /// <summary>«Eliminar» está disponible (el contrato no ha empezado).</summary>
     Eliminar,
 
-    /// <summary>Espera la confirmación y no se puede finalizar ni eliminar: la Empresa contratista puede rechazarlo.</summary>
-    Rechazo,
+    /// <summary>Espera la confirmación y no se puede finalizar ni eliminar: se pide a Soporte TALVEG.</summary>
+    Soporte,
 
     /// <summary>
     /// Ninguna de las anteriores: el texto dice solo que se vincula una vez. Desde que un Suspendido ya empezado se finaliza
