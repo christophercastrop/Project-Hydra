@@ -1001,6 +1001,9 @@
   <data name="CambiosSinCargarActualizar" xml:space="preserve">
     <value>Actualizar</value>
   </data>
+  <data name="AccesoBloqueadoTitulo" xml:space="preserve">
+    <value>Hay que actualizar la página</value>
+  </data>
   <data name="AccesoRetiradoTitulo" xml:space="preserve">
     <value>Tu acceso ha cambiado</value>
   </data>

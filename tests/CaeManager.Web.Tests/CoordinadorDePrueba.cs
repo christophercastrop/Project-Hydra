@@ -10,7 +10,7 @@ namespace CaeManager.Web.Tests;
 internal sealed class LectorDeHuellaDePrueba : ILectorHuellaDeAlcance
 {
     public static readonly HuellaDeAlcance Entera = new(
-        Autorizada: true, Tenant: null, Operacion: null, SesionPrivilegiada: null, PapelActivo.Outbound, OutboundCerrado: false,
+        Autorizada: true, Usuario: null, TenantDeOrigen: null, Rol: null, Tenant: null, Operacion: null, SesionPrivilegiada: null, PapelActivo.Outbound, OutboundCerrado: false,
         SinRecorte: true, TenantEntero: true, new HashSet<Guid>());
 
     public HuellaDeAlcance Huella { get; set; } = Entera;
@@ -32,12 +32,14 @@ internal sealed class LectorDeHuellaDePrueba : ILectorHuellaDeAlcance
 internal static class CoordinadorDePrueba
 {
     public static (CoordinadorDeRelectura Coordinador, LectorDeHuellaDePrueba Lector) Crear(
-        ITenantActual? tenantActual = null, HuellaDeAlcance? inicial = null, PuertaAccesoDatos? puerta = null)
+        ITenantActual? tenantActual = null, HuellaDeAlcance? inicial = null, PuertaAccesoDatos? puerta = null,
+        TimeProvider? reloj = null)
     {
         var lector = new LectorDeHuellaDePrueba();
         if (inicial is not null) lector.Huella = inicial;
         var coordinador = new CoordinadorDeRelectura(
-            lector, puerta ?? new PuertaAccesoDatos(), tenantActual ?? new SinTenant(), NullLogger<CoordinadorDeRelectura>.Instance);
+            lector, puerta ?? new PuertaAccesoDatos(), tenantActual ?? new SinTenant(), NullLogger<CoordinadorDeRelectura>.Instance,
+            reloj);
         coordinador.GuardarHuellaInicialAsync().GetAwaiter().GetResult();
         return (coordinador, lector);
     }

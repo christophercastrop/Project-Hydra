@@ -49,6 +49,7 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
     private ClienteActivoSeleccionado _seleccion = null!;
     private SesionPrivilegiadaActual _resolutor = null!;
     private RevalidacionCircuitoActivoHandler? _handler;
+    private CoordinadorDeRelectura _coordinador = null!;
 
     [Theory]
     [InlineData(1, false)]
@@ -67,6 +68,8 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
 
         _plataforma.ConsultasDeSesion.Should().Be(consultasAntes + 2, "hay exactamente un reintento");
         _seleccion.TenantIdSeleccionado.Should().Be(fallos == 1 ? _tenantVisitado : null);
+        _coordinador.Situacion.Should().Be(fallos == 1 ? SituacionDeRelectura.AlDia : SituacionDeRelectura.Bloqueado,
+            "un fallo no es una denegación: se oculta la página, pero no se recarga sola");
     }
 
     [Fact]
@@ -80,6 +83,7 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
 
         _plataforma.ConsultasDeSesion.Should().Be(consultasAntes + 1, "el reintento es solo para un error, no para un «no»");
         _seleccion.TenantIdSeleccionado.Should().BeNull();
+        _coordinador.Situacion.Should().Be(SituacionDeRelectura.Retirado);
     }
 
     [Theory]
@@ -240,6 +244,7 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
         httpContext.Request.Headers.Cookie = $"{ClienteActivoSeleccionado.NombreCookie}={token}";
         _seleccion = new ClienteActivoSeleccionado(new HttpContextAccessor { HttpContext = httpContext }, _protector);
 
+        (_coordinador, _) = CoordinadorDePrueba.Crear();
         var usuario = new UsuarioDePlataformaFalso(_usuarioPlataforma);
         _resolutor = new SesionPrivilegiadaActual(_plataforma, _seleccion, usuario, _reloj);
 
@@ -254,7 +259,8 @@ public sealed class SesionPrivilegiadaVigenciaEnCircuitoTests : IAsyncLifetime
             _puerta,
             Options.Create(new IntervalosRevalidacionOptions()),
             NullLogger<RevalidacionCircuitoActivoHandler>.Instance,
-            _reloj);
+            _reloj,
+            coordinadorDeRelectura: _coordinador);
 
         await _handler.OnCircuitOpenedAsync(_circuito, CancellationToken.None);
 

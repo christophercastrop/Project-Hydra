@@ -119,6 +119,29 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
+    public void Una_recarga_del_hilo_trae_la_alerta_nueva_y_no_toca_el_modal_que_ya_esta_abierto()
+    {
+        var pendiente = _mediator.Alerta;
+        _mediator.Alerta = pendiente with { Estado = EstadoAlertaCritica.Descartada, PuedeResolver = false };
+        var cut = Renderizar();
+        cut.FindAll("h2").Should().BeEmpty();
+
+        _mediator.Alerta = pendiente;
+        cut.Render(p => p.Add(c => c.Recarga, new object()));
+        cut.Find("h2").TextContent.Trim().Should().Be("Alerta crítica");
+        cut.FindAll("select")[0].Change(CentroId.ToString());
+        var modal = cut.FindComponent<AlertaCriticaModal>().Instance;
+
+        _mediator.Alerta = pendiente with { Texto = "Otra" };
+        cut.Render(p => p.Add(c => c.Recarga, new object()));
+
+        cut.FindComponent<AlertaCriticaModal>().Instance.Should().BeSameAs(modal);
+        _mediator.Enviados.OfType<ObtenerAlertaCriticaQuery>().Should().HaveCount(2, "con el modal abierto no se vuelve a preguntar");
+        cut.Find(".modal-pie .boton-primario").Click();
+        _mediator.Enviados.OfType<CrearIncidenciaCommand>().Should().ContainSingle().Which.CentroId.Should().Be(CentroId);
+    }
+
+    [Fact]
     public void Un_Gestor_Cae_ve_el_aviso_pero_no_el_modal()
     {
         _mediator.Alerta = _mediator.Alerta with { PuedeResolver = false };

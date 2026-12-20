@@ -28,12 +28,15 @@ namespace CaeManager.Web.Services;
 /// sin necesitar un <c>HttpContext</c> activo, que es justo lo que no existe
 /// mientras el temporizador de fondo corre entre peticiones.
 ///
-/// Solo muta estado en memoria (<see cref="ClienteActivoSeleccionado.Invalidar"/>)
-/// — nunca navega ni cierra el circuito desde aquí: <c>NavigationManager</c>
-/// y cualquier operación que dispare un render tienen afinidad con el
-/// renderer del circuito, y llamarlas desde un temporizador en segundo plano
-/// arriesgaría una excepción de hilo peor que el hueco que se cierra. La
-/// próxima interacción del usuario (click, navegación, envío de formulario)
+/// Muta estado en memoria (<see cref="ClienteActivoSeleccionado.Invalidar"/>) y
+/// se lo dice a <see cref="CoordinadorDeRelectura"/> — nunca navega ni cierra el
+/// circuito desde aquí: <c>NavigationManager</c> y cualquier operación que
+/// dispare un render tienen afinidad con el renderer del circuito, y llamarlas
+/// desde un temporizador en segundo plano arriesgaría una excepción de hilo.
+/// Quien oculta la página es <c>AccesoRetirado</c>, en su despachador: con una
+/// denegación comprobada la vuelve a pedir entera; si la selección no se ha
+/// podido comprobar, la deja bloqueada hasta que la persona la actualice.
+/// Una petición que llegue antes de ese bloqueo
 /// ya despacha su Query con la selección invalidada: el Tenant
 /// propietario retirado deja de resolverse y <c>TenantActual</c> cae al Tenant
 /// de origen del usuario, igual que el resto de
@@ -48,8 +51,8 @@ namespace CaeManager.Web.Services;
 /// puertas que preguntan al principal directamente (<c>[Authorize(Roles = …)]</c>,
 /// <c>IsInRole</c>) NO pasan por ese método y siguen viendo el rol de la
 /// cartera hasta que el circuito se renegocia: las escrituras y el alcance de
-/// datos ya no dependen de ellas, pero lo que esas puertas dejan pintar o
-/// navegar dentro del circuito sí, y eso sigue abierto.
+/// datos ya no dependen de ellas, y lo que esas puertas dejan pintar queda
+/// oculto por el bloqueo de la página.
 ///
 /// Segunda razón de ser, añadida tras el hallazgo de Módulo 1 (CI, 1 de 3 en
 /// <c>SeleccionSobreviveAlCircuitoTests</c>): <c>OnCircuitOpenedAsync</c>
@@ -85,7 +88,7 @@ namespace CaeManager.Web.Services;
 /// que no es el del circuito) y vuelve a lanzar al repetirla una sola vez en el
 /// acto, no se puede afirmar que el Workspace operativo derivado siga autorizado y
 /// se invalida la selección, con un aviso en el log que solo lleva el tipo de la
-/// excepción. Un «no» de la comprobación no se repite. Dentro de la comprobación,
+/// excepción; la página se oculta, pero no se recarga sola (<see cref="EstadoDeLaSeleccion.SinComprobar"/>). Un «no» de la comprobación no se repite. Dentro de la comprobación,
 /// solo el cierre del circuito (su token cancelado o la
 /// <see cref="PuertaAccesoDatos"/> cerrada) termina el ciclo sin invalidar nada.
 /// </summary>
@@ -101,7 +104,8 @@ public class RevalidacionCircuitoActivoHandler(
     IOptions<IntervalosRevalidacionOptions> intervalos,
     ILogger<RevalidacionCircuitoActivoHandler> logger,
     TimeProvider? reloj = null,
-    RegistroSeleccionVigente? registroSeleccionVigente = null) : CircuitHandler, IAsyncDisposable
+    RegistroSeleccionVigente? registroSeleccionVigente = null,
+    CoordinadorDeRelectura? coordinadorDeRelectura = null) : CircuitHandler, IAsyncDisposable
 {
     /// <summary>
     /// Intervalo por defecto de la revalidación del circuito (invariante I3 del contrato del
@@ -227,18 +231,20 @@ public class RevalidacionCircuitoActivoHandler(
         if (clienteActivoSeleccionado.TenantIdSeleccionado is not { } tenantSeleccionado)
             return; // Sin Workspace operativo derivado activo, nada que revalidar.
 
-        bool sigueAutorizado;
+        EstadoDeLaSeleccion estado;
         for (var intento = 1; ; intento++)
         {
             try
             {
                 // Serializa con el DbContext scoped del renderizado. Una puerta
                 // cerrada indica que el circuito se está cerrando.
-                sigueAutorizado = await puertaAccesoDatos.EjecutarAsync(async () =>
+                estado = await puertaAccesoDatos.EjecutarAsync(async () =>
                     await RevalidacionClienteActivoMiddleware.SigueAutorizadoAsync(
                         clienteActivoSeleccionado, currentUserService, dbContext, operacionesContext, sesionPrivilegiadaActual,
                         tenantSeleccionado, cancellationToken)
-                    && !await ElEncargoDelCircuitoDejoDeElevarAsync(), cancellationToken);
+                    && !await ElEncargoDelCircuitoDejoDeElevarAsync(), cancellationToken)
+                    ? EstadoDeLaSeleccion.Vigente
+                    : EstadoDeLaSeleccion.Denegada;
                 break;
             }
             catch (Exception) when (cancellationToken.IsCancellationRequested || puertaAccesoDatos.Cerrada)
@@ -255,13 +261,21 @@ public class RevalidacionCircuitoActivoHandler(
                 // El mensaje de la excepción puede contener datos de la consulta.
                 logger.LogWarning("No se pudo revalidar el Workspace operativo derivado del circuito ({TipoError}); se invalida la selección.",
                     ex.GetType().Name);
-                sigueAutorizado = false;
+                estado = EstadoDeLaSeleccion.SinComprobar;
                 break;
             }
         }
 
-        if (!sigueAutorizado && clienteActivoSeleccionado is ClienteActivoSeleccionado seleccion)
+        if (estado == EstadoDeLaSeleccion.Vigente || clienteActivoSeleccionado is not ClienteActivoSeleccionado seleccion) return;
+
+        try
+        {
+            coordinadorDeRelectura?.AlRevalidarLaSeleccion(estado);
+        }
+        finally
+        {
             seleccion.Invalidar();
+        }
     }
 
     /// <summary>

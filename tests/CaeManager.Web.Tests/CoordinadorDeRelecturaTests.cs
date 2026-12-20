@@ -41,6 +41,9 @@ public class CoordinadorDeRelecturaTests : BunitContext
             { "del Tenant entero a un conjunto", TenantEntero(), Cartera(A, B, C), false },
             { "del Tenant entero a sin recorte", TenantEntero(), entera, true },
             { "de sin recorte al Tenant entero", entera, TenantEntero(), false },
+            { "otra cuenta con el mismo alcance", entera, entera with { Usuario = A }, false },
+            { "otro Tenant de origen con el mismo alcance", entera, entera with { TenantDeOrigen = A }, false },
+            { "otro rol con el mismo alcance", entera with { Rol = "DireccionCae" }, entera with { Rol = "Consulta" }, false },
             { "otro Tenant", entera, entera with { Tenant = A }, false },
             { "otra Asignación de Operación", entera, entera with { Operacion = A }, false },
             { "otra Sesión Privilegiada", entera, entera with { SesionPrivilegiada = A }, false },
@@ -144,6 +147,24 @@ public class CoordinadorDeRelecturaTests : BunitContext
         lector.Lecturas.Should().Equal([false, true]);
     }
 
+    [Fact]
+    public async Task Entre_dos_comprobaciones_seguidas_pasa_el_intervalo_minimo_y_lo_que_llega_entretanto_va_en_la_misma()
+    {
+        var reloj = new RelojParado();
+        var (coordinador, lector) = CoordinadorDePrueba.Crear(reloj: reloj);
+        await PedirAsync(coordinador, () => { });
+        reloj.Esperas.Should().BeEmpty("la primera no espera a nada");
+
+        var segunda = PedirAsync(coordinador, () => { });
+        coordinador.AnotarAviso();
+
+        lector.Lecturas.Should().HaveCount(2, "la segunda comprobación espera");
+        reloj.Esperas.Should().Equal(CoordinadorDeRelectura.IntervaloMinimo);
+        reloj.Vencer();
+        (await segunda).Should().BeTrue();
+        lector.Lecturas.Should().HaveCount(3, "los dos avisos se comprueban juntos");
+    }
+
     // ── Huella inicial ─────────────────────────────────────────────────────
 
     [Fact]
@@ -171,7 +192,61 @@ public class CoordinadorDeRelecturaTests : BunitContext
         if (porElCicloDelCircuito) seleccion.Retirar();
         else (await PedirAsync(coordinador, () => { })).Should().BeFalse();
 
-        coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar, "recargar sola podría repetirse sin fin");
+        coordinador.Situacion.Should().Be(SituacionDeRelectura.Bloqueado, "se oculta, pero recargar sola podría repetirse sin fin");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_retirada_tras_fallar_la_huella_inicial_oculta_la_pagina_sin_recargarla_sola(bool porElCicloDelCircuito)
+    {
+        PrepararPantalla();
+        var bloqueada = JSInterop.SetupModule("./js/acceso-retirado.js").SetupVoid("bloquear", _ => true);
+        bloqueada.SetVoidResult();
+        var seleccion = new SeleccionRetirable();
+        var lector = new LectorDeHuellaDePrueba { Fallo = new InvalidOperationException("sin conexión") };
+        using var coordinador = new CoordinadorDeRelectura(
+            lector, new PuertaAccesoDatos(), seleccion, NullLogger<CoordinadorDeRelectura>.Instance);
+        await coordinador.GuardarHuellaInicialAsync();
+        Services.AddScoped(_ => coordinador);
+        var cut = Render<AccesoRetirado>();
+        lector.Fallo = null;
+        await PedirAsync(coordinador, () => { });
+        cut.FindAll(".acceso-retirado").Should().BeEmpty("sin huella, pero con la selección autorizada, solo se dice");
+
+        lector.Huella = LectorDeHuellaDePrueba.Entera with { Autorizada = false };
+        if (porElCicloDelCircuito) seleccion.Retirar();
+        else (await PedirAsync(coordinador, () => { })).Should().BeFalse();
+
+        cut.WaitForAssertion(() => bloqueada.Invocations.Should().ContainSingle());
+        cut.Find(".acceso-retirado").TextContent.Should().Contain("Hay que actualizar la página").And.Contain("Actualizar");
+        Historial().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Una_seleccion_que_no_se_pudo_comprobar_bloquea_y_la_retirada_posterior_no_recarga()
+    {
+        var seleccion = new SeleccionRetirable();
+        var (coordinador, _) = CoordinadorDePrueba.Crear(seleccion);
+
+        coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Vigente);
+        coordinador.Situacion.Should().Be(SituacionDeRelectura.AlDia);
+        coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.SinComprobar);
+        seleccion.Retirar();
+
+        coordinador.Situacion.Should().Be(SituacionDeRelectura.Bloqueado, "un fallo no es una denegación");
+    }
+
+    [Fact]
+    public void La_huella_se_guarda_despues_de_fijar_la_seleccion_del_circuito()
+    {
+        var programa = SinComentarios(File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs")));
+        programa.Should().Contain("AddScoped<CircuitHandler, CaeManager.Web.Services.HuellaDelCircuitoHandler>");
+
+        // Blazor ordena los handlers por Order; el que fija la selección no lo cambia.
+        new HuellaDelCircuitoHandler(CoordinadorDePrueba.Crear().Coordinador).Order.Should().BeGreaterThan(0);
+        typeof(RevalidacionCircuitoActivoHandler).GetProperty("Order")!.DeclaringType
+            .Should().Be<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>();
     }
 
     [Fact]
@@ -267,6 +342,10 @@ public class CoordinadorDeRelecturaTests : BunitContext
 
         cut.WaitForAssertion(() => bloqueada.Invocations.Should().ContainSingle());
         Historial().Should().HaveCount(previas, "primero se oculta y después se navega");
+        var bloqueo = cut.Find(".acceso-retirado");
+        (bloqueo.GetAttribute("role"), bloqueo.GetAttribute("aria-modal")).Should().Be(("alertdialog", "true"),
+            "es lo que reconoce hayDialogoModalAbierto: sin ello, los atajos globales siguen actuando por debajo");
+        bloqueo.GetAttribute("aria-label").Should().Be("Tu acceso ha cambiado");
         var enlace = cut.Find(".acceso-retirado a");
         enlace.GetAttribute("href").Should().EndWith("comunicaciones?conversacion=1", "con el fragmento no se pediría la página");
         enlace.GetAttribute("data-enhance-nav").Should().Be("false");
@@ -347,6 +426,30 @@ public class CoordinadorDeRelecturaTests : BunitContext
         while (dir is not null && !File.Exists(Path.Combine(dir, "CaeManager.slnx")))
             dir = Path.GetDirectoryName(dir);
         return dir ?? throw new InvalidOperationException("No se encontró la raíz del repositorio.");
+    }
+
+    /// <summary>El tiempo no pasa: las esperas vencen cuando lo dice el caso.</summary>
+    private sealed class RelojParado : TimeProvider
+    {
+        private Action? _vencer;
+
+        public List<TimeSpan> Esperas { get; } = [];
+        public override long GetTimestamp() => 0;
+        public void Vencer() => _vencer!();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Esperas.Add(dueTime);
+            _vencer = () => callback(state);
+            return new Parado();
+        }
+
+        private sealed class Parado : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class SeleccionRetirable : ITenantActual, IAvisoSeleccionRetirada

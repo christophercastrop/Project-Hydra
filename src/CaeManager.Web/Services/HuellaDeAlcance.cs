@@ -6,27 +6,34 @@ using CaeManager.Application.Tenants;
 namespace CaeManager.Web.Services;
 
 /// <summary>
-/// Con qué alcance se pintó lo que enseña un circuito: la selección de organización, el papel activo, si Outbound está
-/// cerrado por el Producto Contratado y la cobertura de la Asignación de Cartera. No autoriza nada: es una foto de lo que ya
-/// deciden los servicios de alcance, para saber si la persona ha perdido algo desde entonces (<see cref="CubreA"/>).
+/// Para quién y con qué alcance se pintó lo que enseña un circuito: la cuenta, su Tenant de origen y su rol efectivo, la
+/// selección de organización, el papel activo, si Outbound está cerrado por el Producto Contratado y la cobertura de la
+/// Asignación de Cartera. No autoriza nada: es una foto de lo que ya deciden los servicios de alcance, para saber si la
+/// persona ha perdido algo desde entonces (<see cref="CubreA"/>).
 /// </summary>
-/// <param name="Autorizada">La selección sigue autorizada; sin selección, siempre.</param>
+/// <param name="Autorizada">
+/// La selección sigue autorizada; sin selección, siempre. Si no lo está, los datos que la siguen no se han leído.
+/// </param>
+/// <param name="Usuario">Un circuito que se reconecta puede traer otra cuenta.</param>
 /// <param name="Clientes">
 /// Clientes empresariales alcanzados; solo cuenta sin <paramref name="SinRecorte"/> ni <paramref name="TenantEntero"/>.
 /// </param>
 public sealed record HuellaDeAlcance(
-    bool Autorizada, Guid? Tenant, Guid? Operacion, Guid? SesionPrivilegiada, PapelActivo Papel, bool OutboundCerrado,
+    bool Autorizada, Guid? Usuario, Guid? TenantDeOrigen, string? Rol, Guid? Tenant, Guid? Operacion, Guid? SesionPrivilegiada, PapelActivo Papel, bool OutboundCerrado,
     bool SinRecorte, bool TenantEntero, IReadOnlySet<Guid> Clientes)
 {
     /// <summary>
-    /// Si este alcance es igual o mayor que <paramref name="anterior"/>. Otra selección u otro papel no son ni mayores ni
-    /// menores: no lo cubren, y sin autorización no se cubre nada. La cobertura se ordena como <see cref="CoberturaDeAlcance"/>;
+    /// Si este alcance es igual o mayor que <paramref name="anterior"/>. Otra cuenta, otro rol, otra selección u otro papel no
+    /// son ni mayores ni menores: no lo cubren, y sin autorización no se cubre nada. La cobertura se ordena como <see cref="CoberturaDeAlcance"/>;
     /// dos conjuntos de Clientes empresariales se comparan por inclusión, no por tamaño.
     /// </summary>
     public bool CubreA(HuellaDeAlcance anterior)
     {
         ArgumentNullException.ThrowIfNull(anterior);
         return Autorizada
+            && Usuario == anterior.Usuario
+            && TenantDeOrigen == anterior.TenantDeOrigen
+            && Rol == anterior.Rol
             && Tenant == anterior.Tenant
             && Operacion == anterior.Operacion
             && SesionPrivilegiada == anterior.SesionPrivilegiada
@@ -75,7 +82,15 @@ public sealed class LectorHuellaDeAlcance(
         var autorizada = tenant is not { } seleccionado
             || await RevalidacionClienteActivoMiddleware.SigueAutorizadoAsync(
                 seleccion, usuario, tenants, operaciones, sesionPrivilegiada, seleccionado, CancellationToken.None);
+        var usuarioId = await usuario.ObtenerUsuarioActualIdAsync();
+        var tenantDeOrigen = await usuario.ObtenerTenantOrigenIdAsync();
 
+        // Una denegación es definitiva: si se siguiera leyendo, un fallo posterior la convertiría en «no se ha podido calcular».
+        if (!autorizada)
+            return new HuellaDeAlcance(false, usuarioId, tenantDeOrigen, null, tenant, operacion, sesion, PapelActivo.SinPapel,
+                OutboundCerrado: true, SinRecorte: false, TenantEntero: false, new HashSet<Guid>());
+
+        var rol = await usuario.ObtenerRolEfectivoAsync();
         var papel = await usuario.ObtenerPapelActivoAsync();
         var outboundCerrado = await criterioDeOutbound.CierraPorSoloInboundAsync(papel);
 
@@ -83,7 +98,7 @@ public sealed class LectorHuellaDeAlcance(
         var cobertura = papel == PapelActivo.Inbound
             ? await coberturaInbound.LeerAsync(CancellationToken.None)
             : await CoberturaDeAlcance.LeerAsync(alcance, CancellationToken.None);
-        return new HuellaDeAlcance(autorizada, tenant, operacion, sesion, papel, outboundCerrado,
+        return new HuellaDeAlcance(true, usuarioId, tenantDeOrigen, rol, tenant, operacion, sesion, papel, outboundCerrado,
             cobertura.SinRecorte, cobertura.TenantEntero, cobertura.Clientes.ToHashSet());
     }, puerta.AlCerrarse);
 }

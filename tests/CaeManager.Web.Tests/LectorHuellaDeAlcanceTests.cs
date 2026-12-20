@@ -93,6 +93,26 @@ public class LectorHuellaDeAlcanceTests
             (_circuito.TenantIdSeleccionado, _circuito.SesionPrivilegiadaIdSeleccionada));
     }
 
+    [Fact]
+    public async Task Una_seleccion_denegada_termina_la_lectura_aunque_lo_demas_fuera_a_fallar()
+    {
+        (_circuito.TenantIdSeleccionado, _circuito.SesionPrivilegiadaIdSeleccionada) = (Guid.NewGuid(), Guid.NewGuid());
+        _circuito.FalloAlLeerElPapel = new InvalidOperationException("sin conexión");
+
+        var huella = await Lector().LeerAsync(descartarMemoria: true);
+
+        huella.Autorizada.Should().BeFalse("un fallo posterior no puede convertir la denegación en «no se ha podido calcular»");
+        _circuito.Pasos.Should().NotContain("acceso total");
+    }
+
+    [Fact]
+    public async Task La_huella_dice_de_quien_es()
+    {
+        var huella = await Lector().LeerAsync(descartarMemoria: true);
+
+        (huella.Usuario, huella.TenantDeOrigen, huella.Rol).Should().Be((_circuito.Usuario, _circuito.TenantDeOrigen, "Consulta"));
+    }
+
     private sealed class Circuito : IAlcanceDatosService, IInvalidadorAlcance, IMemoPorContexto, IClienteActivoSeleccionado,
         ICurrentUserService, ICriterioDeOutbound, ISesionPrivilegiadaActual, ILectorCoberturaInbound
     {
@@ -103,6 +123,9 @@ public class LectorHuellaDeAlcanceTests
         public IReadOnlyList<Guid> Clientes { get; } = [Guid.NewGuid(), Guid.NewGuid()];
         public PapelActivo Papel { get; set; } = PapelActivo.Outbound;
         public bool OutboundCerrado { get; set; }
+        public Exception? FalloAlLeerElPapel { get; set; }
+        public Guid Usuario { get; } = Guid.NewGuid();
+        public Guid TenantDeOrigen { get; } = Guid.NewGuid();
         public Guid? TenantIdSeleccionado { get; set; }
         public Guid? AsignacionOperacionIdSeleccionada => null;
         public Guid? SesionPrivilegiadaIdSeleccionada { get; set; }
@@ -122,7 +145,8 @@ public class LectorHuellaDeAlcanceTests
         public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
             Leer<IReadOnlyList<Guid>?>("conjunto", Clientes);
 
-        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(Papel);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() =>
+            FalloAlLeerElPapel is { } fallo ? Task.FromException<PapelActivo>(fallo) : Task.FromResult(Papel);
         public Task<bool> AdmiteOutboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(!OutboundCerrado);
         public Task<bool> CierraPorSoloInboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(OutboundCerrado);
 
@@ -135,10 +159,10 @@ public class LectorHuellaDeAlcanceTests
             return Task.FromResult<SesionPrivilegiadaActiva?>(null);
         }
 
-        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Usuario);
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(null);
-        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
-        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("Consulta");
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(TenantDeOrigen);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
 
         /// <summary>Como el pipeline: el ámbito de Inbound solo está abierto mientras dura la petición.</summary>

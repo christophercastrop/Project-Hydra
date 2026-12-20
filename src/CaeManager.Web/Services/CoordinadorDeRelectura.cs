@@ -12,8 +12,22 @@ public enum SituacionDeRelectura
     /// <summary>No se pudo comprobar el alcance: se conserva lo que había y se dice, hasta que se recargue la página.</summary>
     SinCargar,
 
-    /// <summary>La persona ha perdido alcance o selección: no se relee nada más en este circuito.</summary>
-    Retirado
+    /// <summary>La persona ha perdido alcance o selección: se oculta todo, no se relee nada más y la página se recarga.</summary>
+    Retirado,
+
+    /// <summary>
+    /// Se oculta todo como en <see cref="Retirado"/>, pero la página solo se recarga si la persona lo pide: no se sabe si la
+    /// selección sigue autorizada, o la denegación no viene de una huella autorizada y recargar sola podría repetirse sin fin.
+    /// </summary>
+    Bloqueado
+}
+
+/// <summary>Lo que dice una comprobación de la selección del circuito. Un fallo no es una denegación.</summary>
+public enum EstadoDeLaSeleccion
+{
+    Vigente,
+    Denegada,
+    SinComprobar
 }
 
 /// <summary>
@@ -22,14 +36,15 @@ public enum SituacionDeRelectura
 /// cada relectura, la vuelve a calcular sin memoria:
 /// <list type="bullet">
 /// <item>igual o mayor: se guarda la nueva y se relee;</item>
-/// <item>menor: no se relee y la página entera se vuelve a pedir (<c>AccesoRetirado</c>);</item>
+/// <item>menor, o de otra cuenta: no se relee, se oculta todo y la página entera se vuelve a pedir (<c>AccesoRetirado</c>);</item>
 /// <item>sin poder calcularla: no se relee y se avisa (<c>BandaCambiosSinCargar</c>), sin reintentos.</item>
 /// </list>
 ///
 /// <para>
 /// <b>Un alcance calculado antes de un aviso no vale para releer por él.</b> Cada aviso se anota al recibirlo
 /// (<see cref="AnotarAviso"/>) y la comprobación solo sirve si no ha llegado otro desde que empezó. Varias pantallas con el
-/// mismo aviso comparten la comprobación.
+/// mismo aviso comparten la comprobación, y entre dos seguidas pasan al menos <see cref="IntervaloMinimo"/>: una ráfaga que no
+/// cesa retrasa la relectura, pero no satura la base.
 /// </para>
 ///
 /// <para>
@@ -39,9 +54,12 @@ public enum SituacionDeRelectura
 /// </summary>
 public sealed class CoordinadorDeRelectura : IDisposable
 {
+    public static readonly TimeSpan IntervaloMinimo = TimeSpan.FromMilliseconds(250);
+
     private readonly ILectorHuellaDeAlcance _lector;
     private readonly PuertaAccesoDatos _puerta;
     private readonly ILogger<CoordinadorDeRelectura> _registro;
+    private readonly TimeProvider _reloj;
     private readonly IAvisoSeleccionRetirada? _avisoRetirada;
     private readonly SemaphoreSlim _turno = new(1, 1);
     private readonly object _cerrojo = new();
@@ -50,10 +68,13 @@ public sealed class CoordinadorDeRelectura : IDisposable
     private long _avisos;
     private long _avisosComprobados = -1;
     private bool _comprobacionValida;
+    private long? _finDeLaUltima;
 
     public CoordinadorDeRelectura(
-        ILectorHuellaDeAlcance lector, PuertaAccesoDatos puerta, ITenantActual tenantActual, ILogger<CoordinadorDeRelectura> registro)
+        ILectorHuellaDeAlcance lector, PuertaAccesoDatos puerta, ITenantActual tenantActual, ILogger<CoordinadorDeRelectura> registro,
+        TimeProvider? reloj = null)
     {
+        _reloj = reloj ?? TimeProvider.System;
         _lector = lector;
         _puerta = puerta;
         _registro = registro;
@@ -111,7 +132,7 @@ public sealed class CoordinadorDeRelectura : IDisposable
         // Entre el fin de la comprobación y este punto, ya en el despachador, puede haber llegado otro aviso.
         while (Volatile.Read(ref _avisosComprobados) != AvisosAnotados);
 
-        if (Situacion == SituacionDeRelectura.Retirado) return false;
+        if (Situacion >= SituacionDeRelectura.Retirado) return false;
         await releer();
         return true;
     }
@@ -121,12 +142,14 @@ public sealed class CoordinadorDeRelectura : IDisposable
         await _turno.WaitAsync();
         try
         {
-            while (Situacion != SituacionDeRelectura.Retirado)
+            while (Situacion < SituacionDeRelectura.Retirado)
             {
-                var avisos = AvisosAnotados;
-                if (_avisosComprobados == avisos) return _comprobacionValida;
+                if (_avisosComprobados == AvisosAnotados) return _comprobacionValida;
+                await EsperarElIntervaloAsync();
 
+                var avisos = AvisosAnotados;
                 var valida = await CompararAsync();
+                _finDeLaUltima = _reloj.GetTimestamp();
                 if (avisos != AvisosAnotados) continue;
 
                 _comprobacionValida = valida;
@@ -142,14 +165,15 @@ public sealed class CoordinadorDeRelectura : IDisposable
         }
     }
 
+    private async Task EsperarElIntervaloAsync()
+    {
+        if (_finDeLaUltima is not { } fin || IntervaloMinimo - _reloj.GetElapsedTime(fin) is not { Ticks: > 0 } falta) return;
+        // Con el circuito cerrándose se sigue sin esperar: la lectura encuentra la puerta cerrada.
+        await Task.Delay(falta, _reloj, _puerta.AlCerrarse).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
     private async Task<bool> CompararAsync()
     {
-        if (_huella is not { } anterior)
-        {
-            Pasar(SituacionDeRelectura.SinCargar);
-            return false;
-        }
-
         HuellaDeAlcance actual;
         try
         {
@@ -161,6 +185,13 @@ public sealed class CoordinadorDeRelectura : IDisposable
             if (_puerta.Cerrada) return false;
             RegistrarFallo(excepcion);
             Pasar(SituacionDeRelectura.SinCargar);
+            return false;
+        }
+
+        if (_huella is not { } anterior)
+        {
+            if (actual.Autorizada) Pasar(SituacionDeRelectura.SinCargar);
+            else AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
             return false;
         }
 
@@ -179,10 +210,19 @@ public sealed class CoordinadorDeRelectura : IDisposable
     /// recargar sola podría repetirse sin fin.
     /// </summary>
     private static SituacionDeRelectura AlPerderAlcanceDesde(HuellaDeAlcance? anterior) =>
-        anterior is { Autorizada: true } ? SituacionDeRelectura.Retirado : SituacionDeRelectura.SinCargar;
+        anterior is { Autorizada: true } ? SituacionDeRelectura.Retirado : SituacionDeRelectura.Bloqueado;
 
-    /// <summary>El ciclo del circuito retiró la selección.</summary>
-    private void AlRetirarseLaSeleccion(Guid retirado) => Pasar(AlPerderAlcanceDesde(_huella));
+    /// <summary>
+    /// Lo que ha comprobado el ciclo del circuito (<see cref="RevalidacionCircuitoActivoHandler"/>). Se llama antes de retirar
+    /// la selección: una que no se pudo comprobar bloquea, y la retirada que viene detrás ya no la convierte en recarga.
+    /// </summary>
+    public void AlRevalidarLaSeleccion(EstadoDeLaSeleccion estado)
+    {
+        if (estado == EstadoDeLaSeleccion.Denegada) Pasar(AlPerderAlcanceDesde(_huella));
+        else if (estado == EstadoDeLaSeleccion.SinComprobar) Pasar(SituacionDeRelectura.Bloqueado);
+    }
+
+    private void AlRetirarseLaSeleccion(Guid retirado) => AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
 
     /// <summary>La situación solo empeora: se sale de ella recargando la página, que abre otro circuito.</summary>
     private void Pasar(SituacionDeRelectura situacion)

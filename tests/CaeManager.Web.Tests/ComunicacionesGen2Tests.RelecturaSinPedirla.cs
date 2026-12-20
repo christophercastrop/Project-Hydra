@@ -1,6 +1,12 @@
 using Bunit;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Comunicaciones.AlertasCriticas;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
@@ -49,6 +55,121 @@ public partial class ComunicacionesGen2Tests
         await RecibirMensajeAsync(cut, Guid.NewGuid());
 
         cut.WaitForAssertion(() => cut.FindAll(".bandeja-centro-titulo h2").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task Una_denegacion_del_hilo_abierto_lo_cierra_sin_volver_a_preguntar()
+    {
+        var (escenario, actual, _) = HiloAbierto();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        var id = actual()!.Id;
+        var lecturas = 0;
+        escenario.Interceptar = p => p is not ObtenerConversacionPorIdQuery ? null
+            : ++lecturas == 1 ? Task.FromResult<object?>(null)
+            : Task.FromException<object?>(new InvalidOperationException("sin conexión"));
+
+        await RecibirMensajeAsync(cut, Guid.NewGuid());
+
+        lecturas.Should().Be(1, "repetir la pregunta podría fallar y dejar a la vista un hilo ya denegado");
+        cut.FindAll(".bandeja-centro-titulo h2").Should().BeEmpty();
+        cut.FindComponents<UnifiedTimeline>().Should().BeEmpty();
+        Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain(id.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Releer_un_hilo_que_ha_cambiado_no_desmonta_la_nota_interna_ni_la_respuesta_a_medias(bool fallaLaPrimeraLectura)
+    {
+        var (escenario, actual, cambiar) = HiloAbierto();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await cut.Find(".composer-correo textarea").InputAsync(new ChangeEventArgs { Value = "Respuesta a medias" });
+        await cut.Find(".composer-nota-interna textarea").InputAsync(new ChangeEventArgs { Value = "Nota a medias" });
+        var nota = cut.FindComponent<ComposerNotaInterna>().Instance;
+        var respuesta = cut.FindComponent<ComposerBar>().Instance;
+        int AlertasPedidas() => mediador.Enviados.OfType<ObtenerAlertaCriticaQuery>().Count();
+        var alertas = AlertasPedidas();
+        cambiar(actual()! with { Prioridad = PrioridadConversacion.Urgente });
+        if (fallaLaPrimeraLectura)
+        {
+            var lecturas = 0;
+            var anterior = escenario.Interceptar;
+            escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery && ++lecturas == 1
+                ? Task.FromException<object?>(new InvalidOperationException("sin conexión"))
+                : anterior(p);
+        }
+
+        await RecibirMensajeAsync(cut, Guid.NewGuid());
+
+        cut.FindComponent<ComposerBar>().Instance.Should().BeSameAs(respuesta);
+        cut.FindComponent<CabeceraConversacion>().Instance.Detalle.Prioridad.Should().Be(PrioridadConversacion.Urgente);
+        cut.FindComponent<ComposerNotaInterna>().Instance.Should().BeSameAs(nota);
+        nota.TieneTextoSinGuardar.Should().BeTrue();
+        respuesta.Texto.Should().Be("Respuesta a medias");
+        AlertasPedidas().Should().Be(alertas + 1, "un mensaje nuevo puede haber traído una alerta crítica");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Elegir_otro_Centro_mientras_se_revisa_el_hilo_deja_solo_lo_del_ultimo(bool cambiaElCliente)
+    {
+        var (escenario, _, cambiar) = HiloAbierto();
+        var conversacion = escenario.Conversaciones[0];
+        var centroSurId = Guid.NewGuid();
+        Func<object, Task<object?>?> centros = p => p switch
+        {
+            ObtenerCentrosParaSelectorQuery => Ya(new List<CentroSelectorDto>
+            {
+                new(CentroNorteId, "Centro Norte", ClienteRefrielectric.RazonSocial, ClienteRefrielectric.RazonSocial),
+                new(centroSurId, "Centro Sur", ClienteRefrielectric.RazonSocial, ClienteRefrielectric.RazonSocial)
+            }),
+            ObtenerFormatosRequeridosCentroQuery q => Ya(q.CentroId == centroSurId ? "SUR" : "NORTE"),
+            _ => null
+        };
+        var hilo = escenario.Interceptar;
+        escenario.Interceptar = p => centros(p) ?? hilo(p);
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        cut.WaitForAssertion(() => cut.FindAll(".composer-correo-prellenados select").Should().ContainSingle());
+        var enCurso = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? enCurso.Task : centros(p);
+        var aviso = RecibirMensajeAsync(cut, Guid.NewGuid());
+        cut.WaitForAssertion(() => DetallesPedidos(mediador, conversacion.Id).Should().Be(2));
+
+        var norte = cut.Find(".composer-correo-prellenados select").ChangeAsync(new ChangeEventArgs { Value = CentroNorteId.ToString() });
+        var sur = cut.Find(".composer-correo-prellenados select").ChangeAsync(new ChangeEventArgs { Value = centroSurId.ToString() });
+        var despues = cambiaElCliente ? DetalleConEbro(conversacion) : DetalleDe(conversacion);
+        cambiar(despues);
+        enCurso.SetResult(despues);
+        await Task.WhenAll(aviso, norte, sur);
+
+        cut.FindComponent<ComposerBar>().Instance.Texto.Should().Be(cambiaElCliente ? "" : "SUR");
+        Services.GetRequiredService<ToastService>().Mensajes
+            .Count(m => m.Mensaje.StartsWith("La conversación se ha actualizado mientras"))
+            .Should().Be(cambiaElCliente ? 1 : 0, "solo avisa la petición vigente");
+    }
+
+    [Fact]
+    public async Task Salir_de_la_pagina_durante_la_revision_del_hilo_no_empieza_otra_carga()
+    {
+        var (escenario, actual, _) = HiloAbierto();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        var enCurso = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var id = actual()!.Id;
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? enCurso.Task : null;
+        var aviso = RecibirMensajeAsync(cut, Guid.NewGuid());
+        cut.WaitForAssertion(() => DetallesPedidos(mediador, id).Should().Be(2));
+        var enviadas = mediador.Enviados.Count;
+
+        await cut.Instance.DisposeAsync();
+        enCurso.SetException(new OperationCanceledException());
+        await aviso;
+
+        mediador.Enviados.Should().HaveCount(enviadas);
     }
 
     [Fact]

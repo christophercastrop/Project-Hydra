@@ -30,6 +30,9 @@
     /// <summary>Asunto de la conversación: subtítulo del modal y contexto de la descripción de la Incidencia.</summary>
     [Parameter] public string? Asunto { get; set; }
 
+    /// <summary>Con otro valor para la misma conversación se vuelve a preguntar si hay alerta: un mensaje nuevo puede traerla.</summary>
+    [Parameter] public object? Recarga { get; set; }
+
     private AlertaCriticaDto? _alerta;
     private IReadOnlyList<CentroSelectorDto> _centros = [];
     private IReadOnlyList<TrabajadorSelectorDto> _trabajadores = [];
@@ -38,12 +41,22 @@
     private string? _error;
 
     private Guid _cargada;
+    private object? _recargaCargada;
+
+    private bool HayQueDecidir => _alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true };
 
     protected override async Task OnParametersSetAsync()
     {
-        // Solo cambia de conversación recarga: un Asunto que se refresca no debe desmontar el modal ni borrar lo elegido.
+        // Un Asunto que se refresca no recarga, y nada desmonta el modal abierto ni borra lo elegido en él.
         var id = ConversacionId;
-        if (id == _cargada) return;
+        var recarga = !ReferenceEquals(Recarga, _recargaCargada);
+        _recargaCargada = Recarga;
+        if (id == _cargada)
+        {
+            if (recarga && !HayQueDecidir) await VolverAPreguntarAsync(id);
+            return;
+        }
+
         _cargada = id;
         _alerta = null;
         _error = null;
@@ -52,6 +65,23 @@
         _alerta = alerta;
         if (alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true })
             await CargarListasAsync(id);
+    }
+
+    private async Task VolverAPreguntarAsync(Guid id)
+    {
+        AlertaCriticaDto? alerta;
+        try
+        {
+            alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+        }
+        catch (Exception)
+        {
+            return; // Se conserva lo que había: el próximo cambio del hilo vuelve a preguntar.
+        }
+
+        if (ConversacionId != id || HayQueDecidir) return;
+        _alerta = alerta;
+        if (HayQueDecidir) await CargarListasAsync(id);
     }
 
     private async Task CargarListasAsync(Guid id)
