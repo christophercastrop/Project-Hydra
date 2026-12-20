@@ -399,9 +399,9 @@ public class PrimerAccesoTecGateTests : BunitContext
     [InlineData("guardada", "Has continuado sin autorizar")]
     [InlineData("rechazada", "No se ha guardado tu respuesta")]
     [InlineData("incierta", "No hemos podido confirmar el resultado")]
-    public async Task Si_llega_a_Quien_lee_mis_documentos_mientras_guarda_la_ventana_sigue_hasta_decir_en_que_quedo(string respuesta, string mensaje)
+    public async Task Si_llega_a_Quien_lee_mis_documentos_mientras_guarda_la_ventana_sigue_y_la_pagina_no_abre_la_otra(string respuesta, string mensaje)
     {
-        // Mutantes: ocultarla por la ruta con la respuesta en curso, que dejaba abrir la otra autorización, o con su motivo sin leer.
+        // Mutantes: ocultarla por la ruta con la respuesta en curso; abrir la otra autorización entretanto; o dejarla al terminar.
         Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
         var enVuelo = _mediador.EnVuelo = new TaskCompletionSource();
         _mediador.Responder = () => respuesta switch
@@ -416,28 +416,74 @@ public class PrimerAccesoTecGateTests : BunitContext
         var pagina = Render<QuienLeeMisDocumentos>();
         ventana.Render();
 
-        // Es modal: mientras está a la vista no se llega al botón de la página.
         ventana.Find("[role=dialog]").GetAttribute("aria-modal").Should().Be("true");
-        pagina.FindAll("[role=dialog]").Should().BeEmpty();
+        pagina.Find(".ql-autorizacion button").HasAttribute("disabled").Should().BeTrue();
+        // Una pulsación que ya venía de camino cuando se deshabilitó.
+        var autorizar = pagina.FindComponents<Boton>().Single(b => b.Markup.Contains("Autorizar"));
+        await pagina.InvokeAsync(() => autorizar.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+        pagina.FindAll("[role=dialog]").Should().BeEmpty("hay otra respuesta guardándose");
 
         enVuelo.SetResult();
         await guardado;
 
+        ventana.FindAll("[role=dialog]").Should().BeEmpty("terminada la respuesta, en esta página se autoriza a mano");
         if (respuesta == "guardada")
-        {
-            ventana.FindAll("[role=dialog]").Should().BeEmpty();
             Toast().Should().Contain(mensaje);
-        }
-        else
-        {
-            ventana.Find("[role=dialog]").TextContent.Should().Contain(mensaje);
-            Boton(ventana, "Decidir más tarde").Click();
-            ventana.FindAll("[role=dialog]").Should().BeEmpty();
-        }
 
         pagina.Find(".ql-autorizacion button").Click();
         pagina.FindAll("[role=dialog]").Should().ContainSingle("resuelta la primera, la página ya deja autorizar");
         _mediador.Enviados.Should().ContainSingle();
+        if (respuesta == "guardada")
+            return;
+
+        Navegar();
+        ventana.WaitForAssertion(() => ventana.Find("[role=dialog]").TextContent.Should().Contain(mensaje, "el motivo no se pierde"));
+    }
+
+    [Fact]
+    public void Si_se_desecha_mientras_guarda_no_deja_bloqueada_la_otra_via()
+    {
+        // Mutante: no apagar el envío al desecharse; la página no volvería a dejar autorizar.
+        _mediador.EnVuelo = new TaskCompletionSource();
+        var aviso = Services.GetRequiredService<AvisoAutorizacionUnica>();
+        var ventana = Render<PrimerAccesoTecGate>();
+        _ = Boton(ventana, "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
+        aviso.EnvioEnCurso.Should().BeTrue();
+
+        ventana.Instance.Dispose();
+
+        aviso.EnvioEnCurso.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Lo_obligatorio_sin_resolver_solo_lo_libera_una_lectura_favorable_aunque_ya_no_haya_oferta(
+        bool noSePuedeComprobar, bool fallaLaOferta)
+    {
+        // Mutante: no volver a mirar lo obligatorio si la segunda consulta no trae nada que ofrecer.
+        var contratos = new AvisosFalsos();
+        Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
+        _mediador.DebeAceptarTerminos = !noSePuedeComprobar;
+        _mediador.FallosTerminos = noSePuedeComprobar ? int.MaxValue : 0;
+        var cut = RenderInicio();
+        cut.InvokeAsync(contratos.Responder);
+        cut.Render();
+        Dialogos(cut).Should().BeEmpty();
+
+        _mediador.Pendiente = null;
+        _mediador.FallaLaConsulta = fallaLaOferta;
+        Navegar();
+        cut.Render();
+        Dialogos(cut).Should().BeEmpty("sigue sin constar lo obligatorio");
+        _obligatorias.HayAlguna.Should().BeTrue();
+
+        _mediador.DebeAceptarTerminos = false;
+        _mediador.FallosTerminos = 0;
+        Navegar();
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba"));
     }
 
     [Theory]

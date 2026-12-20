@@ -66,7 +66,7 @@
             {
                 if (_panorama.Autorizante is not null)
                 {
-                    <Boton Variante="VarianteBoton.Primario" OnClick="AbrirAutorizacion">@Textos["Autorizar"]</Boton>
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="Aviso.EnvioEnCurso" OnClick="AbrirAutorizacion">@Textos["Autorizar"]</Boton>
                 }
                 else
                 {
@@ -336,6 +336,7 @@
     protected override Task OnInitializedAsync()
     {
         Aviso.PudoCambiar += AlPoderCambiar;
+        Aviso.CambioElEnvio += AlCambiarElEnvio;
         return CargarAsync();
     }
 
@@ -354,10 +355,17 @@
             StateHasChanged();
     });
 
+    private void AlCambiarElEnvio() => _ = InvokeAsync(() =>
+    {
+        if (!_desechado)
+            StateHasChanged();
+    });
+
     public void Dispose()
     {
         _desechado = true;
         Aviso.PudoCambiar -= AlPoderCambiar;
+        Aviso.CambioElEnvio -= AlCambiarElEnvio;
     }
 
     private async Task TrasRetiradaAsync((string Mensaje, bool Exito) resultado)
@@ -534,7 +542,7 @@
 
     private void AbrirAutorizacion()
     {
-        if (_enviando || _cargando)
+        if (_enviando || _cargando || Aviso.EnvioEnCurso)
             return;
 
         _errorAccion = null;

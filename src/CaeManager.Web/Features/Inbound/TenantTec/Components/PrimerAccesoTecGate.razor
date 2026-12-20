@@ -8,10 +8,10 @@
     no haya ninguna pendiente: son decisiones distintas. Si una se abre después, esta se oculta hasta que se cierre.
     Y va antes que los avisos de la página, como el de contrato nuevo del Inicio: mientras consulta o está abierta, cuenta
     en el turno (VentanasObligatorias) y ellos esperan. Si su consulta falla, deja de contar; si lo obligatorio falta
-    o no se puede comprobar, sigue contando y lo vuelve a mirar en la siguiente navegación.
+    o no se puede comprobar, sigue contando hasta que una lectura posterior diga que ya no falta, haya o no algo que ofrecer.
 
     En «Quién lee mis documentos» no se enseña, porque esa pantalla ya es donde se autoriza, salvo que la persona llegue allí con
-    su respuesta guardándose: sigue a la vista hasta decir en qué quedó. Al salir de ella se vuelve a consultar.
+    su respuesta guardándose: sigue a la vista hasta que termina, y la página no abre su diálogo. Al salir de ella se vuelve a consultar.
 
     Se consulta al montarse, en cada navegación (una organización puede acreditarse con la sesión abierta), al cerrarse una
     ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
@@ -50,7 +50,6 @@
 
 @code {
     private PrimerAccesoTecDto? _pendiente;
-    private bool _enviando;
     private string? _error;
     // Cerrada sin responder: no se vuelve a abrir en cada navegación de este circuito.
     private bool _cerrada;
@@ -60,10 +59,15 @@
     // Falta saber si hay algo que ofrecer: desde que se monta y en cada consulta, hasta que la última responde o
     // falla. Sigue así mientras lo obligatorio falte o no se pueda comprobar.
     private bool _porSaber = true;
+    // Lo que dijo la última lectura vigente de lo obligatorio. Solo otra lectura favorable lo quita, aunque ya no haya oferta.
+    private bool _quedaLoObligatorio;
     private bool _habiaObligatoria;
     private IAvisoSeleccionRetirada? _avisoRetirada;
 
-    private bool PuedeVerse => !Obligatorias.HayObligatoria && (_enviando || _error is not null || !DondeYaSeAutoriza);
+    private bool PuedeVerse => !Obligatorias.HayObligatoria && (_enviando || !DondeYaSeAutoriza);
+
+    // Compartido con «Quién lee mis documentos», que entretanto no abre la otra vía.
+    private bool _enviando => Aviso.EnvioEnCurso;
 
     private bool DondeYaSeAutoriza => Navegacion.ToBaseRelativePath(Navegacion.Uri).Split('?', '#')[0].Trim('/')
         .Equals("inbound/quien-lee", StringComparison.OrdinalIgnoreCase);
@@ -136,28 +140,34 @@
             return;
         }
 
-        PrimerAccesoTecDto? pendiente;
-        var quedaLoObligatorio = false;
+        PrimerAccesoTecDto? pendiente = null;
         try
         {
             pendiente = await Mediator.Send(new ObtenerPrimerAccesoTecQuery());
-            // Las dos obligatorias van antes; su consulta solo se hace a quien tendría algo que ver aquí.
-            if (pendiente is not null)
-            {
-                quedaLoObligatorio = true;
-                quedaLoObligatorio = await Obligatorias.QuedaAlgunaObligatoriaAsync();
-            }
         }
         catch (Exception ex)
         {
             Registro.LogWarning(ex, "No se pudo comprobar si hay que ofrecer la autorización única en el primer acceso.");
-            pendiente = null;
+        }
+
+        // Las dos obligatorias van antes; su consulta solo se hace a quien tendría algo que ver aquí o si quedaron sin resolver.
+        var queda = pendiente is not null || _quedaLoObligatorio;
+        if (queda)
+        {
+            try
+            {
+                queda = await Obligatorias.QuedaAlgunaObligatoriaAsync();
+            }
+            catch (Exception ex)
+            {
+                Registro.LogWarning(ex, "No se pudo comprobar si queda algo obligatorio antes de la autorización única.");
+            }
         }
 
         if (generacion != _generacion || _cerrada || _desechado)
             return;
-        _porSaber = quedaLoObligatorio;
-        _pendiente = quedaLoObligatorio ? null : pendiente;
+        _porSaber = _quedaLoObligatorio = queda;
+        _pendiente = queda ? null : pendiente;
         if (_pendiente is null)
             _error = null;
         StateHasChanged();
@@ -185,7 +195,7 @@
         if (_enviando || _pendiente is not { } pendiente)
             return;
 
-        _enviando = true;
+        Aviso.MarcarEnvio(true);
         _error = null;
         // Una consulta en vuelo leyó antes de esta respuesta.
         _generacion++;
@@ -203,7 +213,7 @@
         }
         finally
         {
-            _enviando = false;
+            Aviso.MarcarEnvio(false);
         }
 
         // También si no se sabe en qué quedó: la página de debajo relee y enseña lo que haya.
@@ -262,6 +272,7 @@
     public void Dispose()
     {
         _desechado = true;
+        Aviso.MarcarEnvio(false);
         Navegacion.LocationChanged -= AlNavegar;
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
