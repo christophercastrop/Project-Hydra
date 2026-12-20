@@ -52,7 +52,7 @@ public sealed record HuellaDeAlcance(
 /// No se ha podido comprobar si la selección sigue autorizada. Va aparte de los demás fallos de la lectura: la página puede
 /// estar enseñando datos de un Tenant que la persona ya no alcanza, así que se oculta, como hace el ciclo del circuito.
 /// </summary>
-public sealed class SeleccionSinComprobarException(Exception causa) : Exception("No se pudo comprobar la selección.", causa);
+public sealed class SeleccionSinComprobarException(Exception causa) : Exception(null, causa);
 
 /// <summary>Lee la <see cref="HuellaDeAlcance"/> del circuito.</summary>
 public interface ILectorHuellaDeAlcance
