@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
@@ -120,7 +121,13 @@ public partial class ContratoAccesoDetalle
     // crea contratos Activos sin vincular y quitarlos dejaría un contrato ya empezado sin salida. La autoridad es la de
     // VincularTenantContratistaCommand; la pantalla solo ofrece el botón a quien escribe.
     private bool PuedeVincular =>
-        !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
+        _fila is { } f && AdmiteVinculo(f.Contrato);
+
+    private static bool AdmiteVinculo(ContratoAccesoDto contrato) => !contrato.Vinculado
+        && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
+
+    // La búsqueda es por CIF: con DNI o NIE el contrato sigue sin vincular, pero no se ofrece buscar. La invitación al alta no cambia.
+    private bool PuedeBuscarCuenta => PuedeVincular && !ContratoAccesoUi.EsPersonaFisica(_fila?.EmpresaCif);
 
     private bool PuedeInvitar => PuedeVincular && _puedeEscribir
         && _invitacion is { Habilitada: true, PuedeEnviar: true, SinContacto: false }
@@ -171,7 +178,7 @@ public partial class ContratoAccesoDetalle
             _ when !_puedeEscribir => Textos["VincAvisoUnaVez"].Value,
             SalidaDeCorreccion.Finalizar => Textos["VincAvisoCorregir"].Value,
             SalidaDeCorreccion.Eliminar => Textos["VincAvisoCorregirEliminar"].Value,
-            SalidaDeCorreccion.Rechazo => Textos["VincAvisoCorregirRechazo"].Value,
+            SalidaDeCorreccion.Soporte => Textos["VincAvisoCorregirSoporte"].Value,
             _ => Textos["VincAvisoUnaVez"].Value,
         }
         : null;
@@ -436,21 +443,68 @@ public partial class ContratoAccesoDetalle
     /// Vuelve a leer el contrato sin remontar la ficha ni sus formularios. El cajón de condiciones necesita recibir esa lectura
     /// para actualizar los campos y su versión juntos antes de habilitar otro guardado tras un conflicto.
     /// </summary>
-    private async Task RefrescarTrasFalloAsync()
+    private async Task RefrescarTrasFalloAsync() => await ReleerContratoAsync();
+
+    /// <summary>
+    /// Tras un vínculo que no salió: si el contrato ya no lo admite, cierra el diálogo. La invitación solo se vuelve a ofrecer con
+    /// una lectura nueva; si falla, la ficha lo dice en vez de recomendarla con datos anteriores.
+    /// </summary>
+    private async Task RefrescarVinculoAsync()
+    {
+        var lectura = _lecturaFicha;
+        ReiniciarInvitacion();
+        // El cierre lo decide el contrato recibido, aunque después falle la lectura de los nombres.
+        ContratoAccesoDto? recibido = null;
+        var leido = await ReleerContratoAsync(c => recibido = c);
+        if (lectura != _lecturaFicha) return;
+        if (leido == false || (recibido is { } contrato && !AdmiteVinculo(contrato)))
+        {
+            _vinculando = false;
+            ToastService.Mostrar(Textos["VincYaNoProcede"], TonoToast.Advertencia);
+            await CargarAsync();
+            return;
+        }
+
+        EstadoInvitacionAltaTecDto? invitacion = null;
+        var fallo = leido is null;
+        if (!fallo && _puedeEscribir)
+        {
+            try
+            {
+                invitacion = await Mediator.Send(new ObtenerEstadoInvitacionAltaTecQuery(Id));
+            }
+            catch (Exception)
+            {
+                fallo = true;
+            }
+        }
+
+        if (lectura != _lecturaFicha) return;
+        _invitacion = invitacion;
+        _avisoInvitacion = fallo ? Textos["InvErrorLectura"].Value : null;
+    }
+
+    /// <summary>Verdadero si la ficha tiene la lectura nueva, falso si el contrato ya no se ve y nulo si no se pudo saber.</summary>
+    private async Task<bool?> ReleerContratoAsync(Action<ContratoAccesoDto>? alRecibir = null)
     {
         var lectura = _lecturaFicha;
         try
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
-            if (lectura != _lecturaFicha) return;
+            if (lectura != _lecturaFicha) return null;
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id) { IncluirActividades = true });
-            if (contrato is null || lectura != _lecturaFicha) return;
+            if (lectura != _lecturaFicha) return null;
+            if (contrato is null) return false;
+            alRecibir?.Invoke(contrato);
             var ficha = await Resolutor.ResolverFichaAsync(contrato);
-            if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
+            if (lectura != _lecturaFicha) return null;
+            (_fila, _nombresPorParticipacion) = ficha;
+            return true;
         }
         catch (Exception)
         {
             // Se conserva la lectura anterior. Si hubo un conflicto, el cajón mantiene el guardado bloqueado.
+            return null;
         }
     }
 
@@ -475,7 +529,7 @@ public partial class ContratoAccesoDetalle
     private void AccionPrincipal()
     {
         if (!PuedeAbrirDialogo) return;
-        if (PuedeVincular)
+        if (PuedeBuscarCuenta)
             _vinculando = true;
         else
             _renovando = true;
@@ -495,6 +549,8 @@ public partial class ContratoAccesoDetalle
             // Un contrato cerrado ya no se vincula: no habla de una acción que no existe.
             if (!PuedeVincular)
                 return Textos["VincTextoNoVinculado", empresa];
+            if (!PuedeBuscarCuenta)
+                return PuedeInvitar ? Textos["PasoPersonaFisicaTexto", empresa] : Textos["PasoPersonaFisicaSinInvitar"];
             // Quien no puede escribir no ve el botón: la línea explica por qué (maqueta de Vincular, tablero 6).
             if (!_puedeEscribir)
                 return Textos["VincTextoSinPermiso", empresa];

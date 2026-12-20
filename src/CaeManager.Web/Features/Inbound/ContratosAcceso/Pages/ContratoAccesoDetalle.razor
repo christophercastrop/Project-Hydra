@@ -80,17 +80,17 @@
             <Acciones>
                 <SoloConEscritura>
                     @* Un solo primario: «Vincular contrato» mientras no hay vínculo; si además se puede renovar, «Renovar» pasa a secundario. *@
-                    @if (PuedeVincular || PuedeRenovar)
+                    @if (PuedeBuscarCuenta || PuedeRenovar)
                     {
                         <Boton Variante="VarianteBoton.Primario" OnClick="AccionPrincipal">
-                            @if (PuedeVincular)
+                            @if (PuedeBuscarCuenta)
                             {
                                 <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
                             }
-                            @(PuedeVincular ? Textos["VincBotonVincular"] : Textos["AccionRenovar"])
+                            @(PuedeBuscarCuenta ? Textos["VincBotonVincular"] : Textos["AccionRenovar"])
                         </Boton>
                     }
-                    @if (PuedeVincular && PuedeRenovar)
+                    @if (PuedeBuscarCuenta && PuedeRenovar)
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _renovando = true; }">@Textos["AccionRenovar"]</Boton>
                     }
@@ -280,8 +280,9 @@
                             OnRenovado="fecha => SiSigueEnLaFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
 
     <DialogoVincularContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
-                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" OnVinculado="() => SiSigueEnLaFicha(VinculadoAsync)"
-                             OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" OnActualizar="() => SiSigueEnLaFicha(CargarAsync)" />
+                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@(EstadoInvitacion ?? (FaltaContacto ? Textos["InvSinContacto"].Value : null))"
+                             OnVinculado="() => SiSigueEnLaFicha(VinculadoAsync)"
+                             OnFallo="() => SiSigueEnLaFicha(RefrescarVinculoAsync)" OnActualizar="() => SiSigueEnLaFicha(CargarAsync)" />
 
     @if (_editandoFinYNotas && PuedeEditarFinONotas)
     {
