@@ -148,6 +148,37 @@ public partial class ComunicacionesGen2Tests
         cut.FindComponent<ComposerNotaInterna>().Instance.Borrador.Texto.Should().Be("Nota de A.", "es la que se escribe en B");
         cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones.Should().NotBeSameAs(edicionesDeA, "cada apertura tiene las suyas");
     }
+
+    [Fact]
+    public async Task Mientras_se_guarda_una_nota_interna_lo_escrito_despues_se_conserva_y_otro_redactor_no_la_guarda_otra_vez()
+    {
+        var (escenario, _, _) = DosConversacionesDeLaMismaAgenda();
+        var guardado = Retenida();
+        var guardados = 0;
+        escenario.Interceptar = p =>
+        {
+            if (p is not CrearNotaInternaConversacionCommand) return null;
+            guardados++;
+            return guardado.Task;
+        };
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await cut.Find(".composer-nota-interna textarea").InputAsync(new ChangeEventArgs { Value = "Primera nota." });
+        var guardar = cut.Find(".composer-nota-interna button").ClickAsync(new MouseEventArgs());
+        var abierto = cut.FindComponent<ComposerNotaInterna>().Instance;
+
+        // El redactor que se monta al recargar el hilo comparte el borrador con el que está guardando.
+        var remontado = Render<ComposerNotaInterna>(p => p
+            .Add(x => x.ConversacionId, abierto.ConversacionId).Add(x => x.Borrador, abierto.Borrador));
+        remontado.Find("button").HasAttribute("disabled").Should().BeTrue();
+        await remontado.Find("textarea").InputAsync(new ChangeEventArgs { Value = "Segunda nota." });
+        guardado.SetResult(Result.Exito(Guid.NewGuid()));
+        await guardar;
+
+        abierto.Borrador.Texto.Should().Be("Segunda nota.", "solo se vacía lo que se guardó");
+        guardados.Should().Be(1);
+    }
+
     /// <summary>Los otros dos envíos también dicen cuántas respuestas enseñaba el hilo; el acuse automático no cuenta.</summary>
     [Theory]
     [InlineData(false)]

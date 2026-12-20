@@ -47,6 +47,9 @@
     private IdentidadEnConversacion? _identidad;
     private bool _cerrada;
 
+    /// <summary>Cambios ajenos sin atender: los que llegan durante una comprobación se resuelven con una sola más.</summary>
+    private int _avisos;
+
     /// <summary>Número de la última comprobación pedida: una anterior que llega tarde no decide nada.</summary>
     private int _comprobacion;
 
@@ -84,8 +87,28 @@
     // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar, y con el idioma y el contexto de quien mira.
     private void AlCambiar()
     {
-        if (_contextoPropio is { } propio) ExecutionContext.Run(propio, _ => _ = InvokeAsync(ComprobarYActualizarAsync), null);
-        else _ = InvokeAsync(ComprobarYActualizarAsync);
+        if (Interlocked.Increment(ref _avisos) > 1) return;
+        if (_contextoPropio is { } propio) ExecutionContext.Run(propio, _ => _ = InvokeAsync(AtenderAvisosAsync), null);
+        else _ = InvokeAsync(AtenderAvisosAsync);
+    }
+
+    private async Task AtenderAvisosAsync()
+    {
+        int atendidos;
+        do
+        {
+            atendidos = Volatile.Read(ref _avisos);
+            try
+            {
+                await ComprobarYActualizarAsync();
+            }
+            catch (Exception ex)
+            {
+                // Un fallo aquí no puede dejar los avisos siguientes sin atender.
+                Logger.LogWarning("No se pudo atender un cambio de presencia. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            }
+        }
+        while (Interlocked.Add(ref _avisos, -atendidos) > 0);
     }
 
     private async Task ComprobarYActualizarAsync()
@@ -110,7 +133,7 @@
         }
 
         if (!Vigente(comprobacion, conversacionId)) return;
-        if (identidad is null || (_identidad is not null && _identidad != identidad))
+        if (identidad is null || (_identidad is not null && !_identidad.EsLaMismaQue(identidad)))
         {
             // Sin acceso (o sin saberlo) se sale y se vuelve a preguntar en el siguiente ciclo; con otra identidad, no se vuelve.
             _cerrada = identidad is not null;
