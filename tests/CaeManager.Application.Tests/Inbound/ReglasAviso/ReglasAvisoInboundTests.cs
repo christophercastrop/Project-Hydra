@@ -149,7 +149,8 @@ public sealed class ReglasAvisoInboundTests
     public async Task La_creacion_rechaza_serie_falsa_empresa_y_seleccion_vacia()
     {
         var propios = (await LeerAsync())!.Reglas.First(r => r.Ajustes.Disparador == DisparadorAvisoInbound.Vencimiento)
-            .Ajustes with { Nombre = "Propia", DeSerie = false };
+            .Ajustes with
+        { Nombre = "Propia", DeSerie = false };
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { DeSerie = true })).EsFallido.Should().BeTrue();
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { ParaEmpresa = true })).Error.Should().Be(ErroresReglaAviso.Empresa);
         (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { TodosLosCentros = false })).Error.Should().Be(ErroresReglaAviso.Seleccion);

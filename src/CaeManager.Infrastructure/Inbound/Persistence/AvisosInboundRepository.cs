@@ -85,7 +85,7 @@ public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAv
             return entidad;
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation } error && error.ConstraintName == indice)
+        { SqlState: PostgresErrorCodes.UniqueViolation } error && error.ConstraintName == indice)
         {
             ConcurrenciaContexto.DescartarLoteFallido(dbContext);
             if (await leer() is { } ganador)
