@@ -57,7 +57,8 @@
     private bool _desechado;
     // Sube con cada consulta: una anterior que tarda no pisa lo que ya leyó la siguiente.
     private int _generacion;
-    // Falta saber si hay algo que ofrecer: desde que se monta y en cada consulta, hasta que la última responde o falla.
+    // Falta saber si hay algo que ofrecer: desde que se monta y en cada consulta, hasta que la última responde o
+    // falla. Sigue así mientras lo obligatorio falte o no se pueda comprobar.
     private bool _porSaber = true;
     private bool _habiaObligatoria;
     private IAvisoSeleccionRetirada? _avisoRetirada;

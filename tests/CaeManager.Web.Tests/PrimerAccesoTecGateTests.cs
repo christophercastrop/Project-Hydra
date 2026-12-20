@@ -443,6 +443,8 @@ public class PrimerAccesoTecGateTests : BunitContext
     [Theory]
     [InlineData("faltan los términos")]
     [InlineData("no se pueden comprobar")]
+    [InlineData("faltan los documentos contractuales")]
+    [InlineData("no se pueden comprobar los documentos contractuales")]
     public void Con_una_oferta_que_no_puede_salir_el_aviso_de_contrato_tampoco_se_adelanta(string caso)
     {
         // Mutante: ceder el turno. Al navegar se vuelve a mirar, y con lo obligatorio resuelto salen por orden en esta misma carga.
@@ -450,12 +452,16 @@ public class PrimerAccesoTecGateTests : BunitContext
         Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
         _mediador.DebeAceptarTerminos = caso == "faltan los términos";
         _mediador.FallosTerminos = caso == "no se pueden comprobar" ? 1 : 0;
+        if (caso == "faltan los documentos contractuales")
+            _mediador.Contractuales = [new("Condiciones", "Condiciones generales", "1.0", new string('a', 64))];
+        _mediador.FallosContractuales = caso == "no se pueden comprobar los documentos contractuales" ? 1 : 0;
         var cut = RenderInicio();
         cut.InvokeAsync(contratos.Responder);
         cut.Render();
         Dialogos(cut).Should().BeEmpty();
 
         _mediador.DebeAceptarTerminos = false;
+        _mediador.Contractuales = [];
         Navegar();
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));

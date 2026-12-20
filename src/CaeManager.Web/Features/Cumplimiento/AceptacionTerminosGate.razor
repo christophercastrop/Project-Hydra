@@ -89,8 +89,8 @@
         {
             // Mejor esfuerzo: si la comprobación falla (p. ej. circuito
             // recién abierto sin sesión resuelta todavía), no bloquea al
-            // usuario con un gate que no puede completar — se reintenta en
-            // la siguiente navegación/render.
+            // usuario con un gate que no puede completar. Se reintenta al
+            // volver a cargar la página; hasta entonces, lo opcional espera.
             _debeAceptar = false;
         }
         _persistencia = EstadoPersistente.RegisterOnPersisting(PersistirAsync);
