@@ -9,6 +9,7 @@
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
+@implements IDisposable
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject IStringLocalizer<TextosComunes> Comunes
 
@@ -106,9 +107,10 @@
                     @foreach (var fila in Pagina)
                     {
                         var contrato = fila.Contrato;
-                        <tr @key="contrato.Id" data-contrato="@contrato.Id">
+                        @* Pulsar la fila abre la Vista rápida; el nombre sigue llevando a la ficha completa. *@
+                        <tr @key="contrato.Id" data-contrato="@contrato.Id" class="@ClaseFila(contrato.Id)" @onclick="() => AbrirVistaRapidaAsync(fila)">
                             <td>
-                                <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@(fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)</a>
+                                <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")" @onclick:stopPropagation="true">@(fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)</a>
                                 @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif))
                                 {
                                     <div class="inbound-secundario">@fila.EmpresaCif</div>
@@ -158,13 +160,14 @@
                             <td class="col-estado">
                                 <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
                             </td>
-                            <td>
+                            <td @onclick:stopPropagation="true">
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["VistaRapida"]</Boton>
                                 <SoloConEscritura>
-                                    @if (PuedeEditar(contrato))
+                                    @if (ContratoAccesoUi.PuedeEditarCondiciones(contrato))
                                     {
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/contratos/{contrato.Id}?editar=true")" aria-label="@Textos["AccionEditarAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["AccionEditar"]</Boton>
                                     }
-                                    @if (PuedeRenovar(contrato))
+                                    @if (ContratoAccesoUi.PuedeRenovar(contrato))
                                     {
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</Boton>
                                     }

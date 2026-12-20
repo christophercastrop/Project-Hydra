@@ -1566,4 +1566,61 @@
   <data name="AltaConfirmacionIncierta" xml:space="preserve">
     <value>No se ha podido confirmar el alta. Cierra el formulario y revisa la lista de contratos antes de iniciar otra alta.</value>
   </data>
+  <data name="PasoVincularTexto" xml:space="preserve">
+    <value>Sin vincular, la Empresa contratista no ve este contrato ni puede enviarte documentos.</value>
+  </data>
+  <data name="PasoSinCoincEstado" xml:space="preserve">
+    <value>Sin vincular todavía</value>
+  </data>
+  <data name="BotonReintentarVinculo" xml:space="preserve">
+    <value>Reintentar vinculación</value>
+  </data>
+  <data name="PasoVinculadoTexto" xml:space="preserve">
+    <value>{0} ya ve este contrato.</value>
+  </data>
+  <data name="MotivoSinVincular" xml:space="preserve">
+    <value>Falta vincular la cuenta</value>
+  </data>
+  <data name="VistaRapida" xml:space="preserve">
+    <value>Vista rápida</value>
+  </data>
+  <data name="VistaRapidaAria" xml:space="preserve">
+    <value>Vista rápida del contrato de {0}</value>
+  </data>
+  <data name="VistaEditar" xml:space="preserve">
+    <value>Editar contrato</value>
+  </data>
+  <data name="VistaVolverADarDeAlta" xml:space="preserve">
+    <value>Volver a dar de alta</value>
+  </data>
+  <data name="VistaSinDato" xml:space="preserve">
+    <value>Sin dato</value>
+  </data>
+  <data name="VistaErrorCarga" xml:space="preserve">
+    <value>No se pudo cargar el contrato de acceso</value>
+  </data>
+  <data name="VistaPestanaInformacion" xml:space="preserve">
+    <value>Información</value>
+  </data>
+  <data name="VistaPestanaDocumentacion" xml:space="preserve">
+    <value>Documentación</value>
+  </data>
+  <data name="VistaPestanaHistorial" xml:space="preserve">
+    <value>Historial</value>
+  </data>
+  <data name="VistaTrabajadoresTexto" xml:space="preserve">
+    <value>La lista de Trabajadores y sus decisiones están en la ficha del contrato.</value>
+  </data>
+  <data name="VistaAbrirTrabajadores" xml:space="preserve">
+    <value>Ver Trabajadores asignados</value>
+  </data>
+  <data name="VistaDocumentacionTexto" xml:space="preserve">
+    <value>Los documentos que pide este contrato están en la ficha del contrato.</value>
+  </data>
+  <data name="VistaAbrirRequerimientos" xml:space="preserve">
+    <value>Ver documentos requeridos</value>
+  </data>
+  <data name="VistaInvReabrir" xml:space="preserve">
+    <value>No sabemos si la invitación se ha enviado. Vuelve a abrir el contrato para consultar su estado.</value>
+  </data>
 </root>

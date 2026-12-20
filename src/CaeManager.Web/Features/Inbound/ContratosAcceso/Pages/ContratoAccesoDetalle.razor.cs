@@ -121,46 +121,27 @@ public partial class ContratoAccesoDetalle
     // crea contratos Activos sin vincular y quitarlos dejaría un contrato ya empezado sin salida. La autoridad es la de
     // VincularTenantContratistaCommand; la pantalla solo ofrece el botón a quien escribe.
     private bool PuedeVincular =>
-        _fila is { } f && AdmiteVinculo(f.Contrato);
-
-    private static bool AdmiteVinculo(ContratoAccesoDto contrato) => !contrato.Vinculado
-        && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
+        _fila is { } f && ContratoAccesoUi.AdmiteVinculo(f.Contrato);
 
     // La búsqueda es por CIF: con DNI o NIE el contrato sigue sin vincular, pero no se ofrece buscar. La invitación al alta no cambia.
     private bool PuedeBuscarCuenta => PuedeVincular && !ContratoAccesoUi.EsPersonaFisica(_fila?.EmpresaCif);
 
-    private bool PuedeInvitar => PuedeVincular && _puedeEscribir
-        && _invitacion is { Habilitada: true, PuedeEnviar: true, SinContacto: false }
-        && (_invitacion.Estado is null or EstadoInvitacionAltaTecInbound.Pendiente
-            || _invitacion is { Estado: EstadoInvitacionAltaTecInbound.Fallida, Version: not null });
+    private bool PuedeInvitar => PuedeVincular && _puedeEscribir && InvitacionAltaUi.PuedeEnviar(_invitacion);
 
-    private bool EsReintento => _invitacion?.Estado == EstadoInvitacionAltaTecInbound.Fallida;
-    private string BotonInvitacion => EsReintento ? Textos["InvReintentar"] : Textos["InvEnviar"];
-    private bool FaltaContacto => PuedeVincular && _invitacion is
-    { Habilitada: true, SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
+    private string BotonInvitacion => Textos[InvitacionAltaUi.ClaveBoton(_invitacion)];
+    private bool FaltaContacto => PuedeVincular && InvitacionAltaUi.FaltaContacto(_invitacion);
     private bool MostrarInvitacion => _puedeEscribir
         && (_avisoInvitacion is not null || PuedeInvitar || FaltaContacto || EstadoInvitacion is not null);
 
-    private string? EstadoInvitacion => _invitacion?.Estado switch
-    {
-        EstadoInvitacionAltaTecInbound.Pendiente when PuedeInvitar => Textos["InvPendiente"].Value,
-        EstadoInvitacionAltaTecInbound.Enviada => Textos["InvEnviada"].Value,
-        EstadoInvitacionAltaTecInbound.Fallida => Textos["InvFallida"].Value,
-        EstadoInvitacionAltaTecInbound.ResultadoIncierto => Textos["InvIncierta"].Value,
-        _ => null,
-    };
+    private string? EstadoInvitacion => InvitacionAltaUi.ClaveEstado(_invitacion, PuedeInvitar) is { } clave ? Textos[clave].Value : null;
 
-    private bool PuedeRenovar => Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
+    private bool PuedeRenovar => _fila is { } f && ContratoAccesoUi.PuedeRenovar(f.Contrato);
 
-    private bool PuedeEditarFinONotas => _puedeEscribir && _fila?.Contrato is { EstaAbierto: true } c
-        && (c.Estado == EstadoContratoAcceso.Activo
-            || (c.NotasVisibles && c.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Suspendido));
+    private bool PuedeEditarFinONotas => _puedeEscribir && _fila is { } f && ContratoAccesoUi.PuedeEditarFinONotas(f.Contrato);
 
-    private string ClaveEditarFinYNotas => Estado != EstadoContratoAcceso.Activo ? "EditarNotas"
-        : _fila!.Contrato.NotasVisibles ? "EditarFinYNotas" : "EditarFin";
+    private string ClaveEditarFinYNotas => ContratoAccesoUi.ClaveEditarFinYNotas(_fila!.Contrato);
 
-    // FijarCondiciones solo en un contrato Pendiente de confirmar o Activo (comentario de FijarCondicionesContratoAccesoCommand).
-    private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
+    private bool PuedeEditarCondiciones => _fila is { } f && ContratoAccesoUi.PuedeEditarCondiciones(f.Contrato);
 
     // Finalizar desde Activo o Suspendido y con el contrato ya empezado (el cierre no puede ser anterior al inicio): ContratoAccesoUi.PuedeFinalizar.
     private bool PuedeFinalizar => _fila is { } f && ContratoAccesoUi.PuedeFinalizar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
@@ -367,13 +348,7 @@ public partial class ContratoAccesoDetalle
                     if (lectura != _lecturaFicha) return;
                     _invitacion = invitacion;
                     _envioSinEstado = invitacion is null && codigoFalloEnvio is not null;
-                    _avisoInvitacion = codigoFalloEnvio switch
-                    {
-                        null => null,
-                        _ when _envioSinEstado => Textos["InvNoDisponible"].Value,
-                        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
-                        _ => Textos["InvErrorEnvio"].Value,
-                    };
+                    _avisoInvitacion = InvitacionAltaUi.ClaveAvisoTrasFallo(codigoFalloEnvio, invitacion) is { } clave ? Textos[clave].Value : null;
                 }
                 catch (Exception)
                 {
@@ -457,7 +432,7 @@ public partial class ContratoAccesoDetalle
         ContratoAccesoDto? recibido = null;
         var leido = await ReleerContratoAsync(c => recibido = c);
         if (lectura != _lecturaFicha) return;
-        if (leido == false || (recibido is { } contrato && !AdmiteVinculo(contrato)))
+        if (leido == false || (recibido is { } contrato && !ContratoAccesoUi.AdmiteVinculo(contrato)))
         {
             _vinculando = false;
             ToastService.Mostrar(Textos["VincYaNoProcede"], TonoToast.Advertencia);
@@ -614,7 +589,7 @@ public partial class ContratoAccesoDetalle
                 return;
             }
 
-            var versionFallida = EsReintento ? _invitacion?.Version : null;
+            var versionFallida = InvitacionAltaUi.EsReintento(_invitacion) ? _invitacion?.Version : null;
             resultado = await Mediator.Send(new InvitarAlAltaTecCommand(contratoId, version, versionFallida));
         }
         catch (Exception)
@@ -634,12 +609,10 @@ public partial class ContratoAccesoDetalle
         }
 
         if (lectura != _lecturaFicha) return;
-        if (resultado.EsFallido && resultado.Error.Codigo is "AutorizacionInbound.SinCapacidad" or "ContratoAcceso.NoEncontrado"
-            or "Autorizacion.SoloLectura" or "Autorizacion.SesionPrivilegiadaSoloLectura" or "InvitacionAltaTec.NoDisponible"
-            or "InvitacionAltaTec.ResultadoIncierto")
+        if (resultado.EsFallido && InvitacionAltaUi.ClaveCierre(resultado.Error.Codigo) is { } cierre)
         {
             _invitacion = null;
-            _avisoInvitacion = resultado.Error.Codigo == "InvitacionAltaTec.ResultadoIncierto" ? Textos["InvIncierta"] : Textos["InvNoDisponible"];
+            _avisoInvitacion = Textos[cierre];
             return;
         }
 

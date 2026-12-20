@@ -15,11 +15,15 @@
 @using CaeManager.Web.Features.Trabajadores.Components
 @using CaeManager.Web.Features.Vehiculos.Components
 @using CaeManager.Web.Features.Documentos.Components
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Components
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
 @implements IAsyncDisposable
 @inject ContextWorkspaceService WorkspaceService
 @inject NavigationManager Navigation
 @inject IJSRuntime JsRuntime
 @inject ToastService ToastService
+@inject IStringLocalizer<TextosContratosAcceso> TextosContratos
 @inherits CaeManager.Web.Components.IsloteInteractivo
 
 <LimiteDeErrores Islote="this">
@@ -81,6 +85,9 @@
                     break;
                 case EntidadWorkspace.Documento:
                     <DocumentoWorkspacePanel EntidadId="@frame.EntidadId" PestanaActiva="@frame.PestanaActiva" PestanaActivaChanged="CambiarPestanaAsync" />
+                    break;
+                case EntidadWorkspace.ContratoAcceso:
+                    <ContratoAccesoWorkspacePanel EntidadId="@frame.EntidadId" PestanaActiva="@frame.PestanaActiva" PestanaActivaChanged="CambiarPestanaAsync" />
                     break;
             }
             </CascadingValue>
@@ -166,7 +173,8 @@
         // Título de marcador: al restaurar desde URL todavía no sabemos el
         // nombre de la entidad (lo carga el panel concreto, que además lo pinta
         // en su propia cabecera). El breadcrumb muestra el tipo hasta entonces.
-        WorkspaceService.SincronizarConUrl(new WorkspaceFrame(tipo, entidadId, tipo.ToString(), pestana));
+        var titulo = tipo == EntidadWorkspace.ContratoAcceso ? TextosContratos["Kicker"].Value : tipo.ToString();
+        WorkspaceService.SincronizarConUrl(new WorkspaceFrame(tipo, entidadId, titulo, pestana));
     }
 
     private void ActualizarUrlDesdeEstado()

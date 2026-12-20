@@ -75,6 +75,7 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         });
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
+        Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
 

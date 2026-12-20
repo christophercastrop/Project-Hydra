@@ -1,0 +1,244 @@
+@* Vista rápida de un contrato de acceso en el Context Workspace (Chris, 2026-12-19). Enseña lo esencial y el siguiente paso del vínculo
+   con la Empresa contratista. Finalizar y Eliminar se quedan en la ficha completa, a la que lleva el icono 360. Las asignaciones y los
+   requerimientos necesitan más ancho que los 520 px del panel: sus pestañas llevan a la ficha. Una pestaña sin permiso no se pinta. *@
+@using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+@{
+    // Una respuesta de una visita anterior no toca lo que enseña el panel, aunque se vuelva al mismo contrato.
+    var visita = _visita;
+    Task SiSigueAqui(Func<Task> accion)
+    {
+        return visita == _visita ? accion() : Task.CompletedTask;
+    }
+    var dialogo = _dialogo;
+    void Cerrar(bool visible)
+    {
+        if (!visible && visita == _visita && dialogo == _dialogo) _dialogo = Dialogo.Ninguno;
+    }
+}
+@if (_noEncontrado)
+{
+    <PanelNoEncontrado />
+}
+else if (_errorCarga)
+{
+    <EstadoVacio Titulo="@Textos["VistaErrorCarga"]" Descripcion="@Textos["ErrorCargaDetalle"]">
+        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarAsync()">@Textos["BotonReintentar"]</Boton></Accion>
+    </EstadoVacio>
+}
+else if (_fila is null)
+{
+    <EstadoCargando Filas="4" />
+}
+else
+{
+    var contrato = _fila.Contrato;
+    <div class="workspace-cabecera-entidad">
+        <h2 class="workspace-titulo-entidad">@Empresa</h2>
+        @if (_puedeEscribir && ContratoAccesoUi.PuedeEditarCondiciones(contrato))
+        {
+            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => Abrir(Dialogo.Condiciones)"
+                   aria-label="@Textos["AccionEditarAria", Empresa]" title="@Textos["VistaEditar"]">
+                <Icono Nombre="editar" Tamano="TamanoIcono.Pequeno" />
+            </Boton>
+        }
+        <Boton360 Nombre="@Empresa" Href="@RutaFicha()" />
+        @if (HayMasAcciones)
+        {
+            @* Escape cierra el menú, no el panel entero. *@
+            <div @onkeydown:stopPropagation="true">
+                <MenuAcciones ConBorde="true" EtiquetaAccesible="@Textos["MenuMasAcciones"]">
+                    @if (ContratoAccesoUi.PuedeEditarFinONotas(contrato))
+                    {
+                        <ItemMenuAccion OnClick="() => Abrir(Dialogo.FinYNotas)">@Textos[ContratoAccesoUi.ClaveEditarFinYNotas(contrato)]</ItemMenuAccion>
+                    }
+                    @if (ContratoAccesoUi.PuedeRenovar(contrato))
+                    {
+                        <ItemMenuAccion OnClick="() => Abrir(Dialogo.Renovar)">@Textos["RenovarTitulo"]</ItemMenuAccion>
+                    }
+                    @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
+                    {
+                        <ItemMenuAccion OnClick="() => Abrir(Dialogo.Alta)">@Textos["VistaVolverADarDeAlta"]</ItemMenuAccion>
+                    }
+                </MenuAcciones>
+            </div>
+        }
+    </div>
+
+    <Pestanas Definiciones="_pestanas" PestanaActiva="@PestanaVisible" PestanaActivaChanged="PestanaActivaChanged" EtiquetaGrupo="@Textos["EtiquetaPestanas"]">
+        @switch (PestanaVisible)
+        {
+            case PestanaTrabajadores:
+                <CampoInfo Etiqueta="@Textos["KpiTrabajadores"]" Valor="@TrabajadoresDelContrato" />
+                <p class="inbound-secundario">@Textos["VistaTrabajadoresTexto"]</p>
+                <Boton Variante="VarianteBoton.Secundario" Href="@RutaFicha("Trabajadores")">@Textos["VistaAbrirTrabajadores"]</Boton>
+                break;
+            case PestanaDocumentacion:
+                <p class="inbound-secundario">@Textos["VistaDocumentacionTexto"]</p>
+                <Boton Variante="VarianteBoton.Secundario" Href="@RutaFicha("Requerimientos")">@Textos["VistaAbrirRequerimientos"]</Boton>
+                break;
+            case PestanaHistorial:
+                var claves = new ClavesDeHermanos();
+                <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
+                                               Serie="_serie" Asignaciones="_asignaciones" />
+                break;
+            default:
+                @RecuadroSiguientePaso(contrato, visita)
+                <div class="workspace-grupo-campos" data-pieza="vista-datos">
+                    <CampoInfo Etiqueta="@Textos["VincCif"]">
+                        @if (string.IsNullOrWhiteSpace(_fila.EmpresaCif))
+                        {
+                            @Textos["SinDato"]
+                        }
+                        else
+                        {
+                            @CifCopiable(_fila.EmpresaCif)
+                        }
+                    </CampoInfo>
+                    <CampoInfo Etiqueta="@Textos["ColCentro"]" Valor="@(_fila.CentroNombre ?? Textos["CentroNoDisponible"].Value)" />
+                    <CampoInfo Etiqueta="@Textos["ColVigencia"]" Valor="@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)" />
+                    <CampoInfo Etiqueta="@Textos["ColEstado"]">
+                        <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
+                    </CampoInfo>
+                    <CampoInfo Etiqueta="@Textos["KpiTrabajadores"]" Valor="@TrabajadoresDelContrato" />
+                    <CampoInfo Etiqueta="@Textos["AltaNotas"]" Valor="@(contrato.NotasVisibles ? contrato.Notas : Textos["NotasOcultas"].Value)" />
+                </div>
+                break;
+        }
+    </Pestanas>
+}
+
+@if (_fila is { } f && _puedeEscribir && _dialogo != Dialogo.Ninguno)
+{
+    var c = f.Contrato;
+    var clavesDialogos = new ClavesDeHermanos();
+    @* Los diálogos viven dentro del panel: sin esto, el Escape que cierra uno cerraría también el panel y perdería lo escrito. *@
+    <div @onkeydown:stopPropagation="true">
+        @switch (_dialogo)
+        {
+            case Dialogo.Vincular:
+                <DialogoVincularContrato @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar"
+                                         ContratoId="@c.Id" Version="@c.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@EstadoInvitacion"
+                                         OnVinculado="() => VinculadoAsync(visita, f)" OnFallo="() => SiSigueAqui(RefrescarVinculoAsync)"
+                                         OnSinCoincidencia="cif => { if (visita == _visita) _cifSinCoincidencia = cif; }"
+                                         OnActualizar="() => SiSigueAqui(() => CargarAsync())" />
+                break;
+            case Dialogo.Condiciones:
+                <EditarCondicionesContratoDrawer @key="clavesDialogos.De(c.Id)" Visible="true" Contrato="@c" VisibleChanged="Cerrar"
+                                                 OnGuardado="@(() => GuardadoAsync(visita, c.Id, Textos["ToastCondiciones"].Value))"
+                                                 OnFallo="() => SiSigueAqui(() => ReleerContratoAsync())" />
+                break;
+            case Dialogo.FinYNotas:
+                <EditarFinYNotasContratoDrawer @key="clavesDialogos.De(c.Id)" Contrato="@c" Titulo="@Textos[ContratoAccesoUi.ClaveEditarFinYNotas(c)]"
+                                               NombresPorParticipacion="_nombresPorParticipacion" VisibleChanged="Cerrar"
+                                               OnGuardado="@(id => GuardadoAsync(visita, id, Textos["CambiosGuardados"].Value))"
+                                               OnRecargar="_ => SiSigueAqui(() => CargarAsync())" />
+                break;
+            case Dialogo.Renovar:
+                <DialogoRenovarContrato @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar" ContratoId="@c.Id" Version="@c.Version"
+                                        FinActual="@c.FechaFin" Empresa="@f.EmpresaNombre"
+                                        OnRenovado="@(fecha => GuardadoAsync(visita, c.Id, Textos["ToastRenovado", ContratoAccesoUi.Fecha(fecha)].Value))"
+                                        OnFallo="() => SiSigueAqui(() => ReleerContratoAsync())" />
+                break;
+            case Dialogo.Alta:
+                <AltaContratoAccesoDrawer @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar" Origen="f"
+                                          OnCreado="id => AltaTerminada(visita, id, 1)" OnCreados="cantidad => AltaTerminada(visita, c.Id, cantidad)"
+                                          OnConfirmacionIncierta="() => AvisarAlListado(c.Id)" />
+                break;
+            case Dialogo.Invitar:
+                <DialogoConfirmacion @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="v => { if (!_invitando) Cerrar(v); }"
+                                     Titulo="@BotonInvitacion" Mensaje="@Textos["InvConfirmacion", Empresa]" TextoBotonConfirmar="@BotonInvitacion"
+                                     TextoBotonDescartar="@Textos["InvCancelar"]" VarianteConfirmar="VarianteBoton.Primario"
+                                     EnProgreso="_invitando" OnConfirmar="() => SiSigueAqui(InvitarAsync)" />
+                break;
+        }
+    </div>
+}
+
+@code {
+    private RenderFragment CifCopiable(string cif) => @<BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" Etiqueta="@Textos["VincEtiquetaCif"]"
+                                                                    NombreAccesible="@($"{Textos["VincBotonCopiarCif"]} {cif}")" MensajeExito="@Textos["VincCifCopiado"]" />;
+
+    /// <summary>El siguiente paso del vínculo. Solo aparece con un contrato que aún se puede vincular o que se acaba de vincular.</summary>
+    private RenderFragment RecuadroSiguientePaso(CaeManager.Application.Inbound.ContratosAcceso.Queries.ContratoAccesoDto contrato, int visita) => @<text>
+        @if (_recienVinculado && contrato.Vinculado && contrato.EstaAbierto)
+        {
+            <section class="inbound-paso" role="status" aria-label="@Textos["VincTarjetaTitulo"]" data-pieza="siguiente-paso" data-paso="vinculado">
+                <Badge Tono="TonoBadge.Exito">@Textos["VincVinculado"]</Badge>
+                <p>@SinPuntoDoble(Textos["PasoVinculadoTexto", Empresa])</p>
+            </section>
+        }
+        else if (ContratoAccesoUi.AdmiteVinculo(contrato))
+        {
+            var personaFisica = ContratoAccesoUi.EsPersonaFisica(_fila?.EmpresaCif);
+            <section class="inbound-paso" aria-label="@Textos["VincTarjetaTitulo"]" data-pieza="siguiente-paso"
+                     data-paso="@(personaFisica ? "persona-fisica" : SinCoincidencia ? "sin-coincidencia" : "sin-vincular")">
+                @if (personaFisica)
+                {
+                    <Badge Tono="TonoBadge.Advertencia">@Textos["VincSinVincular"]</Badge>
+                    <p>@(PuedeInvitar ? Textos["PasoPersonaFisicaTexto", Empresa] : Textos["PasoPersonaFisicaSinInvitar"])</p>
+                    @Invitacion
+                }
+                else if (!_puedeEscribir)
+                {
+                    <Badge Tono="TonoBadge.Advertencia">@Textos["MotivoSinVincular"]</Badge>
+                    <p>@Textos["VincTextoSinPermiso", Empresa]</p>
+                }
+                else if (SinCoincidencia)
+                {
+                    <div role="status">
+                        <Badge Tono="TonoBadge.Advertencia">@Textos["PasoSinCoincEstado"]</Badge>
+                        <p>
+                            @* El CIF va dentro de la frase y se copia con un clic, como en el diálogo. *@
+                            @foreach (var (parte, indice) in Textos["VincSinCoincAviso"].Value.Split("{0}").Select((p, i) => (p, i)))
+                            {
+                                if (indice > 0)
+                                {
+                                    @CifCopiable(_cifSinCoincidencia!)
+                                }
+                                @parte
+                            }
+                        </p>
+                        @if (PuedeInvitar)
+                        {
+                            <p>@Textos["VincSinCoincPide", Empresa]</p>
+                        }
+                    </div>
+                    @Invitacion
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => Abrir(Dialogo.Vincular)">@Textos["BotonReintentarVinculo"]</Boton>
+                }
+                else
+                {
+                    <Badge Tono="TonoBadge.Advertencia">@Textos["MotivoSinVincular"]</Badge>
+                    <p>@Textos["PasoVincularTexto"]</p>
+                    <Boton Variante="VarianteBoton.Primario" OnClick="() => Abrir(Dialogo.Vincular)">
+                        <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
+                        @Textos["VincBotonVincular"]
+                    </Boton>
+                }
+            </section>
+        }
+    </text>;
+
+    private RenderFragment Invitacion => @<text>
+        @if (EstadoInvitacion is { } estado)
+        {
+            <p class="inbound-secundario" role="status">@estado</p>
+        }
+        @if (_avisoInvitacion is not null)
+        {
+            <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
+        }
+        @if (PuedeInvitar)
+        {
+            <Boton Variante="VarianteBoton.Primario" OnClick="() => Abrir(Dialogo.Invitar)">
+                <Icono Nombre="correo" Tamano="TamanoIcono.Pequeno" />
+                @BotonInvitacion
+            </Boton>
+        }
+    </text>;
+}

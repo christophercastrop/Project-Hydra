@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using MediatR;
@@ -23,6 +24,7 @@ public partial class ContratosAccesoLista
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
+    [Inject] private ContextWorkspaceService WorkspaceService { get; set; } = default!;
 
     private IReadOnlyList<ContratoAccesoFila> _todas = [];
     private HashSet<Guid>? _proximosAVencer;
@@ -46,6 +48,8 @@ public partial class ContratosAccesoLista
     private int _numeroPagina = 1;
     private int _tamanoPagina = 20;
 
+    private bool _desechado;
+    private bool _avisando;
     private ContratoAccesoFila? _renovando;
     private bool _altaVisible;
     private ContratoAccesoFila? _origenAlta;
@@ -62,11 +66,41 @@ public partial class ContratosAccesoLista
 
     protected override async Task OnInitializedAsync()
     {
+        WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
+        WorkspaceService.OnCambio += AlCambiarVistaRapida;
         _opcionesEstado = ContratoAccesoUi.Franja(Textos);
         _opcionesTipo = Enum.GetValues<TipoContratoAcceso>()
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
         _opcionesPendiente = [new OpcionEstado(PendienteVence, Textos["PendienteVence"].Value)];
         await CargarAsync();
+    }
+
+    private Task AbrirVistaRapidaAsync(ContratoAccesoFila fila) => WorkspaceService.AbrirAsync(
+        EntidadWorkspace.ContratoAcceso, fila.Contrato.Id, fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value, "informacion");
+
+    private string ClaseFila(Guid contratoId) =>
+        WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAcceso } abierto && abierto.EntidadId == contratoId
+            ? "fila-pulsable fila-enfocada" : "fila-pulsable";
+
+    private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
+
+    // Lo que cambia en la Vista rápida se ve en la lista sin perder los filtros ni la página.
+    private void AlGuardarEntidad(EntidadWorkspace tipo, Guid id)
+    {
+        if (tipo != EntidadWorkspace.ContratoAcceso || _avisando) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_desechado) return;
+            await CargarAsync();
+            if (!_desechado) StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        _desechado = true;
+        WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
+        WorkspaceService.OnCambio -= AlCambiarVistaRapida;
     }
 
     private Task CargarAsync() => ActualizarAsync(recargarIndice: true);
@@ -227,12 +261,6 @@ public partial class ContratosAccesoLista
 
     private void AbrirRenovar(ContratoAccesoFila fila) => _renovando = fila;
 
-    // Editar condiciones solo vale en un contrato Pendiente de confirmar o Activo (FijarCondicionesContratoAccesoCommand).
-    private static bool PuedeEditar(ContratoAccesoDto c) => c.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
-
-    // Renovar mueve la fecha de fin: un Activo o Suspendido con fin contratado.
-    private static bool PuedeRenovar(ContratoAccesoDto c) => c.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && c.FechaFin is not null;
-
     // Tras un error del comando (típicamente un conflicto de versión) se vuelve a leer la lista y el diálogo sigue con la Version vigente.
     private async Task RefrescarTrasFalloAsync()
     {
@@ -251,7 +279,15 @@ public partial class ContratosAccesoLista
     private async Task RenovadoAsync(DateOnly nuevaFecha)
     {
         ToastService.Mostrar(Textos["ToastRenovado", ContratoAccesoUi.Fecha(nuevaFecha)], TonoToast.Exito);
+        var renovado = _renovando?.Contrato.Id;
         _renovando = null;
+        // La Vista rápida puede estar abierta con este mismo contrato.
+        if (renovado is { } id)
+        {
+            _avisando = true;
+            try { WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, id); }
+            finally { _avisando = false; }
+        }
         await CargarAsync();
     }
 
