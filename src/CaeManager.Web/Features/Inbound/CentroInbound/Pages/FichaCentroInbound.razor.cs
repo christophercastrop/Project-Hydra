@@ -216,10 +216,6 @@ public partial class FichaCentroInbound
         .Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo)
         .Select(c => c.Contrato.EmpresaContratistaId).Distinct().Count();
 
-    // La consulta de aptos solo evalúa contratos Activos y vigentes hoy: un Activo fuera de su periodo no explica un Aptos hoy vacío.
-    private bool HayContratoActivoVigenteHoy => _contratos
-        .Any(c => c.Contrato.Estado == EstadoContratoAcceso.Activo && c.Contrato.VigenteHoy);
-
     private string ResumenContratos => Textos["ResumenContratos",
         _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar),
         _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.Rechazado)].Value;
