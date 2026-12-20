@@ -1569,15 +1569,6 @@
   <data name="PasoVincularTexto" xml:space="preserve">
     <value>Sin vincular, la Empresa contratista no ve este contrato ni puede enviarte documentos.</value>
   </data>
-  <data name="PasoSinCoincEstado" xml:space="preserve">
-    <value>Sin vincular todavía</value>
-  </data>
-  <data name="BotonReintentarVinculo" xml:space="preserve">
-    <value>Reintentar vinculación</value>
-  </data>
-  <data name="PasoVinculadoTexto" xml:space="preserve">
-    <value>{0} ha quedado vinculada a este contrato.</value>
-  </data>
   <data name="MotivoSinVincular" xml:space="preserve">
     <value>Falta vincular la cuenta</value>
   </data>
@@ -1589,9 +1580,6 @@
   </data>
   <data name="VistaEditar" xml:space="preserve">
     <value>Editar contrato</value>
-  </data>
-  <data name="VistaVolverADarDeAlta" xml:space="preserve">
-    <value>Volver a dar de alta</value>
   </data>
   <data name="VistaSinDato" xml:space="preserve">
     <value>Sin dato</value>
@@ -1619,8 +1607,5 @@
   </data>
   <data name="VistaAbrirRequerimientos" xml:space="preserve">
     <value>Ver documentos requeridos</value>
-  </data>
-  <data name="VistaInvReabrir" xml:space="preserve">
-    <value>No sabemos si la invitación se ha enviado. Vuelve a abrir el contrato para consultar su estado.</value>
   </data>
 </root>

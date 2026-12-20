@@ -163,13 +163,13 @@
                             <td @onclick:stopPropagation="true">
                                 <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["VistaRapida"]</Boton>
                                 <SoloConEscritura>
-                                    @if (ContratoAccesoUi.PuedeEditarCondiciones(contrato))
+                                    @if (PuedeEditar(contrato))
                                     {
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/contratos/{contrato.Id}?editar=true")" aria-label="@Textos["AccionEditarAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["AccionEditar"]</Boton>
                                     }
-                                    @if (ContratoAccesoUi.PuedeRenovar(contrato))
+                                    @if (PuedeRenovar(contrato))
                                     {
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => RenovarAsync(fila)">@Textos["AccionRenovar"]</Boton>
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</Boton>
                                     }
                                     @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
                                     {
@@ -206,6 +206,10 @@
         </EstadoVacio>
     }
 </div>
+
+<DialogoRenovarContrato Visible="_renovando is not null" VisibleChanged="CerrarRenovar" ContratoId="@(_renovando?.Contrato.Id ?? Guid.Empty)"
+                        Version="@(_renovando?.Contrato.Version ?? Guid.Empty)" FinActual="@_renovando?.Contrato.FechaFin"
+                        Empresa="@_renovando?.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
 
 <AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Origen="_origenAlta"
                           OnCreado="AltaCreadaAsync" OnCreados="AltaAgrupadaCreadaAsync" OnConfirmacionIncierta="CargarAsync" />

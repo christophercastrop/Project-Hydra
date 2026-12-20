@@ -143,12 +143,6 @@
     /// <summary>Se invoca cuando el Command devolvió un error que deja el contrato como estaba: el padre vuelve a leerlo (Version vigente).</summary>
     [Parameter] public EventCallback OnFallo { get; set; }
 
-    /// <summary>
-    /// La búsqueda por CIF no dio coincidencia: recibe el CIF cotejado y el diálogo se cierra, porque quien lo escucha lo cuenta en su
-    /// pantalla. Sin nadie que lo escuche, lo cuenta el diálogo. El atajo no lo emite: no busca por CIF.
-    /// </summary>
-    [Parameter] public EventCallback<string> OnSinCoincidencia { get; set; }
-
     /// <summary>«Actualizar la ficha» del resultado «ya vinculado»: el padre recarga el contrato con su vínculo.</summary>
     [Parameter] public EventCallback OnActualizar { get; set; }
 
@@ -373,15 +367,10 @@
         {
             // También responde así un contrato que otra persona cerró o eliminó a la vez: antes de recomendar la invitación se relee.
             await OnFallo.InvokeAsync();
-            if (Cif != cifConfirmado)
-                _cifDesactualizado = cifConfirmado;
-            else if (OnSinCoincidencia.HasDelegate)
-            {
-                await VisibleChanged.InvokeAsync(false);
-                await OnSinCoincidencia.InvokeAsync(cifConfirmado);
-            }
-            else
+            if (Cif == cifConfirmado)
                 _fase = Fase.SinCoincidencia;
+            else
+                _cifDesactualizado = cifConfirmado;
         }
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
         {

@@ -5,7 +5,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
 
 /// <summary>
 /// Cómo se presenta la invitación al alta de la Empresa contratista en la ficha y en la Vista rápida: cuándo se ofrece, con qué rótulo
-/// y qué se dice tras un fallo. Una sola tabla para que las dos no se contradigan. No comprueba el rol ni el estado del contrato.
+/// y qué se dice de su estado. Una sola tabla para que las dos no se contradigan. No comprueba el rol ni el estado del contrato.
 /// </summary>
 public static class InvitacionAltaUi
 {
@@ -28,24 +28,6 @@ public static class InvitacionAltaUi
         EstadoInvitacionAltaTecInbound.Enviada => "InvEnviada",
         EstadoInvitacionAltaTecInbound.Fallida => "InvFallida",
         EstadoInvitacionAltaTecInbound.ResultadoIncierto => "InvIncierta",
-        _ => null,
-    };
-
-    /// <summary>El aviso tras un envío fallido y su relectura. Un fallo que el estado releído ya cuenta no lleva aviso propio.</summary>
-    public static string? ClaveAvisoTrasFallo(string? codigoFallo, EstadoInvitacionAltaTecDto? releida) => codigoFallo switch
-    {
-        null => null,
-        _ when releida is null => "InvNoDisponible",
-        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
-        _ => "InvErrorEnvio",
-    };
-
-    /// <summary>Los fallos que cierran la invitación sin releer, con su aviso; null si hay que releer para saber si cabe un reintento.</summary>
-    public static string? ClaveCierre(string codigoFallo) => codigoFallo switch
-    {
-        "InvitacionAltaTec.ResultadoIncierto" => "InvIncierta",
-        "AutorizacionInbound.SinCapacidad" or "ContratoAcceso.NoEncontrado" or "Autorizacion.SoloLectura"
-            or "Autorizacion.SesionPrivilegiadaSoloLectura" or "InvitacionAltaTec.NoDisponible" => "InvNoDisponible",
         _ => null,
     };
 }

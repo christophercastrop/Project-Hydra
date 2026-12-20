@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilas
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using FluentAssertions;
@@ -99,8 +100,8 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
         actividad.Pausa = pausa.Task;
         var cambio = pantalla.InvokeAsync(() => paginador.PaginaActualChanged.InvokeAsync(2));
         pantalla.WaitForState(() => actividad.Paginas.Count == 2);
-        var recarga = pantalla.InvokeAsync(() => Services.GetRequiredService<CaeManager.Web.Components.Workspace.ContextWorkspaceService>()
-            .NotificarEntidadGuardada(CaeManager.Web.Components.Workspace.EntidadWorkspace.ContratoAcceso, contratos[0].Id));
+        var dialogo = pantalla.FindComponent<DialogoRenovarContrato>().Instance;
+        var recarga = pantalla.InvokeAsync(() => dialogo.OnFallo.InvokeAsync());
         var lecturasDuranteLaPausa = await pantalla.InvokeAsync(() =>
             mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count(q => q.SoloIndice));
         pausa.SetResult();

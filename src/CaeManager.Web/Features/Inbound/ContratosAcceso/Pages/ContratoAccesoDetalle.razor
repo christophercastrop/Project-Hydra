@@ -277,7 +277,7 @@
     var clavesDialogos = new ClavesDeHermanos();
     <DialogoRenovarContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"
                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre"
-                            OnRenovado="renovado => SiSigueEnLaFicha(() => RenovadoAsync(renovado.NuevaFecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
+                            OnRenovado="fecha => SiSigueEnLaFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
 
     <DialogoVincularContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
                              ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@(EstadoInvitacion ?? (FaltaContacto ? Textos["InvSinContacto"].Value : null))"

@@ -348,7 +348,13 @@ public partial class ContratoAccesoDetalle
                     if (lectura != _lecturaFicha) return;
                     _invitacion = invitacion;
                     _envioSinEstado = invitacion is null && codigoFalloEnvio is not null;
-                    _avisoInvitacion = InvitacionAltaUi.ClaveAvisoTrasFallo(codigoFalloEnvio, invitacion) is { } clave ? Textos[clave].Value : null;
+                    _avisoInvitacion = codigoFalloEnvio switch
+                    {
+                        null => null,
+                        _ when _envioSinEstado => Textos["InvNoDisponible"].Value,
+                        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
+                        _ => Textos["InvErrorEnvio"].Value,
+                    };
                 }
                 catch (Exception)
                 {
@@ -609,10 +615,12 @@ public partial class ContratoAccesoDetalle
         }
 
         if (lectura != _lecturaFicha) return;
-        if (resultado.EsFallido && InvitacionAltaUi.ClaveCierre(resultado.Error.Codigo) is { } cierre)
+        if (resultado.EsFallido && resultado.Error.Codigo is "AutorizacionInbound.SinCapacidad" or "ContratoAcceso.NoEncontrado"
+            or "Autorizacion.SoloLectura" or "Autorizacion.SesionPrivilegiadaSoloLectura" or "InvitacionAltaTec.NoDisponible"
+            or "InvitacionAltaTec.ResultadoIncierto")
         {
             _invitacion = null;
-            _avisoInvitacion = Textos[cierre];
+            _avisoInvitacion = resultado.Error.Codigo == "InvitacionAltaTec.ResultadoIncierto" ? Textos["InvIncierta"] : Textos["InvNoDisponible"];
             return;
         }
 

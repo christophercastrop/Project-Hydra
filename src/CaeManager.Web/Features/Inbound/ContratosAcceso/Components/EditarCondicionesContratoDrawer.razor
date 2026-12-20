@@ -12,7 +12,7 @@
 @inject MediatR.IMediator Mediator
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 
-<DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Textos["CondicionesTitulo"]" Subtitulo="@Textos["CondicionesSubtitulo"]"
+<DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["CondicionesTitulo"]" Subtitulo="@Textos["CondicionesSubtitulo"]"
                   TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]" HayCambios="() => HayCambiosSinGuardar"
                   Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)"
                   MotivoGuardarDeshabilitado="@(_recargaPendiente ? _mensajeError : null)" OnGuardar="GuardarAsync">
@@ -136,10 +136,6 @@
         || _motivoCupo != (Contrato.MotivoCupo ?? string.Empty);
 
     private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
-
-    // Mientras se guarda no se cierra, tampoco con la X ni con Escape: el resultado tiene que verse aquí.
-    private Task CambiarVisibilidadAsync(bool visible) =>
-        _guardando && !visible ? Task.CompletedTask : VisibleChanged.InvokeAsync(visible);
 
     private async Task GuardarAsync()
     {

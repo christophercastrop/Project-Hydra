@@ -8,7 +8,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcc
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -58,8 +57,6 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
                     return Array.Empty<ContratoAccesoDto>();
                 case ObtenerContratosAccesoQuery:
                     return contrato is null ? Array.Empty<ContratoAccesoDto>() : new[] { contrato };
-                case ObtenerContratoAccesoPorIdQuery:
-                    return contrato!;
                 case ObtenerActividadContratosAccesoQuery:
                     return new Dictionary<Guid, int>();
                 case ObtenerDatosDeFilasContratoAccesoQuery:
@@ -123,17 +120,14 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
             new CrearContratoAccesoCommand(clienteEmpresarial, centro, empresaContratista, inicio, fin, "Turno de tarde", condiciones,
                 ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@montajessur.example"));
 
-        // «Renovar» de la fila pide el diálogo a la Vista rápida, que vive en el marco de la aplicación.
         await PulsarAsync("Renovar", "tbody button");
-        var vista = Render<ContratoAccesoWorkspacePanel>(p => p.Add(v => v.EntidadId, id));
-        vista.WaitForAssertion(() => vista.FindComponents<DialogoRenovarContrato>().Should().ContainSingle());
-        await vista.Find("[role=dialog] .campo-fecha input").InputAsync(new ChangeEventArgs { Value = Fecha(nuevoFin) });
+        await cut.Find("[role=dialog] .campo-fecha input").InputAsync(new ChangeEventArgs { Value = Fecha(nuevoFin) });
         mediador.Enviadas.OfType<RenovarContratoAccesoCommand>().Should().BeEmpty();
-        await vista.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+        await PulsarAsync("Renovar");
 
         mediador.Enviadas.OfType<RenovarContratoAccesoCommand>().Should().Equal(
             new RenovarContratoAccesoCommand(id, nuevoFin, versionLeida));
-        vista.Find("[role=dialog]").TextContent.Should().Contain(conflicto.Mensaje);
-        vista.FindComponent<DialogoRenovarContrato>().Instance.Version.Should().Be(versionVigente);
+        cut.Find("[role=dialog]").TextContent.Should().Contain(conflicto.Mensaje);
+        cut.FindComponent<DialogoRenovarContrato>().Instance.Version.Should().Be(versionVigente);
     }
 }

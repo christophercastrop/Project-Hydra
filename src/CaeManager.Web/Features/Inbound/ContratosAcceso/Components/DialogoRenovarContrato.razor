@@ -1,12 +1,12 @@
 @* Renovar un contrato de acceso (RenovarContratoAccesoCommand): una nueva fecha de fin posterior a la actual. El mismo
-   diálogo en la Vista rápida y en la ficha; el error del comando (versión, transición, fecha) se enseña dentro, sin cerrar. *@
+   diálogo en el listado y en el detalle; el error del comando (versión, transición, fecha) se enseña dentro, sin cerrar. *@
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 
-<DialogoConfirmacion Visible="Visible" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Textos["RenovarTitulo"]"
+<DialogoConfirmacion Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["RenovarTitulo"]"
                      Mensaje="@Textos["RenovarMensaje", Empresa ?? Textos["EmpresaNoDisponible"].Value]"
                      TextoBotonConfirmar="@Textos["BotonRenovar"]" TextoBotonDescartar="@Textos["BotonCancelar"]"
                      VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enProgreso" OnConfirmar="ConfirmarAsync"
@@ -28,11 +28,8 @@
     [Parameter] public DateOnly? FinActual { get; set; }
     [Parameter] public string? Empresa { get; set; }
 
-    /// <summary>
-    /// Se invoca cuando el comando salió bien, con el contrato renovado y su nueva fecha; el padre recarga y avisa. Va después de
-    /// <see cref="VisibleChanged"/>, así que el padre ya puede haber olvidado qué contrato renovaba.
-    /// </summary>
-    [Parameter] public EventCallback<(Guid ContratoId, DateOnly NuevaFecha)> OnRenovado { get; set; }
+    /// <summary>Se invoca con la nueva fecha cuando el comando salió bien; el padre recarga y avisa.</summary>
+    [Parameter] public EventCallback<DateOnly> OnRenovado { get; set; }
 
     /// <summary>Se invoca cuando el comando devolvió un error: el padre vuelve a leer el contrato para tener la Version vigente.</summary>
     [Parameter] public EventCallback OnFallo { get; set; }
@@ -54,10 +51,6 @@
         }
         _eraVisible = Visible;
     }
-
-    // Mientras se envía no se cierra, tampoco con la X ni con Escape: el resultado tiene que verse aquí.
-    private Task CambiarVisibilidadAsync(bool visible) =>
-        _enProgreso && !visible ? Task.CompletedTask : VisibleChanged.InvokeAsync(visible);
 
     private async Task ConfirmarAsync()
     {
@@ -81,10 +74,9 @@
         }
 
         _enProgreso = true;
-        var contratoId = ContratoId;
         try
         {
-            var resultado = await Mediator.Send(new RenovarContratoAccesoCommand(contratoId, nueva, Version));
+            var resultado = await Mediator.Send(new RenovarContratoAccesoCommand(ContratoId, nueva, Version));
             if (!resultado.EsExitoso)
             {
                 _error = resultado.Error.Mensaje;
@@ -93,7 +85,7 @@
             }
 
             await VisibleChanged.InvokeAsync(false);
-            await OnRenovado.InvokeAsync((contratoId, nueva));
+            await OnRenovado.InvokeAsync(nueva);
         }
         catch (Exception)
         {

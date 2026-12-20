@@ -1569,15 +1569,6 @@
   <data name="PasoVincularTexto" xml:space="preserve">
     <value>Sense vincular, l'Empresa contractista no veu aquest contracte ni et pot enviar documents.</value>
   </data>
-  <data name="PasoSinCoincEstado" xml:space="preserve">
-    <value>Encara sense vincular</value>
-  </data>
-  <data name="BotonReintentarVinculo" xml:space="preserve">
-    <value>Reintentar vinculació</value>
-  </data>
-  <data name="PasoVinculadoTexto" xml:space="preserve">
-    <value>{0} ha quedat vinculada a aquest contracte.</value>
-  </data>
   <data name="MotivoSinVincular" xml:space="preserve">
     <value>Falta vincular el compte</value>
   </data>
@@ -1589,9 +1580,6 @@
   </data>
   <data name="VistaEditar" xml:space="preserve">
     <value>Editar contracte</value>
-  </data>
-  <data name="VistaVolverADarDeAlta" xml:space="preserve">
-    <value>Tornar a donar d'alta</value>
   </data>
   <data name="VistaSinDato" xml:space="preserve">
     <value>Sense dada</value>
@@ -1619,8 +1607,5 @@
   </data>
   <data name="VistaAbrirRequerimientos" xml:space="preserve">
     <value>Veure documents requerits</value>
-  </data>
-  <data name="VistaInvReabrir" xml:space="preserve">
-    <value>No sabem si la invitació s'ha enviat. Torna a obrir el contracte per consultar-ne l'estat.</value>
   </data>
 </root>
