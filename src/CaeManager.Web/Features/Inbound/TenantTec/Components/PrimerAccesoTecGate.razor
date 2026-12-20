@@ -76,7 +76,7 @@
     protected override void OnAfterRender(bool firstRender)
     {
         if (!_desechado)
-            Obligatorias.Marcar(this, _porSaber || _pendiente is not null, obligatoria: false);
+            Obligatorias.Marcar(this, _porSaber || _enviando || _pendiente is not null, obligatoria: false);
     }
 
     private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(ConsultarAsync);
@@ -112,11 +112,12 @@
 
         _porSaber = true;
         Obligatorias.Marcar(this, abierta: true, obligatoria: false);
+        // También si no se llega a preguntar: lo que traiga una consulta anterior ya no decide si se cede el turno.
+        var generacion = ++_generacion;
         // Con una obligatoria abierta no se pregunta: al cerrarse vuelve a entrar aquí.
         if (Obligatorias.HayObligatoria)
             return;
 
-        var generacion = ++_generacion;
         PrimerAccesoTecDto? pendiente;
         try
         {

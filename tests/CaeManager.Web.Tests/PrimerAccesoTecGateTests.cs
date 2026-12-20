@@ -331,9 +331,69 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
+    public void Una_consulta_anterior_no_cede_el_turno_mientras_hay_una_obligatoria()
+    {
+        // Mutante: no dar por vieja la consulta en vuelo al abrirse la obligatoria. Al cerrarse esta, un aviso se adelantaría.
+        var alCerrarse = new List<bool>();
+        _obligatorias.Cambio += () =>
+        {
+            if (!_obligatorias.HayObligatoria)
+                alCerrarse.Add(_obligatorias.HayAlguna);
+        };
+        var anterior = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        var cut = Render<PrimerAccesoTecGate>();
+        _obligatorias.Marcar(this, abierta: true);
+        cut.InvokeAsync(() => anterior.SetResult(null));
+        cut.InvokeAsync(() => { });
+        alCerrarse.Clear();
+
+        _obligatorias.Marcar(this, abierta: false);
+
+        alCerrarse.Should().NotBeEmpty();
+        alCerrarse[0].Should().BeTrue("todavía no sabe si hay algo que ofrecer");
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().ContainSingle());
+    }
+
+    [Fact]
+    public void Si_la_seleccion_se_retira_durante_la_primera_lectura_la_contractual_sigue_contando_hasta_releer()
+    {
+        // Mutante: que la primera lectura, ya vieja, la dé por cerrada al terminar.
+        var tenant = new TenantConAviso();
+        Services.AddSingleton<ITenantActual>(tenant);
+        var primera = _mediador.ContractualEnVuelo = new TaskCompletionSource<IReadOnlyList<DocumentoContractualPendienteDto>>();
+        var cut = RenderEntrada();
+        var segunda = _mediador.ContractualEnVuelo = new TaskCompletionSource<IReadOnlyList<DocumentoContractualPendienteDto>>();
+        tenant.Retirar();
+
+        cut.InvokeAsync(() => primera.SetResult([]));
+        cut.InvokeAsync(() => { });
+
+        _obligatorias.HayObligatoria.Should().BeTrue("falta saber qué le falta al Tenant al que se ha vuelto");
+        Dialogos(cut).Should().BeEmpty();
+        cut.InvokeAsync(() => segunda.SetResult([]));
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
+    }
+
+    [Fact]
+    public void Si_al_releer_ya_no_hay_quien_autorice_se_cierra_el_dialogo_abierto()
+    {
+        // Mutante: cerrarlo solo cuando la cuenta pierde el papel. Quedaría abierto un «Dar permiso» que no hace nada.
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        var pagina = Render<QuienLeeMisDocumentos>();
+        pagina.Find(".ql-autorizacion button").Click();
+        pagina.FindAll("[role=dialog]").Should().ContainSingle("control: está abierto");
+        _mediador.QuienLeeEnVuelo = new TaskCompletionSource<QuienLeeDto>();
+        _mediador.QuienLeeEnVuelo.SetResult(MediatorFalso.Panorama(concedida: false) with { Autorizante = null });
+
+        pagina.InvokeAsync(() => pagina.FindComponent<AsignacionesSinContratoVisible>().Instance.AlTerminar.InvokeAsync(("Retirada", true)));
+
+        pagina.WaitForAssertion(() => pagina.FindAll("[role=dialog]").Should().BeEmpty());
+    }
+
+    [Fact]
     public void Reserva_el_turno_al_montarse_y_no_despues_de_pintarse()
     {
-        // Mutante: marcarlo solo tras el primer pintado. Al prerenderizar no hay «después», y el aviso saldría en ese HTML.
+        // Mutante: marcarlo solo tras el primer pintado. Lo que se monta en la misma pasada ya habría pintado sin esperarla.
         Render(b =>
         {
             b.OpenComponent<PrimerAccesoTecGate>(0);

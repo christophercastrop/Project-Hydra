@@ -97,6 +97,8 @@ else if (_pendientes.Count > 0)
     // Resuelta al empezar: al desecharse en el prerenderizado, el ámbito de la petición ya está cerrado y no da servicios.
     private VentanasObligatorias? _ventanas;
     private bool _consultando;
+    // Se está leyendo lo del Tenant al que se ha vuelto: lo que termine mientras tanto no la da por cerrada.
+    private bool _reconsultando;
     private string? _error;
     private string? _ip;
     private PersistingComponentStateSubscription _persistencia;
@@ -195,7 +197,7 @@ else if (_pendientes.Count > 0)
 
     /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
     protected override void OnAfterRender(bool firstRender) =>
-        _ventanas?.Marcar(this, !_consultada || _errorConsulta || _pendientes.Count > 0);
+        _ventanas?.Marcar(this, !_consultada || _reconsultando || _errorConsulta || _pendientes.Count > 0);
 
     private string? IpDeLaPeticion()
     {
@@ -253,6 +255,7 @@ else if (_pendientes.Count > 0)
         _facultades = false;
         _error = null;
         // Hasta saber qué le falta al Tenant nuevo cuenta como abierta; el pintado siguiente dice en qué queda.
+        _reconsultando = true;
         _ventanas?.Marcar(this, true);
         try
         {
@@ -268,6 +271,7 @@ else if (_pendientes.Count > 0)
             _pendientes = [];
             _errorConsulta = true;
         }
+        _reconsultando = false;
         StateHasChanged();
     }
 
