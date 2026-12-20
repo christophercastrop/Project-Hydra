@@ -399,6 +399,8 @@ public partial class ContratosAccesoPantallasTests
 
         await marco.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
 
+        if (marco.FindComponents<PanelNoEncontrado>().Count == 0)
+            throw new InvalidOperationException("DIAG " + string.Join(" | ", mediador.Enviadas.Select(e => e.GetType().Name)) + " ### " + marco.Markup);
         marco.WaitForAssertion(() => marco.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
         marco.Find("aside").GetAttribute("aria-label").Should().EndWith("Contrato de acceso");
         marco.Markup.Should().NotContain("Moncayo");
