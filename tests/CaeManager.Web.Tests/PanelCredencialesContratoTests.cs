@@ -812,15 +812,15 @@ public class PanelCredencialesContratoTests : BunitContext
 
     [Theory]
     [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Emitida, false, "Apto")]
-    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Emitida, true, "Apto Falta una credencial vigente")]
-    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Caducada, false, "Apto Falta una credencial vigente")]
-    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Revocada, false, "Apto Falta una credencial vigente")]
-    [InlineData(EstadoAptitudInbound.Apto, null, false, "Apto Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Emitida, true, "Apto · Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Caducada, false, "Apto · Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Revocada, false, "Apto · Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, null, false, "Apto · Falta una credencial vigente")]
     [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Emitida, false, "En tolerancia")]
-    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Emitida, true, "En tolerancia Falta una credencial vigente")]
-    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Caducada, false, "En tolerancia Falta una credencial vigente")]
-    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Revocada, false, "En tolerancia Falta una credencial vigente")]
-    [InlineData(EstadoAptitudInbound.EnTolerancia, null, false, "En tolerancia Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Emitida, true, "En tolerancia · Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Caducada, false, "En tolerancia · Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Revocada, false, "En tolerancia · Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, null, false, "En tolerancia · Falta una credencial vigente")]
     [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Emitida, false, "No apto")]
     [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Emitida, true, "No apto")]
     [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Caducada, false, "No apto")]
@@ -833,8 +833,8 @@ public class PanelCredencialesContratoTests : BunitContext
         _mediador.Lectura = new CredencialesContratoDto(true, Leido,
             [Fila(Sara, "Sara Lahoz Pérez", aptitud, resumen) with { RequiereReemision = requiereReemision }]);
 
-        var celda = FilaDe(Panel(), Sara).QuerySelectorAll("td")[1].TextContent;
-        string.Join(' ', celda.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Should().Be(esperado);
+        var celda = FilaDe(Panel(), Sara).QuerySelectorAll("td")[1];
+        string.Join(" · ", celda.Children.Select(e => e.TextContent.Trim())).Should().Be(esperado);
     }
 
     [Fact]
