@@ -108,13 +108,19 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
 
         var apto = new TipoDocumento("Apto de prueba", 12, aplicaVencimientoAutomatico: true, orden: 1,
             AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
-        apto.EstablecerLecturaIaActiva(true);
-        apto.EstablecerVerificacionIaActiva(true);
         var listado = new TipoDocumento("Listado de prueba", 1, aplicaVencimientoAutomatico: true, orden: 2,
             AmbitoAplicacion.Empresa, requerido: RequisitoDocumental.Si);
+        contexto.TiposDocumento.AddRange(apto, listado);
+        await contexto.SaveChangesAsync();
+
+        // Sin clasificar, un Tipo de Documento nace como categoría especial de salud, y el disparador
+        // proteger_lectura_ia_inicial_salud (migración ProtegeLecturaIaInicialSalud) apaga en la INSERT la lectura, la
+        // verificación y la detección, sea cual sea lo que traiga la entidad. El Tenant propietario las enciende después,
+        // por tipo (DPA 16.4): así se siembra, como en VerificacionIaTardiaBajoRuntimeTests.
+        apto.EstablecerLecturaIaActiva(true);
+        apto.EstablecerVerificacionIaActiva(true);
         listado.EstablecerLecturaIaActiva(true);
         listado.EstablecerDeteccionTrabajadoresActiva(true);
-        contexto.TiposDocumento.AddRange(apto, listado);
         await contexto.SaveChangesAsync();
 
         var deTrabajador = Documento.DeTrabajador(trabajador.Id, apto.Id, Emision, VigenciaDocumento.NoCaduca, "apto.pdf");
