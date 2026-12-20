@@ -94,7 +94,7 @@
     <value>El document encara no es pot mostrar ni descarregar aquí.</value>
   </data>
   <data name="SinPropuesta" xml:space="preserve">
-    <value>La lectura amb IA encara no està disponible: revisa el document tu.</value>
+    <value>Descarrega el document i comprova les dades.</value>
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no és al teu catàleg de tipus de document: encara no es pot registrar el veredicte.</value>
@@ -103,7 +103,7 @@
     <value>Nova versió</value>
   </data>
   <data name="NuevaVersionDetalle" xml:space="preserve">
-    <value>Hi ha un document anterior ja validat. Mentre no validis aquest, l'anterior conserva el seu estat.</value>
+    <value>El document anterior es va validar. Això no garanteix que continuï vigent.</value>
   </data>
   <data name="SubidoPorTi" xml:space="preserve">
     <value>L'has pujat tu: el valida una altra persona.</value>
@@ -331,7 +331,7 @@
     <value>El requeriment queda Incomplet: l'Empresa contractista veu què falta i el completa tornant a pujar el document.</value>
   </data>
   <data name="PropuestaIa" xml:space="preserve">
-    <value>Proposta de la IA</value>
+    <value>Revisió del document</value>
   </data>
   <data name="DecisionPropuesta" xml:space="preserve">
     <value>La decisió és teva i es registra juntament amb la proposta.</value>
@@ -367,7 +367,7 @@
     <value>Següent: {0}</value>
   </data>
   <data name="RevisarLectura" xml:space="preserve">
-    <value>Revisa el que ha detectat la lectura abans de validar.</value>
+    <value>Comprova les dades al document.</value>
   </data>
   <data name="ConfirmarValidacion" xml:space="preserve">
     <value>Prem Validar per confirmar o Esc per cancel·lar.</value>
@@ -466,7 +466,7 @@
     <value>S'han detectat errors al document</value>
   </data>
   <data name="DatosSinDetectar" xml:space="preserve">
-    <value>Hi ha dades sense detectar al document</value>
+    <value>Confirma la revisió del document</value>
   </data>
   <data name="EmisionFutura" xml:space="preserve">
     <value>La data d'emissió no pot ser futura.</value>
@@ -490,7 +490,7 @@
     <value>Hi ha dades amb errors: no es pot validar sense confirmar-ho. Rebutja el document o marca'l com a incomplet.</value>
   </data>
   <data name="AyudaSinDetectar" xml:space="preserve">
-    <value>Hi ha dades sense detectar: revisa-les abans de validar.</value>
+    <value>Revisa les dades abans de validar.</value>
   </data>
   <data name="SiguienteDocumento" xml:space="preserve">
     <value>document següent</value>
@@ -505,7 +505,10 @@
     <value>Marcat com a incomplet, torna a l'Empresa contractista</value>
   </data>
   <data name="ValidadoConfirmado" xml:space="preserve">
-    <value>Validat després de confirmar-ho</value>
+    <value>Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.</value>
+  </data>
+  <data name="ConclusionRegistrada" xml:space="preserve">
+    <value>Conclusió registrada.</value>
   </data>
   <data name="ExplicaFalta" xml:space="preserve">
     <value>Explica què ha de completar l'Empresa contractista.</value>

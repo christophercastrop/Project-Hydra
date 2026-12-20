@@ -271,9 +271,9 @@ public sealed class InboundTenantTecTests : BunitContext
         filas.Should().HaveCount(3);
         filas.Single(f => f.TextContent.Contains("Aptitud médica")).TextContent.Should().Contain("Cubre 2 niveles: Legal, Riesgo");
         filas.Single(f => f.TextContent.Contains("Formación en altura")).TextContent.Should().Contain("Motivo: Documento ilegible");
-        filas.Count(f => f.QuerySelectorAll("button").Any(b => b.TextContent.Trim() == "Subir")).Should().Be(2);
+        filas.Count(f => f.QuerySelectorAll("button").Any(b => b.TextContent.Trim() == "Subir documento")).Should().Be(2);
         filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social")).QuerySelectorAll("button")
-            .Should().NotContain(b => b.TextContent.Trim() == "Subir");
+            .Should().NotContain(b => b.TextContent.Trim() == "Subir documento");
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         lista.Datos =
         [
             datos[2],
@@ -402,7 +402,7 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.TextContent.Should().Contain("PDF, Word (.docx) o foto (JPG, PNG). Hasta 10 MB por archivo, 20 archivos y 50 MB en total.");
         dialogo.TextContent.Should().Contain("Usar la cámara");
         dialogo.TextContent.Should().Contain("Comprobación al momento");
-        var subir = BotonDelDialogo(cut, "Subir");
+        var subir = BotonDelDialogo(cut, "Subir documento");
         subir.HasAttribute("disabled").Should().BeTrue();
         subir.GetAttribute("title").Should().Contain("todavía no está disponible");
     }
@@ -418,7 +418,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find(".sub-zona input").HasAttribute("multiple").Should().BeTrue();
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("zip", "datos.zip"));
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
         cut.Find("[role=dialog]").TextContent.Should().Contain("2 (datos.zip)");
         cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "dos.pdf"));
@@ -426,7 +426,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll(".sub-archivos li > span")
             .Select(e => e.TextContent).Should().Equal("dos.pdf", "uno.pdf");
 
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         subida.Envios.Should().Be(1);
         subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("dos.pdf", "uno.pdf");
@@ -508,8 +508,8 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se ha añadido ningún archivo").And.Contain("20 archivos");
         cut.FindAll(".sub-archivos li").Should().ContainSingle().Which.TextContent.Should().Contain("primero.pdf");
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir documento").Click();
         subida.Envios.Should().Be(1);
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("primero.pdf");
     }
@@ -538,7 +538,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
 
         ((ElementReference)JSInterop.VerifyFocusAsyncInvoke(1)[0].Arguments[0]!).Id.Should().Be(cut.FindComponents<InputFile>()[0].Instance.Element!.Value.Id);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
         subida.Envios.Should().Be(1);
     }
@@ -571,7 +571,7 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
 
         var boton = accion == "Cerrar" ? cut.Find(".drawer-cerrar") : BotonDelDialogo(cut, accion);
@@ -588,7 +588,7 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
 
         var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -631,7 +631,7 @@ public sealed class InboundTenantTecTests : BunitContext
         }
 
         navegacion.Uri.Should().Be(origen);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
         subida.Envios.Should().Be(1);
         subida.Recibida!.Archivos.Select(a => a.NombreArchivo).Should().Equal("uno.pdf", "dos.pdf");
@@ -656,10 +656,10 @@ public sealed class InboundTenantTecTests : BunitContext
         await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
         await Boton(cut, "Descartar cambios").ClickAsync(new MouseEventArgs());
         navegacion.Uri.Should().Be(origen);
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "nuevo.pdf"));
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("nuevo.pdf");
         subida.Recibida.Emision.Should().BeNull();
@@ -697,7 +697,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var origen = navegacion.Uri;
         var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
 
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() =>
         {
             subida.Envios.Should().Be(1);
@@ -745,7 +745,7 @@ public sealed class InboundTenantTecTests : BunitContext
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
 
         var guardar = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.OnGuardar;
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         await cut.InvokeAsync(() => guardar.InvokeAsync()).WaitAsync(TimeSpan.FromSeconds(3));
         if (navegar)
@@ -754,8 +754,8 @@ public sealed class InboundTenantTecTests : BunitContext
             if (volver)
                 cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
             // La subida en vuelo es de otra visita: bloquea con motivo y no enseña su espera como propia.
-            BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
-            BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Be("Espera a que termine la subida del documento anterior.");
+            BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
+            BotonDelDialogo(cut, "Subir documento").GetAttribute("title").Should().Be("Espera a que termine la subida del documento anterior.");
         }
 
         var drawer = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>();
@@ -788,7 +788,7 @@ public sealed class InboundTenantTecTests : BunitContext
             else
             {
                 cut.FindAll(".sub-hecho, .sub-archivos li").Should().BeEmpty();
-                BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+                BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
             }
             await cut.InvokeAsync(() => drawer.Instance.VisibleChanged.InvokeAsync(false));
         }
@@ -820,7 +820,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(subida, lista);
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         var panel = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance;
         await cut.InvokeAsync(() => panel.VisibleChanged.InvokeAsync(false));
@@ -829,7 +829,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
 
-        var subir = BotonDelDialogo(cut, "Subir");
+        var subir = BotonDelDialogo(cut, "Subir documento");
         subir.HasAttribute("disabled").Should().BeTrue();
         subir.GetAttribute("title").Should().Be("Espera a que termine la subida del documento anterior.");
         lista.Lecturas.Should().Be(1);
@@ -851,7 +851,7 @@ public sealed class InboundTenantTecTests : BunitContext
         {
             cut.FindAll(".sub-hecho").Should().BeEmpty();
             // Se reabrió antes de terminar: partía del original que la propia subida acaba de sustituir.
-            var bloqueado = BotonDelDialogo(cut, "Subir");
+            var bloqueado = BotonDelDialogo(cut, "Subir documento");
             bloqueado.HasAttribute("disabled").Should().BeTrue();
             bloqueado.GetAttribute("title").Should().Be("Cierra este formulario y ábrelo de nuevo desde la lista actualizada.");
         }
@@ -863,8 +863,8 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "tres.pdf"));
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         subida.Envios.Should().Be(2);
         subida.Recibida!.Original.Should().Be(nuevo, "se envía el original de la lista releída");
     }
@@ -881,7 +881,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
 
@@ -913,7 +913,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("zip", "datos.zip"));
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("Formato no admitido: ZIP");
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
@@ -941,7 +941,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("contenido", archivo));
 
         cut.Find("[role=dialog]").TextContent.Should().Contain($"Formato no admitido: {formato}");
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
@@ -954,7 +954,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         var aviso = cut.Find("[role=dialog] [role=alert]").TextContent;
         aviso.Should().Contain(motivo);
@@ -968,7 +968,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(subida, lista);
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         lista.Lecturas.Should().Be(1);
@@ -995,10 +995,10 @@ public sealed class InboundTenantTecTests : BunitContext
         lista.Datos = Con(visto with { Version = Guid.NewGuid() }, 1);
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
         subida.Recibida!.Original.Should().Be(visto);
         subida.Recibida.EsperabaAlta.Should().BeFalse();
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
 
         // Cerrar relee la lista, y se vuelve a abrir antes de que termine la lectura.
         var recarga = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>();
@@ -1010,8 +1010,8 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir documento").Click();
         subida.Envios.Should().Be(2);
         subida.Recibida!.Original.Should().BeNull("se envía lo que enseña la fila releída, no la anterior");
         subida.Recibida.EsperabaAlta.Should().BeTrue();
@@ -1024,7 +1024,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(subida, lista);
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         var id = cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Id;
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
@@ -1034,10 +1034,10 @@ public sealed class InboundTenantTecTests : BunitContext
         pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Error, ListaObsoleta: true));
         await envio;
 
-        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Contain("ábrelo de nuevo desde la lista actualizada"));
+        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Subir documento").GetAttribute("title").Should().Contain("ábrelo de nuevo desde la lista actualizada"));
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, id));
-        BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().NotContain("ábrelo de nuevo");
+        BotonDelDialogo(cut, "Subir documento").GetAttribute("title").Should().NotContain("ábrelo de nuevo");
     }
 
     [Theory]
@@ -1049,7 +1049,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(subida, lista);
-        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
@@ -1059,7 +1059,7 @@ public sealed class InboundTenantTecTests : BunitContext
         lista.Lectura = recarga.Task;
 
         pendiente.SetResult(new RespuestaSubidaTec(resultado, ListaObsoleta: resultado == ResultadoSubidaTec.Error));
-        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().NotContain("subida del documento anterior"));
+        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Subir documento").GetAttribute("title").Should().NotContain("subida del documento anterior"));
 
         lista.Lecturas.Should().Be(1);
         cut.Find(".sub-comentarios textarea").GetAttribute("value").Should().Be("Corregido", "el formulario sigue abierto");
@@ -1088,13 +1088,13 @@ public sealed class InboundTenantTecTests : BunitContext
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
         cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original.Should().Be(rechazado, "control: la lista se ha releído");
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
         subida.Recibida!.Original.Should().Be(visto);
 
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
         subida.Recibida!.Original.Should().Be(rechazado, "al volver a abrir se parte de lo que enseña la fila");
     }
 
@@ -1109,19 +1109,19 @@ public sealed class InboundTenantTecTests : BunitContext
             new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "El documento ha cambiado.", ListaObsoleta: listaObsoleta)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("El documento ha cambiado.");
         lista.Lecturas.Should().Be(1, "el formulario abierto no pierde lo escrito");
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().Be(listaObsoleta, "repetir con el mismo original fallaría siempre");
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().Be(listaObsoleta, "repetir con el mismo original fallaría siempre");
         if (listaObsoleta)
-            BotonDelDialogo(cut, "Subir").GetAttribute("title").Should().Contain("ábrelo de nuevo desde la lista actualizada");
+            BotonDelDialogo(cut, "Subir documento").GetAttribute("title").Should().Contain("ábrelo de nuevo desde la lista actualizada");
 
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
 
         cut.WaitForAssertion(() => lista.Lecturas.Should().Be(lecturas));
         cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse("al volver a abrir se puede subir");
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse("al volver a abrir se puede subir");
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
         lista.Lecturas.Should().Be(lecturas, "la recarga se hace una sola vez");
     }
@@ -1137,7 +1137,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("[role=dialog] input[type=date]")[0].Change(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("La fecha de emisión no puede ser futura.");
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
         cut.Find("[role=dialog] textarea").GetAttribute("maxlength").Should()
             .Be(CaeManager.Domain.Documentos.Documento.LongitudMaximaComentarios.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
@@ -1151,7 +1151,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se ha podido subir el documento. Inténtalo de nuevo.");
     }
@@ -1170,8 +1170,8 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[role=dialog] p[role=note]").TextContent.Should().Be(aviso);
 
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         subida.Recibida!.RequerimientoId.Should().Be(fila.Id);
         cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido").And.Contain(aviso)
@@ -1188,15 +1188,15 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[role=dialog]").TextContent.Should().NotContain("se guardan en tu organización");
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeFalse();
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         subida.Recibida.Should().NotBeNull();
         subida.Recibida!.RequerimientoId.Should().Be(PendienteId);
         subida.Recibida.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("aptitud.pdf");
         var dialogo = cut.Find("[role=dialog]").TextContent;
         dialogo.Should().Contain("Pendiente de validar");
-        dialogo.Should().Contain("Lo validará Logística Delta Sur S.A.");
+        dialogo.Should().Contain("Lo validará Logística Delta Sur S.A. Consulta su estado en Requerimientos.").And.NotContain("avisaremos");
         dialogo.Should().NotContain("se guardan en tu organización");
         dialogo.Should().NotContain("Gestor CAE");
         dialogo.Should().Contain("Siguiente pendiente: Formación en altura");
@@ -1212,7 +1212,7 @@ public sealed class InboundTenantTecTests : BunitContext
         JSInterop.SetupModule("./js/visibilidad-pagina.js").Setup<bool>("puedeRefrescarListado", _ => true).SetResult(true);
         var lista = new RequerimientosDoble(true, Datos());
         var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)), lista);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find(".sub-hecho");
 
         lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new IOException());
@@ -1234,7 +1234,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var lista = new RequerimientosDoble(true, Datos());
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
         var cut = PrepararSubida(subida, lista);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         lista.Lectura = Task.FromException<IReadOnlyList<RequerimientoTec>>(new AccesoListadoDenegadoException());
 
         await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
@@ -1250,7 +1250,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var lista = new RequerimientosDoble(true, Datos());
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido, RechazadoId, "Otro pendiente"));
         var cut = PrepararSubida(subida, lista);
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>(TaskCreationOptions.RunContinuationsAsynchronously);
         lista.Lectura = lectura.Task;
         var continuar = BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
@@ -1293,7 +1293,7 @@ public sealed class InboundTenantTecTests : BunitContext
             actual with { Estado = EstadoRequerimientoTec.PendienteDeValidar, Accion = AccionRequerimientoTec.Ninguna, HayDocumento = true },
             siguiente with { AdmiteSubida = true, Accion = AccionRequerimientoTec.Subir },
         ];
-        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
         cut.Find("[role=dialog]").TextContent.Should().Contain($"Siguiente pendiente: {siguiente.Nombre}");
         await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
 
@@ -1301,7 +1301,7 @@ public sealed class InboundTenantTecTests : BunitContext
         // El Router entrega el nuevo parámetro a la misma instancia de la página.
         cut.Render(p => p.Add(x => x.RequerimientoId, siguiente.Id));
         cut.Find("[role=dialog]").TextContent.Should().Contain(siguiente.Nombre);
-        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue("el nuevo formulario empieza sin archivo");
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue("el nuevo formulario empieza sin archivo");
     }
 
     [Fact]
@@ -1314,7 +1314,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.Find($"tr[data-requerimiento='{pendiente.Id}']").TextContent.Should().Contain("Pendiente de subir");
         cut.Find("[role=dialog]").TextContent.Should().Contain("Pendiente de validar")
@@ -1331,7 +1331,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("informe", "informe.pdf"));
 
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         var dialogo = cut.Find("[role=dialog]").TextContent;
         dialogo.Should().Contain("No aceptado: contiene datos de salud");
@@ -1671,7 +1671,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var lee = filas.Single(f => f.TextContent.Contains("Logística Delta Sur S.A."));
         lee.TextContent.Should().Contain("2 contratos de acceso activos");
         lee.TextContent.Should().Contain("Documentos de la Empresa, de 24 Trabajadores y de 6 vehículos");
-        lee.TextContent.Should().Contain("Lee");
+        lee.TextContent.Should().Contain("Puede leer");
         lee.QuerySelectorAll(".badge-exito").Should().ContainSingle();
         lee.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Revocar");
         var revocado = filas.Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L."));
@@ -2196,14 +2196,14 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void AvisoContratoNuevo_pide_la_evaluacion_de_riesgos_solo_si_hay_Centros()
+    public void AvisoContratoNuevo_remite_a_los_documentos_que_se_pidan_solo_si_hay_Centros()
     {
         Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble());
 
         Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso()).Add(x => x.Visible, true))
-            .Find("[role=dialog]").TextContent.Should().Contain("Sube tu evaluación de riesgos para estos Centros.");
+            .Find("[role=dialog]").TextContent.Should().Contain("Comprueba si se piden documentos para estos Centros.").And.NotContain("evaluación de riesgos", "el aviso no sabe qué se pide");
         Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso() with { Centros = [] }).Add(x => x.Visible, true))
-            .Find("[role=dialog]").TextContent.Should().NotContain("evaluación de riesgos", "sin Centros, «estos Centros» no señala ninguno");
+            .Find("[role=dialog]").TextContent.Should().NotContain("para estos Centros", "sin Centros, «estos Centros» no señala ninguno");
     }
 
     [Fact]

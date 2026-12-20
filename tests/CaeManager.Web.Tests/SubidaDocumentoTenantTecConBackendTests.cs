@@ -793,14 +793,14 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(90), "anverso.pdf", contentType: "application/pdf"),
             InputFileContent.CreateFromText("sin firma", "incorrecto.pdf"),
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(180), "reverso.pdf", contentType: "application/pdf"));
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("2 (incorrecto.pdf)"));
         almacen.Guardados.Should().BeEmpty();
         mediador.Subidas.Should().BeEmpty();
         cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
         BotonDelDialogo(cut, "Mover después").Click();
-        BotonDelDialogo(cut, "Subir").Click();
+        BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));
         almacen.Guardados.Should().ContainSingle();
@@ -820,7 +820,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         {
             var refrescada = FilaDe(cut, "Formación en altura");
             refrescada.TextContent.Should().Contain(lectura == EstadoLecturaTenantTce.Lee ? "Pendiente de validar" : "Guardado");
-            refrescada.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Subir");
+            refrescada.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim().StartsWith("Subir"));
         });
     }
 
