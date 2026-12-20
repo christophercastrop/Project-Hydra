@@ -1172,10 +1172,14 @@ public sealed class InboundTenantTecTests : BunitContext
         }
 
         await ComprobarBloqueo();
-        EscribirEmision(cut);
-        cut.Find(".sub-comprobaciones").TextContent.Should().NotContain(falta);
-        EscribirEmision(cut, "");
-        await ComprobarBloqueo();
+        // Borrada o ilegible (el campo admite el año 10000): en ningún caso se queda la fecha anterior.
+        foreach (var invalida in new[] { "", "10000-01-01" })
+        {
+            EscribirEmision(cut);
+            cut.Find(".sub-comprobaciones").TextContent.Should().NotContain(falta);
+            EscribirEmision(cut, invalida);
+            await ComprobarBloqueo();
+        }
 
         EscribirEmision(cut);
         await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
