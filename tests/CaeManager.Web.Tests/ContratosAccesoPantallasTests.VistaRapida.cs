@@ -98,27 +98,26 @@ public partial class ContratosAccesoPantallasTests
 
         cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Planta Zaragoza Norte").And.Contain("B12345674");
         cut.Find("a.boton-360").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
-        cut.FindAll("button[title='Editar contrato'], button[aria-label='Más acciones']").Should().BeEmpty();
+        cut.FindAll("button[title='Editar contrato'], button[aria-label='Más acciones del contrato']").Should().BeEmpty();
         cut.Find(Paso).TextContent.Should().Contain("Falta vincular la cuenta");
         cut.FindAll($"{Paso} button").Should().BeEmpty();
         mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData(EstadoContratoAcceso.Activo, true, true)]
-    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, true, false)]
-    [InlineData(EstadoContratoAcceso.Suspendido, false, true)]
-    [InlineData(EstadoContratoAcceso.Finalizado, false, false)]
-    public void Las_acciones_siguen_el_estado_y_nunca_incluyen_Finalizar_ni_Eliminar(EstadoContratoAcceso estado, bool editar, bool renovar)
+    [InlineData(EstadoContratoAcceso.Activo, true, "Editar fin y notas,Renovar contrato")]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, true, "Editar notas")]
+    [InlineData(EstadoContratoAcceso.Suspendido, false, "Editar notas,Renovar contrato")]
+    [InlineData(EstadoContratoAcceso.Finalizado, false, "Volver a dar de alta")]
+    public async Task Las_acciones_siguen_el_estado_y_nunca_incluyen_Finalizar_ni_Eliminar(EstadoContratoAcceso estado, bool editar, string opciones)
     {
-        var contrato = Contrato(estado, fin: FinFuturo) with { EstaAbierto = estado != EstadoContratoAcceso.Finalizado };
-
+        var contrato = Contrato(estado, fin: FinFuturo) with { EstaAbierto = estado != EstadoContratoAcceso.Finalizado, NotasVisibles = true };
         var cut = VistaRapida(new MediadorDePrueba { Contratos = [contrato] });
 
+        await cut.Find("button[aria-label='Más acciones del contrato']").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal(opciones.Split(','));
         cut.FindAll("button[title='Editar contrato']").Should().HaveCount(editar ? 1 : 0);
-        cut.Markup.Contains("Renovar contrato").Should().Be(renovar);
-        cut.Markup.Contains("Volver a dar de alta").Should().Be(estado == EstadoContratoAcceso.Finalizado);
-        cut.Markup.Should().NotContainAny("Finalizar", "Eliminar");
     }
 
     [Fact]
