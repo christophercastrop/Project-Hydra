@@ -124,7 +124,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
 
         var trabajadorIds = trabajadores.Select(t => t.Id).ToList();
 
-        var delegaciones = await empresasContext.DelegacionesEmpresa
+        var delegaciones = await empresasContext.DelegacionesEmpresa.AsNoTracking()
             .Where(d => d.EmpresaId == request.EmpresaId)
             .ToDictionaryAsync(d => d.Id, d => d.Nombre, cancellationToken);
 
@@ -170,7 +170,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
 
         var filasDeLosCentros = centroIds.Count == 0
             ? new Dictionary<(Guid TipoDocumentoId, Guid CentroId), CaeManager.Domain.Documentos.TipoDocumentoCentro>()
-            : (await tiposDocumentoContext.TiposDocumentoCentros
+            : (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
                 .ToListAsync(cancellationToken))
                 .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

@@ -83,7 +83,7 @@ public class ObtenerFormatosRequeridosCentroQueryHandler(
             .ToListAsync(cancellationToken);
 
         var tipoIds = tipos.Select(t => t.Id).ToHashSet();
-        var filasDelCentro = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasDelCentro = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && tc.CentroId == centroId)
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
