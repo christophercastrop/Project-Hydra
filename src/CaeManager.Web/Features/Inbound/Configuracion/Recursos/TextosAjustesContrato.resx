@@ -37,7 +37,7 @@
     <value>hasta el {0}</value>
   </data>
   <data name="Condiciones" xml:space="preserve">
-    <value>{0} · {1} días de tolerancia · {2}</value>
+    <value>{0} · Días de tolerancia: {1} · {2}</value>
   </data>
   <data name="ExcluidoPorPais" xml:space="preserve">
     <value>En este nivel no se exige por el país de la empresa contratista</value>
@@ -49,7 +49,7 @@
     <value>En conjunto, {0} niveles · {1}</value>
   </data>
   <data name="Dias" xml:space="preserve">
-    <value>{0} días de tolerancia</value>
+    <value>Días de tolerancia: {0}</value>
   </data>
   <data name="Bloquea" xml:space="preserve">
     <value>Bloquea el acceso</value>
@@ -88,7 +88,7 @@
     <value>Último día del ajuste (opcional)</value>
   </data>
   <data name="Plantilla" xml:space="preserve">
-    <value>En la plantilla, {0} · {1} días de tolerancia · {2}</value>
+    <value>En la plantilla, {0} · Días de tolerancia: {1} · {2}</value>
   </data>
   <data name="Legal" xml:space="preserve">
     <value>Un requisito legal solo admite condiciones igual de exigentes o más estrictas.</value>

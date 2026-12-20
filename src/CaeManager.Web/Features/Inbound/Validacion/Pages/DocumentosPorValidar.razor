@@ -57,8 +57,8 @@
                       HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros">
             <Pastillas>
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Requerimiento"]" Opciones="OpcionesRequerimiento" Valor="@_req" ValorChanged="v => Cambiar(() => _req = v)" />
-                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Entidad"]" Opciones="OpcionesEntidad" Valor="@_entidad" ValorChanged="v => Cambiar(() => _entidad = v)" />
-                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["EmpresaContratista"]" Opciones="OpcionesEmpresa" Valor="@_empresa" ValorChanged="v => Cambiar(() => _empresa = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Entidad"]" TextoTodos="@TextosValidacion["Todas"]" Opciones="OpcionesEntidad" Valor="@_entidad" ValorChanged="v => Cambiar(() => _entidad = v)" />
+                <PastillaFiltroBuscable Etiqueta="@TextosValidacion["EmpresaContratista"]" TextoTodos="@TextosValidacion["Todas"]" Opciones="OpcionesEmpresa" Valor="@_empresa" ValorChanged="v => Cambiar(() => _empresa = v)" />
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Centro"]" Opciones="OpcionesCentro" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" />
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["LecturaIa"]" Opciones="OpcionesLectura" Valor="@_lectura" ValorChanged="v => Cambiar(() => _lectura = v)" />
             </Pastillas>

@@ -97,16 +97,16 @@
     <value>Tria l’Activitat i el primer dia que es farà. Després veuràs els requisits del contracte.</value>
   </data>
   <data name="MensajeRetirar" xml:space="preserve">
-    <value>«{0}» compta des del {1}. Tria l’últim dia que continuarà comptant per als requisits del contracte.</value>
+    <value>«{0}» compta des del dia {1}. Tria l’últim dia que continuarà comptant per als requisits del contracte.</value>
   </data>
   <data name="MensajeAnular" xml:space="preserve">
-    <value>«{0}» estava prevista per al {1}. Si l’anul·les, no arribarà a comptar per als requisits del contracte.</value>
+    <value>«{0}» estava prevista per al dia {1}. Si l’anul·les, no arribarà a comptar per als requisits del contracte.</value>
   </data>
   <data name="InicioInvalido" xml:space="preserve">
-    <value>Tria el primer dia a partir del {0} i dins de les dates del contracte.</value>
+    <value>Tria el primer dia a partir del dia {0} i dins de les dates del contracte.</value>
   </data>
   <data name="FinInvalido" xml:space="preserve">
-    <value>Tria l’últim dia a partir del {0} i dins de les dates del contracte.</value>
+    <value>Tria l’últim dia a partir del dia {0} i dins de les dates del contracte.</value>
   </data>
   <data name="MotivoInvalido" xml:space="preserve">
     <value>Escriu un motiu de fins a {0} caràcters.</value>

@@ -235,7 +235,7 @@
     <value>Indica una data vàlida a partir de l’inici del contracte o deixa la data de fi en blanc.</value>
   </data>
   <data name="FinAnteriorAParticipacion" xml:space="preserve">
-    <value>No es pot escurçar el contracte d’accés: la Participació de {0} comença el {1}, després de la nova data de fi. Anul·la-la o retira-la abans.</value>
+    <value>No es pot escurçar el contracte d’accés: la Participació ({0}) comença el dia {1}, després de la nova data de fi. Anul·la-la o retira-la abans.</value>
   </data>
   <data name="AccionEditar" xml:space="preserve">
     <value>Editar</value>
@@ -1336,13 +1336,13 @@
     <value>Participació en el contracte</value>
   </data>
   <data name="HistorialActiva" xml:space="preserve">
-    <value>{0}. {1} · Activa des del {2}</value>
+    <value>{0}. {1} · Activa des del dia {2}</value>
   </data>
   <data name="HistorialFutura" xml:space="preserve">
-    <value>{0}. {1} · Futura, alta prevista per al {2}</value>
+    <value>{0}. {1} · Futura, alta prevista per al dia {2}</value>
   </data>
   <data name="HistorialRetirada" xml:space="preserve">
-    <value>{0}. {1} · Retirada, donada d’alta el {2}</value>
+    <value>{0}. {1} · Retirada, donada d’alta el dia {2}</value>
   </data>
   <data name="HistorialSujeto" xml:space="preserve">
     <value>Empresa o Treballador</value>
@@ -1393,7 +1393,7 @@
     <value>No hi ha dades disponibles per a aquesta consulta aquell dia. No es pot determinar si es complia el requisit.</value>
   </data>
   <data name="HistorialResultado" xml:space="preserve">
-    <value>Estat del requisit el {0} · {1}</value>
+    <value>Estat del requisit el dia {0} · {1}</value>
   </data>
   <data name="HistorialApto" xml:space="preserve">
     <value>Apte</value>
@@ -1417,6 +1417,6 @@
     <value>Requisit sense acreditar.</value>
   </data>
   <data name="HistorialVencimiento" xml:space="preserve">
-    <value>Venciment el {0}</value>
+    <value>Venciment el dia {0}</value>
   </data>
 </root>

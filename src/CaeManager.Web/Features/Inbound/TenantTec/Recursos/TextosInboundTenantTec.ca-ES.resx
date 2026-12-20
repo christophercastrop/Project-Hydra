@@ -712,7 +712,7 @@
     <value>Per a</value>
   </data>
   <data name="SbIncompleto" xml:space="preserve">
-    <value>Marcat com a incomplet el {0}. Motiu: {1}</value>
+    <value>Marcat com a incomplet el dia {0}. Motiu: {1}</value>
   </data>
   <data name="SbRechazado" xml:space="preserve">
     <value>Rebutjat el {0}. Motiu: {1}</value>
@@ -1201,13 +1201,13 @@
     <value>Encara no s’ha declarat el perfil del treballador.</value>
   </data>
   <data name="PerfilVigente" xml:space="preserve">
-    <value>Vigent des del {0}</value>
+    <value>Vigent des del dia {0}</value>
   </data>
   <data name="PerfilProxima" xml:space="preserve">
-    <value>Amb efecte des del {0}</value>
+    <value>Amb efecte des del dia {0}</value>
   </data>
   <data name="PerfilActualizada" xml:space="preserve">
-    <value>Última declaració desada, amb efecte des del {0}</value>
+    <value>Última declaració desada, amb efecte des del dia {0}</value>
   </data>
   <data name="PerfilDesdeHoy" xml:space="preserve">
     <value>La primera declaració entra en vigor avui.</value>

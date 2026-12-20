@@ -73,16 +73,22 @@
     <value>Encara no disponible</value>
   </data>
   <data name="DeTrabajadores" xml:space="preserve">
-    <value>de {0} Treballadors</value>
+    <value>/ {0} Treballadors</value>
+  </data>
+  <data name="DeTrabajador" xml:space="preserve">
+    <value>/ {0} Treballador</value>
   </data>
   <data name="ResumenAptitud" xml:space="preserve">
-    <value>{0} en tolerància · {1} no aptes</value>
+    <value>En tolerància: {0} · No aptes: {1}</value>
   </data>
   <data name="ContadorNoAptos" xml:space="preserve">
     <value>no aptes</value>
   </data>
+  <data name="ContadorNoApto" xml:space="preserve">
+    <value>no apte</value>
+  </data>
   <data name="ResumenContratos" xml:space="preserve">
-    <value>{0} pendent de confirmar · {1} rebutjat</value>
+    <value>Pendents de confirmar: {0} · Rebutjats: {1}</value>
   </data>
   <data name="RequisitosCentro" xml:space="preserve">
     <value>Requisits del Centre</value>
@@ -96,8 +102,14 @@
   <data name="ContadorDocumentos" xml:space="preserve">
     <value>documents</value>
   </data>
+  <data name="ContadorDocumento" xml:space="preserve">
+    <value>document</value>
+  </data>
   <data name="ContadorContratos" xml:space="preserve">
     <value>contractes</value>
+  </data>
+  <data name="ContadorContrato" xml:space="preserve">
+    <value>contracte</value>
   </data>
   <data name="ConAcusesPendientes" xml:space="preserve">
     <value>{0} amb acusaments pendents</value>
@@ -235,13 +247,13 @@
     <value>Publicada el dia {0}</value>
   </data>
   <data name="Firmaron" xml:space="preserve">
-    <value>{0} de {1} han signat</value>
+    <value>Empreses que han signat: {0}/{1}</value>
   </data>
   <data name="Leyeron" xml:space="preserve">
-    <value>{0} de {1} han llegit</value>
+    <value>Empreses que han llegit el document: {0}/{1}</value>
   </data>
   <data name="Faltan" xml:space="preserve">
-    <value>En falten {0}</value>
+    <value>Pendents: {0}</value>
   </data>
   <data name="TodasAlDia" xml:space="preserve">
     <value>Totes al dia</value>

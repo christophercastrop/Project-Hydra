@@ -127,18 +127,21 @@ public partial class FichaCentroInbound
                     : Array.Empty<OpcionFranjaEstado>(),
                 new OpcionFranjaEstado(Textos["NoAptos"].Value, TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
             ];
+            var noAptos = _aptos?.Count(a => a.Estado == EstadoAptitudHoy.NoApto);
             _pestanas =
             [
                 new PestanaDefinicion(PestanaAptos, Textos["AptosHoy"].Value)
                 {
-                    Contador = _aptos is null ? null : new ContadorPestana(
-                        _aptos.Count(a => a.Estado == EstadoAptitudHoy.NoApto), Textos["ContadorNoAptos"].Value, EnAlerta: _aptos.Any(a => a.Estado == EstadoAptitudHoy.NoApto)),
+                    Contador = noAptos is int cantidad ? new ContadorPestana(cantidad, GlosaNoAptos(cantidad), EnAlerta: cantidad > 0) : null,
                 },
                 new PestanaDefinicion(PestanaRequisitos, Textos["RequisitosCentro"].Value),
-                new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value) { Contador = new ContadorPestana(_contratos.Count, Textos["ContadorContratos"].Value) },
+                new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value)
+                {
+                    Contador = new ContadorPestana(_contratos.Count, Textos[_contratos.Count == 1 ? "ContadorContrato" : "ContadorContratos"].Value),
+                },
                 new PestanaDefinicion(PestanaInformacion, Textos["InformacionCentro"].Value)
                 {
-                    Contador = _informacion is null ? null : new ContadorPestana(_informacion.Count, Textos["ContadorDocumentos"].Value),
+                    Contador = _informacion is null ? null : new ContadorPestana(_informacion.Count, GlosaDocumentos(_informacion.Count)),
                 },
             ];
         }
@@ -204,6 +207,10 @@ public partial class FichaCentroInbound
 
     private static int ContarPorEstado(IReadOnlyList<TrabajadorAptoHoy> aptos, EstadoAptitudHoy estado) =>
         aptos.Count(a => a.Estado == estado);
+
+    private string GlosaNoAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorNoApto" : "ContadorNoAptos"].Value;
+
+    private string GlosaDocumentos(int cantidad) => Textos[cantidad == 1 ? "ContadorDocumento" : "ContadorDocumentos"].Value;
 
     private int EmpresasConContratoActivo => _contratos
         .Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -245,7 +246,29 @@ public class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
         var kpi = cut.Find("[data-kpi=empresas]").TextContent;
-        kpi.Should().Contain("1 con contrato activo").And.Contain("1 pendiente de confirmar").And.Contain("1 rechazado");
+        kpi.Should().Contain("1 con contrato activo").And.Contain("Pendientes de confirmar: 1 · Rechazados: 1");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "de 1 Trabajador", "1 no apto", "1 contrato", "1 documento")]
+    [InlineData("ca-ES", "/ 1 Treballador", "1 no apte", "1 contracte", "1 document")]
+    public async Task Los_indicadores_y_las_pestañas_del_Centro_concuerdan_en_singular(
+        string idioma, string total, string noApto, string contrato, string documento)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            Preparar(aptos: [Apto("Pilar Sanjuán Aznar", EstadoAptitudHoy.NoApto, "Certificado de aptitud")],
+                docs: [Documento("Normas del Centro", alDia: false)], contratos: Contrato());
+            var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+            cut.Find("[data-kpi=aptos] .cin-de").TextContent.Should().Be(total);
+            cut.Find("[data-kpi=informacion] .inbound-kpi-valor").TextContent.Trim().Should().Be(documento);
+            cut.FindAll("[role=tab] .pestanas-contador").Select(c => c.TextContent.Trim())
+                .Should().Equal(noApto, contrato, documento);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]
@@ -290,7 +313,7 @@ public class CentroInboundPantallasTests : BunitContext
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
         filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto").And.Contain("Todo validado");
         cut.Markup.Should().Contain("***4512**");
-        cut.Find("[data-kpi=aptos]").TextContent.Should().Contain("2").And.Contain("de 3 Trabajadores").And.Contain("1 en tolerancia · 1 no aptos");
+        cut.Find("[data-kpi=aptos]").TextContent.Should().Contain("2").And.Contain("de 3 Trabajadores").And.Contain("En tolerancia: 1 · No aptos: 1");
         cut.Markup.Should().NotContain("médico", "Aptos hoy nunca muestra el motivo médico (plan de pantallas, § 5 bis)");
     }
 
@@ -376,7 +399,8 @@ public class CentroInboundPantallasTests : BunitContext
         panel.QuerySelectorAll("thead th").Select(th => th.TextContent.Trim()).Should().Equal("Trabajador", "Empresa contratista", "Hoy");
         panel.QuerySelector("[role=note]")!.TextContent.Should().Contain("Consulta informativa del día").And.NotContain("requisito");
         panel.TextContent.Should().NotContain("En tolerancia", "la restringida no tiene ese estado: la franja no lo ofrece");
-        cut.Markup.Should().NotContain("en tolerancia", "el indicador tampoco lo cuenta");
+        cut.Find("[data-kpi=aptos] .inbound-secundario").TextContent.Should().Be("1 no apto");
+        cut.Markup.Should().NotContainEquivalentOf("en tolerancia", "el indicador tampoco lo cuenta");
         var filas = cut.FindAll("[data-pieza=aptos-hoy] tbody tr").Select(f => f.TextContent).ToList();
         filas.Should().HaveCount(2);
         filas.Should().OnlyContain(f => f.Contains("Montajes Moncayo S.L.") && !f.Contains("Todo validado") && !f.Contains("—"));
@@ -582,8 +606,8 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Información del Centro")).ClickAsync(new MouseEventArgs());
 
         var kpi = cut.Find("[data-kpi=informacion]").TextContent;
-        kpi.Should().Contain("1 documentos").And.Contain("1 con acuses pendientes");
-        cut.Markup.Should().Contain("Normas de seguridad del Centro").And.Contain("0 de 1 firmaron").And.Contain("Faltan 1");
+        kpi.Should().Contain("1 documento").And.Contain("1 con acuses pendientes");
+        cut.Markup.Should().Contain("Normas de seguridad del Centro").And.Contain("Empresas que firmaron: 0/1").And.Contain("Pendientes: 1");
         cut.Markup.Should().NotContain("asignar a nadie", "recorte del 2026-12-10: no hay bloqueo CA-8");
         cut.Find("a[href='/inbound/informacion-centro']").Should().NotBeNull();
     }
