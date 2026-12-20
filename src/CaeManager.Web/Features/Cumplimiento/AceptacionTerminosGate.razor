@@ -136,6 +136,7 @@
             }
 
             _debeAceptar = false;
+            Servicios.GetService<VentanasObligatorias>()?.AvisarCierre();
         }
         catch (Exception)
         {

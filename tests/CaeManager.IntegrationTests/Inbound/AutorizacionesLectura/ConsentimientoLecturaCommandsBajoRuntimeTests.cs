@@ -492,9 +492,9 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     }
 
     private static DarConsentimientoLecturaCommandHandler Dar(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
+        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), new SinSesionPrivilegiada(), new ActorDelUsuario(u), c,
             new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), c, new TransaccionDeComando(c),
-            new DisponibilidadAutorizacionUnica("Development", () => "true"));
+            new DisponibilidadAutorizacionUnica("Development", () => "true", () => null));
 
     private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(
         CaeManagerDbContext c, ICurrentUserService u, Guid tenant, IConsentimientoLecturaRepository? repositorio = null) =>
@@ -512,7 +512,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
     private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
         new(c, new LectorContratosVinculadosTecEnBase(c), c, new DirectorioSinNombres(), u, new PuertaQuePermite(),
-            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), new DisponibilidadAutorizacionUnica("Development", () => "true"));
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), new DisponibilidadAutorizacionUnica("Development", () => "true", () => null));
 
     /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
     private static AdministradorDelTenantPropietarioEnBase Cuentas(CaeManagerDbContext c, Guid tenant) =>

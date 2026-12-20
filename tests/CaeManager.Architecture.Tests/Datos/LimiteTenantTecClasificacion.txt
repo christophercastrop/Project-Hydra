@@ -107,6 +107,7 @@ ConfirmarPlantillaDocumentoVersionCommand	no-aplica
 ConfirmarSubidaDesdeExtensionCommand	cerrado-behavior	acreditación desde la extensión del navegador (lista explícita de RegistroLimiteTenantTec.CerradasSinLinea)
 ConfirmarVigenciaAcreditacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ConfirmarYEnviarPrimerAvisoCommand	no-aplica
+ContinuarSinAutorizarLecturaCommand	no-aplica
 ContratarLineaInboundCommand	no-aplica
 CorregirCorreoCuentaPendienteCommand	no-aplica
 CorregirDocumentoIdentidadTrabajadorCommand	no-aplica

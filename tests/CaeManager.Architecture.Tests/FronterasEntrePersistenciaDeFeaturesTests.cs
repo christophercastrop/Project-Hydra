@@ -874,6 +874,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // lista sus Trabajadores vivos para elegir y nombrar los asignados. Solo lectura, del propio Tenant TEC.
         ("ConsentimientoLectura.AsignarTrabajadoresContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "ITrabajadoresQueryContext"),
+        // Ventana del primer acceso: si el propio Tenant está acreditado como Empresa contratista y activo. Decide a quién se le
+        // enseña, no qué puede hacer. Solo lectura de su fila.
+        ("ConsentimientoLectura.ObtenerPrimerAccesoTecQueryHandler", "ITenantsQueryContext"),
         // Su Empresa propia única (EP-6), solo la razón social, como ObtenerRequerimientosTecQuery.
         ("ConsentimientoLectura.GestionarPropuestaSubcontratacionTecCommandHandler", "IEmpresasQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "IEmpresasQueryContext"),

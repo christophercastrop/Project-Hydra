@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
@@ -72,6 +73,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerPlanDocumentalTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso.AsignarTrabajadoresContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.ContinuarSinAutorizarLectura.ContinuarSinAutorizarLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DecidirContratoAccesoTec.DecidirContratoAccesoTecCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommandHandler"] = CapacidadInbound.ParticipanteTec,
@@ -83,6 +85,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ConsentimientoLectura.ObtenerPropuestasSubcontratacionTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesContratoTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo.ObtenerAvisosContratoNuevoQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Queries.ObtenerPrimerAccesoTec.ObtenerPrimerAccesoTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.TieneContratoAccesoVinculado.TieneContratoAccesoVinculadoQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
@@ -296,7 +299,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         var constructor = tipo.GetConstructors().Single();
         var argumentos = constructor.GetParameters()
             .Select(p => p.ParameterType == typeof(IAutorizacionInbound) ? (object)puerta
-                : p.ParameterType == typeof(OpcionesAvisosInternosInbound) ? new OpcionesAvisosInternosInbound(true) : null)
+                : p.ParameterType == typeof(OpcionesAvisosInternosInbound) ? new OpcionesAvisosInternosInbound(true)
+                // Encendida: apagada, la ventana del primer acceso no llega ni a preguntar por la capacidad.
+                : p.ParameterType == typeof(DisponibilidadAutorizacionUnica) ? new DisponibilidadAutorizacionUnica("Development", () => "true", () => null) : null)
             .ToArray();
         var handler = constructor.Invoke(argumentos);
 

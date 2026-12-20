@@ -27,11 +27,11 @@ public sealed class TextoAutorizacionUnica
     public bool Aprobado { get; }
 
     public string Titulo { get; } = "Autorización única";
-    public string Introduccion { get; } = "Cuando una empresa cliente te contrata a través de TALVEG, te pide documentos de tu empresa y de los trabajadores que envías a su centro. Con esta autorización no tendrás que subirlos otra vez: TALVEG aportará por ti los documentos vigentes que ya tienes en TALVEG a lo que te pida cada empresa cliente.";
+    public string Introduccion { get; } = "Cuando una empresa cliente te contrata a través de TALVEG, te pide documentos de tu empresa y de los trabajadores que envías a su centro. Con esta autorización no tendrás que subirlos otra vez: TALVEG aportará por ti los documentos vigentes que ya tienes en TALVEG a lo que te pida cada empresa cliente que hayas confirmado.";
     public ImmutableArray<string> Puntos { get; } =
     [
-        "Sirve para todas las empresas clientes con las que tengas un contrato de acceso en TALVEG, ahora o en el futuro.",
-        "Cada empresa cliente nueva no recibe nada hasta que aceptes su primer contrato de acceso.",
+        "Sirve para las empresas clientes con contrato de acceso en TALVEG que tú confirmes, ahora o en el futuro.",
+        "Dar este permiso no confirma a ninguna empresa cliente: ninguna recibe nada hasta que la confirmes en TALVEG, en un paso aparte.",
         "Solo recibe los documentos generales de tu empresa y los de los trabajadores que tú asignes a su contrato y a su centro. Nunca el resto de tu plantilla.",
         "La empresa cliente revisa y valida cada documento con sus propios criterios.",
         "Puedes quitar la autorización a una empresa cliente, o a todas, cuando quieras, en «Quién lee mis documentos».",
@@ -39,7 +39,7 @@ public sealed class TextoAutorizacionUnica
     ];
     public string Aviso { get; } = "Tus trabajadores deben saber que sus documentos se comunican a las empresas clientes donde trabajan, y pueden oponerse a que se aporten de forma automática.";
     public string MasInformacion { get; } = "Más información";
-    public string CasillaInicio { get; } = "Autorizo, en nombre de {0} y con facultades para ello, que TALVEG aporte automáticamente su documentación ya acreditada a las empresas clientes con las que tenga un contrato de acceso aceptado, en los términos de la ";
+    public string CasillaInicio { get; } = "Autorizo, en nombre de {0} y con facultades para ello, que TALVEG aporte automáticamente su documentación ya acreditada a las empresas clientes que haya confirmado y con las que tenga un contrato de acceso, en los términos de la ";
     public string Enlace { get; } = "información de la autorización única";
     public string CasillaFin { get; } = ", versión {0}.";
     public string Boton { get; } = "Dar permiso";
@@ -50,7 +50,7 @@ public sealed class TextoAutorizacionUnica
         "3.1. Quién autoriza. Autoriza tu empresa, {0}, CIF {1}, por medio de la persona que tiene el rol de Administrador del Tenant en TALVEG, que declara tener facultades para ello. Tu empresa es la responsable de los datos de sus trabajadores que sube a TALVEG. TALVEG los trata solo por su cuenta, como encargado, según el Acuerdo de encargo del tratamiento.",
         "3.2. Qué autorizas. Que, cuando asignes un trabajador a un contrato de acceso y a un centro de una empresa cliente, TALVEG aporte por ti a los requisitos de esa empresa cliente los documentos vigentes que ya constan en tu empresa en TALVEG, si corresponden al tipo de documento que pide. Lo mismo vale para los documentos generales de tu empresa. Los documentos se aportan como «Pendiente de validar». La empresa cliente los revisa y decide si los valida; esta autorización no traslada la validación que hizo otra empresa cliente.",
         "3.3. Para qué. Para que no tengas que subir otra vez documentación que ya tienes acreditada, y para que cada empresa cliente pueda cumplir su deber de coordinación con la misma documentación que tú ya aportaste a otras.",
-        "3.4. Quién la recibe. Las empresas clientes con las que tu empresa tenga un contrato de acceso en TALVEG, hoy y en el futuro. Una empresa cliente con la que aún no has trabajado no recibe ningún documento hasta que aceptes su primer contrato de acceso; los contratos siguientes de esa misma empresa cliente quedan cubiertos sin otra confirmación. En «Quién lee mis documentos» ves en todo momento qué empresas clientes reciben tus documentos y qué documentos han leído.",
+        "3.4. Quién la recibe. Las empresas clientes con las que tu empresa tenga un contrato de acceso en TALVEG y que hayas confirmado, hoy y en el futuro. Una empresa cliente no recibe ningún documento hasta que la confirmes, y esta autorización no confirma a ninguna. Los contratos de acceso posteriores con esa misma empresa cliente solo quedan cubiertos mientras la mantengas confirmada y no le hayas quitado la autorización. En «Quién lee mis documentos» ves en todo momento qué empresas clientes reciben tus documentos y qué documentos han leído.",
         "3.5. Qué recibe. Solo:",
         "- los documentos generales de tu empresa que pida su contrato de acceso;",
         "- los documentos de los trabajadores que tú hayas asignado a su contrato de acceso y a su centro, y solo los que correspondan a sus requisitos.",
@@ -70,13 +70,30 @@ public sealed class TextoAutorizacionUnica
     ];
 }
 
-/// <summary>El servidor vuelve a leer la opción al conceder, aunque el diálogo lleve abierto desde antes del cambio.</summary>
-public sealed class DisponibilidadAutorizacionUnica(string entorno, Func<string?> leerOpcion)
+/// <summary>
+/// Dónde se puede pedir y dar la autorización única mientras su texto sea provisional: en Development y en el despliegue de
+/// staging, y siempre con la opción encendida. El servidor vuelve a leer las dos señales al guardar, aunque la ventana lleve
+/// abierta desde antes del cambio.
+/// </summary>
+/// <remarks>
+/// Staging y producción se ejecutan los dos como <c>Production</c>, así que el entorno no los distingue: lo hace
+/// <see cref="ClaveDespliegue"/>, escrito literal en el Compose de cada uno, donde gana a lo que traiga su fichero de entorno.
+/// Con «produccion» está siempre cerrada, aunque alguien copie la opción de staging o arranque como Development; sin
+/// identificador, o con otro, también. Aprobar el texto no la abre: abrir producción es un cambio expreso de esta regla (B9-1).
+/// </remarks>
+public sealed class DisponibilidadAutorizacionUnica(string entorno, Func<string?> leerOpcion, Func<string?> leerDespliegue)
 {
     public const string Clave = "Inbound:AutorizacionUnica:Habilitada";
+    public const string ClaveDespliegue = "Despliegue:Identificador";
+    public const string DespliegueStaging = "staging";
+    public const string DespliegueProduccion = "produccion";
 
     public bool Disponible =>
-        (string.Equals(entorno, "Development", StringComparison.OrdinalIgnoreCase)
-            || (TextoAutorizacionUnica.Vigente.Aprobado && TextoAutorizacionUnica.Vigente.PendientesParaAprobar.IsEmpty))
-        && string.Equals(leerOpcion(), "true", StringComparison.OrdinalIgnoreCase);
+        string.Equals(leerOpcion(), "true", StringComparison.OrdinalIgnoreCase)
+        && leerDespliegue() switch
+        {
+            DespliegueProduccion => false,
+            DespliegueStaging => true,
+            _ => string.Equals(entorno, "Development", StringComparison.OrdinalIgnoreCase),
+        };
 }

@@ -25,6 +25,11 @@ public static class ConsentimientoLecturaErrores
         "ConsentimientoLectura.YaDado",
         "Ya has autorizado la lectura de tus documentos: para volver a autorizarla, retira antes la autorización vigente.");
 
+    /// <summary>La ventana del primer acceso llegó tarde: la organización ya respondió a esa versión del texto.</summary>
+    public static readonly Error YaDecidido = Error.Crear(
+        "ConsentimientoLectura.YaDecidido",
+        "Tu organización ya respondió a esta autorización. Puedes cambiarla en «Quién lee mis documentos».");
+
     public static readonly Error SinConsentimiento = Error.Crear(
         "ConsentimientoLectura.SinConsentimiento", "No hay ninguna autorización de lectura de tus documentos que retirar.");
 

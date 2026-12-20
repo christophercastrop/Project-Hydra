@@ -43,6 +43,7 @@ public static class InboundServicios
         servicios.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
         servicios.AddSingleton(new ComponenteDeInicio(typeof(TrabajoDeHoy), Orden: 50) { AntesDelPanel = true });
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
+        servicios.AddSingleton(new ComponenteDeEntrada(typeof(PrimerAccesoTecGate)));
         servicios.AddSingleton(new ComponenteFichaTrabajador(typeof(PanelPerfilTrabajador)));
         return servicios;
     }

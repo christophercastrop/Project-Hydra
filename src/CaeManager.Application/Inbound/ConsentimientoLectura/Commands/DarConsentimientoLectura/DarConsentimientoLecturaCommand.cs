@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -23,8 +24,14 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConse
 /// </remarks>
 /// <param name="VersionTexto">La versión de la autorización única que se mostró y se aceptó.</param>
 /// <param name="AutorizanteMostrada">La razón social y el CIF que figuraban en el texto leído.</param>
+/// <param name="DesdePrimerAcceso">
+/// Si viene de la ventana del primer acceso, que solo vale mientras la organización no haya respondido a esa versión: una
+/// ventana que quedó abierta no reactiva lo que otra persona revocó ni contradice a quien continuó sin autorizar. Desde
+/// «Quién lee mis documentos» se puede autorizar en los dos casos.
+/// </param>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record DarConsentimientoLecturaCommand(string VersionTexto, EmpresaAutorizanteTec AutorizanteMostrada) : ICommand;
+public record DarConsentimientoLecturaCommand(
+    string VersionTexto, EmpresaAutorizanteTec AutorizanteMostrada, bool DesdePrimerAcceso = false) : ICommand;
 
 public class DarConsentimientoLecturaCommandValidator : AbstractValidator<DarConsentimientoLecturaCommand>
 {
@@ -35,10 +42,11 @@ public class DarConsentimientoLecturaCommandValidator : AbstractValidator<DarCon
 }
 
 /// <summary>
-/// Solo una cuenta Administrador del propio Tenant TEC (<see cref="AutorizacionLecturaAutoridad"/>; Chris, 2026-12-03,
-/// B9-2), después de la capacidad ParticipanteTec: ni el Administrador de un Operador CAE externo que opera el Tenant,
-/// ni con encargo pleno. Las revocaciones por Tenant TCE vigentes no se tocan: sobreviven a una revocación global
-/// seguida de un consentimiento nuevo (regla confirmada por Chris, 2026-12-02).
+/// Solo una cuenta Administrador del propio Tenant TEC, con su propia sesión (<see cref="AutoridadAutorizacionUnica"/>; Chris,
+/// 2026-12-03, B9-2): ni el Administrador de un Operador CAE externo que opera el Tenant, ni con encargo pleno, ni bajo
+/// impersonación o Sesión Privilegiada. La autoridad se vuelve a comprobar dentro de la transacción, después del candado que
+/// comparte con <c>ContinuarSinAutorizarLecturaCommand</c>. Las revocaciones por Tenant TCE vigentes no se tocan: sobreviven a
+/// una revocación global seguida de un consentimiento nuevo (regla confirmada por Chris, 2026-12-02).
 /// </summary>
 public class DarConsentimientoLecturaCommandHandler(
     IConsentimientoLecturaRepository repositorio,
@@ -46,6 +54,8 @@ public class DarConsentimientoLecturaCommandHandler(
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
     IAutorizacionInbound autorizacionInbound,
+    ISesionPrivilegiadaActual sesionPrivilegiada,
+    IActorAuditoria actorAuditoria,
     IDescarteCambiosPendientes descarteCambios,
     ITenantActual tenantActual,
     IAdministradorDelTenantPropietario administradorDelTenant,
@@ -56,22 +66,29 @@ public class DarConsentimientoLecturaCommandHandler(
 {
     public async Task<Result> Handle(DarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
-            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
-
-        if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
-            || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
-
-        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
-                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
-            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
-
-        return await transaccion.EjecutarAsync(ct => ConcederAsync(request, usuarioId, ct), cancellationToken);
+        // Sin autoridad no se abre transacción ni se espera por el candado.
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
+        return autoridad.EsFallido
+            ? Result.Fallo(autoridad.Error)
+            : await transaccion.EjecutarAsync(ct => ConcederAsync(request, ct), cancellationToken);
     }
 
-    private async Task<Result> ConcederAsync(DarConsentimientoLecturaCommand request, Guid usuarioId, CancellationToken cancellationToken)
+    private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>
+        AutoridadAutorizacionUnica.ComprobarAsync(autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService,
+            tenantActual, administradorDelTenant, cancellationToken);
+
+    private async Task<Result> ConcederAsync(DarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
     {
+        if (tenantActual.TenantId is not { } tenantId)
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
+
+        await repositorio.TomarCandadoDeDecisionAsync(tenantId, cancellationToken);
+
+        // Mientras se esperaba el candado, la cuenta pudo perder el rol o desactivarse.
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
+        if (autoridad.EsFallido)
+            return Result.Fallo(autoridad.Error);
+
         if (publicacion?.Disponible != true)
             return Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
 
@@ -84,10 +101,15 @@ public class DarConsentimientoLecturaCommandHandler(
         if (await repositorio.ObtenerConsentimientoSinRevocarAsync(cancellationToken) is not null)
             return Result.Fallo(ConsentimientoLecturaErrores.YaDado);
 
+        if (request.DesdePrimerAcceso
+            && (await repositorio.HuboConsentimientoDeVersionAsync(request.VersionTexto, cancellationToken)
+                || await repositorio.ContinuoSinAutorizarAsync(request.VersionTexto, cancellationToken)))
+            return Result.Fallo(ConsentimientoLecturaErrores.YaDecidido);
+
         ConsentimientoLecturaDocumental consentimiento;
         try
         {
-            consentimiento = ConsentimientoLecturaDocumental.Otorgar(usuarioId, request.VersionTexto, reloj.GetUtcNow().UtcDateTime);
+            consentimiento = ConsentimientoLecturaDocumental.Otorgar(autoridad.Valor, request.VersionTexto, reloj.GetUtcNow().UtcDateTime);
         }
         catch (ArgumentException ex)
         {

@@ -131,6 +131,9 @@ namespace CaeManager.Architecture.Tests
             // B-09b: el consentimiento único del Tenant TEC y la revocación por Tenant TCE son AutorizacionesLectura, como
             // las autorizaciones M1 que sustituyen: fuera del encargo no pleno.
             "DarConsentimientoLecturaCommand",
+            // Primer acceso: la respuesta de la propia Empresa contratista, nunca de quien la opera por encargo.
+            "ContinuarSinAutorizarLecturaCommand",
+            "ObtenerPrimerAccesoTecQuery",
             "DecidirContratoAccesoTecCommand",
             "DecidirIncidenteSeguridadCommand",
             "DecidirTenantTceCommand",

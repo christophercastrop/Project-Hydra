@@ -310,6 +310,7 @@ else if (_pendientes.Count > 0)
             _pendientes = restantes;
             _marcados.Clear();
             _facultades = false;
+            Servicios.GetService<VentanasObligatorias>()?.AvisarCierre();
         }
         catch (Exception)
         {
