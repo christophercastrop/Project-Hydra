@@ -15,10 +15,11 @@ namespace CaeManager.Web.Tests;
 public class CatalogoMenuLateralRepartoTests
 {
     private static ContextoMenuLateral Contexto(
-        string rol, bool comunicaciones = true, bool adminPlataforma = false, bool variosTenants = false) =>
+        string rol, bool comunicaciones = true, bool adminPlataforma = false, bool variosTenants = false,
+        bool lineaInbound = false) =>
         new(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba")),
             null, comunicaciones, adminPlataforma, PerfilVocabularioTenant.Consultora, variosTenants,
-            ParticipaEnIncorporacionCartera: rol is Roles.CoordinadorCae or Roles.GestorCae);
+            ParticipaEnIncorporacionCartera: rol is Roles.CoordinadorCae or Roles.GestorCae, LineaInboundVigente: lineaInbound);
 
     private static List<string> Ids(IReadOnlyList<CatalogoMenuLateral.GrupoVisible> visibles, string grupo) =>
         visibles.Single(g => g.Grupo.Id == grupo).Enlaces.Select(e => e.Id).ToList();
@@ -29,7 +30,7 @@ public class CatalogoMenuLateralRepartoTests
         var visibles = CatalogoMenuLateral.Visibles(Contexto(Roles.Administrador));
 
         visibles.Select(g => g.Grupo.Id).Should().Equal(
-            ["dashboards", "negocio", "operacion", "control", "administracion", "plataforma"]);
+            ["inicio", "dashboards", "negocio", "operacion", "control", "administracion", "plataforma"]);
         Ids(visibles, "negocio").Should().Equal(
             ["empresas", "subcontratas", "trabajadores", "clientes", "centros", "documentos", "plantillas", "vehiculos", "proyectos"]);
         Ids(visibles, "operacion").Should().Equal(
@@ -67,7 +68,7 @@ public class CatalogoMenuLateralRepartoTests
         grupoPorId["mi-trabajo"].Should().Be("operacion");
         grupoPorId["conectar-extension"].Should().Be("control");
         // El resto de grupos y de enlaces, tal como estaban.
-        grupoPorId.Where(p => p.Value is "dashboards" or "administracion" or "plataforma")
+        grupoPorId.Where(p => p.Value is "inicio" or "dashboards" or "administracion" or "plataforma")
             .Select(p => p.Key).Should().BeEquivalentTo(
             [
                 "dashboard", "vision-cartera", "dashboard-ejecutivo", "indicadores-ia-bpo",
@@ -170,5 +171,100 @@ public class CatalogoMenuLateralRepartoTests
         var conOrden = visibles.SelectMany(g => g.Enlaces).Select(e => e.Id).ToList();
         conOrden.Should().OnlyHaveUniqueItems().And.BeEquivalentTo(sinOrden, "el orden nunca añade ni quita");
         conOrden.Should().HaveCount(sinOrden.Count);
+    }
+
+    // ------------------------------------------------------------ Validación de contratistas, lo primero del menú (Chris, 2026-12-19)
+
+    private const string Valida = "inbound-contratos inbound-centros inbound-validacion inbound-plantillas inbound-bitacora inbound-informacion-centro";
+
+    /// <summary>Lo que se pinta: un grupo sin enlaces para ese rol no llega a la pantalla.</summary>
+    private static List<CatalogoMenuLateral.GrupoVisible> Pintados(ContextoMenuLateral contexto, IReadOnlyList<string>? orden = null) =>
+        CatalogoMenuLateral.Visibles(contexto, orden).Where(g => g.Enlaces.Count > 0).ToList();
+
+    [Theory]
+    [InlineData(Roles.Administrador, "inicio inbound inbound-config dashboards negocio operacion control administracion plataforma")]
+    [InlineData(Roles.DireccionCae, "inicio inbound inbound-config dashboards negocio operacion control administracion")]
+    [InlineData(Roles.CoordinadorCae, "inicio inbound inbound-config dashboards negocio operacion control")]
+    [InlineData(Roles.GestorCae, "inicio inbound inbound-config negocio operacion control")]
+    [InlineData(Roles.Consulta, "inicio inbound dashboards negocio operacion control")]
+    [InlineData(Roles.ControlAcceso, "inbound-control-acceso")]
+    public void Con_la_linea_Inbound_cada_rol_ve_Inicio_y_despues_la_Validacion_de_contratistas(string rol, string grupos)
+    {
+        var pintados = Pintados(Contexto(rol, lineaInbound: true));
+
+        pintados.Select(g => g.Grupo.Id).Should().Equal(grupos.Split(' '));
+        CatalogoMenuLateral.RotulosDeLinea(pintados).Values.Where(l => l != LineaMenu.SinLinea).Should()
+            .Equal(rol == Roles.ControlAcceso ? Array.Empty<LineaMenu>() : new[] { LineaMenu.Inbound, LineaMenu.Outbound }, "cada rótulo sale una sola vez");
+    }
+
+    [Theory]
+    [InlineData(Roles.Administrador, Valida, "inbound-reglas-aviso inbound-gobierno")]
+    [InlineData(Roles.DireccionCae, Valida, "inbound-reglas-aviso")]
+    [InlineData(Roles.CoordinadorCae, Valida, "inbound-reglas-aviso")]
+    [InlineData(Roles.GestorCae, Valida, "inbound-reglas-aviso")]
+    [InlineData(Roles.Consulta, "inbound-contratos inbound-centros inbound-validacion inbound-bitacora inbound-informacion-centro", "")]
+    public void Plantillas_pasa_a_Validacion_de_contratistas_sin_dar_ni_quitar_enlaces_a_ningun_rol(string rol, string valida, string configuracion)
+    {
+        var enlaces = Pintados(Contexto(rol, lineaInbound: true)).ToDictionary(g => g.Grupo.Id, g => string.Join(' ', g.Enlaces.Select(e => e.Id)));
+
+        enlaces["inbound"].Should().Be(valida);
+        enlaces.GetValueOrDefault("inbound-config", "").Should().Be(configuracion);
+        enlaces["inicio"].Should().Be("dashboard");
+    }
+
+    /// <summary>
+    /// Un orden guardado antes de que Inicio tuviera grupo propio no lo nombra. Sin tratarlo, Inicio acabaría al final del menú,
+    /// debajo de Plataforma. El resto del orden guardado manda sobre el del catálogo, también sobre el puesto de Valida.
+    /// </summary>
+    [Fact]
+    public void Un_orden_guardado_sin_el_grupo_Inicio_lo_deja_justo_delante_de_Dashboards()
+    {
+        string[] guardado = ["control", "dashboards", "negocio", "operacion", "inbound", "inbound-config", "administracion", "plataforma"];
+
+        Pintados(Contexto(Roles.Administrador, lineaInbound: true), guardado).Select(g => g.Grupo.Id).Should().Equal(
+            ["control", "inicio", "dashboards", "negocio", "operacion", "inbound", "inbound-config", "administracion", "plataforma"]);
+    }
+
+    [Fact]
+    public void Un_orden_guardado_que_ya_nombra_Inicio_se_respeta()
+    {
+        Pintados(Contexto(Roles.Administrador), ["dashboards", "negocio", "inicio"]).Select(g => g.Grupo.Id).Should().Equal(
+            ["dashboards", "negocio", "inicio", "operacion", "control", "administracion", "plataforma"]);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("control negocio", "control negocio")]
+    [InlineData("dashboards inicio", "dashboards inicio")]
+    [InlineData("control dashboards negocio dashboards", "control inicio dashboards negocio dashboards")]
+    [InlineData("(nulo) dashboards", "(nulo) inicio dashboards")]
+    public void El_orden_guardado_solo_gana_Inicio_si_nombra_Dashboards_y_aun_no_lo_nombra(string guardado, string esperado)
+    {
+        // La fila solo se valida al escribir: nulos y repetidos pueden llegar de una fila tocada a mano.
+        static string[] Lista(string ids) =>
+            ids.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(id => id == "(nulo)" ? null! : id).ToArray();
+
+        CatalogoMenuLateral.OrdenGuardadoDeGrupos(Lista(guardado)).Should().Equal(Lista(esperado));
+        CatalogoMenuLateral.OrdenGuardadoDeGrupos(null).Should().BeNull();
+    }
+
+    /// <summary>
+    /// Plantillas heredaba los roles de «Configuración» y ahora lleva condición propia: con cualquier lente de demo tiene que verse
+    /// cuando se ve «Reglas de aviso», que sigue en ese grupo con los mismos roles.
+    /// </summary>
+    [Theory]
+    [InlineData(Roles.Administrador)]
+    [InlineData(Roles.DireccionCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.Consulta)]
+    public void Con_una_lente_de_demo_Plantillas_se_ve_cuando_se_ven_las_Reglas_de_aviso(string rol)
+    {
+        foreach (var vista in Enum.GetValues<CaeManager.Application.VistaDemo.VistaDemo>())
+        {
+            var vistos = Pintados(Contexto(rol, lineaInbound: true) with { Vista = vista }).SelectMany(g => g.Enlaces).Select(e => e.Id).ToList();
+
+            vistos.Contains("inbound-plantillas").Should().Be(vistos.Contains("inbound-reglas-aviso"), $"rol {rol}, lente {vista}");
+        }
     }
 }
