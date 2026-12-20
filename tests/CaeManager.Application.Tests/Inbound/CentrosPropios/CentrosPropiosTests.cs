@@ -172,6 +172,25 @@ public class CentrosPropiosTests
         (await LeerAsync(soloInbound: false)).PuedeCrear.Should().BeFalse("el alta se rechazaría");
     }
 
+    /// <summary>
+    /// Otras escrituras de Centros no pasan por el candado ni recortan el nombre antes de comparar, así que la base puede traer
+    /// ya dos Centros propios con el mismo nombre. El alta lo rechaza con su motivo y los demás nombres siguen libres.
+    /// </summary>
+    [Fact]
+    public async Task Con_nombres_ya_repetidos_por_otra_via_el_alta_rechaza_ese_nombre_y_admite_los_demas()
+    {
+        var repetidos = new[] { new Centro(_propia.Id, _propia.Id, " NAVE norte "), new Centro(_propia.Id, _propia.Id, "Nave norte") };
+        _repositorio.Centros.AddRange(repetidos);
+        _centros.ListaCentros.AddRange(repetidos);
+
+        (await CrearAsync()).Error.Should().Be(CentroPropioErrores.NombreDuplicado);
+        (await LeerAsync()).Centros.Should().HaveCount(2);
+
+        repetidos[0].MarcarComoEliminado(Guid.NewGuid());
+        repetidos[1].MarcarComoEliminado(Guid.NewGuid());
+        (await CrearAsync()).EsExitoso.Should().BeTrue("los de la Papelera no ocupan el nombre");
+    }
+
     [Fact]
     public async Task Una_organizacion_con_los_dos_productos_no_crea_un_Centro_propio()
     {
