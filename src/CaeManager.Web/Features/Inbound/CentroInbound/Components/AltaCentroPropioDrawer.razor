@@ -1,0 +1,83 @@
+@using CaeManager.Application.Inbound.CentrosPropios
+@using CaeManager.Domain.Centros
+@using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
+@using FluentValidation
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosCentroInbound> Textos
+@* Alta de un Centro de Trabajo de la propia organización. No pide Cliente empresarial: la Empresa titular la pone el servidor
+   (CrearCentroPropioCommand). Se monta al abrir y se desmonta al cerrar, así que sus campos empiezan siempre vacíos. *@
+
+<DrawerFormulario Visible="true" VisibleChanged="VisibleChanged" Titulo="@Textos["AltaCentroTitulo"]"
+                  TextoGuardar="@Textos["AltaCentroGuardar"]" TextoCancelar="@Textos["AltaCentroCancelar"]"
+                  HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_mensajeError"
+                  HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
+    <p class="inbound-secundario">@Textos["AltaCentroAyuda"]</p>
+    <CampoTexto Etiqueta="@Textos["AltaCentroNombre"]" Valor="@_nombre" ValorChanged="v => Cambiar(nameof(CrearCentroPropioCommand.Nombre), () => _nombre = v)"
+                MensajeError="@ErrorDe(nameof(CrearCentroPropioCommand.Nombre))" maxlength="@Centro.LongitudMaximaNombre" />
+    <CampoTexto Etiqueta="@Textos["AltaCentroCodigo"]" Valor="@_codigo" ValorChanged="v => Cambiar(nameof(CrearCentroPropioCommand.CodigoCentro), () => _codigo = v)"
+                MensajeError="@ErrorDe(nameof(CrearCentroPropioCommand.CodigoCentro))" maxlength="@Centro.LongitudMaximaCodigo" />
+    <CampoTexto Etiqueta="@Textos["AltaCentroDireccion"]" Valor="@_direccion" ValorChanged="v => Cambiar(nameof(CrearCentroPropioCommand.Direccion), () => _direccion = v)"
+                MensajeError="@ErrorDe(nameof(CrearCentroPropioCommand.Direccion))" maxlength="@Centro.LongitudMaximaDireccion" />
+    <CampoTexto Etiqueta="@Textos["AltaCentroContacto"]" Valor="@_contacto" ValorChanged="v => Cambiar(nameof(CrearCentroPropioCommand.Contacto), () => _contacto = v)"
+                MensajeError="@ErrorDe(nameof(CrearCentroPropioCommand.Contacto))" maxlength="@Centro.LongitudMaximaContacto" />
+</DrawerFormulario>
+
+@code {
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public EventCallback<string> OnCreado { get; set; }
+
+    private readonly Dictionary<string, string> _errores = [];
+    private string _nombre = string.Empty;
+    private string _codigo = string.Empty;
+    private string _direccion = string.Empty;
+    private string _contacto = string.Empty;
+    private string? _mensajeError;
+    private bool _guardando;
+
+    private bool HayCambios => _nombre.Length + _codigo.Length + _direccion.Length + _contacto.Length > 0;
+
+    private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
+
+    private void Cambiar(string campo, Action asignar)
+    {
+        asignar();
+        _errores.Remove(campo);
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando) return;
+        _guardando = true;
+        _mensajeError = null;
+        _errores.Clear();
+        try
+        {
+            var nombre = _nombre.Trim();
+            var resultado = await Mediator.Send(new CrearCentroPropioCommand(nombre, _codigo, _direccion, _contacto));
+            if (resultado.EsFallido)
+            {
+                _mensajeError = resultado.Error.Codigo == CentroPropioErrores.NombreDuplicado.Codigo ? Textos["AltaCentroNombreDuplicado"].Value
+                    : resultado.Error.Codigo == CentroPropioErrores.SinEmpresaPropia.Codigo ? Textos["AltaCentroSinEmpresa"].Value
+                    : Textos["AltaCentroError"].Value;
+                return;
+            }
+
+            await OnCreado.InvokeAsync(nombre);
+        }
+        catch (ValidationException ex)
+        {
+            foreach (var grupo in ex.Errors.GroupBy(e => e.PropertyName))
+                _errores[grupo.Key] = grupo.Key == nameof(CrearCentroPropioCommand.Nombre) && string.IsNullOrWhiteSpace(_nombre)
+                    ? Textos["AltaCentroNombreObligatorio"].Value : Textos["AltaCentroCampoLargo"].Value;
+        }
+        catch (Exception)
+        {
+            _mensajeError = Textos["AltaCentroError"];
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+}

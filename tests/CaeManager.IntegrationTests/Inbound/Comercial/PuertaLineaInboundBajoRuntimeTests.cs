@@ -1,8 +1,10 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
@@ -121,6 +123,65 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo,
             "la línea de otro Tenant no la ve la RLS ni la consulta, que filtra por el Tenant activo");
         (await ContarFilasAsync()).Should().Be((0, 0));
+    }
+
+    /// <summary>
+    /// El recorrido de una organización nueva, sin ningún Cliente empresarial: solo su Empresa propia, como la deja el alta del
+    /// Tenant (issue 748). Cada paso va por el pipeline real y bajo RLS, también la lectura del selector de Centros.
+    /// </summary>
+    [Fact]
+    public async Task Una_organizacion_solo_con_su_Empresa_propia_crea_su_primer_Centro_y_lo_usa_en_un_contrato_de_acceso()
+    {
+        var propia = new Empresa("Bodegas del Ebro S.L.", "B10380202");
+        var contratista = Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380194");
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.AddRange(propia, contratista);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = ContextoDeSiembra(_otro.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Talleres de otra organización S.L.", "B10380186"));
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
+        await SembrarLineaAsync(_otro.Id, dadaDeBaja: false);
+
+        var alta = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave norte", null, null, null));
+        alta.EsExitoso.Should().BeTrue(alta.EsFallido ? $"código: {alta.Error.Codigo}" : string.Empty);
+        await using (var lectura = ContextoDeSiembra(_tce.Id))
+        {
+            var centro = await lectura.Centros.IgnoreQueryFilters().SingleAsync();
+            (centro.Id, centro.TenantId, centro.ClienteId, centro.EmpresaId).Should().Be((alta.Valor, _tce.Id, propia.Id, propia.Id));
+        }
+
+        var elegible = (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerCentrosParaAltaContratoAccesoQuery()))
+            .Should().ContainSingle().Subject;
+        (elegible.Id, elegible.ClienteEmpresarialId).Should().Be((alta.Valor, propia.Id));
+        var contrato = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearContratoAccesoCommand(
+            elegible.ClienteEmpresarialId, elegible.Id, contratista.Id, DiaDeNegocio.Hoy(), null, null,
+            ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com"));
+        contrato.EsExitoso.Should().BeTrue(contrato.EsFallido ? $"código: {contrato.Error.Codigo}" : string.Empty);
+
+        var ajena = await EnviarComoAdministradorAsync(_otro.Id, [_otro.Id], new ObtenerCentrosPropiosQuery());
+        ajena.PuedeCrear.Should().BeTrue();
+        ajena.Centros.Should().BeEmpty("el Centro es de otro Tenant");
+    }
+
+    [Fact]
+    public async Task Sin_linea_Inbound_el_alta_del_Centro_propio_se_deniega_en_la_puerta()
+    {
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Bodegas del Ebro S.L.", "B10380202"));
+            await contexto.SaveChangesAsync();
+        }
+
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, [], new CrearCentroPropioCommand("Nave norte", null, null, null));
+
+        resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
 
     [Theory]

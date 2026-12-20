@@ -845,6 +845,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerCentrosParaAltaContratoAccesoQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerCentroInboundPorIdQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.ObtenerCentroInboundPorIdQueryHandler", "IEmpresasQueryContext"),
+        // El alta y la lista de los Centros propios del Tenant TCE (issue 748) resuelven en el servidor su Empresa propia.
+        ("CentrosPropios.CrearCentroPropioCommandHandler", "IEmpresasQueryContext"),
+        ("CentrosPropios.CrearCentroPropioCommandHandler", "ICentroRepository"),
+        ("CentrosPropios.ObtenerCentrosPropiosQueryHandler", "IEmpresasQueryContext"),
+        ("CentrosPropios.ObtenerCentrosPropiosQueryHandler", "ICentrosQueryContext"),
         // Plantillas y portería leen los Centros ya gestionables y las Empresas de la cartera
         // para identificar y rotular los Clientes empresariales admitidos como referencia de plantilla.
         ("InformacionCentro.ObtenerCentrosParaGestionInboundQueryHandler", "ICentrosQueryContext"),

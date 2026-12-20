@@ -1,9 +1,12 @@
 @page "/inbound/centros"
 @* Entrada «Mis centros» del menú de Valida. La maqueta no trae un listado propio (la tarjeta 14 es la ficha de un Centro): este listado
-   solo reúne los Centros que tienen contratos de acceso, con lo que ya existe en main (B-05), y abre su ficha. *@
+   reúne los Centros que tienen contratos de acceso (B-05) y los de la propia organización, aunque todavía no tengan ninguno, y abre su
+   ficha. «Crear centro» solo se ofrece a quien el alta admitiría (issue 748). *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Application.Inbound.CentrosPropios
+@using CaeManager.Web.Features.Inbound.CentroInbound.Components
 @using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentroInbound> Textos
@@ -13,7 +16,7 @@
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["MisCentros"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design">
-    <CabeceraListado Titulo="@Textos["MisCentros"]" Contador="@(_cargando || _errorCarga ? null : _filas.Count)" />
+    <CabeceraListado Titulo="@Textos["MisCentros"]" Contador="@(_cargando || _errorCarga ? null : _filas.Count)" Primaria="@(_puedeCrear ? BotonCrear : null)" />
     <p class="inbound-secundario" data-pieza="subtitulo-centros">@Textos["SubtituloCentros"]</p>
 
     @if (_cargando)
@@ -29,7 +32,7 @@
     else if (_filas.Count == 0)
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["SinCentros"]"
-                     Descripcion="@Textos["SinCentrosDescripcion"]" />
+                     Descripcion="@Textos[_puedeCrear ? "SinCentrosCrear" : "SinCentrosDescripcion"]" />
     }
     else
     {
@@ -58,6 +61,11 @@
         </TarjetaListado>
     }
 </div>
+
+@if (_altaAbierta)
+{
+    <AltaCentroPropioDrawer VisibleChanged="v => _altaAbierta = v" OnCreado="CentroCreadoAsync" />
+}
 </LimiteDeErrores>
 
 @code {
@@ -66,11 +74,24 @@
     [Inject] private MediatR.IMediator Mediator { get; set; } = default!;
     [Inject] private CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ResolutorContratosAcceso Resolutor { get; set; } = default!;
 
+    [Inject] private ToastService ToastService { get; set; } = default!;
+
     private IReadOnlyList<FilaCentro> _filas = [];
+    private bool _puedeCrear;
+    private bool _altaAbierta;
     private bool _cargando = true;
     private bool _errorCarga;
 
+    private RenderFragment BotonCrear => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["AltaCentroAbrir"]</Boton></SoloConEscritura>;
+
     protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CentroCreadoAsync(string nombre)
+    {
+        _altaAbierta = false;
+        ToastService.Mostrar(Textos["AltaCentroCreado", nombre], TonoToast.Exito);
+        await CargarAsync();
+    }
 
     private async Task CargarAsync()
     {
@@ -80,19 +101,26 @@
         {
             var contratos = await Mediator.Send(new CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso.ObtenerContratosAccesoQuery());
             var resueltos = await Resolutor.ResolverAsync(contratos);
+            var propios = await Mediator.Send(new ObtenerCentrosPropiosQuery());
+            _puedeCrear = propios.PuedeCrear;
+            var idsPropios = propios.Centros.Select(c => c.Id).ToHashSet();
+            var conContrato = contratos.Select(c => c.CentroId).ToHashSet();
+            // El titular de un Centro propio es la misma organización: en la columna de Cliente no se presenta como un cliente.
             _filas = resueltos
                 .GroupBy(f => f.Contrato.CentroId)
                 .Select(g => new FilaCentro(
-                    g.Key, g.First().CentroNombre, g.First().ClienteNombre,
+                    g.Key, g.First().CentroNombre, idsPropios.Contains(g.Key) ? null : g.First().ClienteNombre,
                     g.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Activo)
                         .Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(),
                     g.Count()))
+                .Concat(propios.Centros.Where(c => !conContrato.Contains(c.Id)).Select(c => new FilaCentro(c.Id, c.Nombre, null, 0, 0)))
                 .OrderBy(f => f.Nombre, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
         catch (Exception)
         {
             _errorCarga = true;
+            _puedeCrear = false;
         }
         finally
         {

@@ -170,6 +170,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.EvidenciasInbound.MaterializarVeredictosInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciasInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciaInboundPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["CentrosPropios.CrearCentroPropioCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["CentrosPropios.ObtenerCentrosPropiosQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.CentrosInbound.ObtenerCentroInboundPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.CentrosInbound.ObtenerCentrosParaAltaContratoAccesoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.CotejarCifEmpresaContratista.CotejarCifEmpresaContratistaQueryHandler"] = CapacidadInbound.GestionarInbound,
@@ -327,6 +329,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)
             return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0
                 && bitacora.Centros.Count == 0 && bitacora.EmpresasContratistas.Count == 0;
+        // Los Centros propios: ninguno y sin ofrecer el alta.
+        if (respuesta is CaeManager.Application.Inbound.CentrosPropios.CentrosPropiosDto propios)
+            return !propios.PuedeCrear && propios.Centros.Count == 0;
         // El informe de permanencia: sin ninguna de sus tres listas.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Informes.InformePermanenciaDto informe)
             return informe.DiasLaborables == 0 && informe.PorTrabajador.Count == 0

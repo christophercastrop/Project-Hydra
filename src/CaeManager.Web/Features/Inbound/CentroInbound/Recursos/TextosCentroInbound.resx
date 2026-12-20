@@ -267,4 +267,52 @@
   <data name="TodasAlDia" xml:space="preserve">
     <value>Todas al día</value>
   </data>
+  <data name="AltaCentroAbrir" xml:space="preserve">
+    <value>Crear centro</value>
+  </data>
+  <data name="AltaCentroTitulo" xml:space="preserve">
+    <value>Crear centro</value>
+  </data>
+  <data name="AltaCentroGuardar" xml:space="preserve">
+    <value>Crear centro</value>
+  </data>
+  <data name="AltaCentroCancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="AltaCentroAyuda" xml:space="preserve">
+    <value>Un centro de trabajo de tu organización. Después podrás elegirlo al dar de alta un contrato de acceso.</value>
+  </data>
+  <data name="AltaCentroNombre" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="AltaCentroCodigo" xml:space="preserve">
+    <value>Código (opcional)</value>
+  </data>
+  <data name="AltaCentroDireccion" xml:space="preserve">
+    <value>Dirección (opcional)</value>
+  </data>
+  <data name="AltaCentroContacto" xml:space="preserve">
+    <value>Contacto (opcional)</value>
+  </data>
+  <data name="AltaCentroCreado" xml:space="preserve">
+    <value>Centro «{0}» creado.</value>
+  </data>
+  <data name="AltaCentroNombreObligatorio" xml:space="preserve">
+    <value>Escribe el nombre del centro.</value>
+  </data>
+  <data name="AltaCentroCampoLargo" xml:space="preserve">
+    <value>El texto es demasiado largo.</value>
+  </data>
+  <data name="AltaCentroNombreDuplicado" xml:space="preserve">
+    <value>Tu organización ya tiene un centro con este nombre.</value>
+  </data>
+  <data name="AltaCentroSinEmpresa" xml:space="preserve">
+    <value>No hemos podido identificar la empresa de tu organización. Revisa sus datos antes de crear el centro.</value>
+  </data>
+  <data name="AltaCentroError" xml:space="preserve">
+    <value>No se ha podido crear el centro. Inténtalo de nuevo.</value>
+  </data>
+  <data name="SinCentrosCrear" xml:space="preserve">
+    <value>Crea el primer centro de tu organización para poder dar de alta un contrato de acceso.</value>
+  </data>
 </root>

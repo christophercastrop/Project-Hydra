@@ -638,6 +638,9 @@ src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresos
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CrearContratoAcceso/CrearContratoAccesoCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: clienteIdsVisibles = 3
+# Los Centros propios del Tenant TCE (issue 748, 2026-12-20) se reconocen por la columna legacy Centro.ClienteId: su Empresa
+# titular es la Empresa propia.
+src/CaeManager.Application/Inbound/CentrosPropios/ObtenerCentrosPropiosQuery.cs :: ClienteId = 1
 # La Query «qué se le pedirá» (IN-08, 2026-12-05) lee Centro.ClienteId (la Empresa titular del Centro, en posición de Cliente
 # empresarial) para su alcance y para el contrato hipotético; la proyección ya lo renombra a ClienteEmpresarialId.
 src/CaeManager.Application/Inbound/ContratosAcceso/QueSeLePedira/ObtenerQueSeLePediraInboundQuery.cs :: ClienteId = 1
