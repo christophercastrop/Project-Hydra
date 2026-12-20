@@ -183,7 +183,7 @@ public class SituacionDocumentosEnCentrosService(
 
         var proveedorIds = crudas.Where(c => c.ProveedorPlataformaCaeId is not null)
             .Select(c => c.ProveedorPlataformaCaeId!.Value).Distinct().ToList();
-        var nombresProveedor = await proveedoresContext.ProveedoresPlataformaCae
+        var nombresProveedor = await proveedoresContext.ProveedoresPlataformaCae.AsNoTracking()
             .Where(p => proveedorIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
 
