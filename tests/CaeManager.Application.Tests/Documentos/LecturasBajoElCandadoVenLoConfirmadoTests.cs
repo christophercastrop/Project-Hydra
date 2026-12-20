@@ -210,7 +210,7 @@ public class LecturasBajoElCandadoVenLoConfirmadoTests
             AlTomarElCandado = () => RequisitosRastreadosComoEf.EscribirAjena(fila, incluido: false)
         };
         var handler = new EditarTipoDocumentoCommandHandler(
-            tipos, rastreo, mundo.CentrosContexto, mundo.Servicio(), new AlcanceDatosServiceFalso(), rastreo, serializacion);
+            tipos, rastreo, mundo.CentrosContexto, mundo.Servicio(), new AlcanceDatosServiceFalso(), rastreo, serializacion, new CurrentUserServiceFalso(rol: "Administrador"));
 
         var resultado = await handler.Handle(
             new EditarTipoDocumentoCommand(

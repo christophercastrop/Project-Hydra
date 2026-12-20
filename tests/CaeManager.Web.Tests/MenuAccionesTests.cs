@@ -67,6 +67,39 @@ public class MenuAccionesTests : BunitContext
         FocoPedido(cut).Should().Be(ReferenciaDisparador(cut).Id);
     }
 
+    /// <summary>Un panel o un cajón que contiene el menú también se cierra con Escape: con el menú abierto, la tecla es solo del menú.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Escape_solo_llega_a_lo_que_contiene_el_menu_cuando_el_menu_esta_cerrado(bool desdeElItem)
+    {
+        var recibidas = new List<string>();
+        var cut = Render(b =>
+        {
+            b.OpenElement(0, "aside");
+            b.AddAttribute(1, "onkeydown", EventCallback.Factory.Create<KeyboardEventArgs>(this, e => recibidas.Add(e.Key)));
+            b.OpenComponent<MenuAcciones>(2);
+            b.AddAttribute(3, nameof(MenuAcciones.ChildContent), (RenderFragment)(c =>
+            {
+                c.OpenComponent<ItemMenuAccion>(0);
+                c.AddAttribute(1, nameof(ItemMenuAccion.ChildContent), (RenderFragment)(t => t.AddContent(0, "Primera")));
+                c.CloseComponent();
+            }));
+            b.CloseComponent();
+            b.CloseElement();
+        });
+        await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
+
+        await cut.Find(desdeElItem ? "[role=menuitem]" : "button[aria-haspopup=menu]").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        cut.FindAll("[role=menu]").Should().BeEmpty();
+        recibidas.Should().BeEmpty();
+
+        await cut.Find("button[aria-haspopup=menu]").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        recibidas.Should().Equal("Escape");
+    }
+
     // Sobre un <button>, Enter y Espacio disparan en el navegador el click nativo.
     // Si el keydown también ejecutara el ítem, la acción correría dos veces. bUnit
     // no emula ese click nativo: por eso se prueba que el keydown NO ejecuta y que

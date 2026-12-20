@@ -100,7 +100,7 @@ public class FlujoCicloDocumentalTests(WebAppFixture fixture)
         await Expect(interruptorVerificacionIa).ToHaveTextAsync(
             "Activa", new LocatorAssertionsToHaveTextOptions { Timeout = 15_000 });
 
-        // El tipo creado aquí no pasa sensibilidad: cuenta como de salud y su lectura nace apagada (DPA 16.4).
+        // Un tipo creado desde la pantalla nace con la lectura por IA apagada, sea cual sea su sensibilidad (DPA 16.4).
         // La verificación exige lectura, así que el Administrador la enciende también, con la misma espera.
         var interruptorLecturaIa = filaTipo.GetByTitle("Lectura automática por IA para este tipo de documento, en todos los Clientes");
         await interruptorLecturaIa.Locator("input").CheckAsync();

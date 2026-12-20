@@ -103,7 +103,7 @@ public class VerificacionIdsAjenosTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto();
         var handler = new CrearTipoDocumentoCommandHandler(
-            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto);
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto, new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new CrearTipoDocumentoCommand(
@@ -126,7 +126,7 @@ public class VerificacionIdsAjenosTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
 
         var handler = new EditarTipoDocumentoCommandHandler(
-            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo());
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo(), new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"));
 
         var resultado = await handler.Handle(
             new EditarTipoDocumentoCommand(

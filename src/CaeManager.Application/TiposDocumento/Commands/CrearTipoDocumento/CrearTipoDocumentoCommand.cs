@@ -61,24 +61,42 @@ public class CrearTipoDocumentoCommandValidator : AbstractValidator<CrearTipoDoc
     }
 }
 
+/// <summary>
+/// Alta de un tipo de documento desde la interfaz. Uno de ámbito Trabajador nace como dato personal corriente, así que el
+/// Tenant del Cliente empresarial autorizado puede leer sus documentos, salvo que el nombre o un alias sugiera información
+/// médica (<see cref="IndiciosDeDatoDeSalud"/>); en ese caso, y en los demás ámbitos, nace protegido como dato de salud. No se
+/// pregunta (Chris, 2026-12-19). La lectura por IA nace siempre apagada: la enciende el Administrador.
+/// </summary>
 public class CrearTipoDocumentoCommandHandler(
     ITipoDocumentoRepository repositorio, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
-    ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ICurrentUserService currentUserService, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearTipoDocumentoCommand, Result<Guid>>
 {
+    // Application no puede referenciar Infrastructure.Identity.Roles — mismo motivo que en AutorizacionEscrituraBehavior.
+    private const string RolAdministrador = "Administrador";
+
+    private static readonly Error SoloAdministrador =
+        Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede crear tipos de documento.");
+
     public async Task<Result<Guid>> Handle(CrearTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo<Guid>(SoloAdministrador);
+
         if (await repositorio.ExisteConNombreAsync(request.Nombre, cancellationToken: cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("TipoDocumento.NombreDuplicado", "Ya existe un tipo de documento con este nombre."));
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md
         // (hallazgo de la auditoría de PR #48: quedó fuera del barrido original
         // pese a que TipoDocumentoCentro ya recibió FK real en el mismo commit).
+        var centroIds = request.CentroIds.Distinct().ToList();
+        var centrosEncontrados = request.AmbitoAplicacion == AmbitoAplicacion.Trabajador
+            ? await centrosContext.Centros.Where(c => centroIds.Contains(c.Id)).CountAsync(cancellationToken)
+            : 0;
+
         if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
         {
-            var centroIds = request.CentroIds.Distinct().ToList();
-            var centrosEncontrados = await centrosContext.Centros.Where(c => centroIds.Contains(c.Id)).CountAsync(cancellationToken);
-
             // Asignación de Cartera: marcar un Centro aquí le impone Documentación requerida, lo mismo
             // que EstablecerDocumentacionRequeridaCentroCommand; fuera de la cartera de gestión el Centro
             // «no existe».
@@ -87,6 +105,17 @@ public class CrearTipoDocumentoCommandHandler(
             if (centrosEncontrados != centroIds.Count || (centrosDeGestion is not null && !centroIds.All(centrosDeGestion.Contains)))
                 return Result.Fallo<Guid>(Error.Crear("TipoDocumento.CentroNoEncontrado", "Alguno de los centros seleccionados no existe."));
         }
+
+        // Otra vez después de todas las consultas y justo antes de escribir, sin el alcance memoizado: la Asignación de
+        // Operación de la que sale el rol pudo revocarse mientras tanto, igual que en la edición. No toma el candado de ella:
+        // un tipo recién creado no tiene Documentos que acreditar, y ese candado es de Outbound, del que el Núcleo no puede
+        // empezar a depender.
+        invalidadorAlcance.Invalidar();
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo<Guid>(SoloAdministrador);
+
+        var esCorriente = request.AmbitoAplicacion == AmbitoAplicacion.Trabajador
+            && !IndiciosDeDatoDeSalud.Hay([request.Nombre, .. request.Aliases ?? []]);
 
         var tipoDocumento = new TipoDocumento(
             request.Nombre,
@@ -100,8 +129,10 @@ public class CrearTipoDocumentoCommandHandler(
             request.Descripcion,
             request.CriteriosValidacion,
             request.SeSolicitaA,
-            request.Observaciones);
+            request.Observaciones,
+            esCorriente ? SensibilidadDocumental.DatosPersonales : SensibilidadDocumental.CategoriaEspecialSalud);
 
+        tipoDocumento.EstablecerLecturaIaActiva(false);
         tipoDocumento.EstablecerAliases(request.Aliases ?? []);
 
         if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador && request.TiposContratacionDeSerie is { } serie)

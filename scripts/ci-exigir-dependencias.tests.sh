@@ -245,7 +245,7 @@ for salida in integracion e2e carga; do
   contrato "un job pesado solo se salta con $salida == 'false', nunca en merge_group, y solo corre sobre una compilación en verde" 1 "$(cuenta "    if: \${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'merge_group' || needs.alcance.outputs.$salida != 'false') }}")"
 done
 contrato "los tres jobs pesados dependen de alcance y de la compilación compartida" 3 "$(grep -cE '^    needs: \[alcance, compilacion-compartida\]$' <<< "$yml" || true)"
-contrato "los tres jobs pesados descargan el artefacto por la salida de la compilación, no por su propio run_attempt" 3 "$(cuenta '          name: ${{ needs.compilacion-compartida.outputs.artefacto }}')"
+contrato "los tres jobs pesados descargan el artefacto por la salida de la compilación, no por su propio run_attempt, en sus dos intentos" 6 "$(cuenta '          name: ${{ needs.compilacion-compartida.outputs.artefacto }}')"
 
 # Agregador de los bloques de E2E: conserva el nombre del check obligatorio.
 e2e_agregador="$(sed -n '/^  e2e-tests:$/,/^    steps:$/p' <<< "$yml")"
@@ -262,7 +262,15 @@ contrato "cuatro pasos del agregador de E2E se saltan solo con e2e == saltada" 4
 contrato "ningún paso exige e2e == 'ejecutada'" 0 "$(cuenta "steps.exigir.outputs.e2e == 'ejecutada'")"
 contrato "el agregador general sigue recibiendo el resultado del job e2e-tests" 1 "$(cuenta '          R_E2E: ${{ needs.e2e-tests.result }}')"
 e2e_bloques="$(sed -n '/^  e2e-bloques:$/,/^  e2e-tests:$/p' <<< "$yml")"
-contrato "ni los bloques ni el agregador de E2E llevan continue-on-error (taparía un bloque en rojo)" 0 "$(grep -c 'continue-on-error' <<< "$e2e_bloques$e2e_pasos" || true)"
+# Único continue-on-error admitido: el del primer intento de descargar la compilación compartida, para que corra el
+# segundo. El segundo no lo lleva, así que un fallo de los dos deja el bloque en rojo (DescargaAcotadaEnCiTests fija los
+# dos pasos enteros). En cualquier otro sitio taparía un bloque en rojo.
+primer_intento="$(grep -xFA4 -- "      - name: Descargar compilación compartida" <<< "$e2e_bloques" || true)"
+segundo_intento="$(grep -xFA6 -- "      - name: Descargar compilación compartida (segundo intento)" <<< "$e2e_bloques" || true)"
+contrato "el agregador de E2E no lleva continue-on-error (taparía un bloque en rojo)" 0 "$(grep -c 'continue-on-error' <<< "$e2e_pasos" || true)"
+contrato "los bloques de E2E llevan un solo continue-on-error" 1 "$(grep -c 'continue-on-error' <<< "$e2e_bloques" || true)"
+contrato "ese continue-on-error es el del primer intento de descarga" 1 "$(grep -cxF '        continue-on-error: true' <<< "$primer_intento" || true)"
+contrato "al primer intento de descarga le sigue un segundo que corre si no salió bien" 1 "$(grep -cxF "        if: steps.descargar-compilacion.outcome != 'success'" <<< "$segundo_intento" || true)"
 contrato "los bloques de E2E no se cancelan entre sí" 1 "$(grep -cF -- '      fail-fast: false' <<< "$e2e_bloques" || true)"
 contrato "el reparto de cada bloque se pide sobre cuatro bloques, los de la matriz" 1 "$(grep -cF -- 'bash scripts/repartir-e2e-por-coleccion.sh 4 ${{ matrix.bloque }}' <<< "$e2e_bloques" || true)"
 contrato "el agregador de E2E espera cuatro listados y cuatro repartos" 2 "$(grep -cE 'for b in 1 2 3 4; do' <<< "$e2e_pasos" || true)"

@@ -102,6 +102,24 @@ public class ContextWorkspaceCambioDeFichaAvisoTests : BunitContext
         navigation.Opciones[^1].HistoryEntryState.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("es-ES", "Contrato de acceso")]
+    [InlineData("ca-ES", "Contracte d'accés")]
+    public void Un_contrato_de_acceso_restaurado_de_la_URL_lleva_un_rotulo_legible(string cultura, string rotulo)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        ComponentFactories.AddStub<CaeManager.Web.Features.Inbound.ContratosAcceso.Components.ContratoAccesoWorkspacePanel>();
+        Services.Add(CaeManager.Web.Features.Inbound.InboundServicios.Registrar(new ServiceCollection())
+            .Single(d => d.ServiceType == typeof(PanelDeWorkspace)));
+        SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+        Navegacion.NavigateTo($"/inbound/contratos?ctx=ContratoAcceso:{FichaA}:informacion");
+
+        var cut = Render<ContextWorkspace>();
+
+        _workspace.FrameActual.Should().Be(new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, FichaA, rotulo, "informacion"));
+        cut.Find("aside").GetAttribute("aria-label").Should().EndWith(rotulo);
+    }
+
     /// <summary>La URL con los <c>:</c> de <c>?ctx=</c> sin escapar.</summary>
     private string UriLegible => Uri.UnescapeDataString(Navegacion.Uri);
 
