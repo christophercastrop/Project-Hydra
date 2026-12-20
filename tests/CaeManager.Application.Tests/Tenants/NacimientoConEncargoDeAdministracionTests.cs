@@ -99,7 +99,7 @@ public class NacimientoConEncargoDeAdministracionTests
 
     private CrearTenantPropietarioDeOperadorCaeExternoCommandHandler Manejador(
         AutorizacionAdminPlataformaFalsa? autorizacion = null) =>
-        new(_tenantRepositorio, _tenants, new DelegacionTenantRepositorioFalso(), new ParametrosFalsos(),
+        new(_tenantRepositorio, _tenants, new DelegacionTenantRepositorioFalso(), new ParametrosFalsos(), new CatalogoInicialTenantFalso(),
             autorizacion ?? AutorizacionAdminPlataformaFalsa.Global(),
             new CurrentUserServiceFalso(_actor, tenantOrigenId: _origen), new Configuracion.TenantActualFijo(_origen),
             _writer, _unitOfWork, _encargos, new TransaccionDeComandoFalsa(), new AsignacionAutomaticaInerte(), OutboundCerradoTenantTecFijo.Abierto());

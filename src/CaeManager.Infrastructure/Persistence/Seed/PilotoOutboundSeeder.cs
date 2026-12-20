@@ -463,7 +463,8 @@ public static class PilotoOutboundSeeder
         var existia = await dbContext.Tenants.AnyAsync(t => t.Nombre == nombre, cancellationToken);
 
         var tenantId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
-            dbContext, nombre, perfil, logger, cancellationToken, esOperadorCaeExterno, marcarComoDemo: true);
+            dbContext, nombre, perfil, logger, cancellationToken, esOperadorCaeExterno, marcarComoDemo: true,
+            sinTiposDeSalud: true);
 
         if (!existia) recuento.TenantsCreados++;
         return tenantId;

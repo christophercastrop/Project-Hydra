@@ -111,6 +111,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
                 .Should().BeFalse();
             (await propietarioDeLaBase.ParametrosSistema.IgnoreQueryFilters().CountAsync(p => p.TenantId == creado.TenantId))
                 .Should().Be(1);
+            await CatalogoInicialComprobado.ComprobarAsync(propietarioDeLaBase, creado.TenantId);
             (await propietarioDeLaBase.AsignacionesOperacion.IgnoreQueryFilters()
                     .CountAsync(o => o.EsRaiz && o.PropietarioTenantId == creado.TenantId))
                 .Should().Be(1);
@@ -157,13 +158,13 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
     public async Task Un_correo_que_ya_usa_una_cuenta_invisible_de_otro_Tenant_falla_y_no_deja_el_Tenant()
     {
         var ajena = await SembrarUsuarioAsync("gestor-de-otro-tenant", _tenantBeneficiario, Roles.GestorCae);
-        var (tenantsAntes, cuentasAntes) = await ContarAsync();
+        var antes = await ContarAsync();
 
         var resultado = await EjecutarAsync(_actorPlataforma, ajena.Email!);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(CrearOperadorCaeExternoCommandHandler.PrimerAdministradorNoCreado);
-        (await ContarAsync()).Should().Be((tenantsAntes, cuentasAntes), "ni el Tenant ni ninguna cuenta nueva");
+        (await ContarAsync()).Should().Be(antes, "ni el Tenant, ni su catálogo ni ninguna cuenta nueva");
 
         // Control positivo, con otro correo y el mismo actor: lo que impidió el alta fue el
         // correo, no el arnés ni la autorización.
@@ -193,13 +194,13 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Sin_concesion_de_plataforma_no_se_crea_ni_el_Tenant_ni_la_cuenta()
     {
-        var (tenantsAntes, cuentasAntes) = await ContarAsync();
+        var antes = await ContarAsync();
 
         var resultado = await EjecutarAsync(_administradorSinConcesion, EmailAdministrador);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("OperadorCaeExterno.SinPermiso");
-        (await ContarAsync()).Should().Be((tenantsAntes, cuentasAntes));
+        (await ContarAsync()).Should().Be(antes);
     }
 
     // ── Montaje ──────────────────────────────────────────────────────────────
@@ -224,7 +225,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
 
         return new CrearOperadorCaeExternoCommandHandler(
             new TenantRepository(contexto),
-            new ParametroSistemaRepository(contexto),
+            new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             usuarioActual,
             servicios.GetRequiredService<ITenantActual>(),
@@ -243,10 +244,11 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests : IAsyncLifetime
             Microsoft.Extensions.Logging.Abstractions.NullLogger<CrearOperadorCaeExternoCommandHandler>.Instance);
     }
 
-    private async Task<(int Tenants, int Cuentas)> ContarAsync()
+    private async Task<(int Tenants, int Cuentas, int TiposDocumento)> ContarAsync()
     {
         await using var propietarioDeLaBase = ContextoPropietarioDeLaBase();
-        return (await propietarioDeLaBase.Tenants.CountAsync(), await propietarioDeLaBase.Users.CountAsync());
+        return (await propietarioDeLaBase.Tenants.CountAsync(), await propietarioDeLaBase.Users.CountAsync(),
+            await propietarioDeLaBase.TiposDocumento.IgnoreQueryFilters().CountAsync());
     }
 
     private async Task<ApplicationUser> SembrarUsuarioAsync(string alias, Guid tenant, string rol)

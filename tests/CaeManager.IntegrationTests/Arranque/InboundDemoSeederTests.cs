@@ -1204,7 +1204,7 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
             tceId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
                 sp.GetRequiredService<CaeManagerDbContext>(), InboundDemoSeeder.NombreTenantTce,
                 CaeManager.Domain.Tenants.PerfilVocabularioTenant.ClienteDirecto, NullLogger.Instance, CancellationToken.None,
-                esOperadorCaeExterno: false, marcarComoDemo: true);
+                esOperadorCaeExterno: false, marcarComoDemo: true, sinTiposDeSalud: false);
 
             var usuarios = sp.GetRequiredService<UserManager<ApplicationUser>>();
             using (AmbitoTenantExplicito.Establecer(tceId))

@@ -1535,6 +1535,45 @@ public partial class ObtenerRequerimientosTecQueryTests
         fila.AdmiteSubida.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("falta", ProblemaTipoPropioTec.Falta)]
+    [InlineData("archivado", ProblemaTipoPropioTec.NoUtilizable)]
+    [InlineData("otro ambito", ProblemaTipoPropioTec.NoUtilizable)]
+    [InlineData("de salud", ProblemaTipoPropioTec.DeSalud)]
+    [InlineData("utilizable", null)]
+    public async Task La_fila_dice_que_le_pasa_al_tipo_propio_que_hace_falta_para_subir(string caso, ProblemaTipoPropioTec? esperado)
+    {
+        const string nombre = "Manejo de plataformas";
+        if (caso != "falta")
+        {
+            var tipo = new TipoDocumento(nombre, null, false, 3,
+                caso == "otro ambito" ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador,
+                sensibilidad: caso == "de salud" ? SensibilidadDocumental.CategoriaEspecialSalud : SensibilidadDocumental.DatosPersonales);
+            if (caso == "archivado")
+                tipo.Archivar(null);
+            _tipos.ListaTiposDocumento.Add(tipo);
+        }
+        _requisitos.Add(Requisito(nombre));
+        Asignar(trabajadores: [_asignado]);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.ProblemaTipoPropio.Should().Be(esperado);
+        fila.AdmiteSubida.Should().Be(esperado is null);
+    }
+
+    [Fact]
+    public async Task Un_requisito_de_documento_especifico_no_culpa_al_catalogo_propio()
+    {
+        _requisitos.Add(Requisito("Plan de emergencia del Centro", ambito: "EspecificoCentro"));
+        Asignar(trabajadores: [_asignado]);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.AdmiteSubida.Should().BeFalse();
+        fila.ProblemaTipoPropio.Should().BeNull("crear el tipo no permitiría subirlo");
+    }
+
     [Fact]
     public async Task Un_requisito_de_documento_especifico_no_lo_cubre_un_documento_propio_general()
     {
