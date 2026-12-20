@@ -154,7 +154,7 @@
     <value>Ningún contrato de acceso vigente que se pueda evaluar aquí</value>
   </data>
   <data name="SinContratoEvaluableDescripcion" xml:space="preserve">
-    <value>Aptos hoy solo mira los contratos de acceso activos y vigentes hoy. Cuando haya uno, aquí aparecerán sus Trabajadores con su estado de hoy.</value>
+    <value>Aptos hoy solo mira los contratos de acceso activos y vigentes hoy que puedes ver. Cuando haya uno, aquí aparecerán sus Trabajadores con su estado de hoy.</value>
   </data>
   <data name="FiltrarAptos" xml:space="preserve">
     <value>Filtrar Aptos hoy</value>

@@ -39,11 +39,12 @@ public class ObtenerHayAsignadosEnCentroQueryHandler(
         var participantes = evaluables.Visibles.SelectMany(c => c.Participaciones
             .Where(p => p.TenantContratistaId is not null && p.VigenteEn(hoy))
             .Select(p => (Tenant: p.TenantContratistaId!.Value, Contrato: c))).Distinct().ToList();
-        // El mismo criterio que la evaluación: más de una participación vigente del mismo Tenant no da ninguna.
-        var universo = participantes.Where(p => p.Contrato.ParticipacionVigenteDe(p.Tenant, hoy) is not null)
-            .Select(p => (p.Tenant, p.Contrato.Id)).ToList();
-        var hay = (await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(
-            contratosContext, universo, trabajadorId: null, _ => request.CentroId, cancellationToken)).Count > 0;
-        return hay ? true : universo.Count < participantes.Count ? null : false;
+        // El mismo criterio que la evaluación: más de una participación vigente del mismo Tenant no da ninguna. Con alguna así, ni
+        // «no hay asignados» ni «ninguno tiene un documento validado» se pueden afirmar del Centro.
+        if (participantes.Any(p => p.Contrato.ParticipacionVigenteDe(p.Tenant, hoy) is null))
+            return null;
+        return (await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(
+            contratosContext, participantes.Select(p => (p.Tenant, p.Contrato.Id)), trabajadorId: null,
+            _ => request.CentroId, cancellationToken)).Count > 0;
     }
 }

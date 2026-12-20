@@ -54,9 +54,9 @@ public partial class AptosHoyDelCentroTests
     }
 
     [Fact]
-    public async Task Con_dos_participaciones_vigentes_del_mismo_Tenant_no_se_responde_salvo_que_haya_alguien_en_otro_contrato()
+    public async Task Con_dos_participaciones_vigentes_del_mismo_Tenant_no_se_responde_aunque_haya_alguien_en_otro_contrato()
     {
-        // Mutantes: contar sus asignaciones, que la aptitud no evalúa, o decir que no hay nadie asignado.
+        // Mutante: contestar por las demás. Diría «no hay nadie asignado» o «ninguno tiene un documento validado» sin saberlo.
         _contratos.SembrarAsignacion(_contrato, _tenantContratista, Guid.NewGuid());
         var segunda = _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
         (await HayAsignados()).Should().BeTrue("control: sin vínculo, la segunda no hace ambigua a la primera");
@@ -65,10 +65,8 @@ public partial class AptosHoyDelCentroTests
 
         (await HayAsignados()).Should().BeNull();
 
-        var otro = ContratoDesde(new DateOnly(2026, 1, 1));
-        (await HayAsignados()).Should().BeNull("el otro contrato no tiene a nadie, y del ambiguo no se sabe");
-        _contratos.SembrarAsignacion(otro, _tenantContratista, Guid.NewGuid());
-        (await HayAsignados()).Should().BeTrue();
+        _contratos.SembrarAsignacion(ContratoDesde(new DateOnly(2026, 1, 1)), _tenantContratista, Guid.NewGuid());
+        (await HayAsignados()).Should().BeNull();
     }
 
     [Fact]

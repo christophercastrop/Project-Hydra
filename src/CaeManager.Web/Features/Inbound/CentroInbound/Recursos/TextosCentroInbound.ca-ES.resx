@@ -154,7 +154,7 @@
     <value>Cap contracte d'accés vigent que es pugui avaluar aquí</value>
   </data>
   <data name="SinContratoEvaluableDescripcion" xml:space="preserve">
-    <value>Aptes avui només mira els contractes d'accés actius i vigents avui. Quan n'hi hagi un, aquí apareixeran els seus Treballadors amb el seu estat d'avui.</value>
+    <value>Aptes avui només mira els contractes d'accés actius i vigents avui que pots veure. Quan n'hi hagi un, aquí apareixeran els seus Treballadors amb el seu estat d'avui.</value>
   </data>
   <data name="FiltrarAptos" xml:space="preserve">
     <value>Filtrar Aptes avui</value>
