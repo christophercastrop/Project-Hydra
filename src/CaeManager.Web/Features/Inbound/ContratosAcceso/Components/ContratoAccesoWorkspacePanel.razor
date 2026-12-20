@@ -133,7 +133,7 @@ else
                 <EditarFinYNotasContratoDrawer @key="clavesDialogos.De(c.Id)" Contrato="@c" Titulo="@Textos[ContratoAccesoUi.ClaveEditarFinYNotas(c)]"
                                                NombresPorParticipacion="_nombresPorParticipacion" VisibleChanged="Cerrar"
                                                OnGuardado="@(id => GuardadoAsync(visita, id, Textos["CambiosGuardados"].Value))"
-                                               OnRecargar="_ => SiSigueAqui(() => CargarAsync())" />
+                                               OnRecargar="_ => SiSigueAqui(RecargarTrasConflictoAsync)" />
                 break;
             case Dialogo.Renovar:
                 <DialogoRenovarContrato @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar" ContratoId="@c.Id" Version="@c.Version"

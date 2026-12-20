@@ -1,6 +1,10 @@
 using Bunit;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
@@ -287,45 +291,6 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
-    [InlineData(true, "Se ha enviado la invitación al alta.")]
-    [InlineData(false, "No sabemos si la invitación se ha enviado.")]
-    public async Task Un_cambio_del_listado_durante_el_envio_no_calla_el_resultado_ni_vuelve_a_ofrecer_la_invitacion(bool responde, string esperado)
-    {
-        var envio = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
-        mediador.CifEmpresaContratista = "12345678Z";
-        mediador.InvitarAsync = _ => envio.Task;
-        var cut = VistaRapida(mediador);
-        await PulsarAsync(cut, "Enviar invitación al alta");
-        var confirmacion = ConfirmarDialogoAsync(cut);
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle());
-        var lecturas = mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Count();
-
-        mediador.Contratos = [SinVincular() with { FechaFin = new DateOnly(2100, 6, 30) }];
-        await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, ContratoId));
-
-        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(lecturas, "se relee cuando el envío responde");
-        cut.FindAll("[role=dialog]").Should().ContainSingle("el envío sigue en curso");
-        if (responde)
-        {
-            mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
-                new(EstadoInvitacionAltaTecInbound.Enviada, Guid.NewGuid(), false, false, Habilitada: true));
-            envio.SetResult(Result.Exito());
-        }
-        else
-        {
-            envio.SetException(new TimeoutException());
-        }
-
-        await confirmacion;
-
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("30/06/2100"));
-        cut.Find(Paso).TextContent.Should().Contain(esperado);
-        cut.FindAll($"{Paso} button.boton").Should().BeEmpty();
-        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
-    }
-
-    [Theory]
     [InlineData(EstadoInvitacionAltaTecInbound.Enviada, "Se ha enviado la invitación al alta.")]
     [InlineData(EstadoInvitacionAltaTecInbound.Fallida, "No se ha podido enviar la invitación al alta.")]
     [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, "No podemos confirmar si se ha enviado la invitación.")]
@@ -407,8 +372,20 @@ public partial class ContratosAccesoPantallasTests
         marco.Markup.Should().NotContain("Moncayo");
     }
 
-    [Fact]
-    public async Task Renovar_desde_el_listado_actualiza_la_Vista_rapida_abierta()
+    // ------------------------------------------------------------ Las acciones sobre un contrato viven en la Vista rápida
+
+    private static Task PulsarRenovarEnLaFilaAsync(IRenderedComponent<ContratosAccesoLista> lista) =>
+        lista.FindAll("tr[data-contrato] button").First(b => b.TextContent.Trim() == "Renovar").ClickAsync(new MouseEventArgs());
+
+    private static Task EscribirFechaAsync<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>
+        cut.Find("[role=dialog] .campo-fecha input").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "30/06/2100" });
+
+    private static Error Conflicto => ConcurrenciaOptimista.Conflicto("este contrato de acceso");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renovar_en_la_fila_abre_su_dialogo_en_la_Vista_rapida_y_el_listado_relee(bool yaAbierta)
     {
         MediadorDePrueba mediador = null!;
         mediador = new MediadorDePrueba
@@ -421,16 +398,255 @@ public partial class ContratosAccesoPantallasTests
             },
         };
         var lista = ListadoInteractivo(mediador);
-        var marco = await MarcoDesdeElListadoAsync(lista);
-        marco.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("31/12/2099");
+        var marco = yaAbierta ? await MarcoDesdeElListadoAsync(lista) : Render<ContextWorkspace>();
 
-        await lista.FindAll("tr[data-contrato] button").First(b => b.TextContent.Trim() == "Renovar").ClickAsync(new MouseEventArgs());
-        await lista.Find("[role=dialog] .campo-fecha input").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "30/06/2100" });
-        await lista.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+        await PulsarRenovarEnLaFilaAsync(lista);
+
+        marco.WaitForAssertion(() => marco.FindComponents<DialogoRenovarContrato>().Should().ContainSingle());
+        lista.FindComponents<DialogoRenovarContrato>().Should().BeEmpty("el panel lo taparía");
+        await EscribirFechaAsync(marco);
+        await marco.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
 
         marco.WaitForAssertion(() => marco.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("30/06/2100"));
         lista.WaitForAssertion(() => lista.Find("tr[data-contrato]").TextContent.Should().Contain("30/06/2100"));
-        lista.FindAll("[role=dialog]").Should().BeEmpty();
+        marco.FindAll("[role=dialog]").Should().BeEmpty();
+        mediador.Enviadas.OfType<RenovarContratoAccesoCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Finalizado, false, "Finalizado")]
+    [InlineData(EstadoContratoAcceso.Activo, true, "31/03/2100")]
+    public async Task Tras_un_conflicto_al_renovar_el_listado_relee_y_el_dialogo_solo_sigue_si_aun_procede(
+        EstadoContratoAcceso ahora, bool sigueAbierto, string seVe)
+    {
+        MediadorDePrueba mediador = null!;
+        mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: FinFuturo)],
+            Renovar = _ =>
+            {
+                mediador.Contratos = [Contrato(ahora, fin: new DateOnly(2100, 3, 31)) with { EstaAbierto = sigueAbierto }];
+                return Result.Fallo(Conflicto);
+            },
+        };
+        var lista = ListadoInteractivo(mediador);
+        var marco = Render<ContextWorkspace>();
+        await PulsarRenovarEnLaFilaAsync(lista);
+        marco.WaitForAssertion(() => marco.FindComponents<DialogoRenovarContrato>().Should().ContainSingle());
+        await EscribirFechaAsync(marco);
+
+        await marco.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        marco.WaitForAssertion(() => marco.Find("[data-pieza=vista-datos]").TextContent.Should().Contain(seVe));
+        lista.WaitForAssertion(() => lista.Find("tr[data-contrato]").TextContent.Should().Contain(seVe));
+        marco.FindComponents<DialogoRenovarContrato>().Should().HaveCount(sigueAbierto ? 1 : 0);
+        Services.GetRequiredService<ToastService>().Mensajes.Count(m => m.Mensaje.Contains("ya no admite esta edición")).Should().Be(sigueAbierto ? 0 : 1);
+    }
+
+    [Theory]
+    [InlineData(Roles.Consulta, EstadoContratoAcceso.Activo)]
+    [InlineData(Roles.GestorCae, EstadoContratoAcceso.Finalizado)]
+    public async Task La_peticion_de_renovar_no_abre_nada_sin_permiso_o_si_el_contrato_ya_no_lo_admite(string rol, EstadoContratoAcceso estado)
+    {
+        this.ConRolDeEscritura(rol);
+        Preparar(Contrato(estado, fin: FinFuturo));
+        var avisos = new List<Guid>();
+        Workspace.OnEntidadGuardada += (_, id) => avisos.Add(id);
+        await Workspace.AbrirEnEdicionAsync(EntidadWorkspace.ContratoAcceso, ContratoId, "Contrato de acceso");
+
+        var cut = Cargada(Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId)));
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=vista-datos]").Should().ContainSingle());
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Workspace.ConsumirEdicionSolicitada(EntidadWorkspace.ContratoAcceso, ContratoId).Should().BeFalse("la petición es de un solo uso");
+        avisos.Should().Equal([ContratoId], "la fila que lo ofrecía tiene que releerse");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dar_de_alta_desde_el_listado_cierra_antes_la_Vista_rapida(bool desdeLaFila)
+    {
+        var lista = ListadoInteractivo(new MediadorDePrueba { Contratos = [Contrato(EstadoContratoAcceso.Finalizado, fin: FinFuturo)] });
+        var marco = await MarcoDesdeElListadoAsync(lista);
+
+        await lista.FindAll(desdeLaFila ? "tr[data-contrato] button" : "button").First(b => b.TextContent.Trim() == "Dar de alta")
+            .ClickAsync(new MouseEventArgs());
+
+        lista.WaitForAssertion(() => lista.FindAll("[role=dialog]").Should().ContainSingle());
+        Workspace.EstaAbierto.Should().BeFalse("el panel taparía el alta");
+        marco.FindAll("aside").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contrato_que_deja_de_verse_se_da_por_no_disponible_a_la_primera_lectura(bool alVincular)
+    {
+        var lecturas = 0;
+        var inicial = alVincular ? SinVincular() : Contrato(fin: FinFuturo);
+        var cut = VistaRapida(new MediadorDePrueba
+        {
+            Contratos = [inicial],
+            RespuestaVinculo = Result.Fallo(Error.Crear("X.Interno", "detalle")),
+            Renovar = _ => Result.Fallo(Conflicto),
+            LeerContratoAsync = _ => ++lecturas switch
+            {
+                1 => Task.FromResult<ContratoAccesoDto?>(inicial),
+                2 => Task.FromResult<ContratoAccesoDto?>(null),
+                _ => throw new InvalidOperationException("sin base de datos"),
+            },
+        });
+        var avisos = new List<Guid>();
+        Workspace.OnEntidadGuardada += (_, id) => avisos.Add(id);
+
+        if (alVincular)
+        {
+            await VincularDesdeVistaAsync(cut);
+        }
+        else
+        {
+            await cut.Find(MasAcciones).ClickAsync(new MouseEventArgs());
+            await PulsarAsync(cut, "Renovar contrato");
+            await EscribirFechaAsync(cut);
+            await ConfirmarDialogoAsync(cut);
+        }
+
+        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+        lecturas.Should().Be(2, "una segunda consulta podría fallar y devolver a la pantalla los datos anteriores");
+        cut.Markup.Should().NotContain("Moncayo").And.NotContain("Reintentar");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        avisos.Should().Equal(ContratoId);
+    }
+
+    [Fact]
+    public async Task Reintentar_no_vuelve_a_ensenar_los_datos_de_la_lectura_anterior()
+    {
+        var lecturas = 0;
+        var tercera = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = VistaRapida(new MediadorDePrueba
+        {
+            LeerContratoAsync = _ => ++lecturas switch
+            {
+                1 => Task.FromResult<ContratoAccesoDto?>(Contrato(fin: FinFuturo)),
+                2 => throw new InvalidOperationException("sin base de datos"),
+                _ => tercera.Task,
+            },
+        });
+        await cut.Find(MasAcciones).ClickAsync(new MouseEventArgs());
+        await PulsarAsync(cut, "Renovar contrato");
+        await EscribirFechaAsync(cut);
+        await ConfirmarDialogoAsync(cut);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudo cargar el contrato de acceso"));
+
+        var reintento = PulsarAsync(cut, "Reintentar");
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("esqueleto-lista"));
+        cut.Markup.Should().NotContain("Moncayo");
+        tercera.SetResult(null);
+        await reintento;
+        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+    }
+
+    // La X del formulario y, si pregunta, «Descartar cambios».
+    private static async Task IntentarCerrarAsync<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent
+    {
+        await cut.Find(".modal-cerrar, .drawer-cerrar").ClickAsync(new MouseEventArgs());
+        if (cut.FindAll("button.boton-destructivo").FirstOrDefault(b => b.TextContent.Contains("Descartar")) is { } descartar)
+            await descartar.ClickAsync(new MouseEventArgs());
+    }
+
+    [Theory]
+    [InlineData("Renovar contrato")]
+    [InlineData("Editar fin y notas")]
+    [InlineData("Editar contrato")]
+    public async Task Mientras_se_envia_el_formulario_no_se_puede_cerrar(string accion)
+    {
+        var envio = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: FinFuturo) with { EstaAbierto = true, NotasVisibles = true }],
+            EsperaGuardado = envio,
+        };
+        var cut = VistaRapida(mediador);
+        if (accion == "Editar contrato")
+        {
+            await cut.Find("button[title='Editar contrato']").ClickAsync(new MouseEventArgs());
+        }
+        else
+        {
+            await cut.Find(MasAcciones).ClickAsync(new MouseEventArgs());
+            await PulsarAsync(cut, accion);
+            await EscribirFechaAsync(cut);
+        }
+
+        var guardado = cut.Find(".modal-pie button.boton-primario, .drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => mediador.Enviadas.Count(p => p is RenovarContratoAccesoCommand or ActualizarContratoAccesoCommand
+            or FijarCondicionesContratoAccesoCommand).Should().Be(1));
+
+        await IntentarCerrarAsync(cut);
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle("el resultado tiene que verse aquí");
+        envio.SetResult();
+        await guardado;
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task Mientras_se_da_de_alta_el_cajon_no_se_puede_cerrar()
+    {
+        var envio = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorDePrueba { EsperaGuardado = envio };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Javier Lacasa Pérez", "administracion@montajesmoncayo.example");
+        var alta = BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle());
+
+        await IntentarCerrarAsync(cut);
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle();
+        envio.SetResult();
+        await alta;
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task Si_editar_fin_y_notas_ya_no_procede_se_cierra_y_el_foco_vuelve_a_Mas_acciones()
+    {
+        MediadorDePrueba mediador = null!;
+        mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: FinFuturo) with { EstaAbierto = true, NotasVisibles = true }],
+            Actualizar = _ =>
+            {
+                mediador.Contratos = [Contrato(EstadoContratoAcceso.Finalizado, fin: FinFuturo) with { EstaAbierto = false }];
+                return Result.Fallo(Conflicto);
+            },
+        };
+        var cut = VistaRapida(mediador);
+        var avisos = new List<Guid>();
+        Workspace.OnEntidadGuardada += (_, id) => avisos.Add(id);
+        await cut.Find(MasAcciones).ClickAsync(new MouseEventArgs());
+        await PulsarAsync(cut, "Editar fin y notas");
+        await EscribirFechaAsync(cut);
+        var focos = Focos().Count;
+
+        await cut.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        cut.WaitForAssertion(() => Focos().Count.Should().BeGreaterThan(focos));
+        ElFocoEstaEnMasAcciones(cut);
+        avisos.Should().Equal([ContratoId], "el listado se entera también del conflicto");
+    }
+
+    [Fact]
+    public void Un_enlace_con_el_identificador_vacio_dice_que_la_ficha_no_esta_disponible()
+    {
+        Preparar(new MediadorDePrueba());
+
+        var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, Guid.Empty));
+
+        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
     }
 
     [Fact]
@@ -470,6 +686,11 @@ public partial class ContratosAccesoPantallasTests
 
         cut.WaitForAssertion(() => Focos().Should().HaveCount(focos + 1));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
+        ElFocoEstaEnMasAcciones(cut);
+    }
+
+    private void ElFocoEstaEnMasAcciones(IRenderedComponent<ContratoAccesoWorkspacePanel> cut)
+    {
         var disparador = (Microsoft.AspNetCore.Components.ElementReference)typeof(MenuAcciones)
             .GetField("_disparador", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(cut.FindComponent<MenuAcciones>().Instance)!;
@@ -591,15 +812,13 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
-    public async Task El_nombre_y_las_acciones_de_la_fila_no_abren_ademas_la_Vista_rapida()
+    public async Task El_nombre_de_la_fila_no_abre_ademas_la_Vista_rapida()
     {
         Preparar(Contrato(fin: FinFuturo));
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         var enlace = () => cut.Find("a.enlace-nombre-fila").ClickAsync(new MouseEventArgs());
         await enlace.Should().ThrowAsync<MissingEventHandlerException>("el clic no llega a la fila");
-        await cut.FindAll("tr[data-contrato] button").First(b => b.TextContent.Trim() == "Renovar").ClickAsync(new MouseEventArgs());
-
         Workspace.Pila.Should().BeEmpty();
     }
 
@@ -621,18 +840,6 @@ public partial class ContratosAccesoPantallasTests
         cut.Instance.Dispose();
         await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, ContratoId));
         mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Should().HaveCount(lecturas);
-    }
-
-    [Fact]
-    public async Task Lo_que_cambia_el_listado_se_vuelve_a_leer_en_la_Vista_rapida()
-    {
-        var mediador = new MediadorDePrueba { Contratos = [Contrato(fin: FinFuturo)] };
-        var cut = VistaRapida(mediador);
-        mediador.Contratos = [Contrato(fin: new DateOnly(2100, 6, 30))];
-
-        await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, ContratoId));
-
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("30/06/2100"));
     }
 
     [Theory]

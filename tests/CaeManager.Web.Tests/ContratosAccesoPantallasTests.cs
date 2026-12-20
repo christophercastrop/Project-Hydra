@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
@@ -120,6 +121,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         public bool PuedeVerHistorial { get; init; }
         public Func<RenovarContratoAccesoCommand, Result> Renovar { get; init; } = _ => Result.Exito();
+        public Func<ActualizarContratoAccesoCommand, Result> Actualizar { get; init; } = _ => Result.Exito();
+
+        /// <summary>Si se fija, ningún guardado de un contrato responde hasta que se complete: para intentar cerrar el formulario mientras se envía.</summary>
+        public TaskCompletionSource? EsperaGuardado { get; init; }
         public bool FallaLaLista { get; init; }
         public bool FallaLaActividad { get; init; }
         public Dictionary<Guid, int> Confirmadas { get; init; } = [];
@@ -175,6 +180,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 await espera.Task;
             if (request is VincularTenantContratistaCommand or VincularComoEnContratoCommand && EsperaVinculo is { } esperaVinculo)
                 await esperaVinculo.Task;
+            if (request is RenovarContratoAccesoCommand or FijarCondicionesContratoAccesoCommand or ActualizarContratoAccesoCommand
+                    or CrearContratoAccesoCommand && EsperaGuardado is { } esperaGuardado)
+                await esperaGuardado.Task;
             if (request is VincularTenantContratistaCommand or VincularComoEnContratoCommand && RespuestaVinculo.EsExitoso)
                 AlVincular?.Invoke();
             if (request is CotejarCifEmpresaContratistaQuery cotejo && EsperaCotejo is { } enVuelo && enVuelo.Cif == cotejo.Cif)
@@ -192,6 +200,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 PuedeConsultarHistorialContratoQuery => PuedeVerHistorial,
                 RenovarContratoAccesoCommand c => Renovar(c),
+                ActualizarContratoAccesoCommand c => Actualizar(c),
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([new(Guid.NewGuid(), "montaje", "Montaje", [])], []),
                 ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId, false, DiaDeNegocio.Hoy(),
                     [new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Guid.NewGuid(), "Seguro",

@@ -21,7 +21,7 @@
     @* Sin exportación a Excel: no hay endpoint de descarga de contratos de acceso (shortcut: cablear cuando exista). *@
     <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todas.Count : null)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAlta(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
+            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
     <p class="inbound-secundario" data-pieza="subtitulo-contratos">@Textos["Subtitulo"]</p>
@@ -169,13 +169,13 @@
                                     }
                                     @if (ContratoAccesoUi.PuedeRenovar(contrato))
                                     {
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</Boton>
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => RenovarAsync(fila)">@Textos["AccionRenovar"]</Boton>
                                     }
                                     @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
                                     {
                                         @* Dar de alta de nuevo desde un Finalizado: el alta precarga Empresa contratista y Centro (la copia completa de las
                                            condiciones es B-06). *@
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirAlta(fila)">@Textos["BotonDarDeAlta"]</Boton>
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirAltaAsync(fila)">@Textos["BotonDarDeAlta"]</Boton>
                                     }
                                 </SoloConEscritura>
                             </td>
@@ -201,15 +201,11 @@
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
             <Accion>
-                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirAlta(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
+                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
             </Accion>
         </EstadoVacio>
     }
 </div>
-
-<DialogoRenovarContrato Visible="_renovando is not null" VisibleChanged="CerrarRenovar" ContratoId="@(_renovando?.Contrato.Id ?? Guid.Empty)"
-                        Version="@(_renovando?.Contrato.Version ?? Guid.Empty)" FinActual="@_renovando?.Contrato.FechaFin"
-                        Empresa="@_renovando?.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
 
 <AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Origen="_origenAlta"
                           OnCreado="AltaCreadaAsync" OnCreados="AltaAgrupadaCreadaAsync" OnConfirmacionIncierta="CargarAsync" />

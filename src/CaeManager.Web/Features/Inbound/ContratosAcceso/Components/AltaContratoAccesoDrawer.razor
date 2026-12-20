@@ -257,6 +257,10 @@
 
     private async Task CambiarVisibilidadAsync(bool visible)
     {
+        // Mientras se da de alta no se cierra, tampoco con la X ni con Escape: el resultado tiene que verse aquí.
+        if (_guardando && !visible)
+            return;
+
         var recargarAlCerrar = !visible && _confirmacionIncierta;
         await VisibleChanged.InvokeAsync(visible);
         if (recargarAlCerrar)

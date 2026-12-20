@@ -19,7 +19,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// <summary>
 /// Vista rápida de un contrato de acceso. Ofrece las mismas acciones que la ficha con las mismas condiciones
 /// (<see cref="ContratoAccesoUi"/>, <see cref="InvitacionAltaUi"/>); la autoridad es la de cada Query y cada Command.
-/// Tras cada cambio avisa al listado con <see cref="ContextWorkspaceService.NotificarEntidadGuardada"/>.
+/// Las acciones sobre un contrato viven aquí y no en el listado: tras cada una, salga bien o no, el panel avisa con
+/// <see cref="ContextWorkspaceService.NotificarEntidadGuardada"/> y el listado solo vuelve a leer. Nunca al revés.
+/// «Renovar» de una fila llega como petición de un solo uso (<see cref="ContextWorkspaceService.AbrirEnEdicionAsync"/>).
 /// </summary>
 public partial class ContratoAccesoWorkspacePanel
 {
@@ -43,11 +45,10 @@ public partial class ContratoAccesoWorkspacePanel
     [Inject] private ToastService ToastService { get; set; } = default!;
 
     private readonly SerieDeLecturas _serie = new();
-    private Guid _idCargado;
+    private Guid? _idCargado;
     // La visita cambia al pasar a otro contrato y al cerrar el panel; la lectura, además, con cada recarga completa.
     private int _visita;
     private int _lectura;
-    private bool _avisando;
 
     private ContratoAccesoFila? _fila;
     private IReadOnlyDictionary<Guid, string>? _nombresPorParticipacion;
@@ -66,9 +67,6 @@ public partial class ContratoAccesoWorkspacePanel
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
     private bool _invitando;
-    // Otro guardado de este contrato llegó mientras se enviaba la invitación: se relee cuando el envío responde.
-    private bool _cambioDuranteElEnvio;
-    private bool _desechado;
 
     // Dos estados que el servidor no da y que solo duran mientras el panel sigue en este contrato.
     private string? _cifSinCoincidencia;
@@ -102,7 +100,7 @@ public partial class ContratoAccesoWorkspacePanel
     // La razón social suele acabar en punto («S.L.») y la frase también.
     private static string SinPuntoDoble(string texto) => texto.Replace("..", ".", StringComparison.Ordinal);
 
-    protected override void OnInitialized() => WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
+    protected override void OnInitialized() => WorkspaceService.OnEdicionSolicitada += AlSolicitarRenovacion;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -136,7 +134,6 @@ public partial class ContratoAccesoWorkspacePanel
         _invitacion = null;
         _avisoInvitacion = null;
         _invitando = false;
-        _cambioDuranteElEnvio = false;
         _cifSinCoincidencia = null;
         _recienVinculado = false;
     }
@@ -147,7 +144,6 @@ public partial class ContratoAccesoWorkspacePanel
         var id = EntidadId;
         if (_dialogo == Dialogo.Invitar) _dialogo = Dialogo.Ninguno;
         _invitando = false;
-        _cambioDuranteElEnvio = false;
         _noEncontrado = false;
         _errorCarga = false;
         try
@@ -158,10 +154,7 @@ public partial class ContratoAccesoWorkspacePanel
             if (lectura != _lectura) return;
             if (contrato is null)
             {
-                // Fuera de alcance o inexistente: la Query no distingue una cosa de la otra y el panel tampoco.
-                _fila = null;
-                _dialogo = Dialogo.Ninguno;
-                _noEncontrado = true;
+                ContratoNoDisponible();
                 return;
             }
 
@@ -201,19 +194,68 @@ public partial class ContratoAccesoWorkspacePanel
             _asignaciones = null;
             _asignacionesPedidas = false;
             _pestanas = Pestanas(puedeEscribir, conHistorial);
-            if (_dialogo == Dialogo.FinYNotas && !(puedeEscribir && ContratoAccesoUi.PuedeEditarFinONotas(contrato)))
-            {
-                _dialogo = Dialogo.Ninguno;
-                ToastService.Mostrar(Textos["EdicionNoDisponible"], TonoToast.Advertencia);
-            }
+            if (!puedeEscribir || !AdmiteElDialogo(contrato)) CerrarEdicionQueYaNoProcede();
+            AtenderRenovacionSolicitada();
         }
         catch (Exception)
         {
-            if (lectura == _lectura) _errorCarga = true;
+            if (lectura != _lectura) return;
+            _errorCarga = true;
+            // Reintentar no enseña los datos de la lectura anterior. Con un formulario abierto se conserva lo escrito.
+            if (_dialogo == Dialogo.Ninguno) _fila = null;
+            // Una petición de renovar no sobrevive a la carga fallida: un reintento no abre nada que nadie pida.
+            WorkspaceService.ConsumirEdicionSolicitada(EntidadWorkspace.ContratoAcceso, id);
             return;
         }
 
         await AsegurarAsignacionesAsync();
+    }
+
+    /// <summary>
+    /// Fuera de alcance o inexistente: la Query no distingue una cosa de la otra y el panel tampoco. La primera lectura sin contrato
+    /// basta: se vacía la ficha, se cierra el formulario y se avisa al listado, sin una segunda consulta que pueda fallar.
+    /// </summary>
+    private void ContratoNoDisponible()
+    {
+        _lectura++;
+        _fila = null;
+        _dialogo = Dialogo.Ninguno;
+        _errorCarga = false;
+        _noEncontrado = true;
+        WorkspaceService.ConsumirEdicionSolicitada(EntidadWorkspace.ContratoAcceso, EntidadId);
+        AvisarAlListado(EntidadId);
+    }
+
+    // El vínculo y la invitación deciden su cierre con sus propios mensajes; el alta no depende del estado de este contrato.
+    private bool AdmiteElDialogo(ContratoAccesoDto contrato) => _dialogo switch
+    {
+        Dialogo.Condiciones => ContratoAccesoUi.PuedeEditarCondiciones(contrato),
+        Dialogo.FinYNotas => ContratoAccesoUi.PuedeEditarFinONotas(contrato),
+        Dialogo.Renovar => ContratoAccesoUi.PuedeRenovar(contrato),
+        _ => true,
+    };
+
+    private void CerrarEdicionQueYaNoProcede()
+    {
+        if (_dialogo is not (Dialogo.Condiciones or Dialogo.FinYNotas or Dialogo.Renovar)) return;
+        CerrarDialogo();
+        ToastService.Mostrar(Textos["EdicionNoDisponible"], TonoToast.Advertencia);
+    }
+
+    private void AlSolicitarRenovacion() => _ = InvokeAsync(() =>
+    {
+        AtenderRenovacionSolicitada();
+        StateHasChanged();
+    });
+
+    // Antes de tener el contrato no se consume: la atiende el final de la carga, con el estado que acaba de leer.
+    private void AtenderRenovacionSolicitada()
+    {
+        if (_fila is not { } fila || fila.Contrato.Id != EntidadId
+            || !WorkspaceService.ConsumirEdicionSolicitada(EntidadWorkspace.ContratoAcceso, EntidadId)) return;
+        if (_puedeEscribir && ContratoAccesoUi.PuedeRenovar(fila.Contrato)) Abrir(Dialogo.Renovar);
+        // La fila ofrecía renovar un contrato que ya no lo admite: el listado también tiene que releerlo.
+        else AvisarAlListado(EntidadId);
     }
 
     private List<PestanaDefinicion> Pestanas(bool puedeEscribir, bool conHistorial)
@@ -311,14 +353,33 @@ public partial class ContratoAccesoWorkspacePanel
         }
     }
 
-    /// <summary>Relee el contrato con un formulario abierto, que conserva lo escrito. Si ya no se ve, lo cierra y el panel lo dice.</summary>
+    /// <summary>
+    /// Relee el contrato con un formulario abierto, que conserva lo escrito. Se cierra si el contrato ya no se ve o ya no admite esa edición.
+    /// </summary>
     private async Task RefrescarContratoAsync()
     {
         var lectura = _lectura;
-        if (await ReleerContratoAsync() != false || lectura != _lectura) return;
-        _dialogo = Dialogo.Ninguno;
+        // El cierre lo decide el contrato recibido, aunque después falle la lectura de los nombres.
+        ContratoAccesoDto? recibido = null;
+        var leido = await ReleerContratoAsync(c => recibido = c);
+        if (lectura != _lectura) return;
+        if (leido == false)
+        {
+            ContratoNoDisponible();
+            return;
+        }
+
         AvisarAlListado(EntidadId);
+        if (recibido is null || AdmiteElDialogo(recibido)) return;
+        CerrarEdicionQueYaNoProcede();
         await CargarAsync();
+    }
+
+    // Guardar el fin y las notas no ha salido: aquí se relee el contrato entero y el listado también.
+    private Task RecargarTrasConflictoAsync()
+    {
+        AvisarAlListado(EntidadId);
+        return CargarAsync();
     }
 
     /// <summary>Tras un vínculo que no salió: si el contrato ya no lo admite, cierra el diálogo y enseña lo que hay ahora.</summary>
@@ -332,11 +393,17 @@ public partial class ContratoAccesoWorkspacePanel
         ContratoAccesoDto? recibido = null;
         var leido = await ReleerContratoAsync(c => recibido = c);
         if (lectura != _lectura) return;
-        if (leido == false || (recibido is { } contrato && !ContratoAccesoUi.AdmiteVinculo(contrato)))
+        if (leido == false)
+        {
+            ContratoNoDisponible();
+            return;
+        }
+
+        AvisarAlListado(EntidadId);
+        if (recibido is { } contrato && !ContratoAccesoUi.AdmiteVinculo(contrato))
         {
             _dialogo = Dialogo.Ninguno;
             ToastService.Mostrar(Textos["VincYaNoProcede"], TonoToast.Advertencia);
-            AvisarAlListado(EntidadId);
             await CargarAsync();
             return;
         }
@@ -391,18 +458,7 @@ public partial class ContratoAccesoWorkspacePanel
 
     private async Task InvitarAsync()
     {
-        if (_invitando) return;
-        var visita = _visita;
-        await EnviarInvitacionAsync();
-        if (visita != _visita || !_cambioDuranteElEnvio) return;
-        // El envío no se ha releído: se actualiza el contrato y se conserva lo que se dijo de la invitación.
-        _cambioDuranteElEnvio = false;
-        await RefrescarContratoAsync();
-    }
-
-    private async Task EnviarInvitacionAsync()
-    {
-        if (_fila is not { } fila) return;
+        if (_invitando || _fila is not { } fila) return;
         var lectura = _lectura;
         _invitando = true;
         Result resultado;
@@ -422,6 +478,7 @@ public partial class ContratoAccesoWorkspacePanel
         catch (Exception)
         {
             // Puede haberse enviado: no se vuelve a ofrecer hasta tener una lectura nueva.
+            AvisarAlListado(fila.Contrato.Id);
             if (lectura != _lectura) return;
             _invitacion = null;
             _avisoInvitacion = Textos["VistaInvReabrir"];
@@ -436,6 +493,7 @@ public partial class ContratoAccesoWorkspacePanel
             }
         }
 
+        AvisarAlListado(fila.Contrato.Id);
         if (lectura != _lectura) return;
         if (resultado.EsFallido && InvitacionAltaUi.ClaveCierre(resultado.Error.Codigo) is { } cierre)
         {
@@ -448,42 +506,12 @@ public partial class ContratoAccesoWorkspacePanel
         await CargarAsync(resultado.EsFallido ? resultado.Error.Codigo : null);
     }
 
-    private void AvisarAlListado(Guid contratoId)
-    {
-        _avisando = true;
-        try
-        {
-            WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, contratoId);
-        }
-        finally
-        {
-            _avisando = false;
-        }
-    }
-
-    // El panel no bloquea la página: el listado puede cambiar este mismo contrato mientras está abierto.
-    private void AlGuardarEntidad(EntidadWorkspace tipo, Guid id)
-    {
-        if (_avisando || tipo != EntidadWorkspace.ContratoAcceso || id != EntidadId) return;
-        _ = InvokeAsync(async () =>
-        {
-            if (_desechado) return;
-            // Releer ahora callaría el resultado del envío y volvería a ofrecer la invitación.
-            if (_invitando)
-            {
-                _cambioDuranteElEnvio = true;
-                return;
-            }
-
-            await CargarAsync();
-            if (!_desechado) StateHasChanged();
-        });
-    }
+    private void AvisarAlListado(Guid contratoId) =>
+        WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, contratoId);
 
     public void Dispose()
     {
-        WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
-        _desechado = true;
+        WorkspaceService.OnEdicionSolicitada -= AlSolicitarRenovacion;
         _visita++;
         _lectura++;
     }

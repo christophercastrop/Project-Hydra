@@ -49,8 +49,6 @@ public partial class ContratosAccesoLista
     private int _tamanoPagina = 20;
 
     private bool _desechado;
-    private bool _avisando;
-    private ContratoAccesoFila? _renovando;
     private bool _altaVisible;
     private ContratoAccesoFila? _origenAlta;
 
@@ -79,6 +77,10 @@ public partial class ContratosAccesoLista
     private Task AbrirVistaRapidaAsync(ContratoAccesoFila fila) => WorkspaceService.AbrirAsync(
         EntidadWorkspace.ContratoAcceso, fila.Contrato.Id, Textos["Kicker"].Value, "informacion");
 
+    // Renovar vive en la Vista rápida: la fila la abre y le pide su diálogo. Si el contrato ya no lo admite, el panel enseña lo que hay.
+    private Task RenovarAsync(ContratoAccesoFila fila) => WorkspaceService.AbrirEnEdicionAsync(
+        EntidadWorkspace.ContratoAcceso, fila.Contrato.Id, Textos["Kicker"].Value);
+
     private string ClaseFila(Guid contratoId) =>
         WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAcceso } abierto && abierto.EntidadId == contratoId
             ? "fila-pulsable fila-enfocada" : "fila-pulsable";
@@ -88,7 +90,7 @@ public partial class ContratosAccesoLista
     // Lo que cambia en la Vista rápida se ve en la lista sin perder los filtros ni la página.
     private void AlGuardarEntidad(EntidadWorkspace tipo, Guid id)
     {
-        if (tipo != EntidadWorkspace.ContratoAcceso || _avisando) return;
+        if (tipo != EntidadWorkspace.ContratoAcceso) return;
         _ = InvokeAsync(async () =>
         {
             if (_desechado) return;
@@ -260,35 +262,11 @@ public partial class ContratosAccesoLista
 
     private Task CambiarTamanoPagina(int tamano) => Cambiar(() => _tamanoPagina = tamano);
 
-    private void AbrirRenovar(ContratoAccesoFila fila) => _renovando = fila;
-
-    // Tras un error del comando (típicamente un conflicto de versión) se vuelve a leer la lista y el diálogo sigue con la Version vigente.
-    private async Task RefrescarTrasFalloAsync()
+    // La Vista rápida taparía el cajón del alta: se cierra antes, y si tiene algo sin guardar y se sigue editando, el alta no se abre.
+    private async Task AbrirAltaAsync(ContratoAccesoFila? origen)
     {
-        var id = _renovando?.Contrato.Id;
-        await CargarAsync();
-        if (id is { } contratoId && _todas.FirstOrDefault(f => f.Contrato.Id == contratoId) is { } vigente)
-            _renovando = vigente;
-    }
-
-    private void CerrarRenovar(bool visible)
-    {
-        if (!visible)
-            _renovando = null;
-    }
-
-    private async Task RenovadoAsync((Guid ContratoId, DateOnly NuevaFecha) renovado)
-    {
-        ToastService.Mostrar(Textos["ToastRenovado", ContratoAccesoUi.Fecha(renovado.NuevaFecha)], TonoToast.Exito);
-        // La Vista rápida puede estar abierta con este mismo contrato.
-        _avisando = true;
-        try { WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, renovado.ContratoId); }
-        finally { _avisando = false; }
-        await CargarAsync();
-    }
-
-    private void AbrirAlta(ContratoAccesoFila? origen)
-    {
+        await WorkspaceService.CerrarAsync();
+        if (WorkspaceService.EstaAbierto) return;
         _origenAlta = origen;
         _altaVisible = true;
     }

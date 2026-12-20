@@ -10,7 +10,7 @@
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
 
-<DrawerFormulario Visible="true" VisibleChanged="VisibleChanged" Titulo="@Titulo"
+<DrawerFormulario Visible="true" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Titulo"
                   Subtitulo="@ContratoAccesoUi.Rango(Contrato.FechaInicio, Contrato.FechaFin, Textos)"
                   TextoGuardar="@Textos["GuardarCambios"]" TextoCancelar="@Textos["BotonCancelar"]"
                   HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_error"
@@ -102,6 +102,10 @@
     }
 
     private Task RecargarAsync() => OnRecargar.InvokeAsync(Contrato.Id);
+
+    // Mientras se guarda no se cierra, tampoco con la X ni con Escape: el resultado tiene que verse aquí.
+    private Task CambiarVisibilidadAsync(bool visible) =>
+        _guardando && !visible ? Task.CompletedTask : VisibleChanged.InvokeAsync(visible);
 
     private async Task GuardarAsync()
     {
