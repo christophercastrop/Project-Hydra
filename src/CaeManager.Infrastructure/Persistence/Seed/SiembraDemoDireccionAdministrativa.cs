@@ -345,7 +345,7 @@ public static partial class SiembraDemoDireccionAdministrativa
 
         var tenantOperadorId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
             dbContext, NombreTenantOperador, Domain.Tenants.PerfilVocabularioTenant.Consultora, logger, cancellationToken,
-            esOperadorCaeExterno: true);
+            esOperadorCaeExterno: true, sinTiposDeSalud: true);
         await MarcarComoDemoAsync(dbContext, tenantOperadorId, cancellationToken);
 
         var administrador = await DelegacionDemoSeeder.CrearUsuarioConsultoraAsync(
@@ -364,7 +364,7 @@ public static partial class SiembraDemoDireccionAdministrativa
             var rama = Ramas[indice];
             var tenantPropietarioId = await DelegacionDemoSeeder.AprovisionarTenantAsync(
                 dbContext, rama.NombreTenant, Domain.Tenants.PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-                esOperadorCaeExterno: false);
+                esOperadorCaeExterno: false, sinTiposDeSalud: true);
             await MarcarComoDemoAsync(dbContext, tenantPropietarioId, cancellationToken);
 
             await DelegacionDemoSeeder.CrearDelegacionAsync(

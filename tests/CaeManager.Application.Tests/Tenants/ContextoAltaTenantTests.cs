@@ -35,11 +35,11 @@ public class ContextoAltaTenantTests
         var transaccion = new TransaccionDeComandoFalsa();
         // Ninguna de las dependencias de lectura o escritura debe alcanzarse.
         var altas = new CrearOperadorCaeExternoCommandHandler(
-            null!, null!, permiso, usuario, tenantActual, null!, null!, null!, null!, transaccion, null!);
+            null!, null!, null!, permiso, usuario, tenantActual, null!, null!, null!, null!, transaccion, null!);
         var delegante = new CrearClienteDeleganteCommandHandler(
-            null!, null!, null!, null!, permiso, usuario, tenantActual, null!, null!, transaccion, null!);
+            null!, null!, null!, null!, null!, permiso, usuario, tenantActual, null!, null!, transaccion, null!);
         var propietarioDeOperador = new CrearTenantPropietarioDeOperadorCaeExternoCommandHandler(
-            null!, null!, null!, null!, permiso, usuario, tenantActual, null!, null!, null!, transaccion, null!, null!);
+            null!, null!, null!, null!, null!, permiso, usuario, tenantActual, null!, null!, null!, transaccion, null!, null!);
 
         var propietario = await altas.Handle(
             new CrearTenantPropietarioCommand("Frío Sur", "Frío Sur SL", "B12345674", "ana@ejemplo.test", "Ana"), default);

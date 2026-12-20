@@ -507,7 +507,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
         return new(
             new TenantRepository(contexto),
-            new ParametroSistemaRepository(contexto),
+            new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new AutorizacionAdminPlataformaPorConcesion(contexto),
             usuarioActual,
             _tenantActual,
@@ -608,7 +608,7 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
 
     /// <summary>
     /// Lo que el alta escribe, contado sin filtros de Tenant: si dos fotos coinciden, no
-    /// quedó ni el Tenant, ni su <c>ParametroSistema</c>, ni su operación raíz, ni una
+    /// quedó ni el Tenant, ni su <c>ParametroSistema</c>, ni su catálogo, ni su operación raíz, ni una
     /// cuenta, ni una afiliación de rol.
     /// </summary>
     private static async Task<Foto> FotoAsync(CaeManagerDbContext contexto) =>
@@ -619,9 +619,10 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             await contexto.Users.CountAsync(),
             await contexto.UserRoles.CountAsync(),
             await contexto.Empresas.IgnoreQueryFilters().CountAsync(),
-            await contexto.MacrosRespuesta.IgnoreQueryFilters().CountAsync());
+            await contexto.MacrosRespuesta.IgnoreQueryFilters().CountAsync(),
+            await contexto.TiposDocumento.IgnoreQueryFilters().CountAsync());
 
-    private sealed record Foto(int Tenants, int ParametrosSistema, int Operaciones, int Cuentas, int AfiliacionesDeRol, int Empresas, int Plantillas);
+    private sealed record Foto(int Tenants, int ParametrosSistema, int Operaciones, int Cuentas, int AfiliacionesDeRol, int Empresas, int Plantillas, int TiposDocumento);
 
     private enum PasoDeLaCuenta
     {

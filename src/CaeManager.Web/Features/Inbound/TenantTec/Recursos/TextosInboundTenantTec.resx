@@ -702,6 +702,15 @@
   <data name="ReqOtroOriginalVigente" xml:space="preserve">
     <value>Desde aquí no puedes subir otro documento: tienes uno vigente que no es el que muestra esta fila. Puedes renovarlo en Documentos.</value>
   </data>
+  <data name="ReqTipoDeSalud" xml:space="preserve">
+    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está protegido como dato de salud.</value>
+  </data>
+  <data name="ReqTipoFalta" xml:space="preserve">
+    <value>No se puede subir todavía: falta el tipo de documento «{0}» en tu catálogo. Pide a Soporte TALVEG que lo añada.</value>
+  </data>
+  <data name="ReqTipoNoUtilizable" xml:space="preserve">
+    <value>No se puede subir desde aquí: en tu catálogo, «{0}» está archivado, repetido o no es para este sujeto.</value>
+  </data>
   <data name="ReqTitulo" xml:space="preserve">
     <value>Requerimientos</value>
   </data>

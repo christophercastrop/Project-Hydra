@@ -95,7 +95,7 @@ public sealed class InboundDemoAdministrativaFixture : IAsyncLifetime
 /// <summary>
 /// <b>La vía administrativa de la demo Inbound siembra en Production el lote de Development sin la contraseña compartida y
 /// sin enviar un correo.</b> Lo que aquí se mide es lo que la separa de la siembra local: contraseñas únicas, solo en el
-/// fichero y ausentes del registro y de la salida; cuentas de un dominio propio; ningún tipo de documento de salud (D7);
+/// fichero y ausentes del registro y de la salida; cuentas de un dominio propio; ningún tipo de documento de salud salvo el certificado de aptitud (D7);
 /// ningún intento de correo; la autoverificación sin discrepancias, y una repetición que no escribe ni reentrega
 /// contraseñas. Las negativas que no tocan la base están en <c>InboundDemoAdministrativaPrecondicionesTests</c>; las que la
 /// leen, y el control negativo de la autoverificación, en <see cref="InboundDemoAdministrativaNegativasTests"/>.
@@ -169,7 +169,7 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
     }
 
     [Fact]
-    public async Task Ningun_Tenant_del_lote_tiene_tipos_de_documento_de_salud()
+    public async Task Ningun_Tenant_del_lote_tiene_mas_tipo_de_salud_que_el_certificado_de_aptitud()
     {
         var conSalud = await Arnes.ComoBootstrapAsync(async b =>
         {
@@ -179,10 +179,13 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
             (await b.TiposDocumento.IgnoreQueryFilters().CountAsync(t => ids.Contains(t.TenantId))).Should().BePositive(
                 "control positivo: el instrumento ve el catálogo de esos Tenants, así que un cero de salud es una ausencia");
             return await b.TiposDocumento.IgnoreQueryFilters()
-                .CountAsync(t => ids.Contains(t.TenantId) && t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud);
+                .Where(t => ids.Contains(t.TenantId) && t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud)
+                .Select(t => new { t.TenantId, t.Nombre, t.SoloConclusionAptitud }).ToListAsync();
         });
 
-        conSalud.Should().Be(0, "D7: los tipos de salud solo existen en Development");
+        conSalud.Select(t => t.TenantId).Should().OnlyHaveUniqueItems().And.HaveCount(4, "uno por Tenant");
+        conSalud.Should().OnlyContain(t => t.Nombre == "Certificado de aptitud médica" && t.SoloConclusionAptitud,
+            "D7: los demás tipos de salud solo existen en Development");
     }
 
     [Fact]

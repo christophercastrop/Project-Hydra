@@ -107,7 +107,7 @@ public class AutorizarOperadorCaeExternoRlsTests : IAsyncLifetime
         using var tenantOrigen = AmbitoTenantExplicito.Establecer(_plataforma);
         var handler = new CaeManager.Application.Tenants.Commands.CrearClienteDelegante.CrearClienteDeleganteCommandHandler(
             new TenantRepository(contexto), new DelegacionTenantRepository(contexto),
-            new AsignacionOperadorDelegadoRepository(contexto), new ParametroSistemaRepository(contexto),
+            new AsignacionOperadorDelegadoRepository(contexto), new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new CaeManager.Infrastructure.Plataforma.AutorizacionAdminPlataformaPorConcesion(contexto), usuario,
             servicios.GetRequiredService<ITenantActual>(),
             new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuario), contexto, new TransaccionDeComando(contexto), OutboundTenantTecAbierto.Instancia);
@@ -485,7 +485,7 @@ public class AutorizarOperadorCaeExternoRlsTests : IAsyncLifetime
         var guardados = new FalloEnSegundoGuardado(contexto);
         var handler = new CaeManager.Application.Tenants.Commands.CrearClienteDelegante.CrearClienteDeleganteCommandHandler(
             new TenantRepository(contexto), new DelegacionTenantRepository(contexto),
-            new AsignacionOperadorDelegadoRepository(contexto), new ParametroSistemaRepository(contexto),
+            new AsignacionOperadorDelegadoRepository(contexto), new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             new CaeManager.Infrastructure.Plataforma.AutorizacionAdminPlataformaPorConcesion(contexto), usuario,
             servicios.GetRequiredService<ITenantActual>(),
             new AsignacionesOperativasWriter(contexto, servicios.GetRequiredService<ITenantActual>(), usuario),

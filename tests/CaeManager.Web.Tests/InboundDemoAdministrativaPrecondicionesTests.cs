@@ -155,23 +155,25 @@ public class InboundDemoAdministrativaPrecondicionesTests
         else resultado.Should().Contain(motivo).And.Contain("InboundDemo:FechaDemostracion");
     }
 
-    /// <summary>D7: el catálogo de staging no lleva tipos de salud y conserva todos los que usa el lote, con el sustituto.</summary>
+    /// <summary>D7, con la excepción del 2026-12-19: ni el alta ni staging llevan más tipo de salud que el certificado de aptitud.</summary>
     [Fact]
-    public void El_catalogo_sin_salud_no_tiene_tipos_de_salud_y_conserva_los_del_lote()
+    public void El_catalogo_inicial_no_tiene_mas_tipo_de_salud_que_el_certificado_de_aptitud_y_conserva_los_del_lote()
     {
-        var catalogo = TipoDocumentoSeedData.CrearCopiasParaTenantSinTiposDeSalud();
+        var catalogo = TipoDocumentoSeedData.CrearCopiasSinTiposDeSaludSalvoAptitud();
         var completo = TipoDocumentoSeedData.CrearCopiasParaTenant();
 
-        completo.Should().Contain(t => t.RevelaSalud, "control positivo: el catálogo completo sí trae tipos de salud");
-        catalogo.Should().NotContain(t => t.RevelaSalud || t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud);
-        catalogo.Select(t => t.Nombre).Should().NotContain("Certificado de aptitud médica");
+        completo.Where(t => t.RevelaSalud).Should().HaveCountGreaterThan(1, "control positivo: el catálogo completo trae más tipos de salud");
+        var deSalud = catalogo.Where(t => t.RevelaSalud).Should().ContainSingle().Subject;
+        deSalud.Nombre.Should().Be("Certificado de aptitud médica");
+        deSalud.SoloConclusionAptitud.Should().BeTrue();
+        deSalud.LecturaIaActiva.Should().BeFalse("sigue siendo dato de salud: la lectura por IA nace apagada");
         catalogo.Select(t => t.Nombre).Should().Contain(
         [
             InboundDemoSeeder.TipoTrabajosEnAltura, "Entrega de EPI", "Formación PRL del puesto", "RNT",
             "Certificado de estar al corriente con la Seguridad Social", "Certificado de estar al corriente con Hacienda",
             "Seguro de Responsabilidad Civil",
         ]);
-        catalogo.Should().HaveCount(completo.Count(t => !t.RevelaSalud));
+        catalogo.Should().HaveCount(completo.Count(t => !t.RevelaSalud) + 1);
     }
 
     [Fact]
