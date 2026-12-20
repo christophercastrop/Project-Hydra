@@ -63,6 +63,9 @@ public partial class ContratoAccesoWorkspacePanel
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
     private bool _invitando;
+    // Otro guardado de este contrato llegó mientras se enviaba la invitación: se relee cuando el envío responde.
+    private bool _cambioDuranteElEnvio;
+    private bool _desechado;
 
     // Dos estados que el servidor no da y que solo duran mientras el panel sigue en este contrato.
     private string? _cifSinCoincidencia;
@@ -130,6 +133,7 @@ public partial class ContratoAccesoWorkspacePanel
         _invitacion = null;
         _avisoInvitacion = null;
         _invitando = false;
+        _cambioDuranteElEnvio = false;
         _cifSinCoincidencia = null;
         _recienVinculado = false;
     }
@@ -140,6 +144,7 @@ public partial class ContratoAccesoWorkspacePanel
         var id = EntidadId;
         if (_dialogo == Dialogo.Invitar) _dialogo = Dialogo.Ninguno;
         _invitando = false;
+        _cambioDuranteElEnvio = false;
         _noEncontrado = false;
         _errorCarga = false;
         try
@@ -282,6 +287,16 @@ public partial class ContratoAccesoWorkspacePanel
         }
     }
 
+    /// <summary>Relee el contrato con un formulario abierto, que conserva lo escrito. Si ya no se ve, lo cierra y el panel lo dice.</summary>
+    private async Task RefrescarContratoAsync()
+    {
+        var lectura = _lectura;
+        if (await ReleerContratoAsync() != false || lectura != _lectura) return;
+        _dialogo = Dialogo.Ninguno;
+        AvisarAlListado(EntidadId);
+        await CargarAsync();
+    }
+
     /// <summary>Tras un vínculo que no salió: si el contrato ya no lo admite, cierra el diálogo y enseña lo que hay ahora.</summary>
     private async Task RefrescarVinculoAsync()
     {
@@ -352,7 +367,18 @@ public partial class ContratoAccesoWorkspacePanel
 
     private async Task InvitarAsync()
     {
-        if (_invitando || _fila is not { } fila) return;
+        if (_invitando) return;
+        var visita = _visita;
+        await EnviarInvitacionAsync();
+        if (visita != _visita || !_cambioDuranteElEnvio) return;
+        // El envío no se ha releído: se actualiza el contrato y se conserva lo que se dijo de la invitación.
+        _cambioDuranteElEnvio = false;
+        await RefrescarContratoAsync();
+    }
+
+    private async Task EnviarInvitacionAsync()
+    {
+        if (_fila is not { } fila) return;
         var lectura = _lectura;
         _invitando = true;
         Result resultado;
@@ -414,17 +440,26 @@ public partial class ContratoAccesoWorkspacePanel
     // El panel no bloquea la página: el listado puede cambiar este mismo contrato mientras está abierto.
     private void AlGuardarEntidad(EntidadWorkspace tipo, Guid id)
     {
-        if (!_avisando && tipo == EntidadWorkspace.ContratoAcceso && id == EntidadId)
-            _ = InvokeAsync(async () =>
+        if (_avisando || tipo != EntidadWorkspace.ContratoAcceso || id != EntidadId) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_desechado) return;
+            // Releer ahora callaría el resultado del envío y volvería a ofrecer la invitación.
+            if (_invitando)
             {
-                await CargarAsync();
-                StateHasChanged();
-            });
+                _cambioDuranteElEnvio = true;
+                return;
+            }
+
+            await CargarAsync();
+            if (!_desechado) StateHasChanged();
+        });
     }
 
     public void Dispose()
     {
         WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
+        _desechado = true;
         _visita++;
         _lectura++;
     }

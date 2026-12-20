@@ -130,7 +130,7 @@ else
             case Dialogo.Condiciones:
                 <EditarCondicionesContratoDrawer @key="clavesDialogos.De(c.Id)" Visible="true" Contrato="@c" VisibleChanged="Cerrar"
                                                  OnGuardado="@(() => GuardadoAsync(visita, c.Id, Textos["ToastCondiciones"].Value))"
-                                                 OnFallo="() => SiSigueAqui(() => ReleerContratoAsync())" />
+                                                 OnFallo="() => SiSigueAqui(RefrescarContratoAsync)" />
                 break;
             case Dialogo.FinYNotas:
                 <EditarFinYNotasContratoDrawer @key="clavesDialogos.De(c.Id)" Contrato="@c" Titulo="@Textos[ContratoAccesoUi.ClaveEditarFinYNotas(c)]"
@@ -142,7 +142,7 @@ else
                 <DialogoRenovarContrato @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar" ContratoId="@c.Id" Version="@c.Version"
                                         FinActual="@c.FechaFin" Empresa="@f.EmpresaNombre"
                                         OnRenovado="@(fecha => GuardadoAsync(visita, c.Id, Textos["ToastRenovado", ContratoAccesoUi.Fecha(fecha)].Value))"
-                                        OnFallo="() => SiSigueAqui(() => ReleerContratoAsync())" />
+                                        OnFallo="() => SiSigueAqui(RefrescarContratoAsync)" />
                 break;
             case Dialogo.Alta:
                 <AltaContratoAccesoDrawer @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar" Origen="f"

@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesCo
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
@@ -286,6 +287,91 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData(true, "Se ha enviado la invitación al alta.")]
+    [InlineData(false, "No sabemos si la invitación se ha enviado.")]
+    public async Task Un_cambio_del_listado_durante_el_envio_no_calla_el_resultado_ni_vuelve_a_ofrecer_la_invitacion(bool responde, string esperado)
+    {
+        var envio = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.CifEmpresaContratista = "12345678Z";
+        mediador.InvitarAsync = _ => envio.Task;
+        var cut = VistaRapida(mediador);
+        await PulsarAsync(cut, "Enviar invitación al alta");
+        var confirmacion = ConfirmarDialogoAsync(cut);
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle());
+        var lecturas = mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Count();
+
+        mediador.Contratos = [SinVincular() with { FechaFin = new DateOnly(2100, 6, 30) }];
+        await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, ContratoId));
+
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(lecturas, "se relee cuando el envío responde");
+        cut.FindAll("[role=dialog]").Should().ContainSingle("el envío sigue en curso");
+        if (responde)
+        {
+            mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
+                new(EstadoInvitacionAltaTecInbound.Enviada, Guid.NewGuid(), false, false, Habilitada: true));
+            envio.SetResult(Result.Exito());
+        }
+        else
+        {
+            envio.SetException(new TimeoutException());
+        }
+
+        await confirmacion;
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("30/06/2100"));
+        cut.Find(Paso).TextContent.Should().Contain(esperado);
+        cut.FindAll($"{Paso} button.boton").Should().BeEmpty();
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_el_contrato_deja_de_verse_al_guardar_las_condiciones_el_panel_cierra_el_formulario_y_lo_dice()
+    {
+        MediadorDePrueba mediador = null!;
+        mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: FinFuturo)],
+            RespuestaCondiciones = _ =>
+            {
+                mediador.Contratos = [];
+                return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "No se encuentra el contrato."));
+            },
+        };
+        var cut = VistaRapida(mediador);
+        await cut.Find("button[title='Editar contrato']").ClickAsync(new MouseEventArgs());
+
+        await cut.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+        mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Should().ContainSingle();
+        cut.FindAll(".drawer-pie").Should().BeEmpty();
+        cut.FindAll("[data-pieza=vista-datos]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cerrar_el_panel_con_un_vinculo_en_curso_avisa_al_listado_y_no_vuelve_a_leer()
+    {
+        var espera = new TaskCompletionSource();
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], EsperaVinculo = espera };
+        var cut = VistaRapida(mediador);
+        var avisos = new List<Guid>();
+        Workspace.OnEntidadGuardada += (_, id) => avisos.Add(id);
+        await PulsarAsync(cut, "Vincular contrato");
+        cut.WaitForAssertion(() => cut.Find(".modal-pie button.boton-primario").HasAttribute("disabled").Should().BeFalse());
+        var vinculo = ConfirmarDialogoAsync(cut);
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle());
+        var lecturas = mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Count();
+
+        cut.Instance.Dispose();
+        espera.SetResult();
+        await vinculo;
+
+        avisos.Should().Equal(ContratoId);
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(lecturas);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Si_el_contrato_ya_no_admite_el_vinculo_el_dialogo_se_cierra_aunque_fallen_los_nombres(bool fallanLosNombres)
@@ -348,6 +434,19 @@ public partial class ContratosAccesoPantallasTests
             new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, ContratoId, "Montajes Moncayo S.L.", "informacion"));
         cut.WaitForAssertion(() => cut.Find("tr[data-contrato]").ClassList.Should().Contain("fila-enfocada"));
         cut.Find("a.enlace-nombre-fila").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
+    }
+
+    [Fact]
+    public async Task El_nombre_y_las_acciones_de_la_fila_no_abren_ademas_la_Vista_rapida()
+    {
+        Preparar(Contrato(fin: FinFuturo));
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        var enlace = () => cut.Find("a.enlace-nombre-fila").ClickAsync(new MouseEventArgs());
+        await enlace.Should().ThrowAsync<MissingEventHandlerException>("el clic no llega a la fila");
+        await cut.FindAll("tr[data-contrato] button").First(b => b.TextContent.Trim() == "Renovar").ClickAsync(new MouseEventArgs());
+
+        Workspace.Pila.Should().BeEmpty();
     }
 
     [Fact]
