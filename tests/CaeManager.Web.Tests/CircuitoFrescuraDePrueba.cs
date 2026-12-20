@@ -13,6 +13,7 @@ internal sealed class CircuitoFrescuraDePrueba : ICurrentUserService, ITenantAct
     public Guid? TenantId { get; } = Guid.NewGuid();
     public NotificadorEstadoTenant Notificador { get; } = new();
     public CacheEstadoCircuito Cache { get; }
+    public AlcanceMemorizadoDePrueba Alcance { get; private set; } = null!;
 
     private CircuitoFrescuraDePrueba() => Cache = new(this, this, this, Notificador);
 
@@ -20,6 +21,7 @@ internal sealed class CircuitoFrescuraDePrueba : ICurrentUserService, ITenantAct
     {
         var circuito = new CircuitoFrescuraDePrueba();
         contexto.Services.AddScoped(_ => circuito.Cache);
+        circuito.Alcance = AlcanceMemorizadoDePrueba.Registrar(contexto.Services);
         // Simula la lectura previa de un lector del circuito: los avisos de este Tenant llegan a la caché.
         await circuito.Cache.ObtenerAsync(new ConsultaEstadoEnCache<Guid>(
             "prueba", f => [f], _ => Task.FromResult<IReadOnlyList<Guid>>([]),

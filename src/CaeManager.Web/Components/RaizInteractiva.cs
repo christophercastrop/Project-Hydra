@@ -140,14 +140,28 @@ public abstract class RaizInteractiva : ComponentBase, IHandleEvent, IHandleAfte
     /// <summary>
     /// Vuelve a pedir los datos y repinta cada vez que cambia el estado materializado de un Tenant que este circuito ha
     /// leído (<see cref="RepintadoPorCambioDeEstado"/>, diseño § 13.11). Quien lo pide lo libera en su <c>Dispose</c>. Sin
-    /// caché en el ámbito no escucha nada (<c>null</c>).
+    /// caché en el ámbito no escucha nada (<c>null</c>). Antes de cada relectura vuelve a comprobar el acceso
+    /// (<see cref="RevalidarAccesoAntesDeReleerAsync"/>); si la comprobación falla, no relee.
     /// </summary>
     /// <param name="recargar">Relee y pinta (<c>StateHasChanged</c>); corre en el despachador del componente.</param>
     protected RepintadoPorCambioDeEstado? EscucharCambiosDeEstado(Func<Task> recargar) =>
         RepintadoPorCambioDeEstado.Escuchar(
             Servicios.GetService(typeof(CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito))
                 as CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito,
-            InvokeAsync, recargar, excepcion => LimiteDeErrores.Registrar(Servicios, excepcion));
+            InvokeAsync,
+            async () =>
+            {
+                await RevalidarAccesoAntesDeReleerAsync();
+                await recargar();
+            },
+            excepcion => LimiteDeErrores.Registrar(Servicios, excepcion));
+
+    /// <summary>
+    /// Va antes de toda relectura que la persona no ha pedido (<see cref="AccesoDeRelecturaAutomatica"/>): lo que llega solo
+    /// nunca se enseña con un alcance memoizado. Si lanza, quien llama no relee.
+    /// </summary>
+    protected Task RevalidarAccesoAntesDeReleerAsync(CancellationToken cancellationToken = default) =>
+        Servicios.GetRequiredService<AccesoDeRelecturaAutomatica>().RevalidarAsync(cancellationToken);
 
     private static bool DebeContenerse(Exception excepcion) =>
         excepcion is not NavigationException;

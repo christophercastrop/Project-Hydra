@@ -8,6 +8,45 @@ namespace CaeManager.Web.Tests;
 public partial class TrabajadoresListaGen2Tests
 {
     [Fact]
+    public async Task Un_cambio_de_estado_tras_perder_el_acceso_retira_al_Trabajador_de_la_lista()
+    {
+        var circuito = await CircuitoFrescuraDePrueba.RegistrarAsync(this);
+        var mediador = new MediatorFalso { Almacen = { Trabajador("Ana", "Retirada") } };
+        // La consulta lee el alcance memoizado en el circuito: sin descartarlo, seguiría devolviendo al Trabajador.
+        mediador.Retener = p =>
+        {
+            if (p is ObtenerTrabajadoresQuery && !circuito.Alcance.Visible) mediador.Almacen.Clear();
+            return null;
+        };
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => cut.FindAll(".enlace-nombre-fila").Should().ContainSingle());
+
+        circuito.Alcance.Revocado = true;
+        circuito.Publicar(2);
+
+        cut.WaitForAssertion(() => cut.FindAll(".enlace-nombre-fila").Should().BeEmpty(), CircuitoFrescuraDePrueba.EsperaPositiva);
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_comprobar_el_acceso_un_cambio_de_estado_no_relee_la_lista()
+    {
+        var circuito = await CircuitoFrescuraDePrueba.RegistrarAsync(this);
+        var mediador = new MediatorFalso { Almacen = { Trabajador("Ana", "Conservada") } };
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => cut.FindAll(".enlace-nombre-fila").Should().ContainSingle());
+        var lecturas = mediador.Enviadas.OfType<ObtenerTrabajadoresQuery>().Count();
+
+        circuito.Alcance.Falla = true;
+        circuito.Publicar(2);
+
+        // Sin WaitForAssertion: solo vuelve a mirar cuando la página repinta, y aquí no repinta.
+        SpinWait.SpinUntil(() => circuito.Alcance.Invalidaciones == 1, CircuitoFrescuraDePrueba.EsperaPositiva).Should().BeTrue();
+        await Task.Delay(CircuitoFrescuraDePrueba.EsperaNegativa);
+        mediador.Enviadas.OfType<ObtenerTrabajadoresQuery>().Should().HaveCount(lecturas);
+        cut.FindAll(".enlace-nombre-fila").Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Frescura_no_pide_datos_sin_Empresa_elegida_ni_mientras_se_resuelve()
     {
         var circuito = await CircuitoFrescuraDePrueba.RegistrarAsync(this);

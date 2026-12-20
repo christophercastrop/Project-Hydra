@@ -9,7 +9,8 @@ namespace CaeManager.Web.Components;
 ///
 /// <para>
 /// El aviso no trae datos: la relectura pasa por la consulta de siempre, con el contexto RLS y el alcance del usuario del
-/// circuito, así que un aviso nunca enseña nada fuera de su alcance. La caché solo entrega avisos de los Tenants cuya versión
+/// circuito, que <c>RaizInteractiva.EscucharCambiosDeEstado</c> vuelve a comprobar antes de releer: un aviso no enseña nada
+/// con el alcance memoizado de quien ya perdió el acceso. La caché solo entrega avisos de los Tenants cuya versión
 /// leyó este circuito.
 /// </para>
 ///

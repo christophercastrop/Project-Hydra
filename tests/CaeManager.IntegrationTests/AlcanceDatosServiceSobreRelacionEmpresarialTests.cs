@@ -1,3 +1,5 @@
+using System.Data.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
@@ -11,6 +13,7 @@ using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.IntegrationTests;
@@ -436,6 +439,73 @@ public class AlcanceDatosServiceSobreRelacionEmpresarialTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Lo que cuesta a cada persona con la bandeja abierta un mensaje que llega solo: el alcance se vuelve a resolver una vez.
+    /// Con una Asignación de Cartera del Tenant entero son cuatro lecturas (cartera, Clientes empresariales, Empresas y
+    /// Centros), y la segunda petición del mismo aviso ya no añade ninguna.
+    /// </summary>
+    [Fact]
+    public async Task Volver_a_comprobar_el_acceso_al_llegar_un_mensaje_cuesta_cuatro_lecturas_y_retira_la_cartera_cerrada()
+    {
+        var usuarioId = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            contexto.Empresas.Add(Empresa.CrearComoCliente("Cliente Coste S.A.", "B10380327", false, null, null));
+            var raiz = AsignacionOperacion.Raiz(_tenant, ServicioCae.Outbound, ahora.AddDays(-1), ahora);
+            contexto.AsignacionesOperacion.Add(raiz);
+            contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(raiz, usuarioId, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
+            await contexto.SaveChangesAsync();
+        }
+
+        var contador = new ContadorDeLecturas();
+        await using var lectura = CrearContexto(_tenant, contador);
+        var servicio = new AlcanceDatosService(
+            lectura, new CurrentUserServiceFalso(usuarioId, "GestorCae", tenantOrigenId: _tenant),
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        var acceso = new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), servicio, new SesionPrivilegiadaAusente(), []);
+
+        // Lo que pide la bandeja: la visibilidad de las conversaciones y los Centros visibles.
+        async Task<(int Lecturas, VisibilidadConversacion Visibilidad)> PedirAsync()
+        {
+            var antes = contador.Lecturas;
+            var visibilidad = await VisibilidadConversacion.ResolverAsync(servicio);
+            await servicio.ObtenerCentroIdsVisiblesAsync();
+            return (contador.Lecturas - antes, visibilidad);
+        }
+
+        await PedirAsync();
+        (await PedirAsync()).Lecturas.Should().Be(0, "el alcance está memoizado");
+
+        await acceso.RevalidarAsync();
+        var trasElAviso = await PedirAsync();
+        trasElAviso.Lecturas.Should().Be(4);
+        trasElAviso.Visibilidad.Triaje.Should().BeTrue();
+        (await PedirAsync()).Lecturas.Should().Be(0, "una vez por aviso, no por consulta");
+
+        await using (var otroCircuito = CrearContexto(_tenant))
+            await otroCircuito.AsignacionesCartera.Where(c => c.UsuarioId == usuarioId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.VigenciaHasta, ahora));
+        (await PedirAsync()).Visibilidad.Triaje.Should().BeTrue("el instrumento: sin volver a comprobar, el alcance memoizado sigue valiendo");
+
+        await acceso.RevalidarAsync();
+        (await PedirAsync()).Visibilidad.Triaje.Should().BeFalse("el aviso ya no se lee con la cartera cerrada");
+    }
+
+    private sealed class ContadorDeLecturas : DbCommandInterceptor
+    {
+        private int _lecturas;
+
+        public int Lecturas => Volatile.Read(ref _lecturas);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _lecturas);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+    /// <summary>
     /// Otorga cartera de GestorCae sobre <paramref name="clienteId"/> y
     /// resuelve ObtenerEmpresaIdsVisiblesAsync — mismo mecanismo de F1 que
     /// MemoizacionAlcanceDatosTests. Solo puede llamarse UNA vez por test:
@@ -490,12 +560,12 @@ public class AlcanceDatosServiceSobreRelacionEmpresarialTests : IAsyncLifetime
         return usuarioId;
     }
 
-    private CaeManagerDbContext CrearContexto(Guid tenantId)
+    private CaeManagerDbContext CrearContexto(Guid tenantId, params IInterceptor[] interceptores)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
+            .AddInterceptors([new TenantSelladoInterceptor(tenantActual), .. interceptores])
             .Options;
 
         return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);

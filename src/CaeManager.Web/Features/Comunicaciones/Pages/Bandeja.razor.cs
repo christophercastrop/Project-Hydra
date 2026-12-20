@@ -218,13 +218,26 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private async Task RefrescarPlazosAsync()
     {
-        using var reloj = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using var reloj = new PeriodicTimer(TimeSpan.FromMinutes(1), Reloj);
         try
         {
             while (await reloj.WaitForNextTickAsync(_ciclo.Token))
                 await InvokeAsync(async () =>
                 {
-                    if (_vista != "personal") await CargarListaAsync();
+                    try
+                    {
+                        if (_vista != "personal")
+                        {
+                            await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token);
+                            await CargarListaAsync();
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // Sin poder comprobar el acceso no se relee: la lista se queda como estaba hasta el minuto siguiente.
+                        Logger.LogWarning("No se pudo comprobar el acceso antes de refrescar los plazos de la bandeja. {Diagnostico}",
+                            DiagnosticoExcepcion.Describir(ex));
+                    }
                     StateHasChanged();
                 });
         }
@@ -964,6 +977,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         {
             try
             {
+                // Quien perdió el acceso con el hilo abierto no recibe lo que llega después: sin esto, el alcance memoizado
+                // se lo seguía enseñando hasta 60 s.
+                await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token);
                 await CargarListaAsync();
                 // Refresco ligero: NO pasa por SeleccionarConversacionAsync
                 // para no perder lo que el gestor esté escribiendo a mitad

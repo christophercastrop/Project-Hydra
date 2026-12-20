@@ -454,13 +454,14 @@ public partial class ComunicacionesGen2Tests : BunitContext
         if (tenantActivo is { } activo)
         {
             Services.AddScoped<ITenantActual>(_ => new TenantActualConId(activo));
-            Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorInerte>();
+            Services.TryAddScoped<INotificadorMensajesTiempoReal, NotificadorInerte>();
         }
         else
         {
             Services.AddScoped<ITenantActual, TenantActualFalso>();
             Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorQueNadieDebeTocar>();
         }
+        AlcanceMemorizadoDePrueba.Registrar(Services);
         Services.AddScoped(_ => CrearDirectorio());
         // Un caso que fija el reloj lo registra antes de renderizar; el resto usa el del sistema.
         Services.TryAddSingleton(TimeProvider.System);

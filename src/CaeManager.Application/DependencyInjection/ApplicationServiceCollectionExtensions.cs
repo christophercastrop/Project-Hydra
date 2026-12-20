@@ -160,6 +160,7 @@ public static class ApplicationServiceCollectionExtensions
         // Valor por defecto: la implementación real (Infrastructure) es la misma instancia scoped de
         // AlcanceDatosService, que es quien memoiza.
         services.TryAddScoped<IInvalidadorAlcance, InvalidadorAlcanceInerte>();
+        services.AddScoped<AccesoDeRelecturaAutomatica>();
         // Memoizaciones de lectura del layout (MemoPorContexto): Scoped (petición o circuito), nunca singleton, con
         // clave por usuario y contexto. Cada una se expone también como IMemoPorContexto, la MISMA instancia, para
         // que InvalidacionAlcanceBehavior las descarte en cada Command.

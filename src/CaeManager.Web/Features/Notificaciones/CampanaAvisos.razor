@@ -442,6 +442,17 @@
 
         try
         {
+            await ProveedorDeServicios.GetRequiredService<AccesoDeRelecturaAutomatica>().RevalidarAsync(_cancelacion.Token);
+        }
+        catch (Exception ex) when (EsFalloDeCarga(ex))
+        {
+            // Sin poder comprobar el acceso no se relee nada, tampoco el contador del menú.
+            Logger.LogWarning(ex, "No se pudo comprobar el acceso antes del refresco de CampanaAvisos.");
+            return;
+        }
+
+        try
+        {
             await CargarAsync();
         }
         catch (Exception ex) when (EsFalloDeCarga(ex))

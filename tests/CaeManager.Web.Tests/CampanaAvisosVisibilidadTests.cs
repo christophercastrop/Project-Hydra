@@ -46,6 +46,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     private readonly RelojConTemporizadorManual _reloj = new();
     private readonly JsConVisibilidad _js = new();
     private readonly ContadorMenuDePrueba _contador = new();
+    private readonly AlcanceMemorizadoDePrueba _alcance;
 
     public CampanaAvisosVisibilidadTests()
     {
@@ -59,6 +60,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Services.AddSingleton<IContadorAsignacionesPendientesMenu>(_contador);
         Services.AddScoped<RefrescoContadoresMenu>();
         Services.AddSingleton<IJSRuntime>(_js);
+        _alcance = AlcanceMemorizadoDePrueba.Registrar(Services);
     }
 
     private IRenderedComponent<CampanaAvisos> MontarYEsperarAlReloj()
@@ -120,6 +122,25 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Esperar(() => _contador.Lecturas == 3, "el reloj debe seguir tras el fallo");
         _mediador.Consultas.Should().HaveCount(2 + FuentesPorCarga);
         campana.WaitForAssertion(() => campana.FindAll("[data-limite-errores-compacto]").Should().BeEmpty());
+    }
+
+    [Fact]
+    public void Cada_ciclo_vuelve_a_comprobar_el_acceso_y_si_no_puede_no_lee_avisos_ni_contador()
+    {
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        MontarYEsperarAlReloj();
+        _alcance.Invalidaciones.Should().Be(0, "la carga inicial la pide la propia persona al entrar");
+        _alcance.Falla = true;
+
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _alcance.Invalidaciones == 1, "el ciclo debe comprobar el acceso");
+
+        // Que el segundo ciclo lea implica que el primero terminó: lo que hay contado es solo del segundo.
+        _alcance.Falla = false;
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _contador.Lecturas == 1, "el reloj debe seguir tras no poder comprobar el acceso");
+        _alcance.Invalidaciones.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2, "el ciclo que no pudo comprobar el acceso no leyó nada");
     }
 
     [Fact]
