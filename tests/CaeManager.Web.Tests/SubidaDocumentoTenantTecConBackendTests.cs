@@ -806,6 +806,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(90), "anverso.pdf", contentType: "application/pdf"),
             InputFileContent.CreateFromText("sin firma", "incorrecto.pdf"),
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(180), "reverso.pdf", contentType: "application/pdf"));
+        cut.FindAll(".sub-campos input")[0].Change(Emision.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("2 (incorrecto.pdf)"));
@@ -818,6 +819,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));
         almacen.Guardados.Should().ContainSingle();
         mediador.Subidas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
+        mediador.Subidas.Single().FechaEmision.Should().Be(Emision, "se guarda la fecha escrita");
         mediador.Consultas.Should().Be(3, "la lectura inicial de cada intento y la del siguiente pendiente tras el éxito");
         using var flujo = new MemoryStream(almacen.Guardados.Values.Single());
         using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
