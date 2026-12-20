@@ -219,6 +219,7 @@ public partial class ComunicacionesGen2Tests
         await aviso;
 
         mediador.Enviados.Should().HaveCount(enviadas);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("la persona ya está en otra página y nada ha fallado");
     }
 
     [Fact]
