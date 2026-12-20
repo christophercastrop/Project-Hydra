@@ -106,7 +106,8 @@
 
     private void AlCambiarVisibilidad(bool visible)
     {
-        if (visible)
+        // Con una respuesta en curso no se cierra: el servidor puede guardarla igualmente y hay que decir en qué quedó.
+        if (visible || _enviando)
             return;
         _cerrada = true;
         _pendiente = null;

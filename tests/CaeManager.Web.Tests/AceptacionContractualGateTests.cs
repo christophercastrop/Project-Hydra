@@ -245,6 +245,40 @@ public class AceptacionContractualGateTests : BunitContext
         gate.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_se_cierra_sin_aceptar_aqui_avisa_a_quien_espera(bool porReintento)
+    {
+        // Mutante: avisar solo tras una aceptación propia.
+        var mediador = porReintento
+            ? new MediatorFalso { ConsultasQueFallan = 1 }
+            : new MediatorFalso(Condiciones, Encargo)
+            {
+                ResultadoAceptar = Result.Fallo(Error.Crear("AceptacionContractual.YaAceptado", "Ya aceptó otra cuenta.")),
+                PendientesTrasFallo = [],
+            };
+        var ventanas = new VentanasObligatorias(mediador);
+        var avisos = 0;
+        ventanas.Cerrada += () => avisos++;
+        Services.AddSingleton(ventanas);
+        var gate = RenderGate(mediador);
+        avisos.Should().Be(0);
+
+        if (porReintento)
+        {
+            BotonReintentar(gate).Click();
+        }
+        else
+        {
+            MarcarTodo(gate);
+            Boton(gate).Click();
+        }
+
+        gate.FindAll("[role=dialog]").Should().BeEmpty();
+        avisos.Should().Be(1);
+    }
+
     [Fact]
     public void Un_reintento_que_vuelve_a_fallar_sigue_bloqueando()
     {

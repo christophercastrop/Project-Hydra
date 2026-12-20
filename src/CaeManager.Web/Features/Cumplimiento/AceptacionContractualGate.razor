@@ -175,6 +175,7 @@ else if (_pendientes.Count > 0)
             {
                 _pendientes = pendientes;
                 _errorConsulta = false;
+                AvisarSiSeCerro();
             }
         }
         catch (Exception)
@@ -185,6 +186,13 @@ else if (_pendientes.Count > 0)
         {
             _consultando = false;
         }
+    }
+
+    /// <summary>Quien espera a esta ventana se entera sin navegar, también si la cerró otra cuenta que ya aceptó.</summary>
+    private void AvisarSiSeCerro()
+    {
+        if (_pendientes.Count == 0)
+            Servicios.GetService<VentanasObligatorias>()?.AvisarCierre();
     }
 
     private string? IpDeLaPeticion()
@@ -301,6 +309,7 @@ else if (_pendientes.Count > 0)
                     _pendientes = actuales;
                     _marcados.Clear();
                     _facultades = false;
+                    AvisarSiSeCerro();
                 }
                 return;
             }
@@ -310,7 +319,7 @@ else if (_pendientes.Count > 0)
             _pendientes = restantes;
             _marcados.Clear();
             _facultades = false;
-            Servicios.GetService<VentanasObligatorias>()?.AvisarCierre();
+            AvisarSiSeCerro();
         }
         catch (Exception)
         {

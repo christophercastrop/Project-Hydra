@@ -95,6 +95,32 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Theory]
+    [InlineData(true, true, "Autorización guardada")]
+    [InlineData(true, false, "No se ha guardado tu respuesta")]
+    [InlineData(false, true, "Has continuado sin autorizar")]
+    public async Task Cerrarla_mientras_guarda_no_calla_en_que_quedo(bool marcada, bool seGuarda, string mensaje)
+    {
+        // Mutante: aceptar el cierre con la respuesta en curso; la autorización quedaba dada sin decirlo.
+        var enVuelo = _mediador.EnVuelo = new TaskCompletionSource();
+        _mediador.Responder = () => seGuarda ? Result.Exito() : Result.Fallo(Error.Crear("Otro", "texto interno"));
+        var cut = Render<PrimerAccesoTecGate>();
+        if (marcada)
+            cut.Find(".au-casilla input").Change(true);
+        var guardado = Boton(cut, marcada ? "Dar permiso" : "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".modal-cerrar").Click();
+        if (marcada)
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios").Click();
+        cut.FindAll("[role=dialog]").Should().ContainSingle("todavía no se sabe si se guardó");
+
+        enVuelo.SetResult();
+        await guardado;
+
+        cut.FindAll("[role=dialog]").Should().HaveCount(seGuarda ? 0 : 1);
+        (seGuarda ? Toast() : cut.Find("[role=dialog]").TextContent).Should().Contain(mensaje);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Espera_a_las_ventanas_obligatorias_y_sale_al_cerrarse_la_ultima(bool terminos)
@@ -247,6 +273,8 @@ public class PrimerAccesoTecGateTests : BunitContext
         public IReadOnlyList<DocumentoContractualPendienteDto> Contractuales { get; set; } = [];
         public bool FallaLaConsulta { get; set; }
         public Func<Result> Responder { get; set; } = Result.Exito;
+        /// <summary>Si se fija, la respuesta queda guardándose hasta que la prueba la complete.</summary>
+        public TaskCompletionSource? EnVuelo { get; set; }
         public int ConsultasObligatorias { get; private set; }
         public List<object> Enviados { get; } = [];
 
@@ -268,6 +296,8 @@ public class PrimerAccesoTecGateTests : BunitContext
                     break;
                 case DarConsentimientoLecturaCommand or ContinuarSinAutorizarLecturaCommand:
                     Enviados.Add(request);
+                    if (EnVuelo is { } enVuelo)
+                        return TrasEsperar<TResponse>(enVuelo.Task);
                     respuesta = Responder();
                     break;
                 default:
@@ -275,6 +305,12 @@ public class PrimerAccesoTecGateTests : BunitContext
             }
 
             return Task.FromResult((TResponse)respuesta!);
+        }
+
+        private async Task<TResponse> TrasEsperar<TResponse>(Task espera)
+        {
+            await espera;
+            return (TResponse)(object)Responder();
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
