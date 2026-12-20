@@ -381,7 +381,7 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
-    public async Task Al_dejar_de_verse_el_contrato_ni_el_marco_ni_el_panel_conservan_la_razon_social()
+    public async Task Al_dejar_de_verse_el_contrato_el_panel_avisa_y_se_cierra_sin_conservar_la_razon_social()
     {
         MediadorDePrueba mediador = null!;
         mediador = new MediadorDePrueba
@@ -394,15 +394,16 @@ public partial class ContratosAccesoPantallasTests
             },
         };
         var marco = await MarcoDesdeElListadoAsync(ListadoInteractivo(mediador));
+        marco.Find("[data-pieza=vista-datos]").TextContent.Should().NotBeEmpty();
         marco.Markup.Should().Contain("Montajes Moncayo");
+        marco.Find("aside").GetAttribute("aria-label").Should().EndWith("Contrato de acceso", "el marco no lleva nunca la razón social");
         await marco.Find("button[title='Editar contrato']").ClickAsync(new MouseEventArgs());
 
         await marco.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
 
-        if (marco.FindComponents<PanelNoEncontrado>().Count == 0)
-            throw new InvalidOperationException("DIAG " + string.Join(" | ", mediador.Enviadas.Select(e => e.GetType().Name)) + " ### " + marco.Markup);
-        marco.WaitForAssertion(() => marco.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
-        marco.Find("aside").GetAttribute("aria-label").Should().EndWith("Contrato de acceso");
+        // El aviso común de ficha no disponible lo dice en un mensaje y cierra el panel: no queda marco con el nombre.
+        marco.WaitForAssertion(() => Workspace.EstaAbierto.Should().BeFalse());
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Mensaje == "Esa ficha ya no está disponible.");
         marco.Markup.Should().NotContain("Moncayo");
     }
 
