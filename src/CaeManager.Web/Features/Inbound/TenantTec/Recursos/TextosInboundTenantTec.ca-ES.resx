@@ -54,9 +54,6 @@
   <data name="AvNotaC" xml:space="preserve">
     <value> En confirmar, també acceptes els seus contractes pendents, i els següents quedaran actius sols. Pots fer-ho aquí o a </value>
   </data>
-  <data name="AvPendiente" xml:space="preserve">
-    <value>Pendent de confirmar</value>
-  </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisits</value>
   </data>
@@ -982,16 +979,13 @@
     <value>pots canviar la decisió</value>
   </data>
   <data name="McConfirmarCliente" xml:space="preserve">
-    <value>Confirmar el Client</value>
-  </data>
-  <data name="McConfirmarCliente1" xml:space="preserve">
-    <value>Confirmar el Client i acceptar 1 contracte</value>
-  </data>
-  <data name="McConfirmarClienteN" xml:space="preserve">
-    <value>Confirmar el Client i acceptar {0} contractes</value>
+    <value>Confirmar el Client i acceptar els seus contractes pendents</value>
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
     <value>Acceptar el contracte</value>
+  </data>
+  <data name="McAceptacionIncierta" xml:space="preserve">
+    <value>No sabem si s'ha acceptat. Torna a carregar la pàgina per comprovar-ho.</value>
   </data>
   <data name="McConfirmaAntes" xml:space="preserve">
     <value>Confirma abans el Client</value>

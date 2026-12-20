@@ -106,7 +106,10 @@ public partial class PanelCredencialesContrato : IDisposable
     // Nulo si la relectura retiró el motivo elegido: se vuelve a pedir, sin poner en su lugar otro que nadie ha elegido.
     private MotivoRevocacionCredencial? _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
     private string? _nombreEmitido;
-    private int _serieEmitida;
+    private int? _serieEmitida;
+
+    // La relectura trae la credencial que acaba de devolver el comando y sigue valiendo: solo entonces se anuncia la descarga.
+    private bool _emitidaVigente;
     private DateTime? _emitidaEnUtc;
 
     // El aviso de revocación con «Emitir credencial» que sigue a la vista, para retirarlo si una relectura quita el permiso.
@@ -227,6 +230,9 @@ public partial class PanelCredencialesContrato : IDisposable
         _datos is { PuedeGestionar: true }
         && fila is { PuedeEmitir: true, Credencial: not { Estado: EstadoCredencialAcceso.Emitida } };
 
+    private static bool TieneCredencialQueVale(TrabajadorCredencialDto fila) =>
+        fila is { Credencial.Estado: EstadoCredencialAcceso.Emitida, RequiereReemision: false };
+
     private string? ErrorPendiente => _errorEmision ? Textos["CredErrorEmitirTitulo"].Value : _error;
 
     /// <summary>El error de una acción cuyo diálogo se ha cerrado va a un aviso, una sola vez.</summary>
@@ -342,11 +348,13 @@ public partial class PanelCredencialesContrato : IDisposable
                 ToastService.Mostrar(aviso, TonoToast.Exito);
                 return;
             }
-            var emitida = _datos?.Trabajadores.FirstOrDefault(t =>
-                t.TenantOrigenId == sujeto.TenantOrigenId && t.TrabajadorOrigenId == sujeto.TrabajadorOrigenId)?.Credencial;
+            // Otra persona pudo revocarla o emitir otra mientras se releía: su serie y su fecha no son las de esta emisión.
+            var fila = FilaDe(sujeto);
+            var emitida = fila?.Credencial is { } leida && leida.Id == resultado.Valor ? leida : null;
             // El diálogo de éxito habla del Trabajador de esta emisión, capturado al empezarla, no del que haya en _sujeto.
             _nombreEmitido = sujeto.Nombre;
-            _serieEmitida = emitida?.Serie ?? SerieSiguiente(sujeto);
+            _serieEmitida = emitida?.Serie;
+            _emitidaVigente = emitida is not null && TieneCredencialQueVale(fila!);
             _emitidaEnUtc = emitida?.EmitidaEnUtc;
             _dialogo = DialogoCredencial.Emitida;
         });

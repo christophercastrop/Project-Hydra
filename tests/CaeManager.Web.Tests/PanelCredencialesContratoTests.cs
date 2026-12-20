@@ -102,19 +102,19 @@ public class PanelCredencialesContratoTests : BunitContext
         cut.Find("[data-pieza=credenciales-alcance]").TextContent.Should()
             .Contain("La entrada se comprueba en cada Centro").And.Contain("Montajes Moncayo S.L. descarga el carné en «Carnés de mis trabajadores»")
             .And.NotContain("vale en todos los Centros");
-        cut.FindAll("th").Select(t => t.TextContent).Should().Equal("Trabajador", "Acceso hoy", "Credencial", "Acciones");
+        cut.FindAll("th").Select(t => t.TextContent).Should().Equal("Trabajador", "Hoy en el Centro", "Credencial", "Acciones");
 
         var ivan = FilaDe(cut, Ivan);
-        ivan.TextContent.Should().Contain("No puede entrar por este contrato").And.Contain("Sin emitir");
+        ivan.TextContent.Should().Contain("No apto").And.Contain("Sin emitir");
         ivan.QuerySelector("button")!.TextContent.Trim().Should().Be("Emitir credencial");
         ivan.QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse();
 
         var sara = FilaDe(cut, Sara);
-        sara.TextContent.Should().Contain("Puede entrar por este contrato").And.Contain("Emitida · serie 1").And.NotContain("Emitir credencial");
+        sara.TextContent.Should().Contain("Apto").And.NotContain("Puede entrar").And.Contain("Emitida · serie 1").And.NotContain("Emitir credencial");
         sara.QuerySelector("button[aria-haspopup=menu]")!.GetAttribute("aria-label").Should().Be("Más acciones de la credencial de Sara Lahoz Pérez");
 
-        FilaDe(cut, Jorge).TextContent.Should().Contain("Falta una credencial vigente").And.NotContain("Puede entrar", "sin credencial no se registra la entrada").And.Contain("Revocada").And.Contain("28/11/2026 · pérdida o extravío").And.Contain("Emitir credencial");
-        FilaDe(cut, Elena).TextContent.Should().Contain("Puede entrar por este contrato, en tolerancia").And.Contain("Emitida · serie 2");
+        FilaDe(cut, Jorge).TextContent.Should().Contain("Apto").And.Contain("Falta una credencial vigente").And.Contain("Revocada").And.Contain("28/11/2026 · pérdida o extravío").And.Contain("Emitir credencial");
+        FilaDe(cut, Elena).TextContent.Should().Contain("En tolerancia").And.Contain("Emitida · serie 2");
 
         var marina = FilaDe(cut, Marina);
         marina.TextContent.Should().Contain("hace falta al menos un documento validado del Trabajador en este contrato").And.Contain("—");
@@ -528,7 +528,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
         _mediador.AlEmitir = () => _mediador.Lectura = Ficha() with
         {
-            Trabajadores = [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.NoApto, Emitida(Guid.NewGuid(), 1))],
+            Trabajadores = [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.NoApto, Emitida(_mediador.RespuestaEmitir.Valor, 1))],
         };
         await PulsarAsync(cut, "Emitir credencial");
 
@@ -795,19 +795,46 @@ public class PanelCredencialesContratoTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Puede entrar por este contrato", "No puede entrar por este contrato", "Falta una credencial vigente")]
-    [InlineData("ca-ES", "Pot entrar per aquest contracte", "No pot entrar per aquest contracte", "Falta una credencial vigent")]
-    public void El_acceso_de_hoy_usa_la_misma_frase_y_no_afirma_que_entra_quien_no_tiene_credencial(
-        string cultura, string entra, string noEntra, string sinCredencial)
+    [InlineData("es-ES", "Apto", "No apto", "Falta una credencial vigente")]
+    [InlineData("ca-ES", "Apte", "No apte", "Falta una credencial vigent")]
+    public void La_aptitud_de_hoy_es_la_del_Centro_y_dice_si_falta_la_credencial(
+        string cultura, string apto, string noApto, string sinCredencial)
     {
         using var _ = new CulturaTemporal(cultura);
         _mediador.Lectura = Ficha();
 
         var cut = Panel();
 
-        FilaDe(cut, Sara).TextContent.Should().Contain(entra);
-        FilaDe(cut, Ivan).TextContent.Should().Contain(noEntra);
-        FilaDe(cut, Jorge).TextContent.Should().Contain(sinCredencial).And.NotContain(entra);
+        FilaDe(cut, Sara).TextContent.Should().Contain(apto).And.NotContain(sinCredencial);
+        FilaDe(cut, Ivan).TextContent.Should().Contain(noApto).And.NotContain(sinCredencial);
+        FilaDe(cut, Jorge).TextContent.Should().Contain(apto).And.Contain(sinCredencial);
+    }
+
+    [Theory]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Emitida, false, "Apto")]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Emitida, true, "Apto Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Caducada, false, "Apto Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, EstadoCredencialAcceso.Revocada, false, "Apto Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.Apto, null, false, "Apto Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Emitida, false, "En tolerancia")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Emitida, true, "En tolerancia Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Caducada, false, "En tolerancia Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, EstadoCredencialAcceso.Revocada, false, "En tolerancia Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.EnTolerancia, null, false, "En tolerancia Falta una credencial vigente")]
+    [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Emitida, false, "No apto")]
+    [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Emitida, true, "No apto")]
+    [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Caducada, false, "No apto")]
+    [InlineData(EstadoAptitudInbound.NoApto, EstadoCredencialAcceso.Revocada, false, "No apto")]
+    [InlineData(EstadoAptitudInbound.NoApto, null, false, "No apto")]
+    public void El_acceso_de_hoy_cruza_el_cumplimiento_con_la_credencial(
+        EstadoAptitudInbound aptitud, EstadoCredencialAcceso? credencial, bool requiereReemision, string esperado)
+    {
+        var resumen = credencial is { } estado ? Emitida(CredencialSara, 1) with { Estado = estado } : null;
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", aptitud, resumen) with { RequiereReemision = requiereReemision }]);
+
+        var celda = FilaDe(Panel(), Sara).QuerySelectorAll("td")[1].TextContent;
+        string.Join(' ', celda.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Should().Be(esperado);
     }
 
     [Fact]
@@ -1009,7 +1036,7 @@ public class PanelCredencialesContratoTests : BunitContext
         _mediador.PuertaEmitir = puerta;
         _mediador.AlEmitir = () => _mediador.Lectura = Ficha() with
         {
-            Trabajadores = [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.NoApto, Emitida(Guid.NewGuid(), 1)),
+            Trabajadores = [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.NoApto, Emitida(_mediador.RespuestaEmitir.Valor, 1)),
                 Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1))],
         };
         var emision = PulsarAsync(cut, "Emitir credencial");
@@ -1021,6 +1048,37 @@ public class PanelCredencialesContratoTests : BunitContext
         puerta.SetResult();
         await emision;
         cut.WaitForAssertion(() => cut.Find("[data-pieza=credencial-emitida]").TextContent.Should().Contain("Iván Sanz Lacasa").And.NotContain("Sara"));
+    }
+
+    [Theory]
+    [InlineData("misma", true, "1")]
+    [InlineData("revocada", false, "1")]
+    [InlineData("por-reemitir", false, "1")]
+    [InlineData("otra", false, "—")]
+    [InlineData("sin-fila", false, "—")]
+    [InlineData("sin-lectura", false, "—")]
+    public async Task Solo_anuncia_la_descarga_si_la_relectura_trae_la_credencial_que_acaba_de_emitir(string relectura, bool descarga, string serie)
+    {
+        _mediador.Lectura = Ficha();
+        var propia = Emitida(_mediador.RespuestaEmitir.Valor, 1);
+        TrabajadorCredencialDto Con(CredencialResumenDto credencial) => Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.Apto, credencial);
+        _mediador.AlEmitir = () => _mediador.Lectura = relectura == "sin-lectura" ? null : new CredencialesContratoDto(true, Leido, relectura switch
+        {
+            "misma" => [Con(propia)],
+            "revocada" => [Con(propia with { Estado = EstadoCredencialAcceso.Revocada })],
+            "por-reemitir" => [Con(propia) with { RequiereReemision = true }],
+            "otra" => [Con(Emitida(Guid.NewGuid(), 2))],
+            _ => [],
+        });
+        var cut = Panel();
+        await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        await PulsarAsync(cut, "Emitir credencial");
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=descarga-emitida]").TextContent.Should().Be(descarga
+            ? "Montajes Moncayo S.L. ya puede descargar el carné en «Carnés de mis trabajadores»."
+            : "No hemos podido comprobar que esta credencial siga vigente. Revisa su estado en el contrato."));
+        cut.FindAll("[data-pieza=credencial-emitida] dd")[1].TextContent.Should().Be(serie);
     }
 
     /// <summary>

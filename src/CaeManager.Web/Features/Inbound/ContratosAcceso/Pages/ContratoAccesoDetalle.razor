@@ -281,7 +281,7 @@
     <DialogoVincularContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
                              ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@(EstadoInvitacion ?? (FaltaContacto ? Textos["InvSinContacto"].Value : null))"
                              OnVinculado="() => SiSigueEnLaFicha(VinculadoAsync)"
-                             OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" OnActualizar="() => SiSigueEnLaFicha(CargarAsync)" />
+                             OnFallo="() => SiSigueEnLaFicha(RefrescarVinculoAsync)" OnActualizar="() => SiSigueEnLaFicha(CargarAsync)" />
 
     @if (_editandoFinYNotas && PuedeEditarFinONotas)
     {

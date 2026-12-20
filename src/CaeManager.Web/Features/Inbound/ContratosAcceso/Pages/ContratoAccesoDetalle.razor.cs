@@ -439,21 +439,65 @@ public partial class ContratoAccesoDetalle
     /// Vuelve a leer el contrato sin remontar la ficha ni sus formularios. El cajón de condiciones necesita recibir esa lectura
     /// para actualizar los campos y su versión juntos antes de habilitar otro guardado tras un conflicto.
     /// </summary>
-    private async Task RefrescarTrasFalloAsync()
+    private async Task RefrescarTrasFalloAsync() => await ReleerContratoAsync();
+
+    /// <summary>
+    /// Tras un vínculo que no salió: si el contrato ya no lo admite, cierra el diálogo. La invitación solo se vuelve a ofrecer con
+    /// una lectura nueva; si falla, la ficha lo dice en vez de recomendarla con datos anteriores.
+    /// </summary>
+    private async Task RefrescarVinculoAsync()
+    {
+        var lectura = _lecturaFicha;
+        ReiniciarInvitacion();
+        var leido = await ReleerContratoAsync();
+        if (lectura != _lecturaFicha) return;
+        if (leido == false || (leido == true && !PuedeVincular))
+        {
+            _vinculando = false;
+            ToastService.Mostrar(Textos["VincYaNoProcede"], TonoToast.Advertencia);
+            await CargarAsync();
+            return;
+        }
+
+        EstadoInvitacionAltaTecDto? invitacion = null;
+        var fallo = leido is null;
+        if (!fallo && _puedeEscribir)
+        {
+            try
+            {
+                invitacion = await Mediator.Send(new ObtenerEstadoInvitacionAltaTecQuery(Id));
+            }
+            catch (Exception)
+            {
+                fallo = true;
+            }
+        }
+
+        if (lectura != _lecturaFicha) return;
+        _invitacion = invitacion;
+        _avisoInvitacion = fallo ? Textos["InvErrorLectura"].Value : null;
+    }
+
+    /// <summary>Verdadero si la ficha tiene la lectura nueva, falso si el contrato ya no se ve y nulo si no se pudo saber.</summary>
+    private async Task<bool?> ReleerContratoAsync()
     {
         var lectura = _lecturaFicha;
         try
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
-            if (lectura != _lecturaFicha) return;
+            if (lectura != _lecturaFicha) return null;
             var contrato = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(Id) { IncluirActividades = true });
-            if (contrato is null || lectura != _lecturaFicha) return;
+            if (lectura != _lecturaFicha) return null;
+            if (contrato is null) return false;
             var ficha = await Resolutor.ResolverFichaAsync(contrato);
-            if (lectura == _lecturaFicha) (_fila, _nombresPorParticipacion) = ficha;
+            if (lectura != _lecturaFicha) return null;
+            (_fila, _nombresPorParticipacion) = ficha;
+            return true;
         }
         catch (Exception)
         {
             // Se conserva la lectura anterior. Si hubo un conflicto, el cajón mantiene el guardado bloqueado.
+            return null;
         }
     }
 

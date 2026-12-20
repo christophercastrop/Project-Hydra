@@ -340,7 +340,9 @@
         }
         catch (Exception)
         {
+            // Puede haberse guardado: se relee, y si ya está vinculado el padre cierra el diálogo.
             _hayError = true;
+            await OnFallo.InvokeAsync();
         }
         finally
         {
@@ -359,7 +361,11 @@
             await OnFallo.InvokeAsync();
         }
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia) && _fase != Fase.Atajo)
+        {
+            // También responde así un contrato que otra persona cerró o eliminó a la vez: antes de recomendar la invitación se relee.
+            await OnFallo.InvokeAsync();
             _fase = Fase.SinCoincidencia;
+        }
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
         {
             // El atajo no busca por CIF: «sin coincidencia» es que la cuenta de la referencia ya no es elegible, y hablar
