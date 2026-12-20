@@ -125,6 +125,20 @@ public class LectorHuellaDeAlcanceTests
     }
 
     [Fact]
+    public async Task Con_el_circuito_cerrandose_el_fallo_de_la_seleccion_ni_se_repite_ni_se_convierte_en_bloqueo()
+    {
+        (_circuito.TenantIdSeleccionado, _circuito.SesionPrivilegiadaIdSeleccionada) = (Guid.NewGuid(), Guid.NewGuid());
+        var puerta = new PuertaAccesoDatos();
+        _circuito.FallosAlRevalidarLaSesion = 2;
+        _circuito.AlFallar = () => _ = puerta.CerrarAsync(TimeSpan.FromSeconds(1));
+
+        var leer = () => Lector(puerta).LeerAsync(descartarMemoria: true);
+
+        await leer.Should().ThrowExactlyAsync<InvalidOperationException>();
+        _circuito.Pasos.Count(p => p == "revalidar sesión").Should().Be(1, "un circuito que se cierra no vuelve a la base");
+    }
+
+    [Fact]
     public async Task Un_fallo_posterior_a_comprobar_la_seleccion_no_oculta_la_pagina()
     {
         (_circuito.TenantIdSeleccionado, _circuito.SesionPrivilegiadaIdSeleccionada) = (Guid.NewGuid(), Guid.NewGuid());
@@ -173,6 +187,7 @@ public class LectorHuellaDeAlcanceTests
         public Exception? FalloAlLeerElPapel { get; set; }
         public bool SesionVigente { get; set; }
         public int FallosAlRevalidarLaSesion { get; set; }
+        public Action? AlFallar { get; set; }
         public Guid Usuario { get; } = Guid.NewGuid();
         public Guid TenantDeOrigen { get; } = Guid.NewGuid();
         public Guid? TenantIdSeleccionado { get; set; }
@@ -205,7 +220,12 @@ public class LectorHuellaDeAlcanceTests
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default)
         {
             Pasos.Add("revalidar sesión");
-            if (FallosAlRevalidarLaSesion-- > 0) throw new InvalidOperationException("sin conexión");
+            if (FallosAlRevalidarLaSesion-- > 0)
+            {
+                AlFallar?.Invoke();
+                throw new InvalidOperationException("sin conexión");
+            }
+
             return Task.FromResult(SesionVigente ? default(SesionPrivilegiadaActiva) : (SesionPrivilegiadaActiva?)null);
         }
 

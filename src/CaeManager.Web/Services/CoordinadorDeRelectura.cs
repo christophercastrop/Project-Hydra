@@ -49,7 +49,8 @@ public enum EstadoDeLaSeleccion
 /// </para>
 ///
 /// <para>
-/// Límites: una relectura ya empezada puede terminar de pintarse con el alcance que tenía; el aviso siguiente o un reloj lo
+/// Límites: los listados del Tenant TEC (<c>RefrescoListado</c>) siguen con su propio reloj y su propia retirada, sin pasar por
+/// aquí. Una relectura ya empezada puede terminar de pintarse con el alcance que tenía; el aviso siguiente o un reloj lo
 /// detectan. Lo que pide la propia persona sigue con el alcance memoizado de siempre (60 s como máximo).
 /// </para>
 /// </summary>

@@ -85,7 +85,8 @@ public sealed class LectorHuellaDeAlcance(
         var sesion = seleccion.SesionPrivilegiadaIdSeleccionada;
 
         // La misma comprobación que el middleware y el ciclo del circuito: Asignación de Operación, vía heredada o Sesión
-        // Privilegiada, esta última siempre contra la base. Sin selección no consulta nada.
+        // Privilegiada, esta última siempre contra la base. Sin selección no consulta nada. Si el encargo que eleva el rol
+        // sigue siendo el mismo lo comprueba solo el ciclo; aquí se ve cuando cambia el rol efectivo.
         var autorizada = tenant is not { } seleccionado
             || await SigueAutorizadaAsync(seleccionado);
         var usuarioId = await usuario.ObtenerUsuarioActualIdAsync();

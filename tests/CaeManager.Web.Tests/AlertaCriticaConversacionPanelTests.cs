@@ -169,6 +169,23 @@ public class AlertaCriticaConversacionPanelTests : BunitContext
     }
 
     [Fact]
+    public async Task Otra_consulta_que_responde_quita_el_aviso_de_que_no_se_pudo_comprobar()
+    {
+        var cut = Renderizar();
+        ElegirCentroYRegistrar(cut);
+        cut.WaitForAssertion(() => _toasts.Mensajes.Should().ContainSingle());
+        _mediator.ConsultaFalla = true;
+        cut.Render(p => p.Add(c => c.Recarga, new object()));
+        cut.FindAll(".banda-accion").Should().ContainSingle();
+
+        _mediator.ConsultaFalla = false;
+        await cut.InvokeAsync(() => _toasts.Mensajes[0].OnAccion!());
+
+        cut.WaitForAssertion(() => cut.Find("h2").TextContent.Trim().Should().Be("Alerta crítica"));
+        cut.FindAll(".banda-accion").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Un_Gestor_Cae_ve_el_aviso_pero_no_el_modal()
     {
         _mediator.Alerta = _mediator.Alerta with { PuedeResolver = false };

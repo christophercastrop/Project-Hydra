@@ -71,11 +71,19 @@
         _alerta = null;
         _error = null;
         _sinComprobar = false;
-        var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+        var alerta = await PreguntarAsync(id);
         if (ConversacionId != id) return;
         _alerta = alerta;
         if (alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true })
             await CargarListasAsync(id);
+    }
+
+    /// <summary>Toda consulta de la alerta pasa por aquí: si responde, deja de ser cierto que no se ha podido comprobar.</summary>
+    private async Task<AlertaCriticaDto?> PreguntarAsync(Guid id)
+    {
+        var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+        if (ConversacionId == id) _sinComprobar = false;
+        return alerta;
     }
 
     private async Task VolverAPreguntarAsync(Guid id)
@@ -83,7 +91,7 @@
         AlertaCriticaDto? alerta;
         try
         {
-            alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+            alerta = await PreguntarAsync(id);
         }
         catch (Exception)
         {
@@ -92,9 +100,7 @@
             return;
         }
 
-        if (ConversacionId != id) return;
-        _sinComprobar = false;
-        if (HayQueDecidir) return;
+        if (ConversacionId != id || HayQueDecidir) return;
         _alerta = alerta;
         if (HayQueDecidir) await CargarListasAsync(id);
     }
@@ -132,7 +138,7 @@
             var resultado = await Mediator.Send(new ResolverAlertaCriticaCommand(id, _alerta.Id, false));
             if (ConversacionId != id) return;
             _error = resultado.EsFallido ? Textos["ErrorResolver"].Value : null;
-            _alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+            _alerta = await PreguntarAsync(id);
         }
         catch (Exception)
         {
@@ -201,7 +207,7 @@
                 var retirada = await RetirarIncidenciaAsync(incidenciaId);
                 if (ConversacionId != id) return;
                 _error = Textos[retirada ? "ErrorResolver" : "ErrorResolverIncidenciaQuedada"].Value;
-                try { _alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id)); }
+                try { _alerta = await PreguntarAsync(id); }
                 catch (Exception) { /* el modal sigue con lo que tenía: la alerta no cambió */ }
                 return;
             }
@@ -215,7 +221,7 @@
             if (ConversacionId != id) return;
             // Ya está confirmada y la Incidencia creada: el modal se cierra aunque el refresco falle.
             _alerta = _alerta with { Estado = EstadoAlertaCritica.ConfirmadaYDerivada, PuedeResolver = false };
-            try { _alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id)) ?? _alerta; }
+            try { _alerta = await PreguntarAsync(id) ?? _alerta; }
             catch (Exception) { /* se conserva el estado local */ }
         }
         catch (Exception)
@@ -251,7 +257,7 @@
         if (ConversacionId != conversacionId) return;
         try
         {
-            var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(conversacionId));
+            var alerta = await PreguntarAsync(conversacionId);
             if (ConversacionId != conversacionId) return;
             _alerta = alerta;
             if (alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true }) await CargarListasAsync(conversacionId);
