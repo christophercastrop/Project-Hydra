@@ -133,6 +133,18 @@ public class ReferenciasArchivoEnLaComposicionTests
         aportan.Should().OnlyHaveUniqueItems("cada módulo aporta una sola vez");
     }
 
+    /// <summary>Sin este registro, la consulta de accesos enseñaría un identificador en lugar del certificado abierto, sin ningún error.</summary>
+    [Fact]
+    public void La_composicion_real_registra_los_titulos_de_las_evidencias_Inbound()
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddInfrastructure(new ConfigurationBuilder().Build(), new EntornoFalso());
+
+        servicios.Where(s => s.ServiceType == typeof(CaeManager.Application.Auditoria.IContribucionTitulosDocumentoSensible))
+            .Should().ContainSingle().Which.ImplementationType.Should()
+            .Be(typeof(CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TitulosEvidenciasInbound));
+    }
+
     /// <summary>
     /// Barrido de mejor esfuerzo sobre el texto de <c>src</c>: cuenta cada mención de los dos nombres, sea cual sea la
     /// forma del registro (genérico, también partido en líneas, <c>typeof</c>, <c>ServiceDescriptor</c> o fábrica que

@@ -28,7 +28,8 @@ public record ObtenerAccesosDocumentosSensiblesQuery(
 /// con los filtros normales de Documentos —Tenant activo y sin dar de baja—, sin
 /// <c>IgnoreQueryFilters()</c>: null cuando el documento ya no se puede leer (dado
 /// de baja), y la pantalla cae entonces al identificador. No amplía lo que ve quien
-/// consulta: el nombre del tipo de un documento del mismo Tenant propietario.
+/// consulta: el nombre del tipo de un documento del mismo Tenant propietario. Lo que un módulo registra con un identificador
+/// propio lo nombra su <see cref="IContribucionTitulosDocumentoSensible"/>.
 /// </param>
 public record AccesoDocumentoSensibleDto(
     Guid Id,
@@ -44,7 +45,8 @@ public record AccesoDocumentoSensibleDto(
 public class ObtenerAccesosDocumentosSensiblesQueryHandler(
     IAuditoriaQueryContext dbContext,
     IDocumentosQueryContext documentosContext,
-    ITiposDocumentoQueryContext tiposDocumentoContext)
+    ITiposDocumentoQueryContext tiposDocumentoContext,
+    IEnumerable<IContribucionTitulosDocumentoSensible> contribuciones)
     : IRequestHandler<ObtenerAccesosDocumentosSensiblesQuery, ResultadoPaginado<AccesoDocumentoSensibleDto>>
 {
     public async Task<ResultadoPaginado<AccesoDocumentoSensibleDto>> Handle(
@@ -63,7 +65,7 @@ public class ObtenerAccesosDocumentosSensiblesQueryHandler(
                 r.ViaAcceso, r.ViaAcceso == TipoViaAccesoAuditoria.SesionPrivilegiada))
             .ToListAsync(cancellationToken);
 
-        // Un lote por página, nunca una consulta por fila.
+        // Un lote por página y otro por contribución si falta algún nombre, nunca una consulta por fila.
         var idsDocumento = elementos.Select(e => e.DocumentoId).Distinct().ToArray();
         if (idsDocumento.Length > 0)
         {
@@ -73,6 +75,15 @@ public class ObtenerAccesosDocumentosSensiblesQueryHandler(
                     where idsDocumento.Contains(documento.Id)
                     select new { documento.Id, tipo.Nombre })
                 .ToDictionaryAsync(d => d.Id, d => d.Nombre, cancellationToken);
+
+            foreach (var contribucion in contribuciones)
+            {
+                var sinTitulo = idsDocumento.Where(id => !titulos.ContainsKey(id)).ToArray();
+                if (sinTitulo.Length == 0)
+                    break;
+                foreach (var (id, nombre) in await contribucion.ObtenerTitulosAsync(sinTitulo, cancellationToken))
+                    titulos[id] = nombre;
+            }
 
             elementos = elementos
                 .Select(e => e with { DocumentoTitulo = titulos.GetValueOrDefault(e.DocumentoId) })

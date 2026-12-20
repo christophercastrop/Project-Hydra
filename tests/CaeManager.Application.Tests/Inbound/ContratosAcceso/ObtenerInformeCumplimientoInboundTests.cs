@@ -805,7 +805,7 @@ public partial class ObtenerInformeCumplimientoInboundTests
     // El certificado de aptitud es de solo conclusión (Apto / No apto) y entra como requisito del Trabajador en el Centro.
     private TipoDocumento Aptitud()
     {
-        var tipo = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var tipo = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         tipo.EstablecerSoloConclusionAptitud(true);
         Requisito(_plantilla, tipo, ModoVigenciaRequisito.Fija, 12);
@@ -858,7 +858,7 @@ public partial class ObtenerInformeCumplimientoInboundTests
             new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, tenantOrigenId, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
         if (asignar && trabajador is { } trabajadorId)

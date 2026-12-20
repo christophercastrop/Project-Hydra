@@ -112,7 +112,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
         Dar(_formacion, hoy, subida: corte.AddMinutes(1));
         await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "se subió y se validó después");
 
-        var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        var aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro));
         // Con dos reincorporaciones, el corte es heredado y el «No apto» lo registró la versión anterior.
@@ -200,7 +200,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
     public async Task El_No_apto_vigente_del_equivalente_bloquea_tras_archivar_un_tipo_hasta_retirar_la_equivalencia(
         bool archivarElQueCubre)
     {
-        var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        var aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         var equivalencia = EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro);
         _plantillasConsulta.Equivalencias.Add(equivalencia);
@@ -218,7 +218,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
     [Fact]
     public async Task Un_No_apto_caducado_del_equivalente_archivado_no_quita_la_tolerancia_del_tipo_propio()
     {
-        var aptitud = Tipo("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        var aptitud = Tipo("Certificado de aptitud médica", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, _formacionDelCentro));
         Dar(aptitud, new DateOnly(2025, 6, 1), ConclusionAptitud.NoApto);
@@ -500,7 +500,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
             new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"),
             emision, null, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime, subida));
     }
 

@@ -183,7 +183,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // de documento en vez del GUID (revisión UX pre-piloto 2026-09-28, D.1):
         // una lectura en lote por página, con los filtros normales de Documentos
         // (Tenant activo, sin dar de baja) y sin IgnoreQueryFilters().
+        // La copia del certificado de aptitud se registra con el Id de su evidencia: el tipo sale de ella.
         ("Auditoria.ObtenerAccesosDocumentosSensiblesQueryHandler", "IDocumentosQueryContext"),
+        ("Auditoria.ObtenerAccesosDocumentosSensiblesQueryHandler", "IEvidenciasInboundQueryContext"),
         ("Auditoria.ObtenerAccesosDocumentosSensiblesQueryHandler", "ITiposDocumentoQueryContext"),
         ("Bandeja.ObtenerBandejaGestorQueryHandler", "IConfiguracionQueryContext"),
         // Mismo ParametroSistema (horas de aviso de Visita) que la Bandeja de

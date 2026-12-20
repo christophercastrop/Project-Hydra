@@ -12,7 +12,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 ///
 /// <para>
 /// No lleva datos personales ni contenido médico: el texto es una constante. La del certificado de aptitud médica es la
-/// única conclusión, <see cref="TextoDeAptitud"/>; la Evidencia Inbound de un tipo de solo conclusión no copia el binario.
+/// única conclusión, <see cref="TextoDeAptitud"/>.
 /// </para>
 /// </summary>
 internal static class InboundDemoPdf

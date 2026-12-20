@@ -288,6 +288,8 @@ public partial class InicioGen2Tests
         Services.AddSingleton(Options.Create(new OpcionesValidacionInbound { Habilitado = habilitada }));
         Services.AddSingleton<ISender>(mediador);
         Services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
+        Services.AddSingleton<AperturasValidacionInbound>();
+        Services.AddSingleton<ICurrentUserService>(new UsuarioInbound(rol, papel));
         Services.AddScoped<ColaEnCursoValidacion>();
         return mediador;
     }

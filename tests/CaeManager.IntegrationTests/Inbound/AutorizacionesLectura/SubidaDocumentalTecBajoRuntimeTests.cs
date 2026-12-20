@@ -1072,6 +1072,9 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         var acceso = await SembrarAccesoAsync(tce, tec, zona, nombre);
         await using (var destino = Runtime(tce))
         {
+            if (salud)
+                await destino.TiposDocumento.Where(t => t.Id == acceso.Tipo)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.Nombre, TipoDocumento.NombreCertificadoAptitud));
             var tipo = await destino.TiposDocumento.SingleAsync(t => t.Id == acceso.Tipo);
             var plantilla = PlantillaRequisitos.ParaCentro(acceso.Contrato.CentroId);
             plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
@@ -1092,7 +1095,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         {
             if (deEmpresa)
                 origen.TiposDocumento.Add(Seguro());
-            var tipoTec = new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
+            var tipoTec = new TipoDocumento(salud ? TipoDocumento.NombreCertificadoAptitud : "Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
                 sensibilidad: salud ? SensibilidadDocumental.CategoriaEspecialSalud : SensibilidadDocumental.DatosPersonales);
             if (salud)
                 tipoTec.EstablecerSoloConclusionAptitud(true);
