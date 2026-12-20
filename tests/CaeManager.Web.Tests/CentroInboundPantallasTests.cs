@@ -359,40 +359,71 @@ public class CentroInboundPantallasTests : BunitContext
             Plazo);
     }
 
-    [Fact]
-    public async Task Aptos_hoy_sin_Trabajadores_asignados_lo_dice()
+    public static TheoryData<string, string, string, string> VaciosDeAptosHoy()
     {
-        Preparar(aptos: [], contratos: Contrato(EstadoContratoAcceso.PendienteDeConfirmar));
+        var datos = new TheoryData<string, string, string, string>();
+        foreach (var caso in new[] { "activo", "finalizado", "futuro", "suspendido", "pendiente", "ninguno" })
+        {
+            datos.Add(caso, "es-ES", "No hay Trabajadores que mostrar como aptos hoy",
+                "Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy en el que participe su Empresa contratista, y al menos un documento suyo validado en ese contrato.");
+            datos.Add(caso, "ca-ES", "No hi ha Treballadors per mostrar com a aptes avui",
+                "Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui en què participi la seva Empresa contractista, i almenys un document seu validat en aquest contracte.");
+        }
+
+        return datos;
+    }
+
+    [Theory]
+    [MemberData(nameof(VaciosDeAptosHoy))]
+    public async Task Aptos_hoy_vacio_dice_lo_que_hace_falta_sin_afirmar_la_causa(string caso, string idioma, string titulo, string ayuda)
+    {
+        // Mutante: volver a negar las asignaciones. La lista vacía no lo demuestra: puede haberlas sin confirmar, sin documento
+        // validado o en un contrato suspendido.
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            await VacioSinCausaAsync(caso, titulo, ayuda);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    private async Task VacioSinCausaAsync(string caso, string titulo, string ayuda)
+    {
+        Preparar(aptos: [], contratos: caso switch
+        {
+            "activo" => [Contrato()],
+            "finalizado" => [Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false }],
+            "futuro" => [Contrato() with { FechaInicio = new DateOnly(2090, 1, 1), FechaFin = new DateOnly(2091, 1, 1), VigenteHoy = false }],
+            "suspendido" => [Contrato(EstadoContratoAcceso.Suspendido)],
+            "pendiente" => [Contrato(EstadoContratoAcceso.PendienteDeConfirmar)],
+            _ => [],
+        });
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
-        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro");
+        // Texto exacto: una frase más sobre las asignaciones también fallaría.
+        var boton = TextoDelBoton(titulo);
+        var vacio = cut.Find("[data-pieza=aptos-hoy] .estado-vacio").TextContent;
+        SinEspacios(vacio).Should().Be(SinEspacios(titulo + ayuda + boton));
+
+        static string SinEspacios(string texto) => string.Concat(texto.Where(c => !char.IsWhiteSpace(c)));
+        static string TextoDelBoton(string titulo) =>
+            titulo.StartsWith("No hi ha", StringComparison.Ordinal) ? "Veure Empreses contractistes" : "Ver Empresas contratistas";
     }
 
     [Fact]
-    public async Task Aptos_hoy_vacio_con_un_contrato_activo_explica_que_falta_y_lleva_a_las_Empresas_contratistas()
+    public async Task Aptos_hoy_vacio_lleva_a_las_Empresas_contratistas()
     {
         Preparar(aptos: [], contratos: Contrato());
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
-
-        cut.Markup.Should().Contain("Todavía no hay Trabajadores con aptitud evaluable")
-            .And.NotContain("Ningún Trabajador asignado a este Centro");
-
         await cut.FindAll("button").First(b => b.TextContent.Contains("Ver Empresas contratistas")).ClickAsync(new MouseEventArgs());
 
         cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task Aptos_hoy_vacio_con_un_contrato_activo_fuera_de_su_periodo_no_culpa_a_las_asignaciones()
-    {
-        Preparar(aptos: [], contratos: Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false });
-
-        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
-
-        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro")
-            .And.NotContain("Todavía no hay Trabajadores con aptitud evaluable");
     }
 
     [Fact]
