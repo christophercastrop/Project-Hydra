@@ -2,6 +2,7 @@ using System.Globalization;
 using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Common;
@@ -37,7 +38,8 @@ public class ValidacionInboundConBackendTests : BunitContext
     private static readonly Guid TipoTce = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
 
     private static readonly Guid Usuario = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
-    private readonly MediadorFalso _mediador = new();
+    private readonly RelojConPlazos _reloj = new();
+    private readonly MediadorFalso _mediador;
     private readonly AperturasValidacionInbound _aperturas = new();
 
     private sealed class UsuarioFijo : CaeManager.Application.Common.ICurrentUserService
@@ -52,6 +54,8 @@ public class ValidacionInboundConBackendTests : BunitContext
 
     public ValidacionInboundConBackendTests()
     {
+        _mediador = new(_reloj);
+        Services.AddSingleton<TimeProvider>(_reloj);
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
@@ -788,10 +792,10 @@ public class ValidacionInboundConBackendTests : BunitContext
             respuesta.TrySetResult();
             await deshacer;
         }
-        _mediador.Consultas.Should().Be(3);
+        _mediador.Consultas.Should().Be(4, "la cola se vuelve a leer tras comprobar en qué quedó la decisión");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
-        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
-            .Should().Equal(VeredictoInboundErrores.PlazoPasado.Mensaje);
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().HaveCount(2)
+            .And.StartWith(VeredictoInboundErrores.PlazoPasado.Mensaje).And.Contain(m => m.Contains("todavía no se ha aplicado"));
     }
 
     [Fact]
@@ -2005,8 +2009,177 @@ public class ValidacionInboundConBackendTests : BunitContext
         tarde.Mensaje.Should().Be(VeredictoInboundErrores.PlazoPasado.Mensaje);
     }
 
-    private sealed class MediadorFalso : IMediator
+    private static readonly TimeSpan PasadoElPlazo = TimeSpan.FromSeconds(11);
+
+    private IEnumerable<string> Avisos => Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje);
+
+    private static Task DeshacerAviso(IRenderedComponent<ValidacionDocumento> cut) =>
+        cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Deshacer", StringComparison.Ordinal)).ClickAsync(new());
+
+    [Theory]
+    [InlineData(EstadoVeredictoInbound.Materializado, false, "La decisión ya está aplicada.")]
+    [InlineData(EstadoVeredictoInbound.EnVentana, false, "La decisión todavía no se ha aplicado.")]
+    [InlineData(EstadoVeredictoInbound.Descartado, false, "La decisión no se ha aplicado porque el documento ya no está como cuando lo revisaste.")]
+    [InlineData(EstadoVeredictoInbound.Materializado, true, "No se ha podido comprobar si la decisión se ha aplicado.")]
+    public async Task Al_vencer_el_plazo_se_aplica_la_decision_y_se_dice_en_que_quedo_segun_el_servidor(
+        EstadoVeredictoInbound destino, bool revocado, string texto)
     {
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(10)));
+        _mediador.Pedidos.Should().BeEmpty("el plazo de Deshacer no se acorta");
+
+        // La revocación llega durante el plazo: ni se aplica ni se da por aplicada.
+        _mediador.Destino = destino;
+        _mediador.Revocado = revocado;
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(1)));
+
+        await cut.WaitForAssertionAsync(() => cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain(texto));
+        var veredicto = _mediador.Pedidos.Should().ContainSingle().Subject;
+        _mediador.Estados[veredicto].Should().Be(revocado ? EstadoVeredictoInbound.EnVentana : destino);
+        cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
+        cut.FindAll(".vd-botones button").Should().OnlyContain(b => b.HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task Deshacer_B_no_cancela_el_plazo_de_A_que_se_aplica_y_se_dice_con_su_nombre()
+    {
+        _mediador.VeredictosDistintos = true;
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, Fila(DocA)));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        _mediador.Comandos.Should().HaveCount(2);
+        var (a, b) = (_mediador.Registrados[0], _mediador.Registrados[1]);
+
+        await DeshacerAviso(cut);
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+
+        await cut.WaitForAssertionAsync(() => Avisos.Should().ContainSingle(m => m.StartsWith("Ana Pérez") && m.EndsWith("La decisión ya está aplicada.")));
+        _mediador.Estados[a].Should().Be(EstadoVeredictoInbound.Materializado);
+        _mediador.Estados[b].Should().Be(EstadoVeredictoInbound.Deshecho);
+        _mediador.Pedidos.Should().Equal(a);
+        Avisos.Should().NotContain(m => m.StartsWith("Luis Gil"));
+    }
+
+    [Fact]
+    public async Task Un_Deshacer_rechazado_por_plazo_vencido_comprueba_en_que_quedo_la_decision()
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        _mediador.RespuestaDeshacer = Result.Fallo(VeredictoInboundErrores.PlazoPasado);
+        _mediador.Vencer();
+
+        await DeshacerAviso(cut);
+
+        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("La decisión ya está aplicada.");
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+        _mediador.Pedidos.Should().ContainSingle("el rechazo ya lo comprobó");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_vencer_el_plazo_de_A_la_cola_se_relee_y_el_borrador_de_B_sigue(bool otroResolvioB)
+    {
+        _mediador.Cola.Add(Pendiente(Guid.NewGuid(), "Eva Sanz"));
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, Fila(DocA)));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+        Pulsar(cut, "Rechazar");
+        cut.Find("textarea").Input("Falta la firma");
+        var lecturas = _mediador.Consultas;
+        _mediador.Cola.RemoveAll(p => p.Titular == "Eva Sanz" || (otroResolvioB && p.DocumentoOrigenId == DocB));
+
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+
+        await cut.WaitForAssertionAsync(() => _mediador.Consultas.Should().Be(lecturas + 1));
+        await cut.InvokeAsync(() => { });
+        cut.Find("textarea").GetAttribute("value").Should().Be("Falta la firma");
+        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
+        cut.Find(".vd-pendientes-panel").TextContent.Should().NotContain("Eva Sanz", "la cola leída sustituye a la de pantalla");
+    }
+
+    [Fact]
+    public async Task Una_decision_descartada_devuelve_el_documento_a_la_cola_de_la_pantalla()
+    {
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, Fila(DocA)));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+        await cut.Find(".vd-pendientes-boton").ClickAsync(new());
+        cut.Find(".vd-pendientes-panel").TextContent.Should().NotContain("Ana Pérez");
+        _mediador.Destino = EstadoVeredictoInbound.Descartado;
+
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+
+        await cut.WaitForAssertionAsync(() => cut.Find(".vd-pendientes-panel").TextContent.Should().Contain("Ana Pérez"));
+        Avisos.Should().ContainSingle(m => m.StartsWith("Ana Pérez") && m.Contains("no se ha aplicado"));
+    }
+
+    [Fact]
+    public async Task Con_una_lectura_en_curso_la_cola_se_relee_al_terminar_sin_cancelarla()
+    {
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, Fila(DocA)));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        var espera = _mediador.RetenerLectura();
+        var destino = Microsoft.AspNetCore.Components.ParameterView.FromDictionary(
+            new Dictionary<string, object?> { [nameof(ValidacionDocumento.Id)] = Fila(DocB) });
+        var carga = cut.InvokeAsync(() => cut.Instance.SetParametersAsync(destino));
+        var lectura = await _mediador.InicioLectura;
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+        _mediador.Pedidos.Should().BeEmpty("espera a que la lectura libere el contexto");
+        var lecturas = _mediador.Consultas;
+        _mediador.Espera = null;
+        espera.SetResult();
+        await carga;
+
+        await cut.WaitForAssertionAsync(() => Avisos.Should().ContainSingle(m => m.EndsWith("La decisión ya está aplicada.")));
+        await cut.WaitForAssertionAsync(() => _mediador.Consultas.Should().Be(lecturas + 1));
+        lectura.IsCancellationRequested.Should().BeFalse();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cerrada_la_pantalla_antes_del_plazo_no_pide_nada_y_se_aplica_en_la_siguiente_lectura()
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        await cut.InvokeAsync(cut.Instance.Dispose);
+        _reloj.Avanzar(PasadoElPlazo);
+        _mediador.Pedidos.Should().BeEmpty();
+
+        await Services.GetRequiredService<IServicioValidacionInbound>().ObtenerColaAsync();
+
+        _mediador.Estados.Values.Should().Equal(EstadoVeredictoInbound.Materializado);
+    }
+
+    private sealed class MediadorFalso(TimeProvider reloj) : IMediator
+    {
+        // Los veredictos registrados, con su estado: los vencidos se aplican de verdad al pedirlo, como en el servidor.
+        public Dictionary<Guid, EstadoVeredictoInbound> Estados { get; } = [];
+        public List<Guid> Registrados { get; } = [];
+        private readonly Dictionary<Guid, DateTimeOffset> _vencen = [];
+
+        /// <summary>Los identificadores con los que se pidió aplicar un veredicto concreto.</summary>
+        public List<Guid> Pedidos { get; } = [];
+        public EstadoVeredictoInbound Destino { get; set; } = EstadoVeredictoInbound.Materializado;
+        public bool Revocado { get; set; }
+        public bool VeredictosDistintos { get; set; }
+
+        /// <summary>El reloj del servidor da por vencidos los plazos sin que haya corrido el de la pantalla.</summary>
+        public void Vencer()
+        {
+            foreach (var id in _vencen.Keys) _vencen[id] = DateTimeOffset.MinValue;
+        }
+
         public List<DocumentoPendienteInboundDto> Cola { get; } = [];
         public List<RegistrarVeredictoInboundCommand> Comandos { get; } = [];
         public List<RegistrarEvidenciaInboundCommand> Transcripciones { get; } = [];
@@ -2041,6 +2214,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         {
             Consultas++;
             Orden.Add("Cola");
+            if (Revocado) return [];
             return Cola.Where(p => !_enVentana.ContainsValue((p.ContratoAccesoId, p.DocumentoOrigenId))).ToList();
         }
         public Result<Guid> Respuesta { get; set; } = Result.Exito(Guid.NewGuid());
@@ -2052,9 +2226,12 @@ public class ValidacionInboundConBackendTests : BunitContext
                 CriteriosPedidos.Add(criterio);
                 return (TResponse)(object?)Criterio()!;
             }
+            if (request is ObtenerEstadoVeredictoInboundQuery estado)
+                return (TResponse)(object?)(!Revocado && Estados.TryGetValue(estado.VeredictoId, out var actual)
+                    ? actual : (EstadoVeredictoInbound?)null)!;
             object respuesta = request switch
             {
-                MaterializarVeredictosInboundCommand => Materializar(),
+                MaterializarVeredictosInboundCommand materializar => Materializar(materializar),
                 ObtenerColaValidacionInboundQuery => Consultar(),
                 RegistrarVeredictoInboundCommand comando => Registrar(comando),
                 RegistrarEvidenciaInboundCommand transcripcion => Transcribir(transcripcion),
@@ -2076,10 +2253,19 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         public Exception? Excepcion { get; set; }
 
-        private Result<int> Materializar()
+        private Result<int> Materializar(MaterializarVeredictosInboundCommand comando)
         {
             Orden.Add("Materializar");
-            return Result.Exito(0);
+            if (comando.VeredictoId is { } pedido) Pedidos.Add(pedido);
+            if (Revocado) return Result.Fallo<int>(AutorizacionInboundErrores.SinCapacidad);
+            var vencidos = Estados.Where(e => e.Value == EstadoVeredictoInbound.EnVentana && _vencen[e.Key] < reloj.GetUtcNow())
+                .Select(e => e.Key).ToList();
+            foreach (var id in vencidos)
+            {
+                Estados[id] = Destino;
+                if (Destino == EstadoVeredictoInbound.Descartado) _enVentana.Remove(id);
+            }
+            return Result.Exito(Destino == EstadoVeredictoInbound.Materializado ? vencidos.Count : 0);
         }
 
         private Result Deshacer(DeshacerVeredictoInboundCommand comando)
@@ -2087,7 +2273,10 @@ public class ValidacionInboundConBackendTests : BunitContext
             _lecturaCanceladaAlDeshacer.TrySetResult(_lecturaRetenida.IsCancellationRequested);
             Deshechos.Add(comando);
             if (RespuestaDeshacer.EsExitoso)
+            {
                 _enVentana.Remove(comando.VeredictoId);
+                Estados[comando.VeredictoId] = EstadoVeredictoInbound.Deshecho;
+            }
             return RespuestaDeshacer;
         }
 
@@ -2104,8 +2293,14 @@ public class ValidacionInboundConBackendTests : BunitContext
             Comandos.Add(comando);
             if (Excepcion is { } excepcion)
                 throw excepcion;
+            if (VeredictosDistintos) Respuesta = Result.Exito(Guid.NewGuid());
             if (Respuesta.EsExitoso)
+            {
                 _enVentana[Respuesta.Valor] = (comando.ContratoAccesoId, comando.DocumentoOrigenId);
+                Estados[Respuesta.Valor] = EstadoVeredictoInbound.EnVentana;
+                _vencen[Respuesta.Valor] = reloj.GetUtcNow() + VeredictoInbound.VentanaDeshacer;
+                Registrados.Add(Respuesta.Valor);
+            }
             return Respuesta;
         }
 

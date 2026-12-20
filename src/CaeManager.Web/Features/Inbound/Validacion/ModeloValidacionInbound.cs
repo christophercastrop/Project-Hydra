@@ -220,6 +220,16 @@ public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Exp
 /// </summary>
 public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true);
 
+/// <summary>En qué quedó un veredicto al vencer su plazo de Deshacer, leído del servidor.</summary>
+public enum AplicacionVeredicto
+{
+    /// <summary>No se ha podido leer: no se afirma nada.</summary>
+    SinComprobar,
+    Aplicado,
+    Pendiente,
+    Descartado
+}
+
 public sealed record LoteRegistrado(Guid LoteId, int Documentos, int ParaRevision);
 
 /// <summary>

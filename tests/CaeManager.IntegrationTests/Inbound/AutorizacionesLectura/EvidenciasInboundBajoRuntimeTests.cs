@@ -804,8 +804,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
         await using var cola = AbrirContexto();
         var materializar = CrearMaterializacion(cola, cola, TimeProvider.System);
-        var resultado = await materializar.Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var estado = new ObtenerEstadoVeredictoInboundQueryHandler(new AutorizacionInboundQuePermite(), cola, Alcance(), Usuario(), cola);
+        (await estado.Handle(new(alta.Valor), CancellationToken.None)).Should().Be(EstadoVeredictoInbound.EnVentana);
+        var resultado = await materializar.Handle(new MaterializarVeredictosInboundCommand(alta.Valor), CancellationToken.None);
         resultado.Valor.Should().Be(1);
+        (await estado.Handle(new(alta.Valor), CancellationToken.None)).Should().Be(EstadoVeredictoInbound.Materializado);
 
         await using var lectura = AbrirContexto();
         var veredicto = await lectura.VeredictosInbound.SingleAsync(v => v.Id == alta.Valor);

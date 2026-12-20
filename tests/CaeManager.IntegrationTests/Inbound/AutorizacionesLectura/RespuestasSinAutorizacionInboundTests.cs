@@ -435,7 +435,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(ContratarLineaInboundCommand)] = "Aprovisionamiento por Pagador TALVEG en Stripe, sin identificador de fila Inbound.",
         [typeof(CorregirLineaInboundCommand)] = "Corrige la línea del Tenant de aprovisionamiento por Pagador TALVEG en Stripe.",
         [typeof(DarDeBajaLineaInboundCommand)] = "Da de baja la línea del Tenant de aprovisionamiento sin parámetros.",
-        [typeof(MaterializarVeredictosInboundCommand)] = "Procesa los veredictos vencidos sin recibir identificadores.",
+        [typeof(MaterializarVeredictosInboundCommand)] = "El identificador solo da prioridad entre los candidatos legibles: uno ajeno no se toma, igual que uno inexistente (VeredictosInboundTests).",
         [typeof(DarConsentimientoLecturaCommand)] = "Recibe la versión del texto del consentimiento.",
         [typeof(DarDeAltaEmpresaContratistaCommand)] = "Alta por CIF y razón social.",
         [typeof(ImportarEmpresasContratistasCommand)] = "Importa filas de Empresas por CIF.",

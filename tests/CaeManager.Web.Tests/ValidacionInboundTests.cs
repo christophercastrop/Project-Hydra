@@ -23,6 +23,7 @@ public class ValidacionInboundTests : BunitContext
     private static readonly Guid IdC = Guid.Parse("00000000-0000-0000-0000-00000000000c");
 
     private readonly ServicioFalso _servicio = new();
+    private readonly RelojConPlazos _reloj = new();
 
     public ValidacionInboundTests()
     {
@@ -31,6 +32,7 @@ public class ValidacionInboundTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
         Services.AddScoped<ColaEnCursoValidacion>();
+        Services.AddSingleton<TimeProvider>(_reloj);
     }
 
     private static DocumentoPorValidar Fila(Guid id, string requerimiento, string titular, string empresa, ResultadoLectura lectura, int afectados = 0,
@@ -368,6 +370,30 @@ public class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_comprobar_una_decision_no_se_cancela_la_carga_del_documento_al_que_se_ha_pasado()
+    {
+        // Mutante: releer la cola sin mirar si hay una carga en curso, que quedaba cancelada y la ficha, sin abrir.
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación", "Luis", "Montajes", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(new(Guid.NewGuid(), VeredictoValidacion.Validado));
+        var cut = RenderDetalle(IdA);
+        cut.Find(".vd-acciones .vd-destino input").Change(false);
+        await Pulsar(cut, "Validar");
+        var lectura = new TaskCompletionSource<RespuestaValidacion<DocumentoAValidar>>();
+        _servicio.LecturaPendiente = lectura.Task;
+        cut.Render(p => p.Add(x => x.Id, IdB));
+
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(11)));
+        await cut.WaitForAssertionAsync(() => Services.GetRequiredService<ToastService>().Mensajes
+            .Should().ContainSingle(m => m.Mensaje.EndsWith("La decisión ya está aplicada.")));
+        await cut.InvokeAsync(() => lectura.SetResult(RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdB) with { Requerimiento = "Ficha B" })));
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Ficha B"));
+    }
+
+    [Fact]
     public async Task Sin_avance_al_vencer_Deshacer_se_explica_la_decision_hasta_pasar_al_siguiente_documento()
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
@@ -389,8 +415,10 @@ public class ValidacionInboundTests : BunitContext
 
         navegacion.Uri.Should().Be(inicio);
         cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
-        cut.Find(".vd-acciones [role=status]").TextContent.Should().Contain("Decisión registrada")
-            .And.Contain("se aplicará la próxima vez que se consulte la cola");
+        cut.Find(".vd-acciones [role=status]").TextContent.Trim().Should().Be("Decisión registrada", "todavía no se sabe en qué queda");
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromSeconds(11)));
+        await cut.WaitForAssertionAsync(() => cut.Find(".vd-acciones [role=status]").TextContent.Should()
+            .Contain("Decisión registrada").And.Contain("La decisión ya está aplicada."));
         cut.Find(".vd-acciones a[href='/inbound/validacion']").TextContent.Trim().Should().Be("Volver a Documentos por validar");
         cut.FindAll(".vd-botones button").Should().HaveCount(3).And.OnlyContain(b => b.HasAttribute("disabled"));
         cut.Markup.Should().NotContain("Hoy llevas");
@@ -951,6 +979,8 @@ public class ValidacionInboundTests : BunitContext
             Llamadas.Add("deshacer");
             return Task.FromResult(Veredicto);
         }
+
+        public Task<AplicacionVeredicto> AplicarVencidoAsync(Guid veredictoId) => Task.FromResult(AplicacionVeredicto.Aplicado);
 
         public List<IReadOnlyList<Guid>> IdsDeLote { get; } = [];
 
