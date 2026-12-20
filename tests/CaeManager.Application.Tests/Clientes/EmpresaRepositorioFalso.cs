@@ -19,8 +19,9 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
     /// <summary>F3b-Subcontrata: análogo a <see cref="IdsConCentrosActivos"/> pero para <see cref="TieneTrabajadoresComoSubcontrataAsync"/>.</summary>
     public HashSet<Guid> IdsConTrabajadoresComoSubcontrata { get; } = [];
 
+    /// <summary>Como el filtro global de la base, no devuelve una Empresa de la Papelera.</summary>
     public Task<Empresa?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Empresas.FirstOrDefault(e => e.Id == id));
+        Task.FromResult(Empresas.FirstOrDefault(e => e.Id == id && !e.EstaEliminado));
 
     /// <summary>
     /// De dónde lee <see cref="ListarActualizadasAsync"/>: por defecto, <see cref="Empresas"/>; un arnés que siembra las

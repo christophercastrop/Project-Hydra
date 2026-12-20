@@ -81,6 +81,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Blindaje42.RegistrarRespuestaCertificacionTgssCommandHandler",
         "Blindaje42.SolicitarCertificacionTgssCommandHandler",
 
+        // Centros propios del Tenant TCE (Inbound)
+        "CentrosPropios.CrearCentroPropioCommandHandler",
+
         // Centros
         "Centros.AnadirAliasCentroCommandHandler",
         "Centros.CrearCanalGestionCommandHandler",

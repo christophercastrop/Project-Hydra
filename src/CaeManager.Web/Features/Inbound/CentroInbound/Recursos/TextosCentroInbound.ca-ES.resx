@@ -16,7 +16,7 @@
     <value>Els meus Centres</value>
   </data>
   <data name="SubtituloCentros" xml:space="preserve">
-    <value>Els Centres que reben Empreses contractistes amb un contracte d'accés.</value>
+    <value>Els Centres amb contractes d'accés i els de la teva organització.</value>
   </data>
   <data name="ErrorCargaCentros" xml:space="preserve">
     <value>No s'han pogut carregar els Centres</value>
@@ -266,5 +266,59 @@
   </data>
   <data name="TodasAlDia" xml:space="preserve">
     <value>Totes al dia</value>
+  </data>
+  <data name="AltaCentroAbrir" xml:space="preserve">
+    <value>Crear centre</value>
+  </data>
+  <data name="AltaCentroTitulo" xml:space="preserve">
+    <value>Crear centre</value>
+  </data>
+  <data name="AltaCentroGuardar" xml:space="preserve">
+    <value>Crear centre</value>
+  </data>
+  <data name="AltaCentroCancelar" xml:space="preserve">
+    <value>Cancel·lar</value>
+  </data>
+  <data name="AltaCentroAyuda" xml:space="preserve">
+    <value>Un centre de treball de la teva organització. Després el podràs triar en donar d'alta un contracte d'accés.</value>
+  </data>
+  <data name="AltaCentroNombre" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="AltaCentroCodigo" xml:space="preserve">
+    <value>Codi (opcional)</value>
+  </data>
+  <data name="AltaCentroDireccion" xml:space="preserve">
+    <value>Adreça (opcional)</value>
+  </data>
+  <data name="AltaCentroContacto" xml:space="preserve">
+    <value>Contacte (opcional)</value>
+  </data>
+  <data name="AltaCentroCreado" xml:space="preserve">
+    <value>Centre «{0}» creat.</value>
+  </data>
+  <data name="AltaCentroNombreObligatorio" xml:space="preserve">
+    <value>Escriu el nom del centre.</value>
+  </data>
+  <data name="AltaCentroCampoLargo" xml:space="preserve">
+    <value>El text és massa llarg.</value>
+  </data>
+  <data name="AltaCentroNombreDuplicado" xml:space="preserve">
+    <value>La teva organització ja té un centre amb aquest nom.</value>
+  </data>
+  <data name="AltaCentroSinEmpresa" xml:space="preserve">
+    <value>No hem pogut identificar l'empresa de la teva organització. Revisa'n les dades abans de crear el centre.</value>
+  </data>
+  <data name="AltaCentroNoDisponible" xml:space="preserve">
+    <value>Crear centres propis encara no està disponible per a la teva organització.</value>
+  </data>
+  <data name="AltaCentroError" xml:space="preserve">
+    <value>No s'ha pogut crear el centre. Torna-ho a provar.</value>
+  </data>
+  <data name="SinCentrosPropios" xml:space="preserve">
+    <value>Encara no hi ha centres</value>
+  </data>
+  <data name="SinCentrosCrear" xml:space="preserve">
+    <value>Crea el primer centre de la teva organització per poder donar d'alta un contracte d'accés.</value>
   </data>
 </root>
