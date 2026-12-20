@@ -165,7 +165,7 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
             .ToListAsync(cancellationToken);
         var nombresDeTipos = tiposDeAnteriores.Count == 0
             ? new Dictionary<Guid, string>()
-            : await tiposDocumentoContext.TiposDocumento
+            : await tiposDocumentoContext.TiposDocumento.AsNoTracking()
                 .Where(t => tiposDeAnteriores.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
         var anteriores = tiposDeAnteriores.Count(id =>
