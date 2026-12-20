@@ -32,4 +32,5 @@ AppCollectionVega 55
 AppCollectionBajoRuntime 140
 AppCollectionRetencion 53
 AppCollectionCuentaAMedioActivar 50
-AppCollectionAccesoFisico 60
+# Estimado, sin medir: se añadió el recorrido completo de la demostración de Valida. Sustituir por el p50 en la próxima regeneración.
+AppCollectionAccesoFisico 180
