@@ -7,11 +7,11 @@
     la repite al guardar. Sale después de las dos ventanas obligatorias (términos personales y documentos contractuales), aunque
     no haya ninguna pendiente: son decisiones distintas. Si una se abre después, esta se oculta hasta que se cierre.
     Y va antes que los avisos de la página, como el de contrato nuevo del Inicio: mientras consulta o está abierta, cuenta
-    en el turno (VentanasObligatorias) y ellos esperan. Si su consulta falla, deja de contar; si lo que falla es comprobar
-    lo obligatorio, en esta carga de página no sale ni esta ni los avisos.
+    en el turno (VentanasObligatorias) y ellos esperan. Si su consulta falla, deja de contar; si lo obligatorio falta
+    o no se puede comprobar, sigue contando y lo vuelve a mirar en la siguiente navegación.
 
-    En «Quién lee mis documentos» no se enseña: esa pantalla ya es donde se autoriza. La ruta se mira en cada pintado, así que
-    vale también si la persona llega allí con la consulta o la respuesta en curso. Al salir de ella se vuelve a consultar.
+    En «Quién lee mis documentos» no se enseña, porque esa pantalla ya es donde se autoriza, salvo que la persona llegue allí con
+    su respuesta guardándose: sigue a la vista hasta decir en qué quedó. Al salir de ella se vuelve a consultar.
 
     Se consulta al montarse, en cada navegación (una organización puede acreditarse con la sesión abierta), al cerrarse una
     ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
@@ -62,7 +62,7 @@
     private bool _habiaObligatoria;
     private IAvisoSeleccionRetirada? _avisoRetirada;
 
-    private bool PuedeVerse => !Obligatorias.HayObligatoria && !DondeYaSeAutoriza;
+    private bool PuedeVerse => !Obligatorias.HayObligatoria && (_enviando || _error is not null || !DondeYaSeAutoriza);
 
     private bool DondeYaSeAutoriza => Navegacion.ToBaseRelativePath(Navegacion.Uri).Split('?', '#')[0].Trim('/')
         .Equals("inbound/quien-lee", StringComparison.OrdinalIgnoreCase);
@@ -88,14 +88,7 @@
             Obligatorias.Marcar(this, _porSaber || _enviando || _pendiente is not null, obligatoria: false);
     }
 
-    private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(() =>
-    {
-        if (_desechado)
-            return Task.CompletedTask;
-        // Con una respuesta en curso no se consulta, pero puede haber dejado de tocar enseñarla.
-        StateHasChanged();
-        return ConsultarAsync();
-    });
+    private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(ConsultarAsync);
 
     private void AlCambiarLasVentanas()
     {
@@ -143,12 +136,16 @@
         }
 
         PrimerAccesoTecDto? pendiente;
+        var quedaLoObligatorio = false;
         try
         {
             pendiente = await Mediator.Send(new ObtenerPrimerAccesoTecQuery());
             // Las dos obligatorias van antes; su consulta solo se hace a quien tendría algo que ver aquí.
-            if (pendiente is not null && await Obligatorias.QuedaAlgunaObligatoriaAsync())
-                pendiente = null;
+            if (pendiente is not null)
+            {
+                quedaLoObligatorio = true;
+                quedaLoObligatorio = await Obligatorias.QuedaAlgunaObligatoriaAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -158,9 +155,9 @@
 
         if (generacion != _generacion || _cerrada || _desechado)
             return;
-        _porSaber = false;
-        _pendiente = pendiente;
-        if (pendiente is null)
+        _porSaber = quedaLoObligatorio;
+        _pendiente = quedaLoObligatorio ? null : pendiente;
+        if (_pendiente is null)
             _error = null;
         StateHasChanged();
     }
@@ -223,7 +220,7 @@
 
         if (resultado is null)
         {
-            DecirQueNoConsta("QlResultadoIncierto");
+            _error = Textos["QlResultadoIncierto"];
             return;
         }
 
@@ -239,14 +236,10 @@
         {
             // Cambió la identificación de la Empresa o el texto: se vuelve a leer antes de responder.
             await ConsultarAsync();
-            if (_pendiente is not null && PuedeVerse)
-            {
+            if (_pendiente is null)
+                Toasts.Mostrar(Textos["AuNoGuardado"], TonoToast.Advertencia);
+            else
                 _error = Textos["AuTextoCambiado"];
-                return;
-            }
-
-            _pendiente = null;
-            Toasts.Mostrar(Textos["AuNoGuardado"], TonoToast.Advertencia);
             return;
         }
 
@@ -257,25 +250,12 @@
             : null;
         if (cierre is null)
         {
-            DecirQueNoConsta("AuNoGuardado");
+            _error = Textos["AuNoGuardado"];
             return;
         }
 
         _pendiente = null;
         Toasts.Mostrar(Textos[cierre], TonoToast.Advertencia);
-    }
-
-    /// <summary>En la propia ventana, que sigue abierta; si entretanto ha dejado de verse, en un aviso.</summary>
-    private void DecirQueNoConsta(string clave)
-    {
-        if (PuedeVerse)
-        {
-            _error = Textos[clave];
-            return;
-        }
-
-        _pendiente = null;
-        Toasts.Mostrar(Textos[clave], TonoToast.Advertencia);
     }
 
     public void Dispose()
