@@ -371,7 +371,7 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
 
         var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
 
-        descarte.Should().Contain("no tiene activa la detección");
+        descarte.Should().Contain("no tiene activa la lectura con IA o la detección");
         (await _dbContext.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
     }
 

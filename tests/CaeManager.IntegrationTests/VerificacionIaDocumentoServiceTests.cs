@@ -398,7 +398,7 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
 
         var descarte = await servicio.ProcesarDocumentoAsync(Encargo(documento));
 
-        descarte.Should().Contain("no tiene activa la verificación");
+        descarte.Should().Contain("no tiene activa la lectura con IA o la verificación");
         servicioLlamado.Should().BeFalse();
         (await _dbContext.RevisionesIaDocumento.AnyAsync(r => r.DocumentoId == documento.Id)).Should().BeFalse();
     }

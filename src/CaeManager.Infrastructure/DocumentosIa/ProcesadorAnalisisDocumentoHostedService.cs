@@ -432,7 +432,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
         catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => ReferenceEquals(e.Entity, trabajo)))
         {
             logger.LogWarning(
-                "El trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}) ya no está reclamado por este intento: otro lo recuperó. No se guarda su desenlace.",
+                "El trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}) ya no consta reclamado por este intento. Se conserva el desenlace que hubiera en la fila.",
                 trabajo.Id, trabajo.DocumentoId, tenantId);
             return false;
         }
