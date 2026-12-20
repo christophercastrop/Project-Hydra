@@ -8,14 +8,16 @@ namespace CaeManager.Application.EstadoMaterializado.Frescura;
 /// Implementación en proceso de <see cref="INotificadorEstadoTenant"/>, con el patrón de
 /// <c>NotificadorMensajesTiempoReal</c>: suscripciones por <c>TenantId</c> y publicación solo a las de ese Tenant. Cada
 /// callback va con su propio try/catch: un circuito muerto (pestaña cerrada sin liberar todavía) no impide que el resto
-/// reciba su aviso.
+/// reciba su aviso. Cada callback corre sin el contexto de ejecución de quien publica (<see cref="ContextoDeSuscriptor"/>).
 /// </summary>
 public sealed class NotificadorEstadoTenant(ILogger<NotificadorEstadoTenant>? logger = null) : INotificadorEstadoTenant
 {
     private sealed class Suscripcion(NotificadorEstadoTenant notificador, Guid tenantId, Action<AvisoCambioEstado> alRecibir) : IDisposable
     {
         public Guid TenantId { get; } = tenantId;
-        public Action<AvisoCambioEstado> AlRecibir { get; } = alRecibir;
+        private readonly ContextoDeSuscriptor _contexto = new();
+
+        public void Entregar(AvisoCambioEstado aviso) => _contexto.Ejecutar(() => alRecibir(aviso));
 
         public void Dispose() => notificador.Desuscribir(this);
     }
@@ -44,7 +46,7 @@ public sealed class NotificadorEstadoTenant(ILogger<NotificadorEstadoTenant>? lo
         {
             try
             {
-                suscripcion.AlRecibir(aviso);
+                suscripcion.Entregar(aviso);
             }
             catch (Exception ex)
             {

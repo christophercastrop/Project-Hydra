@@ -1,0 +1,64 @@
+@using CaeManager.Web.Recursos
+@using CaeManager.Web.Services
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject CoordinadorDeRelectura Coordinador
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<AccesoRetirado> Logger
+@inject IStringLocalizer<TextosComunes> Textos
+@inherits CaeManager.Web.Components.IsloteInteractivo
+
+@*
+    La persona ha perdido alcance con la página abierta (CoordinadorDeRelectura). Primero se quita de la vista todo lo demás
+    (la regla de .acceso-retirado en base.css oculta el resto de <body>, sea de la raíz interactiva que sea) y después se
+    vuelve a pedir la página entera. Si esa recarga no llega a producirse (la persona la cancela al salir de un formulario,
+    el navegador no responde), queda este bloqueo con su enlace.
+*@
+<LimiteDeErrores Islote="this">
+@if (Retirado)
+{
+    <div class="acceso-retirado" role="alert" tabindex="-1" @ref="_bloqueo">
+        <EstadoVacio SinIcono="true" Titulo="@Textos["AccesoRetiradoTitulo"]" Descripcion="@Textos["AccesoRetiradoDescripcion"]">
+            <Accion>
+                <Boton Variante="VarianteBoton.Primario" Href="@Destino" data-enhance-nav="false">@Textos["CambiosSinCargarActualizar"]</Boton>
+            </Accion>
+        </EstadoVacio>
+    </div>
+}
+</LimiteDeErrores>
+
+@code {
+    private ElementReference _bloqueo;
+    private bool _recargaPedida;
+
+    private bool Retirado => Coordinador.Situacion == SituacionDeRelectura.Retirado;
+
+    // Sin fragmento: con él, el navegador se desplaza en la misma página en vez de pedirla.
+    private string Destino => Navigation.Uri.Split('#')[0];
+
+    protected override void OnInitialized() => Coordinador.SituacionCambiada += Repintar;
+
+    private void Repintar() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Retirado || _recargaPedida) return;
+        _recargaPedida = true;
+
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/acceso-retirado.js");
+            await modulo.InvokeVoidAsync("bloquear", Textos["AccesoRetiradoTitulo"].Value, _bloqueo);
+        }
+        catch (Exception excepcion) when (excepcion is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+            // El contenido ya está oculto; solo faltan el título de la pestaña y el foco. La recarga se pide igual.
+            Logger.LogWarning("No se pudo completar el bloqueo tras perder alcance ({TipoError}).", excepcion.GetType().Name);
+        }
+
+        Navigation.NavigateTo(Destino, forceLoad: true);
+    }
+
+    public void Dispose() => Coordinador.SituacionCambiada -= Repintar;
+}

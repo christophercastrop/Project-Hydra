@@ -47,12 +47,15 @@ public class CampanaAvisosVisibilidadTests : BunitContext
     private readonly JsConVisibilidad _js = new();
     private readonly ContadorMenuDePrueba _contador = new();
 
+    private readonly LectorDeHuellaDePrueba _huella;
+
     public CampanaAvisosVisibilidadTests()
     {
         Services.AddLocalization();
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         Services.AddSingleton<IAlertaOperativa>(new AlertaNula());
         Services.AddSingleton<ToastService>();
+        _huella = CoordinadorDePrueba.Registrar(Services);
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgerySinToken());
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<TimeProvider>(_reloj);
@@ -100,6 +103,20 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         _contador.Lecturas.Should().Be(0, "sin el enlace de Contratos de acceso no hay suscriptores ni consultas");
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2,
             "arranque (5) + ticks ocultos (0) + tick visible (5) + ticks ocultos (0): un tick con la pestaña oculta no debe leer");
+    }
+
+    [Fact]
+    public void Si_la_persona_ha_perdido_alcance_el_tick_no_consulta()
+    {
+        MontarYEsperarAlReloj();
+        _reloj.Temporizador!.Disparar();
+        Esperar(() => _mediador.Consultas.Count == FuentesPorCarga * 2, "control positivo: con el alcance igual, lee");
+
+        _huella.Huella = _huella.Huella with { SinRecorte = false };
+        _reloj.Temporizador.Disparar();
+        Esperar(() => Services.GetRequiredService<CaeManager.Web.Services.CoordinadorDeRelectura>().Situacion
+            == CaeManager.Web.Services.SituacionDeRelectura.Retirado, "el tick no comprobó el alcance");
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2);
     }
 
     [Fact]

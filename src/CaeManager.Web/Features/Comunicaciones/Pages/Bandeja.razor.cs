@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Comunicaciones;
@@ -74,6 +75,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     [Inject] private DirectorioUsuariosTenant DirectorioUsuarios { get; set; } = default!;
     [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> TextosComunesPagina { get; set; } = default!;
     [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Comunicaciones.Recursos.TextosErroresConversaciones> ErroresTextos { get; set; } = default!;
+    [Inject] private CoordinadorDeRelectura Coordinador { get; set; } = default!;
     [Inject] private ILogger<Bandeja> Logger { get; set; } = default!;
     [Inject] private IOptions<ComunicacionesOptions> OpcionesComunicaciones { get; set; } = default!;
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
@@ -218,13 +220,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private async Task RefrescarPlazosAsync()
     {
-        using var reloj = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using var reloj = new PeriodicTimer(TimeSpan.FromMinutes(1), Reloj);
         try
         {
             while (await reloj.WaitForNextTickAsync(_ciclo.Token))
                 await InvokeAsync(async () =>
                 {
-                    if (_vista != "personal") await CargarListaAsync();
+                    if (_vista != "personal")
+                    {
+                        Coordinador.AnotarAviso();
+                        await RelecturaSinPedirla.PedirAsync();
+                    }
+
                     StateHasChanged();
                 });
         }
@@ -597,7 +604,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // una suscripción, y su oyente de la retirada, que nadie soltaría hasta el cierre del circuito.
         if (_ciclo.IsCancellationRequested)
             return;
-        _suscripcionTiempoReal = SuscripcionMensajesDelTenantActual.Abrir(Notificador, TenantActual, AlRecibirMensajeAsync);
+        _suscripcionTiempoReal = SuscripcionMensajesDelTenantActual.Abrir(Notificador, TenantActual, Coordinador, AlRecibirMensajeAsync);
 
         if (_vista == "personal")
             await CargarBuzonPersonalAsync();
@@ -935,6 +942,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     public async ValueTask DisposeAsync()
     {
         _suscripcionTiempoReal?.Dispose();
+        _relecturaSinPedirla?.Liberar();
 
         // Antes de soltar nada más: cancelar lo que siga en vuelo. Cancelar y
         // liberar aquí es el equivalente asíncrono del IDisposable del patrón
@@ -960,25 +968,63 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>Llega desde el hilo del job de fondo — todo lo que toque estado del componente va dentro de InvokeAsync.</summary>
     private Task AlRecibirMensajeAsync(MensajeWhatsAppRecibidoEvent aviso) =>
-        InvokeAsync(async () =>
+        InvokeAsync(() =>
         {
+            _hayMensajesSinRevisar = true;
+            return RelecturaSinPedirla.PedirAsync();
+        });
+
+    /// <summary>Lo que se relee sin que la persona lo pida: un mensaje que llega y el minuto de los plazos.</summary>
+    private RelecturaAutomatica RelecturaSinPedirla => _relecturaSinPedirla ??= new(Coordinador, ReleerSinPedirloAsync, ex =>
+        Logger.LogWarning("No se pudo refrescar Comunicaciones sin pedirlo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex)));
+
+    private RelecturaAutomatica? _relecturaSinPedirla;
+    private bool _hayMensajesSinRevisar;
+
+    private async Task ReleerSinPedirloAsync()
+    {
+        var hayMensajes = _hayMensajesSinRevisar;
+        _hayMensajesSinRevisar = false;
+        await CargarListaAsync();
+        // Refresco ligero: NO pasa por SeleccionarConversacionAsync para no perder lo que el Gestor CAE esté escribiendo a mitad
+        // de una respuesta cuando llega un mensaje nuevo.
+        if (hayMensajes) await RevisarHiloAbiertoAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Con cualquier mensaje se vuelve a leer el hilo abierto, aunque sea de otro: varios avisos juntos hacen una sola vuelta y
+    /// no se guarda de quién era cada uno. La recarga, que pinta el esqueleto y desmonta la respuesta, solo se hace si cambió.
+    /// </summary>
+    private async Task RevisarHiloAbiertoAsync()
+    {
+        if (_conversacionSeleccionadaId is not { } id) return;
+        ConversacionDetalleDto? actual = null;
+        if (!_cargandoDetalle && _detalle is { } enPantalla && enPantalla.Id == id)
+        {
+            var apertura = _aperturaVigente;
+            // Lo que depende del Cliente empresarial espera ya a esta lectura (ContextoConfirmadoAsync): puede descubrir otro.
+            _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                await CargarListaAsync();
-                // Refresco ligero: NO pasa por SeleccionarConversacionAsync
-                // para no perder lo que el gestor esté escribiendo a mitad
-                // de una respuesta cuando llega un mensaje nuevo.
-                if (aviso.ConversacionId == _conversacionSeleccionadaId)
-                    await CargarDetalleAsync();
-                StateHasChanged();
+                actual = await Mediator.Send(new ObtenerConversacionPorIdQuery(id), _ciclo.Token);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Logger.LogWarning(
-                    "No se pudo refrescar la bandeja al recibir un aviso de tiempo real. Conversación {ConversacionId}. {Diagnostico}",
-                    aviso.ConversacionId, DiagnosticoExcepcion.Describir(ex));
+                // La repite la recarga de abajo, que registra el fallo y lo dice.
             }
-        });
+
+            if (apertura != _aperturaVigente
+                || (actual is not null && JsonSerializer.Serialize(actual) == JsonSerializer.Serialize(enPantalla)))
+            {
+                // Si entretanto empezó una carga, la termina ella.
+                if (!_cargandoDetalle) TerminarRecargaDetalle();
+                return;
+            }
+        }
+
+        await CargarDetalleDesdeAsync(actual);
+    }
 
     /// <summary>
     /// Re-sincroniza los filtros con la URL en navegaciones posteriores
@@ -1873,7 +1919,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     // Un único acceso a ese campo del detalle para el contexto: deuda terminológica heredada (Empresa.Id en posición de Cliente empresarial).
     private static Guid? ClienteDelDetalle(ConversacionDetalleDto detalle) => detalle.ClienteId;
 
-    private async Task CargarDetalleAsync()
+    private Task CargarDetalleAsync() => CargarDetalleDesdeAsync(null);
+
+    /// <param name="leido">El hilo abierto, si quien llama lo acaba de leer; si no, se lee aquí.</param>
+    private async Task CargarDetalleDesdeAsync(ConversacionDetalleDto? leido)
     {
         if (_conversacionSeleccionadaId is not { } id) return;
 
@@ -1885,7 +1934,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         try
         {
-            var detalle = await Mediator.Send(new ObtenerConversacionPorIdQuery(id), _ciclo.Token);
+            var detalle = leido ?? await Mediator.Send(new ObtenerConversacionPorIdQuery(id), _ciclo.Token);
 
             // Guarda de carga vigente: el detalle de un hilo que el gestor ya
             // no tiene abierto no puede sobrescribir el que sí. Sin esto, abrir

@@ -65,6 +65,7 @@ public partial class Trabajador360Gen2Tests
         var notificador = new NotificadorEstadoTenant();
         var cache = new CacheEstadoCircuito(new UsuarioDelCircuito(), new TenantDelCircuito(), new VersionDelTenantLeido(), notificador);
         Services.AddScoped(_ => cache);
+        CoordinadorDePrueba.Registrar(Services);
         var mediador = Registrar(new MediatorFalso());
         mediador.Detalles[id] = Detalle(id, "Javier", "Salas Moreno");
         mediador.Centros[id] = [];
@@ -124,6 +125,7 @@ public partial class Trabajador360Gen2Tests
         var notificador = new NotificadorEstadoTenant();
         var cache = new CacheEstadoCircuito(new UsuarioDelCircuito(), new TenantDelCircuito(), new VersionDelTenantLeido(), notificador);
         Services.AddScoped(_ => cache);
+        CoordinadorDePrueba.Registrar(Services);
         var mediador = Registrar(new MediatorFalso());
         mediador.Detalles[id] = Detalle(id, "Javier", "Salas Moreno");
         mediador.Centros[id] = [];

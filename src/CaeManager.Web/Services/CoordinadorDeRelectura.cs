@@ -1,0 +1,269 @@
+using CaeManager.Application.Common;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+
+namespace CaeManager.Web.Services;
+
+/// <summary>En qué situación está lo que enseña el circuito respecto del alcance de la persona.</summary>
+public enum SituacionDeRelectura
+{
+    /// <summary>La última comprobación salió bien, o todavía no ha hecho falta ninguna.</summary>
+    AlDia,
+
+    /// <summary>No se pudo comprobar el alcance: se conserva lo que había y se dice, hasta que se recargue la página.</summary>
+    SinCargar,
+
+    /// <summary>La persona ha perdido alcance o selección: no se relee nada más en este circuito.</summary>
+    Retirado
+}
+
+/// <summary>
+/// El único paso, en cada circuito, entre lo que pide una relectura que la persona no ha pedido (un cambio de estado
+/// documental, un mensaje, un reloj) y la relectura. Guarda la <see cref="HuellaDeAlcance"/> con la que se pintó y, antes de
+/// cada relectura, la vuelve a calcular sin memoria:
+/// <list type="bullet">
+/// <item>igual o mayor: se guarda la nueva y se relee;</item>
+/// <item>menor: no se relee y la página entera se vuelve a pedir (<c>AccesoRetirado</c>);</item>
+/// <item>sin poder calcularla: no se relee y se avisa (<c>BandaCambiosSinCargar</c>), sin reintentos.</item>
+/// </list>
+///
+/// <para>
+/// <b>Un alcance calculado antes de un aviso no vale para releer por él.</b> Cada aviso se anota al recibirlo
+/// (<see cref="AnotarAviso"/>) y la comprobación solo sirve si no ha llegado otro desde que empezó. Varias pantallas con el
+/// mismo aviso comparten la comprobación.
+/// </para>
+///
+/// <para>
+/// Límites: una relectura ya empezada puede terminar de pintarse con el alcance que tenía; el aviso siguiente o un reloj lo
+/// detectan. Lo que pide la propia persona sigue con el alcance memoizado de siempre (60 s como máximo).
+/// </para>
+/// </summary>
+public sealed class CoordinadorDeRelectura : IDisposable
+{
+    private readonly ILectorHuellaDeAlcance _lector;
+    private readonly PuertaAccesoDatos _puerta;
+    private readonly ILogger<CoordinadorDeRelectura> _registro;
+    private readonly IAvisoSeleccionRetirada? _avisoRetirada;
+    private readonly SemaphoreSlim _turno = new(1, 1);
+    private readonly object _cerrojo = new();
+    private HuellaDeAlcance? _huella;
+    private SituacionDeRelectura _situacion;
+    private long _avisos;
+    private long _avisosComprobados = -1;
+    private bool _comprobacionValida;
+
+    public CoordinadorDeRelectura(
+        ILectorHuellaDeAlcance lector, PuertaAccesoDatos puerta, ITenantActual tenantActual, ILogger<CoordinadorDeRelectura> registro)
+    {
+        _lector = lector;
+        _puerta = puerta;
+        _registro = registro;
+        _avisoRetirada = tenantActual as IAvisoSeleccionRetirada;
+        if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
+    }
+
+    public SituacionDeRelectura Situacion
+    {
+        get { lock (_cerrojo) return _situacion; }
+    }
+
+    /// <summary>Cambió <see cref="Situacion"/>. Corre en el hilo de quien la cambia, no en el despachador del componente.</summary>
+    public event Action? SituacionCambiada;
+
+    /// <summary>Cuántos avisos se han anotado.</summary>
+    public long AvisosAnotados => Volatile.Read(ref _avisos);
+
+    /// <summary>Ha llegado un aviso, o le toca a un reloj. Se llama al recibirlo, antes de esperar nada.</summary>
+    public void AnotarAviso() => Interlocked.Increment(ref _avisos);
+
+    /// <summary>
+    /// Guarda la huella con la que se va a pintar, al abrir el circuito. Si no se puede calcular, el primer aviso no tendrá
+    /// con qué comparar y la página lo dirá en vez de releer.
+    /// </summary>
+    public async Task GuardarHuellaInicialAsync()
+    {
+        await _turno.WaitAsync();
+        try
+        {
+            _huella ??= await _lector.LeerAsync(descartarMemoria: false);
+        }
+        catch (Exception excepcion)
+        {
+            if (!_puerta.Cerrada) RegistrarFallo(excepcion);
+        }
+        finally
+        {
+            _turno.Release();
+        }
+    }
+
+    /// <summary>
+    /// Comprueba el alcance y, si no ha menguado, llama a <paramref name="releer"/>. Un fallo de la comprobación no sale de
+    /// aquí; uno de <paramref name="releer"/>, sí.
+    /// </summary>
+    /// <returns>Si se ha releído.</returns>
+    public async Task<bool> ReleerAsync(Func<Task> releer)
+    {
+        ArgumentNullException.ThrowIfNull(releer);
+        do
+        {
+            if (!await ComprobarAsync()) return false;
+        }
+        // Entre el fin de la comprobación y este punto, ya en el despachador, puede haber llegado otro aviso.
+        while (Volatile.Read(ref _avisosComprobados) != AvisosAnotados);
+
+        if (Situacion == SituacionDeRelectura.Retirado) return false;
+        await releer();
+        return true;
+    }
+
+    private async Task<bool> ComprobarAsync()
+    {
+        await _turno.WaitAsync();
+        try
+        {
+            while (Situacion != SituacionDeRelectura.Retirado)
+            {
+                var avisos = AvisosAnotados;
+                if (_avisosComprobados == avisos) return _comprobacionValida;
+
+                var valida = await CompararAsync();
+                if (avisos != AvisosAnotados) continue;
+
+                _comprobacionValida = valida;
+                Volatile.Write(ref _avisosComprobados, avisos);
+                return valida;
+            }
+
+            return false;
+        }
+        finally
+        {
+            _turno.Release();
+        }
+    }
+
+    private async Task<bool> CompararAsync()
+    {
+        if (_huella is not { } anterior)
+        {
+            Pasar(SituacionDeRelectura.SinCargar);
+            return false;
+        }
+
+        HuellaDeAlcance actual;
+        try
+        {
+            actual = await _lector.LeerAsync(descartarMemoria: true);
+        }
+        catch (Exception excepcion)
+        {
+            // El circuito se cierra: ni es un fallo ni hay a quién decírselo.
+            if (_puerta.Cerrada) return false;
+            RegistrarFallo(excepcion);
+            Pasar(SituacionDeRelectura.SinCargar);
+            return false;
+        }
+
+        if (!actual.CubreA(anterior))
+        {
+            Pasar(AlPerderAlcanceDesde(anterior));
+            return false;
+        }
+
+        _huella = actual;
+        return true;
+    }
+
+    /// <summary>
+    /// La página solo se recarga sola desde una huella que estaba autorizada: si ya se pintó sin autorización, o no se sabe,
+    /// recargar sola podría repetirse sin fin.
+    /// </summary>
+    private static SituacionDeRelectura AlPerderAlcanceDesde(HuellaDeAlcance? anterior) =>
+        anterior is { Autorizada: true } ? SituacionDeRelectura.Retirado : SituacionDeRelectura.SinCargar;
+
+    /// <summary>El ciclo del circuito retiró la selección.</summary>
+    private void AlRetirarseLaSeleccion(Guid retirado) => Pasar(AlPerderAlcanceDesde(_huella));
+
+    /// <summary>La situación solo empeora: se sale de ella recargando la página, que abre otro circuito.</summary>
+    private void Pasar(SituacionDeRelectura situacion)
+    {
+        lock (_cerrojo)
+        {
+            if (situacion <= _situacion) return;
+            _situacion = situacion;
+        }
+
+        SituacionCambiada?.Invoke();
+    }
+
+    // Solo el tipo: el mensaje puede llevar datos de la consulta.
+    private void RegistrarFallo(Exception excepcion) =>
+        _registro.LogWarning("No se pudo calcular el alcance del circuito ({TipoError}); no se relee.", excepcion.GetType().Name);
+
+    public void Dispose()
+    {
+        if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
+    }
+}
+
+/// <summary>
+/// Guarda la huella antes de pintar el primer componente. Va después de <see cref="RevalidacionCircuitoActivoHandler"/>, que
+/// fija la selección del circuito mientras hay <c>HttpContext</c>.
+/// </summary>
+public sealed class HuellaDelCircuitoHandler(CoordinadorDeRelectura coordinador) : CircuitHandler
+{
+    public override int Order => 1;
+
+    public override Task OnCircuitOpenedAsync(Circuit circuit, CancellationToken cancellationToken) =>
+        coordinador.GuardarHuellaInicialAsync();
+}
+
+/// <summary>
+/// Las relecturas que una pantalla no ha pedido, de una en una y siempre por el <see cref="CoordinadorDeRelectura"/>. Lo que
+/// llega durante una deja pendiente una sola vuelta más, que se hace también si la anterior falló. Corre en el despachador del
+/// componente: un solo hilo lógico, sin cerrojo.
+/// </summary>
+public sealed class RelecturaAutomatica(CoordinadorDeRelectura coordinador, Func<Task> releer, Action<Exception> registrarFallo)
+{
+    private bool _enCurso;
+    private bool _pendiente;
+    private volatile bool _liberada;
+
+    public void Liberar() => _liberada = true;
+
+    public async Task PedirAsync()
+    {
+        if (_liberada) return;
+        if (_enCurso)
+        {
+            _pendiente = true;
+            return;
+        }
+
+        _enCurso = true;
+        try
+        {
+            do
+            {
+                _pendiente = false;
+                try
+                {
+                    await coordinador.ReleerAsync(() => _liberada ? Task.CompletedTask : releer());
+                }
+                catch (OperationCanceledException)
+                {
+                    // La pantalla se retiró mientras releía.
+                }
+                catch (Exception excepcion)
+                {
+                    registrarFallo(excepcion);
+                }
+            }
+            while (_pendiente && !_liberada);
+        }
+        finally
+        {
+            _enCurso = false;
+        }
+    }
+}

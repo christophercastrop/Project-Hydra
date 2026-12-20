@@ -45,6 +45,7 @@ public class CampanaAvisosCircuitoTests : BunitContext
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         Services.AddSingleton<IAlertaOperativa>(_alertas);
         Services.AddSingleton<ToastService>();
+        CoordinadorDePrueba.Registrar(Services);
         Services.AddSingleton<ILogger<ExcepcionDeCircuitoDesconectado>>(_logger);
         // La campana toma el token al montarse: lo lleva el POST que abre un Tenant recién aceptado como apoyo.
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgerySinToken());

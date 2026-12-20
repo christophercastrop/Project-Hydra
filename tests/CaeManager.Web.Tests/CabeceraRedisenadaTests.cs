@@ -60,6 +60,7 @@ public class CabeceraRedisenadaTests : BunitContext
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgeryFalso());
         Services.AddSingleton<ILogger<MenuUsuario>>(NullLogger<MenuUsuario>.Instance);
         Services.AddScoped<ContextoMarcoDelAmbito>();
+        CoordinadorDePrueba.Registrar(Services);
         // SelectorIdioma (dentro de MenuUsuario) consulta si hay una Sesión Privilegiada seleccionada.
         Services.AddSingleton<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada>(new CoordenadaSesionPrivilegiadaDePrueba(false));
     }

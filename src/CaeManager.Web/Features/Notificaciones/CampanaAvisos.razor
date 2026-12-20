@@ -33,6 +33,7 @@
 @inject AntiforgeryStateProvider AntiforgeryStateProvider
 @inject IJSRuntime JS
 @inject IServiceProvider ProveedorDeServicios
+@inject CaeManager.Web.Services.CoordinadorDeRelectura Coordinador
 @inherits CaeManager.Web.Components.IsloteInteractivo
 
 @*
@@ -440,9 +441,11 @@
         // La resolución en curso ya recarga al terminar. Las pestañas ocultas esperan al siguiente ciclo visible.
         if (_enCurso is not null || await PaginaOcultaAsync()) return;
 
+        // El reloj también relee sin que nadie lo pida: pasa por la misma comprobación del alcance que un aviso.
+        Coordinador.AnotarAviso();
         try
         {
-            await CargarAsync();
+            if (!await Coordinador.ReleerAsync(CargarAsync)) return;
         }
         catch (Exception ex) when (EsFalloDeCarga(ex))
         {
