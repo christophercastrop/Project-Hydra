@@ -666,9 +666,9 @@ jobs:
   # agotó el techo de 60 del bloque 2 de E2E. Medido ese día en 48 runs: 342 de
   # 343 descargas tardaron 65 s o menos; la otra es esa. El primer intento lleva
   # continue-on-error para que el segundo pueda correr; el segundo no, así que
-  # si también falla, el job queda en rojo y no se extrae nada. La acción
-  # comprueba el digest en los dos (digest-mismatch: error, su valor por
-  # defecto). Va escrito en cada job porque un paso de una acción compuesta no
+  # si también falla, el job queda en rojo y no se extrae nada (el rojo de k6
+  # no bloquea el run: ese job ya era informativo). La acción comprueba el
+  # digest en los dos (digest-mismatch: error, su valor por defecto). Va escrito en cada job porque un paso de una acción compuesta no
   # admite timeout-minutes. Lo vigila DescargaAcotadaEnCiTests.
   compilacion-compartida:
     name: Compilación compartida (integración, E2E y k6)

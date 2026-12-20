@@ -16,6 +16,9 @@ public class DescargaAcotadaEnCiTests
 
     private static readonly Regex InicioDePaso = new(@"^\s*- [a-z-]+:", RegexOptions.Compiled);
 
+    private static readonly Regex EsperaALaCompilacion =
+        new(@"^(needs:.*\bcompilacion-compartida\b|- compilacion-compartida$)", RegexOptions.Compiled);
+
     [Fact]
     public void Cada_descarga_de_la_compilacion_compartida_tiene_limite_y_un_reintento_que_puede_fallar()
     {
@@ -25,13 +28,17 @@ public class DescargaAcotadaEnCiTests
 
         extracciones.Should().HaveCount(3, "la usan integración, E2E y k6; un consumidor nuevo se añade aquí");
         pasos.SelectMany(p => p).Count(l => l == Artefacto).Should().Be(extracciones.Count * 2,
-            "nadie la descarga fuera de los dos intentos que preceden a su extracción");
+            "nadie pide ese artefacto fuera de los dos intentos que preceden a su extracción");
+        // Un consumidor que la descargara con otra forma (pattern, sin name) necesita igualmente esperar a ese job.
+        File.ReadAllLines(RutaDelWorkflow()).Select(l => l.Trim())
+            .Count(l => EsperaALaCompilacion.IsMatch(l)).Should().Be(extracciones.Count,
+                "solo esos jobs dependen de la compilación compartida; otro tiene que acotar también su descarga");
 
         foreach (var i in extracciones)
         {
             pasos[i].Should().Equal(
                 ["- name: Extraer compilación compartida", "run: tar -xf compilacion-compartida.tar"],
-                "con «if» o «continue-on-error», la extracción seguiría tras dos descargas fallidas");
+                "un «if» con always() extraería tras dos descargas fallidas, y «continue-on-error» toleraría una extracción rota");
             SinVersion(pasos[i - 2]).Should().Equal(
             [
                 "- name: Descargar compilación compartida",
@@ -62,7 +69,7 @@ public class DescargaAcotadaEnCiTests
     private static List<List<string>> Pasos()
     {
         var pasos = new List<List<string>>();
-        foreach (var linea in File.ReadAllLines(Path.Combine(RaizDelRepositorio(), ".github", "workflows", "ci.yml")))
+        foreach (var linea in File.ReadAllLines(RutaDelWorkflow()))
         {
             var texto = linea.Trim();
             if (texto.Length == 0 || texto.StartsWith('#'))
@@ -75,6 +82,9 @@ public class DescargaAcotadaEnCiTests
 
         return pasos;
     }
+
+    private static string RutaDelWorkflow() =>
+        Path.Combine(RaizDelRepositorio(), ".github", "workflows", "ci.yml");
 
     private static string RaizDelRepositorio()
     {
