@@ -72,7 +72,7 @@ public class LecturasDeConsultaSinRastreoTests
             using System.Linq;
             using Microsoft.EntityFrameworkCore;
             using CaeManager.Domain.Centros;
-            class Sonda(IQueryable<Centro> centros)
+            class Sonda(IQueryable<Centro> centros, System.Collections.Generic.List<Centro> cargados)
             {
                 async System.Threading.Tasks.Task M()
                 {
@@ -97,6 +97,7 @@ public class LecturasDeConsultaSinRastreoTests
                     var enMemoria = await centros.AsNoTracking().ToListAsync();
                     _ = enMemoria.Where(c => c.Nombre != "").ToList();
                     _ = enMemoria.First();
+                    _ = cargados.Where(c => c.Nombre != "").ToList();
                     _ = await centros.Select(c => centros.Where(o => o.Id == c.Id).First().Nombre).ToListAsync();
                 }
             }
