@@ -142,6 +142,29 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
+    public async Task Un_aviso_ya_entregado_no_se_atiende_si_la_seleccion_se_retira_antes_de_su_turno()
+    {
+        var seleccion = new SeleccionQueSeRetira();
+        Services.AddScoped<ITenantActual>(_ => seleccion);
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
+
+        // Con el despachador ocupado, el aviso queda en la cola; la selección se retira antes de que le toque.
+        var aviso = Task.CompletedTask;
+        await cut.InvokeAsync(() =>
+        {
+            var entrega = new Thread(() => aviso = llegar());
+            entrega.Start();
+            entrega.Join();
+            aviso.IsCompleted.Should().BeFalse("el aviso espera su turno");
+            seleccion.Retirar();
+        });
+        await aviso;
+
+        alcance.Invalidaciones.Should().Be(0);
+        cut.Markup.Should().NotContain(Posterior);
+    }
+
+    [Fact]
     public async Task Si_la_seleccion_se_retira_con_una_lectura_en_vuelo_su_respuesta_no_se_pinta()
     {
         var seleccion = new SeleccionQueSeRetira();
@@ -172,6 +195,7 @@ public partial class ComunicacionesGen2Tests
         cut.Markup.Should().NotContain(Posterior).And.NotContain("persona.nueva@ejemplo.test");
         CambiosSinCargar(cut).Should().BeEmpty("denegar no es un fallo");
     }
+
     [Fact]
     public async Task El_hilo_se_lee_pegado_a_la_comprobacion_y_antes_que_la_lista()
     {

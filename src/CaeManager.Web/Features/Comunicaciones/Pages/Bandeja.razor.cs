@@ -985,9 +985,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool RefrescoPendiente => _listaAlDia < _ultimoRefresco || HiloAtrasado;
 
     /// <summary>Un refresco falló y lo que trae sigue sin leerse: la pantalla lo dice hasta que una lectura correcta lo cubre.</summary>
-    private bool CambiosDeLaBandejaSinCargar => _refrescoFallido && RefrescoPendiente;
+    private bool RefrescoSinCargar => _refrescoFallido && RefrescoPendiente;
 
-    private Task ActualizarBandejaAsync() => RefrescarSinPedirloAsync(delHiloAbierto: false);
+    private Task ActualizarMensajesAsync() => RefrescarSinPedirloAsync(delHiloAbierto: false);
 
     /// <summary>
     /// Pide un refresco. Uno solo los atiende: lo que llega mientras tanto se lee al terminar, también si la lectura falló. Lo que
@@ -1046,7 +1046,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         catch (Exception ex)
         {
             if (_ciclo.IsCancellationRequested) return;
-            Logger.LogWarning("No se pudo refrescar la bandeja sin que lo pidiera la persona. {Diagnostico}",
+            Logger.LogWarning("No se pudieron refrescar los mensajes sin que lo pidiera la persona. {Diagnostico}",
                 DiagnosticoExcepcion.Describir(ex));
             if (!DescartarRefrescosDeOtraSeleccion()) _refrescoFallido = true;
         }
