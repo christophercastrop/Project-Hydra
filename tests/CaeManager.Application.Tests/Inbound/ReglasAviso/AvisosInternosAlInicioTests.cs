@@ -280,7 +280,7 @@ public sealed class AvisosInternosAlInicioTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Con_cien_Centros_el_resumen_solo_lee_su_procedencia_o_declara_la_cota(bool procedeDeUno)
+    public async Task Con_cien_Centros_el_resumen_lee_toda_su_procedencia_en_un_lote(bool procedeDeUno)
     {
         _datos.Cartera = new AlcanceDatosServiceFalso();
         for (var i = 0; i < 99; i++)
@@ -288,8 +288,68 @@ public sealed class AvisosInternosAlInicioTests
         Entregar(resumen: true, origenes: procedeDeUno ? [_centro] : _datos.Catalogo.Select(c => c.Id).ToArray());
         var pagina = await ConsultarAsync();
         pagina.Elementos.Should().ContainSingle().Which.Centro.Should().Be("Nave");
-        pagina.LecturaIncompleta.Should().Be(!procedeDeUno);
-        _datos.CentrosConsultados.Should().HaveCount(procedeDeUno ? 1 : 32);
+        pagina.LecturaIncompleta.Should().BeFalse();
+        _datos.CentrosConsultados.Should().HaveCount(procedeDeUno ? 1 : 100);
+        _datos.LotesConsultados.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(32, true)]
+    [InlineData(33, true)]
+    [InlineData(33, false)]
+    public async Task El_ultimo_Centro_por_nombre_aporta_el_vencido_solo_con_C1_activa(int cuantos, bool activa)
+    {
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        _datos.CaducidadesActivas = activa;
+        for (var i = 1; i < cuantos; i++)
+        {
+            var id = Guid.NewGuid();
+            _datos.Catalogo.Add(new() { Id = id, Nombre = $"Centro {i:D2}" });
+            Entregar(centro: id, origenes: [id]);
+        }
+        Entregar(dias: -1, venceEn: 0, origenes: [_centro]);
+
+        var pagina = await ConsultarAsync();
+
+        _datos.LotesConsultados.Should().Be(1);
+        _datos.CentrosConsultados.Should().HaveCount(activa ? cuantos : cuantos - 1);
+        pagina.LecturaIncompleta.Should().BeFalse();
+        pagina.TotalElementos.Should().Be(activa ? cuantos : cuantos - 1);
+        var esperados = Enumerable.Range(1, activa ? 9 : 10).Select(i =>
+            new AvisoInternoAlInicioDto(EstadoParaAvisoInbound.PendienteDeValidar, $"Centro {i:D2}", Dia)).ToList();
+        if (activa)
+            esperados.Insert(0, new(EstadoParaAvisoInbound.Vencido, "Nave", Dia.AddDays(-1), Dia.AddDays(-1)));
+        pagina.Elementos.Should().Equal(esperados);
+    }
+
+    [Fact]
+    public async Task Una_revocacion_durante_el_lote_excluye_el_Centro_del_resumen_y_del_total()
+    {
+        var otro = Guid.NewGuid();
+        _datos.Catalogo.Add(new() { Id = otro, Nombre = "Almacén" });
+        _datos.Cartera = new AlcanceDatosServiceFalso();
+        _datos.ClientesEmpresariales = [_centro, otro];
+        Entregar(resumen: true, origenes: [_centro, otro]);
+        Entregar(centro: otro, origenes: [otro]);
+        _datos.AlLeerLote = () => _datos.ClientesEmpresariales = [_centro];
+
+        var pagina = await ConsultarAsync();
+
+        _datos.CentrosConsultados.Should().Equal(otro, _centro);
+        pagina.Elementos.Should().Equal(new AvisoInternoAlInicioDto(null, "Nave", Dia));
+        pagina.TotalElementos.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_fallo_comun_se_comunica_sin_reintentos_por_Centro()
+    {
+        Entregar();
+        _datos.AlLeerLote = () => throw new InvalidOperationException();
+        var pagina = await ConsultarAsync();
+        pagina.Error.Should().BeTrue();
+        pagina.LecturaIncompleta.Should().BeFalse();
+        pagina.Elementos.Should().BeEmpty();
+        _datos.LotesConsultados.Should().Be(1);
     }
 
     [Fact]

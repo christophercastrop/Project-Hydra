@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -11,6 +12,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -430,6 +432,35 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         })
             .Where(e => e.Pendientes.Count + e.Avisos.Count > 0)
             .Should().BeEquivalentTo(uno.Reclamacion.EmpresasContratistas, opciones => opciones.WithStrictOrdering());
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(200)]
+    public async Task La_valoracion_de_avisos_del_Inicio_hace_doce_consultas_por_lote(int cantidad)
+    {
+        // Todos salvo el Centro mayor tienen dos contratos. La selección queda fuera de la medida.
+        var codigos = Enumerable.Range(1, cantidad / 2).Select(PerfilVolumenInbound.CodigoDelCentro).ToArray();
+        var consultas = new List<string>();
+        await using var db = ContextoTce(consultas);
+        var contratos = await (from contrato in db.ContratosAcceso
+                               join centro in db.Centros on contrato.CentroId equals centro.Id
+                               where centro.CodigoCentro != null && codigos.Contains(centro.CodigoCentro)
+                               select new CentroDeAvisosInbound(centro.Id, contrato.ClienteEmpresarialId)).ToListAsync();
+        contratos.Should().HaveCount(cantidad);
+        var centros = contratos.Distinct().ToArray();
+        centros.Should().HaveCount(cantidad / 2);
+
+        consultas.Clear();
+        var lote = await new ReglasAvisoInboundRepository(db).HechosDeCentrosAsync(
+            fixture.Siembra.TenantTceId, centros, DateTime.UtcNow, CancellationToken.None);
+
+        Publicar($"Avisos del Inicio con {cantidad} contratos en {centros.Length} Centros, {consultas.Count} consultas EF.");
+        lote.Keys.Should().BeEquivalentTo(centros.Select(c => c.CentroId));
+        lote.Values.SelectMany(h => h).Should().NotBeEmpty();
+        // Contratos, cuatro lecturas de capas, cuatro de exigencias y tres de hechos.
+        // El perfil no siembra entradas tipadas en el índice de pendientes que obliguen a consultar la auditoría.
+        consultas.Should().HaveCount(12);
     }
 
     private async Task<(long[] Milisegundos, int Filas)> MedirAsync(Func<CaeManagerDbContext, Task<int>> ejecutar,

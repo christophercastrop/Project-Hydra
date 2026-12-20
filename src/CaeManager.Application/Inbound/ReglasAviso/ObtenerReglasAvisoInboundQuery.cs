@@ -40,8 +40,8 @@ public interface IReglasAvisoInboundRepository
         Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken);
     Task<bool> CaducidadesDelTenantActualAsync(CancellationToken cancellationToken);
     Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken);
-    Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
-        Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken);
+    Task<Dictionary<Guid, List<HechoParaAvisoInbound>>> HechosDeCentrosAsync(
+        Guid tenantId, IReadOnlyList<CentroDeAvisosInbound> centros, DateTime ahoraUtc, CancellationToken cancellationToken);
     IQueryable<CambioReglaAvisoDto> Cambios { get; }
     Task<ReglaAvisoTenantInbound?> ObtenerParaEditarAsync(Guid id, CancellationToken cancellationToken);
     void Agregar(ReglaAvisoTenantInbound regla);

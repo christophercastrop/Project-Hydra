@@ -57,9 +57,9 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
     public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) =>
         AvisosInboundRepository.CaducidadesActivasAsync(dbContext, tenantId, cancellationToken);
 
-    public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
-        Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken) =>
-        HechosAvisosInbound.LeerAsync(dbContext, tenantId, centro, ahoraUtc, cancellationToken);
+    public Task<Dictionary<Guid, List<HechoParaAvisoInbound>>> HechosDeCentrosAsync(
+        Guid tenantId, IReadOnlyList<CentroDeAvisosInbound> centros, DateTime ahoraUtc, CancellationToken cancellationToken) =>
+        HechosAvisosInbound.LeerLoteAsync(dbContext, tenantId, centros, ahoraUtc, cancellationToken);
 
     // El historial no expone las instantáneas de auditoría ni las filas de vínculos a Centros.
     public IQueryable<CambioReglaAvisoDto> Cambios => dbContext.RegistrosAuditoria.AsNoTracking()
