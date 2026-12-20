@@ -675,12 +675,6 @@
   <data name="VincCuenta" xml:space="preserve">
     <value>Cuenta en TALVEG</value>
   </data>
-  <data name="VincContrato" xml:space="preserve">
-    <value>Contrato</value>
-  </data>
-  <data name="VincVigencia" xml:space="preserve">
-    <value>Vigencia</value>
-  </data>
   <data name="VincEsteContrato" xml:space="preserve">
     <value>Este contrato</value>
   </data>
@@ -712,10 +706,7 @@
     <value>Vincular a la Empresa contratista</value>
   </data>
   <data name="VincTitulo" xml:space="preserve">
-    <value>¿Vincular este contrato a {0}?</value>
-  </data>
-  <data name="VincExplicacion" xml:space="preserve">
-    <value>Estos datos salen del contrato y no se escriben aquí. TALVEG busca la cuenta de la Empresa contratista con ese CIF.</value>
+    <value>¿Vincular este contrato?</value>
   </data>
   <data name="VincAvisoUnaVez" xml:space="preserve">
     <value>Solo se vincula una vez.</value>
@@ -756,17 +747,26 @@
   <data name="VincAtajoAviso" xml:space="preserve">
     <value>Puedes unir este contrato a la misma cuenta, sin volver a buscarla por el CIF.</value>
   </data>
+  <data name="VincConfirmaCuenta" xml:space="preserve">
+    <value>TALVEG buscará la cuenta de {0} por su CIF, {1}, y vinculará el contrato si la encuentra.</value>
+  </data>
+  <data name="PasoPersonaFisicaTexto" xml:space="preserve">
+    <value>Con un DNI o NIE, TALVEG no busca la cuenta. Puedes enviar a {0} una invitación al alta.</value>
+  </data>
+  <data name="PasoPersonaFisicaSinInvitar" xml:space="preserve">
+    <value>Con un DNI o NIE, TALVEG no busca la cuenta.</value>
+  </data>
   <data name="VincSinCoincSobretitulo" xml:space="preserve">
     <value>Sin coincidencia</value>
   </data>
   <data name="VincSinCoincTitulo" xml:space="preserve">
-    <value>No hay ninguna cuenta con el CIF {0}</value>
+    <value>No se ha podido vincular con el CIF {0}</value>
   </data>
   <data name="VincSinCoincAviso" xml:space="preserve">
-    <value>{0} todavía no tiene cuenta en TALVEG con ese CIF. El contrato sigue sin vincular.</value>
+    <value>Ahora no se puede vincular ninguna organización con el CIF {0}. Lo más habitual es que no tenga cuenta o que falte acreditar su CIF. El contrato sigue dado de alta.</value>
   </data>
   <data name="VincSinCoincPide" xml:space="preserve">
-    <value>Pide a {0} que cree su cuenta en TALVEG con el CIF {1}. Cuando la tenga, vuelve a vincular este contrato.</value>
+    <value>Invita a {0} a solicitar el alta. Si ya tiene cuenta, vuelve a intentarlo más tarde.</value>
   </data>
   <data name="VincCifCopiado" xml:space="preserve">
     <value>CIF copiado al portapapeles.</value>

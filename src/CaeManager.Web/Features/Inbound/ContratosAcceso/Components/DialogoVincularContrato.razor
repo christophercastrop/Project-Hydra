@@ -34,8 +34,15 @@
                     break;
 
                 case Fase.SinCoincidencia:
-                    <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincSinCoincAviso", Empresa]</span></p>
-                    <p>@Textos["VincSinCoincPide", Empresa, Cif]</p>
+                    <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincSinCoincAviso", Cif]</span></p>
+                    @if (PuedeInvitar)
+                    {
+                        <p>@Textos["VincSinCoincPide", Empresa]</p>
+                    }
+                    else if (EstadoInvitacion is not null)
+                    {
+                        <p>@EstadoInvitacion</p>
+                    }
                     break;
 
                 case Fase.YaVinculado:
@@ -51,13 +58,20 @@
                     break;
 
                 default:
-                    <dl class="inbound-vinculo-datos">
-                        <dt>@Textos["VincRazonSocial"]</dt><dd>@Empresa</dd>
-                        <dt>@Textos["VincCif"]</dt><dd>@Cif</dd>
-                        <dt>@Textos["VincContrato"]</dt><dd>@DatosContrato</dd>
-                        <dt>@Textos["VincVigencia"]</dt><dd>@Vigencia</dd>
-                    </dl>
-                    <p class="inbound-secundario">@Textos["VincExplicacion"]</p>
+                    @if (MotivoSinCifActual is null)
+                    {
+                        <p data-pieza="confirma-cuenta">@foreach (var (texto, esDato) in ConfirmaCuenta)
+                        {
+                            if (esDato)
+                            {
+                                <strong>@texto</strong>
+                            }
+                            else
+                            {
+                                @texto
+                            }
+                        }</p>
+                    }
                     <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @RestoUnaVez</span></p>
                     @if (_enProgreso)
                     {
@@ -118,6 +132,11 @@
 
     [Parameter] public ContratoAccesoFila? Fila { get; set; }
 
+    /// <summary>Si la ficha ofrece enviar la invitación al alta. Sin ella, «Sin coincidencia» enseña <see cref="EstadoInvitacion"/>.</summary>
+    [Parameter] public bool PuedeInvitar { get; set; }
+
+    [Parameter] public string? EstadoInvitacion { get; set; }
+
     /// <summary>Se invoca cuando el contrato quedó vinculado: el padre avisa y vuelve a leer la ficha.</summary>
     [Parameter] public EventCallback OnVinculado { get; set; }
 
@@ -153,6 +172,8 @@
     {
         null => "VincSinFicha",
         _ when string.IsNullOrWhiteSpace(Cif) => "VincSinCif",
+        // El CIF puede pasar a ser un DNI o NIE con el diálogo abierto (relectura tras CifModificado).
+        _ when ContratoAccesoUi.EsPersonaFisica(Cif) => "PasoPersonaFisicaSinInvitar",
         _ when Cif == _cifDesactualizado => "VincCifRecargar",
         _ => null,
     };
@@ -164,7 +185,14 @@
         _ => "VincBotonVincular",
     };
 
-    private string Vigencia => Fila is { } f ? ContratoAccesoUi.Rango(f.Contrato.FechaInicio, f.Contrato.FechaFin, Textos) : string.Empty;
+    // La razón social y el CIF van destacados. Son texto de la persona: se pintan como nodos, nunca como HTML.
+    private IEnumerable<(string Texto, bool EsDato)> ConfirmaCuenta =>
+        System.Text.RegularExpressions.Regex.Split(Textos["VincConfirmaCuenta"].Value, @"(\{[01]\})").Select(parte => parte switch
+        {
+            "{0}" => (Empresa, true),
+            "{1}" => (Cif, true),
+            _ => (parte, false),
+        });
 
     private string DatosContrato
     {
@@ -204,12 +232,13 @@
 
     private string? MensajeError => _hayError ? $"{Textos["VincErrorTitulo"]}. {Textos["VincErrorTexto"]}" : null;
 
-    private string Sobretitulo => _fase switch
+    private string? Sobretitulo => _fase switch
     {
         Fase.SinCoincidencia => Textos["VincSinCoincSobretitulo"],
         Fase.YaVinculado => Textos["VincYaSobretitulo"],
         Fase.Limite => Textos["VincLimiteSobretitulo"],
-        _ => Textos["VincSobretitulo"],
+        Fase.Atajo => Textos["VincSobretitulo"],
+        _ => null,
     };
 
     private string Titulo => _fase switch
@@ -218,7 +247,7 @@
         Fase.SinCoincidencia => Textos["VincSinCoincTitulo", Cif],
         Fase.YaVinculado => Textos["VincYaTitulo"],
         Fase.Limite => Textos["VincLimiteTitulo"],
-        _ => Textos["VincTitulo", Empresa],
+        _ => Textos["VincTitulo"],
     };
 
     protected override async Task OnParametersSetAsync()
@@ -333,8 +362,8 @@
             _fase = Fase.SinCoincidencia;
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
         {
-            // El atajo no busca por CIF: «sin coincidencia» es que la cuenta de la referencia ya no es elegible, y «no hay ninguna cuenta
-            // con el CIF» sería falso. Se trata como un atajo caducado y se cae a la búsqueda por CIF, que es la que decide.
+            // El atajo no busca por CIF: «sin coincidencia» es que la cuenta de la referencia ya no es elegible, y hablar
+            // del CIF sería falso. Se trata como un atajo caducado y se cae a la búsqueda por CIF, que es la que decide.
             CaducarAtajo();
         }
         else if (error.Equals(VinculoTenantContratistaErrores.YaVinculado))

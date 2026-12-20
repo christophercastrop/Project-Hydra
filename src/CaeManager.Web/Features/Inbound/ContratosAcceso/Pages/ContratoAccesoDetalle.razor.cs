@@ -122,6 +122,9 @@ public partial class ContratoAccesoDetalle
     private bool PuedeVincular =>
         !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
+    // La búsqueda es por CIF: con DNI o NIE el contrato sigue sin vincular, pero no se ofrece buscar. La invitación al alta no cambia.
+    private bool PuedeBuscarCuenta => PuedeVincular && !ContratoAccesoUi.EsPersonaFisica(_fila?.EmpresaCif);
+
     private bool PuedeInvitar => PuedeVincular && _puedeEscribir
         && _invitacion is { Habilitada: true, PuedeEnviar: true, SinContacto: false }
         && (_invitacion.Estado is null or EstadoInvitacionAltaTecInbound.Pendiente
@@ -475,7 +478,7 @@ public partial class ContratoAccesoDetalle
     private void AccionPrincipal()
     {
         if (!PuedeAbrirDialogo) return;
-        if (PuedeVincular)
+        if (PuedeBuscarCuenta)
             _vinculando = true;
         else
             _renovando = true;
@@ -495,6 +498,8 @@ public partial class ContratoAccesoDetalle
             // Un contrato cerrado ya no se vincula: no habla de una acción que no existe.
             if (!PuedeVincular)
                 return Textos["VincTextoNoVinculado", empresa];
+            if (!PuedeBuscarCuenta)
+                return PuedeInvitar ? Textos["PasoPersonaFisicaTexto", empresa] : Textos["PasoPersonaFisicaSinInvitar"];
             // Quien no puede escribir no ve el botón: la línea explica por qué (maqueta de Vincular, tablero 6).
             if (!_puedeEscribir)
                 return Textos["VincTextoSinPermiso", empresa];

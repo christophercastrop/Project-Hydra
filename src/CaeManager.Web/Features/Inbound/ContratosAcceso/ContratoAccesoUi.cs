@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -12,6 +13,11 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
 /// </summary>
 public static class ContratoAccesoUi
 {
+    /// <summary>Con DNI o NIE el servidor nunca da coincidencia (B-07, «Autónomos») y la búsqueda gasta límite: no se ofrece vincular.</summary>
+    public static bool EsPersonaFisica(string? identificacion) =>
+        ValidadorIdentificacion.Normalizar(identificacion) is { } documento
+        && ValidadorIdentificacion.Analizar(documento).Tipo is TipoIdentificacion.Dni or TipoIdentificacion.Nie;
+
     /// <summary>Opciones de los formularios, expuestas aquí para que el markup no itere genéricos.</summary>
     public static IReadOnlyList<TipoContratoAcceso> Tipos { get; } = Enum.GetValues<TipoContratoAcceso>();
 

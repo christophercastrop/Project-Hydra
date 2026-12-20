@@ -36,7 +36,7 @@ public partial class AccesoFisicoRecorridoE2ETests
 
         // Ya existe la Empresa propia con ese CIF. Aún falta acreditarlo para vincular el contrato.
         await IntentarVincularPorCifAsync(tce, cif);
-        var sinCoincidencia = tce.GetByRole(AriaRole.Dialog, new() { Name = $"No hay ninguna cuenta con el CIF {cif}", Exact = true });
+        var sinCoincidencia = tce.GetByRole(AriaRole.Dialog, new() { Name = $"No se ha podido vincular con el CIF {cif}", Exact = true });
         var sobretitulo = sinCoincidencia.Locator(".modal-sobretitulo");
         await Expect(sobretitulo).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(sobretitulo).ToHaveTextAsync("Sin coincidencia");
