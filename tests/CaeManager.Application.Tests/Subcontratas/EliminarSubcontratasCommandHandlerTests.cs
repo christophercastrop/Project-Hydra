@@ -21,7 +21,8 @@ public class EliminarSubcontratasCommandHandlerTests
         repositorio.Agregar(conTrabajadores);
         repositorio.IdsConTrabajadoresComoSubcontrata.Add(conTrabajadores.Id);
         var handler = new EliminarSubcontratasCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new EliminarSubcontratasCommand([sinTrabajadores.Id, conTrabajadores.Id, Guid.NewGuid()]), CancellationToken.None);
@@ -39,7 +40,8 @@ public class EliminarSubcontratasCommandHandlerTests
         repositorio.Agregar(dos);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarSubcontratasCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarSubcontratasCommand([uno.Id, dos.Id]), CancellationToken.None);
 
@@ -60,7 +62,8 @@ public class EliminarSubcontratasCommandHandlerTests
         repositorio.IdsConTrabajadoresComoSubcontrata.Add(conTrabajadores.Id);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarSubcontratasCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarSubcontratasCommand([sinTrabajadores.Id, conTrabajadores.Id]), CancellationToken.None);
 
@@ -78,7 +81,8 @@ public class EliminarSubcontratasCommandHandlerTests
         repositorio.Agregar(subcontrata);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarSubcontratasCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(usuarioId: null));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(usuarioId: null),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarSubcontratasCommand([subcontrata.Id]), CancellationToken.None);
 
@@ -103,7 +107,8 @@ public class EliminarSubcontratasCommandHandlerTests
         var handler = new EliminarSubcontratasCommandHandler(
             repositorio,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [subcontrata.Id], subcontrataIdsParaGestion: []),
-            unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarSubcontratasCommand([subcontrata.Id]), CancellationToken.None);
 

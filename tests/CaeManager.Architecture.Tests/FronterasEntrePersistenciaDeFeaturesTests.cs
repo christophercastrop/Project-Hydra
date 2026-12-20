@@ -235,6 +235,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Centros.CrearCentroCommandHandler", "ITipoDocumentoCentroRepository"),
         ("Centros.CrearCentroCommandHandler", "ITiposDocumentoQueryContext"),
         ("Centros.EditarCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
+        // Issue 748: si la titular del Centro es la Empresa propia, renombrarlo o restaurarlo va bajo el candado de su alta.
+        ("Centros.EditarCentroCommandHandler", "IEmpresasQueryContext"),
+        ("Centros.RestaurarCentroCommandHandler", "IEmpresasQueryContext"),
         // Papel por Centro (2026-11-08): lee la Relación Empresarial que se ancla al Centro.
         ("Centros.EstablecerRelacionDeEntradaCentroCommandHandler", "IEmpresasQueryContext"),
         ("Centros.EliminarCentroCommandHandler", "IAsignacionRepository"),
@@ -847,6 +850,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerCentrosParaAltaContratoAccesoQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerCentroInboundPorIdQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.ObtenerCentroInboundPorIdQueryHandler", "IEmpresasQueryContext"),
+        // El alta y la lista de los Centros propios del Tenant TCE (issue 748) resuelven en el servidor su Empresa propia.
+        ("CentrosPropios.CrearCentroPropioCommandHandler", "IEmpresasQueryContext"),
+        ("CentrosPropios.CrearCentroPropioCommandHandler", "ICentroRepository"),
+        ("CentrosPropios.ObtenerCentrosPropiosQueryHandler", "IEmpresasQueryContext"),
+        ("CentrosPropios.ObtenerCentrosPropiosQueryHandler", "ICentrosQueryContext"),
         // Plantillas y portería leen los Centros ya gestionables y las Empresas de la cartera
         // para identificar y rotular los Clientes empresariales admitidos como referencia de plantilla.
         ("InformacionCentro.ObtenerCentrosParaGestionInboundQueryHandler", "ICentrosQueryContext"),

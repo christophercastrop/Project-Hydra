@@ -218,7 +218,8 @@ public partial class OrdenMenuLateral : CaeManager.Web.Components.PaginaInteract
     /// </summary>
     private void AplicarGuardado()
     {
-        var grupos = CatalogoMenuLateral.Reconciliar(CatalogoMenuLateral.Grupos, g => g.Id, _orden?.Grupos);
+        var ordenGrupos = CatalogoMenuLateral.OrdenGuardadoDeGrupos(_orden?.Grupos);
+        var grupos = CatalogoMenuLateral.Reconciliar(CatalogoMenuLateral.Grupos, g => g.Id, ordenGrupos);
         var enlaces = CatalogoMenuLateral.Reconciliar(CatalogoMenuLateral.Enlaces, e => e.Id, _orden?.Enlaces);
 
         _gruposGuardados = grupos.Select(g => g.Id).ToList();
@@ -227,7 +228,7 @@ public partial class OrdenMenuLateral : CaeManager.Web.Components.PaginaInteract
             g => enlaces.Where(e => e.GrupoId == g.Id).Select(e => e.Id).ToList());
 
         // «Nuevo» solo tiene sentido frente a un orden guardado: sin él, todo es el orden por defecto.
-        _gruposNuevos = NoIncluidos(CatalogoMenuLateral.Grupos.Select(g => g.Id), _orden?.Grupos);
+        _gruposNuevos = NoIncluidos(CatalogoMenuLateral.Grupos.Select(g => g.Id), ordenGrupos);
         _enlacesNuevos = NoIncluidos(CatalogoMenuLateral.Enlaces.Select(e => e.Id), _orden?.Enlaces);
 
         Descartar();
@@ -540,6 +541,7 @@ public partial class OrdenMenuLateral : CaeManager.Web.Components.PaginaInteract
             var contexto = ContextoVistaPrevia;
             var grupos = CatalogoMenuLateral
                 .Visibles(contexto, _grupos, _grupos.SelectMany(g => _enlaces[g]).ToList())
+                .Where(v => v.Enlaces.Count > 0) // como el menú real, que no pinta un grupo sin enlaces para ese rol
                 .Select(v => new GrupoPrevio(v.Grupo.Id, v.Grupo.TituloEn(TextosComunes),
                     v.Enlaces.Select(e => new EnlacePrevio(e.Id, e.Icono, e.RotuloPara(contexto, TextosComunes))).ToList()))
                 .ToList();

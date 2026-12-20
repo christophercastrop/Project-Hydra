@@ -143,7 +143,8 @@ internal static class PendientesEnPlataformaDeCentros
             .ToDictionary(g => g.Key, g => g.First().TipoContratacion);
 
         var tipoIds = filas.Select(f => f.TipoDocumentoId).Distinct().ToList();
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        // Sin seguimiento: el contexto vive lo que el circuito y devolvería la fila de la primera lectura, no la de la base.
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

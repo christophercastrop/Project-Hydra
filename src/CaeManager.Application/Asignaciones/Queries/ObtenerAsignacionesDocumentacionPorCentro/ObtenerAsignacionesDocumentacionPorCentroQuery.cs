@@ -196,7 +196,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
         // Tipos requeridos por CADA centro — ver ResolucionTipoDocumentoCentro:
         // fila explícita manda, sin fila sigue el criterio global CuentaParaCumplimiento.
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
-        var filasDelCentro = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasDelCentro = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

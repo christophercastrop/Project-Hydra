@@ -4,6 +4,7 @@ using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
@@ -56,11 +57,20 @@ public class CentroInboundPantallasTests : BunitContext
         /// </summary>
         public TaskCompletionSource? PuertaAutorizados { get; set; }
         public TaskCompletionSource? PrimeraCargaContratos { get; set; }
+        public CentrosPropiosDto Propios { get; set; } = CentrosPropiosDto.Ninguno;
+        public List<CrearCentroPropioCommand> Altas { get; } = [];
+        public Result<Guid> RespuestaAlta { get; set; } = Result.Exito(Guid.NewGuid());
 
         private IReadOnlyList<ContratoAccesoDto> Registrar(ObtenerContratosAccesoQuery q)
         {
             PeticionesContratos.Add(q);
             return Contratos.Where(c => q.CentroId is null || c.CentroId == q.CentroId).ToList();
+        }
+
+        private Result<Guid> Anotar(CrearCentroPropioCommand alta)
+        {
+            Altas.Add(alta);
+            return RespuestaAlta;
         }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -86,9 +96,12 @@ public class CentroInboundPantallasTests : BunitContext
                 // Registra la petición: sin CentroId (listado) devuelve todos los contratos, así que que la ficha acota por su Centro
                 // se comprueba sobre PeticionesContratos, no sobre los datos devueltos.
                 ObtenerContratosAccesoQuery q => (object)Registrar(q),
+                ObtenerCentrosPropiosQuery => Propios,
+                CrearCentroPropioCommand alta => Anotar(alta),
                 ObtenerAptosHoyDelCentroQuery q => q.CentroId == CentroId ? (object)AptosHoy : Array.Empty<AptoHoyDto>(),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
+                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte",
+                    Propios.Centros.Any(c => c.Id == CentroId) ? null : "Logística Delta Sur S.A.")).ToList(),
                 // FichaNoEncontrada lee el conjunto autorizado del usuario: sin ninguna empresa no hay selector de Tenant y pinta el
                 // estado vacío con «Ir a la lista». Antes la respuesta era la excepción de «petición no prevista», que la ficha
                 // también convierte en el estado vacío, de modo que estos tests pasaban por el camino de error.
@@ -891,6 +904,66 @@ public class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
         cut.Markup.Should().Contain("Todavía no hay Centros con contratos de acceso");
+    }
+
+    [Fact]
+    public async Task Sin_permiso_de_alta_no_se_ofrece_crear_un_Centro()
+    {
+        Preparar();
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Crear centro");
+    }
+
+    [Fact]
+    public async Task Un_Centro_propio_se_ve_sin_contratos_y_no_se_presenta_como_de_un_Cliente()
+    {
+        Preparar(contratos: Contrato());
+        var sinContrato = new CentroPropioDto(Guid.NewGuid(), "Almacén Sur");
+        _mediador.Propios = new(true, [sinContrato, new(CentroId, "Planta Zaragoza Norte")]);
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        cut.FindAll("tbody tr").Should().HaveCount(2, "el que ya tiene contrato no se repite");
+        cut.Find($"tr[data-centro='{sinContrato.Id}']").TextContent.Should().Contain("Almacén Sur").And.Contain("0 con contrato activo");
+        cut.Find("table").TextContent.Should().NotContain("Logística Delta Sur S.A.");
+    }
+
+    [Fact]
+    public async Task Crear_el_primer_Centro_lo_envia_sin_identificar_ninguna_Empresa_cierra_el_panel_y_lo_enseña()
+    {
+        Preparar();
+        _mediador.Propios = new(true, []);
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+        cut.Markup.Should().Contain("Crea el primer centro de tu organización");
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
+        await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
+        _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
+
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain("Nave norte"), Plazo);
+        _mediador.Altas.Should().ContainSingle().Which.Nombre.Should().Be("Nave norte");
+        cut.FindComponents<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_alta_rechazada_conserva_lo_escrito_y_dice_por_que()
+    {
+        Preparar();
+        _mediador.Propios = new(true, []);
+        _mediador.RespuestaAlta = Result.Fallo<Guid>(CentroPropioErrores.NombreDuplicado);
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
+        await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
+
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => drawer.Markup.Should().Contain("Tu organización ya tiene un centro con este nombre."), Plazo);
+        drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Instance.Valor.Should().Be("Nave norte");
     }
 
     // ---------------------------------------------------------------- Alineación con Outbound: cabecera sin antetítulo y barra compartida

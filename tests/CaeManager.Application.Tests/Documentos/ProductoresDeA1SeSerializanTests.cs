@@ -607,6 +607,7 @@ public class ProductoresDeA1SeSerializanTests
         }
 
         return new(mundo.CentrosContexto, new TenantActualFijo(centro.TenantId), new AlcanceDatosServiceFalso(),
-            new UnitOfWorkFalso(), mundo.Servicio(), serializacion, centros, new InvalidadorAlcanceInerte());
+            new UnitOfWorkFalso(), mundo.Servicio(), serializacion, centros, new InvalidadorAlcanceInerte(),
+            new EmpresasQueryContextFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
     }
 }

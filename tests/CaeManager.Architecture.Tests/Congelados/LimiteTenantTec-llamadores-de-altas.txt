@@ -57,6 +57,7 @@ src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs :: .A
 src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs :: Empresa.CrearComoCliente = 3
 src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs :: RelacionEmpresarial.Crear = 5
 src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs :: new AsignacionOperadorDelegado = 1
+src/CaeManager.Application/Inbound/CentrosPropios/CrearCentroPropioCommand.cs :: new Centro = 1
 src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs :: new Centro = 1
 src/CaeManager.Infrastructure/Persistence/Seed/DatosPruebaSeeder.cs :: Empresa.CrearComoCliente = 1
 src/CaeManager.Infrastructure/Persistence/Seed/DatosPruebaSeeder.cs :: RelacionEmpresarial.Crear = 3
