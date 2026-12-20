@@ -446,17 +446,27 @@ public partial class ContratosAccesoPantallasTests
         Workspace.EstaAbierto.Should().BeFalse("con el menú cerrado, Escape es del panel");
     }
 
-    [Fact]
-    public async Task Al_cancelar_un_dialogo_abierto_desde_el_menu_el_foco_vuelve_a_Mas_acciones()
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, "Editar fin y notas", "Cancelar")]
+    [InlineData(EstadoContratoAcceso.Activo, "Renovar contrato", "Cancelar")]
+    [InlineData(EstadoContratoAcceso.Activo, "Renovar contrato", "Renovar")]
+    [InlineData(EstadoContratoAcceso.Finalizado, "Volver a dar de alta", "Cancelar")]
+    public async Task Al_cerrar_un_dialogo_abierto_desde_el_menu_el_foco_vuelve_a_Mas_acciones(EstadoContratoAcceso estado, string opcion, string cierre)
     {
-        var cut = VistaRapida(new MediadorDePrueba { Contratos = [Contrato(fin: FinFuturo)] });
+        var cut = VistaRapida(new MediadorDePrueba
+        {
+            Contratos = [Contrato(estado, fin: FinFuturo) with { EstaAbierto = estado != EstadoContratoAcceso.Finalizado, NotasVisibles = true }],
+        });
         await cut.Find(MasAcciones).ClickAsync(new MouseEventArgs());
-        await PulsarAsync(cut, "Renovar contrato");
+        await PulsarAsync(cut, opcion);
+        if (cierre == "Renovar")
+            await cut.Find("[role=dialog] .campo-fecha input").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "30/06/2100" });
         var focos = Focos().Count;
 
-        await PulsarAsync(cut, "Cancelar");
+        await PulsarAsync(cut, cierre);
 
         cut.WaitForAssertion(() => Focos().Should().HaveCount(focos + 1));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
         var disparador = (Microsoft.AspNetCore.Components.ElementReference)typeof(MenuAcciones)
             .GetField("_disparador", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(cut.FindComponent<MenuAcciones>().Instance)!;
