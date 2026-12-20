@@ -2219,7 +2219,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
-        resultado.Error.Mensaje.Should().Contain("créalo con ese nombre exacto");
+        resultado.Error.Mensaje.Should().Contain("pide a Soporte TALVEG que lo añada");
         mediador.Enviados.Should().BeEmpty();
     }
 

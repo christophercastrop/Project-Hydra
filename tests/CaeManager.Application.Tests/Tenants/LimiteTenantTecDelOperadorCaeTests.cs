@@ -105,7 +105,7 @@ public class LimiteTenantTecDelOperadorCaeTests
 
     private CrearTenantPropietarioDeOperadorCaeExternoCommandHandler HandlerDeAltaDePropietario(
         TenantsConNombre tenantsConNombre, IOutboundCerradoTenantTec outbound) =>
-        new(tenantsConNombre, _tenants, _vinculos, new ParametrosFalsos(), AutorizacionAdminPlataformaFalsa.Global(),
+        new(tenantsConNombre, _tenants, _vinculos, new ParametrosFalsos(), new CatalogoInicialTenantFalso(), AutorizacionAdminPlataformaFalsa.Global(),
             new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origenPlataforma), new Configuracion.TenantActualFijo(_origenPlataforma),
             _writer, _unitOfWork, encargos: null!, new TransaccionDeComandoFalsa(),
             new AsignacionAutomaticaInerte(), outbound);
@@ -145,7 +145,7 @@ public class LimiteTenantTecDelOperadorCaeTests
 
     private CrearClienteDeleganteCommandHandler HandlerDeClienteDelegante(
         TenantsConNombre tenantsConNombre, AsignacionOperadorDelegadoRepositorioFalso asignaciones, IOutboundCerradoTenantTec outbound) =>
-        new(tenantsConNombre, _vinculos, asignaciones, new ParametrosFalsos(), AutorizacionAdminPlataformaFalsa.Global(),
+        new(tenantsConNombre, _vinculos, asignaciones, new ParametrosFalsos(), new CatalogoInicialTenantFalso(), AutorizacionAdminPlataformaFalsa.Global(),
             new CurrentUserServiceFalso(_usuario, tenantOrigenId: _operador.Id), new Configuracion.TenantActualFijo(_operador.Id),
             _writer, _unitOfWork,
             new TransaccionDeComandoFalsa(), outbound);

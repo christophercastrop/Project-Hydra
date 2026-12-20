@@ -54,6 +54,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
         tenant.EsParticipanteTec.Should().BeFalse();
         tenant.EstadoComercial.Should().Be(EstadoComercialTenant.SinSuscripcion);
         (await control.ParametrosSistema.IgnoreQueryFilters().CountAsync(p => p.TenantId == id)).Should().Be(1);
+        await CatalogoInicialComprobado.ComprobarAsync(control, id);
         var raiz = await control.AsignacionesOperacion.IgnoreQueryFilters().SingleAsync(o => o.PropietarioTenantId == id);
         raiz.EsRaiz.Should().BeTrue();
         raiz.OperadorTenantId.Should().Be(id);

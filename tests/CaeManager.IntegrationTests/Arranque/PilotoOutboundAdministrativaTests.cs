@@ -427,7 +427,7 @@ public class PilotoOutboundAdministrativaTests(ITestOutputHelper salida)
                 await DelegacionDemoSeeder.AprovisionarTenantAsync(
                     ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>(),
                     CatalogoPilotoOutbound.NombreTenantB, PerfilVocabularioTenant.ClienteDirecto, NullLogger.Instance,
-                    CancellationToken.None, esOperadorCaeExterno: false);
+                    CancellationToken.None, esOperadorCaeExterno: false, sinTiposDeSalud: true);
 
             var antes = await arnes.RecuentoAsync();
             antes["Tenants del piloto"].Should().Be(1, "control: el Tenant que ocupa el nombre existe");

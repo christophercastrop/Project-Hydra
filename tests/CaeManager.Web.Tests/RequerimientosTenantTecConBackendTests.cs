@@ -796,6 +796,41 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData(ProblemaTipoPropioTec.Falta, "es", "No se puede subir todavía: falta el tipo de documento «Formación en altura» en tu catálogo. Pide a Soporte TALVEG que lo añada.")]
+    [InlineData(ProblemaTipoPropioTec.Falta, "ca-ES", "Encara no es pot pujar: falta el tipus de document «Formación en altura» al teu catàleg. Demana a Suport TALVEG que l'hi afegeixi.")]
+    [InlineData(ProblemaTipoPropioTec.NoUtilizable, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está archivado, repetido o no es para este sujeto.")]
+    [InlineData(ProblemaTipoPropioTec.DeSalud, "es", "No se puede subir desde aquí: en tu catálogo, «Formación en altura» está protegido como dato de salud.")]
+    [InlineData(null, "es", null)]
+    public async Task Si_el_catalogo_propio_no_da_el_tipo_la_lista_y_el_detalle_dicen_cual_falta(
+        ProblemaTipoPropioTec? problema, string cultura, string? texto)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false) with
+            { AdmiteSubida = problema is null, ProblemaTipoPropio = problema };
+            Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+            Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+            Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+            string[] esperado = texto is null ? [] : [texto];
+
+            var cut = Render<Requerimientos>();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.FindAll("tbody [data-problema-tipo]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+            cut.FindAll("tbody .req-accion button").Should().HaveCount(problema is null ? 1 : 0);
+            cut.Find("tbody .req-nombre").Click();
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.FindAll("[role=dialog] [data-problema-tipo]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
     [InlineData(true, "es", false)]
     [InlineData(true, "es", true)]
     [InlineData(true, "ca-ES", true)]

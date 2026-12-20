@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
@@ -117,6 +118,15 @@ public static class PresentacionTenantTec
         MedioRegistroAcceso.Manual => textos["MiMedioManual"],
         _ => textos["MiMedioOtro"],
     };
+
+    /// <summary>Qué le pasa al tipo de documento propio que haría falta para subir, con su nombre.</summary>
+    public static string ProblemaTipo(IStringLocalizer<TextosInboundTenantTec> textos, ProblemaTipoPropioTec problema, string tipo) =>
+        textos[problema switch
+        {
+            ProblemaTipoPropioTec.Falta => "ReqTipoFalta",
+            ProblemaTipoPropioTec.DeSalud => "ReqTipoDeSalud",
+            _ => "ReqTipoNoUtilizable",
+        }, tipo];
 
     /// <summary>Un requerimiento que admite ahora un documento nuevo. Qué pasa con el Validado lo dice <see cref="AvisoSustitucion"/>.</summary>
     public static bool AdmiteSubida(RequerimientoTec requerimiento) =>
