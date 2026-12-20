@@ -151,7 +151,7 @@ public static class CoberturaPantallasSeeder
 
         var operadorId = await Aprovisionamiento.AprovisionarTenantAsync(
             dbContext, NombreTenantOperador, PerfilVocabularioTenant.Consultora, logger, cancellationToken,
-            esOperadorCaeExterno: true, marcarComoDemo: true);
+            esOperadorCaeExterno: true, marcarComoDemo: true, sinTiposDeSalud: !entorno.IsDevelopment());
 
         async Task<ApplicationUser> UsuarioAsync(Guid tenantId, string email, string nombre, string rol) =>
             await Aprovisionamiento.CrearUsuarioConsultoraAsync(
@@ -166,7 +166,7 @@ public static class CoberturaPantallasSeeder
         // ── Alfa: el Tenant propietario con Operador CAE externo ──────────────────────────────────────────────────
         var alfaId = await Aprovisionamiento.AprovisionarTenantAsync(
             dbContext, NombreTenantAlfa, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-            esOperadorCaeExterno: false, marcarComoDemo: true);
+            esOperadorCaeExterno: false, marcarComoDemo: true, sinTiposDeSalud: !entorno.IsDevelopment());
 
         var administradorAlfa = await UsuarioAsync(alfaId, EmailAdministradorAlfa, "Administración Alfa (cobertura)", Roles.Administrador);
         await UsuarioAsync(alfaId, EmailCoordinadorAlfa, "Coordinación interna Alfa (cobertura)", Roles.CoordinadorCae);
@@ -249,7 +249,7 @@ public static class CoberturaPantallasSeeder
         // ── Beta: el caso de volumen ──────────────────────────────────────────────────────────────────────────────
         var betaId = await Aprovisionamiento.AprovisionarTenantAsync(
             dbContext, NombreTenantBeta, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
-            esOperadorCaeExterno: false, marcarComoDemo: true);
+            esOperadorCaeExterno: false, marcarComoDemo: true, sinTiposDeSalud: !entorno.IsDevelopment());
         await UsuarioAsync(betaId, EmailAdministradorBeta, "Administración Beta (cobertura)", Roles.Administrador);
 
         using (AmbitoTenantExplicito.Establecer(betaId))

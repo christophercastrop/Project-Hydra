@@ -73,7 +73,10 @@ public static class SegundoTenantSeeder
                 // query de parámetros reventaba al entrar con este tenant.
                 dbContext.ParametrosSistema.Add(new ParametroSistema(
                     ParametroSistemaSeedData.UmbralAmbarDias, ParametroSistemaSeedData.UmbralRojoDias));
-                dbContext.TiposDocumento.AddRange(TipoDocumentoSeedData.CrearCopiasParaTenant());
+                // Los demás tipos de salud existen solo en Development (D7, 2026-11-17); staging arranca como Production.
+                dbContext.TiposDocumento.AddRange(entorno.IsDevelopment()
+                    ? TipoDocumentoSeedData.CrearCopiasParaTenant()
+                    : TipoDocumentoSeedData.CrearCopiasSinTiposDeSaludSalvoAptitud());
 
                 await dbContext.SaveChangesAsync(cancellationToken);
             }

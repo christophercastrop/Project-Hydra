@@ -77,7 +77,7 @@ public class CrearClienteDeleganteTests : IAsyncLifetime
             new TenantRepository(contexto),
             new DelegacionTenantRepository(contexto),
             new AsignacionOperadorDelegadoRepository(contexto),
-            new ParametroSistemaRepository(contexto),
+            new ParametroSistemaRepository(contexto), new CaeManager.Infrastructure.Persistence.Seed.CatalogoInicialTenant(contexto),
             // La implementación REAL contra las concesiones de la base: en un
             // test de integración un doble ocultaría justo lo que interesa, que
             // es si el alcance de la concesión autoriza esta operación.
@@ -121,6 +121,7 @@ public class CrearClienteDeleganteTests : IAsyncLifetime
         var parametro = await contexto.ParametrosSistema.IgnoreQueryFilters()
             .SingleAsync(p => p.TenantId == tenantClienteId);
         parametro.Should().NotBeNull();
+        await CatalogoInicialComprobado.ComprobarAsync(contexto, tenantClienteId);
 
         var delegacion = await contexto.DelegacionesTenant.SingleAsync(d => d.TenantClienteId == tenantClienteId);
         delegacion.TenantConsultoraId.Should().Be(tenantPlataforma.Id);
