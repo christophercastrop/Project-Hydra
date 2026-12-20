@@ -583,7 +583,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         // lector; con el Tenant completo baja a 16 (Fact de abajo).
         { "Subcontratas", 20, true },
         { "Clientes", 31, true }, // medido: 28
-        { "Visitas", 11, true }, // medido: 9
+        { "Visitas", 11, true }, // medido: 9; más la lectura de las exigencias por Centro: 10, inferido sin medir
         // Antes medido: 16 (techo 18). L-12 añade a la fila adjuntos (+1, agrupado por mensaje), «acción por aprobar» (+1, Visita y
         // Gestión en un solo UNION) y el buzón (+0, left join de la consulta principal). El nombre de la persona asignada (directorio
         // de usuarios, una llamada por página) NO se mide con esta siembra: PilotoOutboundSeeder no asigna conversaciones, así que ese
@@ -595,7 +595,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Gestiones", 5, false }, // medido: 3; el Tenant medido no tiene Gestiones
         { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector); sin alertas en el Tenant medido
         { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22
-        { "Inicio: próximas visitas", 10, true }, // medido: 8
+        { "Inicio: próximas visitas", 10, true }, // medido: 8; más la lectura de las exigencias por Centro: 9, inferido sin medir
         { "Inicio: bandeja agrupada", 33, true }, // medido: 31 (30 + sondeo)
         { "Buscador global", 8, true }, // medido: 6 en CI, donde «ser» sí encuentra resultados en el Tenant medido
         { "Centro 360", 7, true }, // medido: 5
