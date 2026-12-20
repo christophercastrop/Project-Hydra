@@ -24,6 +24,7 @@ else if (_fila is null)
 else
 {
     var contrato = _fila.Contrato;
+    var claves = new ClavesDeHermanos();
     <div class="workspace-cabecera-entidad">
         <h2 class="workspace-titulo-entidad">@Empresa</h2>
         @if (_puedeEscribir && ContratoAccesoUi.PuedeEditarCondiciones(contrato))
@@ -69,7 +70,6 @@ else
                 <Boton Variante="VarianteBoton.Secundario" Href="@RutaFicha("pestana=Requerimientos")">@Textos["VistaAbrirRequerimientos"]</Boton>
                 break;
             case PestanaHistorial:
-                var claves = new ClavesDeHermanos();
                 <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
                                                Serie="_serie" Asignaciones="_asignaciones" />
                 break;
