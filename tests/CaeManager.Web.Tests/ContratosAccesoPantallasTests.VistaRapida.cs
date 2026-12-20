@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAcce
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
@@ -286,29 +287,44 @@ public partial class ContratosAccesoPantallasTests
         }
     }
 
+    private const string NotaInterna = "Recargo pactado con la Empresa contratista";
+
+    private static ContratoAccesoDto SinVincularConNota() => SinVincular() with { Notas = NotaInterna, NotasVisibles = true };
+
+    /// <summary>
+    /// Con la respuesta pendiente, el descarte no se distingue en pantalla: el aviso de ficha no disponible manda sobre los datos. Que una
+    /// respuesta anterior no se publica lo prueba el cambio de rol, que pasa por la misma guarda.
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Al_retirarse_la_seleccion_el_panel_se_vacia_y_descarta_la_respuesta_pendiente(bool pendiente)
+    public async Task Al_retirarse_la_seleccion_el_panel_se_vacia_y_no_vuelve_a_leer(bool pendiente)
     {
         var seleccion = new SeleccionRetirable();
-        var mediador = ConInvitacion(null);
+        var mediador = new MediadorDePrueba { Contratos = [SinVincularConNota()] };
         var (pedida, invitacion) = RetenerInvitacion(mediador);
         if (!pendiente) invitacion.SetResult(null);
         Preparar(mediador);
         Services.AddScoped<ITenantActual>(_ => seleccion);
+        var avisado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.GetRequiredService<ToastService>().OnCambio += () => avisado.TrySetResult();
         var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
         await pedida.WaitAsync(TimeSpan.FromSeconds(10));
-        if (!pendiente) cut.WaitForAssertion(() => cut.Markup.Should().Contain("Moncayo"));
+        if (!pendiente) cut.WaitForAssertion(() => cut.Markup.Should().Contain(NotaInterna));
 
         // Como en producción, el aviso llega fuera del turno del componente.
         await Task.Run(seleccion.Retirar);
-        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
-        invitacion.TrySetResult(null);
-        await cut.InvokeAsync(() => Task.Delay(50));
+        await avisado.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (pendiente)
+        {
+            // El aviso ya ha salido, así que el siguiente repintado solo puede ser el del final de la lectura retenida.
+            var pintados = cut.RenderCount;
+            invitacion.SetResult(null);
+            cut.WaitForState(() => cut.RenderCount > pintados);
+        }
 
-        cut.Markup.Should().NotContain("Moncayo").And.NotContain("Cupo acordado");
         cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle();
+        cut.Markup.Should().NotContain(NotaInterna).And.NotContain("Moncayo");
         mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().ContainSingle("no se vuelve a pedir con otro Tenant");
 
         cut.Instance.Dispose();
@@ -320,17 +336,35 @@ public partial class ContratosAccesoPantallasTests
     {
         var rol = new RolCambiante();
         Services.AddScoped<AuthenticationStateProvider>(_ => rol);
-        var mediador = ConInvitacion(null);
+        var lecturas = 0;
+        var segundaPedida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var segunda = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorDePrueba
+        {
+            LeerContratoAsync = _ =>
+            {
+                if (++lecturas == 1) return Task.FromResult<ContratoAccesoDto?>(SinVincularConNota());
+                segundaPedida.TrySetResult();
+                return segunda.Task;
+            },
+        };
         var (pedida, invitacion) = RetenerInvitacion(mediador);
         Preparar(mediador);
         var cut = Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId));
-        await pedida.WaitAsync(TimeSpan.FromSeconds(10)); // Ya leyó el rol anterior.
+        await pedida.WaitAsync(TimeSpan.FromSeconds(10)); // Ya leyó el rol anterior y tiene la nota.
 
         await cut.InvokeAsync(() => rol.Cambiar(Roles.Consulta));
         invitacion.SetResult(null);
 
-        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=vista-datos]").Should().ContainSingle());
-        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
+        // La segunda lectura espera el turno de la primera: cuando se pide, la primera ya se ha procesado.
+        await segundaPedida.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cut.InvokeAsync(() => { });
+        cut.Markup.Should().Contain("esqueleto-lista").And.NotContain(NotaInterna).And.NotContain("Moncayo");
+
+        segunda.SetResult(SinVincular());
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Las notas del contrato están ocultas para ti."));
+        cut.Markup.Should().NotContain(NotaInterna);
+        lecturas.Should().Be(2);
         Rotulos(cut).Should().NotContain("Trabajadores");
         cut.FindAll($"a[title='Editar contrato'], {MasAcciones}, {Paso} a").Should().BeEmpty();
     }
