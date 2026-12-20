@@ -2,10 +2,10 @@
 # Formato: fichero :: Entidad = veces. Orden ordinal. La lista solo puede encoger: una lectura nueva usa AsNoTracking() o
 # proyecta a valores; al corregir una, se baja su cifra o se quita su línea.
 #
-# Seis ficheros leen para guardar después en el mismo paso y no se corrigen con AsNoTracking() sin más:
-# ProcesadorWebhookSuscripcion, ValidacionDocumentoOficialService, VerificacionIaDocumentoService,
-# SuscriptorCumplimientoInbound, EjecucionPurgaService y DeteccionTrabajadoresService.
-# El resto son lecturas por corregir (issue #757).
+# Cuatro ficheros modifican y guardan lo que leen, y no se corrigen con AsNoTracking() sin más: ProcesadorWebhookSuscripcion,
+# ValidacionDocumentoOficialService, SuscriptorCumplimientoInbound y EjecucionPurgaService.
+# El resto son lecturas por corregir (issue #757). VerificacionIaDocumentoService y DeteccionTrabajadoresService también
+# guardan, pero entidades nuevas: no consta que modifiquen las que leen.
 Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: Centro = 1
 Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: TipoDocumento = 1
 Bandeja/Queries/ObtenerMiTrabajoAgregado/ObtenerMiTrabajoAgregadoQuery.cs :: Empresa = 1
@@ -58,7 +58,6 @@ HerramientasPdf/ListarDocumentosParaUnirQuery.cs :: TipoDocumento = 1
 Inbound/AutorizacionesLectura/Queries/ObtenerAutorizacionesLectura/ObtenerAutorizacionesLecturaQuery.cs :: AutorizacionLecturaDocumental = 1
 Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: EstadoCumplimientoInbound = 2
 Inbound/ContratosAcceso/EvidenciasInbound/ObtenerEvidenciasInboundQueries.cs :: TipoDocumento = 1
-Inbound/ContratosAcceso/Queries/ObtenerRequisitosNoAplicaContrato/ObtenerRequisitosNoAplicaContratoQuery.cs :: RequisitoPlantilla = 1
 Inbound/ReglasAviso/ObtenerAvisosInternosAlInicioQuery.cs :: ReglaAvisoTenantInbound = 1
 Inbound/ReglasAviso/ObtenerReglasAvisoInboundQuery.cs :: ReglaAvisoTenantInbound = 1
 Operaciones/ApoyoCartera/Queries/ObtenerPropuestasApoyoPendientesQuery.cs :: Tenant = 1

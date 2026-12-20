@@ -15,8 +15,16 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// Se mira el tipo que se materializa, no el texto: cuentan también los objetos anónimos, tuplas y registros que llevan una
-/// entidad dentro. Fuera de alcance: los Commands y los repositorios, que leen para guardar, e Infrastructure. Un
-/// <c>AsNoTracking()</c> que no esté en la propia cadena ni en la variable de la que parte no se ve y cuenta como rastreo.
+/// entidad dentro. Un <c>AsTracking()</c> en la cadena cuenta siempre como rastreo, esté donde esté. Fuera de alcance: los
+/// Commands (también un handler de consulta que viva en su carpeta) y los repositorios, que leen para guardar, e
+/// Infrastructure. Un <c>AsNoTracking()</c> que no esté en la propia cadena ni en la variable de la que parte no se ve y
+/// cuenta como rastreo.
+/// </para>
+///
+/// <para>
+/// Lo que no detecta: un <c>foreach</c> directo sobre la consulta, <c>FindAsync</c>, <c>LoadAsync</c> y <c>ToLookupAsync</c>;
+/// un <c>AsTracking()</c> aplicado dentro de un método auxiliar; una clase (no un registro) que lleve una entidad dentro; y
+/// una cadena con rastreo cuyo único <c>AsNoTracking()</c> está en una subconsulta.
 /// </para>
 /// </summary>
 public class LecturasDeConsultaSinRastreoTests
@@ -25,6 +33,13 @@ public class LecturasDeConsultaSinRastreoTests
     [
         "ToListAsync", "ToArrayAsync", "ToDictionaryAsync", "ToHashSetAsync", "FirstAsync", "FirstOrDefaultAsync",
         "SingleAsync", "SingleOrDefaultAsync", "LastAsync", "LastOrDefaultAsync", "AsAsyncEnumerable", "ForEachAsync"
+    ];
+
+    /// <summary>Los mismos nombres valen para una colección en memoria: solo cuentan sobre un <see cref="IQueryable"/>.</summary>
+    private static readonly HashSet<string> MaterializadoresSincronos =
+    [
+        "ToList", "ToArray", "ToDictionary", "ToHashSet", "ToLookup", "First", "FirstOrDefault", "Single", "SingleOrDefault",
+        "Last", "LastOrDefault", "AsEnumerable"
     ];
 
     /// <summary>Lo que <c>CaeManagerDbContext</c> ya entrega sin rastreo al implementar cada interfaz de consulta.</summary>
@@ -71,12 +86,25 @@ public class LecturasDeConsultaSinRastreoTests
                     _ = await limpia.ToDictionaryAsync(c => c.Id);
                     _ = await (from c in centros.AsNoTracking() select c).ToListAsync();
                     _ = await centros.CountAsync();
+                    _ = await centros.AsNoTracking().AsTracking().ToListAsync();                 // cuenta
+                    var reactivada = centros.AsNoTracking().AsTracking();
+                    _ = await reactivada.ToListAsync();                                          // cuenta
+                    _ = centros.ToList();                                                        // cuenta
+                    _ = centros.Where(c => c.Nombre != "").First();                              // cuenta
+                    _ = centros.ToDictionary(c => c.Id);                                         // cuenta
+                    _ = centros.AsNoTracking().ToList();
+                    _ = centros.Select(c => c.Nombre).ToList();
+                    var enMemoria = await centros.AsNoTracking().ToListAsync();
+                    _ = enMemoria.Where(c => c.Nombre != "").ToList();
+                    _ = enMemoria.First();
+                    _ = await centros.Select(c => centros.Where(o => o.Id == c.Id).First().Nombre).ToListAsync();
                 }
             }
             """;
 
         MedirArboles([CSharpSyntaxTree.ParseText(codigo, path: "Sonda.cs")], _ => "Sonda.cs")
-            .Select(x => (x.Linea, x.Entidad)).Should().Equal((8, "Centro"), (9, "Centro"), (11, "Centro"));
+            .Select(x => (x.Linea, x.Entidad)).Should().Equal(
+                new[] { 8, 9, 11, 18, 20, 21, 22, 23 }.Select(linea => (linea, "Centro")));
     }
 
     private static List<(string Fichero, int Linea, string Entidad)> Medir()
@@ -112,15 +140,26 @@ public class LecturasDeConsultaSinRastreoTests
             foreach (var llamada in arbol.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 if (llamada.Expression is not MemberAccessExpressionSyntax acceso
-                    || !Materializadores.Contains(acceso.Name.Identifier.Text)
+                    || !Materializa(llamada, acceso, modelo)
                     || (modelo.GetTypeInfo(acceso.Expression).Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault() is not { } fila
                     || EntidadDentro(fila, entidad, []) is not { } leida
-                    || SinRastreo(acceso.Expression, modelo, 0)) continue;
+                    || SinRastreo(acceso.Expression, modelo)) continue;
                 resultado.Add((nombre(arbol.FilePath), arbol.GetLineSpan(acceso.Name.Span).StartLinePosition.Line + 1, leida));
             }
         }
 
         return resultado.OrderBy(x => x.Item1, StringComparer.Ordinal).ThenBy(x => x.Item2).ToList();
+    }
+
+    private static bool Materializa(InvocationExpressionSyntax llamada, MemberAccessExpressionSyntax acceso, SemanticModel modelo)
+    {
+        if (Materializadores.Contains(acceso.Name.Identifier.Text)) return true;
+        return MaterializadoresSincronos.Contains(acceso.Name.Identifier.Text)
+            && modelo.GetTypeInfo(acceso.Expression).Type is { } tipo
+            && tipo.AllInterfaces.Append(tipo).Any(t => t is { Name: nameof(IQueryable) })
+            // Dentro de una expresión no se materializa: se traduce a SQL con la consulta que la contiene.
+            && !llamada.Ancestors().OfType<LambdaExpressionSyntax>()
+                .Any(l => modelo.GetTypeInfo(l).ConvertedType is { Name: "Expression" });
     }
 
     private static string? EntidadDentro(ITypeSymbol tipo, INamedTypeSymbol entidad, HashSet<ITypeSymbol> vistos)
@@ -135,20 +174,28 @@ public class LecturasDeConsultaSinRastreoTests
         return partes.Select(p => EntidadDentro(p, entidad, vistos)).FirstOrDefault(x => x is not null);
     }
 
-    private static bool SinRastreo(ExpressionSyntax cadena, SemanticModel modelo, int saltos)
+    private static bool SinRastreo(ExpressionSyntax cadena, SemanticModel modelo)
     {
-        if (cadena.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
-            .Any(m => m.Name.Identifier.Text is "AsNoTracking" or "AsNoTrackingWithIdentityResolution"
+        var accesos = Tramos(cadena, modelo, 0)
+            .SelectMany(t => t.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()).ToList();
+        return !accesos.Any(m => m.Name.Identifier.Text is "AsTracking")
+            && accesos.Any(m => m.Name.Identifier.Text is "AsNoTracking" or "AsNoTrackingWithIdentityResolution"
                 || (modelo.GetSymbolInfo(m).Symbol is IPropertySymbol p
-                    && ContextoSinRastreo.Value.Contains($"{p.ContainingType.Name}.{p.Name}")))) return true;
-        if (saltos == 4) return false;
+                    && ContextoSinRastreo.Value.Contains($"{p.ContainingType.Name}.{p.Name}")));
+    }
 
-        // La variable o la ayuda local de la que parte la cadena.
+    /// <summary>La cadena y, si parte de una variable local, la expresión con la que se declaró, hasta cuatro saltos.</summary>
+    private static IEnumerable<ExpressionSyntax> Tramos(ExpressionSyntax cadena, SemanticModel modelo, int saltos)
+    {
+        yield return cadena;
+        if (saltos == 4) yield break;
+
         var origen = cadena;
         while (origen is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax m }) origen = m.Expression;
         var declaracion = modelo.GetSymbolInfo(origen).Symbol is ILocalSymbol local
             ? local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as VariableDeclaratorSyntax : null;
-        return declaracion?.Initializer?.Value is { } valor && SinRastreo(valor, modelo, saltos + 1);
+        if (declaracion?.Initializer?.Value is not { } valor) yield break;
+        foreach (var tramo in Tramos(valor, modelo, saltos + 1)) yield return tramo;
     }
 
     private static string Raiz()

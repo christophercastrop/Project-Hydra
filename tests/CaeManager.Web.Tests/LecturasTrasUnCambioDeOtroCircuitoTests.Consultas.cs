@@ -234,7 +234,8 @@ public partial class LecturasTrasUnCambioDeOtroCircuitoTests
         await using var circuito = CrearContexto();
         (await LeerAsync(circuito)).Should().NotContain("_v2");
 
-        await RenombrarTipoAsync(otroTipo, "Formación");
+        // Sin tilde: dos Tipos de Documento de un Tenant no pueden llamarse igual, y la numeración las da por el mismo nombre.
+        await RenombrarTipoAsync(otroTipo, "Formacion");
 
         (await LeerAsync(circuito)).Should().Contain("_v2");
 
