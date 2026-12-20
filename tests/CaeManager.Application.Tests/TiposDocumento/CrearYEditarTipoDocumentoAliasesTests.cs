@@ -25,7 +25,7 @@ public class CrearYEditarTipoDocumentoAliasesTests
     {
         var repositorio = new TipoDocumentoRepositorioFalso();
         var handler = new CrearTipoDocumentoCommandHandler(
-            repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"));
+            repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(ComandoCrear(["TC2", "RNT"]), CancellationToken.None);
 
@@ -39,7 +39,7 @@ public class CrearYEditarTipoDocumentoAliasesTests
     {
         var repositorio = new TipoDocumentoRepositorioFalso();
         var handler = new CrearTipoDocumentoCommandHandler(
-            repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"));
+            repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(ComandoCrear(null), CancellationToken.None);
 

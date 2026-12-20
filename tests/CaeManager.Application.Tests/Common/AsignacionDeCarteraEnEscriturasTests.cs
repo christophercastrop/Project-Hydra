@@ -423,7 +423,7 @@ public class AsignacionDeCarteraEnEscriturasTests
     {
         var (centro, _, centros, _, filas) = MundoCentro();
         var repositorio = new TipoDocumentoRepositorioFalso();
-        var handler = new CrearTipoDocumentoCommandHandler(repositorio, filas, centros, SinCartera(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"));
+        var handler = new CrearTipoDocumentoCommandHandler(repositorio, filas, centros, SinCartera(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(ComandoCrearTipo([centro.Id]), CancellationToken.None);
 
@@ -437,7 +437,7 @@ public class AsignacionDeCarteraEnEscriturasTests
         var (centro, _, centros, _, filas) = MundoCentro();
         var handler = new CrearTipoDocumentoCommandHandler(
             new TipoDocumentoRepositorioFalso(), filas, centros,
-            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro.Id]), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"));
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro.Id]), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(ComandoCrearTipo([centro.Id]), CancellationToken.None);
 

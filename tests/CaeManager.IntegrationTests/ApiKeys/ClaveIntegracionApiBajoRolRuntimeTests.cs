@@ -168,7 +168,7 @@ public class ClaveIntegracionApiBajoRolRuntimeTests : IAsyncLifetime
         {
             var tipo = await new CrearTipoDocumentoCommandHandler(
                     new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto,
-                    new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(rol: Roles.Administrador))
+                    new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(rol: Roles.Administrador), new CaeManager.Application.Common.InvalidadorAlcanceInerte())
                 .Handle(new(nombre, null, false, 5, AmbitoAplicacion.Trabajador, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
                     null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
             var documento = Documento.DeTrabajador(

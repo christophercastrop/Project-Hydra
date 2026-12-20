@@ -70,16 +70,19 @@ public class CrearTipoDocumentoCommandValidator : AbstractValidator<CrearTipoDoc
 public class CrearTipoDocumentoCommandHandler(
     ITipoDocumentoRepository repositorio, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
     ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearTipoDocumentoCommand, Result<Guid>>
 {
     // Application no puede referenciar Infrastructure.Identity.Roles — mismo motivo que en AutorizacionEscrituraBehavior.
     private const string RolAdministrador = "Administrador";
 
+    private static readonly Error SoloAdministrador =
+        Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede crear tipos de documento.");
+
     public async Task<Result<Guid>> Handle(CrearTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
         if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
-            return Result.Fallo<Guid>(Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede crear tipos de documento."));
+            return Result.Fallo<Guid>(SoloAdministrador);
 
         if (await repositorio.ExisteConNombreAsync(request.Nombre, cancellationToken: cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("TipoDocumento.NombreDuplicado", "Ya existe un tipo de documento con este nombre."));
@@ -87,11 +90,20 @@ public class CrearTipoDocumentoCommandHandler(
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md
         // (hallazgo de la auditoría de PR #48: quedó fuera del barrido original
         // pese a que TipoDocumentoCentro ya recibió FK real en el mismo commit).
+        var centroIds = request.CentroIds.Distinct().ToList();
+        var centrosEncontrados = request.AmbitoAplicacion == AmbitoAplicacion.Trabajador
+            ? await centrosContext.Centros.Where(c => centroIds.Contains(c.Id)).CountAsync(cancellationToken)
+            : 0;
+
+        // Otra vez justo antes de escribir, sin el alcance memoizado: la Asignación de Operación de la que sale el rol pudo
+        // revocarse durante las consultas, igual que en la edición. No toma el candado de ella: un tipo recién creado no
+        // tiene Documentos que acreditar, y ese candado es de Outbound, del que el Núcleo no puede empezar a depender.
+        invalidadorAlcance.Invalidar();
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo<Guid>(SoloAdministrador);
+
         if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
         {
-            var centroIds = request.CentroIds.Distinct().ToList();
-            var centrosEncontrados = await centrosContext.Centros.Where(c => centroIds.Contains(c.Id)).CountAsync(cancellationToken);
-
             // Asignación de Cartera: marcar un Centro aquí le impone Documentación requerida, lo mismo
             // que EstablecerDocumentacionRequeridaCentroCommand; fuera de la cartera de gestión el Centro
             // «no existe».

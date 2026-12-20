@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 
@@ -30,14 +31,14 @@ public static partial class IndiciosDeDatoDeSalud
         "ACCIDENT", "LESIO",
         // Pruebas.
         "ANALITIC", "ANALITIQUE", "SANGRE", "SANGUINE", "ORINA", "SEROLOG", "TOXICOLOG", "ALCOHOL", "DROGA", "DROGUE",
-        "AUDIOMETR", "ESPIROMETR", "CARDIOGRAMA", "OFTALMOLOG", "RADIOGRAF", "ECOGRAF", "VACUNA", "INMUNIZ", "COVID",
+        "ANTIGEN", "AUDIOMETR", "ESPIROMETR", "CARDIOGRAMA", "OFTALMOLOG", "RADIOGRAF", "ECOGRAF", "VACUNA", "INMUNIZ", "COVID",
         // Situaciones de la persona.
         "DISCAPACI", "MINUSVAL", "INCAPACI", "INVALIDEZ", "EMBARAZ", "EMBARAS", "MATERNIDAD", "MATERNITAT", "LACTANCIA",
         "GESTANTE", "ALERGI", "ALLERGI",
     ];
 
     private static readonly HashSet<string> Palabras =
-        ["MEDIC", "MEDICS", "APTO", "APTA", "APTOS", "APTAS", "APTE", "APTES", "PCR", "VIH", "SIDA", "SANG", "PSICO"];
+        ["MEDIC", "MEDICS", "APTO", "APTA", "APTOS", "APTAS", "APTE", "APTES", "PCR", "ECG", "VIH", "SIDA", "SANG", "PSICO"];
 
     /// <summary>
     /// «Baja», «IT» y «mutua» tienen usos corrientes (la baja tensión, el certificado de la mutua): solo son médicos si el
@@ -45,13 +46,17 @@ public static partial class IndiciosDeDatoDeSalud
     /// </summary>
     private static readonly HashSet<string> Comunican =
     [
-        "PARTE", "PARTES", "COMUNICADO", "COMUNICADOS", "INFORME", "INFORMES", "INVESTIGACION", "JUSTIFICANTE", "JUSTIFICANTES",
+        "PARTE", "PARTES", "PART", "PARTS", "COMUNICADO", "COMUNICADOS", "INFORME", "INFORMES", "INVESTIGACION", "JUSTIFICANTE", "JUSTIFICANTES",
         "COMUNICAT", "COMUNICATS", "INVESTIGACIO", "JUSTIFICANT", "JUSTIFICANTS", "LABORAL", "LABORALES",
         "COMUNICACION", "COMUNICACIO", "NOTIFICACION", "NOTIFICACIO", "VOLANTE", "VOLANT",
     ];
 
     private static readonly HashSet<string> Comunicados =
         ["BAJA", "BAJAS", "BAIXA", "BAIXES", "IT", "MUTUA"];
+
+    /// <summary>«PARTEDEBAJA»: sin mayúsculas que separen, se reconoce la frase entera en una sola palabra.</summary>
+    private static readonly Regex ParteEnUnaPalabra = new(
+        $@"\b({string.Join('|', Comunican)})(DE|D|POR|PER)(?:LA)?({string.Join('|', Comunicados)}|ALTAS?|CONFIRMACION)\b", RegexOptions.CultureInvariant);
 
     /// <summary>¿Alguno de los textos sugiere información médica? Los nulos y los vacíos no sugieren nada.</summary>
     public static bool Hay(IEnumerable<string?> textos) => textos.Any(Hay);
@@ -66,9 +71,11 @@ public static partial class IndiciosDeDatoDeSalud
         var visible = string.Concat(texto.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format));
         try
         {
+            // «I.T.» es «IT» y «al·lèrgia» es «allèrgia»: el punto no separa las letras de una sigla ni las de la ela geminada.
+            visible = SiglaConPuntos().Replace(ElaGeminada().Replace(visible.Normalize(NormalizationForm.FormKC), ""), "");
             // Tal cual y con las palabras pegadas separadas por sus mayúsculas («ParteDeBaja»): basta con una de las dos.
             return Sugiere(TextoDeBusqueda.Normalizar(visible))
-                || Sugiere(TextoDeBusqueda.Normalizar(Pegadas().Replace(visible.Normalize(), " ")));
+                || Sugiere(TextoDeBusqueda.Normalizar(Pegadas().Replace(visible, " ")));
         }
         catch (ArgumentException)
         {
@@ -79,11 +86,13 @@ public static partial class IndiciosDeDatoDeSalud
 
     private static bool Sugiere(string normalizado)
     {
-        var frase = OtrosUsos().Replace(NoLetras().Replace(normalizado, " "), " ");
+        var frase = ParteEnUnaPalabra.Replace(NoLetras().Replace(normalizado, " "), "$1 $2 $3");
+        frase = OtrosUsos().Replace(NoAptoEnUnaPalabra().Replace(frase, " NO $1"), " ");
         var palabras = frase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
         return palabras.Any(p => Palabras.Contains(p) || Raices.Any(r => p.Contains(r, StringComparison.Ordinal)))
             || (palabras.Any(Comunican.Contains) && palabras.Any(Comunicados.Contains))
+            || (palabras.Contains("IT") && palabras.Any(p => p is "BAJA" or "BAJAS" or "BAIXA" or "BAIXES"))
             || ExpresionesMedicas().IsMatch(frase);
     }
 
@@ -91,11 +100,20 @@ public static partial class IndiciosDeDatoDeSalud
     [GeneratedRegex(@"(?<=\p{Ll})(?=\p{Lu})")]
     private static partial Regex Pegadas();
 
+    [GeneratedRegex(@"(?<=\b\p{L})\.\s?(?=\p{L}\b)")]
+    private static partial Regex SiglaConPuntos();
+
+    [GeneratedRegex(@"(?<=[lL])[·•∙⋅‧.\-](?=[lL])")]
+    private static partial Regex ElaGeminada();
+
+    [GeneratedRegex(@"NO(APT[OAE]S?)\b")]
+    private static partial Regex NoAptoEnUnaPalabra();
+
     [GeneratedRegex(@"[^\p{L}]+")]
     private static partial Regex NoLetras();
 
     /// <summary>El alta médica y la confirmación de la incapacidad: «alta» a secas es la de la Seguridad Social. Y la protección especial de una persona.</summary>
-    [GeneratedRegex(@"\b(PARTES? (DE )?(ALTAS?|CONFIRMACION)|COMUNICATS? (D |DE )(ALTA|CONFIRMACIO)|ESPECIALMENTE? SENSIBLES?)\b")]
+    [GeneratedRegex(@"\b((PARTES?|PARTS?) ((DE|D|POR|PER) )?(LA |L )?(ALTAS?|ALTES|CONFIRMACION?)|(COMUNICADOS?|COMUNICATS?) (DE|D) (LA |L )?(ALTAS?|ALTES|CONFIRMACION?)(?! ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|SS|RETA)\b)|ESPECIALMENTE? SENSIBLES?)\b")]
     private static partial Regex ExpresionesMedicas();
 
     /// <summary>
@@ -105,8 +123,10 @@ public static partial class IndiciosDeDatoDeSalud
     /// </summary>
     [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL"
         + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI(O|A|OS|AS|S|ES)?|HIGIENICO ?SANITARI(O|A|OS|AS|S|ES)?"
-        + @"|(?<!\b(PARTES?|COMUNICADOS?|COMUNICATS?) ((DE|D) )?)(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|RETA)"
+        + @"|(?<!\b(PARTES?|PARTS?|COMUNICADOS?|COMUNICATS?) (.* )?)(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|SS|RETA)"
+        + @"|PROTOCOLS? D ACTUACIO EN CAS D ACCIDENTS?|PROTOCOLOS? DE ACTUACION EN CASO DE ACCIDENTES?"
+        + @"|(?<=\b(PRL|PREVENCION|PREVENCIO|RIESGOS LABORALES|RISCOS LABORALS) )EN (CENTROS? SANITARIOS?|CENTRES? SANITARIS?)"
         + @"|(?<=\b(CURSO|CURS|FORMACION|FORMACIO) ((DE|EN) )?)SALU[DT] LABORAL"
-        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (COLECTIV[OA] |COL LECTIVA )?)(DE|D|CONTRA) ACCIDENT(E|ES|S)?)\b")]
+        + @"|(?<=\b(MUTUA|SEGURO|POLIZA|ASSEGURANCA|POLISSA|PREVENCION|PREVENCIO) (COLECTIV[OA] |COL ?LECTIVA )?)(DE|D|CONTRA) ACCIDENT(E|ES|S)?)\b")]
     private static partial Regex OtrosUsos();
 }

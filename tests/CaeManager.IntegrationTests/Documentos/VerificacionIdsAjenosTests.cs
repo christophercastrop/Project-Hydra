@@ -103,7 +103,7 @@ public class VerificacionIdsAjenosTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto();
         var handler = new CrearTipoDocumentoCommandHandler(
-            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto, new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"));
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto, new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(
             new CrearTipoDocumentoCommand(

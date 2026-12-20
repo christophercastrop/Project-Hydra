@@ -103,6 +103,14 @@ public class EditarTipoDocumentoCommandHandler(
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// ¿Escribe <paramref name="texto"/> un indicio médico que su campo no tenía? El mismo texto, aunque cambien las
+    /// mayúsculas, no introduce nada si ya lo daba; si al cambiarlas empieza a darlo («INFORMEVIH» a «InformeVIH»), sí.
+    /// </summary>
+    private static bool IntroduceIndicio(string texto, IEnumerable<string> anteriores) =>
+        IndiciosDeDatoDeSalud.Hay(texto)
+        && !anteriores.Any(a => string.Equals(a, texto.Trim(), StringComparison.OrdinalIgnoreCase) && IndiciosDeDatoDeSalud.Hay(a));
+
     private async Task<Result> EditarAsync(EditarTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
         // Bajo el candado, lo confirmado en la base: el contexto (uno por circuito) puede rastrear el tipo y sus filas
@@ -126,10 +134,9 @@ public class EditarTipoDocumentoCommandHandler(
         // Solo se mira lo que esta edición escribe de nuevo: guardar otro campo no reclasifica un tipo existente. Y solo
         // protege: renombrarlo o quitarle el alias después no le retira la protección. Cada campo se compara con lo que él
         // mismo decía: pasar un alias antiguo a nombre, o al revés, es escribirlo de nuevo.
-        var nombreNuevo = !string.Equals(request.Nombre.Trim(), tipoDocumento.Nombre, StringComparison.OrdinalIgnoreCase);
-        var aliasAnteriores = tipoDocumento.Aliases.Select(a => a.Texto).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if ((nombreNuevo && IndiciosDeDatoDeSalud.Hay(request.Nombre))
-            || IndiciosDeDatoDeSalud.Hay((request.Aliases ?? []).Where(t => !aliasAnteriores.Contains(t.Trim()))))
+        var aliasAnteriores = tipoDocumento.Aliases.Select(a => a.Texto).ToList();
+        if (IntroduceIndicio(request.Nombre, [tipoDocumento.Nombre])
+            || (request.Aliases ?? []).Any(alias => IntroduceIndicio(alias, aliasAnteriores)))
             tipoDocumento.ProtegerComoDatoDeSalud();
 
         tipoDocumento.Actualizar(
