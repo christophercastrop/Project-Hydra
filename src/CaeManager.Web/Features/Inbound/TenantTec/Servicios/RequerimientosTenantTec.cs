@@ -161,6 +161,7 @@ public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<Ca
 /// Un requerimiento y un único Documento, con los archivos en el orden elegido. <paramref name="Original"/> es el que se veía
 /// al abrir el formulario: si el Tenant TCE decide mientras tanto, el servidor responde que el original ha cambiado.
 /// <paramref name="EsperabaAlta"/> dice que al abrirlo no había ningún original vigente ni que renovar.
+/// <paramref name="Emision"/> es obligatoria: sin ella la subida se rechaza y no se guarda nada.
 /// </summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,

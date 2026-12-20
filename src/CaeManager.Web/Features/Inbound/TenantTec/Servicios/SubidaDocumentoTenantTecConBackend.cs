@@ -21,7 +21,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// El conjunto sigue el camino del alta individual (<c>DrawerGestionDocumento</c>): lectura con reserva del presupuesto de
 /// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Ante un rechazo solo se intenta borrar
 /// el archivo huérfano. Se conserva el PDF si la clave ya está en uso o si algún intento pudo confirmar y el comando
-/// no puede comprobarlo. Sin emisión se toma hoy, como el alta individual.
+/// no puede comprobarlo. Sin fecha de emisión se rechaza antes de leer o guardar nada: poner la de hoy alargaría la vigencia.
 /// Todavía no hay filtro de contenido de datos de salud (B-20): nunca responde <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/>.
 /// </para>
 /// </summary>
@@ -42,6 +42,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     public async Task<RespuestaSubidaTec> SubirAsync(SolicitudSubidaTec solicitud, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
+        if (solicitud.Emision is not { } emision)
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbCheckEmisionFalta"]);
 
         var requerimiento = (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
             .FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
@@ -77,7 +79,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         {
             resultado = await mediator.Send(new SubirDocumentoRequerimientoTecCommand(
                 requerimiento.ContratoAccesoId, requerimiento.TipoDocumentoId, requerimiento.Sujeto, requerimiento.SujetoId,
-                solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios)
+                emision, solicitud.Vencimiento, archivoUrl, solicitud.Comentarios)
             {
                 Corregir = solicitud.Original,
                 EsperabaAlta = solicitud.EsperabaAlta,
