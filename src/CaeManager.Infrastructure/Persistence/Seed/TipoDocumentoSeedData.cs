@@ -718,6 +718,12 @@ public static class TipoDocumentoSeedData
             _ => esObligatorio ? RequisitoDocumental.Si : RequisitoDocumental.No,
         };
 
+    /// <summary>
+    /// «Certificado de aptitud médica»: el único tipo semilla marcado «solo conclusión de aptitud», y por eso el único de
+    /// salud que el Tenant TCE autorizado lee. El Cliente empresarial siempre necesita ese certificado (Chris, 2026-12-19).
+    /// </summary>
+    public static readonly Guid CertificadoAptitudId = new("10000000-0000-0000-0000-000000000001");
+
     /// <summary>Grupo del tipo base, o nulo para Vehículo, Proyecto y cualquier Id que no esté en <see cref="GrupoPorId"/>.</summary>
     public static GrupoTipoDocumento? GrupoDe(Guid id) => GrupoPorId.TryGetValue(id, out var grupo) ? grupo : null;
 
@@ -740,6 +746,7 @@ public static class TipoDocumentoSeedData
             copia.EstablecerPerfilDocumentoOficial(PerfilOficialDe(t.Nombre));
             copia.EstablecerGrupo(GrupoDe(t.Id));
             copia.EstablecerDatosAdicionales(DatosAdicionalesDe(t.Id));
+            copia.EstablecerSoloConclusionAptitud(t.Id == CertificadoAptitudId);
             if (AliasesPorId.TryGetValue(t.Id, out var aliases))
                 copia.EstablecerAliases(aliases);
             copias.Add(t.Id, copia);
@@ -785,8 +792,7 @@ public static class TipoDocumentoSeedData
             Sensibilidad = SensibilidadDe(d.Nombre),
             // Mismo criterio que el constructor de TipoDocumento: un tipo de salud nace apagado (DPA 16.4).
             LecturaIaActiva = SensibilidadDe(d.Nombre) != SensibilidadDocumental.CategoriaEspecialSalud,
-            // Ningún tipo semilla nace de «solo conclusión de aptitud» (Inbound M1, PR 4): marcarlo es decisión de cada Tenant.
-            SoloConclusionAptitud = false,
+            SoloConclusionAptitud = d.Id == CertificadoAptitudId,
             DeteccionTrabajadoresActiva = IdsConDeteccionTrabajadores.Contains(d.Id),
             // Empieza desactivada para todo el catálogo semilla — mismo
             // criterio que DeteccionTrabajadoresActiva: el Administrador la

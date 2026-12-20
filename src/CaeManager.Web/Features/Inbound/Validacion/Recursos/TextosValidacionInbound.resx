@@ -9,6 +9,15 @@
   <data name="AptitudConConclusion" xml:space="preserve">
     <value>Selecciona la conclusión del certificado</value>
   </data>
+  <data name="CertificadoNoExaminado" xml:space="preserve">
+    <value>El certificado no es el que habías descargado al elegir la conclusión, o todavía no lo has descargado entero. Descárgalo, revísalo y vuelve a elegir la conclusión.</value>
+  </data>
+  <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
+    <value>La Empresa contratista no lo ha subido como certificado de aptitud. Pídele que lo suba con el tipo «{0}»; si ya lo usa, escribe a Soporte TALVEG.</value>
+  </data>
+  <data name="CertificadoSinTipoPropio" xml:space="preserve">
+    <value>La Empresa contratista lo ha subido como certificado de aptitud, pero el tipo de documento de tu catálogo no está reconocido como tal. No se ha guardado nada: escribe a Soporte TALVEG para que lo revise.</value>
+  </data>
   <data name="ConclusionCertificado" xml:space="preserve">
     <value>Conclusión de aptitud</value>
   </data>
@@ -22,10 +31,10 @@
     <value>No apto</value>
   </data>
   <data name="AyudaTranscripcion" xml:space="preserve">
-    <value>Al validar, la conclusión se registra al instante y la validación no se puede deshacer.</value>
+    <value>Al validar, la conclusión y una copia del certificado se guardan al instante. La validación no se puede deshacer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Para validar, confirma la conclusión del certificado.</value>
+    <value>Para validar, descarga el certificado, revísalo y elige después su conclusión.</value>
   </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar con la conclusión «{0}»</value>
@@ -307,7 +316,7 @@
     <value>Qué tiene que corregir (lo verá la Empresa contratista)</value>
   </data>
   <data name="IncompletoSoloConclusion" xml:space="preserve">
-    <value>En estos certificados solo se registra la conclusión de aptitud. Por eso no se pueden marcar como incompletos.</value>
+    <value>Estos certificados no se pueden marcar como incompletos porque el rechazo exigiría registrar una conclusión de aptitud.</value>
   </data>
   <data name="EligeFalta" xml:space="preserve">
     <value>Elige qué falta en la lista.</value>

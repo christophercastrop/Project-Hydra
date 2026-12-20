@@ -346,6 +346,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_certificado_aptitud(@id, @documento, @archivo)");
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
         await ComprobarAsync(_contrato.CentroId, "SELECT 1 FROM public.app_inbound_tce_coteja_identidad(@tec, @id, @trabajador, NULL)");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_trabajador_asignado(@id, @trabajador)", false);

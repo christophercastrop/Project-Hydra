@@ -477,6 +477,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                      () => contexto.Database.SqlQuery<int>($"""
                          SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
                          """).ToListAsync(),
+                     () => contexto.Database.SqlQuery<int>($"""
+                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_certificado_aptitud({_vigente.Id}, {_deTrabajador}, NULL)
+                         """).ToListAsync(),
                  })
         {
             (await llamada.Should().ThrowAsync<PostgresException>())
@@ -611,6 +614,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_documentos_autorizados_v2"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados_v3"] = "p_contrato uuid",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
+            ["app_inbound_bloquear_certificado_aptitud"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_apertura_sombra"] = "p_contrato uuid, p_documento uuid",
             ["app_inbound_cierre_reserva_sombra"] = "p_observacion uuid",
@@ -730,6 +734,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             .Should().Be(funciones["app_inbound_tce_asignaciones_confirmadas"].Propietario);
         funciones["app_inbound_tce_asignaciones_pendientes"].Propietario
             .Should().Be(funciones["app_inbound_tce_asignaciones_del_contrato_v2"].Propietario);
+        funciones["app_inbound_bloquear_certificado_aptitud"].Propietario
+            .Should().Be(funciones["app_inbound_bloquear_fechas_documento"].Propietario);
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
             .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
 
@@ -842,6 +848,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_documentos_autorizados_v3(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v3(NULL)")]
     [InlineData("app_inbound_cierre_reserva_sombra(uuid)", "SELECT public.app_inbound_cierre_reserva_sombra(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_bloquear_certificado_aptitud(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_certificado_aptitud(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_idiomas_formulario(uuid)", "SELECT * FROM public.app_inbound_tec_idiomas_formulario(NULL)")]

@@ -50,6 +50,12 @@ public partial class ValidacionDocumento : IDisposable
 
     private DocumentoAValidar? _doc;
     private ConclusionAptitud? _conclusion;
+    // La huella del archivo descargado cuando se eligió la conclusión: si cambia, la conclusión se borra.
+    private string? _huellaConclusion;
+    // La del archivo descargado que conoce la pantalla. Sin ella no se puede elegir la conclusión.
+    private string? _huellaDescargada;
+    private int _eleccionesRechazadas;
+    private IDisposable? _avisoDescarga;
     private ColaValidacion? _cola;
     private IReadOnlyList<Guid> _ids = [];
     private Guid _cargadoId;
@@ -175,7 +181,6 @@ public partial class ValidacionDocumento : IDisposable
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
-            if (PuedeIniciarValidacion && FaltaConclusion) return TextosValidacion["AptitudConConclusion"];
             if (_doc is { SoloConclusionAptitud: true }) return TextosValidacion["AyudaValidarCertificado"];
             return Lectura switch
             {
@@ -289,8 +294,12 @@ public partial class ValidacionDocumento : IDisposable
     public void Dispose()
     {
         _desechada = true;
+        _avisoDescarga?.Dispose();
         _lectura?.Cancel();
     }
+
+    protected override void OnInitialized() =>
+        _avisoDescarga = Servicio.AlCambiarDescarga(() => _ = InvokeAsync(ActualizarDescargaAsync));
 
     protected override async Task OnParametersSetAsync()
     {
@@ -357,6 +366,7 @@ public partial class ValidacionDocumento : IDisposable
             _doc = respuesta.Valor;
             if (_doc is not null)
                 _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
+            await ActualizarDescargaAsync();
         }
         catch (Exception)
         {
@@ -381,7 +391,8 @@ public partial class ValidacionDocumento : IDisposable
 
     private void ReiniciarFormulario()
     {
-        _conclusion = null;
+        BorrarConclusion();
+        _huellaDescargada = null;
         _modo = ModoVeredicto.Ninguno;
         _falta = string.Empty;
         _explicacion = string.Empty;
@@ -446,10 +457,69 @@ public partial class ValidacionDocumento : IDisposable
         _ => TextosValidacion["MarcadoIncompleto"]
     };
 
+    private void BorrarConclusion()
+    {
+        _conclusion = null;
+        _huellaConclusion = null;
+    }
+
+    /// <summary>Sigue al archivo descargado: si es otro, o deja de haberlo, la conclusión elegida no vale.</summary>
+    private async Task ActualizarDescargaAsync()
+    {
+        if (_desechada || _doc is not { SoloConclusionAptitud: true } doc) return;
+        var huella = await Servicio.ObtenerHuellaDescargadaAsync(doc.Id);
+        if (_desechada || _doc?.Id != doc.Id || huella == _huellaDescargada) return;
+        _huellaDescargada = huella;
+        if (_conclusion is not null)
+        {
+            BorrarConclusion();
+            // Con un envío en vuelo decide su respuesta, que ya lleva la conclusión y su huella.
+            if (!_enviando)
+            {
+                _confirmandoValidar = false;
+                Toast.Mostrar(TextosValidacion["CertificadoNoExaminado"]);
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    /// <param name="descargada">La versión con la que se pintó el selector en que se eligió, no la que haya ahora.</param>
+    public async Task ElegirConclusionAsync(string? valor, Guid documentoId, string? descargada)
+    {
+        if (_doc?.Id != documentoId) return;
+        BorrarConclusion();
+        if (!Enum.TryParse<ConclusionAptitud>(valor, out var conclusion)) return;
+        var actual = await Servicio.ObtenerHuellaDescargadaAsync(documentoId);
+        if (_desechada || _doc?.Id != documentoId) return;
+        if (descargada is null || descargada != actual || descargada != _huellaDescargada)
+        {
+            _eleccionesRechazadas++;
+            Toast.Mostrar(TextosValidacion["CertificadoNoExaminado"]);
+            await ActualizarDescargaAsync();
+            return;
+        }
+
+        _conclusion = conclusion;
+        _huellaConclusion = descargada;
+    }
+
     // La transcripción es firme y siempre se confirma.
     private async Task ValidarPulsado()
     {
         if (!PuedeValidar) return;
+        if (_doc is { SoloConclusionAptitud: true } certificado)
+        {
+            var huella = await Servicio.ObtenerHuellaDescargadaAsync(certificado.Id);
+            if (_doc?.Id != certificado.Id || !PuedeValidar) return;
+            if (huella is null || huella != _huellaConclusion)
+            {
+                BorrarConclusion();
+                Toast.Mostrar(TextosValidacion["CertificadoNoExaminado"]);
+                return;
+            }
+        }
+
         if (_doc is { SoloConclusionAptitud: true } || Lectura != ResultadoLectura.Correcto)
         {
             _confirmandoValidar = true;
@@ -465,7 +535,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion)),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion)),
             confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
     }
 
@@ -547,6 +617,7 @@ public partial class ValidacionDocumento : IDisposable
             if (respuesta.Valor is not { } registrado)
             {
                 recargar = respuesta.EsConflicto;
+                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id) BorrarConclusion();
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
@@ -569,7 +640,7 @@ public partial class ValidacionDocumento : IDisposable
             if (_desechada || documentoId != Id) return;
 
             _modo = ModoVeredicto.Ninguno;
-            _conclusion = null;
+            BorrarConclusion();
             _resuelto = true;
             _selectorAbierto = false;
 

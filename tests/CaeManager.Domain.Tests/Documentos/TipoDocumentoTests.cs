@@ -223,8 +223,7 @@ public class TipoDocumentoTests
     [Fact]
     public void SoloConclusionAptitud_nace_desmarcada_y_se_marca_en_un_tipo_de_salud()
     {
-        var tipo = new TipoDocumento("Certificado de aptitud", 12, aplicaVencimientoAutomatico: true, orden: 1,
-            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        var tipo = CertificadoAptitud();
 
         tipo.SoloConclusionAptitud.Should().BeFalse();
         tipo.EstablecerSoloConclusionAptitud(true);
@@ -233,12 +232,43 @@ public class TipoDocumentoTests
         tipo.SoloConclusionAptitud.Should().BeFalse();
     }
 
+    private static TipoDocumento CertificadoAptitud(string nombre = TipoDocumento.NombreCertificadoAptitud) =>
+        new(nombre, 12, aplicaVencimientoAutomatico: true, orden: 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+
+    private static void Renombrar(TipoDocumento tipo, string nombre) =>
+        tipo.Actualizar(nombre, tipo.VigenciaMeses, tipo.AplicaVencimientoAutomatico, tipo.Orden, tipo.Requerido, tipo.Naturaleza,
+            tipo.Notas, "Informe clínico", tipo.CriteriosValidacion, tipo.SeSolicitaA, tipo.Observaciones);
+
+    [Theory]
+    [InlineData("Informe clínico")]
+    [InlineData("Certificado de aptitud")]
+    [InlineData("certificado de aptitud médica")]
+    [InlineData("Certificado de aptitud medica")]
+    [InlineData("Certificado de aptitud médica (informe)")]
+    public void SoloConclusionAptitud_exige_el_nombre_exacto_y_se_pierde_al_renombrar(string otro)
+    {
+        CertificadoAptitud(otro).Invoking(t => t.EstablecerSoloConclusionAptitud(true)).Should().Throw<InvalidOperationException>();
+
+        var tipo = CertificadoAptitud();
+        tipo.EstablecerSoloConclusionAptitud(true);
+        Renombrar(tipo, $" {TipoDocumento.NombreCertificadoAptitud} ");
+        tipo.SoloConclusionAptitud.Should().BeTrue("el nombre guardado es el mismo");
+
+        Renombrar(tipo, otro);
+        tipo.SoloConclusionAptitud.Should().BeFalse();
+        tipo.RevelaSalud.Should().BeTrue("vuelve a estar protegido como cualquier otro tipo de salud");
+
+        Renombrar(tipo, TipoDocumento.NombreCertificadoAptitud);
+        tipo.SoloConclusionAptitud.Should().BeFalse("entretanto se ha podido archivar en él un informe");
+    }
+
     [Theory]
     [InlineData(SensibilidadDocumental.SinDatosPersonales)]
     [InlineData(SensibilidadDocumental.DatosPersonales)]
     public void SoloConclusionAptitud_solo_se_marca_en_un_tipo_de_categoria_especial_de_salud(SensibilidadDocumental sensibilidad)
     {
-        var tipo = new TipoDocumento("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 1,
+        var tipo = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, 12, aplicaVencimientoAutomatico: true, orden: 1,
             AmbitoAplicacion.Trabajador, sensibilidad: sensibilidad);
 
         tipo.Invoking(t => t.EstablecerSoloConclusionAptitud(true)).Should().Throw<InvalidOperationException>();
@@ -252,7 +282,7 @@ public class TipoDocumentoTests
     [InlineData(AmbitoAplicacion.Proyecto)]
     public void SoloConclusionAptitud_solo_se_marca_en_un_tipo_de_ambito_Trabajador(AmbitoAplicacion ambito)
     {
-        var tipo = new TipoDocumento("Reconocimiento de salud", 12, aplicaVencimientoAutomatico: true, orden: 1,
+        var tipo = new TipoDocumento(TipoDocumento.NombreCertificadoAptitud, 12, aplicaVencimientoAutomatico: true, orden: 1,
             ambito, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
 
         tipo.Invoking(t => t.EstablecerSoloConclusionAptitud(true))

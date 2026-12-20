@@ -70,14 +70,14 @@ public class CausaRechazoEvidenciaInboundTests
         var autor = Guid.NewGuid();
         var tipo = Guid.NewGuid();
         var origen = new EvidenciaInbound.Procedencia(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        // En solo conclusión ambas huellas son nulas para que la comparación de huellas no oculte la de aptitud.
+        // En solo conclusión las huellas coinciden para que su comparación no oculte la de aptitud.
         var soloConclusion = diferencia == "SoloConclusion";
-        var archivo = soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado("copia.pdf", new string('a', 64));
+        var archivo = new EvidenciaInbound.ArchivoCopiado("copia.pdf", new string('a', 64));
         var objeto = new VeredictoInbound.Objeto(
             diferencia == "Contrato" ? Guid.NewGuid() : origen.ContratoAccesoId,
             diferencia == "TenantOrigen" ? Guid.NewGuid() : origen.TenantOrigenId,
             diferencia == "Documento" ? Guid.NewGuid() : origen.DocumentoOrigenId,
-            diferencia == "Huella" ? new string('b', 64) : archivo?.HuellaSha256,
+            diferencia == "Huella" ? new string('b', 64) : archivo.HuellaSha256,
             diferencia == "Tipo" ? Guid.NewGuid() : tipo,
             diferencia == "Emision" ? emision.AddDays(1) : emision,
             diferencia == "Vencimiento" ? vencimiento.AddDays(1) : vencimiento);

@@ -100,8 +100,8 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
     public Guid DocumentoOrigenId { get; private set; }
 
     /// <summary>
-    /// SHA-256 en hexadecimal minúsculo del binario que vio el Gestor CAE. Null solo si el original no se abre (una
-    /// evidencia de solo conclusión de aptitud, que no lleva archivo).
+    /// SHA-256 en hexadecimal minúsculo del binario que vio el Gestor CAE. Null solo si no se acreditó; un
+    /// certificado de aptitud no pasa por el veredicto previo.
     /// </summary>
     public string? HuellaOriginalSha256 { get; private set; }
 
