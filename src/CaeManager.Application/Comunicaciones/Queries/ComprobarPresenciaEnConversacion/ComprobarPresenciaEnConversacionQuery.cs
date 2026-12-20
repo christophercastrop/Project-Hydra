@@ -7,8 +7,9 @@ using MediatR;
 namespace CaeManager.Application.Comunicaciones.Queries.ComprobarPresenciaEnConversacion;
 
 /// <summary>
-/// Con qué identidad se puede figurar ahora en una conversación, o <c>null</c> si no se puede: no existe, ya no se alcanza o no
-/// se sabe quién mira. Se pregunta al entrar, cada cierto tiempo y antes de enseñar quién más está.
+/// Con qué identidad se puede figurar ahora en una conversación, o <c>null</c> si no se puede: no existe, ya no se alcanza, no
+/// se sabe quién mira o se mira desde una Sesión Privilegiada, que no es una persona del equipo gestionando el hilo. Se pregunta
+/// al entrar, cada cierto tiempo y antes de enseñar quién más está.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ComprobarPresenciaEnConversacionQuery(Guid ConversacionId) : IRequest<IdentidadEnConversacion?>;
@@ -30,8 +31,10 @@ public class ComprobarPresenciaEnConversacionQueryHandler(
     public async Task<IdentidadEnConversacion?> Handle(
         ComprobarPresenciaEnConversacionQuery request, CancellationToken cancellationToken)
     {
-        await sesionPrivilegiada.RevalidarAsync(cancellationToken);
+        var sesion = await sesionPrivilegiada.RevalidarAsync(cancellationToken);
         invalidadorAlcance.Invalidar();
+        if (sesion is not null)
+            return null;
 
         if (tenantActual.TenantId is not { } tenantId || await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return null;

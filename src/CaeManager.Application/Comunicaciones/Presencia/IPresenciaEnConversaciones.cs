@@ -4,9 +4,18 @@ namespace CaeManager.Application.Comunicaciones.Presencia;
 
 /// <summary>
 /// De quién es una entrada: el Tenant activo, el usuario efectivo y el actor real con su vía de acceso. Si cambia cualquiera de
-/// ellos, la entrada ya no es suya.
+/// ellos (<see cref="EsLaMismaQue"/>), la entrada ya no es suya.
 /// </summary>
-public sealed record IdentidadEnConversacion(Guid TenantId, Guid UsuarioId, ActorAuditoria Actor);
+public sealed record IdentidadEnConversacion(Guid TenantId, Guid UsuarioId, ActorAuditoria Actor)
+{
+    /// <summary>
+    /// Mismo Tenant, usuario efectivo, actor real y vía. El Encargo de administración no cuenta: solo sube el rol efectivo, no
+    /// concede acceso, y darlo o quitarlo no cambia quién está en el hilo.
+    /// </summary>
+    public bool EsLaMismaQue(IdentidadEnConversacion otra) =>
+        this with { Actor = Actor with { EncargoAdministracionId = null } }
+        == otra with { Actor = otra.Actor with { EncargoAdministracionId = null } };
+}
 
 /// <summary>Otra persona con la misma conversación abierta; <paramref name="Escribiendo"/> si tiene una respuesta a medias.</summary>
 public sealed record PersonaEnConversacion(Guid UsuarioId, bool Escribiendo);

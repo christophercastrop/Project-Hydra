@@ -15,7 +15,7 @@ public sealed class PresenciaEnConversaciones(ILogger<PresenciaEnConversaciones>
 
     public IEntradaEnConversacion Entrar(IdentidadEnConversacion identidad, Guid conversacionId, Action alCambiar)
     {
-        var entrada = new Entrada(this, (identidad.TenantId, conversacionId), identidad.UsuarioId, alCambiar);
+        var entrada = new Entrada(this, (identidad.TenantId, conversacionId), (identidad.UsuarioId, identidad.Actor.ActorRealUsuarioId), alCambiar);
         lock (_cerrojo)
         {
             if (!_entradas.TryGetValue(entrada.Clave, out var lista))
@@ -48,14 +48,17 @@ public sealed class PresenciaEnConversaciones(ILogger<PresenciaEnConversaciones>
     }
 
     private sealed class Entrada(
-        PresenciaEnConversaciones presencia, (Guid TenantId, Guid ConversacionId) clave, Guid usuarioId, Action alCambiar)
+        PresenciaEnConversaciones presencia, (Guid TenantId, Guid ConversacionId) clave,
+        (Guid UsuarioId, Guid? ActorRealId) persona, Action alCambiar)
         : IEntradaEnConversacion
     {
         private bool _escribiendo;
 
         public (Guid TenantId, Guid ConversacionId) Clave { get; } = clave;
         public Action AlCambiar { get; } = alCambiar;
-        private Guid UsuarioId { get; } = usuarioId;
+
+        /// <summary>El usuario efectivo y quien está detrás: con el mismo usuario y otro actor real son dos personas.</summary>
+        private (Guid UsuarioId, Guid? ActorRealId) Persona { get; } = persona;
 
         public IReadOnlyList<PersonaEnConversacion> Otras()
         {
@@ -64,8 +67,8 @@ public sealed class PresenciaEnConversaciones(ILogger<PresenciaEnConversaciones>
                 // Ya fuera: no se sigue mirando quién hay en una conversación que se cerró.
                 if (!presencia._entradas.TryGetValue(Clave, out var lista) || !lista.Contains(this))
                     return [];
-                return lista.Where(e => e.UsuarioId != UsuarioId)
-                    .GroupBy(e => e.UsuarioId)
+                return lista.Where(e => e.Persona != Persona)
+                    .GroupBy(e => e.Persona.UsuarioId)
                     .Select(g => new PersonaEnConversacion(g.Key, g.Any(e => e._escribiendo)))
                     .ToList();
             }

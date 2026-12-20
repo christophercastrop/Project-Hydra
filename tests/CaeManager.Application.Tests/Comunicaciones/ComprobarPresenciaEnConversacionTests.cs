@@ -6,6 +6,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Plataforma;
 using FluentAssertions;
 using Xunit;
 
@@ -61,6 +62,14 @@ public class ComprobarPresenciaEnConversacionTests
         (await ComprobarAsync(actor: ActorAuditoria.SinResolver)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Desde_una_Sesion_Privilegiada_no_se_figura()
+    {
+        _sesion.Activa = new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), _tenant, CapacidadPrivilegio.SoporteLectura, null);
+
+        (await ComprobarAsync()).Should().BeNull("quien da soporte no es una persona del equipo gestionando el hilo");
+    }
+
     private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
     {
         public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
@@ -72,13 +81,15 @@ public class ComprobarPresenciaEnConversacionTests
     {
         public int Revalidaciones { get; private set; }
 
+        public SesionPrivilegiadaActiva? Activa { get; set; }
+
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<SesionPrivilegiadaActiva?>(null);
 
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default)
         {
             Revalidaciones++;
-            return Task.FromResult<SesionPrivilegiadaActiva?>(null);
+            return Task.FromResult(Activa);
         }
     }
 }

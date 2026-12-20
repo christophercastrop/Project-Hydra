@@ -27,6 +27,10 @@ public class PresenciaEnHiloTests : BunitContext
     private readonly Guid _conversacion = Guid.NewGuid();
     private readonly RelojManual _reloj = new();
     private readonly ProveedorDeSesion _sesion = new();
+    private readonly TenantFijo _tenantActual;
+
+    /// <summary>Por qué conversaciones se preguntó, en orden.</summary>
+    private readonly List<Guid> _preguntas = [];
 
     /// <summary>Lo que responde la comprobación de acceso; por defecto, quien mira sigue pudiendo leer el hilo.</summary>
     private Func<Task<IdentidadEnConversacion?>> _acceso;
@@ -35,18 +39,22 @@ public class PresenciaEnHiloTests : BunitContext
     {
         var propia = Identidad(_tenant, _usuario);
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(propia);
-        var tenantActual = new TenantFijo(_tenant);
+        _tenantActual = new TenantFijo(_tenant);
         Services.AddLocalization();
         Services.AddSingleton<IPresenciaEnConversaciones>(_presencia);
-        Services.AddSingleton<ITenantActual>(tenantActual);
-        Services.AddSingleton(Mediador.Con(() => _acceso()));
+        Services.AddSingleton<ITenantActual>(_tenantActual);
+        Services.AddSingleton(Mediador.Con(conversacion =>
+        {
+            _preguntas.Add(conversacion);
+            return _acceso();
+        }));
         Services.AddSingleton<AuthenticationStateProvider>(_sesion);
         Services.AddSingleton<TimeProvider>(_reloj);
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         // Sin base de datos, la lectura del nombre falla: la pantalla avisa igual, sin nombre.
-        Services.AddSingleton(new DirectorioUsuariosTenant(null!, null!, tenantActual, new PuertaAccesoDatos(),
+        Services.AddSingleton(new DirectorioUsuariosTenant(null!, null!, _tenantActual, new PuertaAccesoDatos(),
             new CaeManagerDbContext(new DbContextOptionsBuilder<CaeManagerDbContext>().Options,
-                DataProtectionProvider.Create(nameof(PresenciaEnHiloTests)), tenantActual), null!));
+                DataProtectionProvider.Create(nameof(PresenciaEnHiloTests)), _tenantActual), null!));
     }
 
     private IRenderedComponent<PresenciaEnHilo> Pintar(bool escribiendo = false) =>
@@ -99,9 +107,93 @@ public class PresenciaEnHiloTests : BunitContext
         cut.Render(p => p.Add(x => x.Escribiendo, true));
         otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true));
 
-        cut.Render(p => p.Add(x => x.ConversacionId, Guid.NewGuid()));
+        var siguiente = Guid.NewGuid();
+        cut.Render(p => p.Add(x => x.ConversacionId, siguiente));
         otra.Otras().Should().BeEmpty();
         cut.FindAll("p").Should().BeEmpty();
+        _preguntas.First().Should().Be(_conversacion);
+        _preguntas.Last().Should().Be(siguiente, "el acceso se comprueba sobre el hilo que se abre");
+    }
+
+    [Fact]
+    public void Al_retirarse_la_seleccion_de_Tenant_beneficiario_sale_y_no_vuelve_sin_abrir_de_nuevo_el_hilo()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().ContainSingle());
+
+        _tenantActual.Retirar();
+
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().BeEmpty());
+        otra.Otras().Should().BeEmpty();
+        _reloj.Vencer();
+        otra.Otras().Should().BeEmpty("hace falta una apertura nueva");
+    }
+
+    [Fact]
+    public async Task Al_desmontarse_deja_de_figurar_y_ya_no_pregunta_nada()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => otra.Otras().Should().ContainSingle());
+
+        await DisposeComponentsAsync();
+
+        otra.Otras().Should().BeEmpty();
+        var preguntas = _preguntas.Count;
+        _sesion.ConOyentes.Should().BeFalse();
+        _tenantActual.ConOyentes.Should().BeFalse();
+        otra.Escribiendo(true);
+        _reloj.Vencer();
+        _preguntas.Should().HaveCount(preguntas);
+        otra.Otras().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Los_cambios_que_llegan_durante_una_comprobacion_se_resuelven_con_una_sola_mas()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().ContainSingle());
+        var conAcceso = _acceso;
+        var lenta = new TaskCompletionSource<IdentidadEnConversacion?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _acceso = () => lenta.Task;
+        var antes = _preguntas.Count;
+
+        for (var i = 0; i < 10; i++) otra.Escribiendo(i % 2 == 0);
+        otra.Escribiendo(true);
+        _acceso = conAcceso;
+        lenta.SetResult(Identidad(_tenant, _usuario));
+
+        cut.WaitForAssertion(() => cut.Find("p").TextContent.Should().Contain("a medias"));
+        cut.WaitForAssertion(() => _preguntas.Should().HaveCount(antes + 2));
+    }
+
+    [Fact]
+    public void Un_Encargo_de_administracion_que_llega_o_se_va_no_saca_del_hilo()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().ContainSingle());
+
+        var propia = Identidad(_tenant, _usuario);
+        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(propia with { Actor = propia.Actor with { EncargoAdministracionId = Guid.NewGuid() } });
+        _reloj.Vencer();
+
+        cut.WaitForAssertion(() => _preguntas.Should().HaveCountGreaterThan(1));
+        cut.FindAll("p").Should().ContainSingle();
+        otra.Otras().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Con_el_mismo_usuario_efectivo_y_otro_actor_real_son_dos_personas()
+    {
+        var propia = Identidad(_tenant, _usuario);
+        using var una = _presencia.Entrar(propia, _conversacion, () => { });
+        using var otra = _presencia.Entrar(propia with { Actor = propia.Actor with { ActorRealUsuarioId = Guid.NewGuid() } }, _conversacion, () => { });
+
+        una.Otras().Should().ContainSingle();
+        otra.Otras().Should().ContainSingle();
     }
 
     [Fact]
@@ -253,9 +345,9 @@ public class PresenciaEnHiloTests : BunitContext
 
     public class Mediador : DispatchProxy
     {
-        private Func<Task<IdentidadEnConversacion?>> _respuesta = null!;
+        private Func<Guid, Task<IdentidadEnConversacion?>> _respuesta = null!;
 
-        public static IMediator Con(Func<Task<IdentidadEnConversacion?>> respuesta)
+        public static IMediator Con(Func<Guid, Task<IdentidadEnConversacion?>> respuesta)
         {
             var doble = Create<IMediator, Mediador>();
             ((Mediador)(object)doble)._respuesta = respuesta;
@@ -263,11 +355,15 @@ public class PresenciaEnHiloTests : BunitContext
         }
 
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos) =>
-            argumentos?[0] is ComprobarPresenciaEnConversacionQuery ? _respuesta() : throw new NotSupportedException(metodo!.Name);
+            argumentos?[0] is ComprobarPresenciaEnConversacionQuery peticion ? _respuesta(peticion.ConversacionId) : throw new NotSupportedException(metodo!.Name);
     }
 
     private sealed class ProveedorDeSesion : AuthenticationStateProvider
     {
+        /// <summary>El campo del evento de la clase base: solo así se ve si alguien sigue suscrito.</summary>
+        public bool ConOyentes => typeof(AuthenticationStateProvider)
+            .GetField(nameof(AuthenticationStateChanged), BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(this) is not null;
+
         private static readonly AuthenticationState Estado = new(new ClaimsPrincipal(new ClaimsIdentity("prueba")));
 
         public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(Estado);
@@ -296,8 +392,14 @@ public class PresenciaEnHiloTests : BunitContext
         }
     }
 
-    private sealed class TenantFijo(Guid id) : ITenantActual
+    private sealed class TenantFijo(Guid id) : ITenantActual, IAvisoSeleccionRetirada
     {
+        public event Action<Guid>? TenantSeleccionadoRetirado;
+
         public Guid? TenantId => id;
+
+        public bool ConOyentes => TenantSeleccionadoRetirado is not null;
+
+        public void Retirar() => TenantSeleccionadoRetirado?.Invoke(id);
     }
 }
