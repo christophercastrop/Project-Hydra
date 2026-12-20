@@ -135,7 +135,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(fila).ToContainTextAsync(CentroZaragoza, new() { UseInnerText = true });
         var lectura = fila.Locator("[data-pieza=pastilla]");
         await Expect(lectura).ToBeVisibleAsync();
-        await Expect(lectura).ToHaveTextAsync("Lee");
+        await Expect(lectura).ToHaveTextAsync("Puede leer");
     }
 
     private static async Task<string> IdContratoAsync(ILocator fila) =>
@@ -407,7 +407,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private static async Task SubirDocumentoAsync(
         ILocator fila, IPage moncayo, FilePayload pdf, DateOnly emision, DateOnly vencimiento, string? criterio = null)
     {
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
         var subida = moncayo.GetByRole(AriaRole.Dialog);
         if (criterio is not null)
             await Expect(subida).ToContainTextAsync(criterio, new() { Timeout = EsperaMs });
@@ -415,7 +415,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(subida).ToContainTextAsync(pdf.Name, new() { Timeout = EsperaMs });
         await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        await BotonDelDialogo(moncayo, "Subir").ClickAsync();
+        await BotonDelDialogo(moncayo, "Subir documento").ClickAsync();
         await Expect(subida.GetByRole(AriaRole.Heading, new() { Name = "Documento subido" })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await Expect(subida).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
     }
@@ -508,7 +508,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             }
             await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
             await BotonDelDialogo(gestora, "Validar").ClickAsync();
-            await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Validado tras confirmarlo", new() { Timeout = EsperaMs });
+            await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         }
         await EsperarVeredictoFirmeAsync(gestora);
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }).ClickAsync();

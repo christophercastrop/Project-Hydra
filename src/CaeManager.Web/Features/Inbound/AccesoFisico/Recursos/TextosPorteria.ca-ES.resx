@@ -43,7 +43,7 @@
     <value>Codi de la credencial</value>
   </data>
   <data name="CodigoAyuda" xml:space="preserve">
-    <value>Llegeix la credencial amb el lector o escriu el codi i prem Retorn.</value>
+    <value>Escaneja el QR del carnet amb el lector o enganxa aquí el contingut complet del QR. Prem Retorn per comprovar la credencial.</value>
   </data>
   <data name="VeredictoAnterior" xml:space="preserve">
     <value>De la credencial anterior: {0}</value>

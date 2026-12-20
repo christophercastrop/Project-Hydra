@@ -82,7 +82,7 @@
     <value>—</value>
   </data>
   <data name="SinDatoTitulo" xml:space="preserve">
-    <value>Sin dato: todavía no hay backend que lo calcule</value>
+    <value>Este dato no está disponible.</value>
   </data>
   <data name="UsadaEn" xml:space="preserve">
     <value>Usada en {0} contratos de acceso</value>

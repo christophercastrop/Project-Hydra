@@ -38,7 +38,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirAsync(ribera, "requerimientos");
         var fila = ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })
             .Filter(new() { Has = ribera.GetByRole(AriaRole.Button, new() { Name = "Formación PRL del puesto", Exact = true }) });
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
         await Expect(dialogo).ToContainTextAsync(aviso);
         var hoy = Ayudas.HoyDeNegocio();
         await SubirPdfAsync(ribera, "formacion.pdf", hoy.AddDays(-1), hoy.AddMonths(6));
@@ -308,7 +308,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     {
         var fila = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(fila).ToContainTextAsync(estadoPrevio, new() { Timeout = EsperaMs });
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
         var subida = moncayo.GetByRole(AriaRole.Dialog);
         await Expect(subida).ToBeVisibleAsync();
         await Expect(subida).Not.ToContainTextAsync("se guardan en tu organización");
@@ -326,7 +326,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             await subida.Locator("input[type=file]:not([capture])").SetInputFilesAsync(pdf);
             await subida.GetByLabel("Fecha de emisión").FillAsync(emision.ToString("yyyy-MM-dd"));
             await subida.GetByLabel("Fecha de vencimiento").FillAsync(vencimiento.ToString("yyyy-MM-dd"));
-            await BotonDelDialogo(pagina, "Subir").ClickAsync();
+            await BotonDelDialogo(pagina, "Subir documento").ClickAsync();
             var resultado = subida.Locator(".sub-hecho");
             await Expect(resultado).ToContainTextAsync("Documento subido", new() { Timeout = EsperaMs });
         }
@@ -344,7 +344,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             await AbrirDocumentoAsync(gestora, CentroHuesca, tipo, tipo == Altura ? Marina : EmpresaContratista);
             await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
             await BotonDelDialogo(gestora, "Validar").ClickAsync();
-            await Expect(aviso).ToHaveTextAsync("Validado tras confirmarlo", new() { Timeout = EsperaMs });
+            await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         }
 
         // Al vencer el último Deshacer ya vencieron los anteriores. La siguiente lectura de la cola

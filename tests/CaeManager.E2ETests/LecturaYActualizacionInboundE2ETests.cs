@@ -46,7 +46,7 @@ public sealed class LecturaYActualizacionInboundE2ETests(WebAppFixtureAccesoFisi
             await Expect(fila).ToHaveAttributeAsync("data-estado", "Lee");
             var lectura = fila.Locator("[data-pieza=pastilla]");
             await Expect(lectura).ToBeVisibleAsync();
-            await Expect(lectura).ToHaveTextAsync("Lee");
+            await Expect(lectura).ToHaveTextAsync("Puede leer");
         });
 
     [Fact]

@@ -1,7 +1,8 @@
 @* Editar requisito (tarjeta 9): añadir un requisito a la plantilla (del catálogo de tipos de documento del Tenant TCE o propio) o editar
    los atributos de uno. Las equivalencias documentales se guardan por separado. La sugerencia de
    parecidos es BuscarRequisitosParecidosQuery. «Datos que lee la IA», «Formulario del Centro» y «Alcance del cambio» no
-   tienen backend y salen con la insignia «Próximamente». *@
+   tienen backend y salen con la insignia «Próximamente»,
+   solo al editar: en el alta no hay nada que configurar ahí. *@
 @using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla
 @using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio
 @using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla
@@ -277,27 +278,27 @@
         <span class="cfg-cont cifras">@_criterio.Length / @AtributosRequisito.LongitudMaximaCriterio</span>
     </div>
 
-    <div class="campo cfg-proximamente" data-pieza="datos-ia">
-        <span class="cfg-etq">@Textos["CampoDatosIa"] <InsigniaProximamente /></span>
-        @* shortcut: sin backend, cablear cuando exista dónde guardar los datos que lee la IA por requisito (B-14 no los guarda). *@
-        <p class="cfg-ayuda">@Textos["DatosIaAyuda"]</p>
-    </div>
+    @if (Requisito is { } requisitoEnEdicion)
+    {
+        <div class="campo cfg-proximamente" data-pieza="datos-ia">
+            <span class="cfg-etq">@Textos["CampoDatosIa"] <InsigniaProximamente /></span>
+            @* shortcut: sin backend, cablear cuando exista dónde guardar los datos que lee la IA por requisito (B-14 no los guarda). *@
+            <p class="cfg-ayuda">@Textos["DatosIaAyuda"]</p>
+        </div>
 
-    <div class="campo cfg-proximamente" data-pieza="formulario-centro">
-        <span class="cfg-etq">@Textos["CampoFormulario"] <InsigniaProximamente /></span>
-        @* shortcut: sin backend, cablear cuando entre B-30 (formularios del Centro: PDF, campos e idiomas). *@
-        <p class="cfg-ayuda">@Textos["FormularioAyuda"]</p>
-        @if (Requisito is { } requisitoConFormulario)
-        {
-            <a href="@($"/inbound/plantillas/{Plantilla.Id}/requisitos/{requisitoConFormulario.Id}/formulario")">@Textos["FormularioTitulo"]</a>
-        }
-    </div>
+        <div class="campo cfg-proximamente" data-pieza="formulario-centro">
+            <span class="cfg-etq">@Textos["CampoFormulario"] <InsigniaProximamente /></span>
+            @* shortcut: sin backend, cablear cuando entre B-30 (formularios del Centro: PDF, campos e idiomas). *@
+            <p class="cfg-ayuda">@Textos["FormularioAyuda"]</p>
+            <a href="@($"/inbound/plantillas/{Plantilla.Id}/requisitos/{requisitoEnEdicion.Id}/formulario")">@Textos["FormularioTitulo"]</a>
+        </div>
 
-    <div class="campo cfg-proximamente" data-pieza="alcance-cambio">
-        <span class="cfg-etq">@Textos["CampoAlcance"] <InsigniaProximamente /></span>
-        @* shortcut: sin backend, cablear cuando entre B-15 (ajuste por contrato: el cambio vale solo para los contratos nuevos o también para los existentes). *@
-        <p class="cfg-ayuda">@Textos["AlcanceAyuda"]</p>
-    </div>
+        <div class="campo cfg-proximamente" data-pieza="alcance-cambio">
+            <span class="cfg-etq">@Textos["CampoAlcance"] <InsigniaProximamente /></span>
+            @* shortcut: sin backend, cablear cuando entre B-15 (ajuste por contrato: el cambio vale solo para los contratos nuevos o también para los existentes). *@
+            <p class="cfg-ayuda">@Textos["AlcanceAyuda"]</p>
+        </div>
+    }
 </DrawerFormulario>
 
 @code {
