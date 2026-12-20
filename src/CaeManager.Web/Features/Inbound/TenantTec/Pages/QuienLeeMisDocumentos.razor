@@ -382,7 +382,9 @@
             if (carga != _cargas)
                 return;
             _panorama = panorama;
-            if (_panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: not null })
+            // También si es otra: lo que se confirmaría nombra a la de antes.
+            if (_panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: { } autorizante }
+                || _dialogoAutorizacion?.Empresa != autorizante)
             {
                 _dialogoAutorizacion = null;
             }

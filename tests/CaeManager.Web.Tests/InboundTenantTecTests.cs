@@ -1474,10 +1474,13 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.Should().NotContain("Transportes Moncayo S.L.", "sin confirmar el par no leerá aunque se autorice");
     }
 
-    [Fact]
-    public async Task QuienLee_si_al_releer_ya_no_hay_quien_autorice_cierra_el_dialogo_abierto()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuienLee_si_al_releer_ya_no_hay_quien_autorice_o_es_otra_Empresa_cierra_el_dialogo_abierto(bool otra)
     {
-        // Mutante: cerrarlo solo cuando la cuenta pierde el papel. Quedaría abierto un «Dar permiso» que no hace nada.
+        // Mutantes: cerrarlo solo cuando la cuenta pierde el papel, o solo cuando falta la Empresa. Quedaría abierto un «Dar
+        // permiso» que no hace nada o que nombra a la Empresa anterior.
         var antes = new PanoramaLecturaTec(new AutorizacionUnicaTec(false, null, null),
             [
                 new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 0, [], 0, 0, null, null, EstadoLecturaClienteTec.SinContratoEnVigor)
@@ -1485,7 +1488,7 @@ public sealed class InboundTenantTecTests : BunitContext
                     AsignacionesSinContratoVisible = [new AsignacionTec(Guid.NewGuid(), "Ana Prueba", null, "", false, true)],
                 },
             ], TieneCuentaPropiaAdministradora: true, Autorizante: EmpresaPropia);
-        var doble = new QuienLeeDoble(antes) { TrasConceder = antes with { Autorizante = null } };
+        var doble = new QuienLeeDoble(antes) { TrasConceder = antes with { Autorizante = otra ? new EmpresaAutorizanteTec("Otra razón social S.L.", "B10380194") : null } };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         Services.AddScoped<IAsignacionesContratoTenantTec>(_ => new AsignacionesContratoTenantTecConBackend(null!, null!));
         var cut = Render<QuienLeeMisDocumentos>();

@@ -136,12 +136,12 @@ public class PrimerAccesoTecGateTests : BunitContext
     {
         _mediador.DebeAceptarTerminos = terminos;
         _mediador.Contractuales = terminos ? [] : [new("Condiciones", "Condiciones generales", "1.0", new string('a', 64))];
+        _obligatorias.Marcar(this, abierta: true);
         var cut = Render<PrimerAccesoTecGate>();
         cut.FindAll("[role=dialog]").Should().BeEmpty();
 
         _mediador.DebeAceptarTerminos = false;
         _mediador.Contractuales = [];
-        _obligatorias.Marcar(this, abierta: true);
         _obligatorias.Marcar(this, abierta: false);
 
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().ContainSingle());
@@ -328,6 +328,110 @@ public class PrimerAccesoTecGateTests : BunitContext
             acceso.SetResult(null);
 
         cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba"));
+    }
+
+    [Theory]
+    [InlineData("la primera falla y la segunda dice que faltan")]
+    [InlineData("la segunda falla")]
+    [InlineData("la segunda dice que faltan")]
+    [InlineData("solo falla la primera")]
+    [InlineData("los contractuales fallan")]
+    public void Sin_constar_lo_obligatorio_no_sale_nada_opcional_hasta_la_siguiente_carga(string caso)
+    {
+        // Mutantes: ceder el turno si la segunda comprobación falla o dice que faltan, o tomar el fallo de la primera por resuelto.
+        // Las cuatro ventanas reales, con la consulta del primer acceso en vuelo para separar las dos lecturas de términos.
+        var contratos = new AvisosFalsos();
+        Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
+        _mediador.FallosTerminos = caso.Contains("primera") ? 1 : 0;
+        var acceso = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        var cut = RenderEntradaEnInicio();
+        _mediador.DebeAceptarTerminos = caso.EndsWith("dice que faltan");
+        _mediador.FallosTerminos = caso == "la segunda falla" ? 1 : 0;
+        _mediador.FallosContractuales = caso == "los contractuales fallan" ? 1 : 0;
+        cut.InvokeAsync(() => acceso.TrySetResult(Pendiente));
+        cut.InvokeAsync(contratos.Responder);
+        cut.Render();
+        Dialogos(cut).Should().BeEmpty();
+
+        // Ya se podría leer, pero en esta carga no se reintenta.
+        _mediador.DebeAceptarTerminos = false;
+        Navegar();
+        cut.Render();
+        Dialogos(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_los_terminos_resueltos_las_mismas_ventanas_si_salen_por_turno()
+    {
+        // Control de la prueba anterior.
+        var contratos = new AvisosFalsos();
+        Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
+        var cut = RenderEntradaEnInicio();
+        cut.InvokeAsync(contratos.Responder);
+
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Decidir más tarde").Click();
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba"));
+    }
+
+    [Theory]
+    [InlineData("entrada directa")]
+    [InlineData("navega con la consulta en curso")]
+    [InlineData("navega con la ventana abierta")]
+    public void En_Quien_lee_mis_documentos_no_hay_dos_dialogos_de_autorizacion(string caso)
+    {
+        // Mutantes: no mirar la ruta, o conservar lo leído allí: al salir se vería una oferta que la página pudo dejar respondida.
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var acceso = caso == "navega con la ventana abierta" ? null
+            : _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        if (caso == "entrada directa")
+            navegacion.NavigateTo("/inbound/quien-lee?desde=correo");
+        var ventana = Render<PrimerAccesoTecGate>();
+        if (caso != "entrada directa")
+            navegacion.NavigateTo("/inbound/quien-lee");
+        var pagina = Render<QuienLeeMisDocumentos>();
+        pagina.Find(".ql-autorizacion button").Click();
+
+        ventana.InvokeAsync(() => acceso?.TrySetResult(Pendiente));
+        ventana.Render();
+
+        ventana.FindAll("[role=dialog]").Should().BeEmpty();
+        pagina.FindAll("[role=dialog]").Should().ContainSingle("la página ya es donde se autoriza");
+
+        var alSalir = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        Navegar();
+        ventana.Render();
+        ventana.FindAll("[role=dialog]").Should().BeEmpty("todavía no se sabe si la página ya lo resolvió");
+        ventana.InvokeAsync(() => alSalir.SetResult(Pendiente));
+        ventana.WaitForAssertion(() => ventana.FindAll("[role=dialog]").Should().ContainSingle("al salir se vuelve a ofrecer"));
+    }
+
+    [Theory]
+    [InlineData("guardada", "Has continuado sin autorizar")]
+    [InlineData("rechazada", "No se ha guardado tu respuesta")]
+    [InlineData("incierta", "No hemos podido confirmar el resultado")]
+    public async Task Si_llega_a_Quien_lee_mis_documentos_mientras_guarda_se_dice_en_que_quedo(string respuesta, string mensaje)
+    {
+        // Mutante: dejar el error dentro de la ventana, que allí no se ve. Con la casilla marcada la navegación pide confirmar antes.
+        var enVuelo = _mediador.EnVuelo = new TaskCompletionSource();
+        _mediador.Responder = () => respuesta switch
+        {
+            "guardada" => Result.Exito(),
+            "rechazada" => Result.Fallo(Error.Crear("Otro", "texto interno")),
+            _ => throw new InvalidOperationException("conexión perdida"),
+        };
+        var cut = Render<PrimerAccesoTecGate>();
+        var guardado = Boton(cut, "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/quien-lee");
+        cut.Render();
+        cut.FindAll("[role=dialog]").Should().BeEmpty("la página de debajo ya ofrece autorizar");
+
+        enVuelo.SetResult();
+        await guardado;
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Toast().Should().Contain(mensaje);
     }
 
     [Fact]
@@ -595,6 +699,19 @@ public class PrimerAccesoTecGateTests : BunitContext
         b.CloseComponent();
     });
 
+    /// <summary>Las cuatro: las tres de la entrada y, en la página, el aviso de contrato nuevo.</summary>
+    private IRenderedComponent<Bunit.Rendering.ContainerFragment> RenderEntradaEnInicio() => Render(b =>
+    {
+        b.OpenComponent<AceptacionTerminosGate>(0);
+        b.CloseComponent();
+        b.OpenComponent<AceptacionContractualGate>(1);
+        b.CloseComponent();
+        b.OpenComponent<PrimerAccesoTecGate>(2);
+        b.CloseComponent();
+        b.OpenComponent<AvisoContratoNuevoAlInicio>(3);
+        b.CloseComponent();
+    });
+
     /// <summary>La ventana del primer acceso y, en la página, el aviso de contrato nuevo.</summary>
     private IRenderedComponent<Bunit.Rendering.ContainerFragment> RenderInicio() => Render(b =>
     {
@@ -640,6 +757,8 @@ public class PrimerAccesoTecGateTests : BunitContext
         public bool FallaLaConsulta { get; set; }
         /// <summary>Si se fija, la primera consulta del primer acceso espera a que la prueba la complete.</summary>
         public TaskCompletionSource<PrimerAccesoTecDto?>? PrimerAccesoEnVuelo { get; set; }
+        /// <summary>Cuántas de las próximas consultas de términos lanzan.</summary>
+        public int FallosTerminos { get; set; }
         /// <summary>Cuántas de las primeras consultas contractuales lanzan.</summary>
         public int FallosContractuales { get; set; }
         /// <summary>Si se fija, la primera consulta contractual espera a que la prueba la complete.</summary>
@@ -669,6 +788,8 @@ public class PrimerAccesoTecGateTests : BunitContext
                     break;
                 case ObtenerEstadoAceptacionTerminosQuery:
                     ConsultasObligatorias++;
+                    if (FallosTerminos-- > 0)
+                        throw new InvalidOperationException("base caída");
                     respuesta = DebeAceptarTerminos;
                     break;
                 case ObtenerAceptacionesContractualesPendientesQuery:

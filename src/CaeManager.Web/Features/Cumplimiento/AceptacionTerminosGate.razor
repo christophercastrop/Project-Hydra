@@ -90,6 +90,8 @@
             // usuario con un gate que no puede completar — se reintenta en
             // la siguiente navegación/render.
             _debeAceptar = false;
+            // No bloquea, pero tampoco consta que estén aceptados: lo opcional espera a la siguiente carga de página.
+            _ventanas?.CerrarPasoEnEstaCarga();
         }
         _consultada = true;
         _persistencia = EstadoPersistente.RegisterOnPersisting(PersistirAsync);

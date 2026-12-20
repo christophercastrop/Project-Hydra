@@ -4,6 +4,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento.AceptacionContractual;
+using CaeManager.Application.Cumplimiento.Queries.ObtenerEstadoAceptacionTerminos;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Cumplimiento;
 using FluentAssertions;
@@ -80,6 +81,8 @@ public class AceptacionContractualGateTests : BunitContext
                         : Aceptaciones.Count == 0 ? pendientes
                         : ResultadoAceptar.EsExitoso ? [] : PendientesTrasFallo ?? pendientes;
                     return Task.FromResult((TResponse)(object)lista);
+                case ObtenerEstadoAceptacionTerminosQuery:
+                    return Task.FromResult((TResponse)(object)false);
                 case AceptarDocumentosContractualesCommand comando:
                     Aceptaciones.Add(comando);
                     return Task.FromResult((TResponse)(object)ResultadoAceptar);

@@ -32,8 +32,31 @@ public sealed class VentanasObligatorias(IMediator mediator)
             Cambio?.Invoke();
     }
 
-    public async Task<bool> QuedaAlgunaObligatoriaAsync() =>
-        HayObligatoria
-        || await mediator.Send(new ObtenerEstadoAceptacionTerminosQuery())
-        || (await mediator.Send(new ObtenerAceptacionesContractualesPendientesQuery())).Count > 0;
+    /// <summary>
+    /// No consta que lo obligatorio esté resuelto y no hay ventana que lo resuelva: en esta carga de página ya no sale ninguna
+    /// opcional ni ningún aviso. Nadie retira esta marca; la siguiente carga vuelve a mirar.
+    /// </summary>
+    public void CerrarPasoEnEstaCarga() => Marcar(this, abierta: true);
+
+    public async Task<bool> QuedaAlgunaObligatoriaAsync()
+    {
+        if (HayObligatoria)
+            return true;
+        try
+        {
+            if (!await mediator.Send(new ObtenerEstadoAceptacionTerminosQuery())
+                && (await mediator.Send(new ObtenerAceptacionesContractualesPendientesQuery())).Count == 0)
+                return false;
+        }
+        catch (Exception)
+        {
+            CerrarPasoEnEstaCarga();
+            throw;
+        }
+
+        // Si entretanto se ha abierto una, al cerrarse se vuelve a preguntar.
+        if (!HayObligatoria)
+            CerrarPasoEnEstaCarga();
+        return true;
+    }
 }

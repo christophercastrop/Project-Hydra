@@ -7,7 +7,11 @@
     la repite al guardar. Sale después de las dos ventanas obligatorias (términos personales y documentos contractuales), aunque
     no haya ninguna pendiente: son decisiones distintas. Si una se abre después, esta se oculta hasta que se cierre.
     Y va antes que los avisos de la página, como el de contrato nuevo del Inicio: mientras consulta o está abierta, cuenta
-    en el turno (VentanasObligatorias) y ellos esperan. Si la consulta falla, deja de contar.
+    en el turno (VentanasObligatorias) y ellos esperan. Si su consulta falla, deja de contar; si lo que falla es comprobar
+    lo obligatorio, en esta carga de página no sale ni esta ni los avisos.
+
+    En «Quién lee mis documentos» no se enseña: esa pantalla ya es donde se autoriza. La ruta se mira en cada pintado, así que
+    vale también si la persona llega allí con la consulta o la respuesta en curso. Al salir de ella se vuelve a consultar.
 
     Se consulta al montarse, en cada navegación (una organización puede acreditarse con la sesión abierta), al cerrarse una
     ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
@@ -37,7 +41,7 @@
 @inject AvisoAutorizacionUnica Aviso
 @inject ILogger<PrimerAccesoTecGate> Registro
 
-@if (_pendiente is { } pendiente && !Obligatorias.HayObligatoria)
+@if (_pendiente is { } pendiente && !Obligatorias.HayObligatoria && !DondeYaSeAutoriza)
 {
     <AutorizacionUnicaDialogo Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
                               MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
@@ -57,6 +61,9 @@
     private bool _porSaber = true;
     private bool _habiaObligatoria;
     private IAvisoSeleccionRetirada? _avisoRetirada;
+
+    private bool DondeYaSeAutoriza => Navegacion.ToBaseRelativePath(Navegacion.Uri).Split('?', '#')[0].Trim('/')
+        .Equals("inbound/quien-lee", StringComparison.OrdinalIgnoreCase);
 
     protected override void OnInitialized()
     {
@@ -117,6 +124,14 @@
         // Con una obligatoria abierta no se pregunta: al cerrarse vuelve a entrar aquí.
         if (Obligatorias.HayObligatoria)
             return;
+        // Tampoco donde ya se autoriza: lo que hubiera por ofrecer puede quedar respondido en la propia página.
+        if (DondeYaSeAutoriza)
+        {
+            _pendiente = null;
+            _error = null;
+            StateHasChanged();
+            return;
+        }
 
         PrimerAccesoTecDto? pendiente;
         try
@@ -199,7 +214,7 @@
 
         if (resultado is null)
         {
-            _error = Textos["QlResultadoIncierto"];
+            DecirQueNoConsta("QlResultadoIncierto");
             return;
         }
 
@@ -229,12 +244,25 @@
             : null;
         if (cierre is null)
         {
-            _error = Textos["AuNoGuardado"];
+            DecirQueNoConsta("AuNoGuardado");
             return;
         }
 
         _pendiente = null;
         Toasts.Mostrar(Textos[cierre], TonoToast.Advertencia);
+    }
+
+    /// <summary>En la propia ventana, que sigue abierta; si ya no se ve por haber ido a donde se autoriza, en un aviso.</summary>
+    private void DecirQueNoConsta(string clave)
+    {
+        if (!DondeYaSeAutoriza)
+        {
+            _error = Textos[clave];
+            return;
+        }
+
+        _pendiente = null;
+        Toasts.Mostrar(Textos[clave], TonoToast.Advertencia);
     }
 
     public void Dispose()
