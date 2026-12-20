@@ -546,6 +546,33 @@ public class PanelCredencialesContratoTests : BunitContext
         FilaDe(cut, Ivan).TextContent.Should().Contain("Emitida · serie 1");
     }
 
+    /// <summary>Lo que los textos garantizan, en los dos idiomas: de dónde sale la aptitud, quién gestiona el carné y qué se ha confirmado.</summary>
+    [Theory]
+    [InlineData("es-ES", "«Hoy en el Centro» se calcula solo con los contratos que puedes ver.",
+        "El carné lo gestiona Montajes Moncayo S.L. en «Carnés de mis trabajadores».",
+        "TALVEG no envía el carné al Trabajador: lo gestiona Montajes Moncayo S.L. en «Carnés de mis trabajadores».",
+        "Emitir credencial", "Credencial emitida", "Se ha emitido la credencial de acceso. Consulta su estado en el contrato.", "descarga", "vigente")]
+    [InlineData("ca-ES", "«Avui al Centre» es calcula només amb els contractes que pots veure.",
+        "El carnet el gestiona Montajes Moncayo S.L. a «Carnets dels meus treballadors».",
+        "TALVEG no envia el carnet al Treballador: el gestiona Montajes Moncayo S.L. a «Carnets dels meus treballadors».",
+        "Emetre credencial", "Credencial emesa", "S'ha emès la credencial d'accés. Consulta'n l'estat al contracte.", "descarrega", "vigent")]
+    public async Task El_aviso_la_confirmacion_y_el_resultado_de_emitir_garantizan_lo_mismo_en_los_dos_idiomas(
+        string cultura, string visibles, string gestion, string noEnvia, string emitir, string emitida, string resultado, string descarga, string vigente)
+    {
+        using var _ = new CulturaTemporal(cultura);
+        _mediador.Lectura = Ficha();
+        var cut = Panel();
+        cut.Find("[data-pieza=credenciales-alcance]").TextContent.Should().Contain(visibles).And.Contain(gestion).And.NotContain(descarga);
+
+        await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+        cut.FindAll("[role=dialog] li").Select(li => li.TextContent.Trim()).Should().Contain(noEnvia);
+
+        await PulsarAsync(cut, emitir);
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] h2").TextContent.Should().Be(emitida));
+        cut.Find("[role=dialog]").TextContent.Should().Contain(resultado).And.NotContainAny(descarga, vigente, "serie", "sèrie");
+    }
+
     [Fact]
     public async Task Tras_una_revocada_la_emision_nueva_lleva_la_serie_siguiente()
     {
