@@ -95,11 +95,13 @@ public class DesenlaceDelAnalisisIaTests
 
         var marca = Guid.NewGuid();
         long contados = 0;
+        // Antes del oyente: si lo inicializara su propio aviso, se compararía con un campo que aún no tiene valor.
+        var contador = CaeManager.Application.Common.Observabilidad.DocumentosProcesados;
         using var oyente = new MeterListener
         {
             InstrumentPublished = (instrumento, l) =>
             {
-                if (ReferenceEquals(instrumento, Observabilidad.DocumentosProcesados)) l.EnableMeasurementEvents(instrumento);
+                if (ReferenceEquals(instrumento, contador)) l.EnableMeasurementEvents(instrumento);
             },
         };
         oyente.SetMeasurementEventCallback<long>((_, medida, _, _) =>
