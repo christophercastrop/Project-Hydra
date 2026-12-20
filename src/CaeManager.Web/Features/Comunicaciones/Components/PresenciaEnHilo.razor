@@ -1,17 +1,25 @@
 @* Quién más tiene abierta esta conversación y si tiene una respuesta a medias. Solo avisa: lo que impide una segunda respuesta es la
-   comprobación del servidor al enviar (RespuestasSinVer). Sin nadie más no pinta nada. *@
+   comprobación del servidor al enviar (RespuestasSinVer). Sin nadie más no pinta nada.
+   Solo se figura y se enseña a quien sigue pudiendo leer el hilo con la identidad que lo abrió: se comprueba al entrar, cada minuto y
+   antes de enseñar un cambio. Ante la duda o un error, se sale y no se enseña a nadie. *@
 @using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Presencia
+@using CaeManager.Application.Comunicaciones.Queries.ComprobarPresenciaEnConversacion
 @using CaeManager.Infrastructure.Autorizacion
 @using CaeManager.Web.Features.Comunicaciones.Recursos
+@using CaeManager.Web.Components.Layout
+@using MediatR
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Localization
 @inject IPresenciaEnConversaciones Presencia
 @inject ITenantActual TenantActual
-@inject ICurrentUserService UsuarioActual
+@inject IMediator Mediator
+@inject AuthenticationStateProvider Sesion
+@inject IServiceProvider Servicios
 @inject DirectorioUsuariosTenant Directorio
 @inject IStringLocalizer<TextosPresenciaEnHilo> Textos
 @inject ILogger<PresenciaEnHilo> Logger
-@implements IDisposable
+@implements IAsyncDisposable
 
 <div class="presencia" role="status">
     @foreach (var persona in _otras)
@@ -31,14 +39,23 @@
     private IReadOnlyList<PersonaEnConversacion> _otras = [];
     private IReadOnlyDictionary<Guid, string> _nombres = new Dictionary<Guid, string>();
     private IAvisoSeleccionRetirada? _avisoRetirada;
+    private CicloRefresco? _ciclo;
     private bool _retirada;
     private ExecutionContext? _contextoPropio;
+
+    /// <summary>Con quién se entró en esta apertura. Con otra identidad no se vuelve a entrar hasta abrir de nuevo el hilo.</summary>
+    private IdentidadEnConversacion? _identidad;
+    private bool _cerrada;
+
+    /// <summary>Número de la última comprobación pedida: una anterior que llega tarde no decide nada.</summary>
+    private int _comprobacion;
 
     protected override void OnInitialized()
     {
         // Si la selección de Tenant beneficiario se retira en caliente, se deja de figurar en el Tenant anterior.
         _avisoRetirada = TenantActual as IAvisoSeleccionRetirada;
         if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
+        Sesion.AuthenticationStateChanged += AlCambiarLaSesion;
     }
 
     // Tras pintar y no al inicializar: la pasada de prerenderizado no es una persona mirando.
@@ -49,14 +66,15 @@
         {
             Salir();
             _conversacionDeLaEntrada = ConversacionId;
-            var conversacionId = ConversacionId;
-            if (TenantActual.TenantId is not { } tenantId || await UsuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId) return;
-            // La página se retiró, cambió de conversación o perdió el Tenant mientras se leía quién es.
-            if (_retirada || conversacionId != ConversacionId || _conversacionDeLaEntrada != conversacionId || TenantActual.TenantId != tenantId) return;
+            _identidad = null;
+            _cerrada = false;
             _contextoPropio = ExecutionContext.Capture();
-            _entrada = Presencia.Entrar(tenantId, conversacionId, usuarioId, AlCambiar);
-            _entrada.Escribiendo(Escribiendo);
-            await ActualizarAsync();
+            if (_ciclo is null)
+            {
+                _ciclo = new CicloRefresco(Servicios, Logger);
+                _ciclo.Iniciar(InvokeAsync, ComprobarYActualizarAsync);
+            }
+            await ComprobarYActualizarAsync();
             return;
         }
 
@@ -66,54 +84,105 @@
     // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar, y con el idioma y el contexto de quien mira.
     private void AlCambiar()
     {
-        if (_contextoPropio is { } propio) ExecutionContext.Run(propio, _ => _ = InvokeAsync(ActualizarAsync), null);
-        else _ = InvokeAsync(ActualizarAsync);
+        if (_contextoPropio is { } propio) ExecutionContext.Run(propio, _ => _ = InvokeAsync(ComprobarYActualizarAsync), null);
+        else _ = InvokeAsync(ComprobarYActualizarAsync);
     }
 
-    private async Task ActualizarAsync()
+    private async Task ComprobarYActualizarAsync()
     {
-        if (_entrada is not { } entrada) return;
-        var otras = entrada.Otras();
+        if (_retirada || _cerrada || _ciclo is not { } ciclo) return;
+        var comprobacion = ++_comprobacion;
+        var conversacionId = ConversacionId;
+
+        IdentidadEnConversacion? identidad = null;
+        IReadOnlyDictionary<Guid, string> nombres = _nombres;
         try
         {
-            var sinNombre = otras.Select(p => p.UsuarioId).Where(id => !_nombres.ContainsKey(id)).ToList();
-            if (sinNombre.Count > 0)
-            {
-                var nuevos = await Directorio.ObtenerNombresVisiblesAsync(sinNombre);
-                _nombres = _nombres.Concat(nuevos).GroupBy(n => n.Key).ToDictionary(g => g.Key, g => g.First().Value);
-            }
+            identidad = await Mediator.Send(new ComprobarPresenciaEnConversacionQuery(conversacionId), ciclo.Token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!_retirada)
         {
-            // Sin nombre se avisa igual: lo que importa es que hay alguien más.
-            Logger.LogWarning("No se pudo leer el nombre de quien comparte la conversación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            Logger.LogWarning("No se pudo comprobar el acceso a la conversación: se deja de figurar en ella. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+        }
+        catch (Exception)
+        {
+            return; // La página ya se fue.
         }
 
-        if (_retirada || !ReferenceEquals(entrada, _entrada)) return;
+        if (!Vigente(comprobacion, conversacionId)) return;
+        if (identidad is null || (_identidad is not null && _identidad != identidad))
+        {
+            // Sin acceso (o sin saberlo) se sale y se vuelve a preguntar en el siguiente ciclo; con otra identidad, no se vuelve.
+            _cerrada = identidad is not null;
+            Salir();
+            StateHasChanged();
+            return;
+        }
+
+        _identidad = identidad;
+        _entrada ??= Presencia.Entrar(identidad, conversacionId, AlCambiar);
+        _entrada.Escribiendo(Escribiendo);
+
+        var entrada = _entrada;
+        var sinNombre = entrada.Otras().Select(p => p.UsuarioId).Where(id => !nombres.ContainsKey(id)).ToList();
+        if (sinNombre.Count > 0)
+        {
+            try
+            {
+                var nuevos = await Directorio.ObtenerNombresVisiblesAsync(sinNombre);
+                nombres = nombres.Concat(nuevos).GroupBy(n => n.Key).ToDictionary(g => g.Key, g => g.First().Value);
+            }
+            catch (Exception ex)
+            {
+                // Sin nombre se avisa igual: lo que importa es que hay alguien más.
+                Logger.LogWarning("No se pudo leer el nombre de quien comparte la conversación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            }
+
+            if (!Vigente(comprobacion, conversacionId)) return;
+        }
+
+        _nombres = nombres;
         // Otra vez: pudo cambiar mientras se leían los nombres.
         _otras = entrada.Otras();
         StateHasChanged();
     }
 
+    private bool Vigente(int comprobacion, Guid conversacionId) =>
+        !_retirada && comprobacion == _comprobacion && conversacionId == ConversacionId && conversacionId == _conversacionDeLaEntrada;
+
     private string Nombre(Guid usuarioId) => _nombres.GetValueOrDefault(usuarioId) ?? Textos["OtraPersona"].Value;
 
     private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
     {
+        _cerrada = true;
         Salir();
         StateHasChanged();
     });
 
+    // La sesión del circuito cambió: se sale ya y solo se vuelve si la comprobación da la misma identidad.
+    private void AlCambiarLaSesion(Task<AuthenticationState> estado) => _ = InvokeAsync(async () =>
+    {
+        Salir();
+        StateHasChanged();
+        await ComprobarYActualizarAsync();
+    });
+
+    /// <summary>Deja de figurar y olvida a quién se veía. Lo que estuviera en vuelo deja de ser vigente.</summary>
     private void Salir()
     {
+        ++_comprobacion;
         _entrada?.Dispose();
         _entrada = null;
         _otras = [];
+        _nombres = new Dictionary<Guid, string>();
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _retirada = true;
         if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
+        Sesion.AuthenticationStateChanged -= AlCambiarLaSesion;
         Salir();
+        if (_ciclo is not null) await _ciclo.DisposeAsync();
     }
 }

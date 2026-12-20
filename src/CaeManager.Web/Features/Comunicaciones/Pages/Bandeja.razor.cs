@@ -432,6 +432,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private void CambiarApertura()
     {
         ++_aperturaVigente;
+        _borradorNota = new();
+        _edicionesAdjuntos = [];
         CambiarContexto(conAviso: false);
     }
 
@@ -3246,7 +3248,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private readonly InstantaneaFormulario _instantaneaActualizarDocumento = new();
     private readonly InstantaneaFormulario _instantaneaRedactar = new();
     private readonly InstantaneaFormulario _instantaneaPrioridad = new();
-    private ComposerNotaInterna? _composerNota;
+    /// <summary>La nota interna a medias de la apertura actual (<see cref="CambiarApertura"/>): una recarga del hilo no la pierde.</summary>
+    private BorradorNotaInterna _borradorNota = new();
+
+    /// <summary>Las fechas y los motivos a medias del reparto de adjuntos, también de la apertura actual.</summary>
+    private Dictionary<Guid, EdicionAdjunto> _edicionesAdjuntos = [];
     private bool _navegandoDentroDeLaPagina;
 
     /// <summary>
@@ -3290,7 +3296,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool HayRespuestaONotaAMedias =>
         _detalle is not null && _vista == "clientes"
         && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
-            || !string.IsNullOrWhiteSpace(_emailFallback) || _composerNota?.TieneTextoSinGuardar == true
+            || !string.IsNullOrWhiteSpace(_emailFallback) || _borradorNota.TieneTexto
             || _notaFija?.TieneTextoSinGuardar == true);
 
     private object?[] ValoresActualizarDocumento() =>
@@ -3336,7 +3342,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _adjuntosPendientes.Clear();
         _errorAdjuntos = null;
         _emailFallback = string.Empty;
-        _composerNota?.Descartar();
+        _borradorNota.Texto = string.Empty;
         _notaFija?.Descartar();
     }
 
