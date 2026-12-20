@@ -7,7 +7,8 @@
     cada ItemMenuAccion se cierra a sí mismo tras ejecutar su acción vía
     CascadingValue — ver ItemMenuAccion.razor.
 *@
-<div class="@(Compacto ? "menu-acciones menu-acciones-compacto" : "menu-acciones")">
+@* Con el menú abierto, la tecla es suya: el Escape que lo cierra no cierra también el panel o el cajón que lo contiene. *@
+<div class="@(Compacto ? "menu-acciones menu-acciones-compacto" : "menu-acciones")" @onkeydown:stopPropagation="_abierto">
     <button type="button" class="@ClasesDisparador" aria-haspopup="menu" aria-expanded="@(_abierto ? "true" : "false")"
             aria-controls="@_panelId" aria-label="@(EtiquetaAccesible ?? Etiqueta ?? "Más acciones")" title="@(Etiqueta is null && ConBorde ? EtiquetaAccesible : null)"
             data-keytip="@Keytip" data-keytip-nombre="@KeytipNombre"

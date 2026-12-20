@@ -9,6 +9,7 @@
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
+@implements IDisposable
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject IStringLocalizer<TextosComunes> Comunes
 
@@ -20,7 +21,7 @@
     @* Sin exportación a Excel: no hay endpoint de descarga de contratos de acceso (shortcut: cablear cuando exista). *@
     <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todas.Count : null)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAlta(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
+            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
     <p class="inbound-secundario" data-pieza="subtitulo-contratos">@Textos["Subtitulo"]</p>
@@ -106,9 +107,10 @@
                     @foreach (var fila in Pagina)
                     {
                         var contrato = fila.Contrato;
-                        <tr @key="contrato.Id" data-contrato="@contrato.Id">
+                        @* Pulsar la fila abre la Vista rápida; el nombre sigue llevando a la ficha completa. *@
+                        <tr @key="contrato.Id" data-contrato="@contrato.Id" class="@ClaseFila(contrato.Id)" @onclick="() => AbrirVistaRapidaAsync(fila)">
                             <td>
-                                <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@(fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)</a>
+                                <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")" @onclick:stopPropagation="true">@(fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)</a>
                                 @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif))
                                 {
                                     <div class="inbound-secundario">@fila.EmpresaCif</div>
@@ -158,7 +160,8 @@
                             <td class="col-estado">
                                 <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
                             </td>
-                            <td>
+                            <td @onclick:stopPropagation="true">
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["VistaRapida"]</Boton>
                                 <SoloConEscritura>
                                     @if (PuedeEditar(contrato))
                                     {
@@ -172,7 +175,7 @@
                                     {
                                         @* Dar de alta de nuevo desde un Finalizado: el alta precarga Empresa contratista y Centro (la copia completa de las
                                            condiciones es B-06). *@
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirAlta(fila)">@Textos["BotonDarDeAlta"]</Boton>
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirAltaAsync(fila)">@Textos["BotonDarDeAlta"]</Boton>
                                     }
                                 </SoloConEscritura>
                             </td>
@@ -198,7 +201,7 @@
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
             <Accion>
-                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirAlta(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
+                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
             </Accion>
         </EstadoVacio>
     }

@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -17,6 +18,25 @@ public static class ContratoAccesoUi
     public static bool EsPersonaFisica(string? identificacion) =>
         ValidadorIdentificacion.Normalizar(identificacion) is { } documento
         && ValidadorIdentificacion.Analizar(documento).Tipo is TipoIdentificacion.Dni or TipoIdentificacion.Nie;
+
+    /// <summary>Se vincula con la Empresa contratista mientras el contrato no esté cerrado. La autoridad es la de VincularTenantContratistaCommand.</summary>
+    public static bool AdmiteVinculo(ContratoAccesoDto contrato) => !contrato.Vinculado
+        && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
+
+    /// <summary>Fijar condiciones solo vale en un contrato Pendiente de confirmar o Activo (FijarCondicionesContratoAccesoCommand).</summary>
+    public static bool PuedeEditarCondiciones(ContratoAccesoDto contrato) =>
+        contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
+
+    /// <summary>Renovar mueve la fecha de fin: un Activo o Suspendido con fin contratado.</summary>
+    public static bool PuedeRenovar(ContratoAccesoDto contrato) =>
+        contrato.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && contrato.FechaFin is not null;
+
+    public static bool PuedeEditarFinONotas(ContratoAccesoDto contrato) => contrato.EstaAbierto
+        && (contrato.Estado == EstadoContratoAcceso.Activo
+            || (contrato.NotasVisibles && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Suspendido));
+
+    public static string ClaveEditarFinYNotas(ContratoAccesoDto contrato) => contrato.Estado != EstadoContratoAcceso.Activo ? "EditarNotas"
+        : contrato.NotasVisibles ? "EditarFinYNotas" : "EditarFin";
 
     /// <summary>Opciones de los formularios, expuestas aquí para que el markup no itere genéricos.</summary>
     public static IReadOnlyList<TipoContratoAcceso> Tipos { get; } = Enum.GetValues<TipoContratoAcceso>();

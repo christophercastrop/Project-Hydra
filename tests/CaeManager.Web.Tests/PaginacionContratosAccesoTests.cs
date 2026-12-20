@@ -53,6 +53,7 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
         });
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
+        Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<IActividadDeContratoAcceso>(_ => actividad);
 

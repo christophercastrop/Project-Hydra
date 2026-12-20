@@ -1566,4 +1566,46 @@
   <data name="AltaConfirmacionIncierta" xml:space="preserve">
     <value>No s’ha pogut confirmar l’alta. Tanca el formulari i revisa la llista de contractes abans d’iniciar una altra alta.</value>
   </data>
+  <data name="PasoVincularTexto" xml:space="preserve">
+    <value>Sense vincular, l'Empresa contractista no veu aquest contracte ni et pot enviar documents.</value>
+  </data>
+  <data name="MotivoSinVincular" xml:space="preserve">
+    <value>Falta vincular el compte</value>
+  </data>
+  <data name="VistaRapida" xml:space="preserve">
+    <value>Vista ràpida</value>
+  </data>
+  <data name="VistaRapidaAria" xml:space="preserve">
+    <value>Vista ràpida del contracte de {0}</value>
+  </data>
+  <data name="VistaEditar" xml:space="preserve">
+    <value>Editar contracte</value>
+  </data>
+  <data name="VistaSinDato" xml:space="preserve">
+    <value>Sense dada</value>
+  </data>
+  <data name="VistaErrorCarga" xml:space="preserve">
+    <value>No s'ha pogut carregar el contracte d'accés</value>
+  </data>
+  <data name="VistaPestanaInformacion" xml:space="preserve">
+    <value>Informació</value>
+  </data>
+  <data name="VistaPestanaDocumentacion" xml:space="preserve">
+    <value>Documentació</value>
+  </data>
+  <data name="VistaPestanaHistorial" xml:space="preserve">
+    <value>Historial</value>
+  </data>
+  <data name="VistaTrabajadoresTexto" xml:space="preserve">
+    <value>La llista de Treballadors i les seves decisions són a la fitxa del contracte.</value>
+  </data>
+  <data name="VistaAbrirTrabajadores" xml:space="preserve">
+    <value>Veure Treballadors assignats</value>
+  </data>
+  <data name="VistaDocumentacionTexto" xml:space="preserve">
+    <value>Els documents que demana aquest contracte són a la fitxa del contracte.</value>
+  </data>
+  <data name="VistaAbrirRequerimientos" xml:space="preserve">
+    <value>Veure documents requerits</value>
+  </data>
 </root>

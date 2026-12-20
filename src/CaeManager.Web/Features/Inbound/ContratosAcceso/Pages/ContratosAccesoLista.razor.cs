@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using MediatR;
@@ -23,6 +24,7 @@ public partial class ContratosAccesoLista
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
+    [Inject] private ContextWorkspaceService WorkspaceService { get; set; } = default!;
 
     private IReadOnlyList<ContratoAccesoFila> _todas = [];
     private HashSet<Guid>? _proximosAVencer;
@@ -62,12 +64,25 @@ public partial class ContratosAccesoLista
 
     protected override async Task OnInitializedAsync()
     {
+        WorkspaceService.OnCambio += AlCambiarVistaRapida;
         _opcionesEstado = ContratoAccesoUi.Franja(Textos);
         _opcionesTipo = Enum.GetValues<TipoContratoAcceso>()
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
         _opcionesPendiente = [new OpcionEstado(PendienteVence, Textos["PendienteVence"].Value)];
         await CargarAsync();
     }
+
+    // El marco lleva el rótulo genérico: la razón social solo la enseña el panel, mientras el contrato se puede consultar.
+    private Task AbrirVistaRapidaAsync(ContratoAccesoFila fila) => WorkspaceService.AbrirAsync(
+        EntidadWorkspace.ContratoAcceso, fila.Contrato.Id, Textos["Kicker"].Value, "informacion");
+
+    private string ClaseFila(Guid contratoId) =>
+        WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAcceso } abierto && abierto.EntidadId == contratoId
+            ? "fila-pulsable fila-enfocada" : "fila-pulsable";
+
+    private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => WorkspaceService.OnCambio -= AlCambiarVistaRapida;
 
     private Task CargarAsync() => ActualizarAsync(recargarIndice: true);
 
@@ -255,8 +270,10 @@ public partial class ContratosAccesoLista
         await CargarAsync();
     }
 
-    private void AbrirAlta(ContratoAccesoFila? origen)
+    // La Vista rápida taparía el cajón del alta: se cierra antes.
+    private async Task AbrirAltaAsync(ContratoAccesoFila? origen)
     {
+        await WorkspaceService.CerrarAsync();
         _origenAlta = origen;
         _altaVisible = true;
     }
