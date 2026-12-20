@@ -152,7 +152,7 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
     private static EvidenciaInbound Medica() => EvidenciaInbound.Registrar(
         new EvidenciaInbound.Procedencia(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), Guid.NewGuid(),
         new EvidenciaInbound.Sujeto(Guid.NewGuid(), Nombre, Documento),
-        new DateOnly(2026, 11, 1), null, soloConclusionAptitud: true, ConclusionAptitud.NoApto, archivo: null,
+        new DateOnly(2026, 11, 1), null, soloConclusionAptitud: true, ConclusionAptitud.NoApto, new EvidenciaInbound.ArchivoCopiado("tenant/apto.pdf", new string('a', 64)),
         Guid.NewGuid(), new DateTime(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc));
 
     private static List<RegistroAuditoria> Registros(CaeManagerDbContext contexto)

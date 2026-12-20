@@ -55,7 +55,7 @@ public class AptosHoyDelCentroTests
 
         _formacion = Tipo("Carné de operador de plataforma elevadora", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
-        _aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        _aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         _aptitud.EstablecerSoloConclusionAptitud(true);
         _seguroRc = Tipo("Seguro de responsabilidad civil", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua,
@@ -585,7 +585,7 @@ public class AptosHoyDelCentroTests
         var fila = (await Consultar()).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        fila.Requisito.Should().Be("Certificado de aptitud");
+        fila.Requisito.Should().Be("Certificado de aptitud médica");
         fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
         fila.FechaVencimiento.Should().BeNull("ni siquiera la fecha del certificado");
     }
@@ -603,7 +603,7 @@ public class AptosHoyDelCentroTests
 
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         (fila.Requisito, fila.Causa, fila.FechaVencimiento).Should().Be(
-            ((string?)"Certificado de aptitud", (CausaNoAptitudInbound?)CausaNoAptitudInbound.NoAcreditado, (DateOnly?)null));
+            ((string?)"Certificado de aptitud médica", (CausaNoAptitudInbound?)CausaNoAptitudInbound.NoAcreditado, (DateOnly?)null));
     }
 
     [Fact]
@@ -1008,7 +1008,7 @@ public class AptosHoyDelCentroTests
 
         filas.Should().HaveCount(4);
         filas.Select(f => (f.Estado, f.Requisito, f.SujetoDelRequisito, f.Causa, f.FechaVencimiento)).Distinct().Should().ContainSingle()
-            .Which.Should().Be((EstadoAptitudInbound.NoApto, (string?)"Certificado de aptitud", (SujetoDelRequisitoInbound?)SujetoDelRequisitoInbound.Trabajador,
+            .Which.Should().Be((EstadoAptitudInbound.NoApto, (string?)"Certificado de aptitud médica", (SujetoDelRequisitoInbound?)SujetoDelRequisitoInbound.Trabajador,
                 (CausaNoAptitudInbound?)CausaNoAptitudInbound.NoAcreditado, (DateOnly?)null),
                 "sin documento, vencido, «No apto» o rechazado no se distinguen: la causa delataría la conclusión médica");
     }
@@ -1352,7 +1352,7 @@ public class AptosHoyDelCentroTests
             tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : documento ?? "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
         if (trabajador is { } trabajadorId)

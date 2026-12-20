@@ -49,7 +49,7 @@ public partial class EvaluadorAptitudInboundTests
 
         _formacion = Tipo("Carné de operador de plataforma elevadora", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
-        _aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        _aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         _aptitud.EstablecerSoloConclusionAptitud(true);
 
@@ -300,7 +300,7 @@ public partial class EvaluadorAptitudInboundTests
     {
         // El Trabajador solo figura en un contrato del Cliente empresarial B; su «No apto» está en un contrato suspendido del
         // Cliente empresarial A, que exige el tipo. El tipo no está en la plantilla del Centro.
-        var alturas = Tipo("Certificado de aptitud para trabajos en altura", AmbitoAplicacion.Trabajador,
+        var alturas = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         alturas.EstablecerSoloConclusionAptitud(true);
         var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
@@ -370,7 +370,7 @@ public partial class EvaluadorAptitudInboundTests
     [Fact]
     public async Task El_NoApto_ajeno_se_atribuye_al_contrato_que_aun_bloquea()
     {
-        var alturas = Tipo("Certificado de aptitud para trabajos en altura", AmbitoAplicacion.Trabajador,
+        var alturas = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         alturas.EstablecerSoloConclusionAptitud(true);
         var actividad = new ActividadCatalogo("trabajos-en-altura", "Trabajos en altura");
@@ -796,7 +796,7 @@ public partial class EvaluadorAptitudInboundTests
     {
         // N1 de 12 meses y un «Modificar» a 6: un «No apto» transcrito, sin fecha de documento y emitido hace 8 meses, sigue
         // vigente con los 12 meses del requisito y bloquea aunque haya un apto posterior; acortar la vigencia no lo caduca antes.
-        var altura = Tipo("Aptitud para trabajos en altura", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var altura = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         altura.EstablecerSoloConclusionAptitud(true);
         Modificar(RequisitoQueSubeAN1(altura), altura, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
@@ -1052,7 +1052,7 @@ public partial class EvaluadorAptitudInboundTests
             tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime));
     }
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext

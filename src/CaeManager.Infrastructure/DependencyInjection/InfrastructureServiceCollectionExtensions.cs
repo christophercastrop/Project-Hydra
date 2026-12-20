@@ -886,6 +886,9 @@ public static class InfrastructureServiceCollectionExtensions
             sp => sp.GetRequiredService<CaeManager.Domain.Inbound.AccesoFisico.IRegistroAccesoRepository>());
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        // ADR-013, mecanismo 10: Inbound nombra en la consulta de accesos del Núcleo las copias que registra con el Id de su evidencia.
+        services.AddScoped<CaeManager.Application.Auditoria.IContribucionTitulosDocumentoSensible,
+            CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TitulosEvidenciasInbound>();
         // ADR-013, mecanismo 10 (K-17): Inbound aporta sus claves de archivo a los barridos del Núcleo. La declaración de
         // módulos hace que la reparación de adjuntos falle cerrada si a uno le falta su contribución.
         services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(

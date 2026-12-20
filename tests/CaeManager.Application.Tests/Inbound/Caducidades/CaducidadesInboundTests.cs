@@ -401,7 +401,7 @@ public class CaducidadesInboundTests
         // (hecho neutro).
         Encender(ModoCadena.Activa);
         var pilar = Guid.NewGuid();
-        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         Requisito(aptitud, ModoVigenciaRequisito.Fija, 12);
@@ -471,7 +471,7 @@ public class CaducidadesInboundTests
         Dar(_seguro, venc: Hoy.AddDays(100));
         var carne = Tipo("Carné de montador", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
         var requisito = Requisito(carne, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 15);
-        var aptitud = Tipo("Reconocimiento médico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(aptitud, requisito));
@@ -710,7 +710,7 @@ public class CaducidadesInboundTests
     [Fact]
     public async Task Un_No_aplica_de_salud_en_el_primer_recalculo_solo_materializa_el_estado_actual()
     {
-        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var aptitud = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         var requisito = Requisito(aptitud, ModoVigenciaRequisito.Fija, 12);
@@ -897,7 +897,7 @@ public class CaducidadesInboundTests
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
-            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, AhoraUtc, subida));
         if (trabajador is not null && confirmada)
             _confirmadas.Add(_evidencias[^1].Id);

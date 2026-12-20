@@ -27,7 +27,7 @@ public class EvidenciaInboundTests
         nueva.EvidenciaAnteriorId.Should().Be(anterior);
 
         var medica = EvidenciaInbound.Registrar(Procedencia, Guid.NewGuid(), Trabajador, Emision, null,
-            true, ConclusionAptitud.Apto, null, Guid.NewGuid(), DateTime.UtcNow, evidenciaAnteriorId: anterior);
+            true, ConclusionAptitud.Apto, new("apto.pdf", Huella), Guid.NewGuid(), DateTime.UtcNow, evidenciaAnteriorId: anterior);
         medica.EvidenciaAnteriorId.Should().BeNull();
     }
 
@@ -36,8 +36,7 @@ public class EvidenciaInboundTests
     {
         var corte = new DateTime(2026, 3, 5, 12, 0, 0, DateTimeKind.Utc);
         EvidenciaInbound Registrar(DateTime? subida) => EvidenciaInbound.Registrar(
-            Procedencia, Guid.NewGuid(), Trabajador, Emision, null, true, ConclusionAptitud.Apto,
-            null, Guid.NewGuid(), corte.AddMinutes(2), subida, corte);
+            Procedencia, Guid.NewGuid(), Trabajador, Emision, null, true, ConclusionAptitud.Apto, new("apto.pdf", Huella), Guid.NewGuid(), corte.AddMinutes(2), subida, corte);
 
         foreach (var subida in new DateTime?[] { null, corte.AddSeconds(-1), corte })
             FluentActions.Invoking(() => Registrar(subida)).Should().Throw<ArgumentException>().WithParameterName("subidoEnUtc");
@@ -56,7 +55,7 @@ public class EvidenciaInboundTests
 
     private static EvidenciaInbound Medica(ConclusionAptitud conclusion = ConclusionAptitud.Apto, EvidenciaInbound.Sujeto? sujeto = null) =>
         EvidenciaInbound.Registrar(
-            Procedencia, Guid.NewGuid(), sujeto ?? Trabajador, Emision, null, soloConclusionAptitud: true, conclusion, archivo: null,
+            Procedencia, Guid.NewGuid(), sujeto ?? Trabajador, Emision, null, soloConclusionAptitud: true, conclusion, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/apto.pdf", Huella),
             Guid.NewGuid(), DateTime.UtcNow);
 
     [Theory]
@@ -104,32 +103,35 @@ public class EvidenciaInboundTests
     [InlineData(ConclusionAptitud.Apto)]
     [InlineData(ConclusionAptitud.AptoConRestricciones)]
     [InlineData(ConclusionAptitud.NoApto)]
-    public void Una_evidencia_de_solo_conclusion_guarda_la_conclusion_sin_archivo_ni_huella(ConclusionAptitud conclusion)
+    public void Una_evidencia_de_solo_conclusion_guarda_la_conclusion_y_la_copia(ConclusionAptitud conclusion)
     {
         var evidencia = Medica(conclusion);
 
         evidencia.SoloConclusionAptitud.Should().BeTrue();
         evidencia.ConclusionAptitud.Should().Be(conclusion);
-        evidencia.ArchivoUrl.Should().BeNull();
-        evidencia.HuellaSha256.Should().BeNull();
+        evidencia.ArchivoUrl.Should().EndWith("/apto.pdf");
+        evidencia.HuellaSha256.Should().Be(Huella);
         evidencia.SujetoDocumentoIdentidad.Should().Be("12345678Z");
     }
 
     [Fact]
-    public void Una_evidencia_de_solo_conclusion_nunca_lleva_archivo()
+    public void Una_evidencia_de_solo_conclusion_nueva_exige_la_copia_del_certificado_con_su_huella()
     {
-        var registrar = () => EvidenciaInbound.Registrar(
+        EvidenciaInbound Registrar(EvidenciaInbound.ArchivoCopiado? archivo) => EvidenciaInbound.Registrar(
             Procedencia, Guid.NewGuid(), Trabajador, Emision, null, soloConclusionAptitud: true, ConclusionAptitud.Apto,
-            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/informe.pdf", Huella), Guid.NewGuid(), DateTime.UtcNow);
+            archivo, Guid.NewGuid(), DateTime.UtcNow);
 
-        registrar.Should().Throw<InvalidOperationException>().WithMessage("*no lleva archivo*");
+        FluentActions.Invoking(() => Registrar(null)).Should().Throw<InvalidOperationException>().WithMessage("*archivo copiado*");
+        FluentActions.Invoking(() => Registrar(new(" ", Huella))).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Registrar(new("apto.pdf", "sin huella"))).Should().Throw<ArgumentException>();
+        Registrar(new("apto.pdf", Huella)).HuellaSha256.Should().Be(Huella);
     }
 
     [Fact]
     public void Una_evidencia_de_solo_conclusion_exige_la_conclusion()
     {
         var registrar = () => EvidenciaInbound.Registrar(
-            Procedencia, Guid.NewGuid(), Trabajador, Emision, null, soloConclusionAptitud: true, conclusion: null, archivo: null,
+            Procedencia, Guid.NewGuid(), Trabajador, Emision, null, soloConclusionAptitud: true, conclusion: null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/apto.pdf", Huella),
             Guid.NewGuid(), DateTime.UtcNow);
 
         registrar.Should().Throw<InvalidOperationException>().WithMessage("*conclusión transcrita*");
@@ -143,7 +145,7 @@ public class EvidenciaInboundTests
     {
         var registrar = () => EvidenciaInbound.Registrar(
             Procedencia, Guid.NewGuid(), new(conTrabajador ? Guid.NewGuid() : null, "Ana Pérez", documento), Emision, null,
-            soloConclusionAptitud: true, ConclusionAptitud.Apto, archivo: null, Guid.NewGuid(), DateTime.UtcNow);
+            soloConclusionAptitud: true, ConclusionAptitud.Apto, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/apto.pdf", Huella), Guid.NewGuid(), DateTime.UtcNow);
 
         registrar.Should().Throw<InvalidOperationException>();
     }
