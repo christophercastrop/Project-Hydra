@@ -108,7 +108,10 @@ public class TrabajoAnalisisDocumento : EntidadConTenant
     /// Una decisión manual siempre prevalece sobre un análisis que llega
     /// tarde (p. ej. tras días con los servicios de fondo parados): si entre
     /// el encolado y la escritura alguien decidió el Documento a mano, o el
-    /// Documento cambió, el análisis termina sin escribir nada sobre él. Queda
+    /// Documento cambió, el análisis termina sin escribir nada sobre él. Lo
+    /// mismo vale para el análisis que ni siquiera se hizo porque no
+    /// correspondía (sin tratamiento con IA habilitado, Tipo de Documento sin
+    /// esa función activa, Documento sin archivo...). Queda
     /// como estado propio, y no como <see cref="EstadoTrabajoAnalisisDocumento.Completado"/>,
     /// para que ni el aviso de "ya está revisado" ni la métrica de documentos
     /// procesados cuenten algo que no se aplicó; el cambio de estado lo

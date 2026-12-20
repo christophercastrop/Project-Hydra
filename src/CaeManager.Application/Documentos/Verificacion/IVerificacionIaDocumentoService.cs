@@ -16,9 +16,11 @@ public sealed record EncargoVerificacionIa(Guid DocumentoId, DateTime EncoladoEn
 public interface IVerificacionIaDocumentoService
 {
     /// <summary>
-    /// Devuelve el motivo de descarte cuando el resultado llegó tarde (ver
-    /// <see cref="TrabajoAnalisisDocumento.MarcarDescartado"/>) y no escribió
-    /// nada; <c>null</c> cuando se aplicó o no había nada que verificar.
+    /// Devuelve <c>null</c> solo cuando la verificación se hizo y se aplicó.
+    /// Si no llegó a hacerse (no correspondía) o su resultado llegó tarde,
+    /// devuelve el motivo, con el que se descarta el trabajo (ver
+    /// <see cref="TrabajoAnalisisDocumento.MarcarDescartado"/>). Un fallo real
+    /// lanza. El motivo se guarda: es un texto fijo, sin datos personales.
     /// </summary>
     Task<string?> ProcesarDocumentoAsync(EncargoVerificacionIa encargo, CancellationToken cancellationToken = default);
 }

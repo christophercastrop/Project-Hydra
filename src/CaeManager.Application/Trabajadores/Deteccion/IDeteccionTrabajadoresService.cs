@@ -1,13 +1,22 @@
+using CaeManager.Domain.DocumentosIa;
+
 namespace CaeManager.Application.Trabajadores.Deteccion;
 
 /// <summary>
 /// Orquesta la detección de altas/bajas de personal a partir de un
 /// Documento de Empresa recién subido — ver DeteccionTrabajadoresService
-/// para la lógica real. Es "mejor esfuerzo": nunca lanza, y su fallo nunca
-/// debe impedir que la subida del propio Documento se complete (ver
-/// CrearDocumentoCommandHandler, que la llama después de guardar).
+/// para la lógica real. Corre en la cola, después de guardar el Documento:
+/// su fallo nunca impide que la subida se complete.
 /// </summary>
 public interface IDeteccionTrabajadoresService
 {
-    Task ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Devuelve <c>null</c> solo cuando el listado se leyó y se comparó,
+    /// también si no encontró altas ni bajas. Si la detección no llegó a
+    /// hacerse (no correspondía), devuelve el motivo, con el que se descarta
+    /// el trabajo (ver <see cref="TrabajoAnalisisDocumento.MarcarDescartado"/>).
+    /// Un fallo real lanza. El motivo se guarda: es un texto fijo, sin datos
+    /// personales.
+    /// </summary>
+    Task<string?> ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default);
 }

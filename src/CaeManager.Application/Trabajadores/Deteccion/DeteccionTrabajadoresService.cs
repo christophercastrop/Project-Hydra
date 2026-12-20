@@ -33,9 +33,10 @@ namespace CaeManager.Application.Trabajadores.Deteccion;
 /// VerificacionIaDocumentoService, D3): los primeros chequeos de
 /// <see cref="ProcesarDocumentoAsync"/> (Documento sin archivo/Empresa,
 /// TipoDocumento sin detección activa, todos los Clientes la tienen
-/// desactivada, detección ya pendiente) terminan en un <c>return</c>
-/// silencioso a propósito — son casos legítimos donde no hay nada que
-/// detectar. Pero no abrir el archivo o que el proveedor de IA devuelva un
+/// desactivada, detección ya pendiente) terminan devolviendo el motivo, sin
+/// abrir el archivo ni lanzar — son casos legítimos donde no hay nada que
+/// detectar, pero tampoco se ha leído nada, así que el trabajo queda
+/// <c>Descartado</c> y no <c>Completado</c>. En cambio, no abrir el archivo o que el proveedor de IA devuelva un
 /// <c>Result</c> fallido SÍ es un fallo real de la detección, y por eso
 /// ambos casos lanzan en vez de retornar: dejan que
 /// <c>ProcesadorAnalisisDocumentoHostedService</c> (Infrastructure, que ya
@@ -63,23 +64,23 @@ public class DeteccionTrabajadoresService(
     IUnitOfWork unitOfWork,
     IPresupuestoMemoriaDocumentos presupuestoMemoria) : IDeteccionTrabajadoresService
 {
-    public async Task ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
+    public async Task<string?> ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
     {
         // Nivel 0 (DEC-33, REC-035) — ver el mismo gate en VerificacionIaDocumentoService.
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
-            return;
+            return "No consta habilitado el tratamiento con IA para el Tenant propietario: no se buscaron altas ni bajas.";
 
         // Solo se analiza lo que está en uso: el análisis tardío de un documento que ya pasó al historial no lo toca.
         var documento = await documentosContext.Documentos.Operativos().FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
 
         if (documento is null || documento.EmpresaId is null || string.IsNullOrWhiteSpace(documento.ArchivoUrl))
-            return;
+            return "El Documento ya no está en uso, no es de una Empresa o no tiene archivo: no hay nada que leer.";
 
         var tipoDocumento = await tiposDocumentoContext.TiposDocumento
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.DeteccionTrabajadoresActiva)
-            return;
+            return "El Tipo de Documento no existe o no tiene activa la lectura con IA o la detección de Trabajadores con IA.";
 
         var empresaId = documento.EmpresaId.Value;
 
@@ -97,13 +98,15 @@ public class DeteccionTrabajadoresService(
             .ToListAsync(cancellationToken);
 
         if (clientesVinculados.Count > 0 && await TodosLosClientesLoTienenDesactivadoAsync(clientesVinculados, tipoDocumento.Id, cancellationToken))
-            return;
+            return "Todos los Clientes empresariales vinculados tienen desactivada la lectura con IA de este Tipo de Documento.";
 
         var yaHayDeteccionPendiente = await trabajadoresContext.DeteccionesTrabajador
             .AnyAsync(d => d.DocumentoId == documentoId && !d.Resuelta, cancellationToken);
 
+        // Como en VerificacionIaDocumentoService: puede ser la que dejó este
+        // mismo trabajo antes de una caída, y no hay con qué distinguirla.
         if (yaHayDeteccionPendiente)
-            return;
+            return "El Documento ya tenía una detección de personal por resolver: no se leyó de nuevo.";
 
         // La copia que lee la IA sigue reservada en el presupuesto de memoria hasta que acaba la extracción
         // (OWASP API4:2023, ASVS 4.0.3 V12.1.1): el flujo del almacenamiento solo retiene la suya mientras está abierto.
@@ -205,8 +208,9 @@ public class DeteccionTrabajadoresService(
 
         var ausentes = trabajadoresActivos.Where(t => !dnisExtraidos.Contains(NormalizarDni(t.Dni))).ToList();
 
+        // Leído y comparado sin diferencias: es un análisis hecho, no un descarte.
         if (nuevos.Count == 0 && ausentes.Count == 0)
-            return;
+            return null;
 
         foreach (var nuevo in nuevos)
             deteccionRepositorio.Agregar(DeteccionTrabajador.Nuevo(documentoId, empresaId, nuevo.Nombre, nuevo.Apellidos, nuevo.Dni));
@@ -217,6 +221,7 @@ public class DeteccionTrabajadoresService(
         await NotificarGestoresAsync(empresaId, tipoDocumento, clientesVinculados, nuevos.Count, ausentes.Count, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        return null;
     }
 
     private async Task<bool> TodosLosClientesLoTienenDesactivadoAsync(
