@@ -27,7 +27,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// empresarial). Cubre la regla de la pieza (D2 i, D3, D4, Q-10), el alcance de la Asignación de Cartera y que no salga ningún
 /// dato clínico. Los datos son ficticios: Logística Delta Sur S.A. (Tenant TCE) y Montajes Moncayo S.L. (Tenant TEC).
 /// </summary>
-public class AptosHoyDelCentroTests
+public partial class AptosHoyDelCentroTests
 {
     // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
     private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);

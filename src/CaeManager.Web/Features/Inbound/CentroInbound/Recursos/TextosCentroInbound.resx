@@ -129,6 +129,18 @@
   <data name="AptosNoDisponibleDescripcion" xml:space="preserve">
     <value>Todavía no se puede consultar quién puede entrar hoy en este Centro. Cuando esté disponible, aparecerá aquí.</value>
   </data>
+  <data name="SinDocumentoValidado" xml:space="preserve">
+    <value>Sin documentos validados en su contrato de acceso</value>
+  </data>
+  <data name="SinDocumentoValidadoDescripcion" xml:space="preserve">
+    <value>Hay Trabajadores con la asignación confirmada y vigente, pero ninguno tiene ahora un documento validado en su contrato de acceso. Aparecerán aquí cuando lo tengan.</value>
+  </data>
+  <data name="SinAsignacionVigente" xml:space="preserve">
+    <value>Sin asignaciones vigentes en los contratos de acceso activos hoy que puedes ver</value>
+  </data>
+  <data name="SinAsignacionVigenteDescripcion" xml:space="preserve">
+    <value>Los Trabajadores aparecerán aquí cuando una Empresa contratista los asigne a su contrato de acceso, la asignación esté confirmada y vigente, y tengan un documento validado.</value>
+  </data>
   <data name="SinAptitudEvaluable" xml:space="preserve">
     <value>Todavía no hay Trabajadores con aptitud evaluable</value>
   </data>
@@ -138,11 +150,11 @@
   <data name="VerEmpresasContratistas" xml:space="preserve">
     <value>Ver Empresas contratistas</value>
   </data>
-  <data name="SinTrabajadores" xml:space="preserve">
-    <value>Ningún Trabajador asignado a este Centro</value>
+  <data name="SinContratoEvaluable" xml:space="preserve">
+    <value>Ningún contrato de acceso vigente que se pueda evaluar aquí</value>
   </data>
-  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
-    <value>Cuando una Empresa contratista asigne Trabajadores, aparecerán aquí con su estado de hoy.</value>
+  <data name="SinContratoEvaluableDescripcion" xml:space="preserve">
+    <value>Aptos hoy solo mira los contratos de acceso activos y vigentes hoy. Cuando haya uno, aquí aparecerán sus Trabajadores con su estado de hoy.</value>
   </data>
   <data name="FiltrarAptos" xml:space="preserve">
     <value>Filtrar Aptos hoy</value>

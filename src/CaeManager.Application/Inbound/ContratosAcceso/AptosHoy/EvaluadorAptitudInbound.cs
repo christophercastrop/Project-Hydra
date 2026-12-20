@@ -147,23 +147,23 @@ internal sealed class EvaluadorAptitudInbound(
         Guid centroId, DateOnly hoy, CancellationToken ct) =>
         PrepararAsync(centroId, null, ct, AlcanceEvaluacionAptitud.CarteraDelActor, hoy, prevision: true);
 
-    private async Task<Func<DateOnly, EvaluacionAptitudCentro>> PrepararAsync(
-        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        AlcanceEvaluacionAptitud alcance, DateOnly hoy, bool prevision, IReadOnlyCollection<CotejoPermiso>? permisos = null)
+    /// <summary>
+    /// Los contratos que cuentan hoy en el Centro y, de ellos, los que el actor ve. Nulo si opera desde un portal o el Centro
+    /// queda fuera de su alcance: no hay nada que decirle. Lo comparten la evaluación y la explicación de una lista vacía.
+    /// </summary>
+    internal static async Task<(List<ContratoAcceso> Candidatos, List<ContratoAcceso> Visibles)?> ContratosEvaluablesAsync(
+        IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, Guid centroId, bool porCartera,
+        DateOnly hoy, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
-            return _ => EvaluacionAptitudCentro.Vacia;
-        var porCartera = alcance == AlcanceEvaluacionAptitud.CarteraDelActor;
+            return null;
         if (porCartera)
         {
             var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
             if (centrosVisibles is not null && !centrosVisibles.Contains(centroId))
-                return _ => EvaluacionAptitudCentro.Vacia;
+                return null;
         }
 
-        // Todo se lee sin seguimiento: el DbContext es el del circuito y vive mucho, y una entidad ya rastreada no se refresca. Con
-        // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
-        // veredicto se recalcula en cada lectura, también en la portería).
         // IN-44, parte 2c1: cuentan solo los contratos con alguna participación vigente y vinculada (ver el valorador).
         var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
 
@@ -174,9 +174,22 @@ internal sealed class EvaluadorAptitudInbound(
                 contratos.Add(contrato);
         }
 
-        if (contratos.Count == 0)
-            return _ => EvaluacionAptitudCentro.Vacia;
+        return (candidatos, contratos);
+    }
 
+    private async Task<Func<DateOnly, EvaluacionAptitudCentro>> PrepararAsync(
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        AlcanceEvaluacionAptitud alcance, DateOnly hoy, bool prevision, IReadOnlyCollection<CotejoPermiso>? permisos = null)
+    {
+        var porCartera = alcance == AlcanceEvaluacionAptitud.CarteraDelActor;
+        if (await ContratosEvaluablesAsync(contratosContext, alcanceDatos, centroId, porCartera, hoy, cancellationToken)
+            is not { Visibles: { Count: > 0 } contratos } evaluables)
+            return _ => EvaluacionAptitudCentro.Vacia;
+        var candidatos = evaluables.Candidatos;
+
+        // Todo se lee sin seguimiento: el DbContext es el del circuito y vive mucho, y una entidad ya rastreada no se refresca. Con
+        // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
+        // veredicto se recalcula en cada lectura, también en la portería).
         // Con filtro, solo las evidencias de ese Trabajador y las de la Empresa contratista (sin Trabajador): las de otros
         // Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var contratoIds = contratos.Select(c => c.Id).ToList();

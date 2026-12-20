@@ -115,6 +115,10 @@ public class CentroInboundPantallasTests : BunitContext
         // Datos solo para el Centro de prueba; con otro Id responde vacío.
         public Task<IReadOnlyList<TrabajadorAptoHoy>?> ObtenerAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             Task.FromResult(filas is null ? null : centroId == CentroId ? filas : (IReadOnlyList<TrabajadorAptoHoy>)[]);
+
+        public Func<bool?> HayAsignados { get; init; } = () => null;
+
+        public Task<bool?> HayAsignadosAsync(Guid centroId, CancellationToken cancellationToken = default) => Task.FromResult(HayAsignados());
     }
 
     private sealed class InformacionFalsa(IReadOnlyList<DocumentoInformacionCentro>? docs) : IInformacionDelCentro
@@ -162,7 +166,8 @@ public class CentroInboundPantallasTests : BunitContext
 
     private void Preparar(
         IReadOnlyList<TrabajadorAptoHoy>? aptos = null, IReadOnlyList<DocumentoInformacionCentro>? docs = null,
-        bool centroNoVisible = false, IReadOnlyList<AptoHoyDto>? aptosDelBackend = null, params ContratoAccesoDto[] contratos)
+        bool centroNoVisible = false, IReadOnlyList<AptoHoyDto>? aptosDelBackend = null, Func<bool?>? hayAsignados = null,
+        params ContratoAccesoDto[] contratos)
     {
         _mediador = new MediadorDePrueba { CentroNoVisible = centroNoVisible, Contratos = contratos, AptosHoy = aptosDelBackend ?? [] };
         Services.AddScoped<IMediator>(_ => _mediador);
@@ -172,7 +177,7 @@ public class CentroInboundPantallasTests : BunitContext
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         // Con filas del backend la pantalla usa el adaptador real, que es quien da formato a las fechas.
         if (aptosDelBackend is null)
-            Services.AddScoped<IAptosHoyDelCentro>(_ => new AptosFalsos(aptos));
+            Services.AddScoped<IAptosHoyDelCentro>(_ => new AptosFalsos(aptos) { HayAsignados = hayAsignados ?? (() => null) });
         else
             Services.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
         _informacion = new InformacionFalsa(docs);
@@ -347,16 +352,6 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
-    public async Task Aptos_hoy_sin_Trabajadores_asignados_lo_dice()
-    {
-        Preparar(aptos: [], contratos: Contrato(EstadoContratoAcceso.PendienteDeConfirmar));
-
-        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
-
-        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro");
-    }
-
-    [Fact]
     public async Task Aptos_hoy_vacio_con_un_contrato_activo_explica_que_falta_y_lleva_a_las_Empresas_contratistas()
     {
         Preparar(aptos: [], contratos: Contrato());
@@ -364,22 +359,61 @@ public class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
         cut.Markup.Should().Contain("Todavía no hay Trabajadores con aptitud evaluable")
-            .And.NotContain("Ningún Trabajador asignado a este Centro");
+            .And.NotContain("Ningún contrato de acceso vigente");
 
         await cut.FindAll("button").First(b => b.TextContent.Contains("Ver Empresas contratistas")).ClickAsync(new MouseEventArgs());
 
         cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
     }
 
-    [Fact]
-    public async Task Aptos_hoy_vacio_con_un_contrato_activo_fuera_de_su_periodo_no_culpa_a_las_asignaciones()
+    [Theory]
+    [InlineData(true, "Sin documentos validados en su contrato de acceso")]
+    [InlineData(false, "Sin asignaciones vigentes en los contratos de acceso activos hoy que puedes ver")]
+    public async Task Aptos_hoy_vacio_dice_a_quien_valida_cual_de_las_dos_cosas_falta(bool hayAsignados, string titulo)
     {
-        Preparar(aptos: [], contratos: Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false });
+        Preparar(aptos: [], hayAsignados: () => hayAsignados, contratos: Contrato());
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
-        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro")
-            .And.NotContain("Todavía no hay Trabajadores con aptitud evaluable");
+        cut.Find("[data-pieza=aptos-hoy] .estado-vacio").TextContent.Should().Contain(titulo).And.NotContain("aptitud evaluable");
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Ver Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_por_que_esta_vacio_Aptos_hoy_dice_que_no_esta_disponible()
+    {
+        // Mutante: caer en una de las dos explicaciones cuando la lectura falla.
+        Preparar(aptos: [], hayAsignados: () => throw new InvalidOperationException("base caída"), contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Find("[data-pieza=aptos-hoy] .estado-vacio").TextContent.Should().Contain("Aptos hoy no está disponible")
+            .And.NotContain("base caída");
+    }
+
+    [Theory]
+    [InlineData("finalizado")]
+    [InlineData("futuro")]
+    [InlineData("suspendido")]
+    [InlineData("pendiente")]
+    [InlineData("ninguno")]
+    public async Task Aptos_hoy_vacio_sin_un_contrato_vigente_no_dice_nada_de_las_asignaciones(string caso)
+    {
+        // Mutante: decir que no hay nadie asignado; con el contrato suspendido, las asignaciones siguen confirmadas.
+        Preparar(aptos: [], contratos: caso switch
+        {
+            "finalizado" => [Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false }],
+            "futuro" => [Contrato() with { FechaInicio = new DateOnly(2090, 1, 1), FechaFin = new DateOnly(2091, 1, 1), VigenteHoy = false }],
+            "suspendido" => [Contrato(EstadoContratoAcceso.Suspendido)],
+            "pendiente" => [Contrato(EstadoContratoAcceso.PendienteDeConfirmar)],
+            _ => [],
+        });
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Find("[data-pieza=aptos-hoy] .estado-vacio").TextContent.Should()
+            .Contain("Ningún contrato de acceso vigente que se pueda evaluar aquí").And.NotContain("asignado").And.NotContain("asignaciones");
     }
 
     [Fact]
