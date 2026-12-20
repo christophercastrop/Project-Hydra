@@ -555,7 +555,7 @@ public static class InboundDemoAdministrativa
                     Esperar(nombre, "línea Inbound vigente", lineaVigente, true);
 
                     medido.Add($"  Tenant TCE «{nombre}»: Empresas propias vivas {propias}, contratos de acceso {porEstado.Values.Sum()}, plantillas {plantillas}, " +
-                               $"seguro general {(seguroGeneral ? "sí" : "no")}{avisoSeguro}, línea Inbound vigente {(lineaVigente ? "sí" : "no")}, tipos de salud {tiposDeSalud}.");
+                               $"seguro general {(seguroGeneral ? "sí" : "no")}{avisoSeguro}, línea Inbound vigente {(lineaVigente ? "sí" : "no")}, tipos de salud, salvo el certificado de aptitud, {tiposDeSalud}.");
                 }
                 else
                 {
@@ -590,7 +590,7 @@ public static class InboundDemoAdministrativa
                                $"consentimientos de lectura {consentimientos.Count}, confirmaciones {confirmaciones}, " +
                                $"asignaciones {asignaciones.Count} (retiradas {asignaciones.Count(a => !a.EstaVigente)}, " +
                                $"Confirmadas {asignaciones.Count(a => a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)}), " +
-                               $"autorizaciones M1 {autorizacionesM1.Count} (revocadas {autorizacionesM1.Count(a => a.EstaRevocada)}), tipos de salud {tiposDeSalud}.");
+                               $"autorizaciones M1 {autorizacionesM1.Count} (revocadas {autorizacionesM1.Count(a => a.EstaRevocada)}), tipos de salud, salvo el certificado de aptitud, {tiposDeSalud}.");
                 }
             }
 

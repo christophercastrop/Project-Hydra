@@ -68,12 +68,18 @@ public class EditarTipoDocumentoCommandHandler(
     ITipoDocumentoRepository repositorio, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
     ICentrosQueryContext centrosContext, IAltaAcreditacionesPlataformaService altaAcreditaciones,
     IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ISerializacionAltasAcreditacionEmpresa serializacionAltas,
+    ISerializacionAltasAcreditacionEmpresa serializacionAltas, ICurrentUserService currentUserService,
     // Opcional solo mientras la PR #2104 cambia los tests que construyen este handler: el contenedor siempre lo resuelve
     // (InvalidadorAlcanceInerte por defecto, el AlcanceDatosService del circuito en la Web). Issue #2118.
     IInvalidadorAlcance? invalidadorAlcance = null)
     : IRequestHandler<EditarTipoDocumentoCommand, Result>
 {
+    // Application no puede referenciar Infrastructure.Identity.Roles — mismo motivo que en AutorizacionEscrituraBehavior.
+    private const string RolAdministrador = "Administrador";
+
+    private static readonly Error SoloAdministrador =
+        Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede editar tipos de documento.");
+
     /// <summary>
     /// La edición puede empezar a exigir el tipo (de serie o en Centros nuevos), así que se serializa con el alta de un
     /// Documento de Empresa (ver <see cref="ISerializacionAltasAcreditacionEmpresa"/>): sin ello, el Documento lee el
@@ -82,12 +88,28 @@ public class EditarTipoDocumentoCommandHandler(
     /// lee dentro: un reintento empieza con el contexto vacío. También la Asignación de Cartera, sin el alcance memoizado
     /// antes de esperar el candado, igual que en BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync (issue #2118).
     /// </summary>
-    public Task<Result> Handle(EditarTipoDocumentoCommand request, CancellationToken cancellationToken) =>
-        serializacionAltas.EjecutarAsync(ct =>
+    public async Task<Result> Handle(EditarTipoDocumentoCommand request, CancellationToken cancellationToken)
+    {
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo(SoloAdministrador);
+
+        return await serializacionAltas.EjecutarAsync(async ct =>
         {
             invalidadorAlcance?.Invalidar();
-            return EditarAsync(request, ct);
+            // Otra vez bajo el candado: la Asignación de Operación de la que sale el rol pudo revocarse mientras se esperaba.
+            return await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador
+                ? await EditarAsync(request, ct)
+                : Result.Fallo(SoloAdministrador);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// ¿Escribe <paramref name="texto"/> un indicio médico que su campo no tenía? El mismo texto, aunque cambien las
+    /// mayúsculas, no introduce nada si ya lo daba; si al cambiarlas empieza a darlo («INFORMEVIH» a «InformeVIH»), sí.
+    /// </summary>
+    private static bool IntroduceIndicio(string texto, IEnumerable<string> anteriores) =>
+        IndiciosDeDatoDeSalud.Hay(texto)
+        && !anteriores.Any(a => string.Equals(a, texto.Trim(), StringComparison.OrdinalIgnoreCase) && IndiciosDeDatoDeSalud.Hay(a));
 
     private async Task<Result> EditarAsync(EditarTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
@@ -108,6 +130,14 @@ public class EditarTipoDocumentoCommandHandler(
             return Result.Fallo(Error.Crear("TipoDocumento.Archivado", "Este tipo de documento está archivado y no se pide de serie; pide su sustituto."));
 
         var exigidoDeSerieAntes = tipoDocumento.Requerido == RequisitoDocumental.Si;
+
+        // Solo se mira lo que esta edición escribe de nuevo: guardar otro campo no reclasifica un tipo existente. Y solo
+        // protege: renombrarlo o quitarle el alias después no le retira la protección. Cada campo se compara con lo que él
+        // mismo decía: pasar un alias antiguo a nombre, o al revés, es escribirlo de nuevo.
+        var aliasAnteriores = tipoDocumento.Aliases.Select(a => a.Texto).ToList();
+        if (IntroduceIndicio(request.Nombre, [tipoDocumento.Nombre])
+            || (request.Aliases ?? []).Any(alias => IntroduceIndicio(alias, aliasAnteriores)))
+            tipoDocumento.ProtegerComoDatoDeSalud();
 
         tipoDocumento.Actualizar(
             request.Nombre,
@@ -197,6 +227,12 @@ public class EditarTipoDocumentoCommandHandler(
             Requisitos = requisitosNuevos,
             TiposQuePasanAExigirseDeSerie = pasaAExigirseDeSerie ? [tipoDocumento.Id] : [],
         }, cancellationToken);
+
+        // Y después de todas las consultas: pudo revocarse durante ellas. El fallo deshace la transacción y vacía el contexto
+        // (ITransaccionDeComando), así que nada de lo cambiado arriba queda para otro guardado.
+        invalidadorAlcance?.Invalidar();
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo(SoloAdministrador);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

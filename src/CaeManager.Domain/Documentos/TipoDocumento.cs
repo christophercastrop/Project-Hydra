@@ -77,10 +77,13 @@ public class TipoDocumento : EntidadConTenant
     /// derivados de IA y la auditoría de acceso a documentos sensibles, para
     /// que ninguna de las dos mantenga su propia lista. Nace en el valor más
     /// protector (<see cref="SensibilidadDocumental.CategoriaEspecialSalud"/>)
-    /// para cualquier tipo que un Administrador cree sin especificarlo — ver
-    /// el constructor. La edición de este eje para tipos ya existentes no
-    /// está expuesta todavía (HO-132-01 § 9.3: decisión elevada al
-    /// propietario, no implementada en este incremento).
+    /// para cualquier tipo que se construya sin especificarlo — ver el
+    /// constructor. El alta desde la interfaz sí lo especifica: un tipo de
+    /// ámbito Trabajador sin indicios de información médica nace en
+    /// <see cref="SensibilidadDocumental.DatosPersonales"/> (Chris, 2026-12-19;
+    /// ver <c>CrearTipoDocumentoCommand</c>). Para un tipo ya existente el eje
+    /// solo puede subir de protección
+    /// (<see cref="ProtegerComoDatoDeSalud"/>): nada lo baja.
     /// </summary>
     public SensibilidadDocumental Sensibilidad { get; private set; }
 
@@ -89,10 +92,12 @@ public class TipoDocumento : EntidadConTenant
     /// usar REC-036 (purga de derivados de IA) y REC-099 (auditoría de
     /// acceso), y el único lugar permitido para decidirlo. Ningún otro código
     /// debe comparar <see cref="Nombre"/> para inferir si un tipo revela
-    /// salud (ver el ratchet en Architecture.Tests que lo vigila); la única
-    /// excepción es la propuesta de clasificación del catálogo semilla en
-    /// <see cref="Infrastructure.Persistence.Seed.TipoDocumentoSeedData"/>,
-    /// que alimenta este mismo eje.
+    /// salud (ver el ratchet en Architecture.Tests que lo vigila). Las dos
+    /// excepciones alimentan este mismo eje al escribir, nunca al leer: la
+    /// propuesta de clasificación del catálogo semilla en
+    /// <see cref="Infrastructure.Persistence.Seed.TipoDocumentoSeedData"/> y
+    /// los indicios médicos de un tipo escrito a mano
+    /// (<c>IndiciosDeDatoDeSalud</c>, en Application).
     ///
     /// <para>
     /// ⚠️ Igual que <see cref="CuentaParaCumplimiento"/>: propiedad calculada
@@ -171,7 +176,8 @@ public class TipoDocumento : EntidadConTenant
     /// nivel 2 (Gestor CAE, solo para su propia cartera). Un tipo que revela
     /// salud (<see cref="RevelaSalud"/>), el de aptitud incluido, nace apagado
     /// y lo enciende el Tenant propietario por tipo de documento (DPA 16.4);
-    /// el resto nace activo. Sin clasificar, el tipo cuenta como de salud.
+    /// el resto nace activo, salvo el creado desde la pantalla de tipos, que
+    /// también nace apagado. Sin clasificar, el tipo cuenta como de salud.
     /// </summary>
     public bool LecturaIaActiva { get; private set; }
 
@@ -378,6 +384,22 @@ public class TipoDocumento : EntidadConTenant
         Naturaleza = naturaleza;
         Notas = notas;
         EstablecerGlosario(descripcion, criteriosValidacion, seSolicitaA, observaciones);
+    }
+
+    /// <summary>
+    /// Pasa el tipo a categoría especial de salud y apaga todo lo que nace apagado en un tipo así: la lectura por IA y lo que
+    /// depende de ella. El Tenant propietario puede volver a encenderlo por tipo (DPA 16.4). En un tipo que ya era de salud no
+    /// cambia nada: lo que su Administrador encendió sigue como estaba. No hay operación inversa.
+    /// </summary>
+    public void ProtegerComoDatoDeSalud()
+    {
+        if (RevelaSalud)
+            return;
+
+        Sensibilidad = SensibilidadDocumental.CategoriaEspecialSalud;
+        LecturaIaActiva = false;
+        VerificacionIaActiva = false;
+        DeteccionTrabajadoresActiva = false;
     }
 
     public void EstablecerLecturaIaActiva(bool activa) => LecturaIaActiva = activa;
