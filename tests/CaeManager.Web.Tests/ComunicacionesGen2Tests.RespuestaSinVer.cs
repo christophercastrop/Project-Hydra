@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
+using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
@@ -94,6 +95,59 @@ public partial class ComunicacionesGen2Tests
         static Task Aprobar(IRenderedComponent<Bandeja> cut) => Pulsar(cut, ".drawer-pie button", "Aprobar y enviar");
     }
 
+    /// <summary>Releer el hilo desmonta el redactor de la nota interna: lo que se estaba escribiendo tiene que seguir ahí, y contar como cambios sin guardar mientras tanto.</summary>
+    [Fact]
+    public async Task Si_otra_persona_contesto_antes_la_nota_interna_a_medias_no_se_pierde_al_releer_el_hilo()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var detalle = DetalleDe(conversacion);
+        var escenario = new Escenario { Detalle = _ => detalle };
+        escenario.Conversaciones.Add(conversacion);
+        escenario.AlResponder = _ => Result.Fallo(Error.Crear(RespuestasSinVer.Codigo, "Ya ha salido otra respuesta."));
+        var relectura = Retenida();
+        var lecturas = 0;
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery && ++lecturas > 1 ? relectura.Task : null;
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await cut.Find(".composer-nota-interna textarea").InputAsync(new ChangeEventArgs { Value = "Llamar antes de contestar." });
+        var ediciones = cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones;
+        await Escribir(cut, "Recibido, gracias.");
+
+        var envio = Enviar(cut);
+        cut.WaitForAssertion(() => cut.FindAll(".composer-nota-interna").Should().BeEmpty("releer el hilo desmonta el redactor"));
+        relectura.SetResult(detalle);
+        await envio;
+
+        cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.Borrador.Texto.Should().Be("Llamar antes de contestar."));
+        cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones.Should().BeSameAs(ediciones, "las fechas a medias del reparto tampoco se pierden");
+    }
+
+    /// <summary>La nota de A se guarda tarde, con B ya abierta y otra nota empezada: se vacía la de A, no la de B.</summary>
+    [Fact]
+    public async Task Una_nota_interna_que_termina_de_guardarse_tarde_no_vacia_la_de_otra_conversacion()
+    {
+        var (escenario, _, _) = DosConversacionesDeLaMismaAgenda();
+        var guardado = Retenida();
+        escenario.Interceptar = p => p is CrearNotaInternaConversacionCommand ? guardado.Task : null;
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await cut.Find(".composer-nota-interna textarea").InputAsync(new ChangeEventArgs { Value = "Nota de A." });
+        var guardar = cut.Find(".composer-nota-interna button").ClickAsync(new MouseEventArgs());
+
+        var borradorDeA = cut.FindComponent<ComposerNotaInterna>().Instance.Borrador;
+        var edicionesDeA = cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones;
+        // Vacía un momento para cambiar de conversación sin la confirmación de abandono, que aquí no se prueba.
+        borradorDeA.Texto = string.Empty;
+        await SeleccionarFila(cut, "Rechazo del portal");
+        borradorDeA.Texto = "Nota de A.";
+        await cut.Find(".composer-nota-interna textarea").InputAsync(new ChangeEventArgs { Value = "Nota de A." });
+        guardado.SetResult(Result.Exito(Guid.NewGuid()));
+        await guardar;
+
+        borradorDeA.Texto.Should().BeEmpty();
+        cut.FindComponent<ComposerNotaInterna>().Instance.Borrador.Texto.Should().Be("Nota de A.", "es la que se escribe en B");
+        cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones.Should().NotBeSameAs(edicionesDeA, "cada apertura tiene las suyas");
+    }
     /// <summary>Los otros dos envíos también dicen cuántas respuestas enseñaba el hilo; el acuse automático no cuenta.</summary>
     [Theory]
     [InlineData(false)]

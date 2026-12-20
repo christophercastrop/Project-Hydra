@@ -510,7 +510,7 @@
                 <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" />
                 <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
-                <RepartoAdjuntosPanel ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" />
+                <RepartoAdjuntosPanel ConversacionId="_detalle.Id" Recarga="_detalle" Ediciones="_edicionesAdjuntos" OnCambiado="@RecargaDeEstaApertura()" />
                 <UnifiedTimeline Mensajes="_detalle.Mensajes" Participantes="_detalle.Participantes" Eventos="_detalle.Eventos"
                                   NotasInternas="_notasInternas" AutoresNotas="_autoresNotas" AvataresNotas="_avataresNotas"
                                   OnActualizarDocumentoDesdeAdjunto="AbrirActualizarDocumentoAsync" OnConfirmarRuido="ConfirmarRuidoAsync" />
@@ -537,7 +537,7 @@
                             <button type="button" aria-pressed="@(_notaInternaActiva ? "true" : "false")" @onclick="() => _notaInternaActiva = true">@TextosLista["NotaInterna"]</button>
                         </div>
                     </div>
-                    <PresenciaEnHilo ConversacionId="_detalle.Id" Escribiendo="@(!string.IsNullOrWhiteSpace(_textoRespuesta))" />
+                    <PresenciaEnHilo @key="_detalle.Id" ConversacionId="_detalle.Id" Escribiendo="@(!string.IsNullOrWhiteSpace(_textoRespuesta))" />
                     <div class="bandeja-editor-publico" hidden="@_notaInternaActiva">
                     <ComposerBar Canal="_detalle.Canal" VentanaAbierta="VentanaAbierta" CierreVentanaLocal="@CierreVentanaLocal"
                                  Texto="@_textoRespuesta" TextoChanged="CambiarTextoRespuesta" Enviando="_enviando" OnEnviar="EnviarAsync"
@@ -550,7 +550,7 @@
 
                     </div>
                     <div class="bandeja-editor-nota" hidden="@(!_notaInternaActiva)">
-                    <ComposerNotaInterna @key="_detalle.Id" @ref="_composerNota" ConversacionId="_detalle.Id" OnNotaCreada="RecargarNotasInternasAsync"
+                    <ComposerNotaInterna @key="_detalle.Id" ConversacionId="_detalle.Id" Borrador="_borradorNota" OnNotaCreada="RecargarNotasInternasAsync"
                                          OnTextoCambiado="AlCambiarNotaInterna" />
                     </div>
                   </SoloConEscritura>

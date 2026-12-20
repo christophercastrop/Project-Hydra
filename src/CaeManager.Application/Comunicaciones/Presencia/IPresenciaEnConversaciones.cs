@@ -1,4 +1,12 @@
+using CaeManager.Application.Common;
+
 namespace CaeManager.Application.Comunicaciones.Presencia;
+
+/// <summary>
+/// De quién es una entrada: el Tenant activo, el usuario efectivo y el actor real con su vía de acceso. Si cambia cualquiera de
+/// ellos, la entrada ya no es suya.
+/// </summary>
+public sealed record IdentidadEnConversacion(Guid TenantId, Guid UsuarioId, ActorAuditoria Actor);
 
 /// <summary>Otra persona con la misma conversación abierta; <paramref name="Escribiendo"/> si tiene una respuesta a medias.</summary>
 public sealed record PersonaEnConversacion(Guid UsuarioId, bool Escribiendo);
@@ -8,8 +16,9 @@ public sealed record PersonaEnConversacion(Guid UsuarioId, bool Escribiendo);
 /// que salgan dos respuestas es <see cref="RespuestasSinVer"/>, al enviar.
 ///
 /// <para>
-/// No autoriza nada: quien llama ya ha abierto la conversación con su visibilidad, y solo se cruzan las entradas del mismo
-/// Tenant y la misma conversación. Solo viajan identificadores; el nombre lo resuelve quien mira, con su propio directorio.
+/// No autoriza nada: la identidad sale de <c>ComprobarPresenciaEnConversacionQuery</c>, que comprueba la visibilidad del hilo, y
+/// quien llama la repite mientras siga dentro. Solo se cruzan las entradas del mismo Tenant y la misma conversación, y solo
+/// viajan identificadores; el nombre lo resuelve quien mira, con su propio directorio.
 /// </para>
 /// <para>
 /// Costura multi-réplica: como <see cref="Eventos.INotificadorMensajesTiempoReal"/>, la implementación en proceso solo ve a
@@ -19,7 +28,7 @@ public sealed record PersonaEnConversacion(Guid UsuarioId, bool Escribiendo);
 public interface IPresenciaEnConversaciones
 {
     /// <param name="alCambiar">Se llama, en el hilo de quien provoca el cambio, cuando otra entrada de la conversación aparece, se va o cambia.</param>
-    IEntradaEnConversacion Entrar(Guid tenantId, Guid conversacionId, Guid usuarioId, Action alCambiar);
+    IEntradaEnConversacion Entrar(IdentidadEnConversacion identidad, Guid conversacionId, Action alCambiar);
 }
 
 /// <summary>La presencia de una pantalla en una conversación. Soltarla (<see cref="IDisposable.Dispose"/>) es irse.</summary>

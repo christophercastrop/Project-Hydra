@@ -13,9 +13,9 @@ public sealed class PresenciaEnConversaciones(ILogger<PresenciaEnConversaciones>
     private readonly object _cerrojo = new();
     private readonly Dictionary<(Guid TenantId, Guid ConversacionId), List<Entrada>> _entradas = [];
 
-    public IEntradaEnConversacion Entrar(Guid tenantId, Guid conversacionId, Guid usuarioId, Action alCambiar)
+    public IEntradaEnConversacion Entrar(IdentidadEnConversacion identidad, Guid conversacionId, Action alCambiar)
     {
-        var entrada = new Entrada(this, (tenantId, conversacionId), usuarioId, alCambiar);
+        var entrada = new Entrada(this, (identidad.TenantId, conversacionId), identidad.UsuarioId, alCambiar);
         lock (_cerrojo)
         {
             if (!_entradas.TryGetValue(entrada.Clave, out var lista))
