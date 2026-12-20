@@ -61,8 +61,8 @@ public class OmisionesDeAnalisisIaTests
         Guardado(Documento.DeEmpresa(_mundo.EmpresaId, tipoId, Hoy, VigenciaDocumento.NoCaduca, archivo));
 
     [Theory]
-    [InlineData("sin habilitar", "no está habilitado")]
-    [InlineData("sin Tenant", "no está habilitado")]
+    [InlineData("sin habilitar", "No consta habilitado")]
+    [InlineData("sin Tenant", "No consta habilitado")]
     [InlineData("Documento inexistente", "no hay nada que verificar")]
     [InlineData("Documento de Empresa", "no hay nada que verificar")]
     [InlineData("sin archivo", "no hay nada que verificar")]
@@ -102,8 +102,8 @@ public class OmisionesDeAnalisisIaTests
     }
 
     [Theory]
-    [InlineData("sin habilitar", "no está habilitado")]
-    [InlineData("sin Tenant", "no está habilitado")]
+    [InlineData("sin habilitar", "No consta habilitado")]
+    [InlineData("sin Tenant", "No consta habilitado")]
     [InlineData("Documento inexistente", "no hay nada que leer")]
     [InlineData("Documento de Trabajador", "no hay nada que leer")]
     [InlineData("sin archivo", "no hay nada que leer")]

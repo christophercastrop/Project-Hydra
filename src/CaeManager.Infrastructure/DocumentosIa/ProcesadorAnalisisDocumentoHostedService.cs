@@ -356,8 +356,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
                     // No se hizo (p. ej. el Tenant propietario no tiene
                     // habilitado el tratamiento con IA, o el Tipo de Documento
                     // no lo tiene activo) o llegó tarde (alguien decidió el
-                    // Documento a mano, o el Documento cambió). No escribió
-                    // nada, no es un fallo y no se reintenta; ni la campana de
+                    // Documento a mano, o el Documento cambió). Este intento no
+                    // escribió nada, no es un fallo y no se reintenta; ni la campana de
                     // "ya está revisado" ni la métrica de abajo cuentan un
                     // análisis que no se aplicó. Es un desenlace normal y el
                     // motivo queda guardado en el trabajo: Information, para no

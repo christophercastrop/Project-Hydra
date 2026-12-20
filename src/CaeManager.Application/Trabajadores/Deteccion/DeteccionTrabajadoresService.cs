@@ -68,7 +68,7 @@ public class DeteccionTrabajadoresService(
     {
         // Nivel 0 (DEC-33, REC-035) — ver el mismo gate en VerificacionIaDocumentoService.
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
-            return "El tratamiento con IA no está habilitado para el Tenant propietario: no se buscaron altas ni bajas.";
+            return "No consta habilitado el tratamiento con IA para el Tenant propietario: no se buscaron altas ni bajas.";
 
         // Solo se analiza lo que está en uso: el análisis tardío de un documento que ya pasó al historial no lo toca.
         var documento = await documentosContext.Documentos.Operativos().FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
@@ -80,7 +80,7 @@ public class DeteccionTrabajadoresService(
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.DeteccionTrabajadoresActiva)
-            return "El Tipo de Documento no tiene activa la detección de Trabajadores con IA.";
+            return "El Tipo de Documento no existe o no tiene activa la detección de Trabajadores con IA.";
 
         var empresaId = documento.EmpresaId.Value;
 

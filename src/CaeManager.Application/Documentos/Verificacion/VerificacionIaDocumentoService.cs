@@ -90,7 +90,7 @@ public class VerificacionIaDocumentoService(
         // nulo (sin tenant resuelto) también falla cerrado, mismo criterio
         // que el resto del sistema.
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
-            return "El tratamiento con IA no está habilitado para el Tenant propietario: el Documento no se verificó.";
+            return "No consta habilitado el tratamiento con IA para el Tenant propietario: el Documento no se verificó.";
 
         var documento = await documentosContext.Documentos.FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
 
@@ -102,15 +102,16 @@ public class VerificacionIaDocumentoService(
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.VerificacionIaActiva)
-            return "El Tipo de Documento no tiene activa la verificación con IA.";
+            return "El Tipo de Documento no existe o no tiene activa la verificación con IA.";
 
         var yaHayRevisionPendiente = await documentosContext.RevisionesIaDocumento
             .AnyAsync(r => r.DocumentoId == documentoId && !r.Resuelta, cancellationToken);
 
-        // Puede ser la que dejó este mismo trabajo si el proceso cayó entre
-        // guardarla y cerrar el trabajo: la revisión no guarda qué trabajo la
-        // creó, así que no se distingue de una ajena. Se descarta igual: la
-        // revisión sigue en su bandeja y solo se pierde la campana.
+        // Puede ser la que dejó este mismo trabajo si el proceso cayó, o falló
+        // el guardado, entre escribirla y cerrar el trabajo: la revisión no
+        // guarda qué trabajo la creó, así que no se distingue de una ajena. Se
+        // descarta igual: la revisión sigue en su bandeja, y lo que falta es la
+        // campana y, si no llegó a contarse, la unidad de la métrica.
         if (yaHayRevisionPendiente)
             return "El Documento ya tenía una revisión por resolver: no se verificó de nuevo.";
 

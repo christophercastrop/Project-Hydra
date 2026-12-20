@@ -72,7 +72,7 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
         var revisiones = await lectura.RevisionesIaDocumento.IgnoreQueryFilters().AsNoTracking().ToListAsync();
 
         trabajos.Where(t => t.TenantId == sinInstruccion.Id).Should().HaveCount(2).And.OnlyContain(
-            t => t.Estado == EstadoTrabajoAnalisisDocumento.Descartado && t.MotivoDescarte!.Contains("no está habilitado"));
+            t => t.Estado == EstadoTrabajoAnalisisDocumento.Descartado && t.MotivoDescarte!.Contains("No consta habilitado"));
         campanas.Should().NotContain(c => c.TenantId == sinInstruccion.Id || c.UsuarioDestinatarioId == solicitanteSin,
             "no se ha analizado nada que anunciar");
 
