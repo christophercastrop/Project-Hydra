@@ -40,13 +40,14 @@ namespace CaeManager.Web.Tests;
 /// primero: con las filas rastreadas como entidades, la segunda lectura devolvía los valores de la primera. Un caso por
 /// cada lectura corregida. Vive aquí porque necesita el <see cref="CaeManagerDbContext"/> real.
 /// </summary>
-public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
+public partial class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
 {
     private static readonly string[] Tablas =
     [
         "TiposDocumento", "TiposDocumentoAlias", "TiposDocumentoCentros", "ToleranciasDocumentoClienteEmpresarial", "Documentos",
         "AcreditacionesDocumentoPlataforma", "RechazosAcreditacionDocumentoPlataforma", "CanalesGestionDocumental", "Centros", "Empresas", "Trabajadores", "Asignaciones",
         "ParametrosSistema", "ProveedoresPlataformaCae", "Proyectos", "ProyectosTecnicos", "ProyectosRequisitos",
+        "DelegacionesEmpresa", "RelacionesEmpresariales", "VerificacionesExternaSubcontrata", "Vehiculos",
         "AspNetUsers", "AsignacionesOperadorDelegado", "DelegacionesTenant", "AsignacionesOperacion", "Tenants"
     ];
 
@@ -545,11 +546,11 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
         return documento.Id;
     }
 
-    private async Task CambiarFilaAsync(Guid tipoId, bool incluido, bool bloqueaAcceso = false)
+    private async Task CambiarFilaAsync(Guid tipoId, bool incluido, bool bloqueaAcceso = false, int? toleranciaDias = null)
     {
         await using var otro = CrearContexto();
         (await otro.TiposDocumentoCentros.SingleAsync(tc => tc.TipoDocumentoId == tipoId))
-            .Actualizar(incluido, null, bloqueaAcceso, archivoUrl: null, nombreArchivoOriginal: null, toleranciaDias: null);
+            .Actualizar(incluido, null, bloqueaAcceso, archivoUrl: null, nombreArchivoOriginal: null, toleranciaDias);
         await otro.SaveChangesAsync();
     }
 
@@ -569,15 +570,15 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
             new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>Devuelve la respuesta fijada donde su tipo encaja; si no, sí a un booleano y <c>null</c> (sin recorte) al resto.</summary>
+    /// <summary>Devuelve la primera respuesta fijada cuyo tipo encaja; si no, sí a un booleano y <c>null</c> (sin recorte) al resto.</summary>
     public class Doble : DispatchProxy
     {
-        private object? _respuesta;
+        private object?[] _respuestas = [];
 
-        public static T De<T>(object? respuesta = null) where T : class
+        public static T De<T>(params object?[] respuestas) where T : class
         {
             var doble = Create<T, Doble>();
-            ((Doble)(object)doble)._respuesta = respuesta;
+            ((Doble)(object)doble)._respuestas = respuestas;
             return doble;
         }
 
@@ -586,7 +587,7 @@ public class LecturasTrasUnCambioDeOtroCircuitoTests : IAsyncLifetime
             if (!metodo!.ReturnType.IsGenericType || metodo.ReturnType.GetGenericTypeDefinition() != typeof(Task<>))
                 throw new NotSupportedException($"El doble no responde a {metodo.Name}.");
             var tipo = metodo.ReturnType.GetGenericArguments()[0];
-            var valor = tipo.IsInstanceOfType(_respuesta) ? _respuesta : tipo == typeof(bool) ? true : null;
+            var valor = _respuestas.FirstOrDefault(tipo.IsInstanceOfType) ?? (tipo == typeof(bool) ? true : null);
             return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(tipo).Invoke(null, [valor]);
         }
     }

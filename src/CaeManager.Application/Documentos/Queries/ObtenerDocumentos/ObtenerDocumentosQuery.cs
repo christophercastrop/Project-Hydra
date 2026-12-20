@@ -803,7 +803,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 .ToListAsync(cancellationToken);
 
             var proveedorIds = filas.Where(f => f.ProveedorId != null).Select(f => f.ProveedorId!.Value).Distinct().ToList();
-            nombres = await proveedoresContext.ProveedoresPlataformaCae.Where(p => proveedorIds.Contains(p.Id))
+            nombres = await proveedoresContext.ProveedoresPlataformaCae.AsNoTracking().Where(p => proveedorIds.Contains(p.Id))
                 .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
 
             foreach (var grupo in filas.Where(f => f.ProveedorId != null).GroupBy(f => f.ProveedorId!.Value))
@@ -854,7 +854,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 .ToListAsync(cancellationToken);
 
             var clienteIds = filas.Select(f => f.ClienteId).Distinct().ToList();
-            nombres = await empresasContext.Empresas.Where(e => clienteIds.Contains(e.Id))
+            nombres = await empresasContext.Empresas.AsNoTracking().Where(e => clienteIds.Contains(e.Id))
                 .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
             foreach (var grupo in filas.GroupBy(f => f.ClienteId))
@@ -924,7 +924,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 .Select(g => new { AcreditacionId = g.Key, Motivo = g.First().MotivoLiteral })
                 .ToDictionaryAsync(x => x.AcreditacionId, x => x.Motivo, cancellationToken);
         var clienteIds = dePagina.Select(v => v.ClienteId).Distinct().ToList();
-        var clientesEmpresariales = await empresasContext.Empresas.Where(e => clienteIds.Contains(e.Id))
+        var clientesEmpresariales = await empresasContext.Empresas.AsNoTracking().Where(e => clienteIds.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
         foreach (var elemento in elementos)
@@ -1009,9 +1009,9 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
         var tipoIds = pagina.Select(x => x.TipoDocumentoId).Distinct().ToList();
         var proveedorIds = crudas.Where(x => x.ProveedorPlataformaCaeId != null)
             .Select(x => x.ProveedorPlataformaCaeId!.Value).Distinct().ToList();
-        var proveedores = await proveedoresContext.ProveedoresPlataformaCae.Where(x => proveedorIds.Contains(x.Id))
+        var proveedores = await proveedoresContext.ProveedoresPlataformaCae.AsNoTracking().Where(x => proveedorIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken);
-        var filasCentro = await tiposDocumentoContext.TiposDocumentoCentros
+        var filasCentro = await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(x => centroIds.Contains(x.CentroId) && tipoIds.Contains(x.TipoDocumentoId))
             .ToListAsync(cancellationToken);
         var condicionesCentro = filasCentro.ToDictionary(x => (x.CentroId, x.TipoDocumentoId));
