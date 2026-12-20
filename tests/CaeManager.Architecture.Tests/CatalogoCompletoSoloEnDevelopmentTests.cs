@@ -45,11 +45,13 @@ public class CatalogoCompletoSoloEnDevelopmentTests
     public void Cada_siembra_decide_los_tipos_de_salud_por_el_entorno_o_los_quita_siempre()
     {
         // InboundVolumenSeeder se niega a correr fuera de Development; InboundDemoSeeder recibe la decisión de quien lo lanza.
+        // Cada llamada lleva el argumento con nombre y con el valor entero: ni por posición ni como parte de otra condición.
         var llamadas = Fuentes()
-            .SelectMany(f => Regex.Matches(f.Texto, @"\bsinTiposDeSalud:\s*(?<valor>[\w!.]+(?:\(\))?)")
-                .Select(m => (f.Ruta, Valor: m.Groups["valor"].Value.Trim())))
+            .SelectMany(f => LlamadaAprovisionar().Matches(f.Texto).Select(m => (f.Ruta, Valor: ValorSinTiposDeSalud(m.Groups["args"].Value))))
             .ToList();
 
+        Fuentes().Sum(f => Regex.Count(f.Texto, @"(?<!Task<Guid> )\bAprovisionarTenantAsync\b"))
+            .Should().Be(llamadas.Count, "toda mención del método es una llamada que esta prueba sabe leer");
         llamadas.Should().HaveCountGreaterThan(10, "control: las siembras pasan por aquí");
         llamadas.Where(l => l.Valor is not ("true" or "!entorno.IsDevelopment()"))
             .Should().BeEquivalentTo(new[]
@@ -60,6 +62,23 @@ public class CatalogoCompletoSoloEnDevelopmentTests
         foreach (var siembra in new[] { "InboundDemoSeeder.cs", "InboundVolumenSeeder.cs" })
             Fuentes().Single(f => f.Ruta == Semilla + siembra).Texto.Should().Contain("RechazarFueraDeDevelopment(configuration, entorno);", siembra);
     }
+
+    [Theory]
+    [InlineData("db, esOperadorCaeExterno: true, sinTiposDeSalud: true", "true")]
+    [InlineData("db, sinTiposDeSalud: !entorno.IsDevelopment(), marcarComoDemo: true", "!entorno.IsDevelopment()")]
+    [InlineData("db, sinTiposDeSalud: !entorno.IsDevelopment() && otra", "(sin leer)")]
+    [InlineData("db, sinTiposDeSalud: !entorno.IsDevelopment() || Otra(1, 2)", "(sin leer)")]
+    [InlineData("db, false, false", "(sin leer)")]
+    public void El_detector_solo_acepta_el_argumento_con_nombre_y_valor_entero(string argumentos, string esperado) =>
+        ValorSinTiposDeSalud(argumentos).Should().Be(esperado);
+
+    private static string ValorSinTiposDeSalud(string argumentos) =>
+        Regex.Match(argumentos, @"\bsinTiposDeSalud:\s*(?<valor>[\w!.]+(?:\(\))?)\s*(?:,|$)") is { Success: true } m
+            ? m.Groups["valor"].Value : "(sin leer)";
+
+    /// <summary>Una llamada con sus argumentos, con hasta dos niveles de paréntesis dentro.</summary>
+    private static Regex LlamadaAprovisionar() =>
+        new(@"(?<!Task<Guid> )\bAprovisionarTenantAsync\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)");
 
     private static List<(string Ruta, string Texto)> Fuentes()
     {

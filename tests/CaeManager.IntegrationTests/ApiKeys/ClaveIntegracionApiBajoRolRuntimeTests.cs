@@ -6,6 +6,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.TiposDocumento.Commands.CrearTipoDocumento;
 using CaeManager.Domain.ApiKeys;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -21,6 +22,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Web.Api.V1;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
@@ -151,6 +153,37 @@ public class ClaveIntegracionApiBajoRolRuntimeTests : IAsyncLifetime
         using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
         (await contexto.ClavesIntegracionTenant.SingleAsync(c => c.Id == _claveId)).UltimoUsoUtc
             .Should().NotBeNull("EF escribe el último uso bajo cae_app_runtime, que solo tiene permiso por columnas");
+    }
+
+    [Theory]
+    [InlineData("Curso de andamios", null, true)]
+    [InlineData("Analítica anual", null, false)]
+    [InlineData("Documento anual", "Reconocimiento médico", false)]
+    public async Task La_API_da_el_documento_de_un_tipo_creado_a_mano_salvo_si_su_nombre_o_su_alias_es_medico(
+        string nombre, string? alias, bool visible)
+    {
+        Guid documentoId;
+        await using (var contexto = CrearContextoPropietario())
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            var tipo = await new CrearTipoDocumentoCommandHandler(
+                    new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto,
+                    new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(rol: Roles.Administrador), new CaeManager.Application.Common.InvalidadorAlcanceInerte())
+                .Handle(new(nombre, null, false, 5, AmbitoAplicacion.Trabajador, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
+                    null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
+            var documento = Documento.DeTrabajador(
+                _trabajadorA, tipo.Valor, DiaDeNegocio.Hoy().AddMonths(-1), VigenciaDocumento.NoCaduca, "a/a-mano.pdf");
+            contexto.Documentos.Add(documento);
+            await contexto.SaveChangesAsync();
+            documentoId = documento.Id;
+        }
+
+        await using var api = await Api.IniciarAsync(this);
+        var token = await api.TokenAsync(_claveId, Secreto);
+
+        (await api.GetAsync(token, $"/api/v1/documentos/{_documentoGeneral}")).Estado.Should().Be(HttpStatusCode.OK, "control positivo");
+        (await api.GetAsync(token, $"/api/v1/documentos/{documentoId}")).Estado
+            .Should().Be(visible ? HttpStatusCode.OK : HttpStatusCode.NotFound);
     }
 
     [Fact]

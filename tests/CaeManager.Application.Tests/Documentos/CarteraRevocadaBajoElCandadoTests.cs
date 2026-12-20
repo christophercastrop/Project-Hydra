@@ -178,7 +178,7 @@ public class CarteraRevocadaBajoElCandadoTests
         var (alcance, serializacion) = CarteraQueSeRevocaAlTomarElCandado();
         await alcance.ObtenerCentroIdsParaGestionAsync();
         var handler = new EditarTipoDocumentoCommandHandler(
-            tipos, filas, mundo.CentrosContexto, mundo.Servicio(), alcance, unitOfWork, serializacion, alcance);
+            tipos, filas, mundo.CentrosContexto, mundo.Servicio(), alcance, unitOfWork, serializacion, new CurrentUserServiceFalso(rol: "Administrador"), alcance);
 
         var resultado = await handler.Handle(
             new EditarTipoDocumentoCommand(

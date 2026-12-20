@@ -43,7 +43,7 @@ public class SiembrasConCatalogoReducidoTests
             GROUP BY t."Nombre"
             """);
 
-        deSaludPorTenant.Keys.Should().Contain([DelegacionDemoSeeder.NombreTenantRefrielectric,
+        deSaludPorTenant.Keys.Should().Contain([DelegacionDemoSeeder.NombreTenantConsultora, DelegacionDemoSeeder.NombreTenantRefrielectric,
             DelegacionDemoSeeder.NombreTenantClienteDemo, DelegacionDemoSeeder.NombreTenantClienteDemo2,
             DelegacionDemoSeeder.NombreTenantClienteDemo3, SegundoTenantSeeder.NombreSegundoTenant]);
         if (todas)
