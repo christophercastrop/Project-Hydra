@@ -1458,4 +1458,28 @@
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera a que termine la subida del documento anterior.</value>
   </data>
+  <data name="AuContinuarSinAutorizar" xml:space="preserve">
+    <value>Continuar sin autorizar</value>
+  </data>
+  <data name="AuDecidirMasTarde" xml:space="preserve">
+    <value>Decidir más tarde</value>
+  </data>
+  <data name="AuTextoProvisional" xml:space="preserve">
+    <value>Texto provisional para pruebas, todavía sin revisión legal definitiva.</value>
+  </data>
+  <data name="AuPrimerAccesoGuardada" xml:space="preserve">
+    <value>Autorización guardada. Puedes revisarla o quitarla en «Quién lee mis documentos».</value>
+  </data>
+  <data name="AuPrimerAccesoSinAutorizar" xml:space="preserve">
+    <value>Has continuado sin autorizar. Puedes dar permiso cuando quieras en «Quién lee mis documentos».</value>
+  </data>
+  <data name="AuYaDecidido" xml:space="preserve">
+    <value>Tu organización ya respondió a esta autorización. Puedes cambiarla en «Quién lee mis documentos».</value>
+  </data>
+  <data name="AuTextoCambiado" xml:space="preserve">
+    <value>Los datos de tu empresa o el texto han cambiado. No se ha guardado nada: vuelve a leerlo antes de responder.</value>
+  </data>
+  <data name="AuNoGuardado" xml:space="preserve">
+    <value>No se ha guardado tu respuesta. Inténtalo de nuevo o decide más tarde.</value>
+  </data>
 </root>

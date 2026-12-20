@@ -19,6 +19,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -492,9 +493,9 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
     }
 
     private static DarConsentimientoLecturaCommandHandler Dar(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
-            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), c, new TransaccionDeComando(c),
-            new DisponibilidadAutorizacionUnica("Development", () => "true"));
+        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), new SinSesionPrivilegiada(), new ActorDelUsuario(u), c,
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), c, new TransaccionDeComando(c), c,
+            new DisponibilidadAutorizacionUnica("Development", () => "true", () => null));
 
     private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(
         CaeManagerDbContext c, ICurrentUserService u, Guid tenant, IConsentimientoLecturaRepository? repositorio = null) =>
@@ -512,7 +513,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
     private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
         new(c, new LectorContratosVinculadosTecEnBase(c), c, new DirectorioSinNombres(), u, new PuertaQuePermite(),
-            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), new DisponibilidadAutorizacionUnica("Development", () => "true"));
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant), new DisponibilidadAutorizacionUnica("Development", () => "true", () => null));
 
     /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
     private static AdministradorDelTenantPropietarioEnBase Cuentas(CaeManagerDbContext c, Guid tenant) =>
@@ -604,6 +605,9 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        // Antes del sellado, como en la aplicación: las filas de auditoría también llevan el Tenant.
+        if (usuario is { } actor)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor))));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

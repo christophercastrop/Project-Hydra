@@ -36,8 +36,11 @@ public sealed class InboundTenantTecTests : BunitContext
 
     public InboundTenantTecTests()
     {
+        // Sin ninguna ventana por delante, el aviso de contrato sale en cuanto llega su lectura.
+        Services.AddScoped(_ => new CaeManager.Web.Features.Cumplimiento.VentanasObligatorias(null!));
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddScoped<AvisoAutorizacionUnica>();
         Services.AddLogging();
         // El aviso de contrato nuevo ya no lo monta Requerimientos sino el Inicio (ComponenteDeInicio); el sustituto sin backend queda registrado por si una prueba lo resuelve.
         Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
@@ -1471,6 +1474,35 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.Should().NotContain("Transportes Moncayo S.L.", "sin confirmar el par no leerá aunque se autorice");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuienLee_si_al_releer_ya_no_hay_quien_autorice_o_es_otra_Empresa_cierra_el_dialogo_abierto(bool otra)
+    {
+        // Mutantes: cerrarlo solo cuando la cuenta pierde el papel, o solo cuando falta la Empresa. Quedaría abierto un «Dar
+        // permiso» que no hace nada o que nombra a la Empresa anterior.
+        var antes = new PanoramaLecturaTec(new AutorizacionUnicaTec(false, null, null),
+            [
+                new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 0, [], 0, 0, null, null, EstadoLecturaClienteTec.SinContratoEnVigor)
+                {
+                    AsignacionesSinContratoVisible = [new AsignacionTec(Guid.NewGuid(), "Ana Prueba", null, "", false, true)],
+                },
+            ], TieneCuentaPropiaAdministradora: true, Autorizante: EmpresaPropia);
+        var doble = new QuienLeeDoble(antes) { TrasConceder = antes with { Autorizante = otra ? new EmpresaAutorizanteTec("Otra razón social S.L.", "B10380194") : null } };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        Services.AddScoped<IAsignacionesContratoTenantTec>(_ => new AsignacionesContratoTenantTecConBackend(null!, null!));
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find(".ql-autorizacion button").Click();
+        cut.FindAll("[role=dialog]").Should().ContainSingle("control: está abierto");
+        // Otra cuenta respondió mientras tanto.
+        doble.Versiones.Add("otra cuenta");
+
+        await cut.InvokeAsync(() => cut.FindComponent<AsignacionesSinContratoVisible>().Instance.AlTerminar.InvokeAsync(("Retirada", true)));
+
+        doble.VecesObtenido.Should().Be(2, "control: ha releído");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
     [Fact]
     public void QuienLee_sin_permiso_para_verlo_lo_dice_y_no_promete_que_se_activara()
     {
@@ -1761,7 +1793,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("#au-informacion p").Select(p => p.TextContent).Should().Equal(
             texto.Informacion.Select(p => string.Format(p, EmpresaPropia.RazonSocial, EmpresaPropia.Cif)));
         var dialogo = cut.Find("[role=dialog]").TextContent;
-        dialogo.Should().Contain("Autorización única").And.Contain("uno a uno").And.Contain("versión AU-TEC 0.1.");
+        dialogo.Should().Contain("Autorización única").And.Contain("uno a uno").And.Contain("versión AU-TEC 0.2.");
         dialogo.Should().Contain("en nombre de Montajes Moncayo S.L.").And.Contain("CIF B10380186");
         dialogo.Should().Contain("3.13. Cambios de este texto.").And.Contain("privacidad@talveg.es");
         dialogo.Should().NotContainAny("[REVISAR", "[VERIFICAR", "[DECISIÓN", "{{", "consentimiento");
@@ -1777,7 +1809,7 @@ public sealed class InboundTenantTecTests : BunitContext
         pendiente.SetResult(ResultadoAccionTec.Hecho);
         await envio;
 
-        doble.Versiones.Should().Equal("AU-TEC 0.1");
+        doble.Versiones.Should().Equal("AU-TEC 0.2");
         doble.Autorizantes.Should().Equal(EmpresaPropia);
         doble.VecesObtenido.Should().Be(2);
         cut.Find(".ql-autorizacion [role=status]").TextContent.Should().Contain("Autorización guardada el 10/11/2026 · 09:00");
