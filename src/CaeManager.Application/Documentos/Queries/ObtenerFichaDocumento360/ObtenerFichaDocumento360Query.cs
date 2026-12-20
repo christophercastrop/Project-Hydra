@@ -115,7 +115,7 @@ public class ObtenerFichaDocumento360QueryHandler(
         DocumentoBase documento, DocumentoDetalleDto detalle, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         CancellationToken cancellationToken)
     {
-        var mismas = await documentosContext.Documentos
+        var mismas = await documentosContext.Documentos.AsNoTracking()
             .Where(d => d.TipoDocumentoId == documento.TipoDocumentoId
                 && d.TrabajadorId == documento.TrabajadorId
                 && d.ClienteId == documento.ClienteId

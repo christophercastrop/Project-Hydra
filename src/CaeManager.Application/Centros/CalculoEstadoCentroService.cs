@@ -385,7 +385,7 @@ public class CalculoEstadoCentroService(
             .ToDictionary(g => g.Key, g => g.Select(a => a.TrabajadorId).ToHashSet());
 
         var tipoIds = rechazadas.Select(r => r.TipoDocumentoId).Distinct().ToList();
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
@@ -393,9 +393,11 @@ public class CalculoEstadoCentroService(
         var trabajadorIds = rechazadas.Where(r => r.TrabajadorId is not null).Select(r => r.TrabajadorId!.Value).Distinct().ToList();
         var nombres = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id))
-            .ToDictionaryAsync(t => t.Id, t => t.Nombre + " " + t.Apellidos, cancellationToken);
+            .Select(t => new { t.Id, Nombre = t.Nombre + " " + t.Apellidos })
+            .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
         var tipoContratacionPorTrabajador = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.TipoContratacion })
             .ToDictionaryAsync(t => t.Id, t => t.TipoContratacion, cancellationToken);
 
         foreach (var fila in rechazadas)
@@ -621,7 +623,7 @@ public class CalculoEstadoCentroService(
 
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
 
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
@@ -822,6 +824,7 @@ public class CalculoEstadoCentroService(
         var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
         var nombresTipo = await tiposDocumentoContext.TiposDocumento
             .Where(t => tipoIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Nombre })
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
         var documentos = (await documentosContext.Documentos.Operativos()
                 .Where(d => d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId!.Value) && tipoIds.Contains(d.TipoDocumentoId))
@@ -965,7 +968,7 @@ public class CalculoEstadoCentroService(
             return [];
 
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && conGestionCae.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
@@ -1042,7 +1045,7 @@ public class CalculoEstadoCentroService(
 
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
 
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
@@ -1101,5 +1104,6 @@ public class CalculoEstadoCentroService(
     private Task<Dictionary<Guid, Guid>> ClienteEmpresarialPorCentroAsync(List<Guid> centroIds, CancellationToken cancellationToken) =>
         centrosContext.Centros
             .Where(c => centroIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.ClienteId })
             .ToDictionaryAsync(c => c.Id, c => c.ClienteId, cancellationToken);
 }

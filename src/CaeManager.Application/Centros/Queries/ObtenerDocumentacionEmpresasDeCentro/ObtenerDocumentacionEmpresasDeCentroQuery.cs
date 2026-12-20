@@ -65,7 +65,7 @@ public class ObtenerDocumentacionEmpresasDeCentroQueryHandler(
         if (empleadoras.Count == 0) return [];
         var ids = empleadoras.Select(e => e.Id).ToList();
         var tipos = requisitos.Select(r => r.TipoDocumentoId).ToList();
-        var docs = await documentos.Documentos.Operativos()
+        var docs = await documentos.Documentos.AsNoTracking().Operativos()
             .Where(d => d.EmpresaId != null && ids.Contains(d.EmpresaId.Value) && tipos.Contains(d.TipoDocumentoId)).ToListAsync(ct);
         var hoy = DiaDeNegocio.Hoy();
         var situacion = await situacionDocumentos.CargarAsync([request.CentroId], docs.Select(d => d.Id).ToList(), [], [], ct);
