@@ -405,9 +405,14 @@ public class CentroInboundPantallasTests : BunitContext
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
+        // Texto exacto: una frase más sobre las asignaciones también fallaría.
+        var boton = TextoDelBoton(titulo);
         var vacio = cut.Find("[data-pieza=aptos-hoy] .estado-vacio").TextContent;
-        vacio.Should().Contain(titulo).And.Contain(ayuda);
-        vacio.Should().NotContainAny("Ningún Trabajador asignado", "Sin asignaciones", "Cap Treballador assignat", "Sense assignacions");
+        SinEspacios(vacio).Should().Be(SinEspacios(titulo + ayuda + boton));
+
+        static string SinEspacios(string texto) => string.Concat(texto.Where(c => !char.IsWhiteSpace(c)));
+        static string TextoDelBoton(string titulo) =>
+            titulo.StartsWith("No hi ha", StringComparison.Ordinal) ? "Veure Empreses contractistes" : "Ver Empresas contratistas";
     }
 
     [Fact]
