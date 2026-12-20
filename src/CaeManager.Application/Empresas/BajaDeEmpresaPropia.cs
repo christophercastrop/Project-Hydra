@@ -17,18 +17,19 @@ internal static class BajaDeEmpresaPropia
         "No puedes eliminar la empresa de tu organización mientras tenga centros. Da de baja sus centros primero.");
 
     /// <summary>
-    /// Ejecuta <paramref name="baja"/> bajo el candado si alguna de las Empresas es la propia; si no, tal cual. Bajo el candado
-    /// descarta el alcance memorizado, así que <paramref name="baja"/> tiene que releer la Empresa y comprobar la cartera ella misma.
+    /// Ejecuta <paramref name="baja"/> tal cual solo si todas las Empresas se encuentran y ninguna es la propia; si no, bajo el
+    /// candado. Una que no aparece también lo toma: puede ser la propia en la Papelera, y otra persona restaurarla antes de que
+    /// <paramref name="baja"/> la relea. Bajo el candado descarta el alcance memorizado, así que <paramref name="baja"/> tiene que releer la Empresa y comprobar la cartera ella misma.
     /// </summary>
     internal static async Task<Result> EjecutarAsync(
         IReadOnlyCollection<Guid> empresaIds, IEmpresaRepository repositorio, ILimiteEmpresaPropia empresaPropia,
         IInvalidadorAlcance invalidadorAlcance, Func<CancellationToken, Task<Result>> baja, CancellationToken cancellationToken)
     {
-        // Ser la Empresa propia no cambia nunca (Empresa.EsPropia), así que se puede mirar antes de esperar el candado.
-        var incluyePropia = false;
+        // No ser la Empresa propia no cambia nunca (Empresa.EsPropia), así que se puede mirar antes de esperar el candado.
+        var ningunaEsPropia = true;
         foreach (var id in empresaIds)
-            incluyePropia = incluyePropia || await repositorio.ObtenerPorIdAsync(id, cancellationToken) is { EsPropia: true };
-        if (!incluyePropia)
+            ningunaEsPropia = ningunaEsPropia && await repositorio.ObtenerPorIdAsync(id, cancellationToken) is { EsPropia: false };
+        if (ningunaEsPropia)
             return await baja(cancellationToken);
 
         return await empresaPropia.SerializarAsync(ct =>

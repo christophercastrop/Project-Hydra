@@ -1,4 +1,5 @@
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using FluentAssertions;
 using Xunit;
@@ -65,9 +66,49 @@ public class EjecutarImportacionCombinadaPapeleraTests
 
         var omitido = resultado.Omitidos.Should().ContainSingle().Subject;
         (omitido.Hoja, omitido.Fila).Should().Be(("Clientes", 2));
-        omitido.Motivo.Should().Contain("la empresa de tu organización");
+        omitido.Motivo.Should().Be("Este CIF es el de la empresa de tu organización, que no puede ser también un Cliente.");
         (propia.RazonSocial, propia.EsCritico, propia.EsPropia).Should().Be(("Bodegas del Ebro S.L.", (bool?)null, true));
         (resultado.ClientesCreados, resultado.ClientesActualizados).Should().Be((1, 0));
+    }
+
+    /// <summary>
+    /// La fila rechazada declara la razón social de otro Cliente empresarial que ya existe: lo que la cite en las demás hojas
+    /// no puede escribir en él, ni siquiera si otra fila lo identifica bien por su CIF.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task La_razon_social_de_la_fila_rechazada_no_lleva_a_otro_Cliente(bool reemplazar, bool otraFilaLoIdentifica)
+    {
+        const string razonSocial = "Acme S.L.";
+        var escenario = new EscenarioImportacionCombinada();
+        var proveedora = new Empresa("Bodegas del Ebro S.L.", "B10380202");
+        var otro = Empresa.CrearComoCliente(razonSocial, "B12345674", false, notas: null, ejecutivoUsuarioId: null);
+        var planta = new Centro(otro.Id, proveedora.Id, "Planta Norte");
+        escenario.EmpresaRepositorio.Empresas.AddRange([proveedora, otro]);
+        escenario.CentrosContexto.ListaCentros.Add(planta);
+        List<ClienteImportadoDto> clientes = [new(razonSocial, "B10380202", false, YaExiste: true, Fila: 2)];
+        if (otraFilaLoIdentifica)
+            clientes.Add(new(razonSocial, "B12345674", false, YaExiste: true, Fila: 3));
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: clientes,
+            // Si se resolviera, se crearía una Relación Empresarial: el doble de este escenario lanza.
+            empresas: [new EmpresaCombinadaImportadaDto("Bodegas del Ebro S.L.", ["ACME S.L."], YaExiste: true, Fila: 4)],
+            centros:
+            [
+                new CentroImportadoDto("Planta Norte", razonSocial, "Bodegas del Ebro S.L.", "C-9", "Calle Nueva, 1", null, null, YaExiste: true, Fila: 5),
+                new CentroImportadoDto("Planta Sur", razonSocial, "Bodegas del Ebro S.L.", null, null, null, null, YaExiste: false, Fila: 6),
+            ]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar);
+
+        (resultado.CentrosCreados, resultado.CentrosActualizados, resultado.ClientesActualizados).Should().Be((0, 0, 0));
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        (planta.CodigoCentro, planta.Direccion).Should().Be((null, null));
+        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 4, 5, 6);
+        resultado.Omitidos.Skip(1).Should().OnlyContain(o => o.Motivo.Contains("lleva el CIF de la empresa de tu organización"));
     }
 
     [Fact]

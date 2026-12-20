@@ -9,6 +9,9 @@ internal enum ResultadoBusquedaPorNombre
     NoExiste,
     Unico,
     Ambiguo,
+
+    /// <summary>El archivo lo declaró en una fila que no se admite (<see cref="CatalogoPorNombre{TValor}.Rechazar"/>).</summary>
+    Rechazado,
 }
 
 /// <summary>
@@ -67,6 +70,14 @@ internal sealed class CatalogoPorNombre<TValor>
         _fijados.Add(nombre);
     }
 
+    private readonly HashSet<string> _rechazados = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// La fila que declara el nombre lo ata por su clave a una entidad que no se admite aquí. Nada que lo cite se resuelve,
+    /// tampoco a otra entidad que ya lo llevara ni a la que otra fila fije después: el archivo se refería a la rechazada.
+    /// </summary>
+    public void Rechazar(string nombre) => _rechazados.Add(nombre);
+
     /// <summary>
     /// Qué entidades ve el acto (autoridad acotada). Si se fija, la ambigüedad solo cuenta las homónimas VISIBLES: que haya
     /// otra homónima fuera del ámbito no puede cambiar el resultado de quien no la ve (sería un oráculo de multiplicidad).
@@ -78,6 +89,8 @@ internal sealed class CatalogoPorNombre<TValor>
     public ResultadoBusquedaPorNombre Buscar(string nombre, out TValor? valor)
     {
         valor = default;
+        if (_rechazados.Contains(nombre))
+            return ResultadoBusquedaPorNombre.Rechazado;
         if (!_entradas.TryGetValue(nombre, out var lista) || lista.Count == 0)
             return ResultadoBusquedaPorNombre.NoExiste;
         if (lista.Count > 1 && EsVisible is not null)

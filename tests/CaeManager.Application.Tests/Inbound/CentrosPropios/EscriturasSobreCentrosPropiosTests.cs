@@ -61,9 +61,14 @@ public class EscriturasSobreCentrosPropiosTests
     public static TheoryData<string> Bajas =>
         ["Empresa", "Empresas", "Cliente", "Clientes", "Subcontrata", "Subcontratas"];
 
+    public static TheoryData<string> BajasEnLote => ["Empresas", "Clientes", "Subcontratas"];
+
+    /// <param name="antes">Solo en lote: los que van delante de <paramref name="id"/> en la selección.</param>
     /// <returns>Si la baja ha ocurrido y, si no, el motivo que lee la persona.</returns>
-    private async Task<(bool Eliminada, string? Motivo)> DarDeBajaAsync(string via, Guid id, IAlcanceDatosService? alcanceDado = null)
+    private async Task<(bool Eliminada, string? Motivo)> DarDeBajaAsync(
+        string via, Guid id, IAlcanceDatosService? alcanceDado = null, params Guid[] antes)
     {
+        Guid[] lote = [.. antes, id];
         var alcance = alcanceDado ?? new AlcanceDatosServiceFalso();
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
         var invalidador = Invalidador(alcance);
@@ -80,19 +85,19 @@ public class EscriturasSobreCentrosPropiosTests
                     .Handle(new(id), default));
             case "Empresas":
                 return Lote(await new EliminarEmpresasCommandHandler(_repositorioEmpresas, alcance, _unidad, usuario, Limite, invalidador)
-                    .Handle(new([id]), default));
+                    .Handle(new(lote), default));
             case "Clientes":
                 return Lote(await new EliminarClientesCommandHandler(_repositorioEmpresas, alcance, _unidad, usuario, Limite, invalidador)
-                    .Handle(new([id]), default));
+                    .Handle(new(lote), default));
             case "Subcontratas":
                 return Lote(await new EliminarSubcontratasCommandHandler(_repositorioEmpresas, alcance, _unidad, usuario, Limite, invalidador)
-                    .Handle(new([id]), default));
+                    .Handle(new(lote), default));
             default:
                 throw new ArgumentOutOfRangeException(nameof(via));
         }
 
         static (bool, string?) Unitaria(Result r) => (r.EsExitoso, r.EsFallido ? r.Error.Mensaje : null);
-        static (bool, string?) Lote(Result<ResultadoEliminacionLoteDto> r) => (r.Valor.Eliminados == 1, r.Valor.Errores.SingleOrDefault());
+        (bool, string?) Lote(Result<ResultadoEliminacionLoteDto> r) => (r.Valor.Eliminados == lote.Length, r.Valor.Errores.SingleOrDefault());
     }
 
     [Theory]
@@ -107,6 +112,58 @@ public class EscriturasSobreCentrosPropiosTests
         motivo.Should().Contain("centros");
         _propia.EstaEliminado.Should().BeFalse();
         _candado.Ejecuciones.Should().Be(1);
+    }
+
+    /// <summary>
+    /// La primera lectura no ve la Empresa propia, que está en la Papelera. Antes de que la baja la relea, otra persona la
+    /// restaura y otra crea un Centro: si no verla bastara para saltarse el candado, las dos podrían confirmar a la vez.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Bajas))]
+    public async Task Una_Empresa_propia_restaurada_despues_de_no_encontrarla_se_da_de_baja_bajo_el_candado(string via)
+    {
+        _propia.MarcarComoEliminado(Guid.NewGuid());
+        _alTomarElCandado = () =>
+        {
+            _propia.Restaurar();
+            _repositorioEmpresas.IdsConCentrosActivos.Add(_propia.Id);
+        };
+
+        var (eliminada, motivo) = await DarDeBajaAsync(via, _propia.Id);
+
+        _candado.Ejecuciones.Should().Be(1);
+        eliminada.Should().BeFalse();
+        motivo.Should().Contain("centros");
+        _propia.EstaEliminado.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(BajasEnLote))]
+    public async Task En_un_lote_la_Empresa_propia_toma_el_candado_aunque_no_sea_la_primera(string via)
+    {
+        _alTomarElCandado = () => _repositorioEmpresas.IdsConCentrosActivos.Add(_propia.Id);
+
+        (await DarDeBajaAsync(via, _propia.Id, null, _cliente.Id)).Motivo.Should().Contain("centros");
+
+        _candado.Ejecuciones.Should().Be(1);
+        (_cliente.EstaEliminado, _propia.EstaEliminado).Should().Be((true, false));
+    }
+
+    [Theory]
+    [MemberData(nameof(BajasEnLote))]
+    public async Task En_un_lote_una_Empresa_que_no_aparece_toma_el_candado_aunque_las_demas_no_sean_la_propia(string via)
+    {
+        _propia.MarcarComoEliminado(Guid.NewGuid());
+        _alTomarElCandado = () =>
+        {
+            _propia.Restaurar();
+            _repositorioEmpresas.IdsConCentrosActivos.Add(_propia.Id);
+        };
+
+        (await DarDeBajaAsync(via, _propia.Id, null, _cliente.Id)).Motivo.Should().Contain("centros");
+
+        _candado.Ejecuciones.Should().Be(1);
+        (_cliente.EstaEliminado, _propia.EstaEliminado).Should().Be((true, false));
     }
 
     [Theory]

@@ -36,6 +36,7 @@ public class CentroRepositorioFalso : ICentroRepository
     public Task<bool> ExisteConNombreEnClienteAsync(
         Guid clienteId, string nombre, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(Centros.Any(c =>
+            !c.EstaEliminado &&
             c.ClienteId == clienteId &&
             string.Equals(c.Nombre, nombre.Trim(), StringComparison.OrdinalIgnoreCase) &&
             c.Id != excluirId));

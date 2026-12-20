@@ -1,7 +1,11 @@
 using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
+using CaeManager.Application.Centros.Commands.CrearCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Importacion;
+using CaeManager.Application.Importacion.Commands.EjecutarImportacionCombinada;
+using CaeManager.Application.Importacion.Commands.EjecutarImportacionMaestra;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Visitas.Queries.ObtenerProximaVisitaPorCentro;
@@ -164,6 +168,39 @@ namespace CaeManager.IntegrationTests.Inbound.Comercial
             ejecutado.Should().Be(!cierra);
             resultado.EsExitoso.Should().Be(!cierra);
             if (cierra) resultado.Error.Codigo.Should().Be("Autorizacion.ComandoDeOutboundSinLineaOutbound");
+        }
+
+        /// <summary>
+        /// Las otras escrituras que crean Centros y no comprueban si el titular es la Empresa propia (issue 748): con el papel
+        /// de Tenant de origen no llegan a ejecutarse en un Tenant solo Inbound, que es el único que crea Centros propios.
+        /// </summary>
+        [Theory]
+        [InlineData(Lineas.Ambas, false)]
+        [InlineData(Lineas.SoloInbound, true)]
+        public async Task El_alta_general_de_un_Centro_y_las_importaciones_no_se_ejecutan_en_un_Tenant_solo_Inbound(Lineas lineas, bool cierra)
+        {
+            var composicion = Componer(lineas);
+
+            (await SeEjecutaAsync<CrearCentroCommand, Guid>(composicion,
+                new(Guid.NewGuid(), Guid.NewGuid(), "Nave norte", null, null, null, null))).Should().Be(!cierra);
+            (await SeEjecutaAsync<EjecutarImportacionCombinadaCommand, ResultadoImportacionCombinadaDto>(composicion,
+                new(null!, ReemplazarExistentes: false))).Should().Be(!cierra);
+            (await SeEjecutaAsync<EjecutarImportacionMaestraCommand, ResultadoImportacionMaestraDto>(composicion,
+                new(null!, ReemplazarExistentes: false, string.Empty, string.Empty))).Should().Be(!cierra);
+        }
+
+        private static async Task<bool> SeEjecutaAsync<TComando, TValor>(Composicion composicion, TComando comando)
+            where TComando : CaeManager.Application.Common.ICommand<TValor>
+        {
+            var ejecutado = false;
+            var resultado = await new GuardaPorServicioBehavior<TComando, Result<TValor>>(
+                composicion.Usuario, composicion.Servicios.GetRequiredService<ICriterioDeOutbound>()).Handle(
+                comando,
+                _ => { ejecutado = true; return Task.FromResult(Result.Fallo<TValor>(Error.Crear("Prueba.Ejecutado", "Ha llegado al handler."))); },
+                CancellationToken.None);
+
+            resultado.Error.Codigo.Should().Be(ejecutado ? "Prueba.Ejecutado" : "Autorizacion.ComandoDeOutboundSinLineaOutbound");
+            return ejecutado;
         }
 
         [Theory]

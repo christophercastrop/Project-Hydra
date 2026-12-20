@@ -45,8 +45,9 @@ public class CentrosPropiosTests
     private static readonly CrearCentroPropioCommand Alta = new(" Nave norte ", " N-1 ", " ", null);
 
     private Task<Result<Guid>> CrearAsync(
-        IAlcanceDatosService? alcance = null, string rol = "Administrador", bool sinTenant = false, bool soloInbound = true) =>
-        new CrearCentroPropioCommandHandler(new AutorizacionInbound(new Usuario(rol, _tenant)), _empresas,
+        IAlcanceDatosService? alcance = null, string rol = "Administrador", bool sinTenant = false, bool soloInbound = true,
+        PapelActivo papel = PapelActivo.TenantDeOrigen) =>
+        new CrearCentroPropioCommandHandler(new AutorizacionInbound(new Usuario(rol, _tenant, papel)), _empresas,
             new TenantActualFijo(sinTenant ? null : _tenant), alcance ?? new AlcanceDatosServiceFalso(),
             new SoloInbound(_tenant, soloInbound), LimitesDePrueba.Sobre(_empresas, new(), _tenant, _candado), _repositorio, _unidad,
             alcance as IInvalidadorAlcance ?? new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso()))
@@ -112,6 +113,21 @@ public class CentrosPropiosTests
         (await CrearAsync(rol: rol)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         (await LeerAsync(rol: rol)).Should().BeEquivalentTo(CentrosPropiosDto.Ninguno);
         _repositorio.Centros.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Quien gestiona Inbound en este Tenant propietario por encargo, con papel Inbound y sin recorte de cartera, también crea.
+    /// Con cualquier otro papel, no.
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.Inbound, true)]
+    [InlineData(PapelActivo.Outbound, false)]
+    [InlineData(PapelActivo.SinPapel, false)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza, false)]
+    public async Task Un_Operador_CAE_externo_solo_crea_con_papel_Inbound(PapelActivo papel, bool crea)
+    {
+        (await CrearAsync(rol: "DireccionCae", papel: papel)).EsExitoso.Should().Be(crea);
+        _repositorio.Centros.Should().HaveCount(crea ? 1 : 0);
     }
 
     [Fact]
@@ -189,9 +205,9 @@ public class CentrosPropiosTests
             Task.FromResult(respuesta && tenantId == tenant);
     }
 
-    private sealed class Usuario(string rol, Guid tenantOrigenId)
+    private sealed class Usuario(string rol, Guid tenantOrigenId, PapelActivo papel = PapelActivo.TenantDeOrigen)
         : CurrentUserServiceFalso(Guid.NewGuid(), rol, tenantOrigenId), ICurrentUserService
     {
-        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.TenantDeOrigen);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 }
