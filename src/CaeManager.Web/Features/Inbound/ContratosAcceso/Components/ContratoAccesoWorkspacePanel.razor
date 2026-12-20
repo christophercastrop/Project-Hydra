@@ -17,7 +17,7 @@
     var dialogo = _dialogo;
     void Cerrar(bool visible)
     {
-        if (!visible && visita == _visita && dialogo == _dialogo) _dialogo = Dialogo.Ninguno;
+        if (!visible && visita == _visita && dialogo == _dialogo) CerrarDialogo();
     }
 }
 @if (_noEncontrado)
@@ -49,23 +49,20 @@ else
         <Boton360 Nombre="@Empresa" Href="@RutaFicha()" />
         @if (HayMasAcciones)
         {
-            @* Escape cierra el menú, no el panel entero. *@
-            <div @onkeydown:stopPropagation="true">
-                <MenuAcciones ConBorde="true" EtiquetaAccesible="@Textos["MenuMasAcciones"]">
-                    @if (ContratoAccesoUi.PuedeEditarFinONotas(contrato))
-                    {
-                        <ItemMenuAccion OnClick="() => Abrir(Dialogo.FinYNotas)">@Textos[ContratoAccesoUi.ClaveEditarFinYNotas(contrato)]</ItemMenuAccion>
-                    }
-                    @if (ContratoAccesoUi.PuedeRenovar(contrato))
-                    {
-                        <ItemMenuAccion OnClick="() => Abrir(Dialogo.Renovar)">@Textos["RenovarTitulo"]</ItemMenuAccion>
-                    }
-                    @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
-                    {
-                        <ItemMenuAccion OnClick="() => Abrir(Dialogo.Alta)">@Textos["VistaVolverADarDeAlta"]</ItemMenuAccion>
-                    }
-                </MenuAcciones>
-            </div>
+            <MenuAcciones @ref="_menu" ConBorde="true" EtiquetaAccesible="@Textos["MenuMasAcciones"]">
+                @if (ContratoAccesoUi.PuedeEditarFinONotas(contrato))
+                {
+                    <ItemMenuAccion OnClick="() => Abrir(Dialogo.FinYNotas)">@Textos[ContratoAccesoUi.ClaveEditarFinYNotas(contrato)]</ItemMenuAccion>
+                }
+                @if (ContratoAccesoUi.PuedeRenovar(contrato))
+                {
+                    <ItemMenuAccion OnClick="() => Abrir(Dialogo.Renovar)">@Textos["RenovarTitulo"]</ItemMenuAccion>
+                }
+                @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
+                {
+                    <ItemMenuAccion OnClick="() => Abrir(Dialogo.Alta)">@Textos["VistaVolverADarDeAlta"]</ItemMenuAccion>
+                }
+            </MenuAcciones>
         }
     </div>
 
@@ -141,7 +138,7 @@ else
             case Dialogo.Renovar:
                 <DialogoRenovarContrato @key="clavesDialogos.De(c.Id)" Visible="true" VisibleChanged="Cerrar" ContratoId="@c.Id" Version="@c.Version"
                                         FinActual="@c.FechaFin" Empresa="@f.EmpresaNombre"
-                                        OnRenovado="@(fecha => GuardadoAsync(visita, c.Id, Textos["ToastRenovado", ContratoAccesoUi.Fecha(fecha)].Value))"
+                                        OnRenovado="@(r => GuardadoAsync(visita, r.ContratoId, Textos["ToastRenovado", ContratoAccesoUi.Fecha(r.NuevaFecha)].Value))"
                                         OnFallo="() => SiSigueAqui(RefrescarContratoAsync)" />
                 break;
             case Dialogo.Alta:
@@ -181,7 +178,7 @@ else
                 {
                     <Badge Tono="TonoBadge.Advertencia">@Textos["VincSinVincular"]</Badge>
                     <p>@(PuedeInvitar ? Textos["PasoPersonaFisicaTexto", Empresa] : Textos["PasoPersonaFisicaSinInvitar"])</p>
-                    @Invitacion
+                    @Invitacion(ofrecer: true)
                 }
                 else if (!_puedeEscribir)
                 {
@@ -208,37 +205,44 @@ else
                             <p>@Textos["VincSinCoincPide", Empresa]</p>
                         }
                     </div>
-                    @Invitacion
+                    @Invitacion(ofrecer: true)
                     <Boton Variante="VarianteBoton.Secundario" OnClick="() => Abrir(Dialogo.Vincular)">@Textos["BotonReintentarVinculo"]</Boton>
                 }
                 else
                 {
                     <Badge Tono="TonoBadge.Advertencia">@Textos["MotivoSinVincular"]</Badge>
                     <p>@Textos["PasoVincularTexto"]</p>
-                    <Boton Variante="VarianteBoton.Primario" OnClick="() => Abrir(Dialogo.Vincular)">
-                        <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
-                        @Textos["VincBotonVincular"]
-                    </Boton>
+                    @Invitacion(ofrecer: false)
+                    @BotonPrincipal(Dialogo.Vincular, "conectar", Textos["VincBotonVincular"])
                 }
             </section>
         }
     </text>;
 
-    private RenderFragment Invitacion => @<text>
-        @if (EstadoInvitacion is { } estado)
+    /// <summary>Lo que ya se sabe de la invitación se enseña siempre. Enviarla solo se ofrece cuando la búsqueda por CIF no sirve.</summary>
+    private RenderFragment Invitacion(bool ofrecer) => @<text>
+        @if (InvitacionAltaUi.ClaveEstado(_invitacion, ofrecer && PuedeInvitar) is { } estado)
         {
-            <p class="inbound-secundario" role="status">@estado</p>
+            <p class="inbound-secundario" role="status">@Textos[estado]</p>
+        }
+        else if (ofrecer && InvitacionAltaUi.FaltaContacto(_invitacion))
+        {
+            <p class="inbound-secundario" role="status">@Textos["InvSinContacto"]</p>
         }
         @if (_avisoInvitacion is not null)
         {
             <p class="campo-mensaje-error" role="alert">@_avisoInvitacion</p>
         }
-        @if (PuedeInvitar)
+        @if (ofrecer && PuedeInvitar)
         {
-            <Boton Variante="VarianteBoton.Primario" OnClick="() => Abrir(Dialogo.Invitar)">
-                <Icono Nombre="correo" Tamano="TamanoIcono.Pequeno" />
-                @BotonInvitacion
-            </Boton>
+            @BotonPrincipal(Dialogo.Invitar, "correo", BotonInvitacion)
         }
     </text>;
+
+    /// <summary>El único botón primario del panel: abre el siguiente paso del vínculo.</summary>
+    private RenderFragment BotonPrincipal(Dialogo paso, string icono, string texto) =>
+        @<Boton Variante="VarianteBoton.Primario" OnClick="() => Abrir(paso)">
+            <Icono Nombre="@icono" Tamano="TamanoIcono.Pequeno" />
+            @texto
+        </Boton>;
 }

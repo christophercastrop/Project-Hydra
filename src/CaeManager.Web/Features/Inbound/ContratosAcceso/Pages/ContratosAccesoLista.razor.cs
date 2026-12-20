@@ -75,8 +75,9 @@ public partial class ContratosAccesoLista
         await CargarAsync();
     }
 
+    // El marco lleva el rótulo genérico: la razón social solo la enseña el panel, mientras el contrato se puede consultar.
     private Task AbrirVistaRapidaAsync(ContratoAccesoFila fila) => WorkspaceService.AbrirAsync(
-        EntidadWorkspace.ContratoAcceso, fila.Contrato.Id, fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value, "informacion");
+        EntidadWorkspace.ContratoAcceso, fila.Contrato.Id, Textos["Kicker"].Value, "informacion");
 
     private string ClaseFila(Guid contratoId) =>
         WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAcceso } abierto && abierto.EntidadId == contratoId
@@ -276,18 +277,13 @@ public partial class ContratosAccesoLista
             _renovando = null;
     }
 
-    private async Task RenovadoAsync(DateOnly nuevaFecha)
+    private async Task RenovadoAsync((Guid ContratoId, DateOnly NuevaFecha) renovado)
     {
-        ToastService.Mostrar(Textos["ToastRenovado", ContratoAccesoUi.Fecha(nuevaFecha)], TonoToast.Exito);
-        var renovado = _renovando?.Contrato.Id;
-        _renovando = null;
+        ToastService.Mostrar(Textos["ToastRenovado", ContratoAccesoUi.Fecha(renovado.NuevaFecha)], TonoToast.Exito);
         // La Vista rápida puede estar abierta con este mismo contrato.
-        if (renovado is { } id)
-        {
-            _avisando = true;
-            try { WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, id); }
-            finally { _avisando = false; }
-        }
+        _avisando = true;
+        try { WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, renovado.ContratoId); }
+        finally { _avisando = false; }
         await CargarAsync();
     }
 

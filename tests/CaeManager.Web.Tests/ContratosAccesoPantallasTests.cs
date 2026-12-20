@@ -15,6 +15,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAc
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
@@ -118,6 +119,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public Func<DecidirAsignacionTrabajadorCommand, Task<Result<ResultadoDecisionAsignacionTrabajador>>>? DecidirAsync { get; set; }
 
         public bool PuedeVerHistorial { get; init; }
+        public Func<RenovarContratoAccesoCommand, Result> Renovar { get; init; } = _ => Result.Exito();
         public bool FallaLaLista { get; init; }
         public bool FallaLaActividad { get; init; }
         public Dictionary<Guid, int> Confirmadas { get; init; } = [];
@@ -189,6 +191,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 PuedeConsultarHistorialContratoQuery => PuedeVerHistorial,
+                RenovarContratoAccesoCommand c => Renovar(c),
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([new(Guid.NewGuid(), "montaje", "Montaje", [])], []),
                 ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId, false, DiaDeNegocio.Hoy(),
                     [new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Guid.NewGuid(), "Seguro",
@@ -250,6 +253,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
+        Services.Add(InboundServicios.Registrar(new ServiceCollection()).Single(d => d.ServiceType == typeof(PanelDeWorkspace)));
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
         Services.AddScoped<ResolutorContratosAcceso>();

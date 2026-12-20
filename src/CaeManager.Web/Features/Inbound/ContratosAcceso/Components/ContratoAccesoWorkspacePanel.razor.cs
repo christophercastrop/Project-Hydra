@@ -59,6 +59,9 @@ public partial class ContratoAccesoWorkspacePanel
     private bool _noEncontrado;
     private bool _errorCarga;
     private Dialogo _dialogo;
+    // El menú se cierra al elegir: al cerrar el diálogo que abrió, la opción ya no existe y el foco vuelve a su botón.
+    private MenuAcciones? _menu;
+    private bool _enfocarMenu;
 
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
@@ -255,6 +258,27 @@ public partial class ContratoAccesoWorkspacePanel
         }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_enfocarMenu || _dialogo != Dialogo.Ninguno) return;
+        _enfocarMenu = false;
+        if (!HayMasAcciones || _menu is null) return;
+        try
+        {
+            await _menu.EnfocarDisparadorAsync();
+        }
+        catch (Exception)
+        {
+            // Como en Modal, el panel se puede seguir usando aunque falle la gestión del foco.
+        }
+    }
+
+    private void CerrarDialogo()
+    {
+        _enfocarMenu |= _dialogo is Dialogo.FinYNotas or Dialogo.Renovar or Dialogo.Alta;
+        _dialogo = Dialogo.Ninguno;
+    }
+
     private void Abrir(Dialogo dialogo)
     {
         if (_dialogo != Dialogo.Ninguno || (dialogo == Dialogo.Invitar && !PuedeInvitar)) return;
@@ -354,7 +378,7 @@ public partial class ContratoAccesoWorkspacePanel
         AvisarAlListado(contratoId);
         ToastService.Mostrar(aviso, TonoToast.Exito);
         if (visita != _visita) return;
-        _dialogo = Dialogo.Ninguno;
+        CerrarDialogo();
         await CargarAsync();
     }
 
@@ -362,7 +386,7 @@ public partial class ContratoAccesoWorkspacePanel
     {
         AvisarAlListado(contratoId);
         ToastService.Mostrar(cantidad == 1 ? Textos["ToastAlta"] : Textos["ToastAltaAgrupada", cantidad], TonoToast.Exito);
-        if (visita == _visita) _dialogo = Dialogo.Ninguno;
+        if (visita == _visita) CerrarDialogo();
     }
 
     private async Task InvitarAsync()

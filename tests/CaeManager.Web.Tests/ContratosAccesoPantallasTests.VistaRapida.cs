@@ -204,7 +204,7 @@ public partial class ContratosAccesoPantallasTests
 
         await VincularDesdeVistaAsync(cut);
 
-        cut.WaitForAssertion(() => cut.Find(Paso).TextContent.Should().Contain("Vinculado").And.Contain("Montajes Moncayo S.L. ya ve este contrato."));
+        cut.WaitForAssertion(() => cut.Find(Paso).TextContent.Should().Contain("Vinculado").And.Contain("Montajes Moncayo S.L. ha quedado vinculada a este contrato.").And.NotContain("ya ve"));
         cut.FindAll($"{Paso} button").Should().BeEmpty();
         avisos.Should().Equal((EntidadWorkspace.ContratoAcceso, ContratoId));
         var comando = mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Single();
@@ -325,6 +325,144 @@ public partial class ContratosAccesoPantallasTests
         mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, "Se ha enviado la invitación al alta.")]
+    [InlineData(EstadoInvitacionAltaTecInbound.Fallida, "No se ha podido enviar la invitación al alta.")]
+    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, "No podemos confirmar si se ha enviado la invitación.")]
+    public void El_resultado_de_la_invitacion_se_ve_al_reabrir_sin_ofrecer_enviarla(EstadoInvitacionAltaTecInbound estado, string esperado)
+    {
+        var cut = VistaRapida(ConInvitacion(new(estado, Guid.NewGuid(), false, true, Habilitada: true)));
+
+        cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-vincular");
+        cut.Find(Paso).TextContent.Should().Contain(esperado);
+        cut.FindAll($"{Paso} button.boton").Select(b => b.TextContent.Trim()).Should().Equal("Vincular contrato");
+    }
+
+    [Fact]
+    public async Task El_resultado_de_la_invitacion_se_conserva_si_la_relectura_no_trae_el_CIF()
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        var cut = VistaRapida(mediador);
+        await VincularDesdeVistaAsync(cut);
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia"));
+        mediador.InvitarAsync = _ =>
+        {
+            mediador.CifEmpresaContratista = "";
+            mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
+                new(EstadoInvitacionAltaTecInbound.Enviada, Guid.NewGuid(), false, false, Habilitada: true));
+            return Task.FromResult(Result.Exito());
+        };
+
+        await PulsarAsync(cut, "Enviar invitación al alta");
+        await ConfirmarDialogoAsync(cut);
+
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-vincular"));
+        cut.Find(Paso).TextContent.Should().Contain("Se ha enviado la invitación al alta.");
+    }
+
+    // ------------------------------------------------------------ El panel dentro del Context Workspace
+
+    private const string MasAcciones = "button[aria-label='Más acciones del contrato']";
+
+    private async Task<IRenderedComponent<ContextWorkspace>> MarcoDesdeElListadoAsync(IRenderedComponent<ContratosAccesoLista> lista)
+    {
+        var marco = Render<ContextWorkspace>();
+        await lista.Find("tr[data-contrato]").ClickAsync(new MouseEventArgs());
+        marco.WaitForAssertion(() => marco.FindAll("[data-pieza=vista-datos]").Should().ContainSingle());
+        return marco;
+    }
+
+    private IRenderedComponent<ContratosAccesoLista> ListadoInteractivo(MediadorDePrueba mediador)
+    {
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
+        Preparar(mediador);
+        return Cargada(Render<ContratosAccesoLista>());
+    }
+
+    [Fact]
+    public async Task Al_dejar_de_verse_el_contrato_ni_el_marco_ni_el_panel_conservan_la_razon_social()
+    {
+        MediadorDePrueba mediador = null!;
+        mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: FinFuturo)],
+            RespuestaCondiciones = _ =>
+            {
+                mediador.Contratos = [];
+                return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "No se encuentra el contrato."));
+            },
+        };
+        var marco = await MarcoDesdeElListadoAsync(ListadoInteractivo(mediador));
+        marco.Markup.Should().Contain("Montajes Moncayo");
+        await marco.Find("button[title='Editar contrato']").ClickAsync(new MouseEventArgs());
+
+        await marco.Find(".drawer-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        marco.WaitForAssertion(() => marco.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+        marco.Find("aside").GetAttribute("aria-label").Should().EndWith("Contrato de acceso");
+        marco.Markup.Should().NotContain("Moncayo");
+    }
+
+    [Fact]
+    public async Task Renovar_desde_el_listado_actualiza_la_Vista_rapida_abierta()
+    {
+        MediadorDePrueba mediador = null!;
+        mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: FinFuturo)],
+            Renovar = c =>
+            {
+                mediador.Contratos = [Contrato(fin: c.NuevaFechaFin)];
+                return Result.Exito();
+            },
+        };
+        var lista = ListadoInteractivo(mediador);
+        var marco = await MarcoDesdeElListadoAsync(lista);
+        marco.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("31/12/2099");
+
+        await lista.FindAll("tr[data-contrato] button").First(b => b.TextContent.Trim() == "Renovar").ClickAsync(new MouseEventArgs());
+        await lista.Find("[role=dialog] .campo-fecha input").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "30/06/2100" });
+        await lista.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        marco.WaitForAssertion(() => marco.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("30/06/2100"));
+        lista.WaitForAssertion(() => lista.Find("tr[data-contrato]").TextContent.Should().Contain("30/06/2100"));
+        lista.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Escape_cierra_primero_el_menu_y_despues_el_panel()
+    {
+        var marco = await MarcoDesdeElListadoAsync(ListadoInteractivo(new MediadorDePrueba { Contratos = [Contrato(fin: FinFuturo)] }));
+        await marco.Find(MasAcciones).ClickAsync(new MouseEventArgs());
+
+        await marco.Find("[role=menuitem]").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        marco.FindAll("[role=menuitem]").Should().BeEmpty();
+        Workspace.EstaAbierto.Should().BeTrue("ese Escape era del menú");
+
+        await marco.Find(MasAcciones).KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        Workspace.EstaAbierto.Should().BeFalse("con el menú cerrado, Escape es del panel");
+    }
+
+    [Fact]
+    public async Task Al_cancelar_un_dialogo_abierto_desde_el_menu_el_foco_vuelve_a_Mas_acciones()
+    {
+        var cut = VistaRapida(new MediadorDePrueba { Contratos = [Contrato(fin: FinFuturo)] });
+        await cut.Find(MasAcciones).ClickAsync(new MouseEventArgs());
+        await PulsarAsync(cut, "Renovar contrato");
+        var focos = Focos().Count;
+
+        await PulsarAsync(cut, "Cancelar");
+
+        cut.WaitForAssertion(() => Focos().Should().HaveCount(focos + 1));
+        Focos()[^1].Arguments[0].ShouldBeElementReferenceTo(cut.Find(MasAcciones));
+    }
+
+    private List<JSRuntimeInvocation> Focos() =>
+        JSInterop.Invocations.Where(i => i.Identifier == "Blazor._internal.domWrapper.focus").ToList();
+
     [Fact]
     public async Task Si_el_contrato_deja_de_verse_al_guardar_las_condiciones_el_panel_cierra_el_formulario_y_lo_dice()
     {
@@ -431,7 +569,7 @@ public partial class ContratosAccesoPantallasTests
             .ClickAsync(new MouseEventArgs());
 
         Workspace.Pila.Should().ContainSingle().Which.Should().Be(
-            new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, ContratoId, "Montajes Moncayo S.L.", "informacion"));
+            new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, ContratoId, "Contrato de acceso", "informacion"));
         cut.WaitForAssertion(() => cut.Find("tr[data-contrato]").ClassList.Should().Contain("fila-enfocada"));
         cut.Find("a.enlace-nombre-fila").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
     }
@@ -489,15 +627,22 @@ public partial class ContratosAccesoPantallasTests
         using var _ = new CulturaTemporal(cultura);
         var textos = Services.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>();
 
+        // Sin recurso de reserva: una clave que falte en catalán no se da por buena con el texto castellano.
+        var propios = new System.Resources.ResourceManager(typeof(TextosContratosAcceso)).GetResourceSet(
+            cultura == "es-ES" ? System.Globalization.CultureInfo.InvariantCulture : System.Globalization.CultureInfo.GetCultureInfo(cultura),
+            createIfNotExists: true, tryParents: false)!;
+
         foreach (var clave in (string[])["PasoVincularTexto", "PasoSinCoincEstado", "BotonReintentarVinculo", "PasoVinculadoTexto", "MotivoSinVincular",
                      "VistaRapida", "VistaRapidaAria", "VistaEditar", "VistaVolverADarDeAlta", "VistaSinDato", "VistaErrorCarga", "VistaPestanaInformacion",
                      "VistaPestanaDocumentacion", "VistaPestanaHistorial", "VistaTrabajadoresTexto", "VistaAbrirTrabajadores", "VistaDocumentacionTexto",
                      "VistaAbrirRequerimientos", "VistaInvReabrir"])
         {
-            textos[clave].ResourceNotFound.Should().BeFalse(clave);
+            propios.GetString(clave).Should().NotBeNullOrWhiteSpace(clave);
             textos[clave].Value.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound");
         }
 
+        textos["PasoVinculadoTexto", "Andamios"].Value.Should().Be(cultura == "es-ES"
+            ? "Andamios ha quedado vinculada a este contrato." : "Andamios ha quedat vinculada a aquest contracte.");
         textos["PasoVincularTexto"].Value.Should().Be(cultura == "es-ES"
             ? "Sin vincular, la Empresa contratista no ve este contrato ni puede enviarte documentos."
             : "Sense vincular, l'Empresa contractista no veu aquest contracte ni et pot enviar documents.");

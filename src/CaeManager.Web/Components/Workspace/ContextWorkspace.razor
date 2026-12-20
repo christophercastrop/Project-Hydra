@@ -15,15 +15,12 @@
 @using CaeManager.Web.Features.Trabajadores.Components
 @using CaeManager.Web.Features.Vehiculos.Components
 @using CaeManager.Web.Features.Documentos.Components
-@using CaeManager.Web.Features.Inbound.ContratosAcceso.Components
-@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
-@using Microsoft.Extensions.Localization
 @implements IAsyncDisposable
 @inject ContextWorkspaceService WorkspaceService
 @inject NavigationManager Navigation
 @inject IJSRuntime JsRuntime
 @inject ToastService ToastService
-@inject IStringLocalizer<TextosContratosAcceso> TextosContratos
+@inject IEnumerable<PanelDeWorkspace> PanelesRegistrados
 @inherits CaeManager.Web.Components.IsloteInteractivo
 
 <LimiteDeErrores Islote="this">
@@ -86,8 +83,11 @@
                 case EntidadWorkspace.Documento:
                     <DocumentoWorkspacePanel EntidadId="@frame.EntidadId" PestanaActiva="@frame.PestanaActiva" PestanaActivaChanged="CambiarPestanaAsync" />
                     break;
-                case EntidadWorkspace.ContratoAcceso:
-                    <ContratoAccesoWorkspacePanel EntidadId="@frame.EntidadId" PestanaActiva="@frame.PestanaActiva" PestanaActivaChanged="CambiarPestanaAsync" />
+                default:
+                    if (PanelRegistrado(frame.Tipo) is { } registrado)
+                    {
+                        <DynamicComponent Type="registrado.Componente" Parameters="ParametrosDe(frame)" />
+                    }
                     break;
             }
             </CascadingValue>
@@ -173,7 +173,7 @@
         // Título de marcador: al restaurar desde URL todavía no sabemos el
         // nombre de la entidad (lo carga el panel concreto, que además lo pinta
         // en su propia cabecera). El breadcrumb muestra el tipo hasta entonces.
-        var titulo = tipo == EntidadWorkspace.ContratoAcceso ? TextosContratos["Kicker"].Value : tipo.ToString();
+        var titulo = PanelRegistrado(tipo)?.Rotulo() ?? tipo.ToString();
         WorkspaceService.SincronizarConUrl(new WorkspaceFrame(tipo, entidadId, titulo, pestana));
     }
 
@@ -359,6 +359,15 @@
     }
 
     private Task IrABreadcrumbAsync(int indice) => WorkspaceService.IrABreadcrumbAsync(indice);
+
+    private PanelDeWorkspace? PanelRegistrado(EntidadWorkspace tipo) => PanelesRegistrados.FirstOrDefault(p => p.Tipo == tipo);
+
+    private Dictionary<string, object> ParametrosDe(WorkspaceFrame frame) => new()
+    {
+        ["EntidadId"] = frame.EntidadId,
+        ["PestanaActiva"] = frame.PestanaActiva,
+        ["PestanaActivaChanged"] = EventCallback.Factory.Create<string>(this, CambiarPestanaAsync),
+    };
 
     private Task CambiarPestanaAsync(string pestana) => WorkspaceService.CambiarPestanaAsync(pestana);
 

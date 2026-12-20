@@ -28,8 +28,11 @@
     [Parameter] public DateOnly? FinActual { get; set; }
     [Parameter] public string? Empresa { get; set; }
 
-    /// <summary>Se invoca con la nueva fecha cuando el comando salió bien; el padre recarga y avisa.</summary>
-    [Parameter] public EventCallback<DateOnly> OnRenovado { get; set; }
+    /// <summary>
+    /// Se invoca cuando el comando salió bien, con el contrato renovado y su nueva fecha; el padre recarga y avisa. Va después de
+    /// <see cref="VisibleChanged"/>, así que el padre ya puede haber olvidado qué contrato renovaba.
+    /// </summary>
+    [Parameter] public EventCallback<(Guid ContratoId, DateOnly NuevaFecha)> OnRenovado { get; set; }
 
     /// <summary>Se invoca cuando el comando devolvió un error: el padre vuelve a leer el contrato para tener la Version vigente.</summary>
     [Parameter] public EventCallback OnFallo { get; set; }
@@ -74,9 +77,10 @@
         }
 
         _enProgreso = true;
+        var contratoId = ContratoId;
         try
         {
-            var resultado = await Mediator.Send(new RenovarContratoAccesoCommand(ContratoId, nueva, Version));
+            var resultado = await Mediator.Send(new RenovarContratoAccesoCommand(contratoId, nueva, Version));
             if (!resultado.EsExitoso)
             {
                 _error = resultado.Error.Mensaje;
@@ -85,7 +89,7 @@
             }
 
             await VisibleChanged.InvokeAsync(false);
-            await OnRenovado.InvokeAsync(nueva);
+            await OnRenovado.InvokeAsync((contratoId, nueva));
         }
         catch (Exception)
         {

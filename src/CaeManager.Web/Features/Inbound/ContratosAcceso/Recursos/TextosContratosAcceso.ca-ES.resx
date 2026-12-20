@@ -1576,7 +1576,7 @@
     <value>Reintentar vinculació</value>
   </data>
   <data name="PasoVinculadoTexto" xml:space="preserve">
-    <value>{0} ja veu aquest contracte.</value>
+    <value>{0} ha quedat vinculada a aquest contracte.</value>
   </data>
   <data name="MotivoSinVincular" xml:space="preserve">
     <value>Falta vincular el compte</value>
