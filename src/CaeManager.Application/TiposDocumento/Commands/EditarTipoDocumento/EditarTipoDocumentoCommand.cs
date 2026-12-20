@@ -228,6 +228,12 @@ public class EditarTipoDocumentoCommandHandler(
             TiposQuePasanAExigirseDeSerie = pasaAExigirseDeSerie ? [tipoDocumento.Id] : [],
         }, cancellationToken);
 
+        // Y después de todas las consultas: pudo revocarse durante ellas. El fallo deshace la transacción y vacía el contexto
+        // (ITransaccionDeComando), así que nada de lo cambiado arriba queda para otro guardado.
+        invalidadorAlcance?.Invalidar();
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo(SoloAdministrador);
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito();

@@ -111,6 +111,16 @@ public class SensibilidadDeTiposCreadosAManoTests
     [InlineData("Curso de PRL en centros sanitarios y reconocimiento")]
     [InlineData("Informe de centros sanitarios")]
     [InlineData("Parte de baja en la SS")]
+    // La sigla no se come la conjunción que la sigue.
+    [InlineData("Parte de I.T. y alta")]
+    [InlineData("Parte de I. T. y confirmación")]
+    [InlineData("Parte de I.T.y alta")]
+    [InlineData("Informe de E.C.G. y revisión")]
+    [InlineData("Parte de trabajo y parte de baja en la Seguridad Social")]
+    [InlineData("Parte y justificante de baja en la Seguridad Social")]
+    [InlineData("Parte de alta y baja en la Seguridad Social")]
+    [InlineData("Baja por contingencias comunes")]
+    [InlineData("Baixa per contingències comunes")]
     public void Un_nombre_con_informacion_medica_da_indicio(string nombre) => IndiciosDeDatoDeSalud.Hay(nombre).Should().BeTrue();
 
     /// <summary>En prueba propia: xUnit sustituye el carácter inválido si viaja como parámetro.</summary>
@@ -150,6 +160,10 @@ public class SensibilidadDeTiposCreadosAManoTests
     [InlineData("Curso de PRL en centros sanitarios")]
     [InlineData("Justificante de baja en la SS")]
     [InlineData("Informe de vida laboral")]
+    [InlineData("Justificante de baja en la S.S. y vida laboral")]
+    [InlineData("Justificante de baja en la SS y vida laboral")]
+    [InlineData("Parte de trabajo y justificante de baja en la Seguridad Social")]
+    [InlineData("Informe de la I.T.C. de alta tensión")]
     [InlineData("Curso de soldadura")]
     [InlineData("")]
     [InlineData(null)]
@@ -160,6 +174,9 @@ public class SensibilidadDeTiposCreadosAManoTests
     [InlineData("Curso de andamios", "AND", AmbitoAplicacion.Trabajador, SensibilidadDocumental.DatosPersonales)]
     [InlineData("Analítica", null, AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
     [InlineData("Documento anual", "Reconocimiento médico", AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData("Parte de I.T. y alta", null, AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData("Documento anual", "Informe de E.C.G. y revisión", AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
+    [InlineData("Documento anual", "Justificante de baja en la S.S. y vida laboral", AmbitoAplicacion.Trabajador, SensibilidadDocumental.DatosPersonales)]
     [InlineData(TipoDocumento.NombreCertificadoAptitud, null, AmbitoAplicacion.Trabajador, SensibilidadDocumental.CategoriaEspecialSalud)]
     [InlineData("Curso de andamios", null, AmbitoAplicacion.Empresa, SensibilidadDocumental.CategoriaEspecialSalud)]
     [InlineData("Curso de andamios", null, AmbitoAplicacion.Cliente, SensibilidadDocumental.CategoriaEspecialSalud)]
@@ -178,6 +195,8 @@ public class SensibilidadDeTiposCreadosAManoTests
     [InlineData("Analítica", null)]
     [InlineData(TipoDocumento.NombreCertificadoAptitud, null)]
     [InlineData("Curso de andamios", "Parte de baja")]
+    [InlineData("Informe de E.C.G. y revisión", null)]
+    [InlineData("Curso de andamios", "Parte de I. T. y confirmación")]
     public async Task Editar_con_un_nombre_o_un_alias_medico_protege_y_apaga_la_IA(string nombre, string? alias)
     {
         var tipo = Corriente();
@@ -262,6 +281,44 @@ public class SensibilidadDeTiposCreadosAManoTests
         _repositorio.Tipos.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Si_el_rol_se_revoca_durante_la_ultima_consulta_ni_el_alta_ni_la_edicion_guardan()
+    {
+        // Sin Centros solicitados, la consulta de los que se gestionan no rechaza nada por sí sola. Mutante, en cada comando:
+        // comprobar el rol antes de ella, o después sin descartar el alcance memoizado.
+        var (usuario, alcance, invalidador) = RevocadoDuranteLaConsulta();
+        (await CrearAsync("Curso de andamios", null, AmbitoAplicacion.Trabajador, usuario, invalidador, alcance))
+            .Should().Be("TipoDocumento.SoloAdministrador");
+        _repositorio.Tipos.Should().BeEmpty();
+        alcance.Consultas.Should().Be(1, "control: ha llegado a la consulta con el rol en vigor");
+
+        var tipo = Corriente();
+        var guardado = new UnitOfWorkFalso();
+        (usuario, alcance, invalidador) = RevocadoDuranteLaConsulta();
+        (await EditarAsync(tipo, "Otro nombre", null, usuario, new(), invalidador, alcance, guardado))
+            .Should().Be("TipoDocumento.SoloAdministrador");
+        guardado.VecesGuardado.Should().Be(0);
+        alcance.Consultas.Should().Be(1, "control: ha llegado a la consulta con el rol en vigor");
+    }
+
+    private static (UsuarioConRol, AlcanceQueAvisa, InvalidadorQueDescubre) RevocadoDuranteLaConsulta()
+    {
+        var usuario = new UsuarioConRol { Rol = "Administrador" };
+        var alcance = new AlcanceQueAvisa();
+        return (usuario, alcance, new InvalidadorQueDescubre(() => usuario.Rol = alcance.Consultas > 0 ? null : usuario.Rol));
+    }
+
+    private sealed class AlcanceQueAvisa : AlcanceDatosServiceFalso, IAlcanceDatosService
+    {
+        public int Consultas { get; private set; }
+
+        Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken)
+        {
+            Consultas++;
+            return Task.FromResult<IReadOnlyList<Guid>?>([]);
+        }
+    }
+
     /// <summary>La revocación ya confirmada que el alcance memoizado aún no enseña.</summary>
     private sealed class InvalidadorQueDescubre(Action revocacion) : IInvalidadorAlcance
     {
@@ -342,11 +399,12 @@ public class SensibilidadDeTiposCreadosAManoTests
         CrearAsync(nombre, alias, ambito, new UsuarioConRol { Rol = rol }, new InvalidadorAlcanceInerte());
 
     private async Task<string?> CrearAsync(
-        string nombre, string? alias, AmbitoAplicacion ambito, ICurrentUserService usuario, IInvalidadorAlcance invalidador)
+        string nombre, string? alias, AmbitoAplicacion ambito, ICurrentUserService usuario, IInvalidadorAlcance invalidador,
+        IAlcanceDatosService? alcance = null)
     {
         var resultado = await new CrearTipoDocumentoCommandHandler(
-                _repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(),
-                new UnitOfWorkFalso(), usuario, invalidador)
+                _repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(),
+                alcance ?? new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), usuario, invalidador)
             .Handle(new(nombre, null, false, 1, ambito, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
                 null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
         return resultado.EsFallido ? resultado.Error.Codigo : null;
@@ -356,12 +414,13 @@ public class SensibilidadDeTiposCreadosAManoTests
         EditarAsync(tipo, nombre, alias, new UsuarioConRol { Rol = rol }, new SerializacionAltasAcreditacionEmpresaFalsa());
 
     private async Task<string?> EditarAsync(
-        TipoDocumento tipo, string nombre, string? alias, ICurrentUserService usuario, SerializacionAltasAcreditacionEmpresaFalsa candado)
+        TipoDocumento tipo, string nombre, string? alias, ICurrentUserService usuario, SerializacionAltasAcreditacionEmpresaFalsa candado,
+        IInvalidadorAlcance? invalidador = null, IAlcanceDatosService? alcance = null, UnitOfWorkFalso? guardado = null)
     {
         var resultado = await new EditarTipoDocumentoCommandHandler(
                 _repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(),
-                new AltaAcreditacionesPlataformaServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
-                candado, usuario)
+                new AltaAcreditacionesPlataformaServiceFalso(), alcance ?? new AlcanceDatosServiceFalso(), guardado ?? new UnitOfWorkFalso(),
+                candado, usuario, invalidador)
             .Handle(new(tipo.Id, nombre, null, false, OrdenEditado, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente,
                 null, null, null, null, null, [], alias is null ? null : [alias]), CancellationToken.None);
         return resultado.EsFallido ? resultado.Error.Codigo : null;

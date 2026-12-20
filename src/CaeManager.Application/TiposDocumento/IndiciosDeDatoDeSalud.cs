@@ -72,7 +72,9 @@ public static partial class IndiciosDeDatoDeSalud
         try
         {
             // «I.T.» es «IT» y «al·lèrgia» es «allèrgia»: el punto no separa las letras de una sigla ni las de la ela geminada.
-            visible = SiglaConPuntos().Replace(ElaGeminada().Replace(visible.Normalize(NormalizationForm.FormKC), ""), "");
+            visible = SiglaConPuntos().Replace(
+                ElaGeminada().Replace(visible.Normalize(NormalizationForm.FormKC), ""),
+                sigla => string.Concat(sigla.Value.Where(char.IsLetter)));
             // Tal cual y con las palabras pegadas separadas por sus mayúsculas («ParteDeBaja»): basta con una de las dos.
             return Sugiere(TextoDeBusqueda.Normalizar(visible))
                 || Sugiere(TextoDeBusqueda.Normalizar(Pegadas().Replace(visible, " ")));
@@ -100,7 +102,12 @@ public static partial class IndiciosDeDatoDeSalud
     [GeneratedRegex(@"(?<=\p{Ll})(?=\p{Lu})")]
     private static partial Regex Pegadas();
 
-    [GeneratedRegex(@"(?<=\b\p{L})\.\s?(?=\p{L}\b)")]
+    /// <summary>
+    /// Solo las siglas que usa esta lista, enteras: ni se comen la conjunción que las sigue («I.T. y alta») ni se reconocen
+    /// dentro de otra más larga («I.T.C.»).
+    /// </summary>
+    [GeneratedRegex(@"(?<!\p{L})(?<!(?<!\p{L})\p{L}\.)(I\.\s?T\.\s?V|T\.\s?G\.\s?S\.\s?S|R\.\s?E\.\s?T\.\s?A|S\.\s?I\.\s?D\.\s?A"
+        + @"|V\.\s?I\.\s?H|P\.\s?C\.\s?R|E\.\s?C\.\s?G|P\.\s?R\.\s?L|I\.\s?T|S\.\s?S)(?!\p{L})(?!\.(?![YyIi])\p{L}(?!\p{L}))", RegexOptions.IgnoreCase)]
     private static partial Regex SiglaConPuntos();
 
     [GeneratedRegex(@"(?<=[lL])[·•∙⋅‧.\-](?=[lL])")]
@@ -113,17 +120,19 @@ public static partial class IndiciosDeDatoDeSalud
     private static partial Regex NoLetras();
 
     /// <summary>El alta médica y la confirmación de la incapacidad: «alta» a secas es la de la Seguridad Social. Y la protección especial de una persona.</summary>
-    [GeneratedRegex(@"\b((PARTES?|PARTS?) ((DE|D|POR|PER) )?(LA |L )?(ALTAS?|ALTES|CONFIRMACION?)|(COMUNICADOS?|COMUNICATS?) (DE|D) (LA |L )?(ALTAS?|ALTES|CONFIRMACION?)(?! ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|SS|RETA)\b)|ESPECIALMENTE? SENSIBLES?)\b")]
+    [GeneratedRegex(@"\b((PARTES?|PARTS?) ((DE|D|POR|PER) )?(LA |L )?(ALTAS?|ALTES|CONFIRMACION?)|(COMUNICADOS?|COMUNICATS?) (DE|D) (LA |L )?(ALTAS?|ALTES|CONFIRMACION?)(?! ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|SS|RETA)\b)"
+        + @"|(BAJAS?|BAIXA|BAIXES) (POR|PER) CONTINGENCI(AS?|ES) COMUN(ES|S|A)?|ESPECIALMENTE? SENSIBLES?)\b")]
     private static partial Regex ExpresionesMedicas();
 
     /// <summary>
     /// Expresiones corrientes de prevención, de transporte y de trámites que llevan una de esas palabras sin hablar de la salud
     /// de nadie. Se quita solo la expresión, con sus terminaciones exactas: lo demás del nombre, también si va pegado, se sigue
-    /// mirando. Un parte de alta o de baja es médico aunque nombre a la Seguridad Social.
+    /// mirando. Un parte de alta o de baja es médico aunque nombre a la Seguridad Social, salvo que la baja sea de otro
+    /// documento que el nombre añade detrás («Parte de trabajo y justificante de baja en la Seguridad Social»).
     /// </summary>
     [GeneratedRegex(@"\b(SEGURIDAD (Y |E )?SALUD|SALUD Y SEGURIDAD|SEGURETAT I SALUT|SALUT I SEGURETAT|APTITUD PROFESIONAL|APTITUD PROFESSIONAL"
         + @"|BAJA TENSION|BAIXA TENSIO|FITOSANITARI(O|A|OS|AS|S|ES)?|HIGIENICO ?SANITARI(O|A|OS|AS|S|ES)?"
-        + @"|(?<!\b(PARTES?|PARTS?|COMUNICADOS?|COMUNICATS?) (.* )?)(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|SS|RETA)"
+        + @"|(?<!\b(PARTES?|PARTS?|COMUNICADOS?|COMUNICATS?) ([YIO] \p{L}+ )?((?![YIO] (JUSTIFICANTES?|JUSTIFICANTS?|CERTIFICADOS?|CERTIFICATS?) )\p{L}+ )*)(ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES)( [YIO] (ALTAS?|BAJAS?|ALTES|BAIXA|BAIXES))? ((EN|A|DE) )?(LA |EL )?(SEGURIDAD SOCIAL|SEGURETAT SOCIAL|TGSS|SS|RETA)"
         + @"|PROTOCOLS? D ACTUACIO EN CAS D ACCIDENTS?|PROTOCOLOS? DE ACTUACION EN CASO DE ACCIDENTES?"
         + @"|(?<=\b(PRL|PREVENCION|PREVENCIO|RIESGOS LABORALES|RISCOS LABORALS) )EN (CENTROS? SANITARIOS?|CENTRES? SANITARIS?)"
         + @"|(?<=\b(CURSO|CURS|FORMACION|FORMACIO) ((DE|EN) )?)SALU[DT] LABORAL"

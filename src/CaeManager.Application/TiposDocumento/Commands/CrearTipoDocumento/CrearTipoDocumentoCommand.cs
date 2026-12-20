@@ -95,13 +95,6 @@ public class CrearTipoDocumentoCommandHandler(
             ? await centrosContext.Centros.Where(c => centroIds.Contains(c.Id)).CountAsync(cancellationToken)
             : 0;
 
-        // Otra vez justo antes de escribir, sin el alcance memoizado: la Asignación de Operación de la que sale el rol pudo
-        // revocarse durante las consultas, igual que en la edición. No toma el candado de ella: un tipo recién creado no
-        // tiene Documentos que acreditar, y ese candado es de Outbound, del que el Núcleo no puede empezar a depender.
-        invalidadorAlcance.Invalidar();
-        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
-            return Result.Fallo<Guid>(SoloAdministrador);
-
         if (request.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
         {
             // Asignación de Cartera: marcar un Centro aquí le impone Documentación requerida, lo mismo
@@ -112,6 +105,14 @@ public class CrearTipoDocumentoCommandHandler(
             if (centrosEncontrados != centroIds.Count || (centrosDeGestion is not null && !centroIds.All(centrosDeGestion.Contains)))
                 return Result.Fallo<Guid>(Error.Crear("TipoDocumento.CentroNoEncontrado", "Alguno de los centros seleccionados no existe."));
         }
+
+        // Otra vez después de todas las consultas y justo antes de escribir, sin el alcance memoizado: la Asignación de
+        // Operación de la que sale el rol pudo revocarse mientras tanto, igual que en la edición. No toma el candado de ella:
+        // un tipo recién creado no tiene Documentos que acreditar, y ese candado es de Outbound, del que el Núcleo no puede
+        // empezar a depender.
+        invalidadorAlcance.Invalidar();
+        if (await currentUserService.ObtenerRolEfectivoAsync() != RolAdministrador)
+            return Result.Fallo<Guid>(SoloAdministrador);
 
         var esCorriente = request.AmbitoAplicacion == AmbitoAplicacion.Trabajador
             && !IndiciosDeDatoDeSalud.Hay([request.Nombre, .. request.Aliases ?? []]);
