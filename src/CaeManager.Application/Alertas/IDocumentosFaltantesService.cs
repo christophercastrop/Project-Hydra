@@ -60,7 +60,7 @@ public class DocumentosFaltantesService(
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
         var centroIds = parejas.Select(p => p.CentroId).Distinct().ToList();
 
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

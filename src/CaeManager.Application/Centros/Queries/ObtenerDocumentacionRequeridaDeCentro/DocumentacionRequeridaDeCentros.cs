@@ -43,7 +43,7 @@ internal static class DocumentacionRequeridaDeCentros
     /// <summary>Filas explícitas de <see cref="TipoDocumentoCentro"/> de esos Centros, en una sola lectura, por (tipo, Centro).</summary>
     internal static async Task<Dictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro>> CargarFilasAsync(
         ITiposDocumentoQueryContext contexto, IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken) =>
-        (await contexto.TiposDocumentoCentros
+        (await contexto.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

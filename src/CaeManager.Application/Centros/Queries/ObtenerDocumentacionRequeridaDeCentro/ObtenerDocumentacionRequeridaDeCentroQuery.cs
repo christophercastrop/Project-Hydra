@@ -61,7 +61,7 @@ public class ObtenerDocumentacionRequeridaDeCentroQueryHandler(
         if (clienteEmpresarialId is null)
             return null;
 
-        var toleranciasHeredadas = await tiposDocumentoContext.ToleranciasDocumentoClienteEmpresarial
+        var toleranciasHeredadas = await tiposDocumentoContext.ToleranciasDocumentoClienteEmpresarial.AsNoTracking()
             .Where(t => t.ClienteEmpresarialId == clienteEmpresarialId)
             .ToDictionaryAsync(t => t.TipoDocumentoId, t => t.ToleranciaDias, cancellationToken);
 
