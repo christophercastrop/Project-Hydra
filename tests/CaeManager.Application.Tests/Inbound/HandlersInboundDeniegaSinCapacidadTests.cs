@@ -109,6 +109,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario.ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["ContratosAcceso.Alcance.ObtenerCoberturaPropiaInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.ObtenerAptosHoyDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.ContarAutorizacionesHoyQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.PrepararImpresionAptosHoyQueryHandler"] = CapacidadInbound.ValidarInbound,
@@ -330,6 +331,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
             return !permitido;
         if (respuesta is System.Collections.IEnumerable lista)
             return !lista.Cast<object>().Any();
+        // La cobertura de la propia persona: no alcanza nada.
+        if (respuesta is CoberturaDeAlcance cobertura)
+            return cobertura == CoberturaDeAlcance.Ninguna;
         // La bitácora de ingresos envuelve su página con el recuento de entradas sin salida y las opciones de sus filtros:
         // todo a cero y sin opciones.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)

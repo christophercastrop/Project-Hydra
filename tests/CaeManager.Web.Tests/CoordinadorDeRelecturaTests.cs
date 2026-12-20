@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Bunit;
 using CaeManager.Application.Common;
@@ -126,6 +127,66 @@ public class CoordinadorDeRelecturaTests : BunitContext
         (await peticion).Should().BeFalse("la lectura en curso empezó antes del segundo aviso");
         relecturas.Should().Be(0);
         coordinador.Situacion.Should().Be(SituacionDeRelectura.Retirado);
+    }
+
+    [Fact]
+    public async Task Si_llega_un_aviso_durante_una_comprobacion_que_falla_vale_la_siguiente()
+    {
+        var (coordinador, lector) = CoordinadorDePrueba.Crear();
+        var enCurso = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (lector.AntesDeResponder, lector.Fallo) = (() => enCurso.Task, new InvalidOperationException("sin conexión"));
+
+        var peticion = PedirAsync(coordinador, () => { });
+        lector.Fallo = null;
+        coordinador.AnotarAviso();
+        enCurso.SetResult();
+
+        (await peticion).Should().BeTrue("la que falló empezó antes del segundo aviso, y la siguiente sí se pudo hacer");
+        lector.Lecturas.Should().HaveCount(3, "la inicial, la que falló y la que vale");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lo_que_llega_en_cualquier_paso_hasta_la_relectura_se_tiene_en_cuenta(bool retirada)
+    {
+        var pasosProbados = 0;
+        for (var paso = 1; await LlegarEnElPasoAsync(paso, retirada); paso++) pasosProbados++;
+
+        pasosProbados.Should().BeGreaterThan(1, "hay pasos entre leer el alcance y releer");
+
+        // Devuelve si la petición llegó a dar ese paso.
+        static async Task<bool> LlegarEnElPasoAsync(int paso, bool retirada)
+        {
+            var (coordinador, lector) = CoordinadorDePrueba.Crear(inicial: Cartera(A, B));
+            var enCurso = new TaskCompletionSource();
+            lector.AntesDeResponder = () => enCurso.Task;
+            var relecturas = 0;
+            var pasos = new PasoAPaso();
+            var peticion = pasos.Empezar(() => PedirAsync(coordinador, () => relecturas++));
+            enCurso.SetResult();
+
+            for (var dados = 1; dados < paso; dados++)
+                if (!pasos.Dar()) return false;
+            if (!pasos.HayMas) return false;
+
+            if (retirada)
+            {
+                coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
+            }
+            else
+            {
+                lector.Huella = Cartera(A);
+                coordinador.AnotarAviso();
+            }
+
+            await pasos.DarHastaAcabarAsync(peticion);
+
+            (await peticion).Should().BeFalse("llegó antes de releer (paso {0})", paso);
+            relecturas.Should().Be(0);
+            coordinador.Situacion.Should().Be(SituacionDeRelectura.Retirado);
+            return true;
+        }
     }
 
     [Fact]
@@ -480,6 +541,41 @@ public class CoordinadorDeRelecturaTests : BunitContext
         while (dir is not null && !File.Exists(Path.Combine(dir, "CaeManager.slnx")))
             dir = Path.GetDirectoryName(dir);
         return dir ?? throw new InvalidOperationException("No se encontró la raíz del repositorio.");
+    }
+
+    /// <summary>Un despachador que no avanza solo: cada reanudación espera a que el caso la pida.</summary>
+    private sealed class PasoAPaso : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Paso, object? Estado)> _cola = new();
+
+        public bool HayMas => !_cola.IsEmpty;
+        public override void Post(SendOrPostCallback d, object? state) => _cola.Enqueue((d, state));
+
+        public T Empezar<T>(Func<T> empezar) => Dentro(this, empezar);
+
+        public bool Dar()
+        {
+            if (!_cola.TryDequeue(out var siguiente)) return false;
+            // Sin contexto: así ninguna reanudación se encadena con la anterior y cada una es un paso.
+            return Dentro(null, () => { siguiente.Paso(siguiente.Estado); return true; });
+        }
+
+        /// <summary>Una espera de tiempo reanuda desde otro hilo, así que la cola puede volver a llenarse tras vaciarse.</summary>
+        public async Task DarHastaAcabarAsync(Task peticion)
+        {
+            var limite = Task.Delay(TimeSpan.FromSeconds(10));
+            while (!peticion.IsCompleted && !limite.IsCompleted)
+                if (!Dar()) await Task.Delay(5);
+            peticion.IsCompleted.Should().BeTrue("la petición acaba");
+        }
+
+        private static T Dentro<T>(SynchronizationContext? contexto, Func<T> hacer)
+        {
+            var anterior = Current;
+            SetSynchronizationContext(contexto);
+            try { return hacer(); }
+            finally { SetSynchronizationContext(anterior); }
+        }
     }
 
     /// <summary>El tiempo no pasa: las esperas vencen cuando lo dice el caso.</summary>
