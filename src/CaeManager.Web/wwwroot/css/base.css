@@ -319,6 +319,26 @@ button {
 }
 
 /*
+  Bloqueo al perder alcance con la página abierta (AccesoRetirado.razor): mientras existe, no se ve ni se puede usar nada más
+  del documento. Es regla global porque oculta lo que pintan las demás raíces interactivas, diálogos incluidos.
+*/
+body:has(> .acceso-retirado) > *:not(.acceso-retirado) {
+  display: none !important;
+}
+
+.acceso-retirado {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-4);
+  background-color: var(--color-surface);
+}
+
+.acceso-retirado:focus {
+  outline: none;
+}
+
+/*
   Tooltip propio (ficha 13): lo crea y coloca js/tooltip.js para los botones de
   solo icono con data-tooltip. Fondo y letra invertidos (--color-text sobre
   --color-surface): contraste alto en los dos temas. Por encima de Modal (1050),

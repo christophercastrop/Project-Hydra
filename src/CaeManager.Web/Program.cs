@@ -780,6 +780,12 @@ builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.Authent
 // CaeManager.Web.Services.RevalidacionCircuitoActivoHandler).
 builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.RevalidacionCircuitoActivoHandler>();
 
+// Con qué alcance se pintó cada circuito y la comprobación antes de releer sin que la persona lo pida (avisos y relojes).
+// El handler guarda la huella inicial, después de que el de arriba fije la selección del circuito.
+builder.Services.AddScoped<CaeManager.Web.Services.ILectorHuellaDeAlcance, CaeManager.Web.Services.LectorHuellaDeAlcance>();
+builder.Services.AddScoped<CaeManager.Web.Services.CoordinadorDeRelectura>();
+builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.HuellaDelCircuitoHandler>();
+
 // Criterio observable de "el circuito ya se cerró", que MainLayout necesita
 // para no confundir un circuito muerto (nadie ve la página) con uno vivo (no
 // aplicar el guard sería fallar abierto). Scoped por la misma razón que el de

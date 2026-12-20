@@ -42,4 +42,6 @@
   <data name="ErrorResolverIncidenciaQuedada" xml:space="preserve"><value>No se pudo confirmar la alerta y la incidencia creada no se pudo retirar. Revísala en Incidencias.</value></data>
   <data name="ErrorDeshacer" xml:space="preserve"><value>No se pudo deshacer. La incidencia y la alerta siguen como estaban.</value></data>
   <data name="ErrorDeshacerOtraPendiente" xml:space="preserve"><value>No se pudo deshacer: ya hay otra alerta pendiente en esta conversación. La incidencia y la alerta siguen como estaban.</value></data>
+  <data name="AlertaSinComprobar" xml:space="preserve"><value>No se ha podido comprobar si hay una alerta crítica nueva en esta conversación.</value></data>
+  <data name="ComprobarAlerta" xml:space="preserve"><value>Comprobar alerta</value></data>
 </root>

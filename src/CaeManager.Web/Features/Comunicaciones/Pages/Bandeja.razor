@@ -472,7 +472,7 @@
             {
                 <EstadoVacio SinIcono="true" Titulo="@TextosLista["NingunaConversacion"]" Descripcion="@TextosLista["EligeConversacion"]" />
             }
-            else if (_cargandoDetalle)
+            else if (_cargandoDetalle && !_relecturaEnSitio)
             {
                 <EstadoCargando Filas="4" />
                 <p class="bandeja-cargando-texto" role="status">@TextosLista["Cargando"]</p>
@@ -507,7 +507,7 @@
                     </Herramientas>
                 </CabeceraConversacion>
 
-                <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" />
+                <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" />
                 <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
                 <RepartoAdjuntosPanel ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" />

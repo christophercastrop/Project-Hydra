@@ -147,6 +147,7 @@ public abstract class RaizInteractiva : ComponentBase, IHandleEvent, IHandleAfte
         RepintadoPorCambioDeEstado.Escuchar(
             Servicios.GetService(typeof(CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito))
                 as CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito,
+            () => Servicios.GetRequiredService<CaeManager.Web.Services.CoordinadorDeRelectura>(),
             InvokeAsync, recargar, excepcion => LimiteDeErrores.Registrar(Servicios, excepcion));
 
     private static bool DebeContenerse(Exception excepcion) =>

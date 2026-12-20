@@ -267,6 +267,7 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
         Services.AddSingleton<ILogger<RecordatorioPropuesto>>(_ => NullLogger<RecordatorioPropuesto>.Instance);
         Services.AddScoped<ITenantActual, TenantActualFalso>();
         Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorQueNadieDebeTocar>();
+        CoordinadorDePrueba.Registrar(Services);
         Services.AddScoped(_ => CrearDirectorio());
         Services.TryAddSingleton(TimeProvider.System);
         Services.AddSingleton<IOptions<ComunicacionesOptions>>(Options.Create(new ComunicacionesOptions { Activo = true }));

@@ -9,7 +9,8 @@ namespace CaeManager.Infrastructure.Coordinacion;
 /// Implementación en proceso de <see cref="INotificadorMensajesTiempoReal"/>
 /// — singleton. Los callbacks se invocan uno a uno con try/catch individual:
 /// un circuito muerto (pestaña cerrada sin dispose todavía) no puede impedir
-/// que el resto reciba su aviso.
+/// que el resto reciba su aviso. Cada callback corre sin el contexto de ejecución de quien publica
+/// (<see cref="ContextoDeSuscriptor"/>): la ingesta publica dentro de un <see cref="AmbitoTenantExplicito"/>.
 /// </summary>
 public class NotificadorMensajesTiempoReal(ILogger<NotificadorMensajesTiempoReal> logger) : INotificadorMensajesTiempoReal
 {
@@ -18,7 +19,14 @@ public class NotificadorMensajesTiempoReal(ILogger<NotificadorMensajesTiempoReal
         : IDisposable
     {
         public Guid TenantId { get; } = tenantId;
-        public Func<MensajeWhatsAppRecibidoEvent, Task> Callback { get; } = callback;
+        private readonly ContextoDeSuscriptor _contexto = new();
+
+        public Task EntregarAsync(MensajeWhatsAppRecibidoEvent aviso)
+        {
+            var entrega = Task.CompletedTask;
+            _contexto.Ejecutar(() => entrega = callback(aviso));
+            return entrega;
+        }
 
         public void Dispose() => notificador.Desuscribir(this);
     }
@@ -45,7 +53,7 @@ public class NotificadorMensajesTiempoReal(ILogger<NotificadorMensajesTiempoReal
         {
             try
             {
-                await suscripcion.Callback(aviso);
+                await suscripcion.EntregarAsync(aviso);
             }
             catch (Exception ex)
             {

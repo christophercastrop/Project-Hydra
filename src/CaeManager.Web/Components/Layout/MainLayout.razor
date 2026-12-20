@@ -65,6 +65,11 @@
                     <AvisoVentanaSoporte @rendermode="InteractiveServer" />
                     <AvisoFinDeAccesoEstatico />
                     <AvisoSoloConsulta />
+                    <AuthorizeView>
+                        <Authorized>
+                            <BandaCambiosSinCargar @rendermode="InteractiveServer" />
+                        </Authorized>
+                    </AuthorizeView>
                 </div>
             </div>
 
@@ -109,6 +114,7 @@
 <CaeManager.Web.Features.BusquedaGlobal.BuscadorGlobal @rendermode="InteractiveServer" />
 <AuthorizeView>
     <Authorized>
+        <AccesoRetirado @rendermode="InteractiveServer" />
         <CaeManager.Web.Features.Cumplimiento.AceptacionTerminosGate @rendermode="InteractiveServer" />
         <CaeManager.Web.Features.Cumplimiento.AceptacionContractualGate @rendermode="InteractiveServer" />
         <ComponentesDeEntrada @rendermode="InteractiveServer" />

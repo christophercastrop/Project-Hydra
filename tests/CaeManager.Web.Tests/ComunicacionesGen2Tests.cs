@@ -461,6 +461,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             Services.AddScoped<ITenantActual, TenantActualFalso>();
             Services.AddScoped<INotificadorMensajesTiempoReal, NotificadorQueNadieDebeTocar>();
         }
+        CoordinadorDePrueba.Registrar(Services);
         Services.AddScoped(_ => CrearDirectorio());
         // Un caso que fija el reloj lo registra antes de renderizar; el resto usa el del sistema.
         Services.TryAddSingleton(TimeProvider.System);
@@ -1921,7 +1922,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var primeraRecarga = Recibir();
         cut.WaitForAssertion(() => lecturas.Should().Be(1, "la primera recarga ya asignó el detalle y espera al Cliente empresarial nuevo"));
 
-        await Recibir();
+        await RecargarElHiloAsync(cut);
 
         cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
         cut.FindAll(".bandeja-cliente").Should().BeEmpty("el contexto del Cliente empresarial anterior no puede quedar bajo el hilo del nuevo");
@@ -1929,6 +1930,12 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await cut.InvokeAsync(() => clienteNuevo.SetException(new InvalidOperationException("tarde")));
         await primeraRecarga;
     }
+
+    /// <summary>La recarga que pide una acción de la persona: no espera a la que llegó sola.</summary>
+    private static Task RecargarElHiloAsync(IRenderedComponent<Bandeja> cut) =>
+        cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("CargarDetalleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, null)!);
+
     private static Task RecibirMensajeAsync(IRenderedComponent<Bandeja> cut, Guid conversacionId) =>
         cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("AlRecibirMensajeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(cut.Instance, [new MensajeWhatsAppRecibidoEvent(Guid.NewGuid(), conversacionId)])!);
@@ -2010,7 +2017,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var primeraRecarga = RecibirMensajeAsync(cut, conversacion.Id);
         cut.WaitForAssertion(() => lecturas.Should().Be(1, "la primera recarga ya asignó el detalle y espera al Cliente empresarial nuevo"));
 
-        await RecibirMensajeAsync(cut, conversacion.Id);
+        await RecargarElHiloAsync(cut);
 
         cut.WaitForAssertion(() => Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(
             m => m.Mensaje.StartsWith("No pudimos abrir la conversación"), "el fallo de la recarga se avisa"));

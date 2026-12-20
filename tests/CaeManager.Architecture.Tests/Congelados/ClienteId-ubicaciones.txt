@@ -53,6 +53,8 @@ src/CaeManager.Application/Clientes/Queries/ObtenerSubcontratasDeCliente/Obtener
 src/CaeManager.Application/Clientes/ReasignadorCarteraCliente.cs :: clienteId = 2
 src/CaeManager.Application/Common/AlcanceDatosServiceExtensions.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Common/AlcanceDatosServiceExtensions.cs :: clienteId = 7
+# 2026-12-20: la cobertura se compara antes de releer por un aviso; consumidor del servicio de alcance que ya existía.
+src/CaeManager.Application/Common/CoberturaDeAlcance.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Common/IAlcanceDatosService.cs :: ObtenerClienteIdsVisiblesAsync = 1
 # D3 (2026-11-19): el límite del Tenant TEC lee el Tenant propietario de la Asignación de Operación por su nombre legacy
 # (DelegacionTenant.TenantClienteId); no es un Cliente empresarial ni un nombre nuevo.

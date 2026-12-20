@@ -995,6 +995,21 @@
   <data name="TimelineOrigenDesconocido" xml:space="preserve">
     <value>Desconocido</value>
   </data>
+  <data name="CambiosSinCargar" xml:space="preserve">
+    <value>No se han podido cargar los últimos cambios.</value>
+  </data>
+  <data name="CambiosSinCargarActualizar" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="AccesoBloqueadoTitulo" xml:space="preserve">
+    <value>Hay que actualizar la página</value>
+  </data>
+  <data name="AccesoRetiradoTitulo" xml:space="preserve">
+    <value>Tu acceso ha cambiado</value>
+  </data>
+  <data name="AccesoRetiradoDescripcion" xml:space="preserve">
+    <value>Actualiza la página para ver lo que tienes disponible ahora.</value>
+  </data>
   <data name="MenuInicio" xml:space="preserve">
     <value>Inicio</value>
   </data>
