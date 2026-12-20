@@ -1117,6 +1117,57 @@ public partial class VisitasGen2Tests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.Contains("cambió"));
     }
 
+    /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>
+    [Fact]
+    public async Task La_comprobacion_previa_cuenta_al_Trabajador_eliminado_como_pendiente()
+    {
+        var norte = Visita("Centro Norte");
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(),
+                new SeccionDocumentacionDto(EstadoDocumento.Vigente, []),
+                [new TrabajadorDocumentacionDto(Guid.NewGuid(), "Ana Loredo", "Instalaciones Arbeko S.L.", new SeccionDocumentacionDto(EstadoDocumento.Vigente, []))],
+                TrabajadoresNoEncontrados: 1),
+        };
+        mediator.Visitas.Add(norte);
+        var cut = Renderizar(mediator);
+
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        cut.Find(".visitas-detalle-resumen").TextContent.Should().Be("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+        cut.FindAll("h3.detalle-visita-subtitulo").Select(h => h.TextContent).Should().Contain("Trabajadores que entran (2)", "el resumen y el encabezado cuentan lo mismo");
+        cut.Markup.Should().Contain("1 trabajador de esta visita está eliminado");
+    }
+
+    /// <summary>«Todos eliminados» no es «sin asignar»: el panel no puede decir a la vez que falta documentación y que no hay nadie.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Una_Visita_con_todos_sus_Trabajadores_eliminados_no_dice_que_no_tiene_Trabajadores(int eliminados)
+    {
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new SeccionDocumentacionDto(EstadoDocumento.Vigente, []), [],
+                TrabajadoresNoEncontrados: eliminados),
+        };
+        mediator.Visitas.Add(Visita("Centro Norte"));
+        var cut = Renderizar(mediator);
+
+        await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
+        var fila = cut.Find(".visitas-fila-desplegada").TextContent;
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        cut.FindAll("h3.detalle-visita-subtitulo").Select(h => h.TextContent).Should().Contain($"Trabajadores que entran ({eliminados})");
+        fila.Contains("No hay trabajadores en esta visita.").Should().Be(eliminados == 0);
+        cut.Markup.Contains("Esta visita todavía no tiene trabajadores asignados.").Should().Be(eliminados == 0);
+        var aviso = eliminados == 1 ? "1 trabajador de esta visita está eliminado" : $"{eliminados} trabajadores de esta visita están eliminados";
+        fila.Contains(aviso).Should().Be(eliminados > 0);
+        cut.FindAll(".visitas-detalle-resumen").Should().HaveCount(eliminados == 0 ? 0 : 1);
+    }
+
     /// <summary>
     /// La comprobación previa se deriva de la documentación que ya trae la
     /// query: cuenta quién tiene algo pendiente y los pone primero, del peor

@@ -1063,20 +1063,35 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
+    /// Todos los vinculados a la Visita, como el total de la fila. Un Trabajador eliminado no se puede comprobar: cuenta en el
+    /// total y como pendiente.
+    /// </summary>
+    private static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
+        documentacion.Trabajadores.Count + documentacion.TrabajadoresNoEncontrados;
+
+    private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => documentacion.TrabajadoresNoEncontrados switch
+    {
+        0 => null,
+        1 => Textos["TrabajadorEliminadoUno"].Value,
+        var eliminados => Textos["TrabajadoresEliminadosVarios", eliminados].Value,
+    };
+
+    /// <summary>
     /// «Comprobación previa» del mockup, derivada solo de lo que ya trae
     /// <see cref="ObtenerDocumentacionVisitaQuery"/>: un trabajador tiene algo
-    /// pendiente cuando el peor estado de su sección no es Vigente (la query
-    /// devuelve Vigente precisamente cuando no hay nada que señalar). No dice
+    /// pendiente cuando su sección no está en regla
+    /// (<see cref="DocumentacionExigidaEnVisita.EnRegla"/>, la misma regla que la
+    /// fila del listado). No dice
     /// «no puede entrar»: la pantalla no sabe qué decide el control de acceso
     /// del centro, solo el estado de los documentos.
     /// </summary>
     private string? ResumenComprobacion(DocumentacionVisitaDto documentacion)
     {
-        var total = documentacion.Trabajadores.Count;
+        var total = TotalTrabajadores(documentacion);
         if (total == 0)
             return null;
 
-        var pendientes = documentacion.Trabajadores.Count(t => t.Documentacion.PeorEstado != EstadoDocumento.Vigente);
+        var pendientes = total - documentacion.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EnRegla(t.Documentacion));
 
         if (pendientes == 0)
             return total == 1

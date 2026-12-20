@@ -217,9 +217,6 @@ public class ReglasDeNegocioSinCopiasTests
         // Sin confirmar). Es la pregunta de la incidencia, distinta de la del porcentaje (Próximo y Urgente: al día en el
         // porcentaje, incidencia en la lista). No suma nada.
         ["src/CaeManager.Application/Subcontratas/CalculoEstadoSubcontrataService.cs"] = 1,
-        // Idoneidad ESTRICTA para una visita: un documento Próximo o Urgente no basta para acceder, así que «vigente» aquí
-        // es más exigente que «al día en un porcentaje». Dos usos: documento del Trabajador y de la Empresa.
-        ["src/CaeManager.Application/Visitas/Queries/ObtenerVisitas/ObtenerVisitasQuery.cs"] = 2,
         // «Lo correcto no lleva pastilla de color» (listados 2/7): EstadoDocumentoUi.EsCorrecto decide si la columna de
         // estado pinta punto verde y texto gris en vez de pastilla. Es una pregunta de presentación sobre el rótulo de una
         // fila (Vigente y Sin caducidad), no un porcentaje: Próximo y Urgente son conformes y aun así llevan pastilla.

@@ -831,6 +831,12 @@
   <data name="PreparacionError" xml:space="preserve">
     <value>No hem pogut carregar la preparació.</value>
   </data>
+  <data name="TrabajadorEliminadoUno" xml:space="preserve">
+    <value>1 treballador d'aquesta visita està eliminat i no se'n pot comprovar la documentació.</value>
+  </data>
+  <data name="TrabajadoresEliminadosVarios" xml:space="preserve">
+    <value>{0} treballadors d'aquesta visita estan eliminats i no se'n pot comprovar la documentació.</value>
+  </data>
   <data name="PreparacionSinTrabajadores" xml:space="preserve">
     <value>No hi ha treballadors en aquesta visita.</value>
   </data>
