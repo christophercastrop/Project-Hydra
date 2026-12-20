@@ -355,7 +355,8 @@
                                             { <SoloConEscritura><button type="button" class="enlace-nombre-fila" data-accion="gestionar" @onclick="() => AbrirDetalleAsync(context.Id, PestanaDocumentacion)">@Textos["BotonGestionar"]</button></SoloConEscritura> }
                                         </div>
                                     }
-                                    @if (preparacion.Trabajadores.Count == 0) { <p class="visitas-celda-secundaria">@Textos["PreparacionSinTrabajadores"]</p> }
+                                    @if (AvisoEliminados(preparacion) is { } eliminados) { <p class="visitas-celda-secundaria">@eliminados</p> }
+                                    else if (preparacion.Trabajadores.Count == 0) { <p class="visitas-celda-secundaria">@Textos["PreparacionSinTrabajadores"]</p> }
                                 }
                             </td></tr>
                         }
@@ -841,8 +842,12 @@
                     </ChildContent>
                 </SeccionColapsable>
 
-                <h3 class="detalle-visita-subtitulo">@Textos["SubtituloTrabajadoresQueEntran", _documentacion.Trabajadores.Count]</h3>
-                @if (_documentacion.Trabajadores.Count == 0)
+                <h3 class="detalle-visita-subtitulo">@Textos["SubtituloTrabajadoresQueEntran", TotalTrabajadores(_documentacion)]</h3>
+                @if (AvisoEliminados(_documentacion) is { } avisoEliminados)
+                {
+                    <p class="visitas-celda-secundaria">@avisoEliminados</p>
+                }
+                @if (TotalTrabajadores(_documentacion) == 0)
                 {
                     <EstadoVacio Titulo="@Textos["VacioTrabajadoresTitulo"]" Descripcion="@Textos["VacioTrabajadoresDescripcion"]" />
                 }
