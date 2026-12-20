@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Eventos;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
@@ -58,6 +59,78 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
+    public async Task El_mensaje_que_no_se_pudo_comprobar_se_ensena_al_recuperarse_sin_otro_aviso()
+    {
+        Services.AddSingleton<TimeProvider>(new RelojDelMinuto { EsperasCortas = true });
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
+
+        alcance.Falla = true;
+        await llegar();
+        alcance.Falla = false;
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(Posterior), TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Los_reintentos_de_un_mensaje_son_un_numero_acotado_y_no_retienen_a_quien_publica()
+    {
+        Services.AddSingleton<TimeProvider>(new RelojDelMinuto { EsperasCortas = true });
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
+
+        alcance.Falla = true;
+        await llegar();
+
+        SpinWait.SpinUntil(() => alcance.Invalidaciones == 4, TimeSpan.FromSeconds(10)).Should().BeTrue("el primer intento y tres más");
+        await Task.Delay(300);
+        alcance.Invalidaciones.Should().Be(4);
+        cut.Markup.Should().NotContain(Posterior);
+    }
+
+    [Fact]
+    public async Task Con_una_Sesion_Privilegiada_seleccionada_que_ya_no_vale_el_mensaje_no_se_ensena_ni_se_reintenta()
+    {
+        Services.AddSingleton<TimeProvider>(new RelojDelMinuto { EsperasCortas = true });
+        var coordenada = new CoordenadaQueCambia();
+        var (cut, alcance, llegar) = await HiloAbiertoAsync(coordenada);
+
+        coordenada.HaySeleccionada = true;
+        await llegar();
+
+        await Task.Delay(300);
+        alcance.Invalidaciones.Should().Be(1, "lo memoizado se descarta, y no es un fallo que reintentar");
+        cut.Markup.Should().NotContain(Posterior).And.NotContain("persona.nueva@ejemplo.test");
+    }
+
+    [Fact]
+    public async Task El_hilo_se_lee_pegado_a_la_comprobacion_y_antes_que_la_lista()
+    {
+        var pedidas = new List<Type>();
+        var (_, _, llegar) = await HiloAbiertoAsync(pedidas: pedidas);
+        pedidas.Clear();
+
+        await llegar();
+
+        pedidas.First().Should().Be(typeof(ObtenerConversacionPorIdQuery));
+        pedidas.Should().Contain(typeof(ObtenerConversacionesQuery));
+    }
+
+    [Fact]
+    public async Task El_minuto_sigue_tras_una_cancelacion_que_no_es_la_de_la_pantalla()
+    {
+        var reloj = new RelojDelMinuto();
+        Services.AddSingleton<TimeProvider>(reloj);
+        var (cut, alcance, _) = await HiloAbiertoAsync();
+
+        (alcance.FallaCancelando, alcance.Falla) = (true, true);
+        reloj.Minuto();
+        cut.WaitForAssertion(() => alcance.Invalidaciones.Should().Be(1));
+
+        (alcance.Falla, alcance.Revocado) = (false, true);
+        reloj.Minuto();
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().BeEmpty());
+    }
+
+    [Fact]
     public async Task El_minuto_de_los_plazos_relee_la_lista_con_el_alcance_actual_y_sigue_tras_un_fallo()
     {
         var reloj = new RelojDelMinuto();
@@ -75,11 +148,12 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().BeEmpty());
     }
 
-    private async Task<(IRenderedComponent<Bandeja> Cut, AlcanceMemorizadoDePrueba Alcance, Func<Task> Llegar)> HiloAbiertoAsync()
+    private async Task<(IRenderedComponent<Bandeja> Cut, AlcanceMemorizadoDePrueba Alcance, Func<Task> Llegar)> HiloAbiertoAsync(
+        ICoordenadaSesionPrivilegiada? coordenada = null, List<Type>? pedidas = null)
     {
         var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
         var detalle = DetalleDe(conversacion);
-        var alcance = AlcanceMemorizadoDePrueba.Registrar(Services);
+        var alcance = AlcanceMemorizadoDePrueba.Registrar(Services, coordenada);
         var notificador = new NotificadorQueAvisa();
         Services.AddSingleton<INotificadorMensajesTiempoReal>(notificador);
         var escenario = new Escenario { Detalle = _ => alcance.Visible ? detalle : null };
@@ -89,6 +163,7 @@ public partial class ComunicacionesGen2Tests
         var anterior = escenario.Interceptar;
         escenario.Interceptar = p =>
         {
+            pedidas?.Add(p.GetType());
             if (p is ObtenerConversacionesQuery && !alcance.Visible) escenario.Conversaciones.Clear();
             return anterior?.Invoke(p);
         };
@@ -105,6 +180,11 @@ public partial class ComunicacionesGen2Tests
             return notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(TenantActivo, conversacion.Id));
         }
         );
+    }
+
+    private sealed class CoordenadaQueCambia : ICoordenadaSesionPrivilegiada
+    {
+        public bool HaySeleccionada { get; set; }
     }
 
     private sealed class NotificadorQueAvisa : INotificadorMensajesTiempoReal
@@ -131,11 +211,16 @@ public partial class ComunicacionesGen2Tests
     {
         private Action? _minuto;
 
+        /// <summary>Las esperas largas de una sola vez (los reintentos) vencen enseguida.</summary>
+        public bool EsperasCortas { get; init; }
+
         public void Minuto() => _minuto!();
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            if (period != TimeSpan.FromMinutes(1)) return base.CreateTimer(callback, state, dueTime, period);
+            if (period != TimeSpan.FromMinutes(1))
+                return base.CreateTimer(callback, state,
+                    EsperasCortas && dueTime >= TimeSpan.FromSeconds(1) ? TimeSpan.FromMilliseconds(20) : dueTime, period);
             _minuto = () => callback(state);
             return new Manual();
         }

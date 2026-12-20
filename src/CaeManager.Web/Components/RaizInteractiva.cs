@@ -141,7 +141,8 @@ public abstract class RaizInteractiva : ComponentBase, IHandleEvent, IHandleAfte
     /// Vuelve a pedir los datos y repinta cada vez que cambia el estado materializado de un Tenant que este circuito ha
     /// leído (<see cref="RepintadoPorCambioDeEstado"/>, diseño § 13.11). Quien lo pide lo libera en su <c>Dispose</c>. Sin
     /// caché en el ámbito no escucha nada (<c>null</c>). Antes de cada relectura vuelve a comprobar el acceso
-    /// (<see cref="RevalidarAccesoAntesDeReleerAsync"/>); si la comprobación falla, no relee.
+    /// (<see cref="RevalidarAccesoAntesDeReleerAsync"/>); si la comprobación falla, no relee hasta que un reintento la complete
+    /// (<see cref="EsperasDeReintento"/>).
     /// </summary>
     /// <param name="recargar">Relee y pinta (<c>StateHasChanged</c>); corre en el despachador del componente.</param>
     protected RepintadoPorCambioDeEstado? EscucharCambiosDeEstado(Func<Task> recargar) =>
@@ -149,19 +150,47 @@ public abstract class RaizInteractiva : ComponentBase, IHandleEvent, IHandleAfte
             Servicios.GetService(typeof(CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito))
                 as CaeManager.Application.EstadoMaterializado.Frescura.CacheEstadoCircuito,
             InvokeAsync,
-            async () =>
+            async cancelacion =>
             {
-                await RevalidarAccesoAntesDeReleerAsync();
-                await recargar();
+                if (await RevalidarAccesoConReintentosAsync(cancelacion))
+                    await recargar();
             },
             excepcion => LimiteDeErrores.Registrar(Servicios, excepcion));
 
     /// <summary>
     /// Va antes de toda relectura que la persona no ha pedido (<see cref="AccesoDeRelecturaAutomatica"/>): lo que llega solo
-    /// nunca se enseña con un alcance memoizado. Si lanza, quien llama no relee.
+    /// nunca se enseña con un alcance memoizado. Solo se relee si devuelve <c>true</c>; si lanza, tampoco.
     /// </summary>
-    protected Task RevalidarAccesoAntesDeReleerAsync(CancellationToken cancellationToken = default) =>
+    protected Task<bool> RevalidarAccesoAntesDeReleerAsync(CancellationToken cancellationToken = default) =>
         Servicios.GetRequiredService<AccesoDeRelecturaAutomatica>().RevalidarAsync(cancellationToken);
+
+    /// <summary>
+    /// Lo que se espera antes de cada reintento cuando la comprobación del acceso falla: el aviso no vuelve a llegar, así que
+    /// sin reintentar la pantalla se quedaría con lo anterior. Agotados, lo corrige el aviso o la lectura siguiente.
+    /// </summary>
+    protected static readonly IReadOnlyList<TimeSpan> EsperasDeReintento =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)];
+
+    /// <summary>Lanza el último fallo cuando se agotan los reintentos, o al cancelar <paramref name="cancelacion"/>.</summary>
+    private async Task<bool> RevalidarAccesoConReintentosAsync(CancellationToken cancelacion)
+    {
+        var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
+        foreach (var espera in EsperasDeReintento)
+        {
+            try
+            {
+                return await RevalidarAccesoAntesDeReleerAsync(cancelacion);
+            }
+            catch (Exception ex) when (ex is not ObjectDisposedException && !cancelacion.IsCancellationRequested)
+            {
+                // Se reintenta; el fallo se registra si el último intento también falla.
+            }
+
+            await Task.Delay(espera, reloj, cancelacion);
+        }
+
+        return await RevalidarAccesoAntesDeReleerAsync(cancelacion);
+    }
 
     private static bool DebeContenerse(Exception excepcion) =>
         excepcion is not NavigationException;

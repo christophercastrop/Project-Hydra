@@ -226,13 +226,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 {
                     try
                     {
-                        if (_vista != "personal")
-                        {
-                            await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token);
+                        if (_vista != "personal" && await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token))
                             await CargarListaAsync();
-                        }
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (!_ciclo.IsCancellationRequested)
                     {
                         // Sin poder comprobar el acceso no se relee: la lista se queda como estaba hasta el minuto siguiente.
                         Logger.LogWarning("No se pudo comprobar el acceso antes de refrescar los plazos de la bandeja. {Diagnostico}",
@@ -955,6 +952,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // llama, y añadir además IDisposable lo liberaría dos veces.
         await _ciclo.CancelAsync();
         if (_refrescoPlazos is not null) await _refrescoPlazos;
+        if (_reintentoAvisos is not null) await _reintentoAvisos;
         _ciclo.Dispose();
 
         if (_moduloClipboard is not null)
@@ -975,26 +973,75 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private Task AlRecibirMensajeAsync(MensajeWhatsAppRecibidoEvent aviso) =>
         InvokeAsync(async () =>
         {
-            try
-            {
-                // Quien perdió el acceso con el hilo abierto no recibe lo que llega después: sin esto, el alcance memoizado
-                // se lo seguía enseñando hasta 60 s.
-                await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token);
-                await CargarListaAsync();
-                // Refresco ligero: NO pasa por SeleccionarConversacionAsync
-                // para no perder lo que el gestor esté escribiendo a mitad
-                // de una respuesta cuando llega un mensaje nuevo.
-                if (aviso.ConversacionId == _conversacionSeleccionadaId)
-                    await CargarDetalleAsync();
-                StateHasChanged();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(
-                    "No se pudo refrescar la bandeja al recibir un aviso de tiempo real. Conversación {ConversacionId}. {Diagnostico}",
-                    aviso.ConversacionId, DiagnosticoExcepcion.Describir(ex));
-            }
+            _conversacionesConAviso.Add(aviso.ConversacionId);
+            // Sin esperar los reintentos: quien publica entrega los avisos uno tras otro.
+            if (!await AtenderAvisosAsync() && _reintentoAvisos is not { IsCompleted: false })
+                _reintentoAvisos = ReintentarAvisosAsync();
         });
+
+    /// <summary>Conversaciones con un aviso que aún no se ha releído. Solo se toca en el despachador.</summary>
+    private readonly HashSet<Guid> _conversacionesConAviso = [];
+    private Task? _reintentoAvisos;
+
+    /// <summary>
+    /// Relee lo avisado. Quien perdió el acceso con el hilo abierto no recibe lo que llega después: sin comprobarlo antes, el
+    /// alcance memoizado se lo seguía enseñando hasta 60 s.
+    /// </summary>
+    /// <returns><c>false</c> si no se pudo comprobar el acceso: los avisos quedan apuntados para el reintento.</returns>
+    private async Task<bool> AtenderAvisosAsync()
+    {
+        try
+        {
+            if (!await RevalidarAccesoAntesDeReleerAsync(_ciclo.Token))
+            {
+                _conversacionesConAviso.Clear();
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_ciclo.IsCancellationRequested) return true;
+            Logger.LogWarning("No se pudo comprobar el acceso antes de refrescar la bandeja por un aviso de tiempo real. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
+            return false;
+        }
+
+        // Otro aviso que esperaba la misma comprobación ya se lo llevó, y su relectura empieza después de este.
+        if (_conversacionesConAviso.Count == 0) return true;
+        var delHiloAbierto = _conversacionSeleccionadaId is { } abierta && _conversacionesConAviso.Contains(abierta);
+        _conversacionesConAviso.Clear();
+        try
+        {
+            // El hilo, antes que la lista: es el que trae el contenido nuevo y así se lee pegado a la comprobación.
+            // Refresco ligero: NO pasa por SeleccionarConversacionAsync
+            // para no perder lo que el gestor esté escribiendo a mitad
+            // de una respuesta cuando llega un mensaje nuevo.
+            if (delHiloAbierto)
+                await CargarDetalleAsync();
+            await CargarListaAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("No se pudo refrescar la bandeja al recibir un aviso de tiempo real. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
+        }
+
+        return true;
+    }
+
+    private async Task ReintentarAvisosAsync()
+    {
+        try
+        {
+            foreach (var espera in EsperasDeReintento)
+            {
+                await Task.Delay(espera, Reloj, _ciclo.Token);
+                if (_conversacionesConAviso.Count == 0 || await AtenderAvisosAsync()) return;
+            }
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested) { }
+    }
 
     /// <summary>
     /// Re-sincroniza los filtros con la URL en navegaciones posteriores

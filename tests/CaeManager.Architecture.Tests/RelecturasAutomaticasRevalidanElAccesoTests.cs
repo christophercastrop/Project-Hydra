@@ -9,8 +9,9 @@ namespace CaeManager.Architecture.Tests;
 /// <c>AccesoDeRelecturaAutomatica</c>, o está en la lista de las que no lo necesitan, con su motivo.
 ///
 /// <para>
-/// <b>Lo que no observa:</b> el orden dentro del fichero ni que la comprobación cubra todas sus relecturas; eso lo fijan los
-/// tests de cada pantalla. Tampoco ve un disparador que no use ninguna de las formas de <see cref="Disparador"/>.
+/// Cada fichero tiene al menos tantas comprobaciones como disparadores, y cada una decide con su resultado si se relee.
+/// <b>Lo que no observa:</b> el orden dentro del fichero ni qué comprobación cubre cada relectura; eso lo fijan los tests de
+/// cada pantalla. Tampoco ve un disparador que no use ninguna de las formas de <see cref="Disparador"/>.
 /// </para>
 /// </summary>
 public class RelecturasAutomaticasRevalidanElAccesoTests
@@ -20,7 +21,7 @@ public class RelecturasAutomaticasRevalidanElAccesoTests
         RegexOptions.CultureInvariant);
 
     private static readonly Regex Revalida = new(
-        @"await RevalidarAccesoAntesDeReleerAsync\(|AccesoDeRelecturaAutomatica>\(\)\.RevalidarAsync\(", RegexOptions.CultureInvariant);
+        @"(if \(!?|&& |return )await (RevalidarAccesoAntesDeReleerAsync\(|[\w.]+<AccesoDeRelecturaAutomatica>\(\)\.RevalidarAsync\()", RegexOptions.CultureInvariant);
 
     private static readonly Dictionary<string, string> SinRevalidar = new(StringComparer.Ordinal)
     {
@@ -28,7 +29,7 @@ public class RelecturasAutomaticasRevalidanElAccesoTests
         ["Components/DesignSystem/ProgresoConMensajes.razor"] = "animación: no lee datos",
         ["Components/DesignSystem/ProgresoSimulado.razor"] = "animación: no lee datos",
         ["Components/Layout/AvisoVentanaSoporte.razor"] = "tiempo que le queda a la Sesión Privilegiada: no lee datos",
-        ["Components/Layout/CicloRefresco.cs"] = "solo lo usan los dos listados del Tenant TEC, que comprueban la capacidad en cada lectura, no leen el alcance de datos y se retiran ante una denegación",
+        ["Components/Layout/CicloRefresco.cs"] = "solo lo usan los dos listados del Tenant TEC, que comprueban la capacidad en cada lectura, no leen el alcance de datos y se retiran ante una denegación; la baja de la cuenta la corta la revalidación del circuito (issue #772)",
         ["Components/RepintadoPorCambioDeEstado.cs"] = "el mecanismo: quien lo abre, RaizInteractiva, revalida antes de cada relectura",
         ["Features/Inbound/Validacion/Components/AvisoDeshacer.razor"] = "segundos que quedan para deshacer: no lee datos",
         ["Features/IncidentesSeguridad/Pages/IncidenteSeguridadPlataforma.razor.cs"] = "repinta el tiempo transcurrido: no lee datos",
@@ -48,7 +49,7 @@ public class RelecturasAutomaticasRevalidanElAccesoTests
             .ToList();
 
         conDisparador.Should().Contain(f => f.Ruta.EndsWith("Pages/Bandeja.razor.cs", StringComparison.Ordinal), "el instrumento ve la bandeja");
-        conDisparador.Where(f => !Revalida.IsMatch(f.Texto)).Select(f => f.Ruta)
+        conDisparador.Where(f => Revalida.Count(f.Texto) < Disparador.Count(f.Texto)).Select(f => f.Ruta)
             .Should().BeEquivalentTo(SinRevalidar.Keys,
                 "lo que llega sin que la persona lo pida no se enseña con un alcance memoizado: llama antes a "
                 + "RevalidarAccesoAntesDeReleerAsync, o añade el fichero a la lista con el motivo si no relee datos");

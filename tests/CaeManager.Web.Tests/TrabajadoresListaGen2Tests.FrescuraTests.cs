@@ -46,6 +46,42 @@ public partial class TrabajadoresListaGen2Tests
         cut.FindAll(".enlace-nombre-fila").Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_aviso_que_no_se_pudo_comprobar_se_relee_al_recuperarse_sin_otro_aviso(bool cancelacionAjena)
+    {
+        var circuito = await CircuitoFrescuraDePrueba.RegistrarAsync(this);
+        var mediador = new MediatorFalso { Almacen = { Trabajador("Ana", "Primera") } };
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => cut.FindAll(".enlace-nombre-fila").Should().ContainSingle());
+
+        (circuito.Alcance.FallaCancelando, circuito.Alcance.Falla) = (cancelacionAjena, true);
+        mediador.Almacen.Add(Trabajador("Berta", "Segunda"));
+        circuito.Publicar(2);
+        SpinWait.SpinUntil(() => circuito.Alcance.Invalidaciones == 1, CircuitoFrescuraDePrueba.EsperaPositiva).Should().BeTrue();
+        cut.FindAll(".enlace-nombre-fila").Should().ContainSingle();
+
+        circuito.Alcance.Falla = false;
+        cut.WaitForAssertion(() => cut.FindAll(".enlace-nombre-fila").Should().HaveCount(2), TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public async Task Cerrada_la_pagina_no_se_sigue_reintentando()
+    {
+        var circuito = await CircuitoFrescuraDePrueba.RegistrarAsync(this);
+        var cut = Renderizar(new MediatorFalso { Almacen = { Trabajador("Ana", "Primera") } });
+        cut.WaitForAssertion(() => cut.FindAll(".enlace-nombre-fila").Should().ContainSingle());
+        circuito.Alcance.Falla = true;
+        circuito.Publicar(2);
+        SpinWait.SpinUntil(() => circuito.Alcance.Invalidaciones == 1, CircuitoFrescuraDePrueba.EsperaPositiva).Should().BeTrue();
+
+        await CierreDePagina.CerrarPaginaAsync(cut, this);
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        circuito.Alcance.Invalidaciones.Should().Be(1, "el primer reintento es al segundo");
+    }
+
     [Fact]
     public async Task Frescura_no_pide_datos_sin_Empresa_elegida_ni_mientras_se_resuelve()
     {

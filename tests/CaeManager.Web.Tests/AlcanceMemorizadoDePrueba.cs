@@ -16,21 +16,26 @@ internal sealed class AlcanceMemorizadoDePrueba : IInvalidadorAlcance
     public volatile bool Revocado;
     public volatile bool Falla;
 
+    /// <summary>Con <see cref="Falla"/>, el fallo es una cancelación que nadie ha pedido (un plazo vencido de la base).</summary>
+    public volatile bool FallaCancelando;
+
     public bool Visible { get; private set; } = true;
     public int Invalidaciones => Volatile.Read(ref _invalidaciones);
 
     public void Invalidar()
     {
         Interlocked.Increment(ref _invalidaciones);
+        if (Falla && FallaCancelando) throw new OperationCanceledException();
         if (Falla) throw new InvalidOperationException("No se puede comprobar el acceso.");
         Visible = !Revocado;
     }
 
-    public static AlcanceMemorizadoDePrueba Registrar(IServiceCollection servicios)
+    public static AlcanceMemorizadoDePrueba Registrar(IServiceCollection servicios, ICoordenadaSesionPrivilegiada? coordenada = null)
     {
         var alcance = new AlcanceMemorizadoDePrueba();
         // TryAdd: un arnés común lo registra siempre, y un caso que mira la comprobación lo pone antes.
-        servicios.TryAddSingleton(new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), alcance, new SesionPrivilegiadaAusente(), []));
+        servicios.TryAddSingleton(new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), alcance, new SesionPrivilegiadaAusente(),
+            coordenada ?? new CoordenadaSesionPrivilegiadaAusente(), []));
         return alcance;
     }
 }

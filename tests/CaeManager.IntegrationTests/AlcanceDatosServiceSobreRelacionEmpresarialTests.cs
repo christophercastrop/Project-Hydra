@@ -462,7 +462,8 @@ public class AlcanceDatosServiceSobreRelacionEmpresarialTests : IAsyncLifetime
         var servicio = new AlcanceDatosService(
             lectura, new CurrentUserServiceFalso(usuarioId, "GestorCae", tenantOrigenId: _tenant),
             new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
-        var acceso = new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), servicio, new SesionPrivilegiadaAusente(), []);
+        var acceso = new AccesoDeRelecturaAutomatica(
+            new PuertaAccesoDatos(), servicio, new SesionPrivilegiadaAusente(), new CoordenadaSesionPrivilegiadaAusente(), []);
 
         // Lo que pide la bandeja: la visibilidad de las conversaciones y los Centros visibles.
         async Task<(int Lecturas, VisibilidadConversacion Visibilidad)> PedirAsync()

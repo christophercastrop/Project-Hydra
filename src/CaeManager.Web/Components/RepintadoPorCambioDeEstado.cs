@@ -22,7 +22,7 @@ namespace CaeManager.Web.Components;
 /// </para>
 ///
 /// <para>
-/// Un fallo de la relectura se registra y la pantalla se queda con lo que ya enseñaba; la siguiente lectura lo corrige.
+/// Al liberarlo se cancela lo que esté en vuelo. Un fallo de la relectura se registra y la pantalla se queda con lo que ya enseñaba; la siguiente lectura lo corrige.
 /// </para>
 /// </summary>
 public sealed class RepintadoPorCambioDeEstado : IDisposable
@@ -32,7 +32,9 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
 
     private readonly CacheEstadoCircuito _cache;
     private readonly Func<Func<Task>, Task> _enDespachador;
-    private readonly Func<Task> _recargar;
+    private readonly Func<CancellationToken, Task> _recargar;
+    private readonly CancellationTokenSource _cancelacion = new();
+    private readonly CancellationToken _alLiberar;
     private readonly Action<Exception> _registrarFallo;
     private bool _recargando;
     private bool _pendiente;
@@ -40,12 +42,13 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     private volatile bool _liberado;
 
     private RepintadoPorCambioDeEstado(
-        CacheEstadoCircuito cache, Func<Func<Task>, Task> enDespachador, Func<Task> recargar, Action<Exception> registrarFallo)
+        CacheEstadoCircuito cache, Func<Func<Task>, Task> enDespachador, Func<CancellationToken, Task> recargar, Action<Exception> registrarFallo)
     {
         _cache = cache;
         _enDespachador = enDespachador;
         _recargar = recargar;
         _registrarFallo = registrarFallo;
+        _alLiberar = _cancelacion.Token;
         _cache.CambioRecibido += AlCambiar;
     }
 
@@ -54,9 +57,9 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     /// devuelve <c>null</c>.
     /// </summary>
     /// <param name="enDespachador">El <c>InvokeAsync</c> del componente.</param>
-    /// <param name="recargar">Vuelve a pedir los datos y repinta (<c>StateHasChanged</c>); corre en el despachador.</param>
+    /// <param name="recargar">Vuelve a pedir los datos y repinta (<c>StateHasChanged</c>); corre en el despachador. Su cancelación es la de <see cref="Dispose"/>.</param>
     public static RepintadoPorCambioDeEstado? Escuchar(
-        CacheEstadoCircuito? cache, Func<Func<Task>, Task> enDespachador, Func<Task> recargar, Action<Exception> registrarFallo)
+        CacheEstadoCircuito? cache, Func<Func<Task>, Task> enDespachador, Func<CancellationToken, Task> recargar, Action<Exception> registrarFallo)
     {
         ArgumentNullException.ThrowIfNull(enDespachador);
         ArgumentNullException.ThrowIfNull(recargar);
@@ -76,6 +79,8 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
             return;
         _liberado = true;
         _cache.CambioRecibido -= AlCambiar;
+        _cancelacion.Cancel();
+        _cancelacion.Dispose();
     }
 
     // Corre en el hilo de quien publicó el aviso (tras el COMMIT de otra petición o de otro circuito): solo programa la
@@ -127,11 +132,11 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
             do
             {
                 _pendiente = false;
-                await _recargar();
+                await _recargar(_alLiberar);
             }
             while (_pendiente && !_liberado);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_liberado)
         {
             // La pantalla se retiró mientras releía.
         }

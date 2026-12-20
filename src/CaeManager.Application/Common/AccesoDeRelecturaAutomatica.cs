@@ -13,21 +13,27 @@ namespace CaeManager.Application.Common;
 /// </para>
 ///
 /// <para>
-/// Si la comprobación lanza, quien llama no relee y la pantalla se queda con lo que ya enseñaba. Todo ocurre con la puerta de
+/// Solo se relee si devuelve <c>true</c>. Con una Sesión Privilegiada seleccionada que ya no es válida devuelve <c>false</c>:
+/// no es un fallo, así que no se reintenta. Si lanza, tampoco se relee; la pantalla se queda con lo que ya enseñaba y quien
+/// llama lo reintenta. Todo ocurre con la puerta de
 /// acceso a datos tomada, para que una lectura en vuelo no vuelva a memoizar lo anterior. El alcance no se calcula aquí, sino en
 /// la primera consulta que lo necesite.
 /// </para>
 /// </summary>
 public sealed class AccesoDeRelecturaAutomatica(
     PuertaAccesoDatos puerta, IInvalidadorAlcance invalidador, ISesionPrivilegiadaActual sesionPrivilegiada,
-    IEnumerable<IMemoPorContexto> memos)
+    ICoordenadaSesionPrivilegiada coordenada, IEnumerable<IMemoPorContexto> memos)
 {
-    public Task RevalidarAsync(CancellationToken cancellationToken = default) =>
+    /// <returns>Si se puede releer.</returns>
+    public Task<bool> RevalidarAsync(CancellationToken cancellationToken = default) =>
         puerta.EjecutarAsync(async () =>
         {
+            // Antes de comprobar: la propia revocación puede retirar la selección mientras se comprueba.
+            var haySeleccionada = coordenada.HaySeleccionada;
             // Sin Sesión Privilegiada seleccionada no consulta la base.
-            await sesionPrivilegiada.RevalidarAsync(cancellationToken);
+            var sesion = await sesionPrivilegiada.RevalidarAsync(cancellationToken);
             invalidador.Invalidar();
             foreach (var memo in memos) memo.Invalidar();
+            return sesion is not null || !haySeleccionada;
         }, cancellationToken);
 }

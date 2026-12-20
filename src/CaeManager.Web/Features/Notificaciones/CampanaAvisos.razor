@@ -442,7 +442,7 @@
 
         try
         {
-            await ProveedorDeServicios.GetRequiredService<AccesoDeRelecturaAutomatica>().RevalidarAsync(_cancelacion.Token);
+            if (!await ProveedorDeServicios.GetRequiredService<AccesoDeRelecturaAutomatica>().RevalidarAsync(_cancelacion.Token)) return;
         }
         catch (Exception ex) when (EsFalloDeCarga(ex))
         {

@@ -14,7 +14,8 @@ public class AccesoDeRelecturaAutomaticaTests
         var alcance = new Contador();
         var memo = new Contador();
 
-        await new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), alcance, sesion, [memo]).RevalidarAsync();
+        (await new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), alcance, sesion, new Coordenada(), [memo]).RevalidarAsync())
+            .Should().BeTrue();
 
         sesion.Revalidaciones.Should().Be(1);
         sesion.Memoizadas.Should().Be(0, "la memoria de la sesión es justo lo que no vale aquí");
@@ -26,9 +27,27 @@ public class AccesoDeRelecturaAutomaticaTests
     public async Task Si_la_comprobacion_falla_lanza_para_que_quien_llama_no_relea()
     {
         var acceso = new AccesoDeRelecturaAutomatica(
-            new PuertaAccesoDatos(), new Contador(), new SesionContada { Falla = true }, []);
+            new PuertaAccesoDatos(), new Contador(), new SesionContada { Falla = true }, new Coordenada(), []);
 
         await acceso.Invoking(a => a.RevalidarAsync()).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    /// <summary>La Sesión Privilegiada revocada y la ausente dan el mismo <c>null</c>; las separa si había una seleccionada.</summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public async Task Con_una_Sesion_Privilegiada_seleccionada_que_ya_no_vale_invalida_y_no_deja_releer(
+        bool seleccionada, bool vigente, bool puedeReleer)
+    {
+        var alcance = new Contador();
+        var coordenada = new Coordenada { HaySeleccionada = seleccionada };
+        // Como puede ocurrir al revocarla: la selección se retira mientras se comprueba.
+        var sesion = new SesionContada { Vigente = vigente, AlRevalidar = () => coordenada.HaySeleccionada = false };
+
+        (await new AccesoDeRelecturaAutomatica(new PuertaAccesoDatos(), alcance, sesion, coordenada, []).RevalidarAsync())
+            .Should().Be(puedeReleer);
+        alcance.Veces.Should().Be(1, "lo memoizado se descarta también cuando no se relee");
     }
 
     [Fact]
@@ -39,7 +58,7 @@ public class AccesoDeRelecturaAutomaticaTests
         var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var enVuelo = puerta.EjecutarAsync(() => lectura.Task);
 
-        var revalidacion = new AccesoDeRelecturaAutomatica(puerta, alcance, new SesionContada(), []).RevalidarAsync();
+        var revalidacion = new AccesoDeRelecturaAutomatica(puerta, alcance, new SesionContada(), new Coordenada(), []).RevalidarAsync();
         alcance.Veces.Should().Be(0, "la lectura anterior todavía tiene la puerta");
 
         lectura.SetResult();
@@ -54,9 +73,16 @@ public class AccesoDeRelecturaAutomaticaTests
         public void Invalidar() => Veces++;
     }
 
+    private sealed class Coordenada : ICoordenadaSesionPrivilegiada
+    {
+        public bool HaySeleccionada { get; set; }
+    }
+
     private sealed class SesionContada : ISesionPrivilegiadaActual
     {
         public bool Falla { get; init; }
+        public bool Vigente { get; init; }
+        public Action? AlRevalidar { get; init; }
         public int Revalidaciones { get; private set; }
         public int Memoizadas { get; private set; }
 
@@ -69,9 +95,12 @@ public class AccesoDeRelecturaAutomaticaTests
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default)
         {
             Revalidaciones++;
+            AlRevalidar?.Invoke();
             return Falla
                 ? throw new InvalidOperationException("La base no responde.")
-                : Task.FromResult<SesionPrivilegiadaActiva?>(null);
+                : Task.FromResult<SesionPrivilegiadaActiva?>(Vigente
+                    ? new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CaeManager.Domain.Plataforma.CapacidadPrivilegio.SoporteLectura, null)
+                    : null);
         }
     }
 }
