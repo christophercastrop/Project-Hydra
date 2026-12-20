@@ -18,6 +18,7 @@ using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Subcontratas;
@@ -201,6 +202,7 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     {
         await SembrarParametrosSistemaAsync();
         await SembrarVinculoHistoricoAsync();
+        await SembrarTipoExigidoYOtroDocumentoVigenteAsync();
         var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
         await using var runtime = CrearContextoRuntime(usuario);
         var handler = new ObtenerVisitasQueryHandler(runtime, runtime, runtime, runtime, runtime, runtime,
@@ -215,6 +217,7 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
             : new[] { "Nora Dentro" });
         visita.TotalTrabajadores.Should().Be(2);
         visita.DocumentacionCompleta.Should().BeFalse();
+        visita.TrabajadoresListos.Should().Be(0, "a los dos les falta el documento exigido, también a quien no se nombra");
     }
 
     [Theory]
@@ -726,6 +729,18 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     {
         using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
         _propietario.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
+        await _propietario.SaveChangesAsync();
+    }
+
+    private async Task SembrarTipoExigidoYOtroDocumentoVigenteAsync()
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        var otro = new TipoDocumento("Carné de carretillas", null, aplicaVencimientoAutomatico: false, 2, AmbitoAplicacion.Trabajador, RequisitoDocumental.No);
+        _propietario.TiposDocumento.AddRange(
+            new TipoDocumento("Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si), otro);
+        // Lo que tiene está vigente, pero no es lo exigido: mirar solo lo que tiene lo daba por listo.
+        _propietario.Documentos.Add(Documento.DeTrabajador(
+            _trabajadorFuera, otro.Id, DiaDeNegocio.Hoy().AddMonths(-1), VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1))));
         await _propietario.SaveChangesAsync();
     }
 
