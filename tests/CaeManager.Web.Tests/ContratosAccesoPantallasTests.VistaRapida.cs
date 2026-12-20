@@ -375,8 +375,8 @@ public partial class ContratosAccesoPantallasTests
 
     private IRenderedComponent<ContratosAccesoLista> ListadoInteractivo(MediadorDePrueba mediador)
     {
-        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
         Preparar(mediador);
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
         return Cargada(Render<ContratosAccesoLista>());
     }
 
@@ -457,7 +457,10 @@ public partial class ContratosAccesoPantallasTests
         await PulsarAsync(cut, "Cancelar");
 
         cut.WaitForAssertion(() => Focos().Should().HaveCount(focos + 1));
-        Focos()[^1].Arguments[0].ShouldBeElementReferenceTo(cut.Find(MasAcciones));
+        var disparador = (Microsoft.AspNetCore.Components.ElementReference)typeof(MenuAcciones)
+            .GetField("_disparador", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(cut.FindComponent<MenuAcciones>().Instance)!;
+        Focos()[^1].Arguments[0].Should().BeOfType<Microsoft.AspNetCore.Components.ElementReference>().Which.Id.Should().Be(disparador.Id);
     }
 
     private List<JSRuntimeInvocation> Focos() =>
@@ -501,7 +504,7 @@ public partial class ContratosAccesoPantallasTests
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle());
         var lecturas = mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Count();
 
-        cut.Instance.Dispose();
+        await DisposeComponentsAsync();
         espera.SetResult();
         await vinculo;
 
