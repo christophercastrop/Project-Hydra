@@ -12,7 +12,13 @@ public class TrabajoAnalisisDocumentoConfiguration : IEntityTypeConfiguration<Tr
         builder.HasKey(t => t.Id);
 
         builder.Property(t => t.Tipo).IsRequired().HasConversion<string>();
-        builder.Property(t => t.Estado).IsRequired().HasConversion<string>();
+        // Estado e Intentos son testigos de concurrencia del reclamo.
+        // Recuperar un trabajo estancado siempre suma un intento, así que un
+        // intento antiguo que despierta tarde no puede cerrar lo que otro ya
+        // recuperó. Y como cerrar no cambia Intentos pero sí Estado, una
+        // recuperación no puede reabrir un trabajo que se acaba de cerrar.
+        builder.Property(t => t.Estado).IsRequired().HasConversion<string>().IsConcurrencyToken();
+        builder.Property(t => t.Intentos).IsConcurrencyToken();
         builder.Property(t => t.UltimoError).HasMaxLength(TrabajoAnalisisDocumento.LongitudMaximaError);
         builder.Property(t => t.MotivoDescarte).HasMaxLength(TrabajoAnalisisDocumento.LongitudMaximaMotivoDescarte);
 

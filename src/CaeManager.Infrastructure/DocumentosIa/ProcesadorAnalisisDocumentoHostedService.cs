@@ -370,10 +370,6 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 else
                 {
                     trabajo.MarcarCompletado();
-                    // "Documentos procesados/hora" del plan (Horizonte 2.3): un
-                    // documento cuenta aquí, no al subirlo — es el momento en que
-                    // el análisis IA terminó de verdad, con éxito.
-                    Observabilidad.DocumentosProcesados.Add(1, new KeyValuePair<string, object?>("Tipo", trabajo.Tipo.ToString()));
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -386,7 +382,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 // esto debe ocurrir aunque la cancelación ya esté pedida,
                 // igual que el unlock de EleccionLiderPostgresService.
                 trabajo.DevolverAPendienteTrasCancelacion();
-                await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken.None);
+                await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, CancellationToken.None);
                 throw;
             }
             catch (Exception ex)
@@ -404,10 +400,42 @@ public class ProcesadorAnalisisDocumentoHostedService(
             }
 
             await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
-            await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
+            var cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+
+            // "Documentos procesados/hora" del plan (Horizonte 2.3): un
+            // documento cuenta aquí, no al subirlo — es el momento en que el
+            // análisis IA terminó de verdad, con éxito, y quedó guardado.
+            if (cerrado && trabajo.Estado == EstadoTrabajoAnalisisDocumento.Completado)
+                Observabilidad.DocumentosProcesados.Add(1, new KeyValuePair<string, object?>("Tipo", trabajo.Tipo.ToString()));
         }
 
         return procesadosEnEsteTick > 0;
+    }
+
+    /// <summary>
+    /// Guarda el desenlace solo si el trabajo sigue reclamado por este mismo
+    /// intento. Quien pierde el liderazgo y se queda suspendido más de
+    /// <see cref="UmbralEstancado"/> puede volver cuando otra réplica ya
+    /// recuperó el trabajo: entonces el desenlace es de ella, y aquí no se
+    /// guarda ni el estado ni la campana, que van en la misma transacción.
+    /// Lo detectan los testigos de concurrencia de
+    /// <c>TrabajoAnalisisDocumentoConfiguration</c>.
+    /// </summary>
+    private async Task<bool> CerrarIntentoAsync(
+        IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, Guid tenantId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await servicios.GetRequiredService<IUnitOfWork>().SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => ReferenceEquals(e.Entity, trabajo)))
+        {
+            logger.LogWarning(
+                "El trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}) ya no está reclamado por este intento: otro lo recuperó. No se guarda su desenlace.",
+                trabajo.Id, trabajo.DocumentoId, tenantId);
+            return false;
+        }
     }
 
     private async Task RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)

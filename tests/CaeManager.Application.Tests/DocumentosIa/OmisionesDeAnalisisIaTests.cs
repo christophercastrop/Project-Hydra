@@ -66,9 +66,9 @@ public class OmisionesDeAnalisisIaTests
     [InlineData("Documento inexistente", "no hay nada que verificar")]
     [InlineData("Documento de Empresa", "no hay nada que verificar")]
     [InlineData("sin archivo", "no hay nada que verificar")]
-    [InlineData("Tipo inexistente", "no tiene activa la verificación")]
-    [InlineData("lectura desactivada", "no tiene activa la verificación")]
-    [InlineData("verificación desactivada", "no tiene activa la verificación")]
+    [InlineData("Tipo inexistente", "no tiene activa la lectura con IA o la verificación")]
+    [InlineData("lectura desactivada", "no tiene activa la lectura con IA o la verificación")]
+    [InlineData("verificación desactivada", "no tiene activa la lectura con IA o la verificación")]
     [InlineData("revisión abierta", "ya tenía una revisión")]
     public async Task La_verificacion_que_no_se_hace_devuelve_su_motivo_sin_leer_ni_escribir(string caso, string motivo)
     {
@@ -107,9 +107,9 @@ public class OmisionesDeAnalisisIaTests
     [InlineData("Documento inexistente", "no hay nada que leer")]
     [InlineData("Documento de Trabajador", "no hay nada que leer")]
     [InlineData("sin archivo", "no hay nada que leer")]
-    [InlineData("Tipo inexistente", "no tiene activa la detección")]
-    [InlineData("lectura desactivada", "no tiene activa la detección")]
-    [InlineData("detección desactivada", "no tiene activa la detección")]
+    [InlineData("Tipo inexistente", "no tiene activa la lectura con IA o la detección")]
+    [InlineData("lectura desactivada", "no tiene activa la lectura con IA o la detección")]
+    [InlineData("detección desactivada", "no tiene activa la lectura con IA o la detección")]
     [InlineData("Clientes empresariales desactivados", "Todos los Clientes empresariales vinculados")]
     [InlineData("detección abierta", "ya tenía una detección")]
     public async Task La_deteccion_que_no_se_hace_devuelve_su_motivo_sin_leer_ni_escribir(string caso, string motivo)

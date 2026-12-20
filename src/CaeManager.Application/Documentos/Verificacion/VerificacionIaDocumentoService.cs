@@ -102,7 +102,7 @@ public class VerificacionIaDocumentoService(
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.VerificacionIaActiva)
-            return "El Tipo de Documento no existe o no tiene activa la verificación con IA.";
+            return "El Tipo de Documento no existe o no tiene activa la lectura con IA o la verificación con IA.";
 
         var yaHayRevisionPendiente = await documentosContext.RevisionesIaDocumento
             .AnyAsync(r => r.DocumentoId == documentoId && !r.Resuelta, cancellationToken);

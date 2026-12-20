@@ -80,7 +80,7 @@ public class DeteccionTrabajadoresService(
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.DeteccionTrabajadoresActiva)
-            return "El Tipo de Documento no existe o no tiene activa la detección de Trabajadores con IA.";
+            return "El Tipo de Documento no existe o no tiene activa la lectura con IA o la detección de Trabajadores con IA.";
 
         var empresaId = documento.EmpresaId.Value;
 
