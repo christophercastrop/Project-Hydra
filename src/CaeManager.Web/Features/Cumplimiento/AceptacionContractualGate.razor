@@ -94,6 +94,8 @@ else if (_pendientes.Count > 0)
     private bool _aceptando;
     private bool _errorConsulta;
     private bool _consultada;
+    // Resuelta al empezar: al desecharse en el prerenderizado, el ámbito de la petición ya está cerrado y no da servicios.
+    private VentanasObligatorias? _ventanas;
     private bool _consultando;
     private string? _error;
     private string? _ip;
@@ -117,6 +119,8 @@ else if (_pendientes.Count > 0)
 
     protected override async Task OnInitializedAsync()
     {
+        _ventanas = Servicios.GetService<VentanasObligatorias>();
+        _ventanas?.Marcar(this, true);
         // Primero el oyente y después la consulta, como SuscripcionMensajesDelTenantActual: al revés, una retirada
         // entre las dos dejaría lo leído del Tenant retirado sin nadie que lo corrigiera (revisión Codex, PR #2270).
         var generacion = _generacion;
@@ -191,7 +195,7 @@ else if (_pendientes.Count > 0)
 
     /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
     protected override void OnAfterRender(bool firstRender) =>
-        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, !_consultada || _errorConsulta || _pendientes.Count > 0);
+        _ventanas?.Marcar(this, !_consultada || _errorConsulta || _pendientes.Count > 0);
 
     private string? IpDeLaPeticion()
     {
@@ -230,7 +234,7 @@ else if (_pendientes.Count > 0)
 
     public void Dispose()
     {
-        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, false);
+        _ventanas?.Marcar(this, false);
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
         _persistencia.Dispose();
@@ -248,6 +252,8 @@ else if (_pendientes.Count > 0)
         _marcados.Clear();
         _facultades = false;
         _error = null;
+        // Hasta saber qué le falta al Tenant nuevo cuenta como abierta; el pintado siguiente dice en qué queda.
+        _ventanas?.Marcar(this, true);
         try
         {
             var pendientes = await Mediator.Send(new ObtenerAceptacionesContractualesPendientesQuery());
@@ -308,7 +314,7 @@ else if (_pendientes.Count > 0)
                     _pendientes = actuales;
                     _marcados.Clear();
                     _facultades = false;
-                    }
+                }
                 return;
             }
 

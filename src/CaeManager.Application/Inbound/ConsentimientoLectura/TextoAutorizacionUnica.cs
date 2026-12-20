@@ -83,8 +83,9 @@ public sealed class TextoAutorizacionUnica
 /// <remarks>
 /// Staging y producción se ejecutan los dos como <c>Production</c>, así que el entorno no los distingue: lo hace
 /// <see cref="ClaveDespliegue"/>, escrito literal en el Compose de cada uno, donde gana a lo que traiga su fichero de entorno.
-/// Con «produccion» está siempre cerrada, aunque alguien copie la opción de staging o arranque como Development; sin
-/// identificador, con otro o con dos distintos a la vez, también. Aprobar el texto no la abre: abrir producción es un cambio expreso de esta regla (B9-1).
+/// Con «produccion», o con dos valores distintos a la vez, está siempre cerrada, aunque alguien copie la opción de staging o
+/// arranque como Development. Sin identificador, o con otro, solo se abre en Development. Aprobar el texto no la abre: abrir
+/// producción es un cambio expreso de esta regla (B9-1).
 /// </remarks>
 public sealed class DisponibilidadAutorizacionUnica(string entorno, Func<string?> leerOpcion, Func<string?> leerDespliegue)
 {

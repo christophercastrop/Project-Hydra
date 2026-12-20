@@ -36,6 +36,8 @@ public sealed class InboundTenantTecTests : BunitContext
 
     public InboundTenantTecTests()
     {
+        // Sin ninguna ventana por delante, el aviso de contrato sale en cuanto llega su lectura.
+        Services.AddScoped(_ => new CaeManager.Web.Features.Cumplimiento.VentanasObligatorias(null!));
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddScoped<AvisoAutorizacionUnica>();

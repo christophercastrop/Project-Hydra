@@ -42,14 +42,15 @@ internal static class AutoridadAutorizacionUnica
     /// <summary>
     /// La regla de <see cref="GateComercialTenantBehavior{TRequest,TResponse}"/> para el propio Tenant, otra vez y después del
     /// candado: entre aquel control y este punto el Tenant propietario pudo quedar suspendido o en solo lectura.
+    /// Sin la excepción de aquel control para el Tenant de TALVEG, que no es una Empresa contratista y aquí no tiene nada que dar.
     /// </summary>
     public static async Task<Error?> BloqueoDeEscrituraAsync(
         ITenantsQueryContext tenants, Guid tenantId, CancellationToken cancellationToken)
     {
         var tenant = await tenants.Tenants
             .Where(t => t.Id == tenantId)
-            .Select(t => new { t.EsPlataforma, t.Estado, t.EstadoComercial })
+            .Select(t => new { t.Estado, t.EstadoComercial })
             .SingleOrDefaultAsync(cancellationToken);
-        return tenant is null || tenant.EsPlataforma ? null : BloqueoEscrituraPorEstadoTenant.ErrorDe(tenant.Estado, tenant.EstadoComercial);
+        return tenant is null ? null : BloqueoEscrituraPorEstadoTenant.ErrorDe(tenant.Estado, tenant.EstadoComercial);
     }
 }

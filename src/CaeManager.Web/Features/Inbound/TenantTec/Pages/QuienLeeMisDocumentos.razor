@@ -346,7 +346,10 @@
             return;
         _dialogoAutorizacion = null;
         _errorAccion = _confirmacion = _confirmacionRetirada = null;
-        await CargarAsync();
+        var carga = CargarAsync();
+        // Ya, y no al terminar: mientras lee no puede seguir ofreciendo lo de antes.
+        StateHasChanged();
+        await carga;
         if (!_desechado)
             StateHasChanged();
     });
@@ -379,7 +382,7 @@
             if (carga != _cargas)
                 return;
             _panorama = panorama;
-            if (_panorama is not { TieneCuentaPropiaAdministradora: true })
+            if (_panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: not null })
             {
                 _dialogoAutorizacion = null;
             }
@@ -529,7 +532,7 @@
 
     private void AbrirAutorizacion()
     {
-        if (_enviando)
+        if (_enviando || _cargando)
             return;
 
         _errorAccion = null;

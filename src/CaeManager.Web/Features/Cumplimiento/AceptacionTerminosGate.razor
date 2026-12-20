@@ -50,6 +50,8 @@
 @code {
     private bool _debeAceptar;
     private bool _consultada;
+    // Resuelta al empezar: al desecharse en el prerenderizado, el ámbito de la petición ya está cerrado y no da servicios.
+    private VentanasObligatorias? _ventanas;
     private bool _marcado;
     private bool _aceptando;
     private string? _error;
@@ -66,6 +68,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _ventanas = Servicios.GetService<VentanasObligatorias>();
+        _ventanas?.Marcar(this, true);
         try
         {
             var usuario = Servicios.GetService<ICurrentUserService>() is { } actual
@@ -122,11 +126,11 @@
 
     /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
     protected override void OnAfterRender(bool firstRender) =>
-        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, !_consultada || _debeAceptar);
+        _ventanas?.Marcar(this, !_consultada || _debeAceptar);
 
     public void Dispose()
     {
-        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, false);
+        _ventanas?.Marcar(this, false);
         _persistencia.Dispose();
     }
 

@@ -192,6 +192,23 @@ public class PrimerAccesoTecGateTests : BunitContext
     }
 
     [Fact]
+    public void Al_retirarse_la_seleccion_espera_a_que_la_contractual_vuelva_a_consultar()
+    {
+        // Mutante: no contar como abierta la ventana que está releyendo lo del Tenant nuevo.
+        var tenant = new TenantConAviso();
+        Services.AddSingleton<ITenantActual>(tenant);
+        var cut = RenderEntrada();
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle());
+        var enVuelo = _mediador.ContractualEnVuelo = new TaskCompletionSource<IReadOnlyList<DocumentoContractualPendienteDto>>();
+
+        tenant.Retirar();
+        cut.WaitForAssertion(() => Dialogos(cut).Should().BeEmpty());
+        enVuelo.SetException(new InvalidOperationException("base caída"));
+
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().NotContain("Autorización única"));
+    }
+
+    [Fact]
     public void Si_una_obligatoria_se_abre_despues_se_oculta_hasta_que_se_cierre()
     {
         var cut = Render<PrimerAccesoTecGate>();
@@ -235,6 +252,124 @@ public class PrimerAccesoTecGateTests : BunitContext
             pagina.Find(".ql-autorizacion").TextContent.Should().NotContain("Sin conceder");
             pagina.FindAll(".ql-autorizacion button").Select(b => b.TextContent.Trim()).Should().Equal("Revocar la autorización única");
         });
+    }
+
+    [Fact]
+    public void Mientras_relee_no_deja_abrir_la_autorizacion_con_los_datos_de_antes()
+    {
+        // Mutantes: repintar solo al terminar, o dejar abrir el diálogo durante la lectura.
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+        var pagina = Render<QuienLeeMisDocumentos>();
+        var autorizar = pagina.FindComponents<Boton>().Single(b => b.Markup.Contains("Autorizar")).Instance.OnClick;
+        var segunda = _mediador.QuienLeeEnVuelo = new TaskCompletionSource<QuienLeeDto>();
+
+        Services.GetRequiredService<AvisoAutorizacionUnica>().Avisar();
+
+        pagina.FindAll(".ql-autorizacion button").Should().BeEmpty("está leyendo");
+        // El clic que el navegador mandó antes de enterarse.
+        pagina.InvokeAsync(() => autorizar.InvokeAsync());
+        pagina.FindAll("[role=dialog]").Should().BeEmpty("lo que enseñaría es de la lectura anterior");
+        pagina.InvokeAsync(() => segunda.SetResult(MediatorFalso.Panorama(concedida: true)));
+        pagina.WaitForAssertion(() => pagina.Find(".ql-autorizacion").TextContent.Should().NotContain("Sin conceder"));
+        pagina.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("la autorización", "cerrar")]
+    [InlineData("la autorización", "continuar")]
+    [InlineData("el contrato", "cerrar")]
+    [InlineData("el contrato", "continuar")]
+    public void En_Inicio_sale_primero_la_autorizacion_y_al_cerrarla_la_confirmacion_del_Cliente(string primeroResponde, string como)
+    {
+        // Mutante: que cada una se abra cuando llega su consulta; con las dos pendientes se veían a la vez.
+        var contratos = new AvisosFalsos();
+        Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
+        var acceso = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        var cut = RenderInicio();
+
+        if (primeroResponde == "la autorización")
+        {
+            cut.InvokeAsync(() => acceso.SetResult(Pendiente));
+            cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle());
+            cut.InvokeAsync(contratos.Responder);
+        }
+        else
+        {
+            cut.InvokeAsync(contratos.Responder);
+            cut.Render();
+            Dialogos(cut).Should().BeEmpty("todavía no se sabe si hay que ofrecer la autorización");
+            cut.InvokeAsync(() => acceso.SetResult(Pendiente));
+        }
+
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Autorización única"));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == (como == "cerrar" ? "Decidir más tarde" : "Continuar sin autorizar")).Click();
+
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba")
+            .And.NotContain("Autorización única"));
+    }
+
+    [Theory]
+    [InlineData("falla")]
+    [InlineData("no le toca")]
+    public void Si_la_autorizacion_no_sale_el_aviso_de_contrato_no_se_queda_esperando(string caso)
+    {
+        // Mutante: no ceder el turno cuando la consulta falla.
+        var contratos = new AvisosFalsos();
+        Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
+        var acceso = _mediador.PrimerAccesoEnVuelo = new TaskCompletionSource<PrimerAccesoTecDto?>();
+        var cut = RenderInicio();
+        cut.InvokeAsync(contratos.Responder);
+        cut.Render();
+        Dialogos(cut).Should().BeEmpty();
+
+        if (caso == "falla")
+            acceso.SetException(new InvalidOperationException("base caída"));
+        else
+            acceso.SetResult(null);
+
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba"));
+    }
+
+    [Fact]
+    public void Reserva_el_turno_al_montarse_y_no_despues_de_pintarse()
+    {
+        // Mutante: marcarlo solo tras el primer pintado. Al prerenderizar no hay «después», y el aviso saldría en ese HTML.
+        Render(b =>
+        {
+            b.OpenComponent<PrimerAccesoTecGate>(0);
+            b.CloseComponent();
+            b.OpenComponent<Sonda>(1);
+            b.AddAttribute(2, nameof(Sonda.AlMontarse), (Action)(() => _obligatorias.HayAlguna.Should().BeTrue()));
+            b.CloseComponent();
+        }).FindComponent<Sonda>().Instance.Montada.Should().BeTrue();
+    }
+
+    private sealed class Sonda : ComponentBase
+    {
+        [Parameter] public Action AlMontarse { get; set; } = () => { };
+        public bool Montada { get; private set; }
+        protected override void OnInitialized()
+        {
+            AlMontarse();
+            Montada = true;
+        }
+    }
+
+    [Fact]
+    public void El_aviso_de_contrato_espera_tambien_a_las_obligatorias()
+    {
+        var contratos = new AvisosFalsos();
+        Services.AddSingleton<IAvisoContratoTenantTec>(contratos);
+        _mediador.Pendiente = null;
+        _obligatorias.Marcar(this, abierta: true);
+        var cut = RenderInicio();
+        cut.InvokeAsync(contratos.Responder);
+        cut.Render();
+        Dialogos(cut).Should().BeEmpty();
+
+        _obligatorias.Marcar(this, abierta: false);
+
+        cut.WaitForAssertion(() => Dialogos(cut).Should().ContainSingle().Which.Should().Contain("Cliente de prueba"));
     }
 
     [Fact]
@@ -393,6 +528,25 @@ public class PrimerAccesoTecGateTests : BunitContext
         b.CloseComponent();
     });
 
+    /// <summary>La ventana del primer acceso y, en la página, el aviso de contrato nuevo.</summary>
+    private IRenderedComponent<Bunit.Rendering.ContainerFragment> RenderInicio() => Render(b =>
+    {
+        b.OpenComponent<AvisoContratoNuevoAlInicio>(0);
+        b.CloseComponent();
+        b.OpenComponent<PrimerAccesoTecGate>(1);
+        b.CloseComponent();
+    });
+
+    private sealed class AvisosFalsos : IAvisoContratoTenantTec
+    {
+        private readonly TaskCompletionSource<IReadOnlyList<AvisoContratoTec>> _lectura = new();
+        public bool Disponible => true;
+        public void Responder() => _lectura.SetResult([new AvisoContratoTec(Guid.NewGuid(), "Cliente de prueba", "CP", null, null, 1,
+            null, null, null, null, [new CentroAvisoTec("Planta", null, null, null, [], PendienteDeConfirmar: true)], null, null, TienePendientes: true)]);
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => _lectura.Task;
+        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => Task.FromResult(ResultadoAccionTec.Hecho);
+    }
+
     private static List<string> Dialogos(IRenderedComponent<Bunit.Rendering.ContainerFragment> cut) =>
         cut.FindAll("[role=dialog], [role=alertdialog]").Select(d => d.TextContent).ToList();
 
@@ -417,6 +571,8 @@ public class PrimerAccesoTecGateTests : BunitContext
         public bool DebeAceptarTerminos { get; set; }
         public IReadOnlyList<DocumentoContractualPendienteDto> Contractuales { get; set; } = [];
         public bool FallaLaConsulta { get; set; }
+        /// <summary>Si se fija, la primera consulta del primer acceso espera a que la prueba la complete.</summary>
+        public TaskCompletionSource<PrimerAccesoTecDto?>? PrimerAccesoEnVuelo { get; set; }
         /// <summary>Cuántas de las primeras consultas contractuales lanzan.</summary>
         public int FallosContractuales { get; set; }
         /// <summary>Si se fija, la primera consulta contractual espera a que la prueba la complete.</summary>
@@ -437,6 +593,11 @@ public class PrimerAccesoTecGateTests : BunitContext
             switch (request)
             {
                 case ObtenerPrimerAccesoTecQuery:
+                    if (PrimerAccesoEnVuelo is { } acceso)
+                    {
+                        PrimerAccesoEnVuelo = null;
+                        return TrasLeer<TResponse, PrimerAccesoTecDto?>(acceso.Task);
+                    }
                     respuesta = FallaLaConsulta ? throw new InvalidOperationException("base caída") : Pendiente;
                     break;
                 case ObtenerEstadoAceptacionTerminosQuery:

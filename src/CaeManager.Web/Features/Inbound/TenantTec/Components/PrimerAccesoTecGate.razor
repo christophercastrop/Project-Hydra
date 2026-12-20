@@ -6,6 +6,8 @@
     A quién se le enseña lo decide ObtenerPrimerAccesoTecQuery; aquí no hay ninguna comprobación de autoridad, y cada Command
     la repite al guardar. Sale después de las dos ventanas obligatorias (términos personales y documentos contractuales), aunque
     no haya ninguna pendiente: son decisiones distintas. Si una se abre después, esta se oculta hasta que se cierre.
+    Y va antes que los avisos de la página, como el de contrato nuevo del Inicio: mientras consulta o está abierta, cuenta
+    en el turno (VentanasObligatorias) y ellos esperan. Si la consulta falla, deja de contar.
 
     Se consulta al montarse, en cada navegación (una organización puede acreditarse con la sesión abierta), al cerrarse una
     ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
@@ -35,7 +37,7 @@
 @inject AvisoAutorizacionUnica Aviso
 @inject ILogger<PrimerAccesoTecGate> Registro
 
-@if (_pendiente is { } pendiente && !Obligatorias.HayAbierta)
+@if (_pendiente is { } pendiente && !Obligatorias.HayObligatoria)
 {
     <AutorizacionUnicaDialogo Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
                               MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
@@ -51,6 +53,9 @@
     private bool _desechado;
     // Sube con cada consulta: una anterior que tarda no pisa lo que ya leyó la siguiente.
     private int _generacion;
+    // Falta saber si hay algo que ofrecer: desde que se monta y en cada consulta, hasta que la última responde o falla.
+    private bool _porSaber = true;
+    private bool _habiaObligatoria;
     private IAvisoSeleccionRetirada? _avisoRetirada;
 
     protected override void OnInitialized()
@@ -59,21 +64,37 @@
         _avisoRetirada = Servicios.GetService<ITenantActual>() as IAvisoSeleccionRetirada;
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
-        Obligatorias.Cambio += AlCambiarUnaObligatoria;
+        _habiaObligatoria = Obligatorias.HayObligatoria;
+        Obligatorias.Cambio += AlCambiarLasVentanas;
+        Obligatorias.Marcar(this, abierta: true, obligatoria: false);
     }
 
     // En el circuito y no al prerenderizar: la ventana no bloquea nada, así que no retrasa la primera pintura de la página.
     protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? ConsultarAsync() : Task.CompletedTask;
 
+    /// <summary>Tras pintarse, para ceder el turno solo cuando ya no está en pantalla.</summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_desechado)
+            Obligatorias.Marcar(this, _porSaber || _pendiente is not null, obligatoria: false);
+    }
+
     private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(ConsultarAsync);
 
-    private void AlCambiarUnaObligatoria() => _ = InvokeAsync(() =>
+    private void AlCambiarLasVentanas()
     {
-        if (_desechado)
-            return Task.CompletedTask;
-        StateHasChanged();
-        return ConsultarAsync();
-    });
+        // También avisa de sí misma: solo cuenta que se abra la primera obligatoria o se cierre la última.
+        if (Obligatorias.HayObligatoria == _habiaObligatoria)
+            return;
+        _habiaObligatoria = !_habiaObligatoria;
+        _ = InvokeAsync(() =>
+        {
+            if (_desechado)
+                return Task.CompletedTask;
+            StateHasChanged();
+            return ConsultarAsync();
+        });
+    }
 
     private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
     {
@@ -86,8 +107,13 @@
 
     private async Task ConsultarAsync()
     {
+        if (_cerrada || _enviando || _desechado)
+            return;
+
+        _porSaber = true;
+        Obligatorias.Marcar(this, abierta: true, obligatoria: false);
         // Con una obligatoria abierta no se pregunta: al cerrarse vuelve a entrar aquí.
-        if (_cerrada || _enviando || _desechado || Obligatorias.HayAbierta)
+        if (Obligatorias.HayObligatoria)
             return;
 
         var generacion = ++_generacion;
@@ -96,7 +122,7 @@
         {
             pendiente = await Mediator.Send(new ObtenerPrimerAccesoTecQuery());
             // Las dos obligatorias van antes; su consulta solo se hace a quien tendría algo que ver aquí.
-            if (pendiente is not null && await Obligatorias.QuedaAlgunaAsync())
+            if (pendiente is not null && await Obligatorias.QuedaAlgunaObligatoriaAsync())
                 pendiente = null;
         }
         catch (Exception ex)
@@ -107,6 +133,7 @@
 
         if (generacion != _generacion || _cerrada || _desechado)
             return;
+        _porSaber = false;
         _pendiente = pendiente;
         if (pendiente is null)
             _error = null;
@@ -119,6 +146,7 @@
         if (visible || _enviando)
             return;
         _cerrada = true;
+        _porSaber = false;
         _pendiente = null;
         _error = null;
     }
@@ -138,6 +166,7 @@
         _error = null;
         // Una consulta en vuelo leyó antes de esta respuesta.
         _generacion++;
+        _porSaber = false;
         Result? resultado;
         try
         {
@@ -213,6 +242,7 @@
         Navegacion.LocationChanged -= AlNavegar;
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
-        Obligatorias.Cambio -= AlCambiarUnaObligatoria;
+        Obligatorias.Cambio -= AlCambiarLasVentanas;
+        Obligatorias.Marcar(this, abierta: false, obligatoria: false);
     }
 }

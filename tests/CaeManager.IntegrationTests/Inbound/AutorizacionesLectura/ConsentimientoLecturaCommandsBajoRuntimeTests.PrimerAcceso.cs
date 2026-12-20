@@ -86,13 +86,16 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         var revocar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
         (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(revocar, default))).EsExitoso.Should().BeTrue();
         await NoLeeAsync("control: sin permiso vigente");
+        await PrepararOtroTecAsync();
+        (await VentanaAsync(_otroTec.Id, _usuarioOtroTec)).Should().NotBeNull("control: a quien no respondió sí se le ofrece");
         await SqlPropietarioAsync($"""
             INSERT INTO public."ConsentimientosLecturaDocumental" ("Id", "TenantId", "OtorgadoPorUsuarioId", "OtorgadoEnUtc", "VersionTexto")
-            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_usuarioTec}', now(), 'AU-TEC 0.1')
+            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_usuarioTec}', now(), 'AU-TEC 0.1'),
+                   ('{Guid.NewGuid()}', '{_otroTec.Id}', '{_usuarioOtroTec}', now(), 'AU-TEC 0.1')
             """);
 
         await LeeAsync("el permiso vale hasta que se quita, sea cual sea su versión");
-        (await VentanaAsync(_tec.Id, _usuarioTec)).Should().BeNull("con un permiso vigente no se vuelve a pedir");
+        (await VentanaAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeNull("con un permiso vigente no se vuelve a pedir");
         (await ConsentimientosAsync(_tec.Id)).Where(c => !c.Revocado).Should().Equal(("AU-TEC 0.1", false));
     }
 
