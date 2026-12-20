@@ -11,10 +11,14 @@ public record EliminarEmpresaCommand(Guid Id) : ICommand;
 
 public class EliminarEmpresaCommandHandler(
     IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService, ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarEmpresaCommand, Result>
 {
-    public async Task<Result> Handle(EliminarEmpresaCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(EliminarEmpresaCommand request, CancellationToken cancellationToken) =>
+        BajaDeEmpresaPropia.EjecutarAsync(
+            [request.Id], repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+
+    private async Task<Result> EliminarAsync(EliminarEmpresaCommand request, CancellationToken cancellationToken)
     {
         var empresa = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Defensa en profundidad (REC-149): inalcanzable para el rol Cliente
@@ -27,6 +31,9 @@ public class EliminarEmpresaCommandHandler(
             return Result.Fallo(Error.Crear(
                 "Empresa.TieneTrabajadores",
                 "No puedes eliminar una empresa con trabajadores. Da de baja a sus trabajadores primero."));
+
+        if (await BajaDeEmpresaPropia.TieneCentrosAsync(empresa, repositorio, cancellationToken))
+            return Result.Fallo(BajaDeEmpresaPropia.TieneCentros);
 
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

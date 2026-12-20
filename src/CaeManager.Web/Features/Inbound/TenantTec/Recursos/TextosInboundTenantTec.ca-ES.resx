@@ -54,9 +54,6 @@
   <data name="AvNotaC" xml:space="preserve">
     <value> En confirmar, també acceptes els seus contractes pendents, i els següents quedaran actius sols. Pots fer-ho aquí o a </value>
   </data>
-  <data name="AvPendiente" xml:space="preserve">
-    <value>Pendent de confirmar</value>
-  </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisits</value>
   </data>
@@ -991,10 +988,13 @@
     <value>pots canviar la decisió</value>
   </data>
   <data name="McConfirmarCliente" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Confirmar el Client i acceptar els seus contractes pendents</value>
   </data>
   <data name="McAceptarContrato" xml:space="preserve">
-    <value>Confirmar</value>
+    <value>Acceptar el contracte</value>
+  </data>
+  <data name="McAceptacionIncierta" xml:space="preserve">
+    <value>No sabem si s'ha acceptat. Torna a carregar la pàgina per comprovar-ho.</value>
   </data>
   <data name="McConfirmaAntes" xml:space="preserve">
     <value>Confirma abans el Client</value>
@@ -1069,7 +1069,7 @@
     <value>Només un Administrador amb compte en aquesta Empresa contractista pot confirmar Clients i acceptar contractes d&apos;accés. Qui la gestiona des d&apos;una altra organització veu la llista sense poder decidir.</value>
   </data>
   <data name="McAceptarTitulo" xml:space="preserve">
-    <value>Vols confirmar el contracte d’accés de {0}?</value>
+    <value>Vols acceptar el contracte d’accés de {0}?</value>
   </data>
   <data name="McAceptarMensaje" xml:space="preserve">
     <value>El contracte passa a Actiu. Després hi podràs assignar Treballadors.</value>

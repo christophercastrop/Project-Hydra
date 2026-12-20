@@ -43,6 +43,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcc
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
@@ -439,6 +440,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(MaterializarVeredictosInboundCommand)] = "Procesa los veredictos vencidos sin recibir identificadores.",
         [typeof(DarConsentimientoLecturaCommand)] = "Recibe la versión del texto del consentimiento.",
         [typeof(ContinuarSinAutorizarLecturaCommand)] = "Recibe la versión del texto y la Empresa propia que se mostraron.",
+        [typeof(CrearCentroPropioCommand)] = "Alta de un Centro del Tenant activo sobre su única Empresa propia, sin recibir identificadores.",
         [typeof(DarDeAltaEmpresaContratistaCommand)] = "Alta por CIF y razón social.",
         [typeof(ImportarEmpresasContratistasCommand)] = "Importa filas de Empresas por CIF.",
         [typeof(RegistrarEntradaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",

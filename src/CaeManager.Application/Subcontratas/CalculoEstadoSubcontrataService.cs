@@ -233,7 +233,7 @@ public class CalculoEstadoSubcontrataService(
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
         var nombrePorTipo = tiposCandidatos.ToDictionary(t => t.Id, t => t.Nombre);
 
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

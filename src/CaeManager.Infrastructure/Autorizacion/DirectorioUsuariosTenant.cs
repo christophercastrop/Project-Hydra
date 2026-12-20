@@ -420,7 +420,8 @@ public class DirectorioUsuariosTenant(
 
             var rolesDelegados = await ObtenerRolesDeOperadoresDelegadosAsync(tenantId, cancellationToken);
 
-            return await userManager.Users
+            // Sin seguimiento: si otra persona desactiva la cuenta o cambia su doble factor, el circuito abierto lo ve al releer.
+            return await userManager.Users.AsNoTracking()
                 .Where(u => u.TenantId == tenantId || rolesDelegados.Keys.Contains(u.Id))
                 .OrderBy(u => u.Email)
                 .ToListAsync(cancellationToken);

@@ -21,7 +21,8 @@ public class EliminarEmpresasIdsEliminadosTests
         var repositorio = new EmpresaRepositorioFalso();
         repositorio.Agregar(existente);
         var handler = new EliminarEmpresasCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarEmpresasCommand([existente.Id, Guid.NewGuid()]), CancellationToken.None);
 

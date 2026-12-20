@@ -1,5 +1,6 @@
 using CaeManager.Application.Clientes.Commands.EliminarClientes;
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -19,10 +20,15 @@ public class EliminarSubcontratasCommandValidator : AbstractValidator<EliminarSu
 
 public class EliminarSubcontratasCommandHandler(
     IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService, ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarSubcontratasCommand, Result<ResultadoEliminacionLoteDto>>
 {
-    public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarSubcontratasCommand request, CancellationToken cancellationToken)
+    public Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarSubcontratasCommand request, CancellationToken cancellationToken) =>
+        BajaDeEmpresaPropia.EjecutarLoteAsync(
+            request.Ids, repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+
+    private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(
+        EliminarSubcontratasCommand request, CancellationToken cancellationToken)
     {
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
@@ -43,6 +49,12 @@ public class EliminarSubcontratasCommandHandler(
             if (await repositorio.TieneTrabajadoresComoSubcontrataAsync(id, cancellationToken))
             {
                 errores.Add($"{subcontrata.RazonSocial}: tiene trabajadores.");
+                continue;
+            }
+
+            if (await BajaDeEmpresaPropia.TieneCentrosAsync(subcontrata, repositorio, cancellationToken))
+            {
+                errores.Add($"{subcontrata.RazonSocial}: tiene centros activos.");
                 continue;
             }
 

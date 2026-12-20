@@ -231,7 +231,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         await using var contextoRestaurar = CrearContexto(_tenant);
         var handler = new RestaurarCentroCommandHandler(
-            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoRestaurar), new InvalidadorAlcanceInerte());
+            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoRestaurar), new InvalidadorAlcanceInerte(), contextoRestaurar, new LimiteEmpresaPropiaSinAplicar());
 
         var resultado = await handler.Handle(new RestaurarCentroCommand(centroId), CancellationToken.None);
 
@@ -302,7 +302,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         {
             var alcance = AlcanceDelGestor(contexto, UsuarioGestor(gestor), tenant);
             return new RestaurarCentroCommandHandler(contexto, tenant, alcance, contexto,
-                AltaAcreditacionesDePrueba.Con(contexto), new SerializacionAltasSinBloqueo(), new CentroRepository(contexto), alcance);
+                AltaAcreditacionesDePrueba.Con(contexto), new SerializacionAltasSinBloqueo(), new CentroRepository(contexto), alcance, contexto, new LimiteEmpresaPropiaSinAplicar());
         }
     }
 
@@ -350,7 +350,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
             .Should().Be(0, "mientras el Centro está eliminado, la regla A-1 no lo ve");
         var handler = new RestaurarCentroCommandHandler(
             contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), contextoRestaurar,
-            AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoRestaurar), new InvalidadorAlcanceInerte());
+            AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoRestaurar), new InvalidadorAlcanceInerte(), contextoRestaurar, new LimiteEmpresaPropiaSinAplicar());
 
         var resultado = await handler.Handle(new RestaurarCentroCommand(centroId), CancellationToken.None);
 
@@ -389,7 +389,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using var contextoRestaurar = CrearContexto(_tenant);
         var alcance = new AlcanceDatosServiceFalso(clienteIds: [Guid.NewGuid()]);
         var handler = new RestaurarCentroCommandHandler(
-            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, alcance, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoRestaurar), new InvalidadorAlcanceInerte());
+            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, alcance, contextoRestaurar, AltaAcreditacionesDePrueba.Con(contextoRestaurar), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoRestaurar), new InvalidadorAlcanceInerte(), contextoRestaurar, new LimiteEmpresaPropiaSinAplicar());
 
         var resultado = await handler.Handle(new RestaurarCentroCommand(centroId), CancellationToken.None);
 
@@ -420,7 +420,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         await using var contextoAtacante = CrearContexto(_otroTenant);
         var handler = new RestaurarCentroCommandHandler(
-            contextoAtacante, new TenantActualAmbiental { TenantId = _otroTenant }, new AlcanceDatosServiceFalso(), contextoAtacante, AltaAcreditacionesDePrueba.Con(contextoAtacante), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoAtacante), new InvalidadorAlcanceInerte());
+            contextoAtacante, new TenantActualAmbiental { TenantId = _otroTenant }, new AlcanceDatosServiceFalso(), contextoAtacante, AltaAcreditacionesDePrueba.Con(contextoAtacante), new SerializacionAltasSinBloqueo(), new CentroRepository(contextoAtacante), new InvalidadorAlcanceInerte(), contextoAtacante, new LimiteEmpresaPropiaSinAplicar());
 
         var resultado = await handler.Handle(new RestaurarCentroCommand(centroId), CancellationToken.None);
 

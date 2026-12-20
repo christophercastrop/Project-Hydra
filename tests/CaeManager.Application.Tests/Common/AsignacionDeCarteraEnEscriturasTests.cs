@@ -198,7 +198,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         await alcance.TieneAccesoTotalAsync();
         var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa { AlTomarElCandado = () => alcance.Revocar() };
         var handler = new CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommandHandler(
-            consultas, new TenantActualFijo(centro.TenantId), alcance, unitOfWork, altas, serializacion, centros, alcance);
+            consultas, new TenantActualFijo(centro.TenantId), alcance, unitOfWork, altas, serializacion, centros, alcance,
+            new EmpresasQueryContextFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
 
         var resultado = await handler.Handle(
             new CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommand(centro.Id), CancellationToken.None);
@@ -270,7 +271,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         var handler = new RestaurarCentroCommandHandler(
             new CentrosQueryContextFalso(), new TenantActualFijo(centro.TenantId), alcance, unitOfWork,
             new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(),
-            centros, new InvalidadorAlcanceInerte());
+            centros, new InvalidadorAlcanceInerte(), new EmpresasQueryContextFalso(),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
         return (handler, centro, unitOfWork);
     }
 
