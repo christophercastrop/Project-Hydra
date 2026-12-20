@@ -118,23 +118,16 @@ public sealed record QuienLeeDto(
 /// su nombre, su estado de lectura efectivo, su revocación, la confirmación del par, sus contratos, sus Trabajadores
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
 /// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
-<<<<<<< HEAD
 /// panorama. El registro de aperturas y las acciones requieren cuenta administradora del propio Tenant TEC.
 /// Los comandos comprueban su propia autoridad.
-/// </summary>
-[AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerQuienLeeQuery : IRequest<QuienLeeDto?>
-{
-    public FiltroAperturas? Registro { get; init; }
-}
-=======
-/// panorama. La cuenta propia solo condiciona las acciones que se ofrecen. Los comandos comprueban su propia autoridad.
 /// Con SoloEntrega solo se consultan los datos necesarios para determinar la lectura vigente por contrato.
 /// No se proyectan acciones, nombres de usuarios, recuentos de Trabajadores ni últimas lecturas.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerQuienLeeQuery(bool SoloEntrega = false) : IRequest<QuienLeeDto?>;
->>>>>>> origin/inbound/refresco-pantallas-tec
+public record ObtenerQuienLeeQuery(bool SoloEntrega = false) : IRequest<QuienLeeDto?>
+{
+    public FiltroAperturas? Registro { get; init; }
+}
 
 public class ObtenerQuienLeeQueryHandler(
     IConsentimientoLecturaQueryContext contexto,
@@ -167,13 +160,13 @@ public class ObtenerQuienLeeQueryHandler(
             .ToListAsync(cancellationToken);
 
         // El panorama y cada página del registro comparten el mismo conjunto de Tenants TCE.
-        var conRelacionPropia = await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
+        var conRelacionPropia = request.SoloEntrega ? [] : await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
         var idsTenantsTce = contratos.Select(c => c.TenantTceId)
             .Union(revocaciones.Select(r => r.TenantTceId))
             .Union(conRelacionPropia);
 
         // Proyección de B9-2 para las dos pantallas. El rol efectivo también puede venir de un Operador CAE externo.
-        var tieneCuentaPropiaAdministradora = await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+        var tieneCuentaPropiaAdministradora = !request.SoloEntrega && await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
             currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 
         RegistroAperturasDto? registro = null;
@@ -235,15 +228,7 @@ public class ObtenerQuienLeeQueryHandler(
             otorgadoPor = nombres.GetValueOrDefault(consentimiento.OtorgadoPorUsuarioId);
         }
 
-<<<<<<< HEAD
         var tenantsTce = idsTenantsTce
-=======
-        // La relación propia permite revocar. Solo los contratos visibles aportan nombre, Centros y Trabajadores.
-        var conRelacionPropia = request.SoloEntrega ? [] : await contexto.TenantsTceConRelacionPropia().ToListAsync(cancellationToken);
-        var tenantsTce = contratos.Select(c => c.TenantTceId)
-            .Union(revocaciones.Select(r => r.TenantTceId))
-            .Union(conRelacionPropia)
->>>>>>> origin/inbound/refresco-pantallas-tec
             .Select(tenantTceId =>
             {
                 var suyos = contratos.Where(c => c.TenantTceId == tenantTceId).ToList();
@@ -282,13 +267,6 @@ public class ObtenerQuienLeeQueryHandler(
             .OrderBy(t => t.Nombre is null).ThenBy(t => t.Nombre, StringComparer.CurrentCulture).ThenBy(t => t.TenantTceId)
             .ToList();
 
-<<<<<<< HEAD
-=======
-        // Proyección de B9-2 para las dos pantallas. El rol efectivo también puede venir de un Operador CAE externo.
-        var tieneCuentaPropiaAdministradora = !request.SoloEntrega && await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
-            currentUserService, tenantActual, administradorDelTenant, cancellationToken);
-
->>>>>>> origin/inbound/refresco-pantallas-tec
         var concesionAbierta = tieneCuentaPropiaAdministradora && consentimiento is null && publicacion?.Disponible == true;
         var autorizante = concesionAbierta
             ? await EmpresaAutorizanteTec.ResolverAsync(contexto, cancellationToken)

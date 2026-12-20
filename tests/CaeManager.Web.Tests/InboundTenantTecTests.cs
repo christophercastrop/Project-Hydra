@@ -69,24 +69,28 @@ public sealed class InboundTenantTecTests : BunitContext
 
     private sealed class RequerimientosDoble(bool disponible, IReadOnlyList<RequerimientoTec> datos) : IRequerimientosTenantTec
     {
-        public bool Disponible => disponible;
+        public int ConsultasDeDisponibilidad { get; private set; }
+
+        public bool Disponible
+        {
+            get
+            {
+                ConsultasDeDisponibilidad++;
+                return disponible;
+            }
+        }
 
         public IReadOnlyList<RequerimientoTec> Datos { get; set; } = datos;
 
         public Task<IReadOnlyList<RequerimientoTec>>? Lectura { get; set; }
 
-<<<<<<< HEAD
         public int Lecturas { get; private set; }
 
-        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default)
         {
             Lecturas++;
             return Lectura ?? Task.FromResult(Datos);
         }
-=======
-        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default) =>
-            Lectura ?? Task.FromResult(Datos);
->>>>>>> origin/inbound/refresco-pantallas-tec
     }
 
     private sealed class SubidaDoble(bool disponible, RespuestaSubidaTec respuesta) : ISubidaDocumentoTenantTec
@@ -532,10 +536,14 @@ public sealed class InboundTenantTecTests : BunitContext
         await cut.InvokeAsync(() => recargar.InvokeAsync());
         lista.Lecturas.Should().Be(2);
 
-        cut.Instance.Dispose();
-        await cut.InvokeAsync(() => recargar.InvokeAsync());
+        await DisposeComponentsAsync();
+        var renders = cut.RenderCount;
+        var consultas = lista.ConsultasDeDisponibilidad;
+        await Renderer.Dispatcher.InvokeAsync(() => recargar.InvokeAsync());
 
+        lista.ConsultasDeDisponibilidad.Should().Be(consultas, "el token cancelado impediría la lectura incluso si se iniciara la recarga");
         lista.Lecturas.Should().Be(2);
+        cut.RenderCount.Should().Be(renders);
     }
 
     [Theory]

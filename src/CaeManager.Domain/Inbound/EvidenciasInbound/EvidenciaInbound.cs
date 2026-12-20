@@ -116,12 +116,9 @@ public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
         ArchivoCopiado? archivo,
         Guid validadaPorUsuarioId,
         DateTime validadaEnUtc,
-<<<<<<< HEAD
-        VeredictoInbound? veredictoPrevio = null)
-=======
         DateTime? subidoEnUtc = null,
-        DateTime? corteRevalidacionEnUtc = null)
->>>>>>> origin/inbound/reincorporar-empresa-contratista
+        DateTime? corteRevalidacionEnUtc = null,
+        VeredictoInbound? veredictoPrevio = null)
     {
         if (corteRevalidacionEnUtc is { } corte && !(subidoEnUtc > corte))
             throw new ArgumentException("La revalidación exige una subida posterior al corte.", nameof(subidoEnUtc));

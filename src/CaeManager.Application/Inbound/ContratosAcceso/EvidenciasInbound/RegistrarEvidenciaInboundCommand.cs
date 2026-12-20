@@ -359,15 +359,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-<<<<<<< HEAD
-                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, veredicto);
+                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora,
+                        listado.SubidoUtc, vigente.Corte, veredictoPrevio: veredicto);
                     if (veredicto is null && request.Rechazo is { } rechazo)
                         evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, autor, ahora);
-=======
-                        soloConclusion, request.Conclusion, archivoCopiado, autor, ahora, listado.SubidoUtc, vigente.Corte);
-                    AplicarRechazo(evidencia, request.Rechazo, autor, ahora);
-                    veredicto?.Materializar(evidencia.Id, ahora);
->>>>>>> origin/inbound/reincorporar-empresa-contratista
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito(evidencia.Id);

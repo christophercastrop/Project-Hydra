@@ -298,7 +298,9 @@ public partial class ValidacionDocumento : IDisposable
         await CargarAsync();
     }
 
-    private async Task CargarAsync()
+    private Task CargarAsync() => CargarAsync(null);
+
+    private async Task CargarAsync(Action? alCargar)
     {
         _lectura?.Cancel();
         using var lectura = _lectura = new CancellationTokenSource();
@@ -362,7 +364,11 @@ public partial class ValidacionDocumento : IDisposable
             if (_lectura == lectura)
             {
                 _lectura = null;
-                if (!lectura.IsCancellationRequested && _avance is not { ReutilizarCola: true }) _cargando = false;
+                if (!lectura.IsCancellationRequested && _avance is not { ReutilizarCola: true })
+                {
+                    _cargando = false;
+                    if (!_desechada && !_error && _doc is not null) alCargar?.Invoke();
+                }
             }
         }
     }
@@ -519,14 +525,15 @@ public partial class ValidacionDocumento : IDisposable
 
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, string? textoEspecial)
     {
-        if (_enviando) return;
+        if (_enviando || _cargando || _desechada) return;
         _enviando = true;
-        _lectura?.Cancel();
+        var recargar = false;
         // El documento del veredicto se fija antes del await: si el Gestor CAE navega mientras la petición vuela, el veredicto
         // es de este documento y no del que tenga delante cuando vuelva.
         var documentoId = Id;
         try
         {
+            _lectura?.Cancel();
             var respuesta = await enviar();
             if (!respuesta.Disponible)
             {
@@ -536,16 +543,7 @@ public partial class ValidacionDocumento : IDisposable
 
             if (respuesta.Valor is not { } registrado)
             {
-                if (respuesta.EsConflicto && documentoId == Id)
-                {
-                    var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
-                    var generacion = _generacion;
-                    await CargarAsync();
-                    _enviando = false;
-                    if (_generacion == generacion + 1 && _doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
-                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
-                        (_modo, _motivo, _falta, _explicacion) = borrador;
-                }
+                recargar = respuesta.EsConflicto;
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
@@ -594,6 +592,16 @@ public partial class ValidacionDocumento : IDisposable
         finally
         {
             _enviando = false;
+            if (recargar && !_desechada && documentoId == Id)
+            {
+                var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
+                await CargarAsync(() =>
+                {
+                    if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
+                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
+                        (_modo, _motivo, _falta, _explicacion) = borrador;
+                });
+            }
         }
     }
 

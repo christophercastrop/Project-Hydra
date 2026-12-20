@@ -258,9 +258,11 @@
         }
 
         Recalcular();
-        if (!_desechado && _disponible && !_error)
+        if (ListaRecargadaConAcceso)
             _panelSubida?.ListaRecargada();
     }
+
+    private bool ListaRecargadaConAcceso => !_desechado && _disponible && !_error && !_refresco.SinAcceso && !_refresco.CambioDeTenant;
 
     private bool Ocupado() => _cargando || !_disponible || _detalle is not null || RequerimientoId != Guid.Empty;
 
@@ -410,11 +412,7 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
-<<<<<<< HEAD
-        if (!_desechado && _disponible && !_error)
-=======
-        if (!_desechado && !_refresco.SinAcceso)
->>>>>>> origin/inbound/refresco-pantallas-tec
+        if (ListaRecargadaConAcceso)
         {
             IrASubir(id);
         }

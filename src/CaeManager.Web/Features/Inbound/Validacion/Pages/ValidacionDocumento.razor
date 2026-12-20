@@ -69,13 +69,9 @@
     else
     {
         var doc = _doc;
-<<<<<<< HEAD
         var totalPorValidar = TotalPorValidar;
-=======
         var fechaMala = TextoFechaMala;
         var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
-        var totalPorValidar = _ids.Count == 0 ? 1 : _ids.Count;
->>>>>>> origin/inbound/fechas-validacion
         <div class="vd-resumen">
             <Badge Tono="TonoBadge.Neutro">@TextosValidacion["PorValidar", totalPorValidar]</Badge>
             <Badge Tono="TonoBadge.Exito">@TextosValidacion["Correctos", Recuento(ResultadoLectura.Correcto)]</Badge>
