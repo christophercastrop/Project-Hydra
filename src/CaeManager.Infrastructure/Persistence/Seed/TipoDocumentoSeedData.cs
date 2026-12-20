@@ -759,14 +759,16 @@ public static class TipoDocumentoSeedData
     }
 
     /// <summary>
-    /// Las mismas copias sin los tipos que revelan salud (<see cref="TipoDocumento.RevelaSalud"/>): las de un Tenant que
-    /// se siembra fuera de Development (D7, DECISION_LOG 2026-11-17). Ningún tipo que quede se archiva hacia uno quitado:
-    /// si pasara, lanza en vez de dejar un sustituto que no existe en el Tenant.
+    /// Las mismas copias sin los tipos que revelan salud (<see cref="TipoDocumento.RevelaSalud"/>), salvo el certificado de
+    /// aptitud (<see cref="CertificadoAptitudId"/>), que nace marcado «solo conclusión de aptitud»: las de un Tenant dado de alta
+    /// y las de uno que se siembra fuera de Development (D7, DECISION_LOG 2026-11-17, con la excepción de Chris del 2026-12-19:
+    /// el Cliente empresarial siempre pide ese certificado). Ningún tipo que quede se archiva hacia uno quitado: si pasara,
+    /// lanza en vez de dejar un sustituto que no existe en el Tenant.
     /// </summary>
-    public static IReadOnlyList<TipoDocumento> CrearCopiasParaTenantSinTiposDeSalud()
+    public static IReadOnlyList<TipoDocumento> CrearCopiasSinTiposDeSaludSalvoAptitud()
     {
         var copias = CrearCopiasParaTenant().ToList();
-        var quedan = copias.Where(t => !t.RevelaSalud).ToList();
+        var quedan = copias.Where(t => !t.RevelaSalud || t.SoloConclusionAptitud).ToList();
         var ids = quedan.Select(t => t.Id).ToHashSet();
 
         if (quedan.FirstOrDefault(t => t.SustitutoId is { } s && !ids.Contains(s)) is { } huerfano)

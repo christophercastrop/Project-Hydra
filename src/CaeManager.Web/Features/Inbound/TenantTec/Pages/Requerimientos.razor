@@ -145,6 +145,10 @@
                                     {
                                         <div class="req-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</div>
                                     }
+                                    @if (r.ProblemaTipo is { } problema)
+                                    {
+                                        <div class="req-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</div>
+                                    }
                                 </td>
                                 <td>
                                     <Badge Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)">@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>

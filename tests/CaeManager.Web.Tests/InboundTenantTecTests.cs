@@ -944,7 +944,7 @@ public sealed class InboundTenantTecTests : BunitContext
     [Fact]
     public void SubirDocumento_un_error_con_motivo_del_servidor_pinta_ese_motivo_y_no_el_generico()
     {
-        const string motivo = "Tu catálogo no tiene un tipo de documento activo llamado \"Aptitud médica\" para este sujeto: créalo con ese nombre exacto.";
+        const string motivo = "Tu catálogo no tiene un tipo de documento activo llamado \"Aptitud médica\" para este sujeto: pide a Soporte TALVEG que lo añada.";
         var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: motivo));
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);

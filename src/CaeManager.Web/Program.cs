@@ -1133,7 +1133,7 @@ if (args.Contains(PilotoOutboundAdministrativa.ArgumentoSembrar))
 // Tenants TEC), sin CredencialesDemo: una contraseña aleatoria por cuenta, solo en un fichero
 // del directorio de credenciales (tmpfs). Exige InboundDemo:ConfirmarEntorno igual al entorno,
 // InboundDemo:FechaDemostracion, un dominio propio y DatosPrueba apagado; el catálogo se copia
-// sin los tipos de documento de salud (D7). No envía correo. Sale con 1 si se niega, si falla
+// sin los tipos de documento de salud, salvo el certificado de aptitud (D7). No envía correo. Sale con 1 si se niega, si falla
 // o si la autoverificación no cuadra. Se lanza con el servicio "migrador": la línea Inbound y
 // el backfill de asignaciones piden la identidad de bootstrap.
 if (args.Contains(InboundDemoAdministrativa.ArgumentoSembrar))

@@ -152,8 +152,8 @@ public static class SubirDocumentoRequerimientoTecErrores
         "Este tipo de documento tiene datos de salud que la Empresa que pide el documento no puede ver: no se sube desde aquí.");
 
     /// <summary>
-    /// Sin un único tipo propio utilizable. Si el nombre existe pero archivado o de otro ámbito, no se ofrece crearlo: el
-    /// nombre es único por Tenant propietario y un tipo archivado no se desarchiva.
+    /// Sin un único tipo propio utilizable. Nunca se aconseja crearlo a mano: un tipo creado desde la interfaz nace protegido
+    /// como dato de salud, así que no serviría para subir y dejaría ocupado el nombre, que es único por Tenant propietario.
     /// </summary>
     public static Error TipoSinCorrespondencia(string nombre, int encontrados, bool existeNoUtilizable = false) => Error.Crear(
         "RequerimientoTec.TipoSinCorrespondencia",
@@ -161,7 +161,7 @@ public static class SubirDocumentoRequerimientoTecErrores
         {
             0 when existeNoUtilizable =>
                 $"Tu catálogo tiene un tipo de documento llamado \"{nombre}\", pero está archivado o no es para este sujeto: no se puede subir desde aquí.",
-            0 => $"Tu catálogo no tiene un tipo de documento activo llamado \"{nombre}\" para este sujeto: créalo con ese nombre exacto.",
+            0 => $"Tu catálogo no tiene un tipo de documento activo llamado \"{nombre}\" para este sujeto: pide a Soporte TALVEG que lo añada.",
             _ => $"Tu catálogo tiene {encontrados} tipos de documento activos llamados \"{nombre}\" para este sujeto: deja solo uno.",
         });
 }

@@ -56,6 +56,10 @@
                     {
                         <p class="det-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</p>
                     }
+                    @if (r.ProblemaTipo is { } problema)
+                    {
+                        <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
+                    }
                     @if (sinNingunDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
