@@ -5,7 +5,7 @@
 
     A quién se le enseña lo decide ObtenerPrimerAccesoTecQuery; aquí no hay ninguna comprobación de autoridad, y cada Command
     la repite al guardar. Sale después de las dos ventanas obligatorias (términos personales y documentos contractuales), aunque
-    no haya ninguna pendiente: son decisiones distintas.
+    no haya ninguna pendiente: son decisiones distintas. Si una se abre después, esta se oculta hasta que se cierre.
 
     Se consulta al montarse, en cada navegación (una organización puede acreditarse con la sesión abierta), al cerrarse una
     ventana obligatoria y al retirarse la selección de Tenant. Sin sondeo. Si la consulta falla no se enseña nada y no se
@@ -18,6 +18,7 @@
 @using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerPrimerAccesoTec
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using CaeManager.Web.Features.Cumplimiento
 @using MediatR
 @using Microsoft.AspNetCore.Components.Routing
@@ -31,9 +32,10 @@
 @inject NavigationManager Navegacion
 @inject IServiceProvider Servicios
 @inject VentanasObligatorias Obligatorias
+@inject AvisoAutorizacionUnica Aviso
 @inject ILogger<PrimerAccesoTecGate> Registro
 
-@if (_pendiente is { } pendiente)
+@if (_pendiente is { } pendiente && !Obligatorias.HayAbierta)
 {
     <AutorizacionUnicaDialogo Texto="@TextoAutorizacionUnica.Vigente" Empresa="pendiente.Autorizante" Enviando="_enviando"
                               MensajeError="@_error" VisibleChanged="AlCambiarVisibilidad"
@@ -57,7 +59,7 @@
         _avisoRetirada = Servicios.GetService<ITenantActual>() as IAvisoSeleccionRetirada;
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
-        Obligatorias.Cerrada += AlCerrarseUnaVentana;
+        Obligatorias.Cambio += AlCambiarUnaObligatoria;
     }
 
     // En el circuito y no al prerenderizar: la ventana no bloquea nada, así que no retrasa la primera pintura de la página.
@@ -65,7 +67,13 @@
 
     private void AlNavegar(object? origen, LocationChangedEventArgs args) => _ = InvokeAsync(ConsultarAsync);
 
-    private void AlCerrarseUnaVentana() => _ = InvokeAsync(ConsultarAsync);
+    private void AlCambiarUnaObligatoria() => _ = InvokeAsync(() =>
+    {
+        if (_desechado)
+            return Task.CompletedTask;
+        StateHasChanged();
+        return ConsultarAsync();
+    });
 
     private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
     {
@@ -78,7 +86,8 @@
 
     private async Task ConsultarAsync()
     {
-        if (_cerrada || _enviando || _desechado)
+        // Con una obligatoria abierta no se pregunta: al cerrarse vuelve a entrar aquí.
+        if (_cerrada || _enviando || _desechado || Obligatorias.HayAbierta)
             return;
 
         var generacion = ++_generacion;
@@ -145,6 +154,12 @@
             _enviando = false;
         }
 
+        // También si no se sabe en qué quedó: la página de debajo relee y enseña lo que haya.
+        if (resultado is null || resultado.EsExitoso
+            || resultado.Error.Codigo == ConsentimientoLecturaErrores.YaDado.Codigo
+            || resultado.Error.Codigo == ConsentimientoLecturaErrores.YaDecidido.Codigo)
+            Aviso.Avisar();
+
         // Si la selección de Tenant se retiró mientras tanto, la respuesta ya no es de lo que hay en pantalla.
         if (_pendiente != pendiente)
         {
@@ -198,6 +213,6 @@
         Navegacion.LocationChanged -= AlNavegar;
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
-        Obligatorias.Cerrada -= AlCerrarseUnaVentana;
+        Obligatorias.Cambio -= AlCambiarUnaObligatoria;
     }
 }

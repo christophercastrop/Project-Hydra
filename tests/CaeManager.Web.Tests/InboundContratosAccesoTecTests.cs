@@ -42,6 +42,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         Services.AddLocalization();
         Services.AddLogging();
         Services.AddSingleton(_toasts);
+        Services.AddScoped<AvisoAutorizacionUnica>();
     }
 
     private static ContratoAccesoTec Contrato(Guid id, string centro, EstadoContratoTec estado) =>

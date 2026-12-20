@@ -138,7 +138,7 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
                 new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(tec.PrimerAdministradorUsuarioId)), db,
                 servicios.GetRequiredService<ITenantActual>(),
                 new AdministradorDelTenantPropietarioEnBase(servicios.GetRequiredService<UserManager<ApplicationUser>>()), db,
-                new TransaccionDeComando(db),
+                new TransaccionDeComando(db), db,
                 // Como en staging: Production con la opción y el identificador de su Compose.
                 new DisponibilidadAutorizacionUnica("Production", () => "true", () => DisponibilidadAutorizacionUnica.DespliegueStaging))
             .Handle(new(TextoAutorizacionUnica.Vigente.Version, new("Frío Sur SL", cif), DesdePrimerAcceso: true), CancellationToken.None));

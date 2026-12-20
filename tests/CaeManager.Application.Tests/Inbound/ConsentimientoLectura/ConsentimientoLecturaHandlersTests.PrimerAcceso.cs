@@ -59,7 +59,7 @@ public partial class ConsentimientoLecturaHandlersTests
     public async Task Continuar_no_contradice_lo_que_la_organizacion_ya_respondio(string estado, bool otraVersion, string? error)
     {
         // Mutantes: mirar solo la autorización vigente, o solo la de esta versión.
-        Respondida(estado == "revocada", otraVersion ? "AU-TEC 0.0" : Vigente);
+        Respondida(estado == "revocada", otraVersion ? "AU-TEC 0.1" : Vigente);
 
         var resultado = await Continuar(Admin()).Handle(Continuacion(), default);
 
@@ -78,9 +78,9 @@ public partial class ConsentimientoLecturaHandlersTests
     }
 
     [Theory]
-    [InlineData("AU-TEC 0.0", "Empresa propia", "B10380186")]
-    [InlineData("AU-TEC 0.1", "Otra razón social", "B10380186")]
-    [InlineData("AU-TEC 0.1", "Empresa propia", "B10380194")]
+    [InlineData("AU-TEC 0.1", "Empresa propia", "B10380186")]
+    [InlineData("AU-TEC 0.2", "Otra razón social", "B10380186")]
+    [InlineData("AU-TEC 0.2", "Empresa propia", "B10380194")]
     public async Task Continuar_exige_el_texto_y_la_Empresa_que_se_mostraron(string version, string razonSocial, string cif)
     {
         var comando = new ContinuarSinAutorizarLecturaCommand(version, new EmpresaAutorizanteTec(razonSocial, cif));
@@ -112,7 +112,7 @@ public partial class ConsentimientoLecturaHandlersTests
     [Fact]
     public async Task Autorizar_desde_la_ventana_funciona_si_nadie_respondio_a_esta_version()
     {
-        Respondida(revocada: true, "AU-TEC 0.0");
+        Respondida(revocada: true, "AU-TEC 0.1");
         (await Dar(Admin()).Handle(Solicitud() with { DesdePrimerAcceso = true }, default)).EsExitoso.Should().BeTrue();
     }
 
@@ -150,6 +150,29 @@ public partial class ConsentimientoLecturaHandlersTests
         _repositorio.AlTomarCandado = () => _cuentas.Retirar(id, _tenantPropio);
 
         (await Responder(comando, admin)).Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+        NadaGuardado();
+    }
+
+    [Theory]
+    [InlineData("Dar", "suspendido", "Tenant.Suspendido")]
+    [InlineData("Dar", "solo lectura", "Comercial.SoloLectura")]
+    [InlineData("Dar", "impago", "Comercial.Suspendido")]
+    [InlineData("Continuar", "suspendido", "Tenant.Suspendido")]
+    [InlineData("Continuar", "solo lectura", "Comercial.SoloLectura")]
+    [InlineData("Continuar", "impago", "Comercial.Suspendido")]
+    public async Task Si_el_Tenant_queda_bloqueado_durante_la_espera_no_se_guarda_nada(string comando, string estado, string error)
+    {
+        // Mutante: fiarse del control comercial, que corrió antes de esperar el candado.
+        _repositorio.AlTomarCandado = () =>
+        {
+            if (estado == "suspendido")
+                TenantBase.Suspender();
+            else
+                TenantBase.VincularSuscripcionStripe("cus_1", "sub_1",
+                    estado == "impago" ? EstadoComercialTenant.Suspendida : EstadoComercialTenant.SoloLectura);
+        };
+
+        (await Responder(comando, Admin())).Error.Codigo.Should().Be(error);
         NadaGuardado();
     }
 
@@ -250,7 +273,7 @@ public partial class ConsentimientoLecturaHandlersTests
     public async Task Solo_se_ofrece_si_la_organizacion_no_respondio_a_esta_version(string caso, bool seOfrece)
     {
         // Mutantes: reofrecer tras revocar, u olvidar una de las dos tablas.
-        var version = caso.Contains("otra", StringComparison.Ordinal) ? "AU-TEC 0.0" : Vigente;
+        var version = caso.Contains("otra", StringComparison.Ordinal) ? "AU-TEC 0.1" : Vigente;
         if (caso.StartsWith("continuó", StringComparison.Ordinal))
             _repositorio.Continuaciones.Add(ContinuacionSinAutorizacion.Registrar(Guid.NewGuid(), version, DateTime.UtcNow));
         else
@@ -288,7 +311,7 @@ public partial class ConsentimientoLecturaHandlersTests
         IActorAuditoria? actor = null, ISesionPrivilegiadaActual? sesion = null) =>
         new(_repositorio, usuario, TimeProvider.System, _unitOfWork, new AutorizacionInbound(usuario), sesion ?? new SesionFija(null),
             actor ?? new ActorDelUsuario(usuario), new TenantActualFalso(_tenantPropio), _cuentas, new QueryContextFalso(_repositorio),
-            _transaccion, publicacion);
+            _transaccion, TenantsConBase(), publicacion);
 
     private ObtenerPrimerAccesoTecQueryHandler PrimerAcceso(ICurrentUserService usuario, DisponibilidadAutorizacionUnica? publicacion,
         Tenant? tenant = null, IActorAuditoria? actor = null, ISesionPrivilegiadaActual? sesion = null)
@@ -302,6 +325,18 @@ public partial class ConsentimientoLecturaHandlersTests
     private Task<Result> Responder(string comando, ICurrentUserService usuario) => comando == "Dar"
         ? Dar(usuario).Handle(Solicitud() with { DesdePrimerAcceso = true }, default)
         : Continuar(usuario).Handle(Continuacion(), default);
+
+    private Tenant? _tenantBase;
+
+    /// <summary>El Tenant propietario que ven los dos Commands.</summary>
+    private Tenant TenantBase => _tenantBase ??= TenantContratista();
+
+    private TenantsQueryContextFalso TenantsConBase()
+    {
+        var tenants = new TenantsQueryContextFalso();
+        tenants.ListaTenants.Add(TenantBase);
+        return tenants;
+    }
 
     private Tenant TenantContratista(bool acreditado = true)
     {

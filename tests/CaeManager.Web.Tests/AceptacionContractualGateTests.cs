@@ -259,11 +259,11 @@ public class AceptacionContractualGateTests : BunitContext
                 PendientesTrasFallo = [],
             };
         var ventanas = new VentanasObligatorias(mediador);
-        var avisos = 0;
-        ventanas.Cerrada += () => avisos++;
         Services.AddSingleton(ventanas);
         var gate = RenderGate(mediador);
-        avisos.Should().Be(0);
+        ventanas.HayAbierta.Should().BeTrue();
+        var avisos = 0;
+        ventanas.Cambio += () => avisos++;
 
         if (porReintento)
         {
@@ -277,6 +277,7 @@ public class AceptacionContractualGateTests : BunitContext
 
         gate.FindAll("[role=dialog]").Should().BeEmpty();
         avisos.Should().Be(1);
+        ventanas.HayAbierta.Should().BeFalse();
     }
 
     [Fact]

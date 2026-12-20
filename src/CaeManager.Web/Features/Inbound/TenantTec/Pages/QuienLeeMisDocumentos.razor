@@ -12,6 +12,8 @@
 @inject IQuienLeeTenantTec QuienLee
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<QuienLeeMisDocumentos> Registro
+@inject AvisoAutorizacionUnica Aviso
+@implements IDisposable
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["QlTitulo"] — @Marca.Nombre</PageTitle>
@@ -327,7 +329,33 @@
     private bool PuedeRetroceder => PuedePaginar && _cursores.Count > 1;
     private bool PuedeAvanzar => PuedePaginar && _registro?.Siguiente is not null;
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    // Sube con cada carga: una anterior que tarda no pisa lo que ya leyó la siguiente.
+    private int _cargas;
+    private bool _desechado;
+
+    protected override Task OnInitializedAsync()
+    {
+        Aviso.PudoCambiar += AlPoderCambiar;
+        return CargarAsync();
+    }
+
+    /// <summary>La ventana del primer acceso respondió con esta página abierta: se relee, y un diálogo de antes ya no vale.</summary>
+    private void AlPoderCambiar() => _ = InvokeAsync(async () =>
+    {
+        if (_desechado)
+            return;
+        _dialogoAutorizacion = null;
+        _errorAccion = _confirmacion = _confirmacionRetirada = null;
+        await CargarAsync();
+        if (!_desechado)
+            StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        _desechado = true;
+        Aviso.PudoCambiar -= AlPoderCambiar;
+    }
 
     private async Task TrasRetiradaAsync((string Mensaje, bool Exito) resultado)
     {
@@ -344,9 +372,13 @@
         CambiarVisibilidadRegistro(false);
         _cargando = true;
         _errorCarga = false;
+        var carga = ++_cargas;
         try
         {
-            _panorama = QuienLee.Disponible ? await QuienLee.ObtenerAsync() : null;
+            var panorama = QuienLee.Disponible ? await QuienLee.ObtenerAsync() : null;
+            if (carga != _cargas)
+                return;
+            _panorama = panorama;
             if (_panorama is not { TieneCuentaPropiaAdministradora: true })
             {
                 _dialogoAutorizacion = null;
@@ -356,6 +388,8 @@
         {
             if (!trasConcesion)
                 Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
+            if (carga != _cargas)
+                return;
             _errorCarga = true;
             // Sin panorama nuevo no se conserva el anterior: tras una acción denegada, la cuenta propia que decía y el
             // diálogo abierto dejarían reintentar lo que el Command acaba de rechazar.
@@ -364,7 +398,8 @@
         }
         finally
         {
-            _cargando = false;
+            if (carga == _cargas)
+                _cargando = false;
         }
     }
 

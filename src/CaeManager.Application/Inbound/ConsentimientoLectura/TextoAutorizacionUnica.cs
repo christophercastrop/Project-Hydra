@@ -3,9 +3,14 @@ using System.Collections.Immutable;
 namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 
 /// <summary>AU-TEC, apartados 2 y 3. La aprobación del DPD y del abogado se revisa con cada versión (B9-1).</summary>
+/// <remarks>
+/// Cada redacción lleva su versión: la evidencia guardada solo dice cuál aceptó cada persona. La 0.2 cambia la condición de la
+/// 0.1 (aceptar el primer contrato de acceso) por la que rige: confirmar a cada empresa cliente en un paso aparte. Un permiso
+/// dado con otra versión la conserva y sigue vigente hasta que se quite; con ella no se puede responder de nuevo.
+/// </remarks>
 public sealed class TextoAutorizacionUnica
 {
-    public static TextoAutorizacionUnica Vigente { get; } = new("AU-TEC 0.1", aprobado: false);
+    public static TextoAutorizacionUnica Vigente { get; } = new("AU-TEC 0.2", aprobado: false);
 
     public ImmutableArray<string> PendientesParaAprobar { get; } =
     [
@@ -79,7 +84,7 @@ public sealed class TextoAutorizacionUnica
 /// Staging y producción se ejecutan los dos como <c>Production</c>, así que el entorno no los distingue: lo hace
 /// <see cref="ClaveDespliegue"/>, escrito literal en el Compose de cada uno, donde gana a lo que traiga su fichero de entorno.
 /// Con «produccion» está siempre cerrada, aunque alguien copie la opción de staging o arranque como Development; sin
-/// identificador, o con otro, también. Aprobar el texto no la abre: abrir producción es un cambio expreso de esta regla (B9-1).
+/// identificador, con otro o con dos distintos a la vez, también. Aprobar el texto no la abre: abrir producción es un cambio expreso de esta regla (B9-1).
 /// </remarks>
 public sealed class DisponibilidadAutorizacionUnica(string entorno, Func<string?> leerOpcion, Func<string?> leerDespliegue)
 {

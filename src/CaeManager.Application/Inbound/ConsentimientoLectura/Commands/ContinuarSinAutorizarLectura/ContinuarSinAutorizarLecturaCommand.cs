@@ -47,6 +47,7 @@ public class ContinuarSinAutorizarLecturaCommandHandler(
     IAdministradorDelTenantPropietario administradorDelTenant,
     IConsentimientoLecturaQueryContext contexto,
     ITransaccionDeComando transaccion,
+    ITenantsQueryContext tenants,
     DisponibilidadAutorizacionUnica? publicacion = null)
     : IRequestHandler<ContinuarSinAutorizarLecturaCommand, Result>
 {
@@ -74,6 +75,10 @@ public class ContinuarSinAutorizarLecturaCommandHandler(
         var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo(autoridad.Error);
+
+        // Y su Tenant, quedar con las escrituras bloqueadas.
+        if (await AutoridadAutorizacionUnica.BloqueoDeEscrituraAsync(tenants, tenantId, cancellationToken) is { } bloqueo)
+            return Result.Fallo(bloqueo);
 
         if (publicacion?.Disponible != true)
             return Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);

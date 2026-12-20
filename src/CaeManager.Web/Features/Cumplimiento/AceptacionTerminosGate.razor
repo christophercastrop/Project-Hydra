@@ -49,6 +49,7 @@
 
 @code {
     private bool _debeAceptar;
+    private bool _consultada;
     private bool _marcado;
     private bool _aceptando;
     private string? _error;
@@ -86,6 +87,7 @@
             // la siguiente navegación/render.
             _debeAceptar = false;
         }
+        _consultada = true;
         _persistencia = EstadoPersistente.RegisterOnPersisting(PersistirAsync);
     }
 
@@ -118,7 +120,15 @@
         return Task.CompletedTask;
     }
 
-    public void Dispose() => _persistencia.Dispose();
+    /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
+    protected override void OnAfterRender(bool firstRender) =>
+        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, !_consultada || _debeAceptar);
+
+    public void Dispose()
+    {
+        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, false);
+        _persistencia.Dispose();
+    }
 
     private async Task AceptarAsync()
     {
@@ -136,7 +146,6 @@
             }
 
             _debeAceptar = false;
-            Servicios.GetService<VentanasObligatorias>()?.AvisarCierre();
         }
         catch (Exception)
         {

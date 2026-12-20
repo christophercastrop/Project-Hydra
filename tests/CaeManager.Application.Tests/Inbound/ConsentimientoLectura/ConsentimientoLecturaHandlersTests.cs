@@ -147,7 +147,6 @@ public partial class ConsentimientoLecturaHandlersTests
     {
         // Mutante: cambiar una palabra del apartado 3 o de la casilla conservando la versión.
         var texto = TextoAutorizacionUnica.Vigente;
-        texto.Version.Should().Be("AU-TEC 0.1");
         string[] partes =
         [
             texto.Titulo, texto.Introduccion, .. texto.Puntos, texto.Aviso, texto.MasInformacion,
@@ -157,7 +156,14 @@ public partial class ConsentimientoLecturaHandlersTests
         var contenido = string.Join("\n", partes);
         contenido.Should().NotContainAny("[REVISAR", "[VERIFICAR", "[DECISIÓN", "{{", "}}", "consentimiento");
         var huella = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(contenido));
-        Convert.ToHexString(huella).Should().Be("704AA8CB42E06DD5ACEF0FE8359537F403D8EB0D5A3049CF08AC1BD4D4B8B142");
+        // Una redacción nueva añade su línea; las anteriores no se tocan, porque hay permisos guardados con ellas.
+        var publicadas = new Dictionary<string, string>
+        {
+            ["AU-TEC 0.1"] = "20E28191411ED706A03AA924B28AC00B4C661236312D4F2E4FAA242C29AA8FD6",
+            ["AU-TEC 0.2"] = "704AA8CB42E06DD5ACEF0FE8359537F403D8EB0D5A3049CF08AC1BD4D4B8B142",
+        };
+        publicadas.Values.Should().OnlyHaveUniqueItems();
+        (texto.Version, Convert.ToHexString(huella)).Should().Be(("AU-TEC 0.2", publicadas["AU-TEC 0.2"]));
     }
 
     [Theory]
@@ -316,9 +322,9 @@ public partial class ConsentimientoLecturaHandlersTests
     }
 
     [Theory]
-    [InlineData("AU-TEC 0.0")]
-    [InlineData("AU-TEC 0.1 ")]
-    [InlineData("au-tec 0.1")]
+    [InlineData("AU-TEC 0.1")]
+    [InlineData("AU-TEC 0.2 ")]
+    [InlineData("au-tec 0.2")]
     [InlineData("siembra-demo")]
     [InlineData("siembra-volumen")]
     public async Task Una_version_distinta_obliga_a_releer_sin_guardar(string version)
@@ -1194,7 +1200,7 @@ public partial class ConsentimientoLecturaHandlersTests
         IActorAuditoria? actor = null, ISesionPrivilegiadaActual? sesion = null) =>
         new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario),
             sesion ?? new SesionFija(null), actor ?? new ActorDelUsuario(usuario), _descarte,
-            new TenantActualFalso(_tenantPropio), _cuentas, new QueryContextFalso(_repositorio), _transaccion, publicacion);
+            new TenantActualFalso(_tenantPropio), _cuentas, new QueryContextFalso(_repositorio), _transaccion, TenantsConBase(), publicacion);
 
     private RevocarConsentimientoLecturaCommandHandler RevocarGlobal(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
         new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,

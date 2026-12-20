@@ -38,6 +38,7 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddScoped<AvisoAutorizacionUnica>();
         Services.AddLogging();
         // El aviso de contrato nuevo ya no lo monta Requerimientos sino el Inicio (ComponenteDeInicio); el sustituto sin backend queda registrado por si una prueba lo resuelve.
         Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
@@ -1761,7 +1762,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("#au-informacion p").Select(p => p.TextContent).Should().Equal(
             texto.Informacion.Select(p => string.Format(p, EmpresaPropia.RazonSocial, EmpresaPropia.Cif)));
         var dialogo = cut.Find("[role=dialog]").TextContent;
-        dialogo.Should().Contain("Autorización única").And.Contain("uno a uno").And.Contain("versión AU-TEC 0.1.");
+        dialogo.Should().Contain("Autorización única").And.Contain("uno a uno").And.Contain("versión AU-TEC 0.2.");
         dialogo.Should().Contain("en nombre de Montajes Moncayo S.L.").And.Contain("CIF B10380186");
         dialogo.Should().Contain("3.13. Cambios de este texto.").And.Contain("privacidad@talveg.es");
         dialogo.Should().NotContainAny("[REVISAR", "[VERIFICAR", "[DECISIÓN", "{{", "consentimiento");
@@ -1777,7 +1778,7 @@ public sealed class InboundTenantTecTests : BunitContext
         pendiente.SetResult(ResultadoAccionTec.Hecho);
         await envio;
 
-        doble.Versiones.Should().Equal("AU-TEC 0.1");
+        doble.Versiones.Should().Equal("AU-TEC 0.2");
         doble.Autorizantes.Should().Equal(EmpresaPropia);
         doble.VecesObtenido.Should().Be(2);
         cut.Find(".ql-autorizacion [role=status]").TextContent.Should().Contain("Autorización guardada el 10/11/2026 · 09:00");

@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 
@@ -36,5 +37,19 @@ internal static class AutoridadAutorizacionUnica
         return actor.UsuarioSimuladoId is null && actor.ActorRealUsuarioId == usuario.Valor
             ? usuario
             : Result.Fallo<Guid>(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro);
+    }
+
+    /// <summary>
+    /// La regla de <see cref="GateComercialTenantBehavior{TRequest,TResponse}"/> para el propio Tenant, otra vez y después del
+    /// candado: entre aquel control y este punto el Tenant propietario pudo quedar suspendido o en solo lectura.
+    /// </summary>
+    public static async Task<Error?> BloqueoDeEscrituraAsync(
+        ITenantsQueryContext tenants, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var tenant = await tenants.Tenants
+            .Where(t => t.Id == tenantId)
+            .Select(t => new { t.EsPlataforma, t.Estado, t.EstadoComercial })
+            .SingleOrDefaultAsync(cancellationToken);
+        return tenant is null || tenant.EsPlataforma ? null : BloqueoEscrituraPorEstadoTenant.ErrorDe(tenant.Estado, tenant.EstadoComercial);
     }
 }

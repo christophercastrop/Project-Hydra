@@ -1069,7 +1069,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public DarConsentimientoLecturaCommandHandler Dar() =>
             new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, C,
-                TenantActual(), Cuentas(), C, new TransaccionDeComando(C),
+                TenantActual(), Cuentas(), C, new TransaccionDeComando(C), C,
                 new DisponibilidadAutorizacionUnica("Development", () => "true", () => null));
 
         private TenantActualAmbiental TenantActual() => new() { TenantId = Tenant };

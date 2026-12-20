@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConse
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerPrimerAccesoTec;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -43,6 +44,10 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
 
         (await ContinuacionesAsync(_otroTec.Id)).Should().Be(1);
         (await ConsentimientosAsync(_otroTec.Id)).Should().BeEmpty();
+        // Mutantes: no auditarla, auditar la repetida o dejar rastro de una concesión que no hubo.
+        var rastro = (await AuditoriaAsync(_otroTec.Id)).Should().ContainSingle().Subject;
+        (rastro.Tipo, rastro.ActorReal).Should().Be((nameof(ContinuacionSinAutorizacion), _usuarioOtroTec));
+        rastro.Despues.Should().Contain(TextoAutorizacionUnica.Vigente.Version);
         (await VentanaAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeNull();
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(SolicitudOtraEmpresa(), default)))
             .EsExitoso.Should().BeTrue("desde «Quién lee mis documentos» se puede autorizar después");
@@ -74,6 +79,23 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
             (await escribir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
+    [Fact]
+    public async Task Un_permiso_dado_con_la_version_anterior_sigue_dando_lectura_y_conserva_su_version()
+    {
+        // Mutantes: exigir la versión vigente para leer, o reescribir la aceptada.
+        var revocar = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(revocar, default))).EsExitoso.Should().BeTrue();
+        await NoLeeAsync("control: sin permiso vigente");
+        await SqlPropietarioAsync($"""
+            INSERT INTO public."ConsentimientosLecturaDocumental" ("Id", "TenantId", "OtorgadoPorUsuarioId", "OtorgadoEnUtc", "VersionTexto")
+            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_usuarioTec}', now(), 'AU-TEC 0.1')
+            """);
+
+        await LeeAsync("el permiso vale hasta que se quita, sea cual sea su versión");
+        (await VentanaAsync(_tec.Id, _usuarioTec)).Should().BeNull("con un permiso vigente no se vuelve a pedir");
+        (await ConsentimientosAsync(_tec.Id)).Where(c => !c.Revocado).Should().Equal(("AU-TEC 0.1", false));
+    }
+
     [Theory]
     [InlineData("otra autoriza", "Continuar", "ConsentimientoLectura.YaDado")]
     [InlineData("otra continúa", "Dar", "ConsentimientoLectura.YaDecidido")]
@@ -81,6 +103,8 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
     [InlineData("otra autoriza", "Dar", "ConsentimientoLectura.YaDado")]
     [InlineData("pierde el rol", "Dar", "propia")]
     [InlineData("pierde el rol", "Continuar", "propia")]
+    [InlineData("se suspende", "Dar", "Tenant.Suspendido")]
+    [InlineData("se suspende", "Continuar", "Tenant.Suspendido")]
     public async Task Quien_espera_el_candado_decide_con_lo_que_se_confirmo_mientras_tanto(string mientras, string comando, string? error)
     {
         // Mutantes: quitar el candado (terminaría sin esperar), leer antes de tomarlo o no revalidar la cuenta.
@@ -100,6 +124,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
                 VALUES ('{Guid.NewGuid()}', '{_otroTec.Id}', '{Guid.NewGuid()}', now(), '{TextoAutorizacionUnica.Vigente.Version}')
                 """,
             "otra continúa" => SqlContinuar(_otroTec.Id, Guid.NewGuid()),
+            "se suspende" => $"""UPDATE public."Tenants" SET "Estado" = 'Suspendido' WHERE "Id" = '{_otroTec.Id}'""",
             _ => $"""DELETE FROM public."AspNetUserRoles" WHERE "UserId" = '{_usuarioOtroTec}'""",
         });
         await transaccion.CommitAsync();
@@ -107,7 +132,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         var resultado = await respuesta.WaitAsync(TimeSpan.FromSeconds(30));
         (resultado.EsExitoso ? null : resultado.Error.Codigo).Should().Be(
             error == "propia" ? AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo : error);
-        (await ContinuacionesAsync(_otroTec.Id) + (await ConsentimientosAsync(_otroTec.Id)).Count).Should().Be(mientras == "pierde el rol" ? 0 : 1);
+        (await ContinuacionesAsync(_otroTec.Id) + (await ConsentimientosAsync(_otroTec.Id)).Count).Should().Be(mientras is "pierde el rol" or "se suspende" ? 0 : 1);
     }
 
     [Theory]
@@ -144,7 +169,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
     private Task<Result> ContinuarAsync(Guid usuario) => EjecutarAsync(_otroTec.Id, usuario, (c, u, t) =>
         new ContinuarSinAutorizarLecturaCommandHandler(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(),
                 new SinSesionPrivilegiada(), new ActorDelUsuario(u), new TenantActualAmbiental { TenantId = t }, Cuentas(c, t), c,
-                new TransaccionDeComando(c), new DisponibilidadAutorizacionUnica("Development", () => "true", () => null))
+                new TransaccionDeComando(c), c, new DisponibilidadAutorizacionUnica("Development", () => "true", () => null))
             .Handle(new(TextoAutorizacionUnica.Vigente.Version, new EmpresaAutorizanteTec(EmpresaOtroTec, "B10380236")), default));
 
     private async Task<PrimerAccesoTecDto?> VentanaAsync(Guid tenant, Guid usuario)
@@ -168,6 +193,22 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         await conexion.OpenAsync();
         await using var comando = new NpgsqlCommand($"""SELECT count(*) FROM public."ContinuacionesSinAutorizacion" WHERE "TenantId" = '{tenant}'""", conexion);
         return (long)(await comando.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>Lo auditado sobre la autorización única y su constancia.</summary>
+    private async Task<List<(string Tipo, Guid? ActorReal, string Despues)>> AuditoriaAsync(Guid tenant)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand($"""
+            SELECT "EntidadTipo", "ActorRealUsuarioId", "DatosDespues" FROM public."RegistrosAuditoria"
+             WHERE "TenantId" = '{tenant}' AND "EntidadTipo" IN ('{nameof(ContinuacionSinAutorizacion)}', '{nameof(ConsentimientoLecturaDocumental)}')
+            """, conexion);
+        await using var lector = await comando.ExecuteReaderAsync();
+        var filas = new List<(string, Guid?, string)>();
+        while (await lector.ReadAsync())
+            filas.Add((lector.GetString(0), lector.IsDBNull(1) ? null : lector.GetGuid(1), lector.IsDBNull(2) ? string.Empty : lector.GetString(2)));
+        return filas;
     }
 
     /// <summary>Espera a que la respuesta esté de verdad parada en un candado consultivo; si termina antes, no lo tomaba.</summary>

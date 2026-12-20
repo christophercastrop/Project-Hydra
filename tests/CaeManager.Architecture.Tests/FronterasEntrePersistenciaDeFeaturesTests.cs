@@ -877,6 +877,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Ventana del primer acceso: si el propio Tenant está acreditado como Empresa contratista y activo. Decide a quién se le
         // enseña, no qué puede hacer. Solo lectura de su fila.
         ("ConsentimientoLectura.ObtenerPrimerAccesoTecQueryHandler", "ITenantsQueryContext"),
+        // El bloqueo de escritura del propio Tenant, releído tras esperar el candado. Solo lectura de su fila.
+        ("ConsentimientoLectura.DarConsentimientoLecturaCommandHandler", "ITenantsQueryContext"),
+        ("ConsentimientoLectura.ContinuarSinAutorizarLecturaCommandHandler", "ITenantsQueryContext"),
         // Su Empresa propia única (EP-6), solo la razón social, como ObtenerRequerimientosTecQuery.
         ("ConsentimientoLectura.GestionarPropuestaSubcontratacionTecCommandHandler", "IEmpresasQueryContext"),
         ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "IEmpresasQueryContext"),

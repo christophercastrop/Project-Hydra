@@ -93,6 +93,7 @@ else if (_pendientes.Count > 0)
     private bool _facultades;
     private bool _aceptando;
     private bool _errorConsulta;
+    private bool _consultada;
     private bool _consultando;
     private string? _error;
     private string? _ip;
@@ -158,6 +159,7 @@ else if (_pendientes.Count > 0)
             _pendientes = [];
             _errorConsulta = true;
         }
+        _consultada = true;
         _persistencia = EstadoPersistente.RegisterOnPersisting(PersistirAsync);
     }
 
@@ -175,7 +177,6 @@ else if (_pendientes.Count > 0)
             {
                 _pendientes = pendientes;
                 _errorConsulta = false;
-                AvisarSiSeCerro();
             }
         }
         catch (Exception)
@@ -188,12 +189,9 @@ else if (_pendientes.Count > 0)
         }
     }
 
-    /// <summary>Quien espera a esta ventana se entera sin navegar, también si la cerró otra cuenta que ya aceptó.</summary>
-    private void AvisarSiSeCerro()
-    {
-        if (_pendientes.Count == 0)
-            Servicios.GetService<VentanasObligatorias>()?.AvisarCierre();
-    }
+    /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
+    protected override void OnAfterRender(bool firstRender) =>
+        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, !_consultada || _errorConsulta || _pendientes.Count > 0);
 
     private string? IpDeLaPeticion()
     {
@@ -232,6 +230,7 @@ else if (_pendientes.Count > 0)
 
     public void Dispose()
     {
+        Servicios.GetService<VentanasObligatorias>()?.Marcar(this, false);
         if (_avisoRetirada is not null)
             _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
         _persistencia.Dispose();
@@ -309,8 +308,7 @@ else if (_pendientes.Count > 0)
                     _pendientes = actuales;
                     _marcados.Clear();
                     _facultades = false;
-                    AvisarSiSeCerro();
-                }
+                    }
                 return;
             }
 
@@ -319,7 +317,6 @@ else if (_pendientes.Count > 0)
             _pendientes = restantes;
             _marcados.Clear();
             _facultades = false;
-            AvisarSiSeCerro();
         }
         catch (Exception)
         {
