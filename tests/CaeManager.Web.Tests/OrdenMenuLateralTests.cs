@@ -245,15 +245,17 @@ public class OrdenMenuLateralTests : BunitContext
 
         cut.Find(Fila(TipoDeFila.Grupo, "", "negocio") + " [data-flecha='abajo']").Click();
 
-        GruposEnPantalla(cut).Should().ContainInConsecutiveOrder("dashboards", "operacion", "negocio");
+        string[] bajado =
+            ["inicio", "inbound", "inbound-control-acceso", "inbound-config", "dashboards", "operacion", "negocio", "control", "inbound-tec", "administracion", "plataforma"];
+        GruposEnPantalla(cut).Should().Equal(bajado);
         cut.Find("[data-estado-titulo]").TextContent.Should().Be("2 cambios sin guardar");
-        cut.Find("[data-anuncio]").TextContent.Should().Be($"Negocio, posición {GruposPorDefecto.ToList().IndexOf("negocio") + 2} de {GruposPorDefecto.Count}.");
+        cut.Find("[data-anuncio]").TextContent.Should().Be($"Negocio, posición 7 de {GruposPorDefecto.Count}.");
 
         cut.Find("[data-accion='guardar']").Click();
 
         var comando = _mediador.Guardados.Should().ContainSingle().Subject;
         comando.VersionEsperada.Should().Be(version);
-        comando.Grupos.Should().ContainInConsecutiveOrder("dashboards", "operacion", "negocio");
+        comando.Grupos.Should().Equal(bajado);
         comando.Enlaces.Should().HaveCount(CatalogoMenuLateral.Enlaces.Count, "se guarda el orden completo de enlaces");
         cut.WaitForAssertion(() => cut.Find("[data-aviso='guardado']"));
         cut.Find("[data-estado-titulo]").TextContent.Should().Be("Sin cambios");
@@ -285,7 +287,8 @@ public class OrdenMenuLateralTests : BunitContext
 
         cut.Find(asa).KeyDown(key: "ArrowDown");
         cut.Find(asa).KeyDown(key: "ArrowDown");
-        GruposEnPantalla(cut).Should().ContainInConsecutiveOrder("negocio", "operacion", "dashboards");
+        GruposEnPantalla(cut).Should().Equal(
+            ["inicio", "inbound", "inbound-control-acceso", "inbound-config", "negocio", "operacion", "dashboards", "control", "inbound-tec", "administracion", "plataforma"]);
 
         cut.Find(asa).KeyDown(key: "Escape");
         GruposEnPantalla(cut).Should().Equal(GruposPorDefecto);
@@ -433,7 +436,7 @@ public class OrdenMenuLateralTests : BunitContext
         cut.Find(Fila(TipoDeFila.Grupo, "", "control") + " [data-flecha='arriba']").Click();
 
         cut.FindAll("[data-grupo-previa]").Select(g => g.GetAttribute("data-grupo-previa"))
-            .Should().ContainInConsecutiveOrder("dashboards", "negocio", "control");
+            .Should().Equal("inicio", "dashboards", "negocio", "control", "operacion");
         cut.FindAll("[data-enlace-previa]").Should().HaveCount(enlacesVistos);
 
         var esperados = CatalogoMenuLateral.Visibles(new ContextoMenuLateral(

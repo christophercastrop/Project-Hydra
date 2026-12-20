@@ -228,7 +228,43 @@ public class CatalogoMenuLateralRepartoTests
     [Fact]
     public void Un_orden_guardado_que_ya_nombra_Inicio_se_respeta()
     {
-        Pintados(Contexto(Roles.Administrador), ["dashboards", "negocio", "inicio"]).Select(g => g.Grupo.Id).Take(3).Should().Equal(
-            ["dashboards", "negocio", "inicio"]);
+        Pintados(Contexto(Roles.Administrador), ["dashboards", "negocio", "inicio"]).Select(g => g.Grupo.Id).Should().Equal(
+            ["dashboards", "negocio", "inicio", "operacion", "control", "administracion", "plataforma"]);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("control negocio", "control negocio")]
+    [InlineData("dashboards inicio", "dashboards inicio")]
+    [InlineData("control dashboards negocio dashboards", "control inicio dashboards negocio dashboards")]
+    [InlineData("(nulo) dashboards", "(nulo) inicio dashboards")]
+    public void El_orden_guardado_solo_gana_Inicio_si_nombra_Dashboards_y_aun_no_lo_nombra(string guardado, string esperado)
+    {
+        // La fila solo se valida al escribir: nulos y repetidos pueden llegar de una fila tocada a mano.
+        static string[] Lista(string ids) =>
+            ids.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(id => id == "(nulo)" ? null! : id).ToArray();
+
+        CatalogoMenuLateral.OrdenGuardadoDeGrupos(Lista(guardado)).Should().Equal(Lista(esperado));
+        CatalogoMenuLateral.OrdenGuardadoDeGrupos(null).Should().BeNull();
+    }
+
+    /// <summary>
+    /// Plantillas heredaba los roles de «Configuración» y ahora lleva condición propia: con cualquier lente de demo tiene que verse
+    /// cuando se ve «Reglas de aviso», que sigue en ese grupo con los mismos roles.
+    /// </summary>
+    [Theory]
+    [InlineData(Roles.Administrador)]
+    [InlineData(Roles.DireccionCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.Consulta)]
+    public void Con_una_lente_de_demo_Plantillas_se_ve_cuando_se_ven_las_Reglas_de_aviso(string rol)
+    {
+        foreach (var vista in Enum.GetValues<CaeManager.Application.VistaDemo.VistaDemo>())
+        {
+            var vistos = Pintados(Contexto(rol, lineaInbound: true) with { Vista = vista }).SelectMany(g => g.Enlaces).Select(e => e.Id).ToList();
+
+            vistos.Contains("inbound-plantillas").Should().Be(vistos.Contains("inbound-reglas-aviso"), $"rol {rol}, lente {vista}");
+        }
     }
 }

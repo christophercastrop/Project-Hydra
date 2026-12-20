@@ -214,7 +214,9 @@ public static class CatalogoMenuLateral
     /// </summary>
     public static string RutaMiTrabajo(bool variosTenants) => variosTenants ? "mi-trabajo" : "bandeja";
 
-    private const string GrupoInicio = "inicio";
+    /// <summary>El grupo de un solo enlace que va arriba. Su título repite el del enlace, así que las migas lo omiten.</summary>
+    public const string GrupoInicio = "inicio";
+
     private const string GrupoDashboards = "dashboards";
 
     public static IReadOnlyList<GrupoMenuLateral> Grupos { get; } =

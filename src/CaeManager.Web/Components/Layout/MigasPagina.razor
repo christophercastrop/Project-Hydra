@@ -28,10 +28,9 @@
 {
     <nav class="migas" aria-label="@Textos["CabeceraRuta"]" data-testid="migas-pagina">
         <ol class="migas-lista">
-            @* «Inicio» es un grupo de un solo enlace con su mismo nombre: no se repite. *@
-            @if (miga.Grupo != miga.Niveles[0].Texto)
+            @if (miga.Grupo is { } grupoDeMiga)
             {
-                <li class="miga miga-grupo">@miga.Grupo</li>
+                <li class="miga miga-grupo">@grupoDeMiga</li>
             }
             @for (var i = 0; i < miga.Niveles.Count; i++)
             {
@@ -58,8 +57,9 @@
     /// <param name="Ruta">Ruta absoluta a la que sube el nivel cuando no es el último; null si no es un enlace.</param>
     private sealed record Nivel(string Texto, string? Ruta);
 
+    /// <param name="Grupo">Rótulo del grupo del menú; null en Inicio, cuyo grupo se llama como su único enlace.</param>
     /// <param name="Niveles">Todo lo que cuelga del grupo; el último es la página actual.</param>
-    private sealed record Miga(string Grupo, IReadOnlyList<Nivel> Niveles);
+    private sealed record Miga(string? Grupo, IReadOnlyList<Nivel> Niveles);
 
     private Miga? _miga;
     private bool _rotulosPrimeraPersona;
@@ -140,7 +140,7 @@
                 // pantallas de la sección y no se les inventa un rótulo.
                 var esFicha = Guid.TryParse(resto, out _);
                 var seccion = enlace.RotuloPara(contexto, Textos);
-                mejor = new Miga(grupo.TituloEn(Textos),
+                mejor = new Miga(grupo.Id == CatalogoMenuLateral.GrupoInicio ? null : grupo.TituloEn(Textos),
                     esFicha
                         ? [new Nivel(seccion, "/" + rutaEnlace), new Nivel(Textos["CabeceraMigaFicha"], null)]
                         : [new Nivel(seccion, null)]);

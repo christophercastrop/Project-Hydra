@@ -720,14 +720,14 @@ public class NavMenuCaracterizacionTests
     public void RotulosDeLinea_cierra_el_tramo_con_el_primer_grupo_sin_linea_y_no_con_los_siguientes()
     {
         CatalogoMenuLateral.RotulosDeLinea([
-            Grupo("dashboards", LineaMenu.SinLinea), Grupo("negocio", LineaMenu.Outbound), Grupo("inbound", LineaMenu.Inbound),
+            Grupo("inicio", LineaMenu.SinLinea), Grupo("negocio", LineaMenu.Outbound), Grupo("inbound", LineaMenu.Inbound),
             Grupo("administracion", LineaMenu.SinLinea), Grupo("plataforma", LineaMenu.SinLinea)])
             .Should().BeEquivalentTo(new Dictionary<string, LineaMenu>
             {
                 ["negocio"] = LineaMenu.Outbound,
                 ["inbound"] = LineaMenu.Inbound,
                 ["administracion"] = LineaMenu.SinLinea,
-            }, "Dashboards, antes de todo tramo, no lleva nada; Plataforma sigue al cierre de Administración");
+            }, "Inicio, antes de todo tramo, no lleva nada; Plataforma sigue al cierre de Administración");
     }
 
     [Fact]
