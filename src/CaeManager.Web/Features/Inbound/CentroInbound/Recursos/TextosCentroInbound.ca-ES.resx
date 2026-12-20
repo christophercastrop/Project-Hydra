@@ -133,7 +133,7 @@
     <value>No hi ha Treballadors per mostrar com a aptes avui</value>
   </data>
   <data name="SinAptosDescripcion" xml:space="preserve">
-    <value>Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui, i almenys un document seu validat en aquest contracte.</value>
+    <value>Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui en què participi la seva Empresa contractista, i almenys un document seu validat en aquest contracte.</value>
   </data>
   <data name="VerEmpresasContratistas" xml:space="preserve">
     <value>Veure Empreses contractistes</value>

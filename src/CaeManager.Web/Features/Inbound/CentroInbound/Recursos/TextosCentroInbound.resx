@@ -133,7 +133,7 @@
     <value>No hay Trabajadores que mostrar como aptos hoy</value>
   </data>
   <data name="SinAptosDescripcion" xml:space="preserve">
-    <value>Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy, y al menos un documento suyo validado en ese contrato.</value>
+    <value>Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy en el que participe su Empresa contratista, y al menos un documento suyo validado en ese contrato.</value>
   </data>
   <data name="VerEmpresasContratistas" xml:space="preserve">
     <value>Ver Empresas contratistas</value>

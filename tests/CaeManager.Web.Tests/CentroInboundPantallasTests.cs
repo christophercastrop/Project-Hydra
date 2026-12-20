@@ -365,9 +365,9 @@ public class CentroInboundPantallasTests : BunitContext
         foreach (var caso in new[] { "activo", "finalizado", "futuro", "suspendido", "pendiente", "ninguno" })
         {
             datos.Add(caso, "es-ES", "No hay Trabajadores que mostrar como aptos hoy",
-                "Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy, y al menos un documento suyo validado en ese contrato.");
+                "Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy en el que participe su Empresa contratista, y al menos un documento suyo validado en ese contrato.");
             datos.Add(caso, "ca-ES", "No hi ha Treballadors per mostrar com a aptes avui",
-                "Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui, i almenys un document seu validat en aquest contracte.");
+                "Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui en què participi la seva Empresa contractista, i almenys un document seu validat en aquest contracte.");
         }
 
         return datos;
