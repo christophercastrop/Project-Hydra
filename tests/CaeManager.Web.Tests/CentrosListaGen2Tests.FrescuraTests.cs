@@ -86,6 +86,7 @@ public partial class CentrosListaGen2Tests
         await Task.Delay(CircuitoFrescuraDePrueba.EsperaNegativa);
         circuito.Cache.AvisosRecibidos.Should().Be(1);
         cut.FindAll(".enlace-nombre-fila").Select(e => e.TextContent).Should().Equal(nombres);
+        cut.FindAll("[data-testid=cambios-sin-cargar]").Should().ContainSingle("la pantalla dice que faltan cambios");
         cut.Markup.Should().NotContain("No pudimos cargar");
         cut.FindComponents<EstadoVacio>().Should().BeEmpty();
         cut.Markup.Should().NotContain("aria-busy=\"true\"");

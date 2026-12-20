@@ -134,6 +134,34 @@ public class BajaDeAvisosDelTenantRetiradoEnCalienteTests
     }
 
     [Fact]
+    public async Task Tras_retirar_la_seleccion_en_otro_hilo_los_avisos_siguen_llegando_en_el_idioma_de_la_pantalla()
+    {
+        var circuito = Circuito.Abrir();
+        var notificador = new NotificadorMensajesTiempoReal(NullLogger<NotificadorMensajesTiempoReal>.Instance);
+        var idiomas = new List<string>();
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, circuito.Tenant, _ =>
+            {
+                idiomas.Add(System.Globalization.CultureInfo.CurrentUICulture.Name);
+                return Task.CompletedTask;
+            });
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+
+            circuito.Seleccion.Invalidar();
+            await notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(Origen, Guid.NewGuid()));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+
+        idiomas.Should().Equal("ca-ES");
+    }
+
+    [Fact]
     public async Task Un_mensaje_del_Tenant_anterior_en_vuelo_no_llega_y_nunca_hay_dos_suscripciones()
     {
         var seleccion = new SeleccionQueCambia();

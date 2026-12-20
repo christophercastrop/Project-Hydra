@@ -22,6 +22,8 @@ public sealed class SuscripcionMensajesDelTenantActual : IDisposable
     private readonly ITenantActual _tenantActual;
     private readonly IAvisoSeleccionRetirada? _avisoRetirada;
     private readonly Func<MensajeWhatsAppRecibidoEvent, Task> _alRecibir;
+    // El idioma de quien abre: tras una retirada se vuelve a suscribir en el hilo de quien la retira, que puede tener otro.
+    private readonly ContextoDeSuscriptor _contexto = new();
     private readonly object _cerrojo = new();
     private IDisposable? _suscripcion;
     private Guid? _tenantSuscrito;
@@ -133,6 +135,8 @@ public sealed class SuscripcionMensajesDelTenantActual : IDisposable
                 return Task.CompletedTask;
         }
 
-        return _alRecibir(aviso);
+        var entrega = Task.CompletedTask;
+        _contexto.Ejecutar(() => entrega = _alRecibir(aviso));
+        return entrega;
     }
 }

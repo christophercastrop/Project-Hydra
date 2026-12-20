@@ -23,7 +23,7 @@ namespace CaeManager.Web.Components;
 /// </para>
 ///
 /// <para>
-/// Al liberarlo se cancela lo que esté en vuelo. Un fallo de la relectura se registra y la pantalla se queda con lo que ya
+/// Al liberarlo se cancela la comprobación del acceso en vuelo; la lectura de la página la corta la propia página. Un fallo de la relectura se registra y la pantalla se queda con lo que ya
 /// enseñaba; lo pedido mientras tanto se relee igual. Si se retira la selección de organización, lo pendiente de la anterior se
 /// descarta.
 /// </para>
@@ -43,7 +43,7 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     private readonly IAvisoSeleccionRetirada? _avisoRetirada;
     private readonly Action? _alRetirarse;
     private int _programado;
-    // Cuántas selecciones se han retirado: lo pedido con otra cuenta es de la organización anterior y no se lee.
+    // Cuántas selecciones se han retirado: lo pedido con otro número es de la selección anterior y no se lee.
     private int _seleccion;
     private int _seleccionDelProgramado;
     private int? _seleccionDelPendiente;

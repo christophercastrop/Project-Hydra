@@ -82,6 +82,7 @@ public partial class ComunicacionesGen2Tests
     [Theory]
     [InlineData(typeof(ObtenerConversacionPorIdQuery))]
     [InlineData(typeof(ObtenerConversacionesQuery))]
+    [InlineData(typeof(CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector.ObtenerTrabajadoresParaSelectorQuery))]
     public async Task Si_falla_la_propia_lectura_se_conserva_lo_que_habia_y_Actualizar_la_completa(Type consulta)
     {
         var (cut, alcance, llegar) = await HiloAbiertoAsync();
@@ -91,6 +92,8 @@ public partial class ComunicacionesGen2Tests
 
         AsuntosVisibles(cut).Should().ContainSingle("la lista que se veía se queda");
         cut.FindComponents<ComposerNotaInterna>().Should().ContainSingle("el hilo que se veía también");
+        if (consulta != typeof(ObtenerConversacionesQuery))
+            cut.Markup.Should().NotContain(Posterior, "si el hilo no se leyó entero, no se enseña a medias");
         Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("quien avisa es la banda");
         CambiosSinCargar(cut).Should().ContainSingle();
 
@@ -100,6 +103,24 @@ public partial class ComunicacionesGen2Tests
         alcance.Invalidaciones.Should().Be(2, "«Actualizar» también comprueba el acceso");
         cut.Markup.Should().Contain(Posterior);
         CambiosSinCargar(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_abrir_otra_conversacion_se_retira_lo_que_faltaba_por_leer_de_la_anterior()
+    {
+        var (cut, alcance, llegar) = await HiloAbiertoAsync();
+        alcance.ConsultaQueFalla = typeof(ObtenerConversacionPorIdQuery);
+        await llegar();
+        CambiosSinCargar(cut).Should().ContainSingle();
+
+        var enVuelo = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        alcance.Retenida = enVuelo.Task;
+        var abrir = cut.InvokeAsync(() => (Task)typeof(Bandeja).GetMethod("SeleccionarConversacionAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(cut.Instance, [Guid.NewGuid()])!);
+
+        cut.WaitForAssertion(() => CambiosSinCargar(cut).Should().BeEmpty());
+        enVuelo.SetResult(null);
+        await abrir;
     }
 
     [Fact]

@@ -1262,6 +1262,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var leidoHasta = _ultimoRefresco;
         var seleccion = automatica ? TenantActual.TenantId : null;
         var carga = ++_cargaListaVigente;
+        bool Vigente() => carga == _cargaListaVigente && (!automatica || seleccion == TenantActual.TenantId);
         _cargandoLista = true;
         _errorCargaLista = false;
         if (!conservar) _recuentosCanal = new int?[3];
@@ -1276,12 +1277,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // Guarda de carga vigente: si mientras esta consulta viajaba se
             // pidió otra —otro filtro, otra página, la otra vista—, lo que
             // vuelve aquí ya no es la lista que el gestor está mirando.
-            if (carga != _cargaListaVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
+            if (!Vigente()) return true;
 
             // Solo con la lista vacía y sin ningún filtro: «Sin buzones conectados» (L-15). Se resuelve antes de pintar el resultado
             // para que la lista no pase por un «No quedan conversaciones» que luego se corrige.
             var sinBuzones = resultado.TotalElementos == 0 && sinFiltrosAlPedir && await NoHayBuzonConectadoAsync(_ciclo.Token);
-            if (carga != _cargaListaVigente) return true;
+            if (!Vigente()) return true;
             _sinBuzonesConectados = sinBuzones;
             _recuentosCanal = new int?[3];
 
@@ -1931,6 +1932,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // La conversación que se abre es del Tenant activo (un enlace o la URL): la vista unificada se cierra.
         _eleccionEmpresa = null;
         _conversacionSeleccionadaId = id;
+        // Lo que faltaba por leer era del hilo anterior; este se lee entero ahora.
+        AnotarHiloAlDia(_ultimoRefrescoDelHilo);
         CambiarApertura();
         _idEnfocado = id;
         _notaInternaActiva = false;
@@ -2012,6 +2015,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var leidoHasta = _ultimoRefresco;
         var seleccion = automatica ? TenantActual.TenantId : null;
         var carga = ++_cargaDetalleVigente;
+        bool Vigente() => carga == _cargaDetalleVigente && (!automatica || seleccion == TenantActual.TenantId);
+        Action? devolverLoQueSeVeia = null;
         _cargandoDetalle = true;
         _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _errorDetalle = false;
@@ -2025,7 +2030,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // no tiene abierto no puede sobrescribir el que sí. Sin esto, abrir
             // dos hilos seguidos dejaba en pantalla el que respondiera último,
             // que no es necesariamente el elegido.
-            if (carga != _cargaDetalleVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
+            if (!Vigente()) return true;
 
             // Las notas internas viajan aparte del detalle (su audiencia es más
             // estrecha: ver ObtenerNotasInternasConversacionQuery) y se asignan
@@ -2036,8 +2041,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             IReadOnlyDictionary<Guid, string> avatares = new Dictionary<Guid, string>();
             if (detalle is not null)
                 (notas, autores, avatares) = await CargarNotasInternasAsync(id);
-            if (carga != _cargaDetalleVigente || (automatica && seleccion != TenantActual.TenantId)) return true;
+            if (!Vigente()) return true;
 
+            if (automatica) devolverLoQueSeVeia = RecordarHiloVisible(detalle, notas);
             _detalle = detalle;
             // Otra conversación o el mismo hilo con otro Cliente empresarial: el contexto en memoria deja de ser el suyo y lo que
             // espera sobre el anterior deja de escribir (CambiarContexto, también cierra el modal de documentación cargado).
@@ -2071,7 +2077,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 var clienteActivo = await Mediator.Send(new ObtenerClientePorIdQuery(_detalle.ClienteId.Value), _ciclo.Token);
                 var macros = await Mediator.Send(new ObtenerMacrosQuery(_detalle.ClienteId), _ciclo.Token);
                 var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(ClienteId: _detalle.ClienteId), _ciclo.Token);
-                if (carga != _cargaDetalleVigente) return true;
+                if (!Vigente()) return true;
 
                 _clienteActivo = clienteActivo;
                 _macrosDisponibles = macros;
@@ -2083,7 +2089,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // Las macros se asignan después de comprobar la carga vigente, como en la rama con Cliente empresarial: una lectura
                 // tardía de una carga antigua no sustituye las macros de la conversación abierta (revisión Codex r3 de la #2167, MEDIO 2).
                 var macros = await Mediator.Send(new ObtenerMacrosQuery(), _ciclo.Token);
-                if (carga != _cargaDetalleVigente) return true;
+                if (!Vigente()) return true;
 
                 _clienteActivo = null;
                 _macrosDisponibles = macros;
@@ -2100,7 +2106,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // Trabajador fuera de la Asignación de Cartera del Gestor CAE.
             var tiposDocumento = await Mediator.Send(new ObtenerTiposDocumentoQuery(ParaAltaNueva: true), _ciclo.Token);
             var trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera), _ciclo.Token);
-            if (carga != _cargaDetalleVigente) return true;
+            if (!Vigente()) return true;
 
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
@@ -2118,7 +2124,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga != _cargaDetalleVigente) return true;
 
             // Sin que nadie la haya pedido, el hilo que se veía se queda y quien avisa es la banda de la página, no un toast.
-            if (automatica && _detalle is { } visible && ContextoEs(id, ClienteDelDetalle(visible))) return false;
+            if (automatica && _detalle is { } visible && ContextoEs(id, ClienteDelDetalle(visible)))
+            {
+                devolverLoQueSeVeia?.Invoke();
+                return false;
+            }
 
             _errorDetalle = true;
             // Sin hilo ni contexto de la conversación anterior: la columna de acciones no puede operar sobre otra (revisión puente).
@@ -2152,6 +2162,23 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Para devolver el hilo como se veía si una recarga automática falla después de asignar el detalle nuevo. Lo que entretanto
+    /// haya cambiado la persona (una nota, el ejecutivo) se queda.
+    /// </summary>
+    private Action? RecordarHiloVisible(ConversacionDetalleDto? detalleNuevo, IReadOnlyList<NotaInternaDetalleDto> notasNuevas)
+    {
+        if (_detalle is not { } detalle || detalleNuevo is null) return null;
+
+        var (notas, autores, avatares, ejecutivo) = (_notasInternas, _autoresNotas, _avataresNotas, _ejecutivoSeleccionado);
+        return () =>
+        {
+            if (ReferenceEquals(_detalle, detalleNuevo)) _detalle = detalle;
+            if (ReferenceEquals(_notasInternas, notasNuevas)) (_notasInternas, _autoresNotas, _avataresNotas) = (notas, autores, avatares);
+            if (_ejecutivoSeleccionado == (detalleNuevo.EjecutivoAsignadoId?.ToString() ?? string.Empty)) _ejecutivoSeleccionado = ejecutivo;
+        };
     }
 
     /// <summary>
