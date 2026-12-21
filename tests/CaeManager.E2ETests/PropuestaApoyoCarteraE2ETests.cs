@@ -15,7 +15,7 @@ namespace CaeManager.E2ETests;
 /// <b>Lo que solo esta capa prueba:</b> que la campana enseña la propuesta con otro Tenant activo
 /// en la sesión real (cookie de Tenant, circuito, RLS de producción), y que la cartera recién
 /// emitida autoriza de verdad el cambio de Tenant y la lectura de sus datos; y que, cerrada esa
-/// cartera por «Desasignarme», la sesión real deja de ofrecer el Tenant y de leer sus datos. Las
+/// cartera por «Desasignarme», la sesión real sale de ese Tenant y deja de ofrecerlo. Las
 /// reglas (quién propone, quién acepta, quién termina un apoyo, carreras) están en
 /// Application.Tests e IntegrationTests.
 /// </para>
