@@ -88,8 +88,8 @@
                             <th scope="col">@Textos["ReqColEmpresa"]</th>
                             <th scope="col">@Textos["ReqColEntidad"]</th>
                             <th scope="col">@Textos["ReqColCentro"]</th>
-                            <th scope="col">@Textos["ReqColEstado"]</th>
-                            <th scope="col">@Textos["ReqColVigencia"]</th>
+                            <th scope="col" class="col-estado">@Textos["ReqColEstado"]</th>
+                            <th scope="col" class="col-estado">@Textos["ReqColVigencia"]</th>
                             <th scope="col"><span class="visually-hidden">@Textos["ReqColAccion"]</span></th>
                         </tr>
                     </thead>
@@ -102,10 +102,6 @@
                                     @if (r.Niveles.Count > 1)
                                     {
                                         <div class="req-sub">@TextoCubre(r)</div>
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
-                                    {
-                                        <div class="req-sub req-motivo">@Textos["ReqMotivo", r.Motivo]</div>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(r.Falta))
                                     {
@@ -127,16 +123,9 @@
                                     }
                                 </td>
                                 <td>@r.Centro</td>
-                                <td>
-                                    <Badge Tono="PresentacionTenantTec.TonoEstado(r.Estado)">@PresentacionTenantTec.Estado(Textos, r.Estado)</Badge>
-                                    @if (r.Sustituta is { } sustituta)
-                                    {
-                                        <div class="req-sub" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</div>
-                                        @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
-                                        {
-                                            <div class="req-sub req-motivo">@Textos["ReqMotivo", sustituta.Motivo]</div>
-                                        }
-                                    }
+                                <td class="col-estado">
+                                    <EstadoFila Tono="PresentacionTenantTec.TonoEstado(r.Estado)" Texto="@PresentacionTenantTec.Estado(Textos, r.Estado)"
+                                                Correcto="EstadoSinNadaQueAtender(r)" MotivoContenido="MotivoDelEstado(r)" />
                                     @if (r.RevisionParaElPago is { } pago)
                                     {
                                         <div class="req-sub req-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</div>
@@ -150,12 +139,9 @@
                                         <div class="req-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</div>
                                     }
                                 </td>
-                                <td>
-                                    <Badge Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)">@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>
-                                    @if (r.Hasta is { } hasta)
-                                    {
-                                        <div class="req-sub">@Textos["ReqHasta", PresentacionTenantTec.Fecha(hasta)] · @Textos["ReqVigencias", r.Vigencias]</div>
-                                    }
+                                <td class="col-estado">
+                                    <EstadoFila Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)" Texto="@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)"
+                                                Correcto="@(r.Vigencia == VigenciaRequerimientoTec.Vigente)" Motivo="@MotivoDeVigencia(r)" />
                                 </td>
                                 <td class="req-accion">
                                     @switch (r.Accion)
@@ -208,6 +194,42 @@
 
     private string TextoCubre(RequerimientoTec r) =>
         Textos["ReqCubre", r.Niveles.Count, string.Join(", ", r.Niveles.Select(n => n.Nivel))];
+
+    // Solo va sin pastilla el Validado y vigente que no pide nada: ni corrección para el pago, ni el otro documento devuelto,
+    // ni un tipo que falte en el catálogo para poder sustituirlo.
+    private static bool EstadoSinNadaQueAtender(RequerimientoTec r) =>
+        r is { Estado: EstadoRequerimientoTec.Validado, Vigencia: VigenciaRequerimientoTec.Vigente, RevisionParaElPago: null, ProblemaTipo: null }
+        && r.Sustituta?.Estado is not (EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
+
+    // El motivo de rechazo y el otro documento subido. Sin ninguno de los dos, nulo: EstadoFila no pinta la línea.
+    private RenderFragment? MotivoDelEstado(RequerimientoTec r)
+    {
+        var rechazo = r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
+            && !string.IsNullOrWhiteSpace(r.Motivo) ? r.Motivo : null;
+        var sustituta = r.Sustituta;
+        if (rechazo is null && sustituta is null)
+            return null;
+
+        return @<text>
+            @if (rechazo is not null)
+            {
+                <span class="req-linea req-motivo">@Textos["ReqMotivo", rechazo]</span>
+            }
+            @if (sustituta is not null)
+            {
+                <span class="req-linea" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</span>
+                @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
+                {
+                    <span class="req-linea req-motivo">@Textos["ReqMotivo", sustituta.Motivo]</span>
+                }
+            }
+        </text>;
+    }
+
+    private string? MotivoDeVigencia(RequerimientoTec r) =>
+        r.Hasta is { } hasta
+            ? $"{Textos["ReqHasta", PresentacionTenantTec.Fecha(hasta)]} · {Textos["ReqVigencias", r.Vigencias]}"
+            : null;
     private string _busqueda = string.Empty;
     private string _filtroEmpresa = string.Empty;
     private string _filtroEntidad = string.Empty;
