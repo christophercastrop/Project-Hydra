@@ -165,11 +165,12 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
         // El circuito de B sigue con ese Tenant seleccionado. En su siguiente revalidación (cada 2 s en este fixture) ve que
         // la cartera se cerró, retira la selección y AccesoRetirado vuelve a pedir la página entera (forceLoad). Navegar
         // mientras tanto compite con esa recarga y Playwright aborta una de las dos (net::ERR_ABORTED, #794). Se espera
-        // a lo observable: la marca de arriba solo desaparece cuando el documento nuevo sustituye al anterior, y en él la
-        // sesión ya no tiene ese Tenant seleccionado. Es la propia comprobación de que perdió el acceso, no una pausa.
+        // a lo observable: la marca de arriba solo desaparece cuando el documento nuevo sustituye al anterior, y el
+        // nuevo avisa de que el acceso ya no está vigente. No se mira aquí el selector de Tenant: de vuelta en su
+        // organización principal, su rol no incluye esta pantalla y la página que lo dice se pinta sin selector.
         await pagina.WaitForFunctionAsync("() => window.__antesDeLaRetirada === undefined", null, new() { Timeout = 30_000 });
         await Ayudas.EsperarCargaAsync(pagina, LoadState.NetworkIdle);
-        await Expect(Ayudas.DisparadorSelectorTenant(pagina)).Not.ToHaveAttributeAsync("data-tenant-id", tenantPropuesto, new() { Timeout = 30_000 });
+        await Expect(pagina.GetByText("Tu acceso a la organización que tenías seleccionada ya no está vigente.")).ToBeVisibleAsync(new() { Timeout = 30_000 });
 
         // En la petición siguiente la sesión ya no está en ese Tenant, no lo ofrece y no lee sus datos.
         await Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/trabajadores?q={TrabajadorDelTenantPropuesto}");
