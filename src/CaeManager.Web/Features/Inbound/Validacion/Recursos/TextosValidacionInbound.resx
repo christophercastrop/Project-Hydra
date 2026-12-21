@@ -174,8 +174,17 @@
   <data name="DecisionRegistrada" xml:space="preserve">
     <value>Decisión registrada</value>
   </data>
-  <data name="AplicacionDecision" xml:space="preserve">
-    <value>La decisión se aplicará la próxima vez que se consulte la cola de Documentos por validar.</value>
+  <data name="DecisionAplicada" xml:space="preserve">
+    <value>La decisión ya está aplicada.</value>
+  </data>
+  <data name="DecisionSinAplicar" xml:space="preserve">
+    <value>La decisión todavía no se ha aplicado. Se volverá a intentar la próxima vez que se consulte la cola de Documentos por validar.</value>
+  </data>
+  <data name="DecisionDescartada" xml:space="preserve">
+    <value>La decisión no se ha aplicado porque algo ha cambiado desde que revisaste el documento. Compruébalo en Documentos por validar.</value>
+  </data>
+  <data name="DecisionSinComprobar" xml:space="preserve">
+    <value>No se ha podido comprobar si la decisión se ha aplicado. Consulta la cola de Documentos por validar.</value>
   </data>
   <data name="Pendientes" xml:space="preserve">
     <value>Pendientes</value>
@@ -518,6 +527,9 @@
   </data>
   <data name="ErrorVeredicto" xml:space="preserve">
     <value>No se pudo registrar el veredicto.</value>
+  </data>
+  <data name="DeshacerSinConfirmar" xml:space="preserve">
+    <value>No se ha podido confirmar si la decisión se ha deshecho.</value>
   </data>
   <data name="ErrorDeshacer" xml:space="preserve">
     <value>No se pudo deshacer: ya ha pasado el plazo.</value>

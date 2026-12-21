@@ -428,6 +428,62 @@ public partial class EvidenciasInboundTests
         _veredictos.Lista.Should().OnlyContain(v => v.Estado == EstadoVeredictoInbound.EnVentana, "«no encontrado» no descarta");
     }
 
+    private Task<EstadoVeredictoInbound?> Estado(Guid veredictoId, Guid? usuario = null, Guid? clienteVisible = null) =>
+        new ObtenerEstadoVeredictoInboundQueryHandler(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente),
+            Gestor(usuario), new VeredictosQueryContextFalso(_veredictos.Lista))
+            .Handle(new ObtenerEstadoVeredictoInboundQuery(veredictoId), CancellationToken.None);
+
+    [Fact]
+    public async Task Con_26_vencidos_el_pedido_se_aplica_aunque_sea_el_ultimo_y_respeta_el_tope()
+    {
+        for (var i = 0; i < MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada; i++)
+        {
+            var objeto = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, Guid.NewGuid(), HuellaDelContenido,
+                _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
+            _veredictos.Lista.Add(VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-60 - i).UtcDateTime));
+        }
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        var espia = new RegistroEspia();
+
+        // Sin la prioridad, el más reciente de 26 queda fuera de la primera lectura.
+        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(pedido.Id), CancellationToken.None);
+        espia.Veredictos.Should().HaveCount(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada).And.OnlyHaveUniqueItems()
+            .And.StartWith(pedido.Id);
+        (await Estado(pedido.Id)).Should().Be(EstadoVeredictoInbound.EnVentana, "intentarlo no es aplicarlo");
+
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(pedido.Id), CancellationToken.None);
+        (await Estado(pedido.Id)).Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Un_veredicto_pedido_fuera_de_la_cartera_no_se_toma_ni_se_distingue_de_uno_inexistente()
+    {
+        var ajeno = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        var (otro, otroCliente) = (Guid.NewGuid(), Guid.NewGuid());
+        var espia = new RegistroEspia();
+
+        foreach (var id in new[] { ajeno.Id, Guid.NewGuid() })
+        {
+            (await Materializar(Ahora, usuario: otro, clienteVisible: otroCliente, registrar: espia)
+                .Handle(new MaterializarVeredictosInboundCommand(id), CancellationToken.None)).Valor.Should().Be(0);
+            (await Estado(id, otro, otroCliente)).Should().BeNull();
+        }
+
+        espia.Veredictos.Should().BeEmpty();
+        (await Estado(ajeno.Id)).Should().Be(EstadoVeredictoInbound.EnVentana, "control: existe y se lee con su cartera");
+    }
+
+    [Fact]
+    public async Task Un_veredicto_pedido_antes_de_vencer_no_se_toma()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-9));
+        var espia = new RegistroEspia();
+
+        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(veredicto.Id), CancellationToken.None);
+
+        espia.Veredictos.Should().BeEmpty("el plazo de Deshacer sigue abierto");
+    }
+
     [Fact]
     public async Task Bajo_impersonacion_el_registro_con_veredicto_no_materializa_ni_un_rechazo()
     {

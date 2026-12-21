@@ -412,8 +412,13 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
 /// Bajo impersonación no materializa nada. El aviso diferido a la Empresa contratista es de B-31.
 /// </summary>
+/// <param name="VeredictoId">
+/// El que se prueba primero, para que el tope no lo deje fuera cuando la pantalla lo pide al vencer su plazo. Solo da prioridad:
+/// sale de los mismos candidatos, así que uno de otro Tenant, fuera de la Asignación de Cartera o sin vencer no se toma y no se
+/// distingue de uno que no existe.
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public record MaterializarVeredictosInboundCommand : ICommand<int>, IComandoInbound;
+public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound;
 
 public class MaterializarVeredictosInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -469,6 +474,11 @@ public class MaterializarVeredictosInboundCommandHandler(
         var vencidos = await candidatos.Skip(inicio).Take(MaximoPorLlamada).ToListAsync(cancellationToken);
         if (vencidos.Count < MaximoPorLlamada && inicio > 0)
             vencidos.AddRange(await candidatos.Take(Math.Min(inicio, MaximoPorLlamada - vencidos.Count)).ToListAsync(cancellationToken));
+
+        // El pedido ocupa la primera plaza del mismo tope.
+        if (request.VeredictoId is { } pedidoId
+            && await candidatos.FirstOrDefaultAsync(v => v.Id == pedidoId, cancellationToken) is { } pedido)
+            vencidos = [pedido, .. vencidos.Where(v => v.Id != pedidoId).Take(MaximoPorLlamada - 1)];
 
         var materializados = 0;
         foreach (var veredicto in vencidos)

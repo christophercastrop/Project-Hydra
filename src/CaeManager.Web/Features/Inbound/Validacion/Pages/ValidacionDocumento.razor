@@ -122,7 +122,7 @@
                             </table>
                             <PaginadorSimple PresentacionMaqueta="false" MostrarEstadoPagina="true" PaginaActual="@(_cola!.Numero)" TotalPaginas="@(_cola!.TotalPaginas)"
                                              TotalElementos="@(_cola!.Ids.Count)" ElementosEnPagina="Pendientes.Count" OpcionesTamanoPagina="SinOpcionesTamano"
-                                             Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync" />
+                                             Etiqueta="@TextosValidacion["PaginadorEtiqueta"]" PaginaActualChanged="numero => CambiarPaginaAsync(numero)" />
                         }
                     </div>
                 }
@@ -393,11 +393,14 @@
                 }
 
                 <section class="vd-acciones">
-                    @if (_plazoDeshacerVencido)
+                    @if (_plazoDeshacerVencido || _aplicacion is not null)
                     {
                         <div class="vd-frontera" role="status">
                             <strong>@TextosValidacion["DecisionRegistrada"]</strong>
-                            <p>@TextosValidacion["AplicacionDecision"]</p>
+                            @if (_aplicacion is { } aplicacion)
+                            {
+                                <p>@TextoAplicacion(aplicacion)</p>
+                            }
                         </div>
                         <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
                     }

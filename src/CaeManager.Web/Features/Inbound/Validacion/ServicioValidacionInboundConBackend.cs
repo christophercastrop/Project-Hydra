@@ -26,7 +26,7 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// responde «no disponible» y no se lee nada.
 /// La descarga del original (demo P6) es un enlace a <see cref="ArchivoValidacionInboundEndpoints"/>, que vuelve a decidir la
 /// autoridad en cada petición. Para los demás documentos se registra el veredicto previo de B-22 (<see cref="RegistrarVeredictoInboundCommand"/>),
-/// que se deshace en 10 s (<see cref="DeshacerVeredictoInboundCommand"/>) y se aplica al leer la cola
+/// que se deshace en 10 s (<see cref="DeshacerVeredictoInboundCommand"/>) y se aplica al vencer ese plazo con la pantalla abierta o, si no, al leer la cola
 /// (<see cref="MaterializarVeredictosInboundCommand"/>). Siguen sin estar disponibles el lote (B-27), la lectura con IA y su propuesta (B-24, B-26) y las páginas del visor.
 ///
 /// <para>
@@ -251,12 +251,58 @@ public sealed class ServicioValidacionInboundConBackend(
     {
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
-        var resultado = await EnContextoAsync(
-            () => mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken), cancellationToken);
+        Result resultado;
+        try
+        {
+            resultado = await EnContextoAsync(
+                () => mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken), cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // Pudo fallar antes o después de guardar: la pantalla lo comprueba.
+            logger.LogError(error, "No se pudo deshacer un veredicto de validación Inbound.");
+            return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
+        }
+
         // El documento vuelve a la cola: la pantalla la relee al reabrirlo.
         return resultado.EsFallido
             ? RespuestaValidacion<VeredictoRegistrado>.Rechazada(resultado.Error.Mensaje)
             : RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(veredictoId, _veredictos.GetValueOrDefault(veredictoId), Deshacible: false));
+    }
+
+    public async Task<AplicacionVeredicto> AplicarVencidoAsync(Guid veredictoId)
+    {
+        if (!opciones.Value.Habilitado)
+            return AplicacionVeredicto.SinComprobar;
+        return await EnContextoAsync(async () =>
+        {
+            try
+            {
+                await mediator.Send(new MaterializarVeredictosInboundCommand(veredictoId));
+            }
+            catch (Exception error)
+            {
+                logger.LogError(error, "No se pudo aplicar un veredicto Inbound al vencer su plazo de Deshacer.");
+            }
+
+            try
+            {
+                // Lo que se enseña sale del estado guardado, no de que la orden anterior terminara sin error. «Deshecho» no se
+                // espera aquí, porque la pantalla solo pregunta por lo que no se deshizo: tampoco se afirma nada.
+                return await mediator.Send(new ObtenerEstadoVeredictoInboundQuery(veredictoId)) switch
+                {
+                    EstadoVeredictoInbound.Materializado => AplicacionVeredicto.Aplicado,
+                    EstadoVeredictoInbound.EnVentana => AplicacionVeredicto.Pendiente,
+                    EstadoVeredictoInbound.Descartado => AplicacionVeredicto.Descartado,
+                    _ => AplicacionVeredicto.SinComprobar
+                };
+            }
+            catch (Exception error)
+            {
+                logger.LogError(error, "No se pudo comprobar en qué quedó un veredicto Inbound al vencer su plazo de Deshacer.");
+                return AplicacionVeredicto.SinComprobar;
+            }
+        }, CancellationToken.None);
     }
 
     // shortcut: lote sin conectar, conectar cuando B-26 acredite la elegibilidad y se confirme la revisión del original completo.
@@ -322,7 +368,7 @@ public sealed class ServicioValidacionInboundConBackend(
         }
 
         _filas.Remove(id);
-        // Solo el veredicto previo tiene ventana de Deshacer y se aplica en una lectura posterior de la cola.
+        // Solo el veredicto previo tiene ventana de Deshacer y se aplica después de que venza.
         if (!fila.SoloConclusionAptitud)
             _veredictos[resultado.Valor] = veredicto;
         return RespuestaValidacion<VeredictoRegistrado>.Correcta(

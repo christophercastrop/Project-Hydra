@@ -40,6 +40,12 @@ public interface IServicioValidacionInbound
     /// <summary>Deshace un veredicto dentro de los 10 s de plazo; pasado el plazo, el servidor lo rechaza.</summary>
     Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Pide al servidor que aplique un veredicto cuyo plazo de Deshacer venció y lee en qué quedó. No lanza: si no se puede leer,
+    /// <see cref="AplicacionVeredicto.SinComprobar"/>.
+    /// </summary>
+    Task<AplicacionVeredicto> AplicarVencidoAsync(Guid veredictoId);
+
     Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default);
 
     Task<RespuestaValidacion<LoteRegistrado>> DeshacerLoteAsync(Guid loteId, CancellationToken cancellationToken = default);

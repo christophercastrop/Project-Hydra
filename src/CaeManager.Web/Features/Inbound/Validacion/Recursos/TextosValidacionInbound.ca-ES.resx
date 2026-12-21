@@ -174,8 +174,17 @@
   <data name="DecisionRegistrada" xml:space="preserve">
     <value>Decisió registrada</value>
   </data>
-  <data name="AplicacionDecision" xml:space="preserve">
-    <value>La decisió s'aplicarà la pròxima vegada que es consulti la cua de Documents per validar.</value>
+  <data name="DecisionAplicada" xml:space="preserve">
+    <value>La decisió ja està aplicada.</value>
+  </data>
+  <data name="DecisionSinAplicar" xml:space="preserve">
+    <value>La decisió encara no s'ha aplicat. Es tornarà a intentar la pròxima vegada que es consulti la cua de Documents per validar.</value>
+  </data>
+  <data name="DecisionDescartada" xml:space="preserve">
+    <value>La decisió no s'ha aplicat perquè alguna cosa ha canviat des que vas revisar el document. Comprova-ho a Documents per validar.</value>
+  </data>
+  <data name="DecisionSinComprobar" xml:space="preserve">
+    <value>No s'ha pogut comprovar si la decisió s'ha aplicat. Consulta la cua de Documents per validar.</value>
   </data>
   <data name="Pendientes" xml:space="preserve">
     <value>Pendents</value>
@@ -518,6 +527,9 @@
   </data>
   <data name="ErrorVeredicto" xml:space="preserve">
     <value>No s'ha pogut registrar el veredicte.</value>
+  </data>
+  <data name="DeshacerSinConfirmar" xml:space="preserve">
+    <value>No s'ha pogut confirmar si la decisió s'ha desfet.</value>
   </data>
   <data name="ErrorDeshacer" xml:space="preserve">
     <value>No s'ha pogut desfer: ja ha passat el termini.</value>
