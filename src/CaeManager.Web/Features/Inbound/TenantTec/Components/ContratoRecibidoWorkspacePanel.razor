@@ -1,0 +1,40 @@
+@* Vista rápida de un contrato de acceso recibido por la Empresa contratista, en el Context Workspace. Solo consulta: lee por el mismo
+   puerto que «Mis contratos de acceso» y cada acción se hace en la lista o en la ficha. No es el panel del Cliente empresarial
+   (ContratoAccesoWorkspacePanel), que lee con una Query del Tenant propietario del contrato. *@
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IStringLocalizer<TextosVistaContratoRecibido> Vista
+
+@if (_noEncontrado)
+{
+    <PanelNoEncontrado />
+}
+else if (_errorCarga)
+{
+    <EstadoVacio Titulo="@Textos["McErrorCargaContratoTitulo"]" Descripcion="@Textos["McErrorCargaTexto"]">
+        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton></Accion>
+    </EstadoVacio>
+}
+else if (_leido is not { } leido)
+{
+    <EstadoCargando Filas="4" />
+}
+else
+{
+    <div class="workspace-cabecera-entidad">
+        <h2 class="workspace-titulo-entidad">@leido.Contrato.Centro</h2>
+        <Boton360 Nombre="@leido.Contrato.Centro" Href="@($"/inbound/mis-contratos-acceso/{EntidadId}")" />
+    </div>
+    <div class="workspace-grupo-campos" data-pieza="vista-datos">
+        <CampoInfo Etiqueta="@Textos["McDatoCliente"]" Valor="@leido.Cliente.Cliente" />
+        <CampoInfo Etiqueta="@Vista["Confirmacion"]" Valor="@Textos[ContratoRecibidoUi.ClaveConfirmacion(leido.Cliente.Confirmacion)].Value" />
+        <CampoInfo Etiqueta="@Textos["McDatoVigencia"]" Valor="@ContratoRecibidoUi.Vigencia(leido.Contrato, Textos)" />
+        <CampoInfo Etiqueta="@Textos["McColEstado"]">
+            @* Tono neutro en todos los estados (decisión n.º 14 de la maqueta de esta pantalla): lo que aporta es el motivo. *@
+            <EstadoFila Tono="TonoBadge.Neutro" Correcto="false" Texto="@Textos[ContratoRecibidoUi.ClaveEstado(leido.Contrato.Estado)].Value"
+                        Motivo="@ContratoRecibidoUi.Motivo(leido.Contrato, leido.Cliente.Confirmacion, leido.PuedeDecidir, leido.Hoy, Textos, Vista)" />
+        </CampoInfo>
+    </div>
+}
