@@ -158,7 +158,8 @@
                                 }
                             </td>
                             <td class="col-estado">
-                                <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
+                                <EstadoFila Tono="TonoDelEstado(contrato)" Texto="@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value"
+                                            Correcto="EsCorrecto(contrato)" Motivo="@MotivoDelEstado(contrato)" />
                             </td>
                             <td @onclick:stopPropagation="true">
                                 <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["VistaRapida"]</Boton>

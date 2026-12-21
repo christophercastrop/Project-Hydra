@@ -198,6 +198,12 @@
   <data name="PendienteRequerimientos" xml:space="preserve">
     <value>{0} requeriments</value>
   </data>
+  <data name="EstadoMotivoEsperaContratista" xml:space="preserve">
+    <value>Espera l&apos;Empresa contractista</value>
+  </data>
+  <data name="EstadoMotivoFinSuperado" xml:space="preserve">
+    <value>Final superat sense tancar</value>
+  </data>
   <data name="EditarFinYNotas" xml:space="preserve">
     <value>Edita la data de fi i les notes</value>
   </data>
