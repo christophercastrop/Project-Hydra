@@ -148,6 +148,7 @@ public class PresenciaEnHiloTests : BunitContext
         otra.Otras().Should().BeEmpty();
         var preguntas = _preguntas.Count;
         _sesion.ConOyentes.Should().BeFalse();
+        _coordinador.Dispose(); // Se suscribe a lo mismo, por su cuenta.
         _tenantActual.ConOyentes.Should().BeFalse();
         otra.Escribiendo(true);
         _reloj.Vencer();
@@ -291,9 +292,15 @@ public class PresenciaEnHiloTests : BunitContext
             "vía de acceso" => propia with { Actor = propia.Actor with { ViaAccesoId = Guid.NewGuid() } },
             _ => propia with { TenantId = Guid.NewGuid() }
         };
-        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(distinta);
+        var respondida = false;
+        _acceso = () =>
+        {
+            respondida = true;
+            return Task.FromResult<IdentidadEnConversacion?>(distinta);
+        };
         _sesion.Cambiar();
 
+        cut.WaitForAssertion(() => respondida.Should().BeTrue());
         cut.WaitForAssertion(() => cut.FindAll("p").Should().BeEmpty());
         otra.Otras().Should().BeEmpty();
 
@@ -348,7 +355,7 @@ public class PresenciaEnHiloTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_coordinador_no_relee_por_un_aviso_sale_sin_preguntar_y_no_vuelve_en_esta_apertura()
+    public async Task Si_el_coordinador_no_relee_por_un_aviso_sale_sin_preguntar_y_no_vuelve_en_esta_apertura()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
@@ -359,14 +366,36 @@ public class PresenciaEnHiloTests : BunitContext
         _huella.Fallo = new InvalidOperationException("sin base de datos");
         using var tercera = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
 
-        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty("sin releer, quien mira deja de figurar"));
+        cut.WaitForAssertion(() => otra.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "sin releer, quien mira deja de figurar"));
         cut.FindAll("p").Should().BeEmpty("ni ve a quien ya estaba ni a quien acaba de entrar");
         _preguntas.Should().HaveCount(preguntas, "la comprobación del hilo solo corre a través del coordinador");
 
         _huella.Fallo = null;
+        var avisos = _coordinador.AvisosAnotados;
         _reloj.Vencer();
+        cut.WaitForAssertion(() => _coordinador.AvisosAnotados.Should().BeGreaterThan(avisos, "el ciclo ha corrido"));
+        // Detrás de lo que el ciclo hubiera pedido al coordinador: si fuera a volver, ya habría vuelto.
+        (await cut.InvokeAsync(() => _coordinador.ReleerAsync(() => Task.CompletedTask))).Should().BeTrue("control: el alcance ya se puede comprobar");
+        await cut.InvokeAsync(() => { });
         cut.Render(p => p.Add(x => x.Escribiendo, true));
-        otra.Otras().Should().BeEmpty("hace falta una apertura nueva");
+        otra.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "hace falta una apertura nueva");
+        _preguntas.Should().HaveCount(preguntas);
+    }
+
+    [Fact]
+    public void Al_cambiar_la_sesion_solo_vuelve_a_preguntar_si_el_coordinador_confirma_el_alcance()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().ContainSingle());
+        var preguntas = _preguntas.Count;
+
+        _huella.Fallo = new InvalidOperationException("sin base de datos");
+        _sesion.Cambiar();
+
+        cut.WaitForAssertion(() => _coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar));
+        otra.Otras().Should().BeEmpty();
+        _preguntas.Should().HaveCount(preguntas);
     }
 
     [Fact]
@@ -404,7 +433,7 @@ public class PresenciaEnHiloTests : BunitContext
         using var tercera = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         nombres.SetResult(new Dictionary<Guid, string> { [bea] = "Bea" });
 
-        cut.WaitForAssertion(() => entradaDeBea.Otras().Should().BeEmpty("la comprobación siguiente ya no da acceso"));
+        cut.WaitForAssertion(() => entradaDeBea.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "la comprobación siguiente ya no da acceso"));
         await cut.InvokeAsync(() => { });
         personasPintadas.Should().NotContain(n => n > 1, "la tercera persona llegó después de la comprobación que autorizó esa lista");
         cut.FindAll("p").Should().BeEmpty();

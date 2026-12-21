@@ -490,6 +490,7 @@
             }
             else if (_detalle is not null)
             {
+                AnotarSalientesDibujados(_detalle);
                 <CabeceraConversacion Detalle="_detalle" ConAcciones="@(_vista == "clientes")"
                                       SlaRestante="FilaDeLaConversacionAbierta?.SlaRestante" VencimientoSlaUtc="FilaDeLaConversacionAbierta?.VencimientoSlaUtc"
                                       OnVolver="VolverABandejaAsync" OnCopiarEnlace="CopiarEnlaceAsync"

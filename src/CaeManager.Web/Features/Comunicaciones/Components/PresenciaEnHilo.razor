@@ -216,7 +216,7 @@
     }
 
     private bool Vigente(int comprobacion, Guid conversacionId) =>
-        !_retirada && comprobacion == _comprobacion && conversacionId == ConversacionId && conversacionId == _conversacionDeLaEntrada;
+        !_retirada && !AccesoRetirado && comprobacion == _comprobacion && conversacionId == ConversacionId && conversacionId == _conversacionDeLaEntrada;
 
     private string Nombre(Guid usuarioId) => _nombres.GetValueOrDefault(usuarioId) ?? Textos["OtraPersona"].Value;
 
@@ -227,12 +227,13 @@
         StateHasChanged();
     });
 
-    // La sesión del circuito cambió: se sale ya y solo se vuelve si la comprobación da la misma identidad.
+    // La sesión del circuito cambió: se sale ya y solo se vuelve si el alcance se mantiene y la comprobación da la misma identidad.
     private void AlCambiarLaSesion(Task<AuthenticationState> estado) => _ = InvokeAsync(async () =>
     {
         Salir();
         StateHasChanged();
-        await ComprobarYActualizarAsync();
+        Coordinador.AnotarAviso();
+        await ReleerPorElCoordinadorAsync();
     });
 
     /// <summary>Deja de figurar y olvida a quién se veía. Lo que estuviera en vuelo deja de ser vigente.</summary>

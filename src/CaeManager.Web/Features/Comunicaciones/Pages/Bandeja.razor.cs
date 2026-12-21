@@ -2483,10 +2483,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private (Guid ConversacionId, int Salientes)? _salientesPintados;
 
+    /// <summary>Lo del último dibujado del hilo, aún sin confirmar que ha llegado a la pantalla.</summary>
+    private (Guid ConversacionId, int Salientes)? _salientesDibujados;
+
+    // Al dibujar y no después de pintar: entre lo uno y lo otro (la confirmación del navegador) _detalle puede ser ya otro.
+    private void AnotarSalientesDibujados(ConversacionDetalleDto detalle) => _salientesDibujados = (detalle.Id, SalientesDe(detalle));
+
     protected override void OnAfterRender(bool firstRender)
     {
         base.OnAfterRender(firstRender);
-        _salientesPintados = _detalle is { } detalle ? (detalle.Id, SalientesDe(detalle)) : null;
+        _salientesPintados = _salientesDibujados;
     }
 
     /// <summary>Sin un pintado de esta conversación, ninguna: si ya hay respuestas, el servidor las enseña en vez de enviar.</summary>

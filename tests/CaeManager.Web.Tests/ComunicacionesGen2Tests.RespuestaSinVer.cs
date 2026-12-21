@@ -68,11 +68,11 @@ public partial class ComunicacionesGen2Tests
             // Como el servidor: con menos respuestas vistas de las que hay, no sale; con todas vistas, sale.
             AprobarRecordatorioConversacionCommand orden => orden.SalientesVistos < SalientesHumanas(detalle)
                 ? Ya(Result.Fallo(Error.Crear(RespuestasSinVer.Codigo, "Ya ha salido otra respuesta.")))
-                : Ya(Aprobar()),
+                : Ya(RegistrarAprobacion()),
             _ => null
         };
 
-        Result Aprobar()
+        Result RegistrarAprobacion()
         {
             aprobado = true;
             return Result.Exito();
@@ -225,11 +225,12 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerMacrosQuery>().Count().Should().Be(macrosPedidas + 1));
         cut.Markup.Should().NotContain("La que acaba de salir.", "control: la relectura aún no se ha pintado");
 
-        await Enviar(cut);
-
-        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle()
-            .Which.SalientesVistos.Should().Be(0, "la respuesta recién llegada no se ha pintado: el servidor la enseñará en vez de enviar");
+        // Al salir, el hilo se vuelve a leer y espera a las mismas macros: el clic no termina hasta soltarlas.
+        var envio = Enviar(cut);
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle()
+            .Which.SalientesVistos.Should().Be(0, "la respuesta recién llegada no se ha pintado: el servidor la enseñará en vez de enviar"));
         macros.SetResult(Array.Empty<MacroListaDto>());
+        await envio;
         await relectura;
     }
 
