@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using Microsoft.AspNetCore.Components;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
@@ -10,6 +11,7 @@ public partial class DocumentosPorValidar : IDisposable
     [Inject] private ColaEnCursoValidacion ColaEnCurso { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService Toast { get; set; } = default!;
+    [Inject] private ContextWorkspaceService Workspace { get; set; } = default!;
 
     private static readonly AgrupacionCola[] Agrupaciones =
         [AgrupacionCola.Requerimiento, AgrupacionCola.EmpresaContratista, AgrupacionCola.Centro, AgrupacionCola.Entidad, AgrupacionCola.SinAgrupar];
@@ -89,7 +91,18 @@ public partial class DocumentosPorValidar : IDisposable
 
     private string TextoFiltroLectura(ResultadoLectura resultado) => LogicaValidacionInbound.TextoLecturaGeneral(resultado, TextosValidacion);
 
-    private string TextoLectura(DocumentoPorValidar documento) => LogicaValidacionInbound.TextoLectura(documento, TextosValidacion);
+    private string ClaseFila(Guid id) => "dpv-fila fila-pulsable"
+        + (Workspace.FrameActual is { Tipo: EntidadWorkspace.DocumentoPorValidar } frame && frame.EntidadId == id ? " fila-enfocada" : "")
+        + (_marcados.Contains(id) ? " dpv-fila-marcada" : "");
+
+    // Se fija la cola en curso como al abrir desde el enlace: el botón de la Vista rápida conserva Anterior y Siguiente.
+    private Task AbrirVistaRapidaAsync(Guid id)
+    {
+        ColaEnCurso.Fijar(_cola!.Ids);
+        return Workspace.AbrirAsync(EntidadWorkspace.DocumentoPorValidar, id, TextosValidacion["VistaRapidaDocumento"].Value, "informacion");
+    }
+
+    private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
 
     private string TextoLoteValidado(int cantidad) => cantidad == 1
         ? TextosValidacion["UnDocumentoValidadoEnLote"]
@@ -115,7 +128,11 @@ public partial class DocumentosPorValidar : IDisposable
         new(LogicaValidacionInbound.Texto(TramoAntiguedad.MasDeTresDias, TextosValidacion), TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
     ];
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Workspace.OnCambio += AlCambiarVistaRapida;
+        return CargarAsync();
+    }
 
     private async Task CargarAsync()
     {
@@ -185,6 +202,7 @@ public partial class DocumentosPorValidar : IDisposable
     public void Dispose()
     {
         _desechada = true;
+        Workspace.OnCambio -= AlCambiarVistaRapida;
         _lecturaCola?.Cancel();
     }
 

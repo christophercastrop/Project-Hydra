@@ -8,6 +8,8 @@ namespace CaeManager.Web.Components.Workspace;
 /// AuditoriaInterceptor guarda en RegistroAuditoria.EntidadTipo, así que
 /// <see cref="EntidadWorkspace"/> se puede usar directamente para filtrar
 /// la pestaña "Historial"/"Actividad" sin una tabla de mapeo aparte.
+/// Excepción: <see cref="DocumentoPorValidar"/> no es una clase de Domain
+/// sino una fila de la cola de validación; su panel no tiene Historial.
 /// </summary>
 public enum EntidadWorkspace
 {
@@ -18,5 +20,6 @@ public enum EntidadWorkspace
     Trabajador,
     Vehiculo,
     Documento,
+    DocumentoPorValidar,
     ContratoAcceso
 }
