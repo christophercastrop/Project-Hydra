@@ -244,6 +244,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
         cut.FindAll("thead th.col-estado").Select(t => t.TextContent.Trim()).Should().Equal("Estado", "Vigencia");
         cut.Find("tbody tr").QuerySelectorAll("td.col-estado").Should().HaveCount(2);
+        // Los recorridos E2E localizan el rótulo del estado por aquí, sin depender del texto ni de la posición.
+        cut.FindAll("tbody td[data-celda=estado] [data-pieza]").Select(p => p.TextContent.Trim()).Should().Equal("Validado");
         var primera = cut.Find("tbody tr").QuerySelectorAll("td")[0].TextContent;
         primera.Should().Contain("Cubre 2 niveles: Legal, Riesgo").And.Contain("Falta: Firma del Trabajador");
         CeldaEstado(cut).QuerySelectorAll("[data-otro-vigente]").Should().ContainSingle();

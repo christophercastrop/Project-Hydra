@@ -335,7 +335,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = Altura, Exact = true }) });
         await Expect(fila).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
-        await Expect(fila.Locator("td.col-estado").GetByText(estado, new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(fila.Locator("td[data-celda=estado] [data-pieza]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
         return fila;
     }
 
@@ -406,7 +406,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = EmpresaContratista })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Cell, new() { Name = CentroTeruel, Exact = true }) })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = tipo, Exact = true }) });
-        await Expect(fila.Locator("td.col-estado").GetByText(estado, new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(fila.Locator("td[data-celda=estado] [data-pieza]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
         return fila;
     }
 

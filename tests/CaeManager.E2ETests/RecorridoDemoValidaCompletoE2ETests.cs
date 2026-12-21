@@ -352,7 +352,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             .Filter(new() { Has = BotonExacto(contratista, tipo) });
         await Expect(fila).ToContainTextAsync(Demo.Centro, new() { Timeout = EsperaMs });
         if (estado is not null)
-            await Expect(fila.Locator("td.col-estado").GetByText(estado, new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+            await Expect(fila.Locator("td[data-celda=estado] [data-pieza]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
         return fila;
     }
 

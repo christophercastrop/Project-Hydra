@@ -123,7 +123,7 @@
                                     }
                                 </td>
                                 <td>@r.Centro</td>
-                                <td class="col-estado">
+                                <td class="col-estado" data-celda="estado">
                                     <EstadoFila Tono="PresentacionTenantTec.TonoEstado(r.Estado)" Texto="@PresentacionTenantTec.Estado(Textos, r.Estado)"
                                                 Correcto="EstadoSinNadaQueAtender(r)" MotivoContenido="MotivoDelEstado(r)" />
                                     @if (r.RevisionParaElPago is { } pago)
