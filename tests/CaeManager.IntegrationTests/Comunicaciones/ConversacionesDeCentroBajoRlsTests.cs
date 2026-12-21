@@ -74,6 +74,8 @@ public class ConversacionesDeCentroBajoRlsTests : IAsyncLifetime
         (await _propietario.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == ajeno && c.TenantId == _tenantAjeno))
             .Should().Be(1);
         await using var runtime = CrearRuntime();
+        (await runtime.EventosConversacion.IgnoreQueryFilters().CountAsync(e => e.ConversacionId == ajeno)).Should().Be(1,
+            "el vínculo sí se lee: lo que excluye el hilo es su Tenant");
         (await runtime.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == ajeno)).Should().Be(0);
     }
 
@@ -83,12 +85,12 @@ public class ConversacionesDeCentroBajoRlsTests : IAsyncLifetime
         var ajeno = await HiloAsync(_tenantAjeno);
         var centroAjeno = await CentroConVisitaDesdeHiloAsync(_tenantAjeno, "Planta Shelbyville", ajeno);
 
-        (await LeerAsync(centroAjeno)).Should().BeNull("un Centro de otro Tenant no es un Centro sin conversaciones");
+        (await LeerAsync(centroAjeno)).Should().BeEmpty();
 
         (await _propietario.Centros.IgnoreQueryFilters().CountAsync(c => c.Id == centroAjeno)).Should().Be(1);
         await using var runtime = CrearRuntime();
         (await runtime.Centros.IgnoreQueryFilters().CountAsync(c => c.Id == centroAjeno)).Should().Be(0);
-        (await runtime.Visitas.IgnoreQueryFilters().CountAsync(v => v.ConversacionOrigenId == ajeno)).Should().Be(0);
+        (await runtime.EventosConversacion.IgnoreQueryFilters().CountAsync(e => e.ConversacionId == ajeno)).Should().Be(0);
     }
 
     private async Task<IReadOnlyList<ConversacionDeCentroDto>?> LeerAsync(Guid centroId)
@@ -96,7 +98,7 @@ public class ConversacionesDeCentroBajoRlsTests : IAsyncLifetime
         await using var runtime = CrearRuntime();
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), Roles.Administrador, tenantOrigenId: _tenantSesion);
         var alcance = new AlcanceDatosService(runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
-        return await new ObtenerConversacionesDeCentroQueryHandler(runtime, runtime, runtime, runtime, alcance, usuario,
+        return await new ObtenerConversacionesDeCentroQueryHandler(runtime, runtime, runtime, runtime, runtime, alcance, usuario,
                 _tenantDeLaPeticion, new ComunicacionesAbiertas(), PoliticaNotaInternaPruebas.Con(Roles.Administrador))
             .Handle(new ObtenerConversacionesDeCentroQuery(centroId), CancellationToken.None);
     }
@@ -124,8 +126,12 @@ public class ConversacionesDeCentroBajoRlsTests : IAsyncLifetime
 
         var hoy = DiaDeNegocio.Hoy();
         var visita = new Visita(centro.Id, hoy.AddDays(-3), hoy.AddDays(-2), null);
-        visita.RegistrarOrigenSolicitud(conversacionId, DateTime.UtcNow.AddHours(-1));
         _propietario.Visitas.Add(visita);
+        await _propietario.SaveChangesAsync();
+
+        // El vínculo que lee la consulta: el evento «Visita creada» del hilo (vínculo 5), en el Tenant del Centro.
+        _propietario.EventosConversacion.Add(
+            new EventoConversacion(conversacionId, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
         await _propietario.SaveChangesAsync();
         return centro.Id;
     }

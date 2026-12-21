@@ -1629,6 +1629,25 @@ public partial class Centro360Gen2Tests : BunitContext
         cut.Markup.Should().Contain("Sin conversaciones vinculadas").And.Contain("Una conversación sin vincular no aparece aquí.");
     }
 
+    [Fact]
+    public void Si_la_carga_de_conversaciones_falla_la_pestana_lo_dice_y_Reintentar_las_trae()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarConversaciones = true });
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        mediador.Conversaciones[id] = [];
+
+        var cut = Renderizar(id);
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+        cut.Markup.Should().Contain("No se pudieron cargar las conversaciones");
+
+        mediador.FallarConversaciones = false;
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+
+        cut.Markup.Should().Contain("Sin conversaciones vinculadas").And.NotContain("No se pudieron cargar las conversaciones");
+    }
+
     /// <summary>
     /// Retirar la página con una consulta en vuelo la cancela sin dejar una
     /// excepción sin controlar, y corta la cadena que venía detrás.

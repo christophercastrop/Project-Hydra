@@ -10,6 +10,7 @@ using CaeManager.Application.Visitas;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 using Xunit;
@@ -24,6 +25,7 @@ public class ObtenerConversacionesDeCentroQueryTests
 {
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
     private readonly CentrosQueryContextFalso _centros = new();
+    private readonly IntegracionesQueryContextFalso _integraciones = new();
     private readonly List<Visita> _visitas = [];
     private readonly Guid _enCartera = Guid.NewGuid();
 
@@ -50,7 +52,7 @@ public class ObtenerConversacionesDeCentroQueryTests
 
     private ObtenerConversacionesDeCentroQueryHandler Handler(
         Guid[] centrosVisibles, string? rol = "GestorCae", bool moduloActivo = true, IPoliticaNotaInterna? politica = null) =>
-        new(_comunicaciones, new IntegracionesQueryContextFalso(), _centros, new GestionesVacias(), new VisitasFijas(_visitas),
+        new(_comunicaciones, _integraciones, _centros, new GestionesVacias(), new VisitasFijas(_visitas),
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_enCartera], centroIdsVisibles: centrosVisibles),
             new CurrentUserServiceFalso(Guid.NewGuid(), rol), new TenantActualFijo(Guid.NewGuid()), new Disponibilidad(moduloActivo),
             politica ?? PoliticaNotaInternaPruebas.Con(rol));
@@ -102,6 +104,55 @@ public class ObtenerConversacionesDeCentroQueryTests
         var centro = UnCentro("Planta norte");
 
         (await Handler([centro.Id]).Handle(new(centro.Id), CancellationToken.None)).Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_permiso_de_nota_interna_no_hay_lectura()
+    {
+        var centro = UnCentro("Planta norte");
+        HiloEnElCentro(centro, "Acceso", _enCartera, new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc));
+
+        (await Handler([centro.Id], politica: new SinNotaInterna()).Handle(new(centro.Id), CancellationToken.None))
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_hilo_de_un_buzon_personal_ajeno_o_de_una_conexion_que_ya_no_existe_no_sale()
+    {
+        var centro = UnCentro("Planta norte");
+        var compartido = new ConexionIntegracion("cae@ejemplo.test", "Buzón compartido");
+        var personalAjeno = new ConexionIntegracion("otra@ejemplo.test", "Buzón personal", gestorPropietarioId: Guid.NewGuid());
+        _integraciones.ConexionesLista.AddRange([compartido, personalAjeno]);
+        var fecha = new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc);
+        var visible = HiloEnElCentro(centro, "Del compartido", _enCartera, fecha);
+        visible.AsociarConexion(compartido.Id, "hilo-1");
+        HiloEnElCentro(centro, "Del personal ajeno", _enCartera, fecha).AsociarConexion(personalAjeno.Id, "hilo-2");
+        HiloEnElCentro(centro, "De una conexión eliminada", _enCartera, fecha).AsociarConexion(Guid.NewGuid(), "hilo-3");
+
+        var resultado = await Handler([centro.Id]).Handle(new(centro.Id), CancellationToken.None);
+
+        resultado!.Select(c => c.Id).Should().Equal(visible.Id);
+    }
+
+    [Fact]
+    public async Task Como_mucho_salen_las_mas_recientes_hasta_el_maximo()
+    {
+        var centro = UnCentro("Planta norte");
+        var inicio = new DateTime(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc);
+        var masAntiguo = HiloEnElCentro(centro, "El más antiguo", _enCartera, inicio);
+        for (var i = 1; i <= ObtenerConversacionesDeCentroQuery.Maximo; i++)
+            HiloEnElCentro(centro, $"Hilo {i}", _enCartera, inicio.AddHours(i));
+
+        var resultado = await Handler([centro.Id]).Handle(new(centro.Id), CancellationToken.None);
+
+        resultado.Should().HaveCount(ObtenerConversacionesDeCentroQuery.Maximo);
+        resultado!.Select(c => c.Id).Should().NotContain(masAntiguo.Id);
+    }
+
+    private sealed class SinNotaInterna : IPoliticaNotaInterna
+    {
+        public Task<bool> PuedeLeerAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> TieneAccesoTotalAlTenantAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
     private sealed class Disponibilidad(bool activo) : IDisponibilidadComunicaciones

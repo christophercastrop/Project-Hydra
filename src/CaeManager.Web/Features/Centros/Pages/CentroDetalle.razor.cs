@@ -527,12 +527,13 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// <summary>Contexto, no el Centro: si falla no tumba la página, y la pestaña ofrece reintentar.</summary>
     private async Task CargarConversacionesAsync(int carga, Guid centroId)
     {
-        _errorConversaciones = false;
+        // El error no se borra hasta tener respuesta: al reintentar, la pestaña activa no desaparece de la barra.
         try
         {
             var conversaciones = await Mediator.Send(new ObtenerConversacionesDeCentroQuery(centroId), _cancelacion);
             if (carga != _cargaDetalle) return;
             _conversaciones = conversaciones;
+            _errorConversaciones = false;
             // Enlace a una pestaña que esta persona no tiene: a la de entrada, no a un cuerpo en blanco.
             if (_pestana == PestanaConversaciones && conversaciones is null)
                 _pestana = PestanaTrabajadores;
@@ -542,6 +543,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
             if (carga != _cargaDetalle) return;
             _conversaciones = null;
             _errorConversaciones = true;
+            // Sin pestaña que respalde el aviso de error, a la de entrada.
+            if (_pestana == PestanaConversaciones && !HayPestanaConversaciones)
+                _pestana = PestanaTrabajadores;
         }
     }
 
