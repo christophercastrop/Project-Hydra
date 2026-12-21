@@ -8,6 +8,7 @@ using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Features.Comunicaciones.Components;
+using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -28,6 +29,9 @@ public class PresenciaEnHiloTests : BunitContext
     private readonly RelojManual _reloj = new();
     private readonly ProveedorDeSesion _sesion = new();
     private readonly TenantFijo _tenantActual;
+    private readonly CoordinadorDeRelectura _coordinador;
+    private readonly LectorDeHuellaDePrueba _huella;
+    private readonly DirectorioRetenible _directorio;
 
     /// <summary>Por qué conversaciones se preguntó, en orden.</summary>
     private readonly List<Guid> _preguntas = [];
@@ -52,9 +56,11 @@ public class PresenciaEnHiloTests : BunitContext
         Services.AddSingleton<TimeProvider>(_reloj);
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         // Sin base de datos, la lectura del nombre falla: la pantalla avisa igual, sin nombre.
-        Services.AddSingleton(new DirectorioUsuariosTenant(null!, null!, _tenantActual, new PuertaAccesoDatos(),
-            new CaeManagerDbContext(new DbContextOptionsBuilder<CaeManagerDbContext>().Options,
-                DataProtectionProvider.Create(nameof(PresenciaEnHiloTests)), _tenantActual), null!));
+        _directorio = new DirectorioRetenible(_tenantActual, new CaeManagerDbContext(new DbContextOptionsBuilder<CaeManagerDbContext>().Options,
+            DataProtectionProvider.Create(nameof(PresenciaEnHiloTests)), _tenantActual));
+        Services.AddSingleton<DirectorioUsuariosTenant>(_directorio);
+        (_coordinador, _huella) = CoordinadorDePrueba.Crear(_tenantActual);
+        Services.AddSingleton(_coordinador);
     }
 
     private IRenderedComponent<PresenciaEnHilo> Pintar(bool escribiendo = false) =>
@@ -341,7 +347,85 @@ public class PresenciaEnHiloTests : BunitContext
         mira.Otras().Should().BeEmpty();
     }
 
+    [Fact]
+    public void Si_el_coordinador_no_relee_por_un_aviso_sale_sin_preguntar_y_no_vuelve_en_esta_apertura()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().ContainSingle());
+        var preguntas = _preguntas.Count;
+
+        // El alcance ya no se puede comprobar: lo que se relee sin pedirlo no se relee.
+        _huella.Fallo = new InvalidOperationException("sin base de datos");
+        using var tercera = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+
+        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty("sin releer, quien mira deja de figurar"));
+        cut.FindAll("p").Should().BeEmpty("ni ve a quien ya estaba ni a quien acaba de entrar");
+        _preguntas.Should().HaveCount(preguntas, "la comprobación del hilo solo corre a través del coordinador");
+
+        _huella.Fallo = null;
+        _reloj.Vencer();
+        cut.Render(p => p.Add(x => x.Escribiendo, true));
+        otra.Otras().Should().BeEmpty("hace falta una apertura nueva");
+    }
+
+    [Fact]
+    public void Si_la_pagina_pierde_el_alcance_sale_en_el_acto_y_deja_de_decir_que_escribe()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var cut = Pintar();
+        cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, false)));
+        var preguntas = _preguntas.Count;
+
+        _coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
+
+        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty("sin esperar al ciclo ni a otro aviso"));
+        cut.FindAll("p").Should().BeEmpty();
+        cut.Render(p => p.Add(x => x.Escribiendo, true));
+        otra.Otras().Should().BeEmpty();
+        _preguntas.Should().HaveCount(preguntas);
+    }
+
+    [Fact]
+    public async Task Quien_entra_mientras_se_leen_los_nombres_no_se_ensena_con_la_comprobacion_anterior()
+    {
+        var cut = Pintar();
+        var bea = Guid.NewGuid();
+        var nombres = new TaskCompletionSource<IReadOnlyDictionary<Guid, string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _directorio.Respuesta = _ => nombres.Task;
+        var personasPintadas = new List<int>();
+        cut.OnMarkupUpdated += (_, _) => personasPintadas.Add(cut.FindAll("[role=status] p").Count);
+
+        using var entradaDeBea = _presencia.Entrar(Identidad(_tenant, bea), _conversacion, () => { });
+        cut.WaitForAssertion(() => _directorio.Pedidos.Should().ContainSingle().Which.Should().Equal(bea));
+
+        // Mientras se lee su nombre, quien mira pierde el acceso al hilo y entra otra persona.
+        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
+        using var tercera = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        nombres.SetResult(new Dictionary<Guid, string> { [bea] = "Bea" });
+
+        cut.WaitForAssertion(() => entradaDeBea.Otras().Should().BeEmpty("la comprobación siguiente ya no da acceso"));
+        await cut.InvokeAsync(() => { });
+        personasPintadas.Should().NotContain(n => n > 1, "la tercera persona llegó después de la comprobación que autorizó esa lista");
+        cut.FindAll("p").Should().BeEmpty();
+    }
+
     private static IdentidadEnConversacion Identidad(Guid tenant, Guid usuario) => new(tenant, usuario, ActorAuditoria.Normal(usuario));
+
+    /// <summary>El directorio con la lectura de nombres en manos de la prueba; sin respuesta fijada, falla como sin base de datos.</summary>
+    private sealed class DirectorioRetenible(ITenantActual tenantActual, CaeManagerDbContext identidad)
+        : DirectorioUsuariosTenant(null!, null!, tenantActual, new PuertaAccesoDatos(), identidad, null!)
+    {
+        public Func<IReadOnlyCollection<Guid>, Task<IReadOnlyDictionary<Guid, string>>>? Respuesta { get; set; }
+        public List<IReadOnlyCollection<Guid>> Pedidos { get; } = [];
+
+        public override Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+            IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default)
+        {
+            Pedidos.Add([.. usuarioIds]);
+            return Respuesta is { } respuesta ? respuesta(usuarioIds) : base.ObtenerNombresVisiblesAsync(usuarioIds, cancellationToken);
+        }
+    }
 
     public class Mediador : DispatchProxy
     {

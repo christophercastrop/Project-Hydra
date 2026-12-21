@@ -156,7 +156,12 @@
     private void AplicarPropuesta(RecordatorioPropuestoDto? propuesta, string? borrador = null)
     {
         if (propuesta?.PropuestaId != _propuesta?.PropuestaId)
-            FijarBorrador(propuesta is null ? string.Empty : borrador ?? string.Format(Textos["BorradorPorDefecto"], Asunto));
+        {
+            var porDefecto = propuesta is null ? string.Empty : string.Format(Textos["BorradorPorDefecto"], Asunto);
+            FijarBorrador(porDefecto);
+            // Un texto conservado es una edición de quien lo escribió: cerrar el cajón con él pregunta antes de perderlo.
+            if (propuesta is not null && borrador is not null) _borrador = borrador;
+        }
         _propuesta = propuesta;
         if (propuesta is null) _abierto = false;
     }

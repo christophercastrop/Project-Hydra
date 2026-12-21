@@ -5,6 +5,7 @@ using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacio
 using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerMacros;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Domain.Common;
@@ -59,13 +60,23 @@ public partial class ComunicacionesGen2Tests
         var propuesta = new RecordatorioPropuestoDto(Guid.NewGuid(), DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddHours(-1), "cae@mnorte.example");
         var relectura = Retenida();
         var lecturas = 0;
+        var aprobado = false;
         escenario.Interceptar = p => p switch
         {
-            ObtenerConversacionPorIdQuery when ++lecturas > 1 => relectura.Task,
-            ObtenerRecordatorioPropuestoConversacionQuery => Ya(propuesta),
-            AprobarRecordatorioConversacionCommand => Ya(Result.Fallo(Error.Crear(RespuestasSinVer.Codigo, "Ya ha salido otra respuesta."))),
+            ObtenerConversacionPorIdQuery when ++lecturas == 2 => relectura.Task,
+            ObtenerRecordatorioPropuestoConversacionQuery => Ya(aprobado ? null : propuesta),
+            // Como el servidor: con menos respuestas vistas de las que hay, no sale; con todas vistas, sale.
+            AprobarRecordatorioConversacionCommand orden => orden.SalientesVistos < SalientesHumanas(detalle)
+                ? Ya(Result.Fallo(Error.Crear(RespuestasSinVer.Codigo, "Ya ha salido otra respuesta.")))
+                : Ya(Aprobar()),
             _ => null
         };
+
+        Result Aprobar()
+        {
+            aprobado = true;
+            return Result.Exito();
+        }
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, "Documentación pendiente");
         cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
@@ -88,6 +99,7 @@ public partial class ComunicacionesGen2Tests
 
         mediador.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Select(c => (c.CuerpoHtml, c.SalientesVistos))
             .Should().Equal(("Mi texto editado", 0), ("Mi texto editado", 1));
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().BeEmpty("el segundo intento, ya vista la respuesta, sale"));
 
         static Task Pulsar(IRenderedComponent<Bandeja> cut, string selector, string texto) =>
             cut.FindComponent<RecordatorioPropuesto>().FindAll(selector).Single(b => b.TextContent.Trim() == texto).ClickAsync(new MouseEventArgs());
@@ -95,7 +107,7 @@ public partial class ComunicacionesGen2Tests
         static Task Aprobar(IRenderedComponent<Bandeja> cut) => Pulsar(cut, ".drawer-pie button", "Aprobar y enviar");
     }
 
-    /// <summary>Releer el hilo desmonta el redactor de la nota interna: lo que se estaba escribiendo tiene que seguir ahí, y contar como cambios sin guardar mientras tanto.</summary>
+    /// <summary>Al no salir una respuesta, el hilo se relee en sitio: ni la nota interna a medias ni el redactor se desmontan.</summary>
     [Fact]
     public async Task Si_otra_persona_contesto_antes_la_nota_interna_a_medias_no_se_pierde_al_releer_el_hilo()
     {
@@ -113,12 +125,15 @@ public partial class ComunicacionesGen2Tests
         var ediciones = cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones;
         await Escribir(cut, "Recibido, gracias.");
 
+        var nota = cut.FindComponent<ComposerNotaInterna>().Instance;
         var envio = Enviar(cut);
-        cut.WaitForAssertion(() => cut.FindAll(".composer-nota-interna").Should().BeEmpty("releer el hilo desmonta el redactor"));
+        cut.WaitForAssertion(() => lecturas.Should().Be(2, "no salió: se relee el hilo"));
+        cut.FindComponent<ComposerNotaInterna>().Instance.Should().BeSameAs(nota, "se relee en sitio, sin el esqueleto que desmonta el redactor");
         relectura.SetResult(detalle);
         await envio;
 
         cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.Borrador.Texto.Should().Be("Llamar antes de contestar."));
+        cut.FindComponent<ComposerNotaInterna>().Instance.Should().BeSameAs(nota);
         cut.FindComponent<RepartoAdjuntosPanel>().Instance.Ediciones.Should().BeSameAs(ediciones, "las fechas a medias del reparto tampoco se pierden");
     }
 
@@ -177,6 +192,45 @@ public partial class ComunicacionesGen2Tests
 
         abierto.Borrador.Texto.Should().Be("Segunda nota.", "solo se vacía lo que se guardó");
         guardados.Should().Be(1);
+    }
+
+    private static int SalientesHumanas(ConversacionDetalleDto detalle) =>
+        detalle.Mensajes.Count(m => RespuestasSinVer.Cuenta(m.Direccion, m.EsAutomatico));
+
+    /// <summary>
+    /// La relectura en sitio asigna el hilo nuevo y aún espera (las macros) antes de pintarlo, con el redactor activo: si se
+    /// envía en ese momento, viaja lo que ya se ha pintado, no la respuesta que acaba de llegar y nadie ha visto.
+    /// </summary>
+    [Fact]
+    public async Task Enviar_mientras_se_relee_el_hilo_cuenta_las_respuestas_pintadas_y_no_las_recien_llegadas()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var detalle = DetalleDe(conversacion);
+        var escenario = new Escenario { Detalle = _ => detalle };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        SalientesHumanas(detalle).Should().Be(0, "control: el hilo pintado no tiene respuestas");
+
+        var macros = Retenida();
+        escenario.Interceptar = p => p is ObtenerMacrosQuery ? macros.Task : null;
+        detalle = detalle with
+        {
+            Mensajes = [.. detalle.Mensajes, new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Saliente, CanalConversacion.Correo,
+                "equipo@ejemplo.test", "<p>La que acaba de salir.</p>", conversacion.FechaUltimoMensajeUtc, [], null, [])]
+        };
+        var macrosPedidas = mediador.Enviados.OfType<ObtenerMacrosQuery>().Count();
+        var relectura = RecibirMensajeAsync(cut, Guid.NewGuid());
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<ObtenerMacrosQuery>().Count().Should().Be(macrosPedidas + 1));
+        cut.Markup.Should().NotContain("La que acaba de salir.", "control: la relectura aún no se ha pintado");
+
+        await Enviar(cut);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle()
+            .Which.SalientesVistos.Should().Be(0, "la respuesta recién llegada no se ha pintado: el servidor la enseñará en vez de enviar");
+        macros.SetResult(Array.Empty<MacroListaDto>());
+        await relectura;
     }
 
     /// <summary>Los otros dos envíos también dicen cuántas respuestas enseñaba el hilo; el acuse automático no cuenta.</summary>

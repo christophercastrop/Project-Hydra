@@ -278,6 +278,23 @@ public class RecordatorioPropuestoTests : BunitContext
         await componente.InvokeAsync(() => envio.SetResult(Result.Exito()));
     }
 
+    [Fact]
+    public void Un_borrador_conservado_vuelve_como_edicion_y_cerrar_el_drawer_pregunta_antes_de_perderlo()
+    {
+        var propuesta = Proponer();
+        var componente = Render<RecordatorioPropuesto>(p => p
+            .Add(c => c.ConversacionId, _conversacionId)
+            .Add(c => c.Asunto, "Documentación de octubre")
+            .Add(c => c.Estado, EstadoConversacion.EsperandoRespuestaExterna)
+            .Add(c => c.BorradorConservado, new RecordatorioPropuesto.Borrador(propuesta.PropuestaId, "Mi texto editado")));
+
+        Revisar(componente);
+
+        componente.Find("textarea").TextContent.Should().Be("Mi texto editado");
+        componente.FindComponent<DrawerFormulario>().Instance.HayCambios().Should()
+            .BeTrue("el texto conservado no es el de por defecto: cerrarlo sin preguntar lo perdería");
+    }
+
     private sealed class MediatorDeRecordatorio : IMediator
     {
         public RecordatorioPropuestoDto? Propuesta { get; set; }

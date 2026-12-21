@@ -88,6 +88,21 @@ public class RecordatorioConversacionCommandHandlerTests
         resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
         conversacion.Mensajes.Should().ContainSingle();
         propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+        _unitOfWork.VecesGuardado.Should().Be(0, "con una respuesta sin ver la propuesta no se aprueba ni de paso");
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_ya_aprobo_y_envio_el_recordatorio_quien_llega_tarde_ve_esa_respuesta()
+    {
+        var (conversacion, propuesta) = Sembrar();
+        propuesta.Aprobar(DateTime.UtcNow).EsExitoso.Should().BeTrue();
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.test", "<p>Recordatorio.</p>");
+
+        var resultado = await CrearAprobar().Handle(
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", SalientesVistos: 0), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo,
+            "la página relee el hilo con este código; un «ya resuelto» no enseñaría lo que salió");
     }
 
     /// <summary>Doble del envío: anota en qué estado estaba la reserva cuando se envió, o lanza como un fallo de red.</summary>

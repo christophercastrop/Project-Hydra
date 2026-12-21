@@ -441,6 +441,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         ++_aperturaVigente;
         _borradorNota = new();
         _edicionesAdjuntos = [];
+        _borradorRecordatorio = null;
         CambiarContexto(conAviso: false);
     }
 
@@ -2402,7 +2403,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // durante la confirmación de la sugerencia o el envío se abre otra conversación, sale lo que se pidió enviar en esta
         // y a esta, nunca el borrador de la otra; y lo de la otra no se borra al terminar (LimpiarLoEnviado).
         var esWhatsApp = detalle.Canal == CanalConversacion.WhatsApp;
-        var salientesVistos = SalientesDe(detalle);
+        var salientesVistos = SalientesVistosDe(detalle);
 
         _enviando = true;
         // Instantánea exacta de lo que sale: con éxito se limpia solo eso (LimpiarLoEnviado). WhatsApp no lleva adjuntos.
@@ -2476,12 +2477,30 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         detalle.Mensajes.Count(m => RespuestasSinVer.Cuenta(m.Direccion, m.EsAutomatico));
 
     /// <summary>
+    /// Las respuestas del hilo tal como se pintaron por última vez. Una relectura en sitio asigna el detalle nuevo y sigue
+    /// esperando (macros, Centros, Trabajadores) antes de pintarlo, con el redactor activo: lo que viaja al enviar es lo que ya
+    /// se ha visto, no lo que acaba de llegar.
+    /// </summary>
+    private (Guid ConversacionId, int Salientes)? _salientesPintados;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        base.OnAfterRender(firstRender);
+        _salientesPintados = _detalle is { } detalle ? (detalle.Id, SalientesDe(detalle)) : null;
+    }
+
+    /// <summary>Sin un pintado de esta conversación, ninguna: si ya hay respuestas, el servidor las enseña en vez de enviar.</summary>
+    private int SalientesVistosDe(ConversacionDetalleDto detalle) =>
+        _salientesPintados is { } pintados && pintados.ConversacionId == detalle.Id ? pintados.Salientes : 0;
+
+    /// <summary>
     /// Otra persona contestó mientras se escribía (<see cref="RespuestasSinVer"/>): se relee el hilo para que su respuesta quede a
-    /// la vista. Lo escrito se conserva, y el siguiente envío ya cuenta con ella.
+    /// la vista. Se relee en sitio, como lo que llega sin pedirlo: lo escrito, la nota interna y quién está en el hilo no se
+    /// desmontan, y el siguiente envío ya cuenta con ella en cuanto se pinta.
     /// </summary>
     private async Task EnsenarRespuestaSinVerAsync(Error error, Vigencia vigencia)
     {
-        if (error.Codigo == RespuestasSinVer.Codigo && MismaApertura(vigencia)) await CargarDetalleAsync();
+        if (error.Codigo == RespuestasSinVer.Codigo && MismaApertura(vigencia)) await CargarDetalleDesdeAsync(null, enSitio: true);
     }
 
     /// <summary>Fallback de canal (§ 16.5): WhatsApp con la ventana de 24h cerrada continúa el MISMO hilo por correo.</summary>
@@ -2491,7 +2510,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta) || string.IsNullOrWhiteSpace(_emailFallback))
             return;
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
-        var salientesVistos = SalientesDe(detalle);
+        var salientesVistos = SalientesVistosDe(detalle);
 
         // Como en EnviarAsync (revisión Codex r1, ALTO 3): lo que se envía y a dónde se fija antes de esperar.
         _enviando = true;

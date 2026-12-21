@@ -1,13 +1,16 @@
 @* Quién más tiene abierta esta conversación y si tiene una respuesta a medias. Solo avisa: lo que impide una segunda respuesta es la
    comprobación del servidor al enviar (RespuestasSinVer). Sin nadie más no pinta nada.
    Solo se figura y se enseña a quien sigue pudiendo leer el hilo con la identidad que lo abrió: se comprueba al entrar, cada minuto y
-   antes de enseñar un cambio. Ante la duda o un error, se sale y no se enseña a nadie. *@
+   antes de enseñar un cambio. Ante la duda o un error, se sale y no se enseña a nadie.
+   Lo que se relee sin pedirlo (un aviso de otra persona, el ciclo) pasa por el CoordinadorDeRelectura, como el resto de la página:
+   si la persona ha perdido alcance, o no se puede comprobar, se sale y no se vuelve hasta abrir de nuevo el hilo. *@
 @using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Presencia
 @using CaeManager.Application.Comunicaciones.Queries.ComprobarPresenciaEnConversacion
 @using CaeManager.Infrastructure.Autorizacion
 @using CaeManager.Web.Features.Comunicaciones.Recursos
 @using CaeManager.Web.Components.Layout
+@using CaeManager.Web.Services
 @using MediatR
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Localization
@@ -16,6 +19,7 @@
 @inject IMediator Mediator
 @inject AuthenticationStateProvider Sesion
 @inject IServiceProvider Servicios
+@inject CoordinadorDeRelectura Coordinador
 @inject DirectorioUsuariosTenant Directorio
 @inject IStringLocalizer<TextosPresenciaEnHilo> Textos
 @inject ILogger<PresenciaEnHilo> Logger
@@ -59,7 +63,11 @@
         _avisoRetirada = TenantActual as IAvisoSeleccionRetirada;
         if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado += AlRetirarseLaSeleccion;
         Sesion.AuthenticationStateChanged += AlCambiarLaSesion;
+        Coordinador.SituacionCambiada += AlCambiarLaSituacion;
     }
+
+    /// <summary>La página ha perdido alcance (o no se sabe): se oculta, no se relee nada más y no se figura en ningún hilo.</summary>
+    private bool AccesoRetirado => Coordinador.Situacion >= SituacionDeRelectura.Retirado;
 
     // Tras pintar y no al inicializar: la pasada de prerenderizado no es una persona mirando.
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -75,18 +83,24 @@
             if (_ciclo is null)
             {
                 _ciclo = new CicloRefresco(Servicios, Logger);
-                _ciclo.Iniciar(InvokeAsync, ComprobarYActualizarAsync);
+                _ciclo.Iniciar(InvokeAsync, () =>
+                {
+                    Coordinador.AnotarAviso();
+                    return ReleerPorElCoordinadorAsync();
+                });
             }
             await ComprobarYActualizarAsync();
             return;
         }
 
-        _entrada?.Escribiendo(Escribiendo);
+        if (!AccesoRetirado) _entrada?.Escribiendo(Escribiendo);
     }
 
     // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar, y con el idioma y el contexto de quien mira.
     private void AlCambiar()
     {
+        // Anotado al recibirlo: una comprobación del alcance empezada antes no vale para releer por él.
+        Coordinador.AnotarAviso();
         if (Interlocked.Increment(ref _avisos) > 1) return;
         if (_contextoPropio is { } propio) ExecutionContext.Run(propio, _ => _ = InvokeAsync(AtenderAvisosAsync), null);
         else _ = InvokeAsync(AtenderAvisosAsync);
@@ -100,7 +114,7 @@
             atendidos = Volatile.Read(ref _avisos);
             try
             {
-                await ComprobarYActualizarAsync();
+                await ReleerPorElCoordinadorAsync();
             }
             catch (Exception ex)
             {
@@ -111,9 +125,36 @@
         while (Interlocked.Add(ref _avisos, -atendidos) > 0);
     }
 
+    /// <summary>
+    /// Lo que se relee sin pedirlo, por el coordinador: si no relee (alcance menguado, selección retirada o sin poder
+    /// comprobarlo), se sale y no se vuelve en esta apertura.
+    /// </summary>
+    private async Task ReleerPorElCoordinadorAsync()
+    {
+        if (_retirada || _cerrada) return;
+        if (!await Coordinador.ReleerAsync(ComprobarYActualizarAsync) || AccesoRetirado) Cerrar();
+    }
+
+    private void AlCambiarLaSituacion() => _ = InvokeAsync(() =>
+    {
+        if (AccesoRetirado && !_retirada) Cerrar();
+    });
+
+    private void Cerrar()
+    {
+        _cerrada = true;
+        Salir();
+        StateHasChanged();
+    }
+
     private async Task ComprobarYActualizarAsync()
     {
         if (_retirada || _cerrada || _ciclo is not { } ciclo) return;
+        if (AccesoRetirado)
+        {
+            Cerrar();
+            return;
+        }
         var comprobacion = ++_comprobacion;
         var conversacionId = ConversacionId;
 
@@ -147,7 +188,10 @@
         _entrada.Escribiendo(Escribiendo);
 
         var entrada = _entrada;
-        var sinNombre = entrada.Otras().Select(p => p.UsuarioId).Where(id => !nombres.ContainsKey(id)).ToList();
+        // Una sola instantánea, la de esta comprobación: quien entre mientras se leen los nombres no se enseña con un acceso
+        // comprobado antes de su llegada. Su propio aviso pide otra comprobación.
+        var vistas = entrada.Otras();
+        var sinNombre = vistas.Select(p => p.UsuarioId).Where(id => !nombres.ContainsKey(id)).ToList();
         if (sinNombre.Count > 0)
         {
             try
@@ -165,8 +209,9 @@
         }
 
         _nombres = nombres;
-        // Otra vez: pudo cambiar mientras se leían los nombres.
-        _otras = entrada.Otras();
+        // Quien se fue mientras se leían los nombres deja de figurar; nadie se añade a la instantánea.
+        var siguen = entrada.Otras().Select(p => p.UsuarioId).ToHashSet();
+        _otras = [.. vistas.Where(p => siguen.Contains(p.UsuarioId))];
         StateHasChanged();
     }
 
@@ -205,6 +250,7 @@
         _retirada = true;
         if (_avisoRetirada is not null) _avisoRetirada.TenantSeleccionadoRetirado -= AlRetirarseLaSeleccion;
         Sesion.AuthenticationStateChanged -= AlCambiarLaSesion;
+        Coordinador.SituacionCambiada -= AlCambiarLaSituacion;
         Salir();
         if (_ciclo is not null) await _ciclo.DisposeAsync();
     }

@@ -1,8 +1,9 @@
 namespace CaeManager.Web.Features.Comunicaciones.Components;
 
 /// <summary>
-/// La nota interna a medias de una apertura de conversación. La guarda la página y no el redactor: releer el hilo (llega un
-/// mensaje, o no sale una respuesta porque otra persona ya contestó) desmonta el redactor y lo vuelve a montar.
+/// La nota interna a medias de una apertura de conversación. La guarda la página y no el redactor: una recarga del hilo que
+/// pide la persona (tras enviar, cambiar el estado o la prioridad) desmonta el redactor y lo vuelve a montar. Lo que se relee
+/// sin pedirlo (llega un mensaje) o al no salir una respuesta porque otra persona ya contestó se relee en sitio y no lo desmonta.
 /// </summary>
 public sealed class BorradorNotaInterna
 {

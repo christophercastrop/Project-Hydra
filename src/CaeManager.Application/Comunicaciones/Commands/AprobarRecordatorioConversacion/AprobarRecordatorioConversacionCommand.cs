@@ -78,6 +78,12 @@ public class AprobarRecordatorioConversacionCommandHandler(
             return Result.Fallo(ErrorYaNoAplica);
         }
 
+        // Antes de tocar la propuesta: con una respuesta sin ver no se aprueba nada, ni siquiera de paso, y si otra persona ya la
+        // aprobó y envió, quien llega tarde ve esa respuesta en vez de un «ya resuelto» que no la enseña.
+        var sinVer = RespuestasSinVer.Comprobar(conversacion, request.SalientesVistos);
+        if (sinVer.EsFallido)
+            return sinVer;
+
         var aprobacion = propuesta.Aprobar(ahora);
         if (aprobacion.EsFallido)
             return aprobacion;
