@@ -244,7 +244,7 @@ public class ObtenerQueHayQueHacerQueryTests
 
         desdeGestion.Should().BeEquivalentTo(desdeHilo, o => o.WithStrictOrdering());
         desdeGestion!.Select(t => t.Tipo).Should().Equal(
-            TipoTareaPorHacer.ContestarMensaje, TipoTareaPorHacer.CompletarGestion);
+            TipoTareaPorHacer.ContestarMensaje, TipoTareaPorHacer.AveriguarAccesoAlCentro, TipoTareaPorHacer.CompletarGestion);
     }
 
     private (Conversacion, Mensaje) SembrarConversacion(Guid empresaId)
@@ -297,7 +297,7 @@ public class ObtenerQueHayQueHacerQueryTests
         public IQueryable<PasoGestionAutomatica> PasosGestionAutomatica => throw new NotSupportedException();
     }
 
-    private sealed class SinVisitas : Visitas.IVisitasQueryContext
+    private sealed class SinVisitas : CaeManager.Application.Visitas.IVisitasQueryContext
     {
         public IQueryable<Domain.Visitas.Visita> Visitas =>
             new Integraciones.TestAsyncQueryable<Domain.Visitas.Visita>(Array.Empty<Domain.Visitas.Visita>().AsQueryable());

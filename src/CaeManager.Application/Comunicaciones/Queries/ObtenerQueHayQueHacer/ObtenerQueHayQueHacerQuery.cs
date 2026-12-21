@@ -99,13 +99,8 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
 
         if (gestion.Estado != EstadoGestion.Pendiente) return [];
 
-        var acceso = await AccesoAsync(gestion.CentroId, cancellationToken);
         var tareas = new List<TareaPorHacerDto>();
-        var deGestion = DeGestionPendiente(gestion, acceso);
-        if (acceso is null && !gestion.CentroSinGestionCae)
-            tareas.Add(new TareaPorHacerDto(
-                TipoTareaPorHacer.AveriguarAccesoAlCentro, deGestion.Fuente, gestion.CentroId, gestion.CentroNombre));
-        tareas.Add(deGestion);
+        await AnadirGestionPendienteAsync(gestion, tareas, cancellationToken);
         return tareas;
     }
 
@@ -242,7 +237,22 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
             null, EstadoGestion.Pendiente, null, TamanoPagina: MaximoGestiones,
             MensajeOrigenIds: hilo.Mensajes.Select(m => m.Id).ToList()), cancellationToken);
         foreach (var gestion in gestiones.Elementos.OrderBy(g => g.CreadoEnUtc))
-            tareas.Add(DeGestionPendiente(gestion, await AccesoAsync(gestion.CentroId, cancellationToken)));
+            await AnadirGestionPendienteAsync(gestion, tareas, cancellationToken);
+    }
+
+    private async Task AnadirGestionPendienteAsync(
+        GestionListaDto gestion, List<TareaPorHacerDto> tareas, CancellationToken cancellationToken)
+    {
+        var acceso = await AccesoAsync(gestion.CentroId, cancellationToken);
+        var fuente = new FuenteTareaPorHacer(
+            OrigenTareaPorHacer.Gestion, gestion.Id, Dia(gestion.CreadoEnUtc), gestion.CentroNombre);
+        if (acceso is null && !gestion.CentroSinGestionCae
+            && !tareas.Any(t => t.Tipo == TipoTareaPorHacer.AveriguarAccesoAlCentro && t.CentroId == gestion.CentroId))
+            tareas.Add(new TareaPorHacerDto(
+                TipoTareaPorHacer.AveriguarAccesoAlCentro, fuente, gestion.CentroId, gestion.CentroNombre));
+        tareas.Add(new TareaPorHacerDto(
+            TipoTareaPorHacer.CompletarGestion, fuente, gestion.CentroId, gestion.CentroNombre, gestion.TrabajadorId,
+            gestion.TrabajadorNombre, gestion.TipoDocumentoId, gestion.TipoDocumentoNombre, Acceso: acceso));
     }
 
     // shortcut: solo el canal principal; con varios propósitos por Centro, elegir por el Tipo de documento.
@@ -258,11 +268,6 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
         return string.IsNullOrWhiteSpace(destino) ? null : new AccesoAlCentro(canal.Tipo, destino, canal.NombreContacto);
     }
 
-    private static TareaPorHacerDto DeGestionPendiente(GestionListaDto gestion, AccesoAlCentro? acceso) => new(
-        TipoTareaPorHacer.CompletarGestion,
-        new FuenteTareaPorHacer(OrigenTareaPorHacer.Gestion, gestion.Id, Dia(gestion.CreadoEnUtc), gestion.CentroNombre),
-        gestion.CentroId, gestion.CentroNombre, gestion.TrabajadorId, gestion.TrabajadorNombre,
-        gestion.TipoDocumentoId, gestion.TipoDocumentoNombre, Acceso: acceso);
 
     private static FuenteTareaPorHacer De(MensajeDetalleDto mensaje) =>
         new(OrigenTareaPorHacer.Mensaje, mensaje.Id, Dia(mensaje.FechaUtc), mensaje.Remitente);
