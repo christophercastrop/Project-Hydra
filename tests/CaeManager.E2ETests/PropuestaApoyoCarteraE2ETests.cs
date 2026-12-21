@@ -129,6 +129,8 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
         var miApoyo = pagina.Locator("[data-mi-apoyo]").Filter(new() { Has = desasignarme });
         await Expect(miApoyo).ToBeVisibleAsync(EsperaEnFrio);
         await Expect(miApoyo).ToContainTextAsync("Apoyo, a propuesta de", new() { Timeout = 30_000 });
+        // Marca en este documento: solo desaparece cuando la página se vuelve a pedir entera (véase más abajo).
+        await pagina.EvaluateAsync("() => { window.__antesDeLaRetirada = true; }");
         await desasignarme.ClickAsync();
 
         var confirmacion = pagina.GetByRole(AriaRole.Dialog, new() { Name = $"¿Desasignarte de {TenantPropuesto}?", Exact = true });
@@ -159,6 +161,15 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
             JOIN "AspNetUsers" u ON u."Id" = f."UsuarioId"
             WHERE u."Email" = @e AND d."TenantClienteId"::text = @t
             """, ("e", EmailGestorDeApoyo), ("t", tenantPropuesto)));
+
+        // El circuito de B sigue con ese Tenant seleccionado. En su siguiente revalidación (cada 2 s en este fixture) ve que
+        // la cartera se cerró, retira la selección y AccesoRetirado vuelve a pedir la página entera (forceLoad). Navegar
+        // mientras tanto compite con esa recarga y Playwright aborta una de las dos (net::ERR_ABORTED, #794). Se espera
+        // a lo observable: la marca de arriba solo desaparece cuando el documento nuevo sustituye al anterior, y en él la
+        // sesión ya no tiene ese Tenant seleccionado. Es la propia comprobación de que perdió el acceso, no una pausa.
+        await pagina.WaitForFunctionAsync("() => window.__antesDeLaRetirada === undefined", null, new() { Timeout = 30_000 });
+        await Ayudas.EsperarCargaAsync(pagina, LoadState.NetworkIdle);
+        await Expect(Ayudas.DisparadorSelectorTenant(pagina)).Not.ToHaveAttributeAsync("data-tenant-id", tenantPropuesto, new() { Timeout = 30_000 });
 
         // En la petición siguiente la sesión ya no está en ese Tenant, no lo ofrece y no lee sus datos.
         await Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/trabajadores?q={TrabajadorDelTenantPropuesto}");
