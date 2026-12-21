@@ -43,6 +43,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         Services.AddLogging();
         Services.AddSingleton(_toasts);
         Services.AddScoped<AvisoAutorizacionUnica>();
+        Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
     }
 
     private static ContratoAccesoTec Contrato(Guid id, string centro, EstadoContratoTec estado) =>
@@ -153,9 +154,9 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         var cut = Pintar(new ContratosDoble(Datos()));
 
-        Botones(Fila(cut, "Fábrica Vigo Bouzas")).Should().Equal("Aceptar contrato");
-        Botones(Fila(cut, "Plataforma Zaragoza Norte")).Should().BeEmpty();
-        Botones(Fila(cut, "Planta Tarragona Sur")).Should().BeEmpty("un contrato rechazado no se reabre");
+        Botones(Fila(cut, "Fábrica Vigo Bouzas")).Should().Equal("Aceptar contrato", "Vista rápida");
+        Botones(Fila(cut, "Plataforma Zaragoza Norte")).Should().Equal("Vista rápida");
+        Botones(Fila(cut, "Planta Tarragona Sur")).Should().Equal(["Vista rápida"], "un contrato rechazado no se reabre");
         var sagunto = Fila(cut, "Planta Sagunto");
         sagunto.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
         sagunto.TextContent.Should().Contain("Confirma antes al Cliente");
@@ -163,10 +164,10 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Confirmar al Cliente y aceptar sus contratos pendientes", "Aceptar contrato")]
-    [InlineData("ca-ES", "Confirmar el Client i acceptar els seus contractes pendents", "Acceptar el contracte")]
+    [InlineData("es-ES", "Confirmar al Cliente y aceptar sus contratos pendientes", "Aceptar contrato", "Vista rápida")]
+    [InlineData("ca-ES", "Confirmar el Client i acceptar els seus contractes pendents", "Acceptar el contracte", "Vista ràpida")]
     public void Confirmar_al_Cliente_dice_que_acepta_los_pendientes_sin_prometer_cuantos_y_el_filtro_no_lo_cambia(
-        string cultura, string confirmar, string aceptar)
+        string cultura, string confirmar, string aceptar, string vista)
     {
         using var _ = new CulturaTemporal(cultura);
         var cut = Pintar(new ContratosDoble(Datos()));
@@ -176,7 +177,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr[data-contrato]").Should().ContainSingle(), TimeSpan.FromSeconds(3));
         Botones(Grupo(cut, ConservasId)).Should().Equal(confirmar);
-        Botones(Fila(cut, "Fábrica Vigo Bouzas")).Should().Equal(aceptar);
+        Botones(Fila(cut, "Fábrica Vigo Bouzas")).Should().Equal(aceptar, vista);
     }
 
     [Fact]
@@ -276,8 +277,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         Grupo(cut, ConservasId).QuerySelector("button")!.Click();
 
         cut.Find("[data-sin-permiso]").TextContent.Should().Contain("Solo un Administrador con cuenta en esta Empresa contratista");
-        cut.Find("table").QuerySelectorAll("button").Should().BeEmpty();
-        cut.FindAll("thead th").Select(t => t.TextContent.Trim()).Should().NotContain("Acciones");
+        cut.Find("table").QuerySelectorAll("button").Should().OnlyContain(b => b.TextContent.Trim() == "Vista rápida",
+            "consultar no es decidir");
         _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error);
     }
 
@@ -388,7 +389,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var fila = Fila(cut, "Centro Logístico Alcalá");
         fila.QuerySelector(".badge")!.TextContent.Trim().Should().Be(rotulo);
         fila.QuerySelector(".badge")!.ClassList.Should().Contain("badge-neutro");
-        Botones(fila).Should().BeEmpty();
+        Botones(fila).Should().Equal(["Vista rápida"], "consultar es lo único que se ofrece");
     }
 
     [Fact]
@@ -570,7 +571,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         {
             Botones(grupo).Should().Equal("Confirmar al Cliente y aceptar sus contratos pendientes");
             Botones(Grupo(cut, DeltaId)).Should().Equal("Confirmar al Cliente y aceptar sus contratos pendientes");
-            Botones(fila).Should().Equal("Aceptar contrato");
+            Botones(fila).Should().Equal("Aceptar contrato", "Vista rápida");
             cut.FindAll("tbody button[disabled]").Should().BeEmpty();
         }
         else
@@ -578,7 +579,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
             cut.FindAll("[data-sin-permiso]").Should().ContainSingle();
             Botones(grupo).Should().BeEmpty();
             Botones(Grupo(cut, DeltaId)).Should().BeEmpty();
-            Botones(fila).Should().BeEmpty();
+            Botones(fila).Should().Equal("Vista rápida");
         }
         mediador.Recibidos.Should().ContainSingle().Which.Should().BeOfType<ObtenerQuienLeeQuery>();
     }

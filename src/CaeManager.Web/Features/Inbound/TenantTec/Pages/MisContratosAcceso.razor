@@ -7,8 +7,11 @@
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
+@implements IDisposable
 @inject IContratosAccesoTenantTec Contratos
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IStringLocalizer<TextosVistaContratoRecibido> Vista
+@inject ContextWorkspaceService WorkspaceService
 @inject ToastService Toasts
 @inject IServiceProvider Servicios
 @inject ILogger<MisContratosAcceso> Registro
@@ -66,18 +69,15 @@
                         <tr>
                             <th scope="col">@Textos["McColCentro"]</th>
                             <th scope="col">@Textos["McColVigencia"]</th>
-                            <th scope="col">@Textos["McColEstado"]</th>
-                            @if (!_soloLectura)
-                            {
-                                <th scope="col">@Textos["McColAcciones"]</th>
-                            }
+                            <th scope="col" class="col-estado">@Textos["McColEstado"]</th>
+                            <th scope="col">@Textos["McColAcciones"]</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var (cliente, contratos) in Visibles)
                         {
                             <tr @key="cliente.TenantTceId" class="mc-grupo" data-cliente="@cliente.TenantTceId">
-                                <td colspan="@(_soloLectura ? 3 : 4)">
+                                <td colspan="4">
                                     <div class="mc-grupo-fila">
                                         <strong>@cliente.Cliente</strong>
                                         <Badge Tono="TonoBadge.Neutro">@TextoConfirmacion(cliente.Confirmacion)</Badge>
@@ -96,33 +96,34 @@
                             </tr>
                             @foreach (var c in contratos)
                             {
-                                <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado">
+                                @* Pulsar la fila abre la Vista rápida; el Centro sigue llevando a la ficha completa. *@
+                                <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado" class="@ClaseFila(c.ContratoAccesoId)" @onclick="() => AbrirVistaRapidaAsync(c)">
                                     @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
-                                    <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato>@c.Centro</a></td>
-                                    <td class="mc-cifras">@Vigencia(c)</td>
-                                    <td><Badge Tono="TonoBadge.Neutro">@TextoEstado(c.Estado)</Badge></td>
-                                    @if (!_soloLectura)
-                                    {
-                                        <td class="mc-acciones">
-                                            @if (c.Estado == EstadoContratoTec.PendienteDeAceptar)
+                                    <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato @onclick:stopPropagation="true">@c.Centro</a></td>
+                                    <td class="mc-cifras">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
+                                    <td class="col-estado">
+                                        @* Todos en tono neutro (n.º 14), también el Activo: sin punto verde. *@
+                                        <EstadoFila Tono="TonoBadge.Neutro" Correcto="false" Texto="@Textos[ContratoRecibidoUi.ClaveEstado(c.Estado)].Value"
+                                                    Motivo="@ContratoRecibidoUi.Motivo(c, cliente.Confirmacion, !_soloLectura, _hoy, Textos, Vista)" />
+                                    </td>
+                                    <td class="mc-acciones" @onclick:stopPropagation="true">
+                                        @if (!_soloLectura && c.Estado == EstadoContratoTec.PendienteDeAceptar)
+                                        {
+                                            @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón y el motivo del estado lo explica. *@
+                                            var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
+                                            var incierta = AceptacionIncierta(c);
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando || incierta)"
+                                                   OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
+                                            @if (incierta)
                                             {
-                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón. *@
-                                                var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
-                                                var incierta = AceptacionIncierta(c);
-                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando || incierta)"
-                                                       OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
-                                                @if (incierta)
-                                                {
-                                                    <span class="mc-celda-secundaria" role="status">@Textos["McAceptacionIncierta"]</span>
-                                                }
-                                                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
-                                                @if (declinado)
-                                                {
-                                                    <span class="mc-celda-secundaria">@Textos["McConfirmaAntes"]</span>
-                                                }
+                                                @* Se queda aquí y no en el motivo del estado: es una frase que el motivo, de una línea, cortaría. *@
+                                                <span class="mc-celda-secundaria" role="status">@Textos["McAceptacionIncierta"]</span>
                                             }
-                                        </td>
-                                    }
+                                            // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
+                                        }
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(c)"
+                                               aria-label="@Vista["VistaRapidaAria", c.Centro]">@Vista["VistaRapida"]</Boton>
+                                    </td>
                                 </tr>
                             }
                         }
@@ -149,7 +150,7 @@
         <dl class="mc-datos">
             <dt>@Textos["McDatoCliente"]</dt><dd>@a.Cliente.Cliente</dd>
             <dt>@Textos["McDatoCentro"]</dt><dd>@a.Contrato.Centro</dd>
-            <dt>@Textos["McDatoVigencia"]</dt><dd class="mc-cifras">@Vigencia(a.Contrato)</dd>
+            <dt>@Textos["McDatoVigencia"]</dt><dd class="mc-cifras">@ContratoRecibidoUi.Vigencia(a.Contrato, Textos)</dd>
         </dl>
     }
 </DialogoConfirmacion>
@@ -164,6 +165,7 @@
     private bool _enviando;
     private bool _soloLectura;
     private DateTime? _cargadoA;
+    private DateOnly _hoy;
     private string _busqueda = string.Empty;
     private string? _estado;
     private (ClienteContratosTec Cliente, ContratoAccesoTec Contrato)? _aAceptar;
@@ -175,6 +177,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        WorkspaceService.OnCambio += AlCambiarVistaRapida;
         _opciones =
         [
             new(Textos["McFranjaPendientes"], TonoBadge.Neutro, nameof(EstadoContratoTec.PendienteDeAceptar)),
@@ -196,6 +199,7 @@
             _soloLectura |= panorama is not { TieneCuentaPropiaAdministradora: true };
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
             _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
+            _hoy = DiaDeNegocio.Hoy();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
@@ -249,26 +253,26 @@
         return !_soloLectura && cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
     }
 
-    private string TextoConfirmacion(ConfirmacionClienteTec confirmacion) => confirmacion switch
-    {
-        ConfirmacionClienteTec.Confirmado => Textos["McClienteConfirmado"],
-        ConfirmacionClienteTec.Declinado => Textos["McClienteDeclinado"],
-        _ => Textos["McClienteSinConfirmar"],
-    };
+    private string TextoConfirmacion(ConfirmacionClienteTec confirmacion) => Textos[ContratoRecibidoUi.ClaveConfirmacion(confirmacion)];
 
-    private string TextoEstado(EstadoContratoTec estado) => estado switch
-    {
-        EstadoContratoTec.PendienteDeAceptar => Textos["McEstadoPendiente"],
-        EstadoContratoTec.Activo => Textos["McEstadoActivo"],
-        EstadoContratoTec.Suspendido => Textos["McEstadoSuspendido"],
-        EstadoContratoTec.Finalizado => Textos["McEstadoFinalizado"],
-        EstadoContratoTec.Cancelado => Textos["McEstadoCancelado"],
-        _ => Textos["McEstadoRechazado"],
-    };
+    // El marco lleva el rótulo genérico: el Cliente y el Centro solo los enseña el panel, mientras el contrato se puede consultar.
+    private Task AbrirVistaRapidaAsync(ContratoAccesoTec contrato) => WorkspaceService.AbrirAsync(
+        EntidadWorkspace.ContratoAccesoRecibido, contrato.ContratoAccesoId, Vista["Rotulo"].Value, "informacion");
 
-    private string Vigencia(ContratoAccesoTec c) => c.FechaFin is { } fin
-        ? Textos["McVigencia", PresentacionTenantTec.Fecha(c.FechaInicio), PresentacionTenantTec.Fecha(fin)]
-        : Textos["McVigenciaDesde", PresentacionTenantTec.Fecha(c.FechaInicio)];
+    private string ClaseFila(Guid contratoId) =>
+        WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAccesoRecibido } abierto && abierto.EntidadId == contratoId
+            ? "fila-pulsable fila-enfocada" : "fila-pulsable";
+
+    private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => WorkspaceService.OnCambio -= AlCambiarVistaRapida;
+
+    // La Vista rápida abierta vuelve a leer: tras decidir, su contrato puede haber cambiado de estado.
+    private void RefrescarVistaRapida()
+    {
+        if (WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAccesoRecibido } abierta)
+            WorkspaceService.NotificarEntidadGuardada(abierta.Tipo, abierta.EntidadId);
+    }
 
     private bool AceptacionIncierta(ContratoAccesoTec contrato) =>
         contrato.Estado == EstadoContratoTec.PendienteDeAceptar && _aceptacionesInciertas.Contains(contrato.ContratoAccesoId);
@@ -319,6 +323,7 @@
             }
 
             await CargarAsync();
+            RefrescarVistaRapida();
         }
         catch (ConfirmacionDeComandoInciertaException excepcion)
         {
@@ -329,6 +334,7 @@
             if (contratoAccesoId is { } id)
                 _aceptacionesInciertas.Add(id);
             await CargarAsync();
+            RefrescarVistaRapida();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
