@@ -54,6 +54,15 @@
   <data name="AvNotaC" xml:space="preserve">
     <value> Al confirmar, también aceptas sus contratos pendientes, y los siguientes quedarán activos solos. Puedes hacerlo aquí o en </value>
   </data>
+  <data name="AvDocumentos" xml:space="preserve">
+    <value>Documentos de tus contratos de acceso</value>
+  </data>
+  <data name="AvVence" xml:space="preserve">
+    <value>Vence pronto</value>
+  </data>
+  <data name="AvVenceEl" xml:space="preserve">
+    <value>Vence el {0}</value>
+  </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisitos</value>
   </data>
