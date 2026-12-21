@@ -28,14 +28,9 @@
     <p class="det-sub">@Textos["MiAviso"]</p>
 
     <div class="mi-filtros">
-        <label>
-            <span>@Textos["MiFiltroDesde"]</span>
-            <input type="date" class="campo-input" @bind="_desde" />
-        </label>
-        <label>
-            <span>@Textos["MiFiltroHasta"]</span>
-            <input type="date" class="campo-input" @bind="_hasta" />
-        </label>
+        @* Un texto a medias («15/03») llega como «sin fecha» y la marca de no válido; ambos caen en el aviso de rango. *@
+        <CampoFecha Etiqueta="@Textos["MiFiltroDesde"]" @bind-Valor="_desde" @bind-NoValido="_desdeNoValida" data-filtro="desde" />
+        <CampoFecha Etiqueta="@Textos["MiFiltroHasta"]" @bind-Valor="_hasta" @bind-NoValido="_hastaNoValida" data-filtro="hasta" />
         <Boton Variante="VarianteBoton.Primario" Cargando="_cargando" OnClick="BuscarAsync">@Textos["MiMostrar"]</Boton>
     </div>
 
@@ -112,6 +107,8 @@
     private IReadOnlyList<IngresoTecDto>? _ingresos;
     private DateOnly? _desde;
     private DateOnly? _hasta;
+    private bool _desdeNoValida;
+    private bool _hastaNoValida;
     private bool _cargando = true;
     private bool _errorCarga;
     private bool _rangoInvalido;
@@ -132,7 +129,7 @@
 
     private async Task CargarAsync()
     {
-        _rangoInvalido = _desde is not { } d || _hasta is not { } h || h < d;
+        _rangoInvalido = _desdeNoValida || _hastaNoValida || _desde is not { } d || _hasta is not { } h || h < d;
         _rangoDemasiadoAmplio = !_rangoInvalido
                                 && ObtenerIngresosTecQuery.DiasDelRango(_desde!.Value, _hasta!.Value) > ObtenerIngresosTecQuery.DiasMaximos;
         if (_rangoInvalido || _rangoDemasiadoAmplio)

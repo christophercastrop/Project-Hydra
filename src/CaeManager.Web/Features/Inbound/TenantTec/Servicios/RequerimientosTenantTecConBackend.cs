@@ -35,7 +35,12 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         return filas.Select(f => Mapear(f, entrega.ParaContrato(f.ContratoAccesoId))).ToList();
     }
 
-    private RequerimientoTec Mapear(RequerimientoTecDto f, EstadoEntregaTec entrega)
+    internal readonly record struct Situacion(
+        EstadoRequerimientoTec Estado, bool ConDocumento, VeredictoRequerimientoTecDto? Rechazo,
+        SustitutaTec? Sustituta, EstadoRequerimientoTec? RevisionParaElPago, VigenciaRequerimientoTec Vigencia);
+
+    // Inicio no necesita distinguir «Guardado» de «Pendiente de validar». Ambos quedan fuera de las correcciones.
+    internal static Situacion SituacionDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
         var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
         var evidenciaAceptada = f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && f.EstadoDocumento is not null;
@@ -53,6 +58,18 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         };
         var rechazo = veredicto is { Estado: EstadoVeredictoTec.Rechazada } ? veredicto : null;
         var sustituta = estado == EstadoRequerimientoTec.Validado ? SustitutaDe(f, entrega) : null;
+        EstadoRequerimientoTec? revision = estado != EstadoRequerimientoTec.Validado ? null : f.SubsanacionPago?.Estado switch
+        {
+            EstadoRevisionNivelTec.Incompleta => EstadoRequerimientoTec.Incompleto,
+            EstadoRevisionNivelTec.Rechazada => EstadoRequerimientoTec.Rechazado,
+            _ => null,
+        };
+        return new(estado, conDocumento, rechazo, sustituta, revision, VigenciaDe(f.EstadoDocumento));
+    }
+
+    private RequerimientoTec Mapear(RequerimientoTecDto f, EstadoEntregaTec entrega)
+    {
+        var (estado, conDocumento, rechazo, sustituta, revision, vigencia) = SituacionDe(f, entrega);
         var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
             || estado == EstadoRequerimientoTec.Validado
                 && (f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar
@@ -71,7 +88,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             AmbitoEntidad: null,
             f.CentroNombre,
             estado,
-            VigenciaDe(f.EstadoDocumento),
+            vigencia,
             f.DocumentoVencimiento,
             f.DocumentosVigentes,
             Motivo: rechazo?.MotivoRechazo,
@@ -91,12 +108,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             ],
             Entrega: entrega,
             Sustituta: sustituta,
-            RevisionParaElPago: estado != EstadoRequerimientoTec.Validado ? null : f.SubsanacionPago?.Estado switch
-            {
-                EstadoRevisionNivelTec.Incompleta => EstadoRequerimientoTec.Incompleto,
-                EstadoRevisionNivelTec.Rechazada => EstadoRequerimientoTec.Rechazado,
-                _ => null,
-            },
+            RevisionParaElPago: revision,
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
             ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null);
