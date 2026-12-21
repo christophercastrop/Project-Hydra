@@ -206,6 +206,23 @@ public partial class ContratosAccesoLista
 
     private string VigenciaDe(ContratoAccesoDto c) => ContratoAccesoUi.Vigencia(Vista(c), _hoy, Textos);
 
+    // Estado de la fila (EstadoFila): lo correcto, un contrato Activo que sigue en su fin contratado, va sin pastilla; el resto lleva
+    // la pastilla de siempre. Solo usa los datos que la fila ya recibe: sin consultas ni campos nuevos.
+    private static bool EsCorrecto(ContratoAccesoDto c) => c.Estado == EstadoContratoAcceso.Activo && !c.VencidoSinCierre;
+
+    // Un Activo que ya pasó su fin contratado sin cerrarlo pide acción (renovarlo o finalizarlo): sale en ámbar, como el Suspendido.
+    private static TonoBadge TonoDelEstado(ContratoAccesoDto c) =>
+        c.Estado == EstadoContratoAcceso.Activo && c.VencidoSinCierre ? TonoBadge.Advertencia : ContratoAccesoUi.Tono(c.Estado);
+
+    // El motivo dice lo que el rótulo no dice y nunca lo repite. Sin dato en la fila (por qué se suspendió, canceló o rechazó),
+    // no hay motivo.
+    private string? MotivoDelEstado(ContratoAccesoDto c) => c.Estado switch
+    {
+        EstadoContratoAcceso.PendienteDeConfirmar => Textos[c.Vinculado ? "EstadoMotivoEsperaContratista" : "EstadoMotivoSinUnir"].Value,
+        EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido when c.VencidoSinCierre => Textos["EstadoMotivoFinSuperado"].Value,
+        _ => null,
+    };
+
     private Task BuscarAsync(string texto) => Cambiar(() => _busqueda = texto ?? string.Empty);
 
     private Task CambiarCentro(string valor) => Cambiar(() => _centro = valor);
