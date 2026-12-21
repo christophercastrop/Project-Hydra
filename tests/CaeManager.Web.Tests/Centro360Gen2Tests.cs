@@ -1683,7 +1683,8 @@ public partial class Centro360Gen2Tests : BunitContext
         mediador.FallarConversaciones = false;
         var respuesta = new TaskCompletionSource();
         retenida = respuesta.Task;
-        var reintento = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
+        var reintento = cut.FindAll(".estado-vacio").Single(e => e.TextContent.Contains("No se pudieron cargar las conversaciones"))
+            .QuerySelector("button")!.ClickAsync(new MouseEventArgs());
 
         // Con la consulta en vuelo la pestaña activa sigue en la barra.
         cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Contain("Conversaciones");
