@@ -264,7 +264,7 @@ public class ObtenerQueHayQueHacerQueryTests
         return new ObtenerConversacionPorIdQueryHandler(
             new CentrosQueryContextFalso(), _comunicaciones, new TrabajadoresQueryContextFalso(),
             new TiposDocumentoQueryContextFalso(), new SinVisitas(),
-            DependencyInjection.ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
+            CaeManager.Application.DependencyInjection.ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
                 new DocumentosQueryContextFalso(), new Proyectos.ProyectosQueryContextFalso(), alcance),
             new EmpresasQueryContextFalso(), new Reclamaciones.ReclamacionesQueryContextFalso(), alcance,
             new SanitizadorIdentidad(), null!, Common.PoliticaNotaInternaPruebas.Con("GestorCae"));
