@@ -60,7 +60,8 @@ public class BorradoEnLoteYFiltrosGuardadosTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var handler = new EliminarClientesCommandHandler(
-                new EmpresaRepository(contexto), new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
+                new EmpresaRepository(contexto), new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                new LimiteEmpresaPropiaSinAplicar(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
             var resultado = await handler.Handle(new EliminarClientesCommand([unoId, dosId]), CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();

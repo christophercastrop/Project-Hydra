@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CaeManager.Application.TiposDocumento;
 using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 
@@ -37,7 +38,10 @@ namespace CaeManager.Architecture.Tests;
 /// Caso conocido y admitido: <c>TipoDocumento.EsNombreCertificadoAptitud</c>.
 /// No decide la sensibilidad, que sigue siendo el eje: solo exige el nombre
 /// exacto para la marca «solo conclusión de aptitud», y ante otro nombre
-/// deja el tipo más protegido, nunca menos.
+/// deja el tipo más protegido, nunca menos. Igual
+/// <see cref="IndiciosDeDatoDeSalud"/>: la salvaguarda de los tipos escritos a
+/// mano fija el eje al crearlos y solo lo sube al editarlos; nadie la consulta
+/// para dar o negar una lectura.
 /// </para>
 /// </summary>
 public class SensibilidadDocumentalUnPuntoDeConsultaTests
@@ -102,6 +106,28 @@ public class SensibilidadDocumentalUnPuntoDeConsultaTests
         // Guarda del propio test: si el archivo exento dejara de existir, la
         // ruta estaría vigilando algo que ya no hay.
         File.Exists(Path.Combine(raiz, ArchivoExento.Replace('/', Path.DirectorySeparatorChar))).Should().BeTrue();
+    }
+
+    /// <summary>La lista de indicios no puede contradecir la clasificación revisada del catálogo inicial.</summary>
+    [Fact]
+    public void Los_indicios_de_dato_de_salud_no_contradicen_el_catalogo_semilla()
+    {
+        var corrientes = TipoDocumentoSeedData.CrearCopiasParaTenant().Where(t => !t.RevelaSalud).ToList();
+        corrientes.Should().NotBeEmpty();
+
+        corrientes.SelectMany(t => t.Aliases.Select(a => a.Texto).Append(t.Nombre)).Where(IndiciosDeDatoDeSalud.Hay)
+            .Should().BeEmpty("un tipo inicial revisado como corriente tiene que poder crearse a mano con el mismo nombre");
+    }
+
+    /// <summary>Solo el alta y la edición de tipos la usan: en una lectura sería decidir la salud por el nombre.</summary>
+    [Fact]
+    public void Solo_el_alta_y_la_edicion_de_tipos_consultan_los_indicios()
+    {
+        var raiz = RaizDelRepositorio();
+        Directory.EnumerateFiles(Path.Combine(raiz, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => File.ReadAllText(f).Contains("IndiciosDeDatoDeSalud.Hay(", StringComparison.Ordinal))
+            .Select(Path.GetFileName)
+            .Should().BeEquivalentTo("CrearTipoDocumentoCommand.cs", "EditarTipoDocumentoCommand.cs");
     }
 
     private static string RaizDelRepositorio()

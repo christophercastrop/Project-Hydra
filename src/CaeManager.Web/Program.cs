@@ -339,6 +339,7 @@ builder.Services.Configure<CaeManager.Infrastructure.Autorizacion.VistaDemoOptio
     builder.Configuration.GetSection(CaeManager.Infrastructure.Autorizacion.VistaDemoOptions.SeccionConfiguracion));
 // Mi trabajo oculto para la demo del 2026-11-10 (MiTrabajo:Oculto=false lo devuelve): ver MiTrabajoVisibilidad.
 CaeManager.Web.Components.Layout.MiTrabajoVisibilidad.RegistrarOpcion(builder.Services, builder.Configuration);
+builder.Services.AddScoped<CaeManager.Web.Features.Cumplimiento.VentanasObligatorias>();
 // Pantallas de Inbound (contratos de acceso): sus lecturas sin backend fusionado van detrás de interfaces de Web con
 // implementación vacía (marca «shortcut: sin backend»). La línea Inbound la lee LineaInboundVigenteQuery y falla cerrado.
 CaeManager.Web.Features.Inbound.InboundServicios.Registrar(builder.Services, builder.Configuration);
@@ -778,6 +779,12 @@ builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.Authent
 // handler de arriba: necesita los servicios scoped del propio circuito (ver
 // CaeManager.Web.Services.RevalidacionCircuitoActivoHandler).
 builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.RevalidacionCircuitoActivoHandler>();
+
+// Con qué alcance se pintó cada circuito y la comprobación antes de releer sin que la persona lo pida (avisos y relojes).
+// El handler guarda la huella inicial, después de que el de arriba fije la selección del circuito.
+builder.Services.AddScoped<CaeManager.Web.Services.ILectorHuellaDeAlcance, CaeManager.Web.Services.LectorHuellaDeAlcance>();
+builder.Services.AddScoped<CaeManager.Web.Services.CoordinadorDeRelectura>();
+builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.HuellaDelCircuitoHandler>();
 
 // Criterio observable de "el circuito ya se cerró", que MainLayout necesita
 // para no confundir un circuito muerto (nadie ve la página) con uno vivo (no

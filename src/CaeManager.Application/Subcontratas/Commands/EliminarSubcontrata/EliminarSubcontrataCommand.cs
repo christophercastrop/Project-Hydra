@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -11,10 +12,14 @@ public record EliminarSubcontrataCommand(Guid Id) : ICommand;
 
 public class EliminarSubcontrataCommandHandler(
     IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService, ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<EliminarSubcontrataCommand, Result>
 {
-    public async Task<Result> Handle(EliminarSubcontrataCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(EliminarSubcontrataCommand request, CancellationToken cancellationToken) =>
+        BajaDeEmpresaPropia.EjecutarAsync(
+            [request.Id], repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+
+    private async Task<Result> EliminarAsync(EliminarSubcontrataCommand request, CancellationToken cancellationToken)
     {
         var subcontrata = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (subcontrata is null || !await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrata.Id, cancellationToken))
@@ -24,6 +29,9 @@ public class EliminarSubcontrataCommandHandler(
             return Result.Fallo(Error.Crear(
                 "Subcontrata.TieneTrabajadores",
                 "No puedes eliminar una subcontrata con trabajadores. Da de baja a sus trabajadores primero."));
+
+        if (await BajaDeEmpresaPropia.TieneCentrosAsync(subcontrata, repositorio, cancellationToken))
+            return Result.Fallo(BajaDeEmpresaPropia.TieneCentros);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)

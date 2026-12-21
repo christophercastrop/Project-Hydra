@@ -572,7 +572,8 @@ public partial class ValidacionDocumento : IDisposable
         if (_doc is null || _enviando) return;
         await Registrar(
             () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion)),
-            confirmado ? TextosValidacion["ValidadoConfirmado"].Value : null);
+            // La conclusión médica queda firme; el veredicto ordinario aún se puede deshacer y se aplica después.
+            confirmado ? registrado => TextosValidacion[registrado.Deshacible ? "ValidadoConfirmado" : "ConclusionRegistrada"].Value : null);
     }
 
     // Rechazar y Marcar incompleto piden doble pulsación: la primera abre el formulario; la segunda confirma.
@@ -622,7 +623,7 @@ public partial class ValidacionDocumento : IDisposable
 
         var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento);
         await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
-            etiqueta == "Otro" ? null : $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
+            etiqueta == "Otro" ? null : _ => $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
 
     private void CancelarModo()
@@ -631,7 +632,7 @@ public partial class ValidacionDocumento : IDisposable
         _explicacion = string.Empty;
     }
 
-    private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, string? textoEspecial)
+    private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
     {
         if (_enviando || _cargando || _desechada) return;
         _enviando = true;
@@ -659,7 +660,7 @@ public partial class ValidacionDocumento : IDisposable
                 return;
             }
 
-            var texto = textoEspecial ?? TextoVeredicto(registrado);
+            var texto = textoEspecial?.Invoke(registrado) ?? TextoVeredicto(registrado);
             if (registrado.Deshacible)
             {
                 _veredicto = registrado;

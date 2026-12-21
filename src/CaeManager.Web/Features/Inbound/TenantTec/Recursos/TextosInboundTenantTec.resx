@@ -64,10 +64,10 @@
     <value>Puedes confirmar al Cliente sin nombre disponible en</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
-    <value>Sube tu </value>
+    <value>Comprueba si se piden </value>
   </data>
   <data name="AvSubeB" xml:space="preserve">
-    <value>evaluación de riesgos</value>
+    <value>documentos</value>
   </data>
   <data name="AvSubeC" xml:space="preserve">
     <value> para estos Centros.</value>
@@ -154,7 +154,7 @@
     <value>Todavía no hay carnés</value>
   </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Válido hasta el {0}</value>
+    <value>Fecha límite del QR · {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
@@ -481,7 +481,7 @@
     <value>Mi documentación</value>
   </data>
   <data name="QlLee" xml:space="preserve">
-    <value>Lee</value>
+    <value>Puede leer</value>
   </data>
   <data name="QlEstadoSinConfirmar" xml:space="preserve">
     <value>Sin confirmar</value>
@@ -613,7 +613,7 @@
     <value>Sin conceder</value>
   </data>
   <data name="QlSinLecturas" xml:space="preserve">
-    <value>Sin lecturas</value>
+    <value>Sin lecturas registradas</value>
   </data>
   <data name="QlTitulo" xml:space="preserve">
     <value>Quién lee mis documentos</value>
@@ -694,7 +694,7 @@
     <value>Ningún requerimiento coincide con los filtros.</value>
   </data>
   <data name="ReqSustituta" xml:space="preserve">
-    <value>Otro documento subido: {0}</value>
+    <value>Estado del otro documento · {0}</value>
   </data>
   <data name="ReqRevisionPago" xml:space="preserve">
     <value>Revisión para el pago: {0}</value>
@@ -853,7 +853,7 @@
     <value>Documento subido</value>
   </data>
   <data name="SbLoValidara" xml:space="preserve">
-    <value>Lo validará {0}. Si lo rechaza o lo marca incompleto, te avisaremos con el motivo.</value>
+    <value>Lo validará {0}. Consulta su estado en Requerimientos.</value>
   </data>
   <data name="SbNoAceptado" xml:space="preserve">
     <value>No aceptado: contiene datos de salud</value>
@@ -910,7 +910,7 @@
     <value>Añadir archivos</value>
   </data>
   <data name="Subir" xml:space="preserve">
-    <value>Subir</value>
+    <value>Subir documento</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
     <value>Próximo</value>
@@ -1207,10 +1207,10 @@
     <value>Todos tus Trabajadores ya están asignados a este contrato, o todavía no has dado de alta ninguno.</value>
   </data>
   <data name="AcErrorTitulo" xml:space="preserve">
-    <value>No se ha podido asignar a los Trabajadores</value>
+    <value>Incidencia al asignar a los Trabajadores</value>
   </data>
   <data name="AcErrorTexto" xml:space="preserve">
-    <value>No se ha guardado ninguna asignación. Tu selección sigue marcada: vuelve a intentarlo.</value>
+    <value>Revisa las asignaciones del contrato antes de volver a intentarlo.</value>
   </data>
   <data name="AcSinPermiso" xml:space="preserve">
     <value>Solo un Administrador de {0} puede asignar o retirar Trabajadores. Tu organización gestiona esta Empresa contratista, pero no decide por ella. Puedes consultar las asignaciones desde la lista del contrato.</value>
@@ -1457,5 +1457,29 @@
   </data>
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera a que termine la subida del documento anterior.</value>
+  </data>
+  <data name="AuContinuarSinAutorizar" xml:space="preserve">
+    <value>Continuar sin autorizar</value>
+  </data>
+  <data name="AuDecidirMasTarde" xml:space="preserve">
+    <value>Decidir más tarde</value>
+  </data>
+  <data name="AuTextoProvisional" xml:space="preserve">
+    <value>Texto provisional para pruebas, todavía sin revisión legal definitiva.</value>
+  </data>
+  <data name="AuPrimerAccesoGuardada" xml:space="preserve">
+    <value>Autorización guardada. Puedes revisarla o quitarla en «Quién lee mis documentos».</value>
+  </data>
+  <data name="AuPrimerAccesoSinAutorizar" xml:space="preserve">
+    <value>Has continuado sin autorizar. Puedes dar permiso cuando quieras en «Quién lee mis documentos».</value>
+  </data>
+  <data name="AuYaDecidido" xml:space="preserve">
+    <value>Tu organización ya respondió a esta autorización. Puedes cambiarla en «Quién lee mis documentos».</value>
+  </data>
+  <data name="AuTextoCambiado" xml:space="preserve">
+    <value>Los datos de tu empresa o el texto han cambiado. No se ha guardado nada: vuelve a leerlo antes de responder.</value>
+  </data>
+  <data name="AuNoGuardado" xml:space="preserve">
+    <value>No se ha guardado tu respuesta. Inténtalo de nuevo o decide más tarde.</value>
   </data>
 </root>

@@ -21,15 +21,20 @@ public sealed class SuscripcionMensajesDelTenantActual : IDisposable
     private readonly INotificadorMensajesTiempoReal _notificador;
     private readonly ITenantActual _tenantActual;
     private readonly IAvisoSeleccionRetirada? _avisoRetirada;
+    private readonly CoordinadorDeRelectura _coordinador;
     private readonly Func<MensajeWhatsAppRecibidoEvent, Task> _alRecibir;
+    // El idioma de quien abre: tras una retirada se vuelve a suscribir en el hilo de quien la retira, que puede tener otro.
+    private readonly ContextoDeSuscriptor _contexto = new();
     private readonly object _cerrojo = new();
     private IDisposable? _suscripcion;
     private Guid? _tenantSuscrito;
     private bool _liberada;
 
     private SuscripcionMensajesDelTenantActual(
-        INotificadorMensajesTiempoReal notificador, ITenantActual tenantActual, Func<MensajeWhatsAppRecibidoEvent, Task> alRecibir)
+        INotificadorMensajesTiempoReal notificador, ITenantActual tenantActual, CoordinadorDeRelectura coordinador,
+        Func<MensajeWhatsAppRecibidoEvent, Task> alRecibir)
     {
+        _coordinador = coordinador;
         _notificador = notificador;
         _tenantActual = tenantActual;
         _alRecibir = alRecibir;
@@ -40,16 +45,18 @@ public sealed class SuscripcionMensajesDelTenantActual : IDisposable
     /// Suscribe <paramref name="alRecibir"/> a los mensajes del Tenant actual (ninguno si no hay Tenant) y se engancha a la
     /// retirada de la selección si <paramref name="tenantActual"/> la avisa (<see cref="IAvisoSeleccionRetirada"/>; el
     /// <see cref="TenantActual"/> de la aplicación lo hace). <paramref name="alRecibir"/> llega en el hilo de
-    /// quien publica: el componente vuelve a su despachador antes de tocar su estado.
+    /// quien publica, con el aviso ya anotado en <paramref name="coordinador"/>: el componente vuelve a su despachador antes de tocar su estado.
     /// </summary>
     public static SuscripcionMensajesDelTenantActual Abrir(
-        INotificadorMensajesTiempoReal notificador, ITenantActual tenantActual, Func<MensajeWhatsAppRecibidoEvent, Task> alRecibir)
+        INotificadorMensajesTiempoReal notificador, ITenantActual tenantActual, CoordinadorDeRelectura coordinador,
+        Func<MensajeWhatsAppRecibidoEvent, Task> alRecibir)
     {
+        ArgumentNullException.ThrowIfNull(coordinador);
         ArgumentNullException.ThrowIfNull(notificador);
         ArgumentNullException.ThrowIfNull(tenantActual);
         ArgumentNullException.ThrowIfNull(alRecibir);
 
-        var suscripcion = new SuscripcionMensajesDelTenantActual(notificador, tenantActual, alRecibir);
+        var suscripcion = new SuscripcionMensajesDelTenantActual(notificador, tenantActual, coordinador, alRecibir);
         // Primero el oyente y después la suscripción: una retirada entre las dos dejaría, al revés, la suscripción al
         // Tenant retirado sin nadie que la soltara. Así, si llega antes, la suscripción ya lee el Tenant nuevo; si llega
         // después, la cambia.
@@ -133,6 +140,9 @@ public sealed class SuscripcionMensajesDelTenantActual : IDisposable
                 return Task.CompletedTask;
         }
 
-        return _alRecibir(aviso);
+        _coordinador.AnotarAviso();
+        var entrega = Task.CompletedTask;
+        _contexto.Ejecutar(() => entrega = _alRecibir(aviso));
+        return entrega;
     }
 }

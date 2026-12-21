@@ -157,7 +157,9 @@ public class EscriturasDeCentroAlcanceGestionTests
 
     private async Task<Result> EjecutarAsync(string escritura, IAlcanceDatosService alcance) => escritura switch
     {
-        EditarCentro => await new EditarCentroCommandHandler(_centros, alcance, _unitOfWork).Handle(
+        EditarCentro => await new EditarCentroCommandHandler(
+                _centros, alcance, _unitOfWork, new EmpresasQueryContextFalso(),
+                CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new InvalidadorAlcanceInerte()).Handle(
             new EditarCentroCommand(_centro.Id, "Planta de Getafe (nave 2)", null, null, null, null), CancellationToken.None),
 
         EliminarCentro => await new EliminarCentroCommandHandler(

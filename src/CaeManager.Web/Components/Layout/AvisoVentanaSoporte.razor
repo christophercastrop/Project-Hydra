@@ -7,9 +7,10 @@
 
 @*
     Avisa, dentro de un circuito ya abierto, de que la ventana de soporte está
-    a punto de terminar y de que ya terminó. Sin esto el circuito seguía
-    pintando datos del tenant visitado hasta que el usuario recargaba, y la
-    recarga lo devolvía a «Organización principal» sin explicación.
+    a punto de terminar y de que ya terminó. El aviso de «terminó» solo se ve
+    mientras la revalidación no lo ha comprobado contra la base: entonces
+    AccesoRetirado oculta la página y la recarga, y quien lo explica es
+    AvisoFinDeAccesoEstatico.
 
     Solo informa. Quien cierra la ventana es la revalidación
     (los middlewares y el handler de revalidación del circuito),

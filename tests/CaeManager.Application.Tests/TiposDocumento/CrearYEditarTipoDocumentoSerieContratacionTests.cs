@@ -26,12 +26,12 @@ public class CrearYEditarTipoDocumentoSerieContratacionTests
             null, null, null, null, null, [], null, serie);
 
     private static CrearTipoDocumentoCommandHandler HandlerCrear(TipoDocumentoRepositorioFalso repositorio) =>
-        new(repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+        new(repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
     private static EditarTipoDocumentoCommandHandler HandlerEditar(TipoDocumentoRepositorioFalso repositorio) =>
         new(repositorio, new TipoDocumentoCentroRepositorioFalso(), new CentrosQueryContextFalso(),
             new AltaAcreditacionesPlataformaServiceFalso(), new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(),
-            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa());
+            new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CurrentUserServiceFalso(rol: "Administrador"));
 
     [Fact]
     public async Task Crear_sin_serie_pide_de_serie_a_todos()

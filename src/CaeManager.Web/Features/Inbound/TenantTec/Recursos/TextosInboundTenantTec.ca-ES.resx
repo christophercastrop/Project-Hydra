@@ -64,10 +64,10 @@
     <value>Pots confirmar el Client sense nom disponible a</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
-    <value>Puja la teva</value>
+    <value>Comprova si es demanen </value>
   </data>
   <data name="AvSubeB" xml:space="preserve">
-    <value>avaluació de riscos</value>
+    <value>documents</value>
   </data>
   <data name="AvSubeC" xml:space="preserve">
     <value> per a aquests Centres.</value>
@@ -154,7 +154,7 @@
     <value>Encara no hi ha carnets</value>
   </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Vàlid fins al {0}</value>
+    <value>Data límit del QR · {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
@@ -481,7 +481,7 @@
     <value>La meva documentació</value>
   </data>
   <data name="QlLee" xml:space="preserve">
-    <value>Llegeix</value>
+    <value>Pot llegir</value>
   </data>
   <data name="QlEstadoSinConfirmar" xml:space="preserve">
     <value>Sense confirmar</value>
@@ -613,7 +613,7 @@
     <value>Sense concedir</value>
   </data>
   <data name="QlSinLecturas" xml:space="preserve">
-    <value>Sense lectures</value>
+    <value>Sense lectures registrades</value>
   </data>
   <data name="QlTitulo" xml:space="preserve">
     <value>Qui llegeix els meus documents</value>
@@ -694,7 +694,7 @@
     <value>Cap requeriment coincideix amb els filtres.</value>
   </data>
   <data name="ReqSustituta" xml:space="preserve">
-    <value>Un altre document pujat: {0}</value>
+    <value>Estat de l’altre document · {0}</value>
   </data>
   <data name="ReqRevisionPago" xml:space="preserve">
     <value>Revisió per al pagament: {0}</value>
@@ -853,7 +853,7 @@
     <value>Document pujat</value>
   </data>
   <data name="SbLoValidara" xml:space="preserve">
-    <value>El validarà {0}. Si el rebutja o el marca com a incomplet, t&apos;avisarem amb el motiu.</value>
+    <value>El validarà {0}. Consulta’n l’estat a Requeriments.</value>
   </data>
   <data name="SbNoAceptado" xml:space="preserve">
     <value>No acceptat: conté dades de salut</value>
@@ -910,7 +910,7 @@
     <value>Afegeix arxius</value>
   </data>
   <data name="Subir" xml:space="preserve">
-    <value>Puja</value>
+    <value>Puja un document</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
     <value>Proper</value>
@@ -1207,10 +1207,10 @@
     <value>Tots els teus Treballadors ja estan assignats a aquest contracte, o encara no n&apos;has donat d&apos;alta cap.</value>
   </data>
   <data name="AcErrorTitulo" xml:space="preserve">
-    <value>No s&apos;ha pogut assignar els Treballadors</value>
+    <value>Incidència en assignar els Treballadors</value>
   </data>
   <data name="AcErrorTexto" xml:space="preserve">
-    <value>No s&apos;ha desat cap assignació. La teva selecció continua marcada: torna-ho a provar.</value>
+    <value>Revisa les assignacions del contracte abans de tornar-ho a provar.</value>
   </data>
   <data name="AcSinPermiso" xml:space="preserve">
     <value>Només un Administrador de {0} pot assignar o retirar Treballadors. La teva organització gestiona aquesta Empresa contractista, però no decideix per ella. Pots consultar les assignacions des de la llista del contracte.</value>
@@ -1457,5 +1457,29 @@
   </data>
   <data name="SbOtraSubida" xml:space="preserve">
     <value>Espera que acabi la pujada del document anterior.</value>
+  </data>
+  <data name="AuContinuarSinAutorizar" xml:space="preserve">
+    <value>Continua sense autoritzar</value>
+  </data>
+  <data name="AuDecidirMasTarde" xml:space="preserve">
+    <value>Decideix-ho més tard</value>
+  </data>
+  <data name="AuTextoProvisional" xml:space="preserve">
+    <value>Text provisional per a proves, encara sense revisió legal definitiva.</value>
+  </data>
+  <data name="AuPrimerAccesoGuardada" xml:space="preserve">
+    <value>S’ha desat l’autorització. Pots revisar-la o treure-la a «Qui llegeix els meus documents».</value>
+  </data>
+  <data name="AuPrimerAccesoSinAutorizar" xml:space="preserve">
+    <value>Has continuat sense autoritzar. Pots donar permís quan vulguis a «Qui llegeix els meus documents».</value>
+  </data>
+  <data name="AuYaDecidido" xml:space="preserve">
+    <value>La teva organització ja va respondre a aquesta autorització. Pots canviar-la a «Qui llegeix els meus documents».</value>
+  </data>
+  <data name="AuTextoCambiado" xml:space="preserve">
+    <value>Les dades de la teva empresa o el text han canviat. No s’ha desat res: torna’l a llegir abans de respondre.</value>
+  </data>
+  <data name="AuNoGuardado" xml:space="preserve">
+    <value>No s’ha desat la teva resposta. Torna-ho a provar o decideix-ho més tard.</value>
   </data>
 </root>

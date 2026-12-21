@@ -196,7 +196,7 @@ public interface ISubidaDocumentoTenantTec
     Task<RespuestaSubidaTec> SubirAsync(SolicitudSubidaTec solicitud, CancellationToken ct = default);
 }
 
-/// <summary>Sin backend: «Subir» queda deshabilitado con su motivo. Ya no se registra en ejecución; lo usan las pruebas.</summary>
+/// <summary>Sin backend: «Subir documento» queda deshabilitado con su motivo. Ya no se registra en ejecución; lo usan las pruebas.</summary>
 public sealed class SubidaDocumentoTenantTecSinBackend : ISubidaDocumentoTenantTec
 {
     public bool Disponible => false;

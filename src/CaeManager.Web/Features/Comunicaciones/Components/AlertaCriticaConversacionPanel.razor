@@ -15,6 +15,13 @@
 
 <BannerAlertaCritica Alerta="_alerta" />
 
+@if (_sinComprobar)
+{
+    <BandaAccion Tono="TonoBanda.Advertencia" TextoEnlace="@Textos["ComprobarAlerta"]" OnEnlace="() => VolverAPreguntarAsync(ConversacionId)">
+        @Textos["AlertaSinComprobar"]
+    </BandaAccion>
+}
+
 @* Quien puede decidir (Dirección CAE o Coordinador CAE) entra en la conversación y se encuentra el modal, que bloquea hasta decidir. *@
 @* Solo se monta mientras hay algo que decidir: el modal lleva su propio aviso de navegación y no debe estar en el árbol de cada conversación. *@
 @if (_alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true })
@@ -30,6 +37,9 @@
     /// <summary>Asunto de la conversación: subtítulo del modal y contexto de la descripción de la Incidencia.</summary>
     [Parameter] public string? Asunto { get; set; }
 
+    /// <summary>Con otro valor para la misma conversación se vuelve a preguntar si hay alerta: un mensaje nuevo puede traerla.</summary>
+    [Parameter] public object? Recarga { get; set; }
+
     private AlertaCriticaDto? _alerta;
     private IReadOnlyList<CentroSelectorDto> _centros = [];
     private IReadOnlyList<TrabajadorSelectorDto> _trabajadores = [];
@@ -38,20 +48,61 @@
     private string? _error;
 
     private Guid _cargada;
+    private object? _recargaCargada;
+
+    /// <summary>La última pregunta tras una recarga falló: puede haber una alerta que no se ve. Se repite si la persona lo pide o con otra recarga.</summary>
+    private bool _sinComprobar;
+
+    private bool HayQueDecidir => _alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true };
 
     protected override async Task OnParametersSetAsync()
     {
-        // Solo cambia de conversación recarga: un Asunto que se refresca no debe desmontar el modal ni borrar lo elegido.
+        // Un Asunto que se refresca no recarga, y nada desmonta el modal abierto ni borra lo elegido en él.
         var id = ConversacionId;
-        if (id == _cargada) return;
+        var recarga = !ReferenceEquals(Recarga, _recargaCargada);
+        _recargaCargada = Recarga;
+        if (id == _cargada)
+        {
+            if (recarga && !HayQueDecidir) await VolverAPreguntarAsync(id);
+            return;
+        }
+
         _cargada = id;
         _alerta = null;
         _error = null;
-        var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+        _sinComprobar = false;
+        var alerta = await PreguntarAsync(id);
         if (ConversacionId != id) return;
         _alerta = alerta;
         if (alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true })
             await CargarListasAsync(id);
+    }
+
+    /// <summary>Toda consulta de la alerta pasa por aquí: si responde, deja de ser cierto que no se ha podido comprobar.</summary>
+    private async Task<AlertaCriticaDto?> PreguntarAsync(Guid id)
+    {
+        var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+        if (ConversacionId == id) _sinComprobar = false;
+        return alerta;
+    }
+
+    private async Task VolverAPreguntarAsync(Guid id)
+    {
+        AlertaCriticaDto? alerta;
+        try
+        {
+            alerta = await PreguntarAsync(id);
+        }
+        catch (Exception)
+        {
+            // Se conserva lo que había y se dice. Sin reintentos solos: cada render los repetiría.
+            if (ConversacionId == id) _sinComprobar = true;
+            return;
+        }
+
+        if (ConversacionId != id || HayQueDecidir) return;
+        _alerta = alerta;
+        if (HayQueDecidir) await CargarListasAsync(id);
     }
 
     private async Task CargarListasAsync(Guid id)
@@ -87,7 +138,7 @@
             var resultado = await Mediator.Send(new ResolverAlertaCriticaCommand(id, _alerta.Id, false));
             if (ConversacionId != id) return;
             _error = resultado.EsFallido ? Textos["ErrorResolver"].Value : null;
-            _alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id));
+            _alerta = await PreguntarAsync(id);
         }
         catch (Exception)
         {
@@ -156,7 +207,7 @@
                 var retirada = await RetirarIncidenciaAsync(incidenciaId);
                 if (ConversacionId != id) return;
                 _error = Textos[retirada ? "ErrorResolver" : "ErrorResolverIncidenciaQuedada"].Value;
-                try { _alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id)); }
+                try { _alerta = await PreguntarAsync(id); }
                 catch (Exception) { /* el modal sigue con lo que tenía: la alerta no cambió */ }
                 return;
             }
@@ -170,7 +221,7 @@
             if (ConversacionId != id) return;
             // Ya está confirmada y la Incidencia creada: el modal se cierra aunque el refresco falle.
             _alerta = _alerta with { Estado = EstadoAlertaCritica.ConfirmadaYDerivada, PuedeResolver = false };
-            try { _alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(id)) ?? _alerta; }
+            try { _alerta = await PreguntarAsync(id) ?? _alerta; }
             catch (Exception) { /* se conserva el estado local */ }
         }
         catch (Exception)
@@ -206,7 +257,7 @@
         if (ConversacionId != conversacionId) return;
         try
         {
-            var alerta = await Mediator.Send(new ObtenerAlertaCriticaQuery(conversacionId));
+            var alerta = await PreguntarAsync(conversacionId);
             if (ConversacionId != conversacionId) return;
             _alerta = alerta;
             if (alerta is { Estado: EstadoAlertaCritica.Pendiente, PuedeResolver: true }) await CargarListasAsync(conversacionId);

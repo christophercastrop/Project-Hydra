@@ -22,8 +22,9 @@ namespace CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropi
 ///
 /// <para>
 /// <b>Tipo de documento.</b> Nace con la naturaleza «requisito del cliente», sin pedirse de serie y con la sensibilidad
-/// protectora por defecto (categoría especial de salud), como cualquier tipo creado por un Tenant. Por eso un requisito
-/// propio no admite tolerancia (R-6) hasta que el tipo se reclasifique, algo que hoy solo hace la siembra.
+/// protectora por defecto (categoría especial de salud). No sigue la regla de los tipos creados desde la pantalla de tipos,
+/// que nacen legibles si su nombre no sugiere nada médico (<c>CrearTipoDocumentoCommand</c>): es deliberado, hasta decidir
+/// R-6. Por eso un requisito propio no admite tolerancia hasta que el tipo se reclasifique, algo que hoy solo hace la siembra.
 /// </para>
 /// </summary>
 [AreaDelEncargo("TiposDocumento")]

@@ -95,7 +95,7 @@ public class ObtenerTiposDocumentoQueryHandler(ICentrosQueryContext centrosConte
                 .ToListAsync(cancellationToken);
             var tipoIdsCandidatos = candidatos.Select(t => t.Id).ToHashSet();
 
-            var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+            var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIdsFiltrados.Contains(tc.CentroId))
                 .ToListAsync(cancellationToken))
                 .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));

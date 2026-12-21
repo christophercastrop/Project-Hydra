@@ -4,6 +4,7 @@ using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
@@ -56,11 +57,20 @@ public class CentroInboundPantallasTests : BunitContext
         /// </summary>
         public TaskCompletionSource? PuertaAutorizados { get; set; }
         public TaskCompletionSource? PrimeraCargaContratos { get; set; }
+        public CentrosPropiosDto Propios { get; set; } = CentrosPropiosDto.Ninguno;
+        public List<CrearCentroPropioCommand> Altas { get; } = [];
+        public Result<Guid> RespuestaAlta { get; set; } = Result.Exito(Guid.NewGuid());
 
         private IReadOnlyList<ContratoAccesoDto> Registrar(ObtenerContratosAccesoQuery q)
         {
             PeticionesContratos.Add(q);
             return Contratos.Where(c => q.CentroId is null || c.CentroId == q.CentroId).ToList();
+        }
+
+        private Result<Guid> Anotar(CrearCentroPropioCommand alta)
+        {
+            Altas.Add(alta);
+            return RespuestaAlta;
         }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -86,9 +96,12 @@ public class CentroInboundPantallasTests : BunitContext
                 // Registra la petición: sin CentroId (listado) devuelve todos los contratos, así que que la ficha acota por su Centro
                 // se comprueba sobre PeticionesContratos, no sobre los datos devueltos.
                 ObtenerContratosAccesoQuery q => (object)Registrar(q),
+                ObtenerCentrosPropiosQuery => Propios,
+                CrearCentroPropioCommand alta => Anotar(alta),
                 ObtenerAptosHoyDelCentroQuery q => q.CentroId == CentroId ? (object)AptosHoy : Array.Empty<AptoHoyDto>(),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
+                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte",
+                    Propios.Centros.Any(c => c.Id == CentroId) ? null : "Logística Delta Sur S.A.")).ToList(),
                 // FichaNoEncontrada lee el conjunto autorizado del usuario: sin ninguna empresa no hay selector de Tenant y pinta el
                 // estado vacío con «Ir a la lista». Antes la respuesta era la excepción de «petición no prevista», que la ficha
                 // también convierte en el estado vacío, de modo que estos tests pasaban por el camino de error.
@@ -309,9 +322,9 @@ public class CentroInboundPantallasTests : BunitContext
 
         var filas = cut.FindAll("tbody tr").Select(f => f.TextContent).ToList();
         filas.Should().HaveCount(3);
-        filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
+        filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto para el acceso").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
-        filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto")
+        filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto para el acceso")
             .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
         cut.Markup.Should().Contain("***4512**");
         cut.Find("[data-kpi=aptos]").TextContent.Should().Contain("2").And.Contain("de 3 Trabajadores").And.Contain("En tolerancia: 1 · No aptos: 1");
@@ -346,40 +359,93 @@ public class CentroInboundPantallasTests : BunitContext
             Plazo);
     }
 
-    [Fact]
-    public async Task Aptos_hoy_sin_Trabajadores_asignados_lo_dice()
+    public static TheoryData<string, string, string, string> VaciosDeAptosHoy()
     {
-        Preparar(aptos: [], contratos: Contrato(EstadoContratoAcceso.PendienteDeConfirmar));
+        var datos = new TheoryData<string, string, string, string>();
+        foreach (var caso in new[] { "activo", "finalizado", "futuro", "suspendido", "pendiente", "ninguno" })
+        {
+            datos.Add(caso, "es-ES", "No hay Trabajadores que mostrar como aptos hoy",
+                "Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy en el que participe su Empresa contratista, y al menos un documento suyo validado en ese contrato.");
+            datos.Add(caso, "ca-ES", "No hi ha Treballadors per mostrar com a aptes avui",
+                "Per aparèixer aquí, un Treballador necessita una assignació confirmada i vigent en aquest Centre, en un contracte d'accés actiu i vigent avui en què participi la seva Empresa contractista, i almenys un document seu validat en aquest contracte.");
+        }
+
+        return datos;
+    }
+
+    [Theory]
+    [MemberData(nameof(VaciosDeAptosHoy))]
+    public async Task Aptos_hoy_vacio_dice_lo_que_hace_falta_sin_afirmar_la_causa(string caso, string idioma, string titulo, string ayuda)
+    {
+        // Mutante: volver a negar las asignaciones. La lista vacía no lo demuestra: puede haberlas sin confirmar, sin documento
+        // validado o en un contrato suspendido.
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            await VacioSinCausaAsync(caso, titulo, ayuda);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    private async Task VacioSinCausaAsync(string caso, string titulo, string ayuda)
+    {
+        Preparar(aptos: [], contratos: caso switch
+        {
+            "activo" => [Contrato()],
+            "finalizado" => [Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false }],
+            "futuro" => [Contrato() with { FechaInicio = new DateOnly(2090, 1, 1), FechaFin = new DateOnly(2091, 1, 1), VigenteHoy = false }],
+            "suspendido" => [Contrato(EstadoContratoAcceso.Suspendido)],
+            "pendiente" => [Contrato(EstadoContratoAcceso.PendienteDeConfirmar)],
+            _ => [],
+        });
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
-        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro");
+        // Texto exacto: una frase más sobre las asignaciones también fallaría.
+        var boton = TextoDelBoton(titulo);
+        var vacio = cut.Find("[data-pieza=aptos-hoy] .estado-vacio").TextContent;
+        SinEspacios(vacio).Should().Be(SinEspacios(titulo + ayuda + boton));
+
+        static string SinEspacios(string texto) => string.Concat(texto.Where(c => !char.IsWhiteSpace(c)));
+        static string TextoDelBoton(string titulo) =>
+            titulo.StartsWith("No hi ha", StringComparison.Ordinal) ? "Veure Empreses contractistes" : "Ver Empresas contratistas";
     }
 
     [Fact]
-    public async Task Aptos_hoy_vacio_con_un_contrato_activo_explica_que_falta_y_lleva_a_las_Empresas_contratistas()
+    public async Task Aptos_hoy_vacio_lleva_a_las_Empresas_contratistas()
     {
         Preparar(aptos: [], contratos: Contrato());
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
-
-        cut.Markup.Should().Contain("Todavía no hay Trabajadores con aptitud evaluable")
-            .And.NotContain("Ningún Trabajador asignado a este Centro");
-
         await cut.FindAll("button").First(b => b.TextContent.Contains("Ver Empresas contratistas")).ClickAsync(new MouseEventArgs());
 
         cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
     }
 
-    [Fact]
-    public async Task Aptos_hoy_vacio_con_un_contrato_activo_fuera_de_su_periodo_no_culpa_a_las_asignaciones()
+    [Theory]
+    [InlineData("es-ES", "Apto para el acceso", "No apto para el acceso")]
+    [InlineData("ca-ES", "Apte per a l’accés", "No apte per a l’accés")]
+    public async Task Aptos_hoy_dice_que_la_aptitud_es_para_el_acceso_y_no_medica(string idioma, string apto, string noApto)
     {
-        Preparar(aptos: [], contratos: Contrato() with { FechaFin = new DateOnly(2021, 1, 1), VigenteHoy = false });
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            AptoHoyDto Fila(string nombre, EstadoAptitudInbound estado) => new(Guid.NewGuid(), nombre, "12345678Z", ContratoId, EmpresaId,
+                TipoContratoAcceso.Recurrente, estado, null, null, null, null);
+            Preparar(aptosDelBackend: [Fila("Ana Pérez", EstadoAptitudInbound.NoApto), Fila("Luis Gil", EstadoAptitudInbound.Apto)], contratos: Contrato());
 
-        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+            var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
-        cut.Markup.Should().Contain("Ningún Trabajador asignado a este Centro")
-            .And.NotContain("Todavía no hay Trabajadores con aptitud evaluable");
+            var filas = cut.FindAll("[data-pieza=aptos-hoy] tbody tr").Select(f => f.TextContent).ToList();
+            filas.Single(f => f.Contains("Ana Pérez")).Should().Contain(noApto);
+            filas.Single(f => f.Contains("Luis Gil")).Should().Contain(apto);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]
@@ -392,7 +458,7 @@ public class CentroInboundPantallasTests : BunitContext
         ], contratos: Contrato());
 
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
-        cut.Find("[data-pieza=aptos-hoy] tbody tr").TextContent.Should().Contain("No apto")
+        cut.Find("[data-pieza=aptos-hoy] tbody tr").TextContent.Should().Contain("No apto para el acceso")
             .And.Contain("La credencial de acceso ya no permite entrar. Revócala o regenérala.")
             .And.NotContain("Sin requisitos que impidan la entrada").And.NotContain("Todo validado").And.NotContain("12345678Z");
     }
@@ -857,6 +923,66 @@ public class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
         cut.Markup.Should().Contain("Todavía no hay Centros con contratos de acceso");
+    }
+
+    [Fact]
+    public async Task Sin_permiso_de_alta_no_se_ofrece_crear_un_Centro()
+    {
+        Preparar();
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Crear centro");
+    }
+
+    [Fact]
+    public async Task Un_Centro_propio_se_ve_sin_contratos_y_no_se_presenta_como_de_un_Cliente()
+    {
+        Preparar(contratos: Contrato());
+        var sinContrato = new CentroPropioDto(Guid.NewGuid(), "Almacén Sur");
+        _mediador.Propios = new(true, [sinContrato, new(CentroId, "Planta Zaragoza Norte")]);
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        cut.FindAll("tbody tr").Should().HaveCount(2, "el que ya tiene contrato no se repite");
+        cut.Find($"tr[data-centro='{sinContrato.Id}']").TextContent.Should().Contain("Almacén Sur").And.Contain("0 con contrato activo");
+        cut.Find("table").TextContent.Should().NotContain("Logística Delta Sur S.A.");
+    }
+
+    [Fact]
+    public async Task Crear_el_primer_Centro_lo_envia_sin_identificar_ninguna_Empresa_cierra_el_panel_y_lo_enseña()
+    {
+        Preparar();
+        _mediador.Propios = new(true, []);
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+        cut.Markup.Should().Contain("Crea el primer centro de tu organización");
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
+        await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
+        _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
+
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain("Nave norte"), Plazo);
+        _mediador.Altas.Should().ContainSingle().Which.Nombre.Should().Be("Nave norte");
+        cut.FindComponents<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_alta_rechazada_conserva_lo_escrito_y_dice_por_que()
+    {
+        Preparar();
+        _mediador.Propios = new(true, []);
+        _mediador.RespuestaAlta = Result.Fallo<Guid>(CentroPropioErrores.NombreDuplicado);
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
+        await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
+
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => drawer.Markup.Should().Contain("Tu organización ya tiene un centro con este nombre."), Plazo);
+        drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Instance.Valor.Should().Be("Nave norte");
     }
 
     // ---------------------------------------------------------------- Alineación con Outbound: cabecera sin antetítulo y barra compartida

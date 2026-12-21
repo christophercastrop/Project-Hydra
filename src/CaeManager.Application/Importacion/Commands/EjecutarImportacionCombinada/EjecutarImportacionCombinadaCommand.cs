@@ -218,6 +218,20 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
             if (clientesPorCif.TryGetValue(fila.Cif.Trim().ToUpperInvariant(), out var existente))
             {
+                // La Empresa propia es la titular de los Centros propios (issue 748) y no se registra como Cliente
+                // empresarial, igual que rechaza EditarClienteCommand. La razón social que declara la fila queda rechazada:
+                // si otro Cliente empresarial ya la lleva, las filas que la citan no pueden acabar escribiendo en él.
+                // Va antes que el ámbito: la Empresa propia no está en la lista de Clientes de una autoridad acotada.
+                if (existente.EsPropia)
+                {
+                    clientesIdPorRazonSocial.Rechazar(fila.RazonSocial);
+                    omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial,
+                        ambito.PuedeNombrarCliente(existente.Id)
+                            ? "Este CIF es el de la empresa de tu organización, que no puede ser también un Cliente."
+                            : AmbitoCargaMasiva.Motivo("Este Cliente empresarial")));
+                    continue;
+                }
+
                 if (!ambito.Cliente(existente.Id))
                 {
                     clientesIdPorRazonSocial.Fijar(fila.RazonSocial, existente.Id);
@@ -377,6 +391,14 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
+            if (asociadosBuscados.FirstOrDefault(a => a.Busqueda == ResultadoBusquedaPorNombre.Rechazado).Nombre is { } rechazado)
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Empresas", fila.Fila, fila.RazonSocial, ambito.MotivoSinDistinguirExistencia(
+                        EmpresaOClientesAsociados, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(rechazado))));
+                continue;
+            }
+
             var clientesAmbiguos = asociadosBuscados.Where(a => a.Busqueda == ResultadoBusquedaPorNombre.Ambiguo)
                 .Select(a => a.Nombre).ToList();
             if (clientesAmbiguos.Count > 0)
@@ -500,6 +522,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     "Centros", fila.Fila, fila.Nombre, busquedaClienteDelCentro switch
                     {
                         ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
+                        ResultadoBusquedaPorNombre.Rechazado => ambito.MotivoSinDistinguirExistencia(
+                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(fila.RazonSocialCliente)),
                         ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
                             ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
                             MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
@@ -746,6 +770,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
     private static string MotivoClienteEmpresarialNoEncontrado(string razonSocial) =>
         $"No se encontró el Cliente \"{razonSocial}\" (ni en el sistema ni en la hoja Clientes de este archivo).";
+
+    private static string MotivoClienteConCifPropio(string razonSocial) =>
+        $"En la hoja Clientes de este archivo, \"{razonSocial}\" lleva el CIF de la empresa de tu organización, así que la importación no puede saber a qué Cliente se refiere esta fila. Corrige ese CIF y vuelve a importar.";
 
     private static string MotivoVariasEmpresas(string razonSocial) =>
         $"Hay varias empresas con la razón social \"{razonSocial}\" en el sistema (el nombre solo cambia en mayúsculas); la importación no puede saber a cuál se refiere esta fila. Unifica o renombra las empresas duplicadas y vuelve a importar.";

@@ -1693,7 +1693,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Marcar(cut, AnaId);
         Primario(cut).Click();
 
-        cut.Markup.Should().Contain("No se ha podido asignar a los Trabajadores").And.Contain("No se ha guardado ninguna asignación");
+        cut.Markup.Should().Contain("Incidencia al asignar a los Trabajadores. Revisa las asignaciones del contrato antes de volver a intentarlo.")
+            .And.NotContain("No se ha guardado", "el fallo puede llegar después de guardar");
         cut.Find("[data-seleccionados]").TextContent.Should().Be("2 seleccionados");
         cut.Find($"label[data-trabajador='{MarcosId}'] input").HasAttribute("checked").Should().BeTrue();
         asignado.Should().BeFalse();
@@ -1707,7 +1708,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Marcar(cut, MarcosId);
         Primario(cut).Click();
 
-        cut.Markup.Should().Contain("No se ha podido asignar a los Trabajadores");
+        cut.Markup.Should().Contain("Incidencia al asignar a los Trabajadores");
         cut.Find("[data-seleccionados]").TextContent.Should().Be("1 seleccionado");
     }
 

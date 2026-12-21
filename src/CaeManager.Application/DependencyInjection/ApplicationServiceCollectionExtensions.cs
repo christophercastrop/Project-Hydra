@@ -58,6 +58,7 @@ public static class ApplicationServiceCollectionExtensions
         // La autorización de Inbound (B-03): capacidades desde el papel activo y el rol; todo handler Inbound la llama.
         services.AddScoped<CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound,
             CaeManager.Application.Inbound.Autorizacion.AutorizacionInbound>();
+        services.AddScoped<ILectorCoberturaInbound, CaeManager.Application.Inbound.ContratosAcceso.Alcance.LectorCoberturaInbound>();
         services.AddScoped<IPermisoDeclararPerfilTrabajador, DeclararPerfilTrabajadorCommandHandler>();
         // Coste de acceso a datos del mismo scope (lo lee la cabecera Server-Timing).
         services.AddScoped<CosteCarga>();

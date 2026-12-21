@@ -16,7 +16,7 @@
     <value>Mis centros</value>
   </data>
   <data name="SubtituloCentros" xml:space="preserve">
-    <value>Los Centros que reciben Empresas contratistas con un contrato de acceso.</value>
+    <value>Los Centros con contratos de acceso y los de tu organización.</value>
   </data>
   <data name="ErrorCargaCentros" xml:space="preserve">
     <value>No se pudieron cargar los Centros</value>
@@ -129,20 +129,14 @@
   <data name="AptosNoDisponibleDescripcion" xml:space="preserve">
     <value>Todavía no se puede consultar quién puede entrar hoy en este Centro. Cuando esté disponible, aparecerá aquí.</value>
   </data>
-  <data name="SinAptitudEvaluable" xml:space="preserve">
-    <value>Todavía no hay Trabajadores con aptitud evaluable</value>
+  <data name="SinAptos" xml:space="preserve">
+    <value>No hay Trabajadores que mostrar como aptos hoy</value>
   </data>
-  <data name="SinAptitudEvaluableDescripcion" xml:space="preserve">
-    <value>Un Trabajador aparece aquí cuando su asignación al contrato de acceso está confirmada y vigente y tiene al menos un documento validado. Revisa las asignaciones de cada contrato de acceso de este Centro.</value>
+  <data name="SinAptosDescripcion" xml:space="preserve">
+    <value>Para aparecer aquí, un Trabajador necesita una asignación confirmada y vigente en este Centro, en un contrato de acceso activo y vigente hoy en el que participe su Empresa contratista, y al menos un documento suyo validado en ese contrato.</value>
   </data>
   <data name="VerEmpresasContratistas" xml:space="preserve">
     <value>Ver Empresas contratistas</value>
-  </data>
-  <data name="SinTrabajadores" xml:space="preserve">
-    <value>Ningún Trabajador asignado a este Centro</value>
-  </data>
-  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
-    <value>Cuando una Empresa contratista asigne Trabajadores, aparecerán aquí con su estado de hoy.</value>
   </data>
   <data name="FiltrarAptos" xml:space="preserve">
     <value>Filtrar Aptos hoy</value>
@@ -187,13 +181,13 @@
     <value>No aptos</value>
   </data>
   <data name="Apto" xml:space="preserve">
-    <value>Apto</value>
+    <value>Apto para el acceso</value>
   </data>
   <data name="VencidoEnTolerancia" xml:space="preserve">
     <value>Vencido · en tolerancia</value>
   </data>
   <data name="NoApto" xml:space="preserve">
-    <value>No apto</value>
+    <value>No apto para el acceso</value>
   </data>
   <data name="NoPuedeEntrar" xml:space="preserve">
     <value>No puede entrar hoy</value>
@@ -266,5 +260,59 @@
   </data>
   <data name="TodasAlDia" xml:space="preserve">
     <value>Todas al día</value>
+  </data>
+  <data name="AltaCentroAbrir" xml:space="preserve">
+    <value>Crear centro</value>
+  </data>
+  <data name="AltaCentroTitulo" xml:space="preserve">
+    <value>Crear centro</value>
+  </data>
+  <data name="AltaCentroGuardar" xml:space="preserve">
+    <value>Crear centro</value>
+  </data>
+  <data name="AltaCentroCancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="AltaCentroAyuda" xml:space="preserve">
+    <value>Un centro de trabajo de tu organización. Después podrás elegirlo al dar de alta un contrato de acceso.</value>
+  </data>
+  <data name="AltaCentroNombre" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="AltaCentroCodigo" xml:space="preserve">
+    <value>Código (opcional)</value>
+  </data>
+  <data name="AltaCentroDireccion" xml:space="preserve">
+    <value>Dirección (opcional)</value>
+  </data>
+  <data name="AltaCentroContacto" xml:space="preserve">
+    <value>Contacto (opcional)</value>
+  </data>
+  <data name="AltaCentroCreado" xml:space="preserve">
+    <value>Centro «{0}» creado.</value>
+  </data>
+  <data name="AltaCentroNombreObligatorio" xml:space="preserve">
+    <value>Escribe el nombre del centro.</value>
+  </data>
+  <data name="AltaCentroCampoLargo" xml:space="preserve">
+    <value>El texto es demasiado largo.</value>
+  </data>
+  <data name="AltaCentroNombreDuplicado" xml:space="preserve">
+    <value>Tu organización ya tiene un centro con este nombre.</value>
+  </data>
+  <data name="AltaCentroSinEmpresa" xml:space="preserve">
+    <value>No hemos podido identificar la empresa de tu organización. Revisa sus datos antes de crear el centro.</value>
+  </data>
+  <data name="AltaCentroNoDisponible" xml:space="preserve">
+    <value>Crear centros propios todavía no está disponible para tu organización.</value>
+  </data>
+  <data name="AltaCentroError" xml:space="preserve">
+    <value>No se ha podido crear el centro. Inténtalo de nuevo.</value>
+  </data>
+  <data name="SinCentrosPropios" xml:space="preserve">
+    <value>Todavía no hay centros</value>
+  </data>
+  <data name="SinCentrosCrear" xml:space="preserve">
+    <value>Crea el primer centro de tu organización para poder dar de alta un contrato de acceso.</value>
   </data>
 </root>

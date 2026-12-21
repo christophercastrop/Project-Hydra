@@ -60,6 +60,7 @@ public class CabeceraRedisenadaTests : BunitContext
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgeryFalso());
         Services.AddSingleton<ILogger<MenuUsuario>>(NullLogger<MenuUsuario>.Instance);
         Services.AddScoped<ContextoMarcoDelAmbito>();
+        CoordinadorDePrueba.Registrar(Services);
         // SelectorIdioma (dentro de MenuUsuario) consulta si hay una Sesión Privilegiada seleccionada.
         Services.AddSingleton<CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada>(new CoordenadaSesionPrivilegiadaDePrueba(false));
     }
@@ -344,6 +345,16 @@ public class CabeceraRedisenadaTests : BunitContext
         migas.Select(m => m.TextContent.Trim()).Should().Equal("Negocio", "Empresas");
         migas[^1].GetAttribute("aria-current").Should().Be("page");
         cut.Find("nav.migas").GetAttribute("aria-label").Should().Be("Ruta de la página");
+    }
+
+    [Fact]
+    public void En_Inicio_la_miga_dice_Inicio_una_sola_vez()
+    {
+        // Inicio es un grupo del menú con un único enlace de su mismo nombre (Chris, 2026-12-19).
+        var migas = RenderMigas("/").FindAll("li.miga");
+
+        migas.Select(m => m.TextContent.Trim()).Should().Equal("Inicio");
+        migas[0].GetAttribute("aria-current").Should().Be("page");
     }
 
     /// <summary>D2: la miga del grupo de Inbound sale del recurso localizado («Validación de contratistas»), no de la clave cruda.</summary>

@@ -97,7 +97,7 @@ public class EditarTipoDocumentoConCentroExcluidoTests : IAsyncLifetime
         var (tipo, centro) = await CrearTipoYCentroConExclusionAsync(contexto);
 
         var editarHandler = new EditarTipoDocumentoCommandHandler(
-            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo());
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo(), new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"));
 
         var resultado = await editarHandler.Handle(
             new EditarTipoDocumentoCommand(
@@ -116,7 +116,7 @@ public class EditarTipoDocumentoConCentroExcluidoTests : IAsyncLifetime
         var (tipo, centro) = await CrearTipoYCentroConExclusionAsync(contexto);
 
         var editarHandler = new EditarTipoDocumentoCommandHandler(
-            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo());
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo(), new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"));
 
         await editarHandler.Handle(
             new EditarTipoDocumentoCommand(
@@ -149,7 +149,7 @@ public class EditarTipoDocumentoConCentroExcluidoTests : IAsyncLifetime
         var (tipo, centro) = await CrearTipoYCentroConExclusionAsync(contexto);
 
         var editarHandler = new EditarTipoDocumentoCommandHandler(
-            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo());
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto, AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto, new SerializacionAltasSinBloqueo(), new CaeManager.IntegrationTests.CurrentUserServiceFalso(rol: "Administrador"));
 
         // Ningún centro marcado en el picker: la exclusión no se ve desde aquí y no debe borrarse.
         var resultado = await editarHandler.Handle(

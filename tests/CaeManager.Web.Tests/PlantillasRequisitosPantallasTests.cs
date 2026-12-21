@@ -281,6 +281,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Markup.Should().Contain("Formulario del Centro");
         cut.Markup.Should().Contain("Contratos a los que se aplica");
         cut.FindAll("[data-pieza='insignia-proximamente']").Count.Should().BeGreaterOrEqualTo(3);
+        cut.Find("[role=dialog] [data-pieza=formulario-centro] a").GetAttribute("href").Should().EndWith("/formulario");
     }
 
     [Fact]
@@ -296,6 +297,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().ContainSingle());
         cut.Find("button[role='option']").Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se añadirá"));
+        cut.FindAll("[role=dialog] [data-pieza='insignia-proximamente']").Should().BeEmpty("en el alta no hay nada que configurar en esos bloques");
         cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == "Guardar").Should().NotBeEmpty());
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
 
@@ -1453,7 +1455,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         null, true, false, PerfilVocabularioTenant.Consultora, false, LineaInboundVigente: true);
 
     [Fact]
-    public void Plantillas_de_requisitos_cuelga_de_Configuracion_y_su_enlace_coincide_con_los_roles_de_sus_paginas()
+    public void Plantillas_de_requisitos_cuelga_de_Validacion_de_contratistas_y_su_enlace_coincide_con_los_roles_de_sus_paginas()
     {
         foreach (var pagina in new[] { typeof(PlantillasRequisitos), typeof(RequisitosPlantilla), typeof(FormularioCamposRequisito) })
         {
@@ -1465,7 +1467,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
                 var enlace = grupos.SelectMany(g => g.Enlaces).SingleOrDefault(e => e.Ruta == "inbound/plantillas");
                 (enlace is not null).Should().Be(roles.Contains(rol), $"el menú y el [Authorize] de {pagina.Name} deben coincidir para {rol}");
                 if (enlace is not null)
-                    grupos.Single(g => g.Enlaces.Contains(enlace)).Grupo.Id.Should().Be("inbound-config");
+                    grupos.Single(g => g.Enlaces.Contains(enlace)).Grupo.Id.Should().Be("inbound");
             }
         }
     }

@@ -1,0 +1,71 @@
+@using CaeManager.Web.Recursos
+@using CaeManager.Web.Services
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject CoordinadorDeRelectura Coordinador
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<AccesoRetirado> Logger
+@inject IStringLocalizer<TextosComunes> Textos
+@inherits CaeManager.Web.Components.IsloteInteractivo
+
+@*
+    La persona ha perdido alcance con la página abierta (CoordinadorDeRelectura). Primero se quita de la vista todo lo demás
+    (la regla de .acceso-retirado en base.css oculta el resto de <body>, sea de la raíz interactiva que sea) y después se
+    vuelve a pedir la página entera. Con cambios sin guardar, AvisoCambiosSinGuardar detiene esa recarga y su pregunta queda
+    oculta con lo demás: se queda este bloqueo, y quien decide es la persona con «Actualizar», que es un enlace del navegador:
+    no pasa por esa pregunta, sino por la confirmación del propio navegador. Igual si el navegador no responde. Con SituacionDeRelectura.Bloqueado no se pide sola.
+
+    Se declara diálogo modal para que los atajos globales, que se oyen en todo el documento, no actúen por debajo
+    (hayDialogoModalAbierto en atajos-contexto.js).
+*@
+<LimiteDeErrores Islote="this">
+@if (Oculto)
+{
+    <div class="acceso-retirado" role="alertdialog" aria-modal="true" aria-label="@Titulo" tabindex="-1" @ref="_bloqueo">
+        <EstadoVacio SinIcono="true" Titulo="@Titulo" Descripcion="@Textos["AccesoRetiradoDescripcion"]">
+            <Accion>
+                <Boton Variante="VarianteBoton.Primario" Href="@Destino" data-enhance-nav="false">@Textos["CambiosSinCargarActualizar"]</Boton>
+            </Accion>
+        </EstadoVacio>
+    </div>
+}
+</LimiteDeErrores>
+
+@code {
+    private ElementReference _bloqueo;
+    private bool _bloqueada;
+
+    private bool Oculto => Coordinador.Situacion >= SituacionDeRelectura.Retirado;
+
+    private string Titulo =>
+        Textos[Coordinador.Situacion == SituacionDeRelectura.Bloqueado ? "AccesoBloqueadoTitulo" : "AccesoRetiradoTitulo"];
+
+    // Sin fragmento: con él, el navegador se desplaza en la misma página en vez de pedirla.
+    private string Destino => Navigation.Uri.Split('#')[0];
+
+    protected override void OnInitialized() => Coordinador.SituacionCambiada += Repintar;
+
+    private void Repintar() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Oculto || _bloqueada) return;
+        _bloqueada = true;
+
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/acceso-retirado.js");
+            await modulo.InvokeVoidAsync("bloquear", Titulo, _bloqueo);
+        }
+        catch (Exception excepcion) when (excepcion is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+            // El contenido ya está oculto; solo faltan el título de la pestaña y el foco. Si toca recargar, se pide igual.
+            Logger.LogWarning("No se pudo completar el bloqueo tras perder alcance ({TipoError}).", excepcion.GetType().Name);
+        }
+
+        if (Coordinador.Situacion == SituacionDeRelectura.Retirado) Navigation.NavigateTo(Destino, forceLoad: true);
+    }
+
+    public void Dispose() => Coordinador.SituacionCambiada -= Repintar;
+}

@@ -22,6 +22,11 @@
     margin-bottom: var(--space-4);
 }
 
+/* Al extremo derecho aunque la cabecera salte de línea: el desplegable se abre hacia la izquierda y no se sale del panel. */
+.workspace-cabecera-entidad > .menu-acciones {
+    margin-inline-start: auto;
+}
+
 .workspace-titulo-entidad {
     font: var(--font-heading-sm);
     color: var(--color-text);

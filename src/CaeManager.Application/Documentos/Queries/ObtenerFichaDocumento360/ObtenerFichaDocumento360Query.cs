@@ -115,7 +115,7 @@ public class ObtenerFichaDocumento360QueryHandler(
         DocumentoBase documento, DocumentoDetalleDto detalle, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         CancellationToken cancellationToken)
     {
-        var mismas = await documentosContext.Documentos
+        var mismas = await documentosContext.Documentos.AsNoTracking()
             .Where(d => d.TipoDocumentoId == documento.TipoDocumentoId
                 && d.TrabajadorId == documento.TrabajadorId
                 && d.ClienteId == documento.ClienteId
@@ -174,14 +174,14 @@ public class ObtenerFichaDocumento360QueryHandler(
             : await CentrosQueExigenALaEmpresaAsync(documento, centroIds, cancellationToken);
         if (exigidos.Count == 0) return [];
 
-        var filasDeCentro = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasDeCentro = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tc.TipoDocumentoId == documento.TipoDocumentoId && exigidos.Contains(tc.CentroId))
                 .ToListAsync(cancellationToken))
             .ToDictionary(tc => tc.CentroId);
         var clientesEmpresariales = centros.Where(c => exigidos.Contains(c.Id)).Select(c => c.ClienteEmpresarialId).Distinct().ToList();
         var toleranciasDeClientes = await VigenciaEnCentro.CargarToleranciasDeClientesAsync(
             tiposDocumentoContext, clientesEmpresariales, [documento.TipoDocumentoId], cancellationToken);
-        var nombresDeClientes = await empresasContext.Empresas
+        var nombresDeClientes = await empresasContext.Empresas.AsNoTracking()
             .Where(e => clientesEmpresariales.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
         var plataformas = await PlataformaPrincipalPorCentroAsync(exigidos, cancellationToken);
@@ -234,7 +234,7 @@ public class ObtenerFichaDocumento360QueryHandler(
             .Where(t => t.Id == documento.TipoDocumentoId)
             .Select(t => t.Requerido == RequisitoDocumental.Si)
             .FirstAsync(cancellationToken);
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
                 .Where(tc => tc.TipoDocumentoId == documento.TipoDocumentoId && centrosDeLaEmpresa.Contains(tc.CentroId))
                 .ToListAsync(cancellationToken))
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
@@ -255,7 +255,7 @@ public class ObtenerFichaDocumento360QueryHandler(
         if (canales.Count == 0) return [];
 
         var proveedorIds = canales.Select(c => c.ProveedorId).Distinct().ToList();
-        var nombres = await proveedoresContext.ProveedoresPlataformaCae
+        var nombres = await proveedoresContext.ProveedoresPlataformaCae.AsNoTracking()
             .Where(p => proveedorIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
 

@@ -582,7 +582,10 @@ public class TerminologiaCanonicaTests
         // (IClienteActivoSeleccionado ×2: el campo y el parámetro opcional del constructor) para marcar el ámbito de log
         // y el span con SesionPrivilegiadaId y ViaAcceso; consumidor de la interfaz existente, ningún nombre nuevo
         // lleva el término.
-        ["ClienteActivo"] = 95,
+        // 97 (antes 95, 2026-12-20): LectorHuellaDeAlcance lee la selección (IClienteActivoSeleccionado ×1) y repite la
+        // comprobación existente (RevalidacionClienteActivoMiddleware ×1) antes de releer por un aviso; consumidor de lo
+        // que ya había, ningún nombre nuevo lleva el término.
+        ["ClienteActivo"] = 97,
     };
 
     [Theory]

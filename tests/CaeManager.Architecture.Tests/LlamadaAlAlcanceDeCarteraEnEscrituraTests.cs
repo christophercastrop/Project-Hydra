@@ -81,6 +81,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Blindaje42.RegistrarRespuestaCertificacionTgssCommandHandler",
         "Blindaje42.SolicitarCertificacionTgssCommandHandler",
 
+        // Centros propios del Tenant TCE (Inbound)
+        "CentrosPropios.CrearCentroPropioCommandHandler",
+
         // Centros
         "Centros.AnadirAliasCentroCommandHandler",
         "Centros.CrearCanalGestionCommandHandler",
@@ -716,7 +719,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "decisión de un contrato de acceso del Tenant TCE por app_inbound_tec_decidir_contrato y " +
             "AsignacionesTrabajadorContratoAcceso, que nombra un Trabajador pero solo lo lee para validarlo: el alcance del " +
             "Administrador es el Tenant entero, así que no hay cartera que recortar. La partida 1 de Inbound añade la " +
-            "asignación en lote del drawer «Asignar Trabajadores», con la misma autoridad y las mismas filas. Vale SOLO " +
+            "asignación en lote del drawer «Asignar Trabajadores», con la misma autoridad y las mismas filas. El primer " +
+            "acceso añade, con la misma autoridad, ContinuacionesSinAutorizacion, una fila de la organización. Vale SOLO " +
             "mientras la autoridad sea únicamente Administrador, como AutorizacionesLectura",
         ["CredencialesAcceso"] =
             "rotación de la clave de firma de las credenciales de acceso (O0-2): plano de Plataforma, un Actor de " +
@@ -943,6 +947,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             [
                 "AsignarTrabajadorContratoAccesoCommandHandler",
                 "AsignarTrabajadoresContratoAccesoCommandHandler",
+                "ContinuarSinAutorizarLecturaCommandHandler",
                 "DarConsentimientoLecturaCommandHandler",
                 "DecidirContratoAccesoTecCommandHandler",
                 "DecidirTenantTceCommandHandler",

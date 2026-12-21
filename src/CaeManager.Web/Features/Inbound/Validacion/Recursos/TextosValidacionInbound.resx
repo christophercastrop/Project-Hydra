@@ -94,7 +94,7 @@
     <value>El documento todavía no se puede mostrar ni descargar aquí.</value>
   </data>
   <data name="SinPropuesta" xml:space="preserve">
-    <value>La lectura con IA no está disponible todavía: revisa el documento tú.</value>
+    <value>Descarga el documento y comprueba los datos.</value>
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no está en tu catálogo de tipos de documento: no se puede registrar el veredicto todavía.</value>
@@ -103,7 +103,7 @@
     <value>Nueva versión</value>
   </data>
   <data name="NuevaVersionDetalle" xml:space="preserve">
-    <value>Hay un documento anterior ya validado. Mientras no valides este, el anterior conserva su estado.</value>
+    <value>El documento anterior se validó. Eso no garantiza que siga vigente.</value>
   </data>
   <data name="SubidoPorTi" xml:space="preserve">
     <value>Lo subiste tú: lo valida otra persona.</value>
@@ -340,7 +340,7 @@
     <value>El requerimiento queda Incompleto: la Empresa contratista ve qué falta y lo completa subiendo de nuevo.</value>
   </data>
   <data name="PropuestaIa" xml:space="preserve">
-    <value>Propuesta de la IA</value>
+    <value>Revisión del documento</value>
   </data>
   <data name="DecisionPropuesta" xml:space="preserve">
     <value>La decisión es tuya; se registra junto a la propuesta.</value>
@@ -376,7 +376,7 @@
     <value>Siguiente: {0}</value>
   </data>
   <data name="RevisarLectura" xml:space="preserve">
-    <value>Revisa lo que ha detectado la lectura antes de validar.</value>
+    <value>Comprueba los datos en el documento.</value>
   </data>
   <data name="ConfirmarValidacion" xml:space="preserve">
     <value>Pulsa Validar para confirmar o Esc para cancelar.</value>
@@ -475,7 +475,7 @@
     <value>Se han detectado errores en el documento</value>
   </data>
   <data name="DatosSinDetectar" xml:space="preserve">
-    <value>Hay datos sin detectar en el documento</value>
+    <value>Confirma la revisión del documento</value>
   </data>
   <data name="EmisionFutura" xml:space="preserve">
     <value>La fecha de emisión no puede ser futura.</value>
@@ -499,7 +499,7 @@
     <value>Hay datos con error: no se puede validar sin confirmarlo. Recházalo o márcalo como incompleto.</value>
   </data>
   <data name="AyudaSinDetectar" xml:space="preserve">
-    <value>Hay datos sin detectar: revísalos antes de validar.</value>
+    <value>Revisa los datos antes de validar.</value>
   </data>
   <data name="SiguienteDocumento" xml:space="preserve">
     <value>siguiente documento</value>
@@ -514,7 +514,10 @@
     <value>Marcado como incompleto, vuelve a la Empresa contratista</value>
   </data>
   <data name="ValidadoConfirmado" xml:space="preserve">
-    <value>Validado tras confirmarlo</value>
+    <value>Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.</value>
+  </data>
+  <data name="ConclusionRegistrada" xml:space="preserve">
+    <value>Conclusión registrada.</value>
   </data>
   <data name="ExplicaFalta" xml:space="preserve">
     <value>Explica qué tiene que completar la Empresa contratista.</value>

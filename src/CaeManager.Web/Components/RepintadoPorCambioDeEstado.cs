@@ -1,4 +1,5 @@
 using CaeManager.Application.EstadoMaterializado.Frescura;
+using CaeManager.Web.Services;
 
 namespace CaeManager.Web.Components;
 
@@ -9,8 +10,8 @@ namespace CaeManager.Web.Components;
 ///
 /// <para>
 /// El aviso no trae datos: la relectura pasa por la consulta de siempre, con el contexto RLS y el alcance del usuario del
-/// circuito, así que un aviso nunca enseña nada fuera de su alcance. La caché solo entrega avisos de los Tenants cuya versión
-/// leyó este circuito.
+/// circuito, que el <see cref="CoordinadorDeRelectura"/> vuelve a calcular antes. La caché solo entrega avisos de los Tenants
+/// cuya versión leyó este circuito.
 /// </para>
 ///
 /// <para>
@@ -31,19 +32,20 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
 
     private readonly CacheEstadoCircuito _cache;
     private readonly Func<Func<Task>, Task> _enDespachador;
-    private readonly Func<Task> _recargar;
+    private readonly CoordinadorDeRelectura _coordinador;
+    private readonly RelecturaAutomatica _relectura;
     private readonly Action<Exception> _registrarFallo;
-    private bool _recargando;
-    private bool _pendiente;
     private int _programado;
     private volatile bool _liberado;
 
     private RepintadoPorCambioDeEstado(
-        CacheEstadoCircuito cache, Func<Func<Task>, Task> enDespachador, Func<Task> recargar, Action<Exception> registrarFallo)
+        CacheEstadoCircuito cache, CoordinadorDeRelectura coordinador, Func<Func<Task>, Task> enDespachador, Func<Task> recargar,
+        Action<Exception> registrarFallo)
     {
         _cache = cache;
+        _coordinador = coordinador;
         _enDespachador = enDespachador;
-        _recargar = recargar;
+        _relectura = new RelecturaAutomatica(coordinador, recargar, registrarFallo);
         _registrarFallo = registrarFallo;
         _cache.CambioRecibido += AlCambiar;
     }
@@ -52,15 +54,18 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
     /// Empieza a escuchar. Sin caché en el ámbito (un test que no la registra, un ámbito sin circuito) no escucha nada y
     /// devuelve <c>null</c>.
     /// </summary>
+    /// <param name="coordinador">El del circuito; solo se pide si hay caché que escuchar.</param>
     /// <param name="enDespachador">El <c>InvokeAsync</c> del componente.</param>
     /// <param name="recargar">Vuelve a pedir los datos y repinta (<c>StateHasChanged</c>); corre en el despachador.</param>
     public static RepintadoPorCambioDeEstado? Escuchar(
-        CacheEstadoCircuito? cache, Func<Func<Task>, Task> enDespachador, Func<Task> recargar, Action<Exception> registrarFallo)
+        CacheEstadoCircuito? cache, Func<CoordinadorDeRelectura> coordinador, Func<Func<Task>, Task> enDespachador,
+        Func<Task> recargar, Action<Exception> registrarFallo)
     {
+        ArgumentNullException.ThrowIfNull(coordinador);
         ArgumentNullException.ThrowIfNull(enDespachador);
         ArgumentNullException.ThrowIfNull(recargar);
         ArgumentNullException.ThrowIfNull(registrarFallo);
-        return cache is null ? null : new RepintadoPorCambioDeEstado(cache, enDespachador, recargar, registrarFallo);
+        return cache is null ? null : new RepintadoPorCambioDeEstado(cache, coordinador(), enDespachador, recargar, registrarFallo);
     }
 
     /// <summary>
@@ -74,6 +79,7 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
         if (_liberado)
             return;
         _liberado = true;
+        _relectura.Liberar();
         _cache.CambioRecibido -= AlCambiar;
     }
 
@@ -83,7 +89,11 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
 
     private void Programar()
     {
-        if (_liberado || Interlocked.Exchange(ref _programado, 1) == 1)
+        if (_liberado)
+            return;
+        // Se anota al recibirlo y no al releer: lo que se esté comprobando ya no vale para este aviso.
+        _coordinador.AnotarAviso();
+        if (Interlocked.Exchange(ref _programado, 1) == 1)
             return;
         _ = SaltarAlDespachadorAsync();
     }
@@ -97,7 +107,7 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
             Volatile.Write(ref _programado, 0);
             if (_liberado)
                 return;
-            await _enDespachador(RecargarAsync);
+            await _enDespachador(_relectura.PedirAsync);
         }
         catch (Exception excepcion) when (excepcion is ObjectDisposedException or OperationCanceledException)
         {
@@ -106,41 +116,6 @@ public sealed class RepintadoPorCambioDeEstado : IDisposable
         catch (Exception excepcion)
         {
             _registrarFallo(excepcion);
-        }
-    }
-
-    // En el despachador: un solo hilo lógico, así que las dos marcas no necesitan cerrojo.
-    private async Task RecargarAsync()
-    {
-        if (_liberado)
-            return;
-        if (_recargando)
-        {
-            _pendiente = true;
-            return;
-        }
-
-        _recargando = true;
-        try
-        {
-            do
-            {
-                _pendiente = false;
-                await _recargar();
-            }
-            while (_pendiente && !_liberado);
-        }
-        catch (OperationCanceledException)
-        {
-            // La pantalla se retiró mientras releía.
-        }
-        catch (Exception excepcion)
-        {
-            _registrarFallo(excepcion);
-        }
-        finally
-        {
-            _recargando = false;
         }
     }
 }

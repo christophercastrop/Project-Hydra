@@ -245,15 +245,17 @@ public class OrdenMenuLateralTests : BunitContext
 
         cut.Find(Fila(TipoDeFila.Grupo, "", "negocio") + " [data-flecha='abajo']").Click();
 
-        GruposEnPantalla(cut).Take(3).Should().Equal(["dashboards", "operacion", "negocio"]);
+        string[] bajado =
+            ["inicio", "inbound", "inbound-control-acceso", "inbound-config", "dashboards", "operacion", "negocio", "control", "inbound-tec", "administracion", "plataforma"];
+        GruposEnPantalla(cut).Should().Equal(bajado);
         cut.Find("[data-estado-titulo]").TextContent.Should().Be("2 cambios sin guardar");
-        cut.Find("[data-anuncio]").TextContent.Should().Be($"Negocio, posición 3 de {GruposPorDefecto.Count}.");
+        cut.Find("[data-anuncio]").TextContent.Should().Be($"Negocio, posición 7 de {GruposPorDefecto.Count}.");
 
         cut.Find("[data-accion='guardar']").Click();
 
         var comando = _mediador.Guardados.Should().ContainSingle().Subject;
         comando.VersionEsperada.Should().Be(version);
-        comando.Grupos.Take(3).Should().Equal(["dashboards", "operacion", "negocio"]);
+        comando.Grupos.Should().Equal(bajado);
         comando.Enlaces.Should().HaveCount(CatalogoMenuLateral.Enlaces.Count, "se guarda el orden completo de enlaces");
         cut.WaitForAssertion(() => cut.Find("[data-aviso='guardado']"));
         cut.Find("[data-estado-titulo]").TextContent.Should().Be("Sin cambios");
@@ -285,7 +287,8 @@ public class OrdenMenuLateralTests : BunitContext
 
         cut.Find(asa).KeyDown(key: "ArrowDown");
         cut.Find(asa).KeyDown(key: "ArrowDown");
-        GruposEnPantalla(cut).Take(3).Should().Equal(["negocio", "operacion", "dashboards"]);
+        GruposEnPantalla(cut).Should().Equal(
+            ["inicio", "inbound", "inbound-control-acceso", "inbound-config", "negocio", "operacion", "dashboards", "control", "inbound-tec", "administracion", "plataforma"]);
 
         cut.Find(asa).KeyDown(key: "Escape");
         GruposEnPantalla(cut).Should().Equal(GruposPorDefecto);
@@ -309,7 +312,7 @@ public class OrdenMenuLateralTests : BunitContext
         var cut = Renderizar();
 
         cut.Find(Fila(TipoDeFila.Grupo, "", "plataforma")).DragStart();
-        cut.Find(Fila(TipoDeFila.Grupo, "", "dashboards")).Drop();
+        cut.Find(Fila(TipoDeFila.Grupo, "", GruposPorDefecto[0])).Drop();
 
         GruposEnPantalla(cut)[0].Should().Be("plataforma");
     }
@@ -330,7 +333,7 @@ public class OrdenMenuLateralTests : BunitContext
     public void Descartar_vuelve_al_orden_guardado()
     {
         var cut = Renderizar();
-        cut.Find(Fila(TipoDeFila.Grupo, "", "negocio") + " [data-flecha='arriba']").Click();
+        cut.Find(Fila(TipoDeFila.Grupo, "", GruposPorDefecto[1]) + " [data-flecha='arriba']").Click();
 
         cut.Find("[data-accion='descartar']").Click();
 
@@ -348,17 +351,18 @@ public class OrdenMenuLateralTests : BunitContext
             return Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "conflicto"));
         };
         var cut = Renderizar();
-        cut.Find(Fila(TipoDeFila.Grupo, "", "negocio") + " [data-flecha='arriba']").Click();
+        cut.Find(Fila(TipoDeFila.Grupo, "", GruposPorDefecto[1]) + " [data-flecha='arriba']").Click();
 
         cut.Find("[data-accion='guardar']").Click();
 
         cut.WaitForAssertion(() => cut.Find("[data-aviso='conflicto']").TextContent
             .Should().Contain("soporte@talveg.es").And.Contain("23/09/2026 10:42"));
-        GruposEnPantalla(cut)[0].Should().Be("negocio", "los cambios propios siguen en pantalla");
+        GruposEnPantalla(cut)[0].Should().Be(GruposPorDefecto[1], "los cambios propios siguen en pantalla");
 
         cut.Find("[data-aviso='conflicto'] button").Click();
 
-        GruposEnPantalla(cut).Take(2).Should().Equal(["control", "dashboards"]);
+        GruposEnPantalla(cut).Take(3).Should().Equal(["control", "inicio", "dashboards"], "Inicio va delante de Dashboards aunque ese orden no lo nombre");
+        cut.Find(Fila(TipoDeFila.Grupo, "", "inicio")).QuerySelector("[data-nuevo]").Should().BeNull("no se ha añadido al final");
         cut.Find("[data-historial='actor']").TextContent.Should().Contain("soporte@talveg.es");
         cut.FindAll("[data-aviso]").Should().BeEmpty();
     }
@@ -371,17 +375,17 @@ public class OrdenMenuLateralTests : BunitContext
             ? Result.Fallo(Error.Crear("OrdenMenu.NoValido", "no válido"))
             : Result.Exito();
         var cut = Renderizar();
-        cut.Find(Fila(TipoDeFila.Grupo, "", "negocio") + " [data-flecha='arriba']").Click();
+        cut.Find(Fila(TipoDeFila.Grupo, "", GruposPorDefecto[1]) + " [data-flecha='arriba']").Click();
 
         cut.Find("[data-accion='guardar']").Click();
         cut.WaitForAssertion(() => cut.Find("[data-aviso='error']"));
-        GruposEnPantalla(cut)[0].Should().Be("negocio");
+        GruposEnPantalla(cut)[0].Should().Be(GruposPorDefecto[1]);
 
         cut.Find("[data-aviso='error'] button").Click();
 
         cut.WaitForAssertion(() => cut.Find("[data-aviso='guardado']"));
         _mediador.Guardados.Should().HaveCount(2);
-        _mediador.Guardados[1].Grupos[0].Should().Be("negocio");
+        _mediador.Guardados[1].Grupos[0].Should().Be(GruposPorDefecto[1]);
     }
 
     [Fact]
@@ -431,16 +435,40 @@ public class OrdenMenuLateralTests : BunitContext
 
         cut.Find(Fila(TipoDeFila.Grupo, "", "control") + " [data-flecha='arriba']").Click();
 
-        cut.FindAll("[data-grupo-previa]").Select(g => g.GetAttribute("data-grupo-previa")).Take(3)
-            .Should().Equal(["dashboards", "negocio", "control"]);
+        cut.FindAll("[data-grupo-previa]").Select(g => g.GetAttribute("data-grupo-previa"))
+            .Should().Equal("inicio", "inbound", "dashboards", "negocio", "control", "operacion");
         cut.FindAll("[data-enlace-previa]").Should().HaveCount(enlacesVistos);
 
         var esperados = CatalogoMenuLateral.Visibles(new ContextoMenuLateral(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.Consulta)], "prueba")),
-            null, true, false, PerfilVocabularioTenant.Consultora, false)).Sum(g => g.Enlaces.Count);
+            null, true, false, PerfilVocabularioTenant.Consultora, false, LineaInboundVigente: true)).Sum(g => g.Enlaces.Count);
         enlacesVistos.Should().Be(esperados, "la vista previa es CatalogoMenuLateral.Visibles, el mismo del menú real");
         cut.Find("[data-previa-texto]").TextContent.Should()
             .Be($"Ve {esperados} de {CatalogoMenuLateral.Enlaces.Count} enlaces; los demás no los ve por su rol, no por el orden.");
+    }
+
+    [Fact]
+    public void La_vista_previa_enseña_la_validacion_de_contratistas_y_no_repite_el_titulo_de_un_grupo_de_un_enlace()
+    {
+        var cut = Renderizar();
+
+        cut.FindAll("[data-grupo-previa='inicio'] .orden-menu-previa-titulo").Should().BeEmpty("como el menú real, que lo pinta plano");
+        cut.Find("[data-grupo-previa='inicio']").TextContent.Trim().Should().Be("Inicio");
+        cut.Find("[data-grupo-previa='inbound'] .orden-menu-previa-titulo").TextContent.Should().Be("Validación de contratistas");
+        cut.FindAll("[data-grupo-previa]").Where(g => g.QuerySelectorAll("[data-enlace-previa]").Length > 1)
+            .Should().OnlyContain(g => g.QuerySelector(".orden-menu-previa-titulo") != null);
+    }
+
+    [Fact]
+    public void La_vista_previa_no_pinta_un_grupo_sin_enlaces_para_ese_rol()
+    {
+        var cut = Renderizar();
+        cut.FindAll("[data-grupo-previa='dashboards']").Should().ContainSingle("control: el Administrador sí tiene paneles");
+
+        cut.Find("[data-rol-previa]").Change(Roles.GestorCae);
+
+        cut.FindAll("[data-grupo-previa='inicio']").Should().ContainSingle();
+        cut.FindAll("[data-grupo-previa='dashboards']").Should().BeEmpty("al Gestor CAE solo le quedaba Inicio en Dashboards");
     }
 
     [Theory]

@@ -1,0 +1,156 @@
+using System.Diagnostics.Metrics;
+using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Verificacion;
+using CaeManager.Application.Tenants;
+using CaeManager.Application.Tests.Comercial;
+using CaeManager.Application.Trabajadores.Deteccion;
+using CaeManager.Domain.DocumentosIa;
+using CaeManager.Domain.Notificaciones;
+using CaeManager.Infrastructure.Coordinacion;
+using CaeManager.Infrastructure.DocumentosIa;
+using CaeManager.Web.Tests.Coordinacion;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace CaeManager.Web.Tests.DocumentosIa;
+
+/// <summary>
+/// Lo que el procesador real hace con cada desenlace de un análisis con IA: si el servicio devuelve un motivo, el trabajo
+/// queda descartado con él, sin campana y sin contar en la métrica; si devuelve <c>null</c>, completado, con una campana
+/// y una unidad en la métrica. Solo los servicios de análisis y la base son dobles.
+/// </summary>
+public class DesenlaceDelAnalisisIaTests
+{
+    private const string Motivo = "El tratamiento con IA no está habilitado para el Tenant propietario.";
+
+    /// <summary>
+    /// El contador es estático y otras clases de prueba lo incrementan a la vez. La medida llega en el mismo contexto de
+    /// ejecución que la emite, así que esta marca separa las propias.
+    /// </summary>
+    private static readonly AsyncLocal<Guid?> Marca = new();
+
+    [Theory]
+    [InlineData(TipoAnalisisDocumento.VerificacionIa)]
+    [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores)]
+    public async Task Un_analisis_que_no_se_hizo_queda_descartado_con_su_motivo_y_no_avisa_ni_cuenta(TipoAnalisisDocumento tipo)
+    {
+        var (trabajo, campanas, contados, guardados) = await ProcesarAsync(tipo, Motivo);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Descartado);
+        trabajo.MotivoDescarte.Should().Be(Motivo);
+        trabajo.Intentos.Should().Be(0, "no es un fallo: no se reintenta");
+        campanas.Should().BeEmpty("no se ha revisado nada que anunciar");
+        contados.Should().Be(0, "la métrica cuenta análisis hechos");
+        guardados.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(TipoAnalisisDocumento.VerificacionIa, "Verificación automática terminada")]
+    [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores, "Detección de personal terminada")]
+    public async Task Un_analisis_hecho_queda_completado_avisa_una_vez_y_cuenta_una_vez(TipoAnalisisDocumento tipo, string titulo)
+    {
+        var (trabajo, campanas, contados, guardados) = await ProcesarAsync(tipo, motivo: null);
+
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+        trabajo.MotivoDescarte.Should().BeNull();
+        campanas.Should().ContainSingle().Which.Titulo.Should().Be(titulo);
+        campanas[0].UsuarioDestinatarioId.Should().Be(trabajo.UsuarioSolicitanteId!.Value);
+        contados.Should().Be(1);
+        guardados.Should().Be(1);
+    }
+
+    private static async Task<(TrabajoAnalisisDocumento Trabajo, List<NotificacionUsuario> Campanas, long Contados, int Guardados)>
+        ProcesarAsync(TipoAnalisisDocumento tipo, string? motivo)
+    {
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), Guid.NewGuid(), tipo);
+        trabajo.MarcarEnProceso();
+        TrabajoAnalisisDocumento? porReclamar = trabajo;
+        var campanas = new List<NotificacionUsuario>();
+        var guardados = 0;
+
+        var tenants = new TenantsQueryContextFalso();
+        tenants.ListaTenants.Add(new Domain.Tenants.Tenant("Tenant propietario de prueba"));
+
+        await using var proveedor = new ServiceCollection()
+            .AddSingleton<ITenantsQueryContext>(tenants)
+            .AddSingleton(SondeoConRetrocesoTests.Doble<ITrabajoAnalisisDocumentoRepository>.Crear(m =>
+                m.Name == nameof(ITrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync)
+                    ? Task.FromResult(Interlocked.Exchange(ref porReclamar, null))
+                    : null))
+            .AddSingleton(SondeoConRetrocesoTests.Doble<INotificacionUsuarioRepository>.CrearConArgumentos((m, argumentos) =>
+            {
+                if (m.Name == nameof(INotificacionUsuarioRepository.Agregar)) campanas.Add((NotificacionUsuario)argumentos[0]!);
+                return null;
+            }))
+            .AddSingleton(SondeoConRetrocesoTests.Doble<IUnitOfWork>.Crear(_ =>
+            {
+                guardados++;
+                return null;
+            }))
+            .AddSingleton<IVerificacionIaDocumentoService>(new VerificacionFija(motivo))
+            .AddSingleton<IDeteccionTrabajadoresService>(new DeteccionFija(motivo))
+            .BuildServiceProvider();
+
+        var marca = Guid.NewGuid();
+        long contados = 0;
+        // Antes del oyente: si lo inicializara su propio aviso, se compararía con un campo que aún no tiene valor.
+        var contador = CaeManager.Application.Common.Observabilidad.DocumentosProcesados;
+        using var oyente = new MeterListener
+        {
+            InstrumentPublished = (instrumento, l) =>
+            {
+                if (ReferenceEquals(instrumento, contador)) l.EnableMeasurementEvents(instrumento);
+            },
+        };
+        oyente.SetMeasurementEventCallback<long>((_, medida, _, _) =>
+        {
+            if (Marca.Value == marca) Interlocked.Add(ref contados, medida);
+        });
+        oyente.Start();
+
+        var lider = new LiderDeUnCiclo();
+        using var servicio = new ProcesadorAnalisisDocumentoHostedService(
+            proveedor.GetRequiredService<IServiceScopeFactory>(), lider, SondeoConRetrocesoTests.Doble<IAlertaOperativa>.Crear(),
+            TimeProvider.System, NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
+
+        Marca.Value = marca;
+        await servicio.StartAsync(CancellationToken.None);
+        await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await servicio.StopAsync(CancellationToken.None);
+
+        return (trabajo, campanas, Interlocked.Read(ref contados), guardados);
+    }
+
+    private sealed class VerificacionFija(string? motivo) : IVerificacionIaDocumentoService
+    {
+        public Task<string?> ProcesarDocumentoAsync(EncargoVerificacionIa encargo, CancellationToken cancellationToken = default) =>
+            Task.FromResult(motivo);
+    }
+
+    private sealed class DeteccionFija(string? motivo) : IDeteccionTrabajadoresService
+    {
+        public Task<string?> ProcesarDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(motivo);
+    }
+
+    private sealed class LiderDeUnCiclo : IEleccionLiderService
+    {
+        public TaskCompletionSource CicloTerminado { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<bool> IntentarEjecutarComoLiderAsync(
+            string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await trabajo(cancellationToken);
+                return true;
+            }
+            finally
+            {
+                CicloTerminado.TrySetResult();
+            }
+        }
+    }
+}

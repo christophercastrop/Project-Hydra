@@ -107,6 +107,7 @@ ConfirmarPlantillaDocumentoVersionCommand	no-aplica
 ConfirmarSubidaDesdeExtensionCommand	cerrado-behavior	acreditación desde la extensión del navegador (lista explícita de RegistroLimiteTenantTec.CerradasSinLinea)
 ConfirmarVigenciaAcreditacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ConfirmarYEnviarPrimerAvisoCommand	no-aplica
+ContinuarSinAutorizarLecturaCommand	no-aplica
 ContratarLineaInboundCommand	no-aplica
 CorregirCorreoCuentaPendienteCommand	no-aplica
 CorregirDocumentoIdentidadTrabajadorCommand	no-aplica
@@ -118,6 +119,7 @@ CrearAsignacionOperadorDelegadoCommand	cerrado-behavior	por el Tenant beneficiar
 CrearAsignacionesCommand	no-aplica
 CrearCanalGestionCommand	cerrado-behavior
 CrearCentroCommand	cerrado-behavior
+CrearCentroPropioCommand	no-aplica	Inbound (IComandoInbound, issue 748): da de alta un Centro cuyo titular es la Empresa propia del Tenant TCE, con su línea Inbound vigente; no crea Cliente empresarial ni operación Outbound
 CrearClienteCommand	cerrado-behavior
 CrearClienteDeleganteCommand	cerrado-handler	por el Tenant de origen del Operador CAE que da el alta (EP-4); el Tenant nuevo nace sin el marcador
 CrearContratoAccesoCommand	no-aplica

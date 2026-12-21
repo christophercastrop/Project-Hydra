@@ -1,0 +1,33 @@
+@using CaeManager.Web.Recursos
+@using CaeManager.Web.Services
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject CoordinadorDeRelectura Coordinador
+@inject NavigationManager Navigation
+@inject IStringLocalizer<TextosComunes> Textos
+@inherits CaeManager.Web.Components.IsloteInteractivo
+
+@*
+    Dice que lo que hay en pantalla no tiene los últimos cambios porque no se pudo comprobar el alcance de la persona
+    (CoordinadorDeRelectura). Se queda hasta que se recarga la página: «Actualizar» abre un circuito nuevo.
+*@
+<LimiteDeErrores Islote="this">
+@if (Coordinador.Situacion == SituacionDeRelectura.SinCargar)
+{
+    <div data-aviso-sistema data-testid="cambios-sin-cargar">
+        <BandaAccion Tono="TonoBanda.Advertencia" TextoEnlace="@Textos["CambiosSinCargarActualizar"]" OnEnlace="Actualizar">
+            @Textos["CambiosSinCargar"]
+        </BandaAccion>
+    </div>
+}
+</LimiteDeErrores>
+
+@code {
+    protected override void OnInitialized() => Coordinador.SituacionCambiada += Repintar;
+
+    private void Repintar() => _ = InvokeAsync(StateHasChanged);
+
+    private void Actualizar() => Navigation.NavigateTo(Navigation.Uri.Split('#')[0], forceLoad: true);
+
+    public void Dispose() => Coordinador.SituacionCambiada -= Repintar;
+}

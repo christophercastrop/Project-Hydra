@@ -611,12 +611,12 @@ public class ValidacionInboundTests : BunitContext
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(sinLectura);
         var cut = RenderDetalle(IdA);
 
-        cut.Markup.Should().Contain("Hay datos sin detectar: revísalos antes de validar.");
+        cut.Markup.Should().Contain("Revisa los datos antes de validar.");
         cut.Markup.Should().NotContain("Todo correcto: pulsa Espacio para validar.");
 
         await Pulsar(cut, "Validar");
 
-        cut.Markup.Should().Contain("Hay datos sin detectar en el documento");
+        cut.Markup.Should().Contain("Confirma la revisión del documento");
         _servicio.Llamadas.Should().BeEmpty("sin lectura no hay nada «correcto»: el veredicto no sale hasta confirmar");
     }
 

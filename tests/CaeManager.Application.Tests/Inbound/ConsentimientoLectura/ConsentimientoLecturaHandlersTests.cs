@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConse
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
@@ -35,7 +36,7 @@ namespace CaeManager.Application.Tests.Inbound.ConsentimientoLectura;
 /// Operador CAE externo que opera el Tenant, en <see cref="AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia"/>.
 /// Ninguno guarda nada.
 /// </summary>
-public class ConsentimientoLecturaHandlersTests
+public partial class ConsentimientoLecturaHandlersTests
 {
     private const string Administrador = "Administrador";
 
@@ -146,7 +147,6 @@ public class ConsentimientoLecturaHandlersTests
     {
         // Mutante: cambiar una palabra del apartado 3 o de la casilla conservando la versión.
         var texto = TextoAutorizacionUnica.Vigente;
-        texto.Version.Should().Be("AU-TEC 0.1");
         string[] partes =
         [
             texto.Titulo, texto.Introduccion, .. texto.Puntos, texto.Aviso, texto.MasInformacion,
@@ -156,24 +156,41 @@ public class ConsentimientoLecturaHandlersTests
         var contenido = string.Join("\n", partes);
         contenido.Should().NotContainAny("[REVISAR", "[VERIFICAR", "[DECISIÓN", "{{", "}}", "consentimiento");
         var huella = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(contenido));
-        Convert.ToHexString(huella).Should().Be("20E28191411ED706A03AA924B28AC00B4C661236312D4F2E4FAA242C29AA8FD6");
+        // Una redacción nueva añade su línea; las anteriores no se tocan, porque hay permisos guardados con ellas.
+        var publicadas = new Dictionary<string, string>
+        {
+            ["AU-TEC 0.1"] = "20E28191411ED706A03AA924B28AC00B4C661236312D4F2E4FAA242C29AA8FD6",
+            ["AU-TEC 0.2"] = "704AA8CB42E06DD5ACEF0FE8359537F403D8EB0D5A3049CF08AC1BD4D4B8B142",
+        };
+        publicadas.Values.Should().OnlyHaveUniqueItems();
+        (texto.Version, Convert.ToHexString(huella)).Should().Be(("AU-TEC 0.2", publicadas["AU-TEC 0.2"]));
     }
 
     [Theory]
-    [InlineData("Development", null)]
-    [InlineData("Development", "false")]
-    [InlineData("Development", "1")]
-    [InlineData("Development", "true ")]
-    [InlineData("Staging", null)]
-    [InlineData("Staging", "true")]
-    [InlineData("Production", null)]
-    [InlineData("Production", "true")]
-    [InlineData("Otro", "true")]
-    [InlineData(null, null)]
-    public async Task Borrador_cerrado_en_el_panorama_y_en_el_Command_directo(string? entorno, string? opcion)
+    [InlineData("Development", null, null)]
+    [InlineData("Development", "false", null)]
+    [InlineData("Development", "1", null)]
+    [InlineData("Development", "true ", null)]
+    [InlineData("Development", "true", "produccion")]
+    [InlineData("Staging", null, null)]
+    [InlineData("Staging", "true", null)]
+    [InlineData("Otro", "true", null)]
+    // Staging y producción arrancan como Production. Sin las dos señales, o con una que no es exactamente la de staging, cerrada.
+    [InlineData("Production", null, null)]
+    [InlineData("Production", "true", null)]
+    [InlineData("Production", null, "staging")]
+    [InlineData("Production", "false", "staging")]
+    [InlineData("Production", "1", "staging")]
+    [InlineData("Production", "true", "")]
+    [InlineData("Production", "true", "Staging")]
+    [InlineData("Production", "true", " staging")]
+    [InlineData("Production", "true", "staging-2")]
+    [InlineData("Production", "true", "produccion")]
+    [InlineData(null, null, null)]
+    public async Task Borrador_cerrado_en_todas_las_rutas(string? entorno, string? opcion, string? despliegue)
     {
-        // Mutantes: comprobar solo en Web, habilitar por defecto o fiarse de la opción fuera de Development.
-        var publicacion = entorno is null ? null : new DisponibilidadAutorizacionUnica(entorno, () => opcion);
+        // Mutantes: comprobar solo en Web, habilitar por defecto, fiarse de una sola señal o aceptar un identificador parecido.
+        var publicacion = entorno is null ? null : new DisponibilidadAutorizacionUnica(entorno, () => opcion, () => despliegue);
         var admin = Admin();
         var panorama = await Quien(admin, new AutorizacionInboundQuePermite(), publicacion: publicacion)
             .Handle(new ObtenerQuienLeeQuery(), default);
@@ -183,9 +200,20 @@ public class ConsentimientoLecturaHandlersTests
         var resultado = await CrearConcesion(admin, publicacion)
             .Handle(Solicitud(), default);
         resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.NoDisponible.Codigo);
+        (await Continuar(admin, publicacion).Handle(Continuacion(), default))
+            .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.NoDisponible.Codigo);
+        (await PrimerAcceso(admin, publicacion).Handle(new(), default)).Should().BeNull();
         _repositorio.Consentimientos.Should().BeEmpty();
+        _repositorio.Continuaciones.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
+
+    [Theory]
+    [InlineData("Production", "staging")]
+    [InlineData("Development", null)]
+    [InlineData("Development", "staging")]
+    public void Con_las_dos_senales_de_staging_o_en_Development_esta_disponible(string entorno, string? despliegue) =>
+        new DisponibilidadAutorizacionUnica(entorno, () => "true", () => despliegue).Disponible.Should().BeTrue();
 
     [Fact]
     public async Task No_se_ofrece_la_concesion_con_identificacion_incompleta_o_ambigua()
@@ -281,7 +309,7 @@ public class ConsentimientoLecturaHandlersTests
     {
         // Mutante: cachear la opción que vio la Query.
         var opcion = "true";
-        var publicacion = new DisponibilidadAutorizacionUnica("Development", () => opcion);
+        var publicacion = new DisponibilidadAutorizacionUnica("Development", () => opcion, () => null);
         var admin = Admin();
         var panorama = await Quien(admin, new AutorizacionInboundQuePermite(), publicacion: publicacion)
             .Handle(new ObtenerQuienLeeQuery(), default);
@@ -294,9 +322,9 @@ public class ConsentimientoLecturaHandlersTests
     }
 
     [Theory]
-    [InlineData("AU-TEC 0.0")]
-    [InlineData("AU-TEC 0.1 ")]
-    [InlineData("au-tec 0.1")]
+    [InlineData("AU-TEC 0.1")]
+    [InlineData("AU-TEC 0.2 ")]
+    [InlineData("au-tec 0.2")]
     [InlineData("siembra-demo")]
     [InlineData("siembra-volumen")]
     public async Task Una_version_distinta_obliga_a_releer_sin_guardar(string version)
@@ -1160,7 +1188,7 @@ public class ConsentimientoLecturaHandlersTests
 
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
-    private static readonly DisponibilidadAutorizacionUnica Habilitada = new("Development", () => "true");
+    private static readonly DisponibilidadAutorizacionUnica Habilitada = new("Development", () => "true", () => null);
     private static readonly EmpresaAutorizanteTec EmpresaPropia = new("Empresa propia", "B10380186");
     private static DarConsentimientoLecturaCommand Solicitud() => new(TextoAutorizacionUnica.Vigente.Version, EmpresaPropia);
 
@@ -1168,9 +1196,11 @@ public class ConsentimientoLecturaHandlersTests
         CrearConcesion(usuario, Habilitada, puerta);
 
     private DarConsentimientoLecturaCommandHandler CrearConcesion(
-        ICurrentUserService usuario, DisponibilidadAutorizacionUnica? publicacion, IAutorizacionInbound? puerta = null) =>
-        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
-            new TenantActualFalso(_tenantPropio), _cuentas, new QueryContextFalso(_repositorio), _transaccion, publicacion);
+        ICurrentUserService usuario, DisponibilidadAutorizacionUnica? publicacion, IAutorizacionInbound? puerta = null,
+        IActorAuditoria? actor = null, ISesionPrivilegiadaActual? sesion = null) =>
+        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario),
+            sesion ?? new SesionFija(null), actor ?? new ActorDelUsuario(usuario), _descarte,
+            new TenantActualFalso(_tenantPropio), _cuentas, new QueryContextFalso(_repositorio), _transaccion, TenantsConBase(), publicacion);
 
     private RevocarConsentimientoLecturaCommandHandler RevocarGlobal(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
         new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
@@ -1277,6 +1307,27 @@ public class ConsentimientoLecturaHandlersTests
 
         public void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento) => Consentimientos.Add(consentimiento);
 
+        public List<ContinuacionSinAutorizacion> Continuaciones { get; } = [];
+
+        /// <summary>Lo que otra petición confirma mientras esta espera: se ejecuta al conseguir el candado.</summary>
+        public Action? AlTomarCandado { get; set; }
+        public List<Guid> Candados { get; } = [];
+
+        public Task TomarCandadoDeDecisionAsync(Guid tenantId, CancellationToken cancellationToken = default)
+        {
+            Candados.Add(tenantId);
+            AlTomarCandado?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> HuboConsentimientoDeVersionAsync(string versionTexto, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Consentimientos.Any(c => c.VersionTexto == versionTexto));
+
+        public Task<bool> ContinuoSinAutorizarAsync(string versionTexto, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Continuaciones.Any(c => c.VersionTexto == versionTexto));
+
+        public void AgregarContinuacion(ContinuacionSinAutorizacion continuacion) => Continuaciones.Add(continuacion);
+
         public Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId && r.EstaVigente));
 
@@ -1322,6 +1373,9 @@ public class ConsentimientoLecturaHandlersTests
 
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
             new TestAsyncQueryable<ConsentimientoLecturaDocumental>(repositorio.Consentimientos.AsQueryable());
+
+        public IQueryable<ContinuacionSinAutorizacion> ContinuacionesSinAutorizacion =>
+            new TestAsyncQueryable<ContinuacionSinAutorizacion>(repositorio.Continuaciones.AsQueryable());
 
         public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce =>
             new TestAsyncQueryable<RevocacionLecturaTenantTce>(repositorio.Revocaciones.AsQueryable());

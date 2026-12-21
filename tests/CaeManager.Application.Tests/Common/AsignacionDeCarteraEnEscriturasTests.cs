@@ -198,7 +198,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         await alcance.TieneAccesoTotalAsync();
         var serializacion = new SerializacionAltasAcreditacionEmpresaFalsa { AlTomarElCandado = () => alcance.Revocar() };
         var handler = new CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommandHandler(
-            consultas, new TenantActualFijo(centro.TenantId), alcance, unitOfWork, altas, serializacion, centros, alcance);
+            consultas, new TenantActualFijo(centro.TenantId), alcance, unitOfWork, altas, serializacion, centros, alcance,
+            new EmpresasQueryContextFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
 
         var resultado = await handler.Handle(
             new CaeManager.Application.Centros.Commands.RestaurarCentro.RestaurarCentroCommand(centro.Id), CancellationToken.None);
@@ -270,7 +271,8 @@ public class AsignacionDeCarteraEnEscriturasTests
         var handler = new RestaurarCentroCommandHandler(
             new CentrosQueryContextFalso(), new TenantActualFijo(centro.TenantId), alcance, unitOfWork,
             new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(),
-            centros, new InvalidadorAlcanceInerte());
+            centros, new InvalidadorAlcanceInerte(), new EmpresasQueryContextFalso(),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
         return (handler, centro, unitOfWork);
     }
 
@@ -421,7 +423,7 @@ public class AsignacionDeCarteraEnEscriturasTests
     {
         var (centro, _, centros, _, filas) = MundoCentro();
         var repositorio = new TipoDocumentoRepositorioFalso();
-        var handler = new CrearTipoDocumentoCommandHandler(repositorio, filas, centros, SinCartera(), new UnitOfWorkFalso());
+        var handler = new CrearTipoDocumentoCommandHandler(repositorio, filas, centros, SinCartera(), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(ComandoCrearTipo([centro.Id]), CancellationToken.None);
 
@@ -435,7 +437,7 @@ public class AsignacionDeCarteraEnEscriturasTests
         var (centro, _, centros, _, filas) = MundoCentro();
         var handler = new CrearTipoDocumentoCommandHandler(
             new TipoDocumentoRepositorioFalso(), filas, centros,
-            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro.Id]), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centro.Id]), new UnitOfWorkFalso(), new CurrentUserServiceFalso(rol: "Administrador"), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(ComandoCrearTipo([centro.Id]), CancellationToken.None);
 
@@ -501,7 +503,7 @@ public class AsignacionDeCarteraEnEscriturasTests
         var repositorio = new TipoDocumentoRepositorioFalso();
         repositorio.Agregar(tipo);
         return new EditarTipoDocumentoCommandHandler(
-            repositorio, filas, centros, new AltaAcreditacionesPlataformaServiceFalso(), alcance, new UnitOfWorkFalso(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa());
+            repositorio, filas, centros, new AltaAcreditacionesPlataformaServiceFalso(), alcance, new UnitOfWorkFalso(), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(), new CurrentUserServiceFalso(rol: "Administrador"));
     }
 
     // ---- Vinculaciones de una Empresa o Subcontrata nueva

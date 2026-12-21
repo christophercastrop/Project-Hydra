@@ -34,6 +34,33 @@ public class ConsentimientoLecturaTests
     }
 
     [Fact]
+    public void Continuar_sin_autorizar_conserva_quien_cuando_y_la_version_y_no_tiene_transicion()
+    {
+        var usuario = Guid.NewGuid();
+        var version = new string('a', 32);
+
+        var constancia = ContinuacionSinAutorizacion.Registrar(usuario, version, Ahora);
+
+        (constancia.ContinuadoPorUsuarioId, constancia.ContinuadoEnUtc, constancia.VersionTexto).Should().Be((usuario, Ahora, version));
+        typeof(ContinuacionSinAutorizacion).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.DeclaredOnly).Where(m => !m.IsSpecialName)
+            .Should().BeEmpty("solo se añade: ni se cambia ni se retira");
+    }
+
+    [Fact]
+    public void Continuar_sin_autorizar_exige_usuario_version_acotada_y_UTC()
+    {
+        static Action Registrar(Guid usuario, string version, DateTime instante) =>
+            () => ContinuacionSinAutorizacion.Registrar(usuario, version, instante);
+
+        Registrar(Guid.Empty, "v1", Ahora).Should().Throw<ArgumentException>().WithParameterName("continuadoPorUsuarioId");
+        foreach (var version in new[] { "", "   ", new string('a', 33) })
+            Registrar(Guid.NewGuid(), version, Ahora).Should().Throw<ArgumentException>().WithParameterName("versionTexto");
+        Registrar(Guid.NewGuid(), "v1", DateTime.SpecifyKind(Ahora, DateTimeKind.Local)).Should().Throw<ArgumentException>()
+            .WithParameterName("ahoraUtc");
+    }
+
+    [Fact]
     public void La_version_del_texto_admite_exactamente_32_caracteres()
     {
         var version = new string('a', 32);

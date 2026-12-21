@@ -99,7 +99,7 @@ public class VentanaDeSoporteTests(WebAppFixtureVentanaSoporte fixture) : IAsync
     }
 
     [Fact]
-    public async Task Al_caducar_la_ventana_un_circuito_abierto_lo_dice_sin_recargar()
+    public async Task Al_caducar_la_ventana_un_circuito_abierto_lo_dice_sin_que_la_persona_haga_nada()
     {
         var (contexto, page) = await AbrirVentanaYEntrarAsync(SqlCaducarEnCincoMinutos);
         await using var _ = contexto;
@@ -109,11 +109,16 @@ public class VentanaDeSoporteTests(WebAppFixtureVentanaSoporte fixture) : IAsync
             .ToContainTextAsync("La ventana de soporte termina en", new LocatorAssertionsToContainTextOptions { Timeout = 10_000 });
         await Assertions.Expect(page.Locator(".aviso-ventana-soporte--terminada")).ToHaveCountAsync(0);
 
-        // Caduca en la base y NO se recarga: lo tiene que notar el circuito.
+        // Caduca en la base y la persona no hace nada: lo tiene que notar el circuito, que oculta la página y la recarga.
         Assert.True(await fixture.EjecutarSqlAsync(SqlExpirarSoporte) >= 1);
 
-        await Assertions.Expect(page.Locator(".aviso-ventana-soporte--terminada"))
+        await Assertions.Expect(page.Locator(".aviso-fin-de-acceso"))
             .ToContainTextAsync("La ventana de soporte terminó", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+
+        // Y no queda nada de la organización visitada.
+        await Assertions.Expect(page.Locator(".aviso-sesion-soporte")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".acceso-retirado")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("main")).Not.ToContainTextAsync(Ayudas.NombreClienteDelegadoDemo);
     }
 
     /// <summary>

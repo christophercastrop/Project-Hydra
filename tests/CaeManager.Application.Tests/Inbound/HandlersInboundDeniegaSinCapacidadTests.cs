@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Domain.Common;
@@ -72,6 +73,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerPlanDocumentalTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso.AsignarTrabajadoresContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.ContinuarSinAutorizarLectura.ContinuarSinAutorizarLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DecidirContratoAccesoTec.DecidirContratoAccesoTecCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommandHandler"] = CapacidadInbound.ParticipanteTec,
@@ -83,6 +85,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ConsentimientoLectura.ObtenerPropuestasSubcontratacionTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesContratoTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo.ObtenerAvisosContratoNuevoQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Queries.ObtenerPrimerAccesoTec.ObtenerPrimerAccesoTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.TieneContratoAccesoVinculado.TieneContratoAccesoVinculadoQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
@@ -106,6 +109,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario.ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["ContratosAcceso.Alcance.ObtenerCoberturaPropiaInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.ObtenerAptosHoyDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.ContarAutorizacionesHoyQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.PrepararImpresionAptosHoyQueryHandler"] = CapacidadInbound.ValidarInbound,
@@ -171,6 +175,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.EvidenciasInbound.ObtenerEstadoVeredictoInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciasInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciaInboundPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["CentrosPropios.CrearCentroPropioCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["CentrosPropios.ObtenerCentrosPropiosQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerCopiaCertificadoAptitudQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.CentrosInbound.ObtenerCentroInboundPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.CentrosInbound.ObtenerCentrosParaAltaContratoAccesoQueryHandler"] = CapacidadInbound.GestionarInbound,
@@ -297,7 +303,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         var constructor = tipo.GetConstructors().Single();
         var argumentos = constructor.GetParameters()
             .Select(p => p.ParameterType == typeof(IAutorizacionInbound) ? (object)puerta
-                : p.ParameterType == typeof(OpcionesAvisosInternosInbound) ? new OpcionesAvisosInternosInbound(true) : null)
+                : p.ParameterType == typeof(OpcionesAvisosInternosInbound) ? new OpcionesAvisosInternosInbound(true)
+                // Encendida: apagada, la ventana del primer acceso no llega ni a preguntar por la capacidad.
+                : p.ParameterType == typeof(DisponibilidadAutorizacionUnica) ? new DisponibilidadAutorizacionUnica("Development", () => "true", () => null) : null)
             .ToArray();
         var handler = constructor.Invoke(argumentos);
 
@@ -324,11 +332,17 @@ public class HandlersInboundDeniegaSinCapacidadTests
             return !permitido;
         if (respuesta is System.Collections.IEnumerable lista)
             return !lista.Cast<object>().Any();
+        // La cobertura de la propia persona: no alcanza nada.
+        if (respuesta is CoberturaDeAlcance cobertura)
+            return cobertura == CoberturaDeAlcance.Ninguna;
         // La bitácora de ingresos envuelve su página con el recuento de entradas sin salida y las opciones de sus filtros:
         // todo a cero y sin opciones.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)
             return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0
                 && bitacora.Centros.Count == 0 && bitacora.EmpresasContratistas.Count == 0;
+        // Los Centros propios: ninguno y sin ofrecer el alta.
+        if (respuesta is CaeManager.Application.Inbound.CentrosPropios.CentrosPropiosDto propios)
+            return !propios.PuedeCrear && propios.Centros.Count == 0;
         // El informe de permanencia: sin ninguna de sus tres listas.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Informes.InformePermanenciaDto informe)
             return informe.DiasLaborables == 0 && informe.PorTrabajador.Count == 0

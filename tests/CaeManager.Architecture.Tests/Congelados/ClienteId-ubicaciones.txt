@@ -53,6 +53,8 @@ src/CaeManager.Application/Clientes/Queries/ObtenerSubcontratasDeCliente/Obtener
 src/CaeManager.Application/Clientes/ReasignadorCarteraCliente.cs :: clienteId = 2
 src/CaeManager.Application/Common/AlcanceDatosServiceExtensions.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Common/AlcanceDatosServiceExtensions.cs :: clienteId = 7
+# 2026-12-20: la cobertura se compara antes de releer por un aviso; consumidor del servicio de alcance que ya existía.
+src/CaeManager.Application/Common/CoberturaDeAlcance.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Common/IAlcanceDatosService.cs :: ObtenerClienteIdsVisiblesAsync = 1
 # D3 (2026-11-19): el límite del Tenant TEC lee el Tenant propietario de la Asignación de Operación por su nombre legacy
 # (DelegacionTenant.TenantClienteId); no es un Cliente empresarial ni un nombre nuevo.
@@ -638,6 +640,11 @@ src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresos
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CrearContratoAcceso/CrearContratoAccesoCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: clienteIdsVisibles = 3
+# Los Centros propios del Tenant TCE (issue 748, 2026-12-20) se reconocen por la columna legacy Centro.ClienteId: su Empresa
+# titular es la Empresa propia.
+src/CaeManager.Application/Inbound/CentrosPropios/ObtenerCentrosPropiosQuery.cs :: ClienteId = 1
+# Renombrar o restaurar un Centro propio: si su titular es la Empresa propia y si otro Centro de la misma titular usa el nombre.
+src/CaeManager.Application/Centros/CentroPropio.cs :: ClienteId = 2
 # La Query «qué se le pedirá» (IN-08, 2026-12-05) lee Centro.ClienteId (la Empresa titular del Centro, en posición de Cliente
 # empresarial) para su alcance y para el contrato hipotético; la proyección ya lo renombra a ClienteEmpresarialId.
 src/CaeManager.Application/Inbound/ContratosAcceso/QueSeLePedira/ObtenerQueSeLePediraInboundQuery.cs :: ClienteId = 1

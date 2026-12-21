@@ -91,6 +91,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // el Cliente empresarial para la Asignación de Cartera, acotado al Tenant actual. El Documento eliminado se lee con
         // DocumentoRepository.ObtenerIncluidoEliminadoActualizadoAsync.
         [("src/CaeManager.Application/Documentos/Commands/RestaurarDocumento/RestaurarDocumentoCommand.cs", ".IgnoreQueryFilters()")] = 1,
+        // La titular de un Centro propio, también dada de baja: restaurar el Centro exige decir que su Empresa lo está. Repone el
+        // TenantId del Centro en la misma consulta, proyecta solo si está eliminada y RLS sigue aplicando (issue 748).
+        [("src/CaeManager.Application/Centros/CentroPropio.cs", "empresas.Empresas.IgnoreQueryFilters()")] = 1,
         // RestaurarCentro y RestaurarDocumento leen bajo el candado de la regla A-1 el Centro o el Documento eliminado, releído
         // si el contexto ya lo rastreaba; reponen el TenantId en la misma consulta y RLS sigue aplicando.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/CentroRepository.cs", "dbContext.Centros.IgnoreQueryFilters().Where(c => c.Id == id && c.TenantId == tenantId), cancellationToken);")] = 1,
@@ -259,6 +262,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // de clock_timestamp() en Europe/Madrid, el reloj del disparador TR_PerfilesTrabajador_VersionEmpezadaNoCambia.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", ".SqlQuery<DateOnly?>(")] = 1,
+
+        // Primer acceso de la Empresa contratista: pone en fila, por Tenant, autorizar y continuar sin autorizar, que escriben en
+        // tablas distintas. Solo toma pg_advisory_xact_lock con la clave parametrizada; no toca filas.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/ConsentimientoLecturaRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
 
         // El día de negocio de la transacción activa, al proponer en el panel o confirmar la revocación de un carné por fin de
         // la relación, con la misma expresión que las funciones de asignaciones: se compara con el de la aplicación. No lee

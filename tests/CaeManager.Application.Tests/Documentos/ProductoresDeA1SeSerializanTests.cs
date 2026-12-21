@@ -282,7 +282,7 @@ public class ProductoresDeA1SeSerializanTests
         };
         var handler = new EditarTipoDocumentoCommandHandler(
             tipos, new TipoDocumentoCentroRepositorioFalso(), mundo.CentrosContexto, mundo.Servicio(), new AlcanceDatosServiceFalso(),
-            new UnitOfWorkFalso(), serializacion);
+            new UnitOfWorkFalso(), serializacion, new CurrentUserServiceFalso(rol: "Administrador"));
 
         var resultado = await handler.Handle(
             new EditarTipoDocumentoCommand(
@@ -607,6 +607,7 @@ public class ProductoresDeA1SeSerializanTests
         }
 
         return new(mundo.CentrosContexto, new TenantActualFijo(centro.TenantId), new AlcanceDatosServiceFalso(),
-            new UnitOfWorkFalso(), mundo.Servicio(), serializacion, centros, new InvalidadorAlcanceInerte());
+            new UnitOfWorkFalso(), mundo.Servicio(), serializacion, centros, new InvalidadorAlcanceInerte(),
+            new EmpresasQueryContextFalso(), CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia());
     }
 }

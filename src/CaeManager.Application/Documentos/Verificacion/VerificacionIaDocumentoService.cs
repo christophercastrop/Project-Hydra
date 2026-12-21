@@ -42,8 +42,9 @@ namespace CaeManager.Application.Documentos.Verificacion;
 /// <b>No confundir "no aplica" con "falló"</b> (D3): los primeros chequeos
 /// de <see cref="ProcesarDocumentoAsync"/> (Documento sin archivo/Trabajador,
 /// TipoDocumento sin verificación activa, revisión ya pendiente) terminan
-/// en un <c>return</c> silencioso a propósito — son casos legítimos donde no
-/// hay nada que verificar. Pero no abrir el archivo o que el proveedor de IA
+/// devolviendo el motivo, sin abrir el archivo ni lanzar — son casos legítimos
+/// donde no hay nada que verificar, pero tampoco se ha verificado nada, así
+/// que el trabajo queda <c>Descartado</c> y no <c>Completado</c>. En cambio, no abrir el archivo o que el proveedor de IA
 /// devuelva un <c>Result</c> fallido SÍ es un fallo real de la verificación,
 /// y por eso ambos casos lanzan en vez de retornar: dejan que
 /// <c>ProcesadorAnalisisDocumentoHostedService</c> (Infrastructure, que ya
@@ -89,25 +90,30 @@ public class VerificacionIaDocumentoService(
         // nulo (sin tenant resuelto) también falla cerrado, mismo criterio
         // que el resto del sistema.
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
-            return null;
+            return "No consta habilitado el tratamiento con IA para el Tenant propietario: el Documento no se verificó.";
 
         var documento = await documentosContext.Documentos.FirstOrDefaultAsync(d => d.Id == documentoId, cancellationToken);
 
         if (documento is null || documento.TrabajadorId is null || string.IsNullOrWhiteSpace(documento.ArchivoUrl))
-            return null;
+            return "El Documento ya no existe, no es de un Trabajador o no tiene archivo: no hay nada que verificar.";
 
         var tipoDocumento = await tiposDocumentoContext.TiposDocumento
             .Include(t => t.Aliases)
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.VerificacionIaActiva)
-            return null;
+            return "El Tipo de Documento no existe o no tiene activa la lectura con IA o la verificación con IA.";
 
         var yaHayRevisionPendiente = await documentosContext.RevisionesIaDocumento
             .AnyAsync(r => r.DocumentoId == documentoId && !r.Resuelta, cancellationToken);
 
+        // Puede ser la que dejó este mismo trabajo si el proceso cayó, o falló
+        // el guardado, entre escribirla y cerrar el trabajo: la revisión no
+        // guarda qué trabajo la creó, así que no se distingue de una ajena. Se
+        // descarta igual: la revisión sigue en su bandeja, y lo que falta es la
+        // campana y, si no llegó a contarse, la unidad de la métrica.
         if (yaHayRevisionPendiente)
-            return null;
+            return "El Documento ya tenía una revisión por resolver: no se verificó de nuevo.";
 
         // Primera comprobación, sin bloqueo: si el resultado ya se sabe
         // descartable, no se paga la llamada al proveedor de IA. No sustituye

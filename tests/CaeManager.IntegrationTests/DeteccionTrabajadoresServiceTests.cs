@@ -90,8 +90,9 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
         };
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>(extraidos)));
 
-        await servicio.ProcesarDocumentoAsync(documento.Id);
+        var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
 
+        descarte.Should().BeNull();
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().HaveCount(2);
         detecciones.Should().Contain(d => d.Tipo == TipoDeteccion.Nuevo && d.Dni == "99999999R");
@@ -261,8 +262,9 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
             new TrabajadorExtraidoDto("Alvaro", "Sanchez Martin", "77189989B"),
             new TrabajadorExtraidoDto("John", "Smith", "AB123456"));
 
-        await servicio.ProcesarDocumentoAsync(documento.Id);
+        var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
 
+        descarte.Should().BeNull("el listado se leyó y se comparó: sin diferencias no es un descarte");
         var detecciones = await _dbContext.DeteccionesTrabajador.Where(d => d.DocumentoId == documento.Id).ToListAsync();
         detecciones.Should().BeEmpty("ambos están en el documento, no hay ni altas ni bajas");
     }
@@ -367,8 +369,9 @@ public class DeteccionTrabajadoresServiceTests : IAsyncLifetime
 
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito<IReadOnlyList<TrabajadorExtraidoDto>>([new TrabajadorExtraidoDto("X", "Y", "99999999R")])));
 
-        await servicio.ProcesarDocumentoAsync(documento.Id);
+        var descarte = await servicio.ProcesarDocumentoAsync(documento.Id);
 
+        descarte.Should().Contain("no tiene activa la lectura con IA o la detección");
         (await _dbContext.DeteccionesTrabajador.AnyAsync(d => d.DocumentoId == documento.Id)).Should().BeFalse();
     }
 

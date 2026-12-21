@@ -49,6 +49,9 @@
 
 @code {
     private bool _debeAceptar;
+    private bool _consultada;
+    // Resuelta al empezar: al desecharse en el prerenderizado, el ámbito de la petición ya está cerrado y no da servicios.
+    private VentanasObligatorias? _ventanas;
     private bool _marcado;
     private bool _aceptando;
     private string? _error;
@@ -65,6 +68,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _ventanas = Servicios.GetService<VentanasObligatorias>();
+        _ventanas?.Marcar(this, true);
         try
         {
             var usuario = Servicios.GetService<ICurrentUserService>() is { } actual
@@ -77,13 +82,15 @@
                 if (usuario is { } leido)
                     _estado = new(leido, VersionTerminos.Actual, DateTimeOffset.UtcNow, _debeAceptar);
             }
+            // Si falla no bloquea, pero tampoco consta que estén aceptados: sigue contando y lo opcional espera.
+            _consultada = true;
         }
         catch (Exception)
         {
             // Mejor esfuerzo: si la comprobación falla (p. ej. circuito
             // recién abierto sin sesión resuelta todavía), no bloquea al
-            // usuario con un gate que no puede completar — se reintenta en
-            // la siguiente navegación/render.
+            // usuario con un gate que no puede completar. Se reintenta al
+            // volver a cargar la página; hasta entonces, lo opcional espera.
             _debeAceptar = false;
         }
         _persistencia = EstadoPersistente.RegisterOnPersisting(PersistirAsync);
@@ -118,7 +125,15 @@
         return Task.CompletedTask;
     }
 
-    public void Dispose() => _persistencia.Dispose();
+    /// <summary>Tras cada pintado, para que cuente el estado que se ve: la primera consulta, un fallo, un reintento o el cierre.</summary>
+    protected override void OnAfterRender(bool firstRender) =>
+        _ventanas?.Marcar(this, !_consultada || _debeAceptar);
+
+    public void Dispose()
+    {
+        _ventanas?.Marcar(this, false);
+        _persistencia.Dispose();
+    }
 
     private async Task AceptarAsync()
     {

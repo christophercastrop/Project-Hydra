@@ -12,7 +12,7 @@
 
 @* «Subir documento» del Tenant TEC, en un drawer sobre la lista de requerimientos. La subida guarda el documento desde la demo
    Inbound P2 (SubidaDocumentoTenantTecConBackend); las comprobaciones C0/C1 y el filtro de contenido de salud siguen siendo de
-   B-20. Sin backend, «Subir» queda deshabilitado y lo dice. *@
+   B-20. Sin backend, «Subir documento» queda deshabilitado y lo dice. *@
 @{
     var claves = new ClavesDeHermanos();
     var r = Requerimiento;
@@ -42,7 +42,7 @@
                 {
                     <p class="det-sub">@TextoConversion</p>
                 }
-                <p class="det-sub">@(avisoEntrega ?? Textos["SbLoValidara", r.ClienteEmpresarial].Value)</p>
+                <p class="det-sub">@(avisoEntrega ?? Textos["SbLoValidara", r.ClienteEmpresarial.TrimEnd('.')].Value)</p>
                 @if (avisoSustitucion is not null)
                 {
                     <p data-aviso-sustitucion>@avisoSustitucion</p>
@@ -464,7 +464,7 @@
         return lista;
     }
 
-    // Por qué «Subir» no se puede pulsar, siempre con motivo: sin backend, sin archivo o con una comprobación en error.
+    // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo o con una comprobación en error.
     private string? MotivoSinSubir =>
         !Subida.Disponible ? Textos["SbNoDisponible"]
         : _exigeReabrir ? Textos["SbReabrir"]

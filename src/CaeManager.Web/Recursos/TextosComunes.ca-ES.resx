@@ -980,4 +980,22 @@
   <data name="TimelineOrigenDesconocido" xml:space="preserve">
     <value>Desconegut</value>
   </data>
+  <data name="CambiosSinCargar" xml:space="preserve">
+    <value>No s'han pogut carregar els últims canvis.</value>
+  </data>
+  <data name="CambiosSinCargarActualizar" xml:space="preserve">
+    <value>Actualitzar</value>
+  </data>
+  <data name="AccesoBloqueadoTitulo" xml:space="preserve">
+    <value>Cal actualitzar la pàgina</value>
+  </data>
+  <data name="AccesoRetiradoTitulo" xml:space="preserve">
+    <value>El teu accés ha canviat</value>
+  </data>
+  <data name="AccesoRetiradoDescripcion" xml:space="preserve">
+    <value>Actualitza la pàgina per veure el que tens disponible ara.</value>
+  </data>
+  <data name="MenuInicio" xml:space="preserve">
+    <value>Inici</value>
+  </data>
 </root>

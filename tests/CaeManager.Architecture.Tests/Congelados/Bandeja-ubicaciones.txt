@@ -135,7 +135,7 @@ src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: (nombre de 
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: Bandeja = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: CambiarPaginaBandejaAsync = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: TamanoPaginaBandeja = 3
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: bandeja = 2
+src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: bandeja = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Buzon.razor :: Bandeja = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Buzon.razor :: bandeja = 6
 src/CaeManager.Web/Features/Comunicaciones/Pages/Macros.razor :: bandeja = 5

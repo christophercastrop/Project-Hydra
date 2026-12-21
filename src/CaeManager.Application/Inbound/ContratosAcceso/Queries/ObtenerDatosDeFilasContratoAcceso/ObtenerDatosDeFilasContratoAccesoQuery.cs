@@ -71,7 +71,8 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
                 Datos = new DatosFilaContratoAccesoDto(
                     contrato.Id, empresa == null ? null : empresa.RazonSocial, empresa == null ? null : empresa.Cif,
                     centro == null || clienteEmpresarial == null ? null : centro.Nombre,
-                    centro == null || clienteEmpresarial == null ? null : clienteEmpresarial.RazonSocial)
+                    // En un Centro propio la titular es la Empresa propia, no un Cliente empresarial: no se presenta como tal.
+                    centro == null || clienteEmpresarial == null || clienteEmpresarial.EsPropia ? null : clienteEmpresarial.RazonSocial)
             };
 
         if (!request.IncluirNombresDeParticipaciones && !request.IncluirEmpresasParaBusqueda)

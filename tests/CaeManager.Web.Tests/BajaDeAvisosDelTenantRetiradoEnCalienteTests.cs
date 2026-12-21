@@ -96,7 +96,7 @@ public class BajaDeAvisosDelTenantRetiradoEnCalienteTests
         var fuente = File.ReadAllText(Path.Combine(RaizDelRepositorio(),
             "src", "CaeManager.Web", "Features", "Comunicaciones", "Pages", "Bandeja.razor.cs"));
 
-        fuente.Should().Contain("SuscripcionMensajesDelTenantActual.Abrir(Notificador, TenantActual, ",
+        fuente.Should().Contain("SuscripcionMensajesDelTenantActual.Abrir(Notificador, TenantActual, Coordinador, ",
             "con el Tenant actual inyectado, que es el que avisa de la retirada");
         fuente.Should().NotContain("Notificador.Suscribir(",
             "una suscripción directa con el Tenant del arranque seguiría recibiendo los mensajes del Tenant retirado");
@@ -109,7 +109,7 @@ public class BajaDeAvisosDelTenantRetiradoEnCalienteTests
         var notificador = new NotificadorMensajesTiempoReal(NullLogger<NotificadorMensajesTiempoReal>.Instance);
         var recibidos = new List<MensajeWhatsAppRecibidoEvent>();
 
-        using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, circuito.Tenant, Anotar(recibidos));
+        using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, circuito.Tenant, CoordinadorDePrueba.Crear().Coordinador, Anotar(recibidos));
         await notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(Beneficiario, Guid.NewGuid()));
         await notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(Origen, Guid.NewGuid()));
 
@@ -123,7 +123,7 @@ public class BajaDeAvisosDelTenantRetiradoEnCalienteTests
         var circuito = Circuito.Abrir();
         var notificador = new NotificadorMensajesTiempoReal(NullLogger<NotificadorMensajesTiempoReal>.Instance);
         var recibidos = new List<MensajeWhatsAppRecibidoEvent>();
-        using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, circuito.Tenant, Anotar(recibidos));
+        using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, circuito.Tenant, CoordinadorDePrueba.Crear().Coordinador, Anotar(recibidos));
 
         circuito.Seleccion.Invalidar();
         await notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(Beneficiario, Guid.NewGuid()));
@@ -134,12 +134,40 @@ public class BajaDeAvisosDelTenantRetiradoEnCalienteTests
     }
 
     [Fact]
+    public async Task Tras_retirar_la_seleccion_en_otro_hilo_los_avisos_siguen_llegando_en_el_idioma_de_la_pantalla()
+    {
+        var circuito = Circuito.Abrir();
+        var notificador = new NotificadorMensajesTiempoReal(NullLogger<NotificadorMensajesTiempoReal>.Instance);
+        var idiomas = new List<string>();
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, circuito.Tenant, CoordinadorDePrueba.Crear().Coordinador, _ =>
+            {
+                idiomas.Add(System.Globalization.CultureInfo.CurrentUICulture.Name);
+                return Task.CompletedTask;
+            });
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+
+            circuito.Seleccion.Invalidar();
+            await notificador.PublicarAsync(new MensajeWhatsAppRecibidoEvent(Origen, Guid.NewGuid()));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+
+        idiomas.Should().Equal("ca-ES");
+    }
+
+    [Fact]
     public async Task Un_mensaje_del_Tenant_anterior_en_vuelo_no_llega_y_nunca_hay_dos_suscripciones()
     {
         var seleccion = new SeleccionQueCambia();
         var notificador = new NotificadorQueGuardaLasSuscripciones();
         var recibidos = new List<MensajeWhatsAppRecibidoEvent>();
-        using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, seleccion, Anotar(recibidos));
+        using var suscripcion = SuscripcionMensajesDelTenantActual.Abrir(notificador, seleccion, CoordinadorDePrueba.Crear().Coordinador, Anotar(recibidos));
         var callbackDeB = notificador.Callbacks[^1];
 
         seleccion.CambiarA(OtroBeneficiario);

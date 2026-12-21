@@ -249,7 +249,7 @@ public class ObtenerEstadoTipoDocumentoQueryHandler(
         // Tolerancia tras vencer, vista desde cada Centro (VigenciaEnCentro): solo distingue «En tolerancia» de «Vencido»;
         // ninguno de los dos cuenta como al día, así que el anillo no cambia.
         var centroIds = centros.Select(c => c.Id).ToList();
-        var filasDeCentro = (await tiposDocumentoContext.TiposDocumentoCentros
+        var filasDeCentro = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
             .Where(tc => tc.TipoDocumentoId == tipoDocumentoId && centroIds.Contains(tc.CentroId))
             .ToListAsync(cancellationToken))
             .ToDictionary(tc => tc.CentroId);

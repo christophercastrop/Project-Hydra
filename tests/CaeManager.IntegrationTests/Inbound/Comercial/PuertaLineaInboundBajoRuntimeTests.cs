@@ -1,8 +1,14 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Empresas.Commands.EliminarEmpresa;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
@@ -10,6 +16,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -121,6 +128,197 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo,
             "la línea de otro Tenant no la ve la RLS ni la consulta, que filtra por el Tenant activo");
         (await ContarFilasAsync()).Should().Be((0, 0));
+    }
+
+    /// <summary>
+    /// El recorrido de una organización nueva, sin ningún Cliente empresarial: solo su Empresa propia, como la deja el alta del
+    /// Tenant (issue 748). Cada paso va por el pipeline real y bajo RLS, también la lectura del selector de Centros.
+    /// </summary>
+    [Fact]
+    public async Task Una_organizacion_solo_con_su_Empresa_propia_crea_su_primer_Centro_y_lo_usa_en_un_contrato_de_acceso()
+    {
+        var propia = new Empresa("Bodegas del Ebro S.L.", "B10380202");
+        var contratista = Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380194");
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.AddRange(propia, contratista);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = ContextoDeSiembra(_otro.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Talleres de otra organización S.L.", "B10380186"));
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false, declaraSoloInbound: true);
+        await SembrarLineaAsync(_otro.Id, dadaDeBaja: false, declaraSoloInbound: true);
+
+        var alta = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave norte", null, null, null));
+        alta.EsExitoso.Should().BeTrue(alta.EsFallido ? $"código: {alta.Error.Codigo}" : string.Empty);
+        await using (var lectura = ContextoDeSiembra(_tce.Id))
+        {
+            var centro = await lectura.Centros.IgnoreQueryFilters().SingleAsync();
+            (centro.Id, centro.TenantId, centro.ClienteId, centro.EmpresaId).Should().Be((alta.Valor, _tce.Id, propia.Id, propia.Id));
+        }
+
+        var elegible = (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerCentrosParaAltaContratoAccesoQuery()))
+            .Should().ContainSingle().Subject;
+        (elegible.Id, elegible.ClienteEmpresarialId).Should().Be((alta.Valor, propia.Id));
+        var contrato = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearContratoAccesoCommand(
+            elegible.ClienteEmpresarialId, elegible.Id, contratista.Id, DiaDeNegocio.Hoy(), null, null,
+            ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com"));
+        contrato.EsExitoso.Should().BeTrue(contrato.EsFallido ? $"código: {contrato.Error.Codigo}" : string.Empty);
+
+        var ajena = await EnviarComoAdministradorAsync(_otro.Id, [_otro.Id], new ObtenerCentrosPropiosQuery());
+        ajena.PuedeCrear.Should().BeTrue();
+        ajena.Centros.Should().BeEmpty("el Centro es de otro Tenant");
+
+        // Cumplimiento, credenciales y bitácora conservan el contrato aunque su Cliente empresarial sea la Empresa propia.
+        var entradaId = await SembrarEntradaAsync(contrato.Valor, elegible.Id, contratista.Id);
+
+        var informe = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerInformeCumplimientoInboundQuery());
+        var fila = informe!.Centros.Should().ContainSingle().Subject;
+        (fila.CentroId, fila.Centro).Should().Be((elegible.Id, "Nave norte"));
+        fila.EmpresasContratistas.Should().ContainSingle().Which.EmpresaContratistaId.Should().Be(contratista.Id);
+        (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerCredencialesContratoAccesoQuery(contrato.Valor)))
+            .Should().NotBeNull("null es la respuesta para un contrato que no se ve")
+            .And.Match<CredencialesContratoDto>(c => c.PuedeGestionar);
+        var bitacora = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerBitacoraIngresosQuery());
+        bitacora.Ingresos.Elementos.Should().ContainSingle()
+            .Which.Should().Match<IngresoBitacoraDto>(x => x.EntradaId == entradaId && x.Centro == "Nave norte");
+    }
+
+    /// <summary>
+    /// Vincula la Empresa contratista con su Tenant TEC, que es lo que cuenta en el informe de cumplimiento, y registra una
+    /// entrada de uno de sus Trabajadores en el Centro.
+    /// </summary>
+    private async Task<Guid> SembrarEntradaAsync(Guid contratoId, Guid centroId, Guid empresaContratistaId)
+    {
+        await using var contexto = ContextoDeSiembra(_tce.Id);
+        (await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == contratoId))
+            .VincularTenantContratista(_otro.Id);
+        var trabajador = Guid.NewGuid();
+        var credencial = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(_otro.Id, trabajador, "Luis Gil", "12345678Z"), _administrador, DateTime.UtcNow, serieAnterior: null);
+        contexto.CredencialesAcceso.Add(credencial);
+        await contexto.SaveChangesAsync();
+        var entrada = RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.LugarRegistroAcceso(centroId, contratoId, empresaContratistaId),
+            new RegistroAcceso.Sujeto(credencial.Id, _otro.Id, trabajador, "Luis Gil"),
+            VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, DateTime.UtcNow, _administrador, null, Guid.NewGuid());
+        contexto.RegistrosAcceso.Add(entrada);
+        await contexto.SaveChangesAsync();
+        return entrada.Id;
+    }
+
+    /// <summary>
+    /// El alta de un Centro propio y la baja de su Empresa titular esperan el mismo candado: gana la que llega antes y la otra
+    /// decide con lo que esa confirmó. Nunca quedan las dos, que sería un Centro activo con su Empresa dada de baja.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_alta_de_un_Centro_propio_y_la_baja_de_su_Empresa_a_la_vez_no_se_confirman_las_dos(bool primeroLaBaja)
+    {
+        var propia = new Empresa("Bodegas del Ebro S.L.", "B10380202");
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(propia);
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false, declaraSoloInbound: true);
+        async Task<Error?> DarDeBajaAsync()
+        {
+            var r = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new EliminarEmpresaCommand(propia.Id));
+            return r.EsFallido ? r.Error : null;
+        }
+        async Task<Error?> CrearAsync()
+        {
+            var r = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave norte", null, null, null));
+            return r.EsFallido ? r.Error : null;
+        }
+
+        await using var retencion = ContextoDeSiembra(_tce.Id);
+        await using var tx = await retencion.Database.BeginTransactionAsync();
+        var clave = CandadoEmpresaPropia.Espacio + _tce.Id;
+        await retencion.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))");
+        var pid = ((NpgsqlConnection)retencion.Database.GetDbConnection()).ProcessID;
+        var primera = primeroLaBaja ? DarDeBajaAsync() : CrearAsync();
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, primera, "la primera debe esperar el candado");
+        var segunda = primeroLaBaja ? CrearAsync() : DarDeBajaAsync();
+        await tx.CommitAsync();
+
+        (await primera).Should().BeNull("la que llega antes no encuentra nada que se lo impida");
+        (await segunda)!.Codigo.Should().Be(primeroLaBaja ? CentroPropioErrores.SinEmpresaPropia.Codigo : "Empresa.TieneCentrosPropios");
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().CountAsync()).Should().Be(primeroLaBaja ? 0 : 1);
+        (await lectura.Empresas.IgnoreQueryFilters().SingleAsync(e => e.Id == propia.Id)).EstaEliminado.Should().Be(primeroLaBaja);
+    }
+
+    /// <summary>La línea Inbound sin la declaración «solo Inbound» no basta: el Centro se vería en Outbound como el de un cliente.</summary>
+    [Fact]
+    public async Task Sin_la_declaracion_solo_Inbound_el_alta_del_Centro_propio_se_rechaza_sin_escribir()
+    {
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Bodegas del Ebro S.L.", "B10380202"));
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
+
+        var resultado = await EnviarComoAdministradorAsync(
+            _tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave norte", null, null, null));
+
+        resultado.Error.Codigo.Should().Be(CentroPropioErrores.NoDisponible.Codigo);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// No hay índice único por nombre: quien lo impide es el candado. El test lo retiene hasta que la primera alta lo espera; si el
+    /// alta no lo tomara, esa espera no se vería y la prueba fallaría ahí.
+    /// </summary>
+    [Fact]
+    public async Task Dos_altas_a_la_vez_con_el_mismo_nombre_crean_un_solo_Centro_propio()
+    {
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Bodegas del Ebro S.L.", "B10380202"));
+            await contexto.SaveChangesAsync();
+        }
+        await SembrarLineaAsync(_tce.Id, dadaDeBaja: false, declaraSoloInbound: true);
+
+        await using var retencion = ContextoDeSiembra(_tce.Id);
+        await using var tx = await retencion.Database.BeginTransactionAsync();
+        var clave = CandadoEmpresaPropia.Espacio + _tce.Id;
+        await retencion.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))");
+        var pid = ((NpgsqlConnection)retencion.Database.GetDbConnection()).ProcessID;
+        var primera = EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand("Nave 1", null, null, null));
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, primera, "la primera alta debe esperar el candado");
+        var segunda = EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new CrearCentroPropioCommand(" nave 1 ", null, null, null));
+        await tx.CommitAsync();
+        var resultados = await Task.WhenAll(primera, segunda);
+
+        resultados.Should().ContainSingle(r => r.EsExitoso);
+        resultados.Should().ContainSingle(r => r.EsFallido).Which.Error.Codigo.Should().Be(CentroPropioErrores.NombreDuplicado.Codigo);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sin_linea_Inbound_el_alta_del_Centro_propio_se_deniega_en_la_puerta()
+    {
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Bodegas del Ebro S.L.", "B10380202"));
+            await contexto.SaveChangesAsync();
+        }
+
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, [], new CrearCentroPropioCommand("Nave norte", null, null, null));
+
+        resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        (await lectura.Centros.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
 
     [Theory]
@@ -430,10 +628,11 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     /// La siembra va con la conexión de pruebas, como en <c>LineaInboundVigenteBajoRuntimeTests</c>: la única vía de escritura
     /// de la aplicación es la de cae_app_aprovisionamiento, que prueba <c>ContratarLineaInboundPorAprovisionamientoTests</c>.
     /// </summary>
-    private async Task SembrarLineaAsync(Guid tenantId, bool dadaDeBaja)
+    private async Task SembrarLineaAsync(Guid tenantId, bool dadaDeBaja, bool declaraSoloInbound = false)
     {
         var linea = ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorTalveg",
-            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, Desde, ahoraUtc: Desde);
+            TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, Desde, ahoraUtc: Desde,
+            declaraSoloInbound: declaraSoloInbound);
         if (dadaDeBaja)
             linea.Finalizar(Desde.AddDays(1), ahoraUtc: Desde.AddDays(1));
 

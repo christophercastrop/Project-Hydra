@@ -1,10 +1,13 @@
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.Configuracion.Gobierno;
 using CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
@@ -12,6 +15,7 @@ using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Trabajadores.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound;
 
@@ -43,6 +47,9 @@ public static class InboundServicios
         servicios.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
         servicios.AddSingleton(new ComponenteDeInicio(typeof(TrabajoDeHoy), Orden: 50) { AntesDelPanel = true });
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
+        servicios.AddSingleton(sp => new PanelDeWorkspace(EntidadWorkspace.ContratoAcceso, typeof(ContratoAccesoWorkspacePanel),
+            () => sp.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>()["Kicker"].Value));
+        servicios.AddSingleton(new ComponenteDeEntrada(typeof(PrimerAccesoTecGate)));
         servicios.AddSingleton(new ComponenteFichaTrabajador(typeof(PanelPerfilTrabajador)));
         return servicios;
     }

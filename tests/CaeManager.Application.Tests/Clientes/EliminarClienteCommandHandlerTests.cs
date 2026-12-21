@@ -15,7 +15,8 @@ public class EliminarClienteCommandHandlerTests
         repositorio.Agregar(cliente);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarClienteCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarClienteCommand(cliente.Id), CancellationToken.None);
 
@@ -31,7 +32,8 @@ public class EliminarClienteCommandHandlerTests
         repositorio.Agregar(cliente);
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]);
-        var handler = new EliminarClienteCommandHandler(repositorio, alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+        var handler = new EliminarClienteCommandHandler(repositorio, alcance, unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarClienteCommand(cliente.Id), CancellationToken.None);
 
@@ -49,7 +51,8 @@ public class EliminarClienteCommandHandlerTests
         repositorio.Agregar(cliente);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarClienteCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarClienteCommand(cliente.Id), CancellationToken.None);
 
@@ -64,7 +67,8 @@ public class EliminarClienteCommandHandlerTests
         var repositorio = new EmpresaRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarClienteCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(Guid.NewGuid()),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarClienteCommand(Guid.NewGuid()), CancellationToken.None);
 
@@ -82,7 +86,8 @@ public class EliminarClienteCommandHandlerTests
         repositorio.Agregar(cliente);
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EliminarClienteCommandHandler(
-            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(usuarioId: null));
+            repositorio, new AlcanceDatosServiceFalso(), unitOfWork, new CurrentUserServiceFalso(usuarioId: null),
+            CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia(), new CaeManager.Application.Common.InvalidadorAlcanceInerte());
 
         var resultado = await handler.Handle(new EliminarClienteCommand(cliente.Id), CancellationToken.None);
 
