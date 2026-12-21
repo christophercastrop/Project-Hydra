@@ -199,10 +199,7 @@
     <value>{0} requerimientos</value>
   </data>
   <data name="EstadoMotivoEsperaContratista" xml:space="preserve">
-    <value>Espera a la Empresa</value>
-  </data>
-  <data name="EstadoMotivoSinUnir" xml:space="preserve">
-    <value>Sin unir a su cuenta</value>
+    <value>Espera a la Empresa contratista</value>
   </data>
   <data name="EstadoMotivoFinSuperado" xml:space="preserve">
     <value>Fin superado sin cerrar</value>

@@ -115,7 +115,7 @@ public partial class ContratosAccesoPantallasTests
         var pendiente = EstadoDe(cut, "Pendiente de confirmar");
         pendiente.Correcto.Should().BeFalse();
         pendiente.Tono.Should().Be(TonoBadge.Advertencia);
-        pendiente.Motivo.Should().Be("Espera a la Empresa");
+        pendiente.Motivo.Should().Be("Espera a la Empresa contratista");
         EstadoDe(cut, "Activo").Motivo.Should().BeNull();
         var suspendido = EstadoDe(cut, "Suspendido");
         suspendido.Tono.Should().Be(TonoBadge.Advertencia);
@@ -136,14 +136,14 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
-    public void Un_contrato_Pendiente_sin_vincular_dice_que_falta_unirlo_y_no_que_espera_a_la_Empresa()
+    public void Un_contrato_Pendiente_sin_vincular_dice_que_esta_sin_vincular_y_no_que_espera_a_la_Empresa_contratista()
     {
         Preparar(ContratoNuevo(EstadoContratoAcceso.PendienteDeConfirmar, vinculado: false));
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
-        EstadoDe(cut, "Pendiente de confirmar").Motivo.Should().Be("Sin unir a su cuenta");
-        cut.Find("td.col-estado .estado-fila-motivo").TextContent.Should().Be("Sin unir a su cuenta");
+        EstadoDe(cut, "Pendiente de confirmar").Motivo.Should().Be("Sin vincular");
+        cut.Find("td.col-estado .estado-fila-motivo").TextContent.Should().Be("Sin vincular");
     }
 
     [Theory]
@@ -183,7 +183,7 @@ public partial class ContratosAccesoPantallasTests
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
-        EstadoDe(cut, "Pendiente de confirmar").Motivo.Should().Be("Espera a la Empresa");
+        EstadoDe(cut, "Pendiente de confirmar").Motivo.Should().Be("Espera a la Empresa contratista");
         cut.Find("tbody tr").QuerySelectorAll("td").Last().TextContent.Should().NotContain("Editar").And.NotContain("Renovar");
     }
 }

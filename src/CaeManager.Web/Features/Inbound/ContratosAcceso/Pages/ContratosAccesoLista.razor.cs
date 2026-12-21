@@ -218,7 +218,7 @@ public partial class ContratosAccesoLista
     // no hay motivo.
     private string? MotivoDelEstado(ContratoAccesoDto c) => c.Estado switch
     {
-        EstadoContratoAcceso.PendienteDeConfirmar => Textos[c.Vinculado ? "EstadoMotivoEsperaContratista" : "EstadoMotivoSinUnir"].Value,
+        EstadoContratoAcceso.PendienteDeConfirmar => Textos[c.Vinculado ? "EstadoMotivoEsperaContratista" : "VincSinVincular"].Value,
         EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido when c.VencidoSinCierre => Textos["EstadoMotivoFinSuperado"].Value,
         _ => null,
     };
