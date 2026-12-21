@@ -5,11 +5,7 @@
 @implements IDisposable
 @inject IStringLocalizer<TextosValidacionInbound> Textos
 
-@if (Lista.Fila(EntidadId) is not { } documento)
-{
-    <PanelNoEncontrado />
-}
-else
+@if (Lista.Fila(EntidadId) is { } documento)
 {
     <div class="workspace-cabecera-entidad">
         <h2 class="workspace-titulo-entidad">@documento.Requerimiento</h2>
@@ -38,4 +34,16 @@ else
         </CampoInfo>
     </div>
     <Boton Variante="VarianteBoton.Primario" OnClick="Revisar">@Textos["VistaRapidaRevisar"]</Boton>
+}
+else if (!EnLaLista)
+{
+    <p role="status" data-vista-sin-documento="sin-lista">@Textos["VistaRapidaSinLista"]</p>
+}
+else if (!Lista.Publicada)
+{
+    <EstadoCargando Filas="4" />
+}
+else
+{
+    <p role="status" data-vista-sin-documento="fuera-de-la-lista">@Textos["VistaRapidaFueraDeLaLista"]</p>
 }

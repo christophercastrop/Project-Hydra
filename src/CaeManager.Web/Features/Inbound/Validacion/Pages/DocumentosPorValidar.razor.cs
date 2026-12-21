@@ -29,6 +29,8 @@ public partial class DocumentosPorValidar : IDisposable
     private int _numeroPagina = 1;
     private int _tamanoPagina = 20;
     private CancellationTokenSource? _lecturaCola;
+    // Sube al retirarse la selección de Tenant, en el hilo que la retira.
+    private int _retiradas;
     private bool _cargando = true;
     private bool _desechada;
     private bool _noDisponible;
@@ -145,12 +147,16 @@ public partial class DocumentosPorValidar : IDisposable
         SoltarLoLeido();
     }
 
-    // Llega en el hilo de quien retira la selección: la Vista rápida se queda sin filas aquí mismo, sin esperar al turno de la lista.
+    // Llega en el hilo de quien retira la selección: la lectura en curso se invalida y la Vista rápida se queda sin filas aquí mismo,
+    // sin esperar al turno de la lista (una continuación ya encolada iría por delante).
     private void AlRetirarSeleccion(Guid tenantId)
     {
+        Interlocked.Increment(ref _retiradas);
         EnPantalla.Vaciar();
         _ = InvokeAsync(() =>
         {
+            // Desechada entre medias: volver a publicar haría creer a la Vista rápida que la siguiente lista ya habló.
+            if (_desechada) return;
             SoltarLoLeido();
             StateHasChanged();
         });
@@ -180,12 +186,21 @@ public partial class DocumentosPorValidar : IDisposable
         if (_desechada) return;
         _lecturaCola?.Cancel();
         using var lectura = _lecturaCola = new CancellationTokenSource();
+        var retiradas = _retiradas;
         _cargando = true;
         _error = false;
         try
         {
             var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, Filtros, _agrupar), lectura.Token);
+            // Cancelada: otra lectura, un cambio de filtro o el desecho ya mandan sobre la pantalla.
             if (lectura.IsCancellationRequested) return;
+            if (retiradas != _retiradas)
+            {
+                // Se suelta aquí y no solo en el turno encolado: entre medias no puede pintarse «ni cargando, ni cola, ni error».
+                SoltarLoLeido();
+                return;
+            }
+
             _noDisponible = !respuesta.Disponible;
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
             _error = respuesta.Disponible && respuesta.Valor is null;
@@ -199,9 +214,16 @@ public partial class DocumentosPorValidar : IDisposable
         {
             if (!lectura.IsCancellationRequested)
             {
-                _cola = null;
-                _error = true;
-                PublicarEnPantalla();
+                if (retiradas != _retiradas)
+                {
+                    SoltarLoLeido();
+                }
+                else
+                {
+                    _cola = null;
+                    _error = true;
+                    PublicarEnPantalla();
+                }
             }
         }
         finally
@@ -249,7 +271,7 @@ public partial class DocumentosPorValidar : IDisposable
         Workspace.OnCambio -= AlCambiarVistaRapida;
         if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
         _lecturaCola?.Cancel();
-        EnPantalla.Vaciar();
+        EnPantalla.Retirar();
     }
 
     private Task LimpiarFiltros() => Cambiar(() =>

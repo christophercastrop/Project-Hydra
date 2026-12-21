@@ -720,4 +720,10 @@
   <data name="VistaRapidaRevisar" xml:space="preserve">
     <value>Revisar documento</value>
   </data>
+  <data name="VistaRapidaFueraDeLaLista" xml:space="preserve">
+    <value>Este documento ya no está en la lista que ves.</value>
+  </data>
+  <data name="VistaRapidaSinLista" xml:space="preserve">
+    <value>Abre «Documentos por validar» para ver este documento.</value>
+  </data>
 </root>

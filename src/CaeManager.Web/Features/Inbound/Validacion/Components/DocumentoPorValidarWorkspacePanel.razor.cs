@@ -4,9 +4,10 @@ namespace CaeManager.Web.Features.Inbound.Validacion.Components;
 
 /// <summary>
 /// Vista rápida de un documento por validar. No lee del backend: pinta la fila que la lista «Documentos por validar» tiene cargada
-/// (<see cref="FilasPorValidarEnPantalla"/>). Si la lista no la tiene (enlace directo, recarga, documento que salió de la cola o se
-/// quedó fuera de la página o del filtro, otra pantalla), el documento no se encuentra. El original solo se abre en la pantalla de
-/// validación, donde abrirlo deja traza en la Empresa contratista y anota la descarga que exige el veredicto.
+/// (<see cref="FilasPorValidarEnPantalla"/>). Hasta que la lista publica (enlace directo, recarga) se está cargando; si publicó y no
+/// lo tiene (salió de la cola o se quedó fuera de la página o del filtro), lo dice; en otra pantalla no hay lista que esperar. El panel
+/// no se cierra solo. El original solo se abre en la pantalla de validación, donde abrirlo deja traza en la Empresa contratista y anota
+/// la descarga que exige el veredicto.
 /// </summary>
 public partial class DocumentoPorValidarWorkspacePanel
 {
@@ -17,6 +18,10 @@ public partial class DocumentoPorValidarWorkspacePanel
     [Inject] private FilasPorValidarEnPantalla Lista { get; set; } = default!;
     [Inject] private ColaEnCursoValidacion ColaEnCurso { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
+
+    // La lista y el panel se montan por separado y sin orden fijo: que se vaya a publicar se sabe por la ruta, no por quién llegó antes.
+    private bool EnLaLista => Navegacion.ToBaseRelativePath(Navegacion.Uri).Split('?', '#')[0].TrimEnd('/')
+        .Equals("inbound/validacion", StringComparison.OrdinalIgnoreCase);
 
     protected override void OnInitialized() => Lista.Cambiaron += AlCambiarLaLista;
 

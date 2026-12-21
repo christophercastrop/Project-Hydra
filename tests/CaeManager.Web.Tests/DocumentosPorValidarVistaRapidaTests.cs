@@ -8,7 +8,6 @@ using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using FluentAssertions;
-using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
@@ -37,10 +36,10 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         Services.AddScoped<FilasPorValidarEnPantalla>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<ITenantActual>(_seleccion);
-        // Solo lo usa PanelNoEncontrado para nombrar la empresa activa en su toast, y admite que falle.
-        Services.AddSingleton<IMediator, MediadorSinRespuesta>();
         Services.AddSingleton<TimeProvider>(new RelojConPlazos());
     }
+
+    private void Navegar(string ruta) => Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);
 
     private ContextWorkspaceService Workspace => Services.GetRequiredService<ContextWorkspaceService>();
 
@@ -55,7 +54,19 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     private void ConCola(params DocumentoPorValidar[] documentos) =>
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(new(documentos, HechosHoy: 0, TopeLote: 25, MuestraUnoDeCada: 5));
 
-    private IRenderedComponent<DocumentosPorValidar> Lista() => Render<DocumentosPorValidar>();
+    private IRenderedComponent<DocumentosPorValidar> Lista()
+    {
+        Navegar("inbound/validacion");
+        return Render<DocumentosPorValidar>();
+    }
+
+    // En un hilo propio: un Task.Run esperado puede ejecutarse en el mismo hilo y entonces no encola nada.
+    private static void DesdeOtroHilo(Action accion)
+    {
+        var hilo = new Thread(() => accion());
+        hilo.Start();
+        hilo.Join();
+    }
 
     private IRenderedComponent<DocumentoPorValidarWorkspacePanel> Panel(Guid id) =>
         Render<DocumentoPorValidarWorkspacePanel>(p => p.Add(c => c.EntidadId, id).Add(c => c.PestanaActiva, "informacion"));
@@ -64,11 +75,19 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     private static Task RecargarAsync(IRenderedComponent<DocumentosPorValidar> lista) =>
         lista.InvokeAsync(() => lista.FindComponent<PaginadorSimple>().Instance.TamanoPaginaChanged.InvokeAsync(50));
 
-    private static void SinDocumento(IRenderedComponent<DocumentoPorValidarWorkspacePanel> panel)
+    private static void SinDocumento(IRenderedComponent<DocumentoPorValidarWorkspacePanel> panel, string motivo = "fuera-de-la-lista")
     {
-        panel.FindAll("[data-panel-no-encontrado]").Should().ContainSingle();
+        panel.Find("[data-vista-sin-documento]").GetAttribute("data-vista-sin-documento").Should().Be(motivo);
         panel.FindAll("[data-pieza=vista-datos]").Should().BeEmpty();
         panel.FindAll("button").Should().BeEmpty();
+        panel.FindComponents<EstadoCargando>().Should().BeEmpty();
+    }
+
+    private static void Cargando(IRenderedComponent<DocumentoPorValidarWorkspacePanel> panel)
+    {
+        panel.FindComponents<EstadoCargando>().Should().ContainSingle();
+        panel.FindAll("[data-vista-sin-documento]").Should().BeEmpty();
+        panel.FindAll("[data-pieza=vista-datos]").Should().BeEmpty();
     }
 
     // ---------------------------------------------------------------- La fila
@@ -236,14 +255,50 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     }
 
     [Fact]
-    public void Un_enlace_directo_sin_la_lista_no_encuentra_el_documento_ni_lo_pide()
+    public async Task Con_un_enlace_a_la_lista_el_panel_sigue_abierto_y_carga_hasta_que_la_lista_publica()
     {
+        Navegar($"inbound/validacion?ctx=DocumentoPorValidar:{IdA}:informacion");
         ConCola(Fila(IdA));
+        await Workspace.AbrirAsync(EntidadWorkspace.DocumentoPorValidar, IdA, "Documento por validar", "informacion");
+
+        var panel = Panel(IdA);
+
+        Cargando(panel);
+        Workspace.EstaAbierto.Should().BeTrue("que la lista no haya publicado todavía no es que el documento no esté");
+        _servicio.Llamadas.Should().BeEmpty("el panel no pide nada");
+
+        Lista();
+
+        panel.WaitForAssertion(() => panel.Markup.Should().Contain("Ana Pérez"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("inbound/contratos")]
+    [InlineData("inbound/validacion/00000000-0000-0000-0000-00000000000b")]
+    public void En_una_pantalla_sin_la_lista_no_se_queda_cargando(string ruta)
+    {
+        Navegar(ruta);
+
+        var panel = Panel(IdA);
+
+        SinDocumento(panel, "sin-lista");
+        panel.Markup.Should().Contain("Abre «Documentos por validar» para ver este documento.");
+        _servicio.Llamadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_lista_publico_y_no_lo_tiene_lo_dice_sin_cerrar_el_panel()
+    {
+        ConCola(Fila(IdB, "Luis Gil"));
+        await Workspace.AbrirAsync(EntidadWorkspace.DocumentoPorValidar, IdA, "Documento por validar", "informacion");
+        Lista();
 
         var panel = Panel(IdA);
 
         SinDocumento(panel);
-        _servicio.Llamadas.Should().BeEmpty();
+        panel.Markup.Should().Contain("Este documento ya no está en la lista que ves.").And.NotContain("empresa");
+        Workspace.EstaAbierto.Should().BeTrue();
     }
 
     [Fact]
@@ -317,6 +372,123 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
 
         await lista.InvokeAsync(lista.Instance.Dispose);
 
+        // La lista que se monte después aún no ha publicado: no se da el documento por ausente.
+        panel.WaitForAssertion(() => Cargando(panel));
+        Services.GetRequiredService<FilasPorValidarEnPantalla>().Cola.Should().BeEmpty();
+    }
+
+    // ---------------------------------------------------------------- Lecturas en vuelo
+
+    [Fact]
+    public async Task Una_lectura_que_llega_tras_cambiar_de_rol_no_publica_nada()
+    {
+        var rol = new RolCambiante();
+        Services.AddScoped<AuthenticationStateProvider>(_ => rol);
+        Services.AddCascadingAuthenticationState();
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var panel = Panel(IdA);
+        var retenida = _servicio.Retener();
+        var recarga = RecargarAsync(lista);
+
+        await lista.InvokeAsync(() => rol.Cambiar("Consulta"));
+        retenida.SetResult();
+        await recarga;
+
+        NadaALaVista(lista, panel);
+    }
+
+    [Fact]
+    public async Task Una_lectura_que_llega_tras_retirarse_la_seleccion_de_Tenant_no_publica_nada()
+    {
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var panel = Panel(IdA);
+        var retenida = _servicio.Retener();
+        var recarga = RecargarAsync(lista);
+
+        await lista.InvokeAsync(_seleccion.Retirar);
+        retenida.SetResult();
+        await recarga;
+
+        NadaALaVista(lista, panel);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_continuacion_ya_encolada_al_retirarse_la_seleccion_no_publica_las_filas_anteriores(bool recargando)
+    {
+        ConCola(Fila(IdA));
+        var retenida = recargando ? null : _servicio.Retener();
+        var lista = Lista();
+        var panel = Panel(IdA);
+        var recarga = Task.CompletedTask;
+        if (recargando)
+        {
+            retenida = _servicio.Retener();
+            recarga = RecargarAsync(lista);
+        }
+
+        var filas = Services.GetRequiredService<FilasPorValidarEnPantalla>();
+        var publicoFilas = false;
+        filas.Cambiaron += () => publicoFilas |= filas.Fila(IdA) is not null;
+
+        // Con el turno de la lista ocupado, la respuesta se encola por delante de lo que encole la retirada, que llega de otro hilo.
+        await lista.InvokeAsync(() => DesdeOtroHilo(() =>
+        {
+            retenida!.SetResult();
+            _seleccion.Retirar();
+        }));
+        await recarga;
+
+        NadaALaVista(lista, panel);
+        publicoFilas.Should().BeFalse("la lectura se invalida en el hilo que retira la selección");
+    }
+
+    [Fact]
+    public async Task Una_retirada_encolada_no_vuelve_a_publicar_por_una_lista_ya_desechada()
+    {
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var filas = Services.GetRequiredService<FilasPorValidarEnPantalla>();
+
+        await lista.InvokeAsync(() =>
+        {
+            DesdeOtroHilo(_seleccion.Retirar);
+            lista.Instance.Dispose();
+        });
+        await lista.InvokeAsync(() => { });
+
+        filas.Publicada.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Una_lectura_retirada_que_llega_tarde_no_cancela_el_Reintentar_posterior()
+    {
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var antigua = _servicio.Retener();
+        var recarga = RecargarAsync(lista);
+        await lista.InvokeAsync(_seleccion.Retirar);
+
+        var nueva = _servicio.Retener();
+        var reintento = lista.InvokeAsync(() => lista.Find("button.boton-secundario").ClickAsync(new MouseEventArgs()));
+        antigua.SetResult();
+        await recarga;
+        nueva.SetResult();
+        await reintento;
+
+        lista.WaitForAssertion(() => lista.Markup.Should().Contain("Ana Pérez"));
+    }
+
+    private void NadaALaVista(IRenderedComponent<DocumentosPorValidar> lista, IRenderedComponent<DocumentoPorValidarWorkspacePanel> panel)
+    {
+        lista.WaitForAssertion(() =>
+        {
+            lista.Markup.Should().NotContain("Ana Pérez").And.Contain("Reintentar");
+            lista.FindAll("tr[data-documento]").Should().BeEmpty();
+        });
         panel.WaitForAssertion(() => SinDocumento(panel));
         Services.GetRequiredService<FilasPorValidarEnPantalla>().Cola.Should().BeEmpty();
     }
@@ -388,7 +560,8 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         var propios = new System.Resources.ResourceManager(typeof(TextosValidacionInbound)).GetResourceSet(
             cultura == "es-ES" ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo(cultura), createIfNotExists: true, tryParents: false)!;
 
-        foreach (var clave in (string[])["VistaRapida", "VistaRapidaAria", "VistaRapidaDocumento", "VistaRapidaRevisar"])
+        foreach (var clave in (string[])["VistaRapida", "VistaRapidaAria", "VistaRapidaDocumento", "VistaRapidaRevisar",
+            "VistaRapidaFueraDeLaLista", "VistaRapidaSinLista"])
             propios.GetString(clave).Should().NotBeNullOrWhiteSpace($"falta {clave} en {cultura}");
     }
 
@@ -397,14 +570,24 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         public RespuestaValidacion<ColaValidacion> Cola { get; set; } = RespuestaValidacion<ColaValidacion>.NoDisponible;
         public bool Lanza { get; set; }
         public List<string> Llamadas { get; } = [];
+        private TaskCompletionSource? _retenida;
 
-        public Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default)
+        /// <summary>La siguiente lectura no responde hasta completar lo devuelto, y responde aunque la hayan cancelado.</summary>
+        public TaskCompletionSource Retener() => _retenida = new TaskCompletionSource();
+
+        public async Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("cola");
+            if (_retenida is { } retenida)
+            {
+                _retenida = null;
+                await retenida.Task;
+            }
+
             if (Lanza) throw new InvalidOperationException();
-            return Task.FromResult(Cola.Valor is { } cola
+            return Cola.Valor is { } cola
                 ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), DateTimeOffset.UtcNow))
-                : Cola);
+                : Cola;
         }
 
         private T Ajena<T>(string nombre, T respuesta)
@@ -459,16 +642,5 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
             TenantId = Guid.NewGuid();
             TenantSeleccionadoRetirado?.Invoke(Seleccionado);
         }
-    }
-
-    private sealed class MediadorSinRespuesta : IMediator
-    {
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
-        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task Publish(object notification, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => throw new NotSupportedException();
     }
 }
