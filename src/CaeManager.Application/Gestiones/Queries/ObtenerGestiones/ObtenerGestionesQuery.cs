@@ -9,15 +9,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
 
+/// <param name="GestionId">Solo esa Gestión, con el mismo alcance que el listado.</param>
+/// <param name="MensajeOrigenIds">Solo las nacidas de esos mensajes.</param>
 [AreaDelEncargo("Gestiones")]
 public record ObtenerGestionesQuery(
     string? Busqueda, EstadoGestion? Estado, Guid? TrabajadorId, int Pagina = 1, int TamanoPagina = 20,
-    string? OrdenarPor = null, bool Descendente = false, bool ConRecuentosPorEstado = false)
+    string? OrdenarPor = null, bool Descendente = false, bool ConRecuentosPorEstado = false,
+    Guid? GestionId = null, IReadOnlyList<Guid>? MensajeOrigenIds = null)
     : IRequest<ResultadoPaginado<GestionListaDto>>;
 
 public record GestionListaDto(
     Guid Id, Guid TrabajadorId, string TrabajadorNombre, Guid CentroId, string CentroNombre,
-    Guid TipoDocumentoId, string TipoDocumentoNombre, EstadoGestion Estado, DateTime CreadoEnUtc);
+    Guid TipoDocumentoId, string TipoDocumentoNombre, EstadoGestion Estado, DateTime CreadoEnUtc,
+    Guid? MensajeOrigenId = null, bool CentroSinGestionCae = false);
 
 public class ObtenerGestionesQueryHandler(
     IGestionesQueryContext gestionesContext, ITrabajadoresQueryContext trabajadoresContext,
@@ -40,6 +44,12 @@ public class ObtenerGestionesQueryHandler(
 
         if (request.TrabajadorId is not null)
             consulta = consulta.Where(x => x.gestion.TrabajadorId == request.TrabajadorId);
+
+        if (request.GestionId is { } gestionId)
+            consulta = consulta.Where(x => x.gestion.Id == gestionId);
+
+        if (request.MensajeOrigenIds is { } mensajeIds)
+            consulta = consulta.Where(x => x.gestion.MensajeOrigenId != null && mensajeIds.Contains(x.gestion.MensajeOrigenId.Value));
 
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
         {
@@ -102,7 +112,8 @@ public class ObtenerGestionesQueryHandler(
             .Select(x => new GestionListaDto(
                 x.gestion.Id, x.trabajador.Id, x.trabajador.Nombre + " " + x.trabajador.Apellidos,
                 x.centro.Id, x.centro.Nombre, x.tipoDocumento.Id, x.tipoDocumento.Nombre,
-                x.gestion.Estado, x.gestion.CreadoEnUtc))
+                x.gestion.Estado, x.gestion.CreadoEnUtc, x.gestion.MensajeOrigenId,
+                x.centro.GestionCae == Domain.Centros.ModalidadGestionCae.SinGestionCae))
             .ToListAsync(cancellationToken);
 
         return new ResultadoPaginado<GestionListaDto>(elementos, total, request.Pagina, request.TamanoPagina)

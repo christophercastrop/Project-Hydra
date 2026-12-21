@@ -103,7 +103,7 @@ public record DocumentoCitadoDetalleDto(
     NivelConfianzaDocumentoCitado Nivel);
 
 /// <summary>Una Visita creada desde el hilo, sin cancelar y de un Centro visible para quien consulta.</summary>
-public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin);
+public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, Guid CentroId = default);
 
 /// <param name="EstadoDesdeUtc">Desde cuándo está el hilo en <paramref name="Estado"/>: con él se dice desde cuándo se espera.</param>
 /// <param name="Visitas">Por fecha de entrada. Vacía para el Tenant solo Inbound (D6=a), al que no se le proyectan Visitas.</param>
@@ -537,7 +537,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var visitasDelHilo = visitas.Values
             .Where(v => !v.EstaCancelada && nombresCentroVisita.ContainsKey(v.CentroId))
             .OrderBy(v => v.FechaInicio).ThenBy(v => v.Id)
-            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentroVisita[v.CentroId], v.FechaInicio, v.FechaFin))
+            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentroVisita[v.CentroId], v.FechaInicio, v.FechaFin, v.CentroId))
             .ToList();
 
         var eventos = eventosCrudos.Select(e =>
