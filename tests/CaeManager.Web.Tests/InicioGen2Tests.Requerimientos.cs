@@ -87,7 +87,8 @@ public partial class InicioGen2Tests
         var rechazo = new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, "Falta la firma.", DateTime.UtcNow, Guid.NewGuid(), incompleto);
         var fila = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", true, veredicto: sustituta
             ? new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, DateTime.UtcNow, Guid.NewGuid()) : rechazo)
-            with { RechazoSustituta = sustituta ? rechazo : null };
+            with
+        { RechazoSustituta = sustituta ? rechazo : null };
 
         var enlace = ConRequerimientos([fila]).FindAll(EnlacesRequerimientos).Single();
         enlace.TextContent.Should().Contain("Formación").And.Contain("Ana").And.Contain(estado).And.Contain("Falta la firma.");
