@@ -76,7 +76,7 @@
     <value>Abrir conversación</value>
   </data>
   <data name="Visita360VerConversacionDe" xml:space="preserve">
-    <value>Abrir la conversación en la que se pidió la visita a {0}</value>
+    <value>Abrir conversación de la visita a {0}</value>
   </data>
   <data name="ColumnaDocumentacion" xml:space="preserve">
     <value>Documentación</value>

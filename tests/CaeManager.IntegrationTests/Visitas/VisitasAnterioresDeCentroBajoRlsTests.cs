@@ -143,6 +143,8 @@ public class VisitasAnterioresDeCentroBajoRlsTests : IAsyncLifetime
 
         // Control del instrumento: la Visita y su hilo existen; sin el filtro global de EF solo RLS puede ocultarlos.
         (await _propietario.Visitas.IgnoreQueryFilters().CountAsync(v => v.Id == visitaAjena && v.ConversacionOrigenId == ajeno)).Should().Be(1);
+        (await _propietario.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == ajeno && c.TenantId == _tenantAjeno)).Should().Be(1,
+            "sin clave foránea, una referencia huérfana también daría cero filas sin probar RLS");
         await using var runtime = CrearRuntime();
         (await runtime.Visitas.IgnoreQueryFilters().CountAsync(v => v.Id == visitaAjena)).Should().Be(0);
         (await runtime.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == ajeno)).Should().Be(0);

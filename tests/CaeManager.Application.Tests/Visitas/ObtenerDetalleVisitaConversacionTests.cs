@@ -194,7 +194,7 @@ public class ObtenerDetalleVisitaConversacionTests
     }
 
     [Fact]
-    public async Task Con_dos_destinos_a_la_vez_al_llegar_al_tope_o_con_el_destino_eliminado_no_enlaza_ningun_hilo()
+    public async Task Con_dos_destinos_a_la_vez_o_con_el_destino_eliminado_no_enlaza_ningun_hilo()
     {
         var escenario = new Escenario();
         var (a, b, c) = (escenario.Hilo(), escenario.Hilo(), escenario.Hilo());
@@ -210,10 +210,62 @@ public class ObtenerDetalleVisitaConversacionTests
         escenario.Comunicaciones.ListaConversaciones.Remove(b);
         (await escenario.ConversacionAsync(visita)).Should().BeNull("ni el eliminado ni el de origen, que ya no tiene los mensajes");
 
-        escenario.Comunicaciones.ListaEventosConversacion.Clear();
-        var hilos = Enumerable.Range(0, ConversacionAbribleDeVisita.MaximoVinculos).Select(_ => escenario.Hilo()).Prepend(a).ToList();
-        for (var i = 0; i < ConversacionAbribleDeVisita.MaximoVinculos; i++)
-            escenario.Vincular(hilos[i], hilos[i + 1], fecha.AddMinutes(i));
-        (await escenario.ConversacionAsync(visita)).Should().BeNull("al llegar al tope no se sabe si el hilo se volvió a vincular");
+    }
+
+    /// <summary>Cifras fijas, no la constante: subir el tope sin decidirlo tiene que romper esta prueba.</summary>
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    [InlineData(6, false)]
+    public async Task Al_llegar_a_cinco_vinculos_seguidos_no_enlaza_ningun_hilo(int vinculos, bool enlaza)
+    {
+        var escenario = new Escenario();
+        var hilos = Enumerable.Range(0, vinculos + 1).Select(_ => escenario.Hilo()).ToList();
+        var visita = escenario.Visita(hilos[0]);
+        for (var i = 0; i < vinculos; i++)
+            escenario.Vincular(hilos[i], hilos[i + 1], DateTime.UtcNow.AddMinutes(i + 1));
+
+        (await escenario.ConversacionAsync(visita)).Should().Be(enlaza ? hilos[^1].Id : null);
+    }
+
+    /// <summary>A se vinculó a B, se reabrió y se vinculó a C; se registran en orden inverso: decide la fecha, no el orden.</summary>
+    [Fact]
+    public async Task De_dos_vinculos_posteriores_cuenta_el_primero_por_fecha()
+    {
+        var escenario = new Escenario();
+        var (a, b, c) = (escenario.Hilo(), escenario.Hilo(), escenario.Hilo());
+        var visita = escenario.Visita(a);
+        var fecha = DateTime.UtcNow.AddMinutes(10);
+
+        escenario.Vincular(a, c, fecha.AddMinutes(10));
+        escenario.Vincular(a, b, fecha);
+
+        (await escenario.ConversacionAsync(visita)).Should().Be(b.Id);
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_vinculo_a_otro_decide_la_visibilidad_del_destino()
+    {
+        var escenario = new Escenario();
+        var enCartera = Guid.NewGuid();
+        var origen = escenario.Hilo(enCartera);
+        var destinoAjeno = escenario.Hilo();
+        var visita = escenario.Visita(origen);
+        escenario.Vincular(origen, destinoAjeno, DateTime.UtcNow.AddMinutes(1));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [enCartera],
+            centroIdsVisibles: [escenario.CentroId], centroIdsParaGestion: [escenario.CentroId]);
+
+        (await escenario.ConversacionAsync(visita, alcance)).Should().BeNull(
+            "el origen es visible, pero sus mensajes están en un hilo fuera de la cartera");
+    }
+
+    [Fact]
+    public async Task Un_hilo_cuya_conexion_ya_no_existe_no_se_enlaza()
+    {
+        var escenario = new Escenario();
+        var hilo = Conversacion.CrearWhatsApp("+34600000000", Guid.NewGuid(), Guid.NewGuid(), null);
+        escenario.Comunicaciones.ListaConversaciones.Add(hilo);
+
+        (await escenario.ConversacionAsync(escenario.Visita(hilo))).Should().BeNull("la conexión por la que entró no existe");
     }
 }

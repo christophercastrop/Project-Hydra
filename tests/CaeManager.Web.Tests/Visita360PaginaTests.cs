@@ -274,7 +274,8 @@ public partial class Visita360PaginaTests : BunitContext
         var enlace = conHilo.Find(".visita360-conversacion-origen a");
         enlace.GetAttribute("href").Should().Be($"/comunicaciones?conversacion={conversacion}");
         enlace.TextContent.Should().Be("Abrir conversación");
-        enlace.GetAttribute("aria-label").Should().Contain("Sede Sevilla");
+        enlace.GetAttribute("aria-label").Should().StartWith("Abrir conversación", "el nombre accesible empieza por el texto visible")
+            .And.Contain("Sede Sevilla");
 
         var otra = Guid.NewGuid();
         mediador.Detalles[otra] = Detalle(id: otra);
