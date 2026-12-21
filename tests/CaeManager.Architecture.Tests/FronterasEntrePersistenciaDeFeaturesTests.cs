@@ -431,6 +431,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.ObtenerConversacionesQueryHandler", "IGestionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesQueryHandler", "IIntegracionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesQueryHandler", "IVisitasQueryContext"),
+        ("Comunicaciones.ObtenerConversacionesDeCentroQueryHandler", "ICentrosQueryContext"),
+        ("Comunicaciones.ObtenerConversacionesDeCentroQueryHandler", "IGestionesQueryContext"),
+        ("Comunicaciones.ObtenerConversacionesDeCentroQueryHandler", "IIntegracionesQueryContext"),
+        ("Comunicaciones.ObtenerConversacionesDeCentroQueryHandler", "IVisitasQueryContext"),
         // Vista unificada entre Tenants (D-6 b, R-3, 2026-11-20): el buzón de cada fila y la regla del buzón personal
         // (Integraciones), y el conjunto de la vista y su re-comprobación por Tenant (Operaciones y Tenants).
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IIntegracionesQueryContext"),

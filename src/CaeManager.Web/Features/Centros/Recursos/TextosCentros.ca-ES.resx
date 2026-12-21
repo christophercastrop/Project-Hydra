@@ -1029,4 +1029,10 @@
   <data name="AliasRecordado" xml:space="preserve">
     <value>Recordarem «{0}» com a nom d'aquest Centre.</value>
   </data>
+  <data name="PestanaConversaciones" xml:space="preserve"><value>Converses</value></data>
+  <data name="ConversacionesAlcance360" xml:space="preserve"><value>Nomès hi apareixen les converses vinculades a aquest Centre que pots obrir. Una conversa sense vincular no hi apareix.</value></data>
+  <data name="ConversacionesVacio360" xml:space="preserve"><value>Sense converses vinculades</value></data>
+  <data name="ConversacionesError360" xml:space="preserve"><value>No s'han pogut carregar les converses</value></data>
+  <data name="ConversacionUltimoMensaje360" xml:space="preserve"><value>#{0} · darrer missatge {1}</value></data>
+  <data name="ConversacionesRecortadas360" xml:space="preserve"><value>Es mostren les {0} mès recents.</value></data>
 </root>

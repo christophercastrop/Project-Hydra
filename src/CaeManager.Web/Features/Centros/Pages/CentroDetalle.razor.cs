@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using CaeManager.Web.Features.Documentos;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionEmpresasDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Domain.Documentos;
@@ -71,6 +72,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     private const string PestanaVisitas = "visitas";
     private const string PestanaFicha = "ficha";
     private const string PestanaHistorial = "historial";
+    private const string PestanaConversaciones = "conversaciones";
 
     private bool HayAccesoFicha => _detalle is { } d &&
         (!string.IsNullOrWhiteSpace(d.Direccion) || d.FichaVisible &&
@@ -185,9 +187,15 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         {
             Contador = _visitas.Count > 0 ? new ContadorPestana(_visitas.Count, Textos["VisitasProgramadas360"]) : null
         },
+        .. HayPestanaConversaciones
+            ? [new PestanaDefinicion(PestanaConversaciones, Textos["PestanaConversaciones"])]
+            : Array.Empty<PestanaDefinicion>(),
         new(PestanaFicha, Textos["PestanaFicha"]),
         new(PestanaHistorial, Textos["PestanaHistorial"])
     ];
+
+    /// <summary>La pestaña se ofrece cuando la consulta da la lectura (no es null) o cuando falló para alguien del equipo, para poder reintentar.</summary>
+    private bool HayPestanaConversaciones => _conversaciones is not null || (_errorConversaciones && _detalle?.NotaInternaVisible == true);
 
     private async Task CambiarPestana(string pestana)
     {
@@ -201,6 +209,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     private CentroListaDto? _resumen;
     private IReadOnlyList<VisitaResumenDto> _visitas = [];
     private IReadOnlyList<CanalGestionResumenDto> _canales = [];
+    /// <summary><c>null</c>: quien consulta no tiene esta lectura (ver <see cref="ObtenerConversacionesDeCentroQuery"/>).</summary>
+    private IReadOnlyList<ConversacionDeCentroDto>? _conversaciones;
+    private bool _errorConversaciones;
     private int _documentosPorReclamar;
 
     /// <summary>
@@ -317,7 +328,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         if (!string.Equals(_pestanaDeLaUrl, Pestana, StringComparison.Ordinal))
         {
             _pestanaDeLaUrl = Pestana;
-            _pestana = Pestana is PestanaVisitas or PestanaFicha or PestanaHistorial or PestanaDocumentacionCentro or PestanaRequisitos ? Pestana : PestanaTrabajadores;
+            _pestana = Pestana is PestanaVisitas or PestanaFicha or PestanaHistorial or PestanaDocumentacionCentro or PestanaRequisitos or PestanaConversaciones ? Pestana : PestanaTrabajadores;
         }
 
         AdoptarFiltrosDeLaUrl();
@@ -417,6 +428,8 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         _numeroTrabajadores = null;
         _visitas = [];
         _canales = [];
+        _conversaciones = null;
+        _errorConversaciones = false;
         _documentosPorReclamar = 0;
         _bloqueos = [];
         _error = false;
@@ -484,6 +497,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
                     _bloqueos = [];
             }
 
+            await CargarConversacionesAsync(carga, centroId);
+            if (carga != _cargaDetalle) return;
+
             // Guarda defensiva, mismo motivo que TrabajadorDetalle: la página ya no se
             // prerenderiza (prerender: false), pero si volviera a hacerlo,
             // OnParametersSetAsync correría también en el prerenderizado estático
@@ -507,6 +523,29 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
                 _cargando = false;
         }
     }
+
+    /// <summary>Contexto, no el Centro: si falla no tumba la página, y la pestaña ofrece reintentar.</summary>
+    private async Task CargarConversacionesAsync(int carga, Guid centroId)
+    {
+        _errorConversaciones = false;
+        try
+        {
+            var conversaciones = await Mediator.Send(new ObtenerConversacionesDeCentroQuery(centroId), _cancelacion);
+            if (carga != _cargaDetalle) return;
+            _conversaciones = conversaciones;
+            // Enlace a una pestaña que esta persona no tiene: a la de entrada, no a un cuerpo en blanco.
+            if (_pestana == PestanaConversaciones && conversaciones is null)
+                _pestana = PestanaTrabajadores;
+        }
+        catch (Exception)
+        {
+            if (carga != _cargaDetalle) return;
+            _conversaciones = null;
+            _errorConversaciones = true;
+        }
+    }
+
+    private Task ReintentarConversacionesAsync() => CargarConversacionesAsync(_cargaDetalle, CentroId);
 
     /// <summary>Aparte del resto: "Canales de gestión" se muestra en Ficha, no debe bloquear el render de la cabecera ni del cuerpo si tarda o falla.</summary>
     private async Task CargarCanalesAsync()

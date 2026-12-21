@@ -179,6 +179,19 @@
                             <CentroVisitasAnteriores CentroId="_detalle.Id" />
                         }
                     }
+                    @if (_pestana == PestanaConversaciones)
+                    {
+                        @if (_conversaciones is not null)
+                        {
+                            <CentroConversaciones Conversaciones="_conversaciones" />
+                        }
+                        else if (_errorConversaciones)
+                        {
+                            <EstadoVacio Titulo="@Textos["ConversacionesError360"]">
+                                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarConversacionesAsync">@Textos["ReintentarCentro360"]</Boton></Accion>
+                            </EstadoVacio>
+                        }
+                    }
                     @if (_pestana is PestanaDocumentacionCentro or PestanaRequisitos)
                     {
                         @if (_cargandoLecturasFase2)
