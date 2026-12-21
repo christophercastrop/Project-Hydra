@@ -54,6 +54,15 @@
   <data name="AvNotaC" xml:space="preserve">
     <value> En confirmar, també acceptes els seus contractes pendents, i els següents quedaran actius sols. Pots fer-ho aquí o a </value>
   </data>
+  <data name="AvDocumentos" xml:space="preserve">
+    <value>Documents dels teus contractes d’accés</value>
+  </data>
+  <data name="AvVence" xml:space="preserve">
+    <value>Venç aviat</value>
+  </data>
+  <data name="AvVenceEl" xml:space="preserve">
+    <value>Venç el {0}</value>
+  </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisits</value>
   </data>

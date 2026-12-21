@@ -219,6 +219,8 @@
 
     /// <summary>Requerimiento al que se sube el documento; vacío en la lista.</summary>
     [Parameter] public Guid RequerimientoId { get; set; }
+    [SupplyParameterFromQuery(Name = "detalle")] private string? DetalleSolicitado { get; set; }
+    private string? _ultimoDetalleSolicitado;
 
     private bool SubiendoAhora =>
         !_refresco.SinAcceso && RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
@@ -460,9 +462,23 @@
     }
 
     // «Atrás» entrega la ruta de la lista sin pasar por el cierre manual.
-    protected override Task OnParametersSetAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        return RequerimientoId == Guid.Empty ? RecargarSiHaceFaltaAsync() : Task.CompletedTask;
+        if (RequerimientoId != Guid.Empty)
+            return;
+
+        await RecargarSiHaceFaltaAsync();
+        if (_ultimoDetalleSolicitado == DetalleSolicitado)
+            return;
+
+        _ultimoDetalleSolicitado = DetalleSolicitado;
+        // El enlace de Inicio solo puede abrir una fila de la lectura autorizada actual.
+        _detalle = Guid.TryParse(DetalleSolicitado, out var id) ? _todos.FirstOrDefault(r => r.Id == id) : null;
+        if (_detalle is not null)
+        {
+            SeleccionarClienteEmpresarial(_detalle.ClienteEmpresarial);
+            Recalcular();
+        }
     }
 
     private Task RecargarSiHaceFaltaAsync()
