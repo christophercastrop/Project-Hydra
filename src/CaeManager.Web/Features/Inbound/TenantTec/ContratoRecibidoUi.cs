@@ -1,3 +1,4 @@
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using Microsoft.Extensions.Localization;
@@ -7,6 +8,16 @@ namespace CaeManager.Web.Features.Inbound.TenantTec;
 /// <summary>Cómo dicen la lista de «Mis contratos de acceso» y su Vista rápida lo que sabe un contrato recibido.</summary>
 internal static class ContratoRecibidoUi
 {
+    /// <summary>
+    /// La Vista rápida abierta vuelve a leer. Lo llama todo el que envía una decisión sobre contratos recibidos (la lista y el aviso
+    /// de Inicio): el estado del contrato o la confirmación del Cliente empresarial pueden haber cambiado.
+    /// </summary>
+    public static void RefrescarVistaRapidaDeContratoRecibido(this ContextWorkspaceService workspace)
+    {
+        if (workspace.FrameActual is { Tipo: EntidadWorkspace.ContratoAccesoRecibido } abierta)
+            workspace.NotificarEntidadGuardada(abierta.Tipo, abierta.EntidadId);
+    }
+
     public static string ClaveEstado(EstadoContratoTec estado) => estado switch
     {
         EstadoContratoTec.PendienteDeAceptar => "McEstadoPendiente",

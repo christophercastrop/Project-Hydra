@@ -102,9 +102,10 @@
                                     <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato @onclick:stopPropagation="true">@c.Centro</a></td>
                                     <td class="mc-cifras">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
                                     <td class="col-estado">
-                                        @* Todos en tono neutro (n.º 14), también el Activo: sin punto verde. *@
+                                        @* Todos en tono neutro (n.º 14), también el Activo: sin punto verde. El motivo va además en el title: la columna puede cortarlo. *@
+                                        @{ var motivo = ContratoRecibidoUi.Motivo(c, cliente.Confirmacion, !_soloLectura, _hoy, Textos, Vista); }
                                         <EstadoFila Tono="TonoBadge.Neutro" Correcto="false" Texto="@Textos[ContratoRecibidoUi.ClaveEstado(c.Estado)].Value"
-                                                    Motivo="@ContratoRecibidoUi.Motivo(c, cliente.Confirmacion, !_soloLectura, _hoy, Textos, Vista)" />
+                                                    Motivo="@motivo" Titulo="@motivo" />
                                     </td>
                                     <td class="mc-acciones" @onclick:stopPropagation="true">
                                         @if (!_soloLectura && c.Estado == EstadoContratoTec.PendienteDeAceptar)
@@ -267,13 +268,6 @@
 
     public void Dispose() => WorkspaceService.OnCambio -= AlCambiarVistaRapida;
 
-    // La Vista rápida abierta vuelve a leer: tras decidir, su contrato puede haber cambiado de estado.
-    private void RefrescarVistaRapida()
-    {
-        if (WorkspaceService.FrameActual is { Tipo: EntidadWorkspace.ContratoAccesoRecibido } abierta)
-            WorkspaceService.NotificarEntidadGuardada(abierta.Tipo, abierta.EntidadId);
-    }
-
     private bool AceptacionIncierta(ContratoAccesoTec contrato) =>
         contrato.Estado == EstadoContratoTec.PendienteDeAceptar && _aceptacionesInciertas.Contains(contrato.ContratoAccesoId);
 
@@ -323,7 +317,7 @@
             }
 
             await CargarAsync();
-            RefrescarVistaRapida();
+            WorkspaceService.RefrescarVistaRapidaDeContratoRecibido();
         }
         catch (ConfirmacionDeComandoInciertaException excepcion)
         {
@@ -334,7 +328,7 @@
             if (contratoAccesoId is { } id)
                 _aceptacionesInciertas.Add(id);
             await CargarAsync();
-            RefrescarVistaRapida();
+            WorkspaceService.RefrescarVistaRapidaDeContratoRecibido();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {

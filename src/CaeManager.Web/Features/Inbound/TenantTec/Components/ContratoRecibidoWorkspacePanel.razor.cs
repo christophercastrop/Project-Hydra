@@ -13,7 +13,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Components;
 /// Vista rápida de un contrato de acceso recibido. Solo lee, por <see cref="IContratosAccesoTenantTec.ObtenerAsync"/>: la autoridad es
 /// la de su Query. Cada lectura empieza vacía: los datos de la anterior no vuelven a la pantalla si la nueva falla o no trae el
 /// contrato. Si se retira la selección de Tenant (<see cref="IAvisoSeleccionRetirada"/>) o cambia la identidad, lo leído y lo que
-/// esté en curso se descarta. Vuelve a leer cuando la lista avisa de que ha decidido sobre los contratos
+/// esté en curso se descarta. Vuelve a leer cuando la lista o el aviso de Inicio avisan de que han decidido sobre los contratos
 /// (<see cref="ContextWorkspaceService.OnEntidadGuardada"/>).
 /// </summary>
 public partial class ContratoRecibidoWorkspacePanel
@@ -112,7 +112,8 @@ public partial class ContratoRecibidoWorkspacePanel
             // Sin permiso, fuera de alcance o inexistente: el puerto no distingue una cosa de otra y el panel tampoco.
             _noEncontrado = _leido is null;
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        // También una cancelación: la lectura vigente que no llega dice que ha fallado, en vez de dejar el panel cargando.
+        catch (Exception excepcion)
         {
             if (lectura != _lectura) return;
             Registro.LogError(excepcion, "No se ha podido cargar la Vista rápida de un contrato de acceso recibido.");

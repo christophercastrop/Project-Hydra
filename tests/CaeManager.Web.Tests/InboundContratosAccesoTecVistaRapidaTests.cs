@@ -2,6 +2,8 @@ using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Cumplimiento;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound;
@@ -12,6 +14,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -33,6 +36,9 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
 
     private readonly ContratosDoble _doble = new();
     private readonly SeleccionRetirable _seleccion = new();
+    private readonly RolCambiante _identidad = new();
+    /// <summary>Lo que hace el puerto del aviso de Inicio al confirmar.</summary>
+    private Func<ResultadoAccionTec> _alConfirmarDesdeInicio = () => ResultadoAccionTec.Hecho;
 
     public InboundContratosAccesoTecVistaRapidaTests()
     {
@@ -48,6 +54,11 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
         Services.AddScoped<IContratosAccesoTenantTec>(_ => _doble);
         Services.AddSingleton<ITenantActual>(_seleccion);
         Services.AddSingleton<IMediator>(new MediadorSinRespuesta());
+        // Todo se registra aquí: SetRendererInfo ya resuelve el proveedor y después no admite más.
+        Services.AddCascadingAuthenticationState();
+        Services.AddScoped<AuthenticationStateProvider>(_ => _identidad);
+        Services.AddScoped(_ => new VentanasObligatorias(null!));
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisoDoble(() => _alConfirmarDesdeInicio()));
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
     }
 
@@ -117,6 +128,9 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
             donde.QuerySelector(".badge")!.ClassList.Should().Contain("badge-neutro");
             Motivo(donde).Should().Be(motivo);
         }
+
+        // La columna de la lista puede cortar el motivo: se lee entero al pasar el cursor por la pastilla.
+        Fila(lista).QuerySelector("td.col-estado .badge")!.GetAttribute("title").Should().Be(motivo);
     }
 
     [Fact]
@@ -328,6 +342,28 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     }
 
     [Theory]
+    [InlineData(ResultadoAccionTec.Hecho, false)]
+    [InlineData(ResultadoAccionTec.Error, false)]
+    [InlineData(ResultadoAccionTec.Hecho, true)]
+    public async Task Confirmar_al_Cliente_desde_el_aviso_de_Inicio_tambien_refresca_la_Vista_rapida_abierta(ResultadoAccionTec resultado, bool incierta)
+    {
+        _alConfirmarDesdeInicio = () =>
+        {
+            _doble.Panorama = Panorama(Contrato(EstadoContratoTec.Activo));
+            return incierta ? throw new ConfirmacionDeComandoInciertaException(new TimeoutException()) : resultado;
+        };
+        _doble.Panorama = Panorama(Contrato(EstadoContratoTec.PendienteDeAceptar), ConfirmacionClienteTec.SinConfirmar);
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/?ctx=ContratoAccesoRecibido:{ContratoId}:informacion");
+        var marco = Render<ContextWorkspace>();
+        marco.WaitForAssertion(() => EstadoDe(marco).Should().Be("Pendiente de aceptar"));
+        var aviso = Render<AvisoContratoNuevoAlInicio>();
+
+        await PulsarAsync(Boton(aviso.Find("[role=dialog]"), "Confirmar"));
+
+        marco.WaitForAssertion(() => EstadoDe(marco).Should().Be("Activo"));
+    }
+
+    [Theory]
     [InlineData("es-ES", "Contrato de acceso")]
     [InlineData("ca-ES", "Contracte d'accés")]
     public void Restaurada_de_la_URL_la_Vista_rapida_lleva_un_rotulo_generico(string cultura, string rotulo)
@@ -340,6 +376,149 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
 
         marco.WaitForAssertion(() => marco.FindAll("[data-pieza=vista-datos]").Should().ContainSingle());
         Workspace.Pila.Should().ContainSingle().Which.TituloVisible.Should().Be(rotulo);
+    }
+
+    // ------------------------------------------------------------ Lecturas que llegan tarde o no llegan
+
+    /// <summary>Sin continuaciones asíncronas: al entregarla desde el turno del componente, el panel la procesa antes de seguir.</summary>
+    private static TaskCompletionSource<PanoramaContratosTec?> Retenida() => new();
+
+    private static TaskCompletionSource Senal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static async Task EntregarAsync(IRenderedComponent<ContratoRecibidoWorkspacePanel> panel, Action entrega)
+    {
+        await panel.InvokeAsync(entrega);
+        await panel.InvokeAsync(() => { });
+    }
+
+    /// <summary>La primera y la segunda lectura quedan retenidas; la señal avisa de que la segunda ya se ha pedido.</summary>
+    private (TaskCompletionSource<PanoramaContratosTec?> Primera, TaskCompletionSource<PanoramaContratosTec?> Segunda, Task SegundaPedida) DosLecturasRetenidas()
+    {
+        var primera = Retenida();
+        var segunda = Retenida();
+        var pedida = Senal();
+        _doble.Leer = numero =>
+        {
+            if (numero == 1) return primera.Task;
+            pedida.TrySetResult();
+            return segunda.Task;
+        };
+        return (primera, segunda, pedida.Task);
+    }
+
+    [Fact]
+    public async Task Retirada_la_seleccion_con_la_lectura_en_vuelo_la_respuesta_tardia_no_se_ensena()
+    {
+        var pendiente = Retenida();
+        _doble.Leer = _ => pendiente.Task;
+        var panel = Panel(null);
+        panel.FindComponents<EstadoCargando>().Should().ContainSingle();
+
+        // Como en producción, el aviso llega fuera del turno del componente.
+        await Task.Run(_seleccion.Retirar);
+        panel.WaitForAssertion(() => panel.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+        await EntregarAsync(panel, () => pendiente.SetResult(Panorama(Contrato(EstadoContratoTec.Activo))));
+
+        panel.FindComponents<PanelNoEncontrado>().Should().ContainSingle();
+        panel.Markup.Should().NotContain("Fábrica Vigo Bouzas").And.NotContain("Conservas");
+        _doble.Lecturas.Should().Be(1, "no se vuelve a pedir con otro Tenant");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_lectura_anterior_que_llega_despues_no_toca_el_contrato_que_se_abrio_despues(bool falla)
+    {
+        var (primera, segunda, segundaPedida) = DosLecturasRetenidas();
+        var panel = Panel(null);
+        panel.Render(p => p.Add(c => c.EntidadId, OtroContratoId));
+
+        await EntregarAsync(panel, () =>
+        {
+            if (falla) primera.SetException(new InvalidOperationException("caída"));
+            else primera.SetResult(Panorama(Contrato(EstadoContratoTec.Activo)));
+        });
+        await segundaPedida.WaitAsync(TimeSpan.FromSeconds(10));
+
+        panel.FindComponents<EstadoCargando>().Should().ContainSingle();
+        panel.Markup.Should().NotContain("Fábrica Vigo Bouzas").And.NotContain("No se ha podido cargar");
+
+        segunda.SetResult(Panorama(Contrato(EstadoContratoTec.Activo, id: OtroContratoId, centro: "Almacén Marín")));
+        panel.WaitForAssertion(() => panel.Find("h2").TextContent.Should().Be("Almacén Marín"));
+    }
+
+    [Fact]
+    public async Task Una_lectura_superada_mientras_espera_turno_no_llega_a_pedirse()
+    {
+        var primera = Retenida();
+        _doble.Leer = numero => numero == 1
+            ? primera.Task
+            : Task.FromResult<PanoramaContratosTec?>(Panorama(Contrato(EstadoContratoTec.Activo, centro: "Almacén Marín")));
+        var panel = Panel(null);
+        panel.Render(p => p.Add(c => c.EntidadId, OtroContratoId));
+        panel.Render(p => p.Add(c => c.EntidadId, ContratoId));
+
+        await EntregarAsync(panel, () => primera.SetResult(null));
+
+        panel.WaitForAssertion(() => panel.Find("h2").TextContent.Should().Be("Almacén Marín"));
+        _doble.Lecturas.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_cambio_de_identidad_durante_la_lectura_descarta_la_respuesta_pedida_con_la_anterior()
+    {
+        var (primera, segunda, segundaPedida) = DosLecturasRetenidas();
+        var panel = Panel(null);
+
+        await panel.InvokeAsync(() => _identidad.Cambiar(Roles.Consulta));
+        await EntregarAsync(panel, () => primera.SetResult(Panorama(Contrato(EstadoContratoTec.Activo))));
+        await segundaPedida.WaitAsync(TimeSpan.FromSeconds(10));
+
+        panel.FindComponents<EstadoCargando>().Should().ContainSingle();
+        panel.Markup.Should().NotContain("Fábrica Vigo Bouzas").And.NotContain("Conservas");
+
+        segunda.SetResult(Panorama(Contrato(EstadoContratoTec.Activo, centro: "Almacén Marín")));
+        panel.WaitForAssertion(() => panel.Find("h2").TextContent.Should().Be("Almacén Marín"));
+        _doble.Lecturas.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_otra_identidad_los_datos_leidos_no_reaparecen_si_la_nueva_lectura_falla_o_no_trae_el_contrato(bool falla)
+    {
+        var (primera, segunda, segundaPedida) = DosLecturasRetenidas();
+        primera.SetResult(Panorama(Contrato(EstadoContratoTec.Activo)));
+        var panel = Panel(null);
+        panel.Markup.Should().Contain("Fábrica Vigo Bouzas");
+
+        await panel.InvokeAsync(() => _identidad.Cambiar(Roles.Consulta));
+        await segundaPedida.WaitAsync(TimeSpan.FromSeconds(10));
+        panel.Markup.Should().NotContain("Fábrica Vigo Bouzas").And.NotContain("Conservas");
+        if (falla) segunda.SetException(new InvalidOperationException("caída"));
+        else segunda.SetResult(null);
+
+        panel.WaitForAssertion(() =>
+        {
+            if (falla) panel.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
+            else panel.FindComponents<PanelNoEncontrado>().Should().ContainSingle();
+        });
+        panel.Markup.Should().NotContain("Fábrica Vigo Bouzas").And.NotContain("Conservas");
+    }
+
+    [Fact]
+    public async Task Una_lectura_vigente_cancelada_se_dice_como_error_y_Reintentar_vuelve_a_leer()
+    {
+        var pendiente = Retenida();
+        _doble.Leer = numero => numero == 1 ? pendiente.Task : Task.FromResult<PanoramaContratosTec?>(Panorama(Contrato(EstadoContratoTec.Activo)));
+        var panel = Panel(null);
+
+        await EntregarAsync(panel, () => pendiente.SetCanceled());
+
+        panel.FindComponents<EstadoCargando>().Should().BeEmpty();
+        panel.Markup.Should().Contain("No se ha podido cargar el contrato de acceso");
+        await PulsarAsync(Boton(panel.Find(".estado-vacio"), "Reintentar"));
+        panel.Find("h2").TextContent.Should().Be("Fábrica Vigo Bouzas");
     }
 
     // ------------------------------------------------------------ Textos
@@ -379,9 +558,16 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
         /// <summary>Lo que se leerá después de decidir.</summary>
         public Func<PanoramaContratosTec>? AlDecidir { get; set; }
         public bool Incierta { get; set; }
+        /// <summary>Responde cada lectura según su número, desde 1.</summary>
+        public Func<int, Task<PanoramaContratosTec?>>? Leer { get; set; }
+        public int Lecturas { get; private set; }
 
-        public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default) =>
-            Retenida ?? (FallaAlCargar ? throw new InvalidOperationException("caída") : Task.FromResult(Panorama));
+        public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default)
+        {
+            Lecturas++;
+            if (Leer is { } leer) return leer(Lecturas);
+            return Retenida ?? (FallaAlCargar ? throw new InvalidOperationException("caída") : Task.FromResult(Panorama));
+        }
 
         public Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default) => Decidir();
 
@@ -392,6 +578,31 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
             if (AlDecidir is { } siguiente) Panorama = siguiente();
             if (Incierta) throw new ConfirmacionDeComandoInciertaException(new TimeoutException());
             return Task.FromResult(new RespuestaDecisionTec(ResultadoAccionTec.Hecho, ContratosAceptados: 1));
+        }
+    }
+
+    private sealed class AvisoDoble(Func<ResultadoAccionTec> confirmar) : IAvisoContratoTenantTec
+    {
+        public bool Disponible => true;
+
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AvisoContratoTec>>(
+            [new(ClienteId, "Conservas Rías Altas S.A.", "CR", null, null, 1, null, null, null, null, [], null, null, TienePendientes: true)]);
+
+        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => Task.FromResult(confirmar());
+    }
+
+    private sealed class RolCambiante : AuthenticationStateProvider
+    {
+        private string _rol = Roles.GestorCae;
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(
+            new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, _rol)], "test"))));
+
+        public void Cambiar(string rol)
+        {
+            _rol = rol;
+            NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
         }
     }
 
