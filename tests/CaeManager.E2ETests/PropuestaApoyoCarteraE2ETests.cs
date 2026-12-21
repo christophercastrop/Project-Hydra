@@ -171,7 +171,7 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
         // donde la revalidación retira la selección y avisa, se pinta sin selector.
         await pagina.WaitForFunctionAsync("() => window.__antesDeLaRetirada === undefined", null, new() { Timeout = 30_000 });
         await Ayudas.EsperarCargaAsync(pagina, LoadState.NetworkIdle);
-        await Expect(pagina.GetByText("Tu acceso a la organización que tenías seleccionada ya no está vigente.")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Expect(pagina.Locator(".aviso-fin-de-acceso")).ToContainTextAsync("Tu acceso a la organización que tenías seleccionada ya no está vigente.", new() { Timeout = 30_000 });
 
         // En la petición siguiente la sesión ya no está en ese Tenant ni lo ofrece. La recarga ya retiró
         // la selección, y en la cartera de B queda un solo Tenant beneficiario: esa petición lo activa por defecto
