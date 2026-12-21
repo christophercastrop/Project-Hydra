@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
@@ -12,6 +13,10 @@ public partial class DocumentosPorValidar : IDisposable
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService Toast { get; set; } = default!;
     [Inject] private ContextWorkspaceService Workspace { get; set; } = default!;
+    [Inject] private FilasPorValidarEnPantalla EnPantalla { get; set; } = default!;
+    [Inject] private ITenantActual Tenant { get; set; } = default!;
+
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     private static readonly AgrupacionCola[] Agrupaciones =
         [AgrupacionCola.Requerimiento, AgrupacionCola.EmpresaContratista, AgrupacionCola.Centro, AgrupacionCola.Entidad, AgrupacionCola.SinAgrupar];
@@ -29,6 +34,7 @@ public partial class DocumentosPorValidar : IDisposable
     private bool _noDisponible;
     private bool _error;
     private bool _hayBase;
+    private Task<AuthenticationState>? _identidadCargada;
 
     private string _busqueda = string.Empty;
     private string _req = string.Empty;
@@ -95,12 +101,8 @@ public partial class DocumentosPorValidar : IDisposable
         + (Workspace.FrameActual is { Tipo: EntidadWorkspace.DocumentoPorValidar } frame && frame.EntidadId == id ? " fila-enfocada" : "")
         + (_marcados.Contains(id) ? " dpv-fila-marcada" : "");
 
-    // Se fija la cola en curso como al abrir desde el enlace: el botón de la Vista rápida conserva Anterior y Siguiente.
-    private Task AbrirVistaRapidaAsync(Guid id)
-    {
-        ColaEnCurso.Fijar(_cola!.Ids);
-        return Workspace.AbrirAsync(EntidadWorkspace.DocumentoPorValidar, id, TextosValidacion["VistaRapidaDocumento"].Value, "informacion");
-    }
+    private Task AbrirVistaRapidaAsync(Guid id) =>
+        Workspace.AbrirAsync(EntidadWorkspace.DocumentoPorValidar, id, TextosValidacion["VistaRapidaDocumento"].Value, "informacion");
 
     private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
 
@@ -131,7 +133,46 @@ public partial class DocumentosPorValidar : IDisposable
     protected override Task OnInitializedAsync()
     {
         Workspace.OnCambio += AlCambiarVistaRapida;
+        if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+        _identidadCargada = EstadoAutenticacion;
         return CargarAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_identidadCargada, EstadoAutenticacion)) return;
+        _identidadCargada = EstadoAutenticacion;
+        SoltarLoLeido();
+    }
+
+    // Llega en el hilo de quien retira la selección: la Vista rápida se queda sin filas aquí mismo, sin esperar al turno de la lista.
+    private void AlRetirarSeleccion(Guid tenantId)
+    {
+        EnPantalla.Vaciar();
+        _ = InvokeAsync(() =>
+        {
+            SoltarLoLeido();
+            StateHasChanged();
+        });
+    }
+
+    // Lo leído con otra identidad o con otra selección no se conserva ni se publica: queda a la vista «Reintentar».
+    private void SoltarLoLeido()
+    {
+        _lecturaCola?.Cancel();
+        _cargando = false;
+        _cola = null;
+        _error = true;
+        _marcados.Clear();
+        _confirmarLote = false;
+        _loteHecho = null;
+        EnPantalla.Vaciar();
+    }
+
+    private void PublicarEnPantalla()
+    {
+        if (_cola is null) EnPantalla.Vaciar();
+        else EnPantalla.Publicar(_cola.Documentos, _cola.Ids);
     }
 
     private async Task CargarAsync()
@@ -152,6 +193,7 @@ public partial class DocumentosPorValidar : IDisposable
             _hayBase = _cola is { Requerimientos.Count: > 0 };
             _numeroPagina = _cola?.Numero ?? 1;
             PodarMarcas();
+            PublicarEnPantalla();
         }
         catch (Exception)
         {
@@ -159,6 +201,7 @@ public partial class DocumentosPorValidar : IDisposable
             {
                 _cola = null;
                 _error = true;
+                PublicarEnPantalla();
             }
         }
         finally
@@ -195,6 +238,7 @@ public partial class DocumentosPorValidar : IDisposable
         {
             _cola = LogicaValidacionInbound.Paginar(_cola, new(1, _tamanoPagina, Filtros, _agrupar), _cola.Ahora);
             PodarMarcas();
+            PublicarEnPantalla();
         }
         return Task.CompletedTask;
     }
@@ -203,7 +247,9 @@ public partial class DocumentosPorValidar : IDisposable
     {
         _desechada = true;
         Workspace.OnCambio -= AlCambiarVistaRapida;
+        if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
         _lecturaCola?.Cancel();
+        EnPantalla.Vaciar();
     }
 
     private Task LimpiarFiltros() => Cambiar(() =>

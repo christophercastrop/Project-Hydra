@@ -33,6 +33,8 @@ public class ValidacionInboundTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
         Services.AddScoped<ColaEnCursoValidacion>();
+        Services.AddScoped<FilasPorValidarEnPantalla>();
+        Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<TimeProvider>(_reloj);
     }

@@ -10,6 +10,7 @@ using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,7 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
         Services.AddScoped<ColaEnCursoValidacion>();
+        Services.AddScoped<FilasPorValidarEnPantalla>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<ITenantActual>(_seleccion);
         // Solo lo usa PanelNoEncontrado para nombrar la empresa activa en su toast, y admite que falle.
@@ -53,8 +55,21 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     private void ConCola(params DocumentoPorValidar[] documentos) =>
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(new(documentos, HechosHoy: 0, TopeLote: 25, MuestraUnoDeCada: 5));
 
+    private IRenderedComponent<DocumentosPorValidar> Lista() => Render<DocumentosPorValidar>();
+
     private IRenderedComponent<DocumentoPorValidarWorkspacePanel> Panel(Guid id) =>
         Render<DocumentoPorValidarWorkspacePanel>(p => p.Add(c => c.EntidadId, id).Add(c => c.PestanaActiva, "informacion"));
+
+    // Cambiar el tamaño de página vuelve a leer la cola, como paginar o reintentar.
+    private static Task RecargarAsync(IRenderedComponent<DocumentosPorValidar> lista) =>
+        lista.InvokeAsync(() => lista.FindComponent<PaginadorSimple>().Instance.TamanoPaginaChanged.InvokeAsync(50));
+
+    private static void SinDocumento(IRenderedComponent<DocumentoPorValidarWorkspacePanel> panel)
+    {
+        panel.FindAll("[data-panel-no-encontrado]").Should().ContainSingle();
+        panel.FindAll("[data-pieza=vista-datos]").Should().BeEmpty();
+        panel.FindAll("button").Should().BeEmpty();
+    }
 
     // ---------------------------------------------------------------- La fila
 
@@ -69,7 +84,7 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     {
         ConCola(Fila(IdA, lectura: lectura, afectados: afectados));
 
-        var lista = Render<DocumentosPorValidar>();
+        var lista = Lista();
         var panel = Panel(IdA);
 
         foreach (var estado in new[] { lista.FindComponent<EstadoFila>().Instance, panel.FindComponent<EstadoFila>().Instance })
@@ -118,8 +133,7 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         Workspace.FrameActual.Should().Be(new WorkspaceFrame(EntidadWorkspace.DocumentoPorValidar, IdB, "Documento por validar", "informacion"));
         cut.Find($"tr[data-documento='{IdB}']").ClassList.Should().Contain(["fila-pulsable", "fila-enfocada", "dpv-fila"]);
         cut.Find($"tr[data-documento='{IdA}']").ClassList.Should().Contain("fila-pulsable").And.NotContain("fila-enfocada");
-        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should()
-            .BeEquivalentTo([IdA, IdB], "la cola en curso es la que se estaba viendo: conserva Anterior y Siguiente");
+        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().BeEmpty("la cola se fija al pulsar «Revisar documento», no al abrir");
     }
 
     [Fact]
@@ -176,9 +190,10 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     // ---------------------------------------------------------------- La Vista rápida
 
     [Fact]
-    public void La_vista_rapida_ensena_lo_de_la_fila_con_todos_los_Centros_y_un_solo_boton()
+    public async Task La_vista_rapida_ensena_lo_de_la_fila_con_todos_los_Centros_y_un_solo_boton()
     {
         ConCola(Fila(IdA, nuevaVersion: true));
+        Lista();
 
         var panel = Panel(IdA);
 
@@ -196,75 +211,141 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         campos["Subido"].Should().Be(LogicaValidacionInbound.TextoSubido(new DateTime(2026, 5, 4, 10, 0, 0, DateTimeKind.Utc)));
         campos["Lectura con IA"].Should().Contain("Todo correcto").And.Contain("Nueva versión");
 
-        var enlace = panel.Find("a.boton-primario");
-        enlace.GetAttribute("href").Should().Be($"/inbound/validacion/{IdA}");
-        enlace.TextContent.Trim().Should().Be("Revisar documento");
-        panel.FindAll("button").Should().BeEmpty("la Vista rápida solo consulta");
+        var boton = panel.FindAll("button").Should().ContainSingle("la Vista rápida solo consulta").Subject;
+        boton.ClassList.Should().Contain("boton-primario");
+        boton.TextContent.Trim().Should().Be("Revisar documento");
+        await boton.ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/validacion/{IdA}");
+        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().Equal(IdA);
     }
 
     [Fact]
-    public void La_vista_rapida_lee_la_cola_una_vez_por_documento_y_no_pide_el_documento()
+    public void La_vista_rapida_no_llama_al_servicio_de_validacion()
     {
         ConCola(Fila(IdA), Fila(IdB, "Luis Gil"));
+        Lista();
+        _servicio.Llamadas.Should().Equal("cola");
 
         var panel = Panel(IdA);
-        panel.Render(p => p.Add(c => c.EntidadId, IdA));
         panel.Render(p => p.Add(c => c.PestanaActiva, "otra"));
-
-        _servicio.Consultas.Should().ContainSingle().Which.Localizar.Should().Be(IdA);
-
         panel.Render(p => p.Add(c => c.EntidadId, IdB));
 
-        _servicio.Consultas.Select(c => c.Localizar).Should().Equal(IdA, IdB);
         panel.Markup.Should().Contain("Luis Gil").And.NotContain("Ana Pérez");
-        _servicio.OtrasLlamadas.Should().BeEmpty("abrir el original deja traza y anota la descarga que exige el veredicto");
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Sin_validacion_disponible_o_fuera_de_la_cola_la_vista_rapida_no_encuentra_el_documento(bool noDisponible)
-    {
-        if (!noDisponible) ConCola(Fila(IdB, "Luis Gil"));
-
-        var panel = Panel(IdA);
-
-        panel.FindAll("[data-panel-no-encontrado]").Should().ContainSingle();
-        panel.Markup.Should().NotContain("Luis Gil");
-        panel.FindAll("a").Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Un_fallo_o_un_rechazo_de_la_lectura_se_puede_reintentar(bool lanza)
-    {
-        ConCola(Fila(IdA));
-        var cola = _servicio.Cola;
-        _servicio.Lanza = lanza;
-        if (!lanza) _servicio.Cola = RespuestaValidacion<ColaValidacion>.Rechazada("No");
-
-        var panel = Panel(IdA);
-
-        panel.Markup.Should().Contain("No se pudo cargar el documento");
-        panel.FindAll("[data-pieza=vista-datos]").Should().BeEmpty();
-
-        _servicio.Lanza = false;
-        _servicio.Cola = cola;
-        await panel.Find("button").ClickAsync(new MouseEventArgs());
-
-        panel.Markup.Should().Contain("Ana Pérez").And.NotContain("No se pudo cargar el documento");
+        _servicio.Llamadas.Should().Equal(["cola"], "solo la lista lee: listar y abrir dejan traza en la Empresa contratista");
     }
 
     [Fact]
-    public void Al_retirarse_la_seleccion_de_Tenant_la_vista_rapida_suelta_lo_leido()
+    public void Un_enlace_directo_sin_la_lista_no_encuentra_el_documento_ni_lo_pide()
     {
         ConCola(Fila(IdA));
+
         var panel = Panel(IdA);
 
-        _seleccion.Retirar();
+        SinDocumento(panel);
+        _servicio.Llamadas.Should().BeEmpty();
+    }
 
-        panel.WaitForAssertion(() => panel.Markup.Should().NotContain("Ana Pérez"));
+    [Fact]
+    public async Task Un_documento_que_sale_de_la_cola_deja_de_verse_en_la_vista_rapida()
+    {
+        ConCola(Fila(IdA), Fila(IdB, "Luis Gil"));
+        var lista = Lista();
+        var panel = Panel(IdA);
+
+        ConCola(Fila(IdB, "Luis Gil"));
+        await RecargarAsync(lista);
+
+        panel.WaitForAssertion(() => SinDocumento(panel));
+    }
+
+    [Theory]
+    [InlineData("excepcion")]
+    [InlineData("rechazada")]
+    [InlineData("no disponible")]
+    public async Task Una_recarga_que_no_trae_la_cola_vacia_la_vista_rapida(string fallo)
+    {
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var panel = Panel(IdA);
+
+        _servicio.Lanza = fallo == "excepcion";
+        _servicio.Cola = fallo == "rechazada"
+            ? RespuestaValidacion<ColaValidacion>.Rechazada("No")
+            : RespuestaValidacion<ColaValidacion>.NoDisponible;
+        await RecargarAsync(lista);
+
+        panel.WaitForAssertion(() => SinDocumento(panel));
+    }
+
+    [Fact]
+    public async Task Al_retirarse_la_seleccion_de_Tenant_no_queda_nada_a_la_vista()
+    {
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var panel = Panel(IdA);
+
+        await lista.InvokeAsync(_seleccion.Retirar);
+
+        panel.WaitForAssertion(() => SinDocumento(panel));
+        lista.WaitForAssertion(() => lista.Markup.Should().NotContain("Ana Pérez"));
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_rol_no_queda_nada_a_la_vista()
+    {
+        var rol = new RolCambiante();
+        Services.AddScoped<AuthenticationStateProvider>(_ => rol);
+        Services.AddCascadingAuthenticationState();
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var panel = Panel(IdA);
+        panel.Markup.Should().Contain("Ana Pérez");
+
+        await lista.InvokeAsync(() => rol.Cambiar("Consulta"));
+
+        panel.WaitForAssertion(() => SinDocumento(panel));
+        lista.WaitForAssertion(() => lista.Markup.Should().NotContain("Ana Pérez"));
+    }
+
+    [Fact]
+    public async Task Al_desecharse_la_lista_la_vista_rapida_se_queda_sin_filas()
+    {
+        ConCola(Fila(IdA));
+        var lista = Lista();
+        var panel = Panel(IdA);
+
+        await lista.InvokeAsync(lista.Instance.Dispose);
+
+        panel.WaitForAssertion(() => SinDocumento(panel));
+        Services.GetRequiredService<FilasPorValidarEnPantalla>().Cola.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Tras_filtrar_con_el_panel_abierto_el_boton_recorre_la_cola_filtrada()
+    {
+        ConCola(Fila(IdA), Fila(IdB, "Luis Gil"));
+        var lista = Lista();
+        await lista.Find($"tr[data-documento='{IdB}']").ClickAsync(new MouseEventArgs());
+        var panel = Panel(IdB);
+
+        await lista.InvokeAsync(() => lista.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync("Luis"));
+        await panel.Find("button").ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<ColaEnCursoValidacion>().Ids.Should().Equal(IdB);
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/validacion/{IdB}");
+    }
+
+    [Fact]
+    public async Task Un_documento_que_el_filtro_deja_fuera_deja_de_verse_en_la_vista_rapida()
+    {
+        ConCola(Fila(IdA), Fila(IdB, "Luis Gil"));
+        var lista = Lista();
+        var panel = Panel(IdB);
+
+        await lista.InvokeAsync(() => lista.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync("Ana"));
+
+        panel.WaitForAssertion(() => SinDocumento(panel));
     }
 
     [Fact]
@@ -315,13 +396,11 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
     {
         public RespuestaValidacion<ColaValidacion> Cola { get; set; } = RespuestaValidacion<ColaValidacion>.NoDisponible;
         public bool Lanza { get; set; }
-        public List<ConsultaCola> Consultas { get; } = [];
-        public List<string> OtrasLlamadas { get; } = [];
+        public List<string> Llamadas { get; } = [];
 
         public Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(ConsultaCola? consulta = null, CancellationToken cancellationToken = default)
         {
-            // Solo cuentan las lecturas de la Vista rápida, que localizan un documento; la lista no localiza ninguno.
-            if (consulta?.Localizar is not null) Consultas.Add(consulta);
+            Llamadas.Add("cola");
             if (Lanza) throw new InvalidOperationException();
             return Task.FromResult(Cola.Valor is { } cola
                 ? RespuestaValidacion<ColaValidacion>.Correcta(LogicaValidacionInbound.Paginar(cola, consulta ?? new(), DateTimeOffset.UtcNow))
@@ -330,7 +409,7 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
 
         private T Ajena<T>(string nombre, T respuesta)
         {
-            OtrasLlamadas.Add(nombre);
+            Llamadas.Add(nombre);
             return respuesta;
         }
 
@@ -351,6 +430,21 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
             Ajena("lote", Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible));
         public Task<RespuestaValidacion<LoteRegistrado>> DeshacerLoteAsync(Guid loteId, CancellationToken cancellationToken = default) =>
             Ajena("deshacer lote", Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible));
+    }
+
+    private sealed class RolCambiante : AuthenticationStateProvider
+    {
+        private string _rol = "GestorCae";
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(
+            new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, _rol)], "test"))));
+
+        public void Cambiar(string rol)
+        {
+            _rol = rol;
+            NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
+        }
     }
 
     private sealed class SeleccionRetirable : ITenantActual, IAvisoSeleccionRetirada

@@ -169,7 +169,7 @@ public static class LogicaValidacionInbound
         _ => textos["NoDetectado"]
     };
 
-    /// <summary>La lectura de una fila de la cola: «✓ Todo correcto», «✕ 2 datos con error» o «! 1 sin detectar».</summary>
+    /// <summary>La lectura de una fila de la cola: «Todo correcto», «2 datos con error» o «1 sin detectar».</summary>
     public static string TextoLectura(DocumentoPorValidar documento, IStringLocalizer<TextosValidacionInbound> textos) => documento.Lectura switch
     {
         ResultadoLectura.Correcto => textos["LecturaCorrecta"],

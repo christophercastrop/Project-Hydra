@@ -125,6 +125,7 @@ public static class ValidacionInboundServiceCollectionExtensions
         services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         services.AddScoped<ColaEnCursoValidacion>();
+        services.AddScoped<FilasPorValidarEnPantalla>();
         services.AddSingleton(sp => new PanelDeWorkspace(EntidadWorkspace.DocumentoPorValidar, typeof(DocumentoPorValidarWorkspacePanel),
             () => sp.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>()["VistaRapidaDocumento"].Value));
         return services;

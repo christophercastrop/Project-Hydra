@@ -5,23 +5,12 @@
 @implements IDisposable
 @inject IStringLocalizer<TextosValidacionInbound> Textos
 
-@if (_noEncontrado)
+@if (Lista.Fila(EntidadId) is not { } documento)
 {
     <PanelNoEncontrado />
 }
-else if (_errorCarga)
-{
-    <EstadoVacio Titulo="@Textos["ErrorCarga"]" Descripcion="@Textos["ReintentoCarga"]">
-        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton></Accion>
-    </EstadoVacio>
-}
-else if (_documento is null)
-{
-    <EstadoCargando Filas="4" />
-}
 else
 {
-    var documento = _documento;
     <div class="workspace-cabecera-entidad">
         <h2 class="workspace-titulo-entidad">@documento.Requerimiento</h2>
     </div>
@@ -48,5 +37,5 @@ else
             <EstadoLectura Documento="documento" />
         </CampoInfo>
     </div>
-    <Boton Variante="VarianteBoton.Primario" Href="@($"/inbound/validacion/{documento.Id}")">@Textos["VistaRapidaRevisar"]</Boton>
+    <Boton Variante="VarianteBoton.Primario" OnClick="Revisar">@Textos["VistaRapidaRevisar"]</Boton>
 }
