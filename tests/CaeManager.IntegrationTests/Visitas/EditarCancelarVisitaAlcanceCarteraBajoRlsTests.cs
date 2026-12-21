@@ -230,7 +230,7 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
         await using var runtime = CrearContextoRuntime(usuario);
         var handler = new ObtenerDetalleVisitaQueryHandler(runtime, runtime, runtime, runtime,
-            CrearAlcance(runtime, usuario), runtime, PoliticaNotaInternaPruebas.Con(rol));
+            CrearAlcance(runtime, usuario), runtime, PoliticaNotaInternaPruebas.Con(rol), runtime, runtime, ConversacionDeVisitaPruebas.SinUsuario, ConversacionDeVisitaPruebas.SinTenant, ConversacionDeVisitaPruebas.Cerradas);
 
         var detalle = await handler.Handle(new ObtenerDetalleVisitaQuery(_visitaDentro), CancellationToken.None);
 

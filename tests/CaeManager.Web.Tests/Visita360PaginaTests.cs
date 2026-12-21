@@ -264,6 +264,27 @@ public partial class Visita360PaginaTests : BunitContext
         campo.QuerySelector("dd")!.TextContent.Trim().Should().Be("2");
     }
 
+    /// <summary>GD-23a: el enlace solo sale si la consulta trae el hilo; sin él, nada delata que exista.</summary>
+    [Fact]
+    public void El_origen_enlaza_la_conversacion_solo_cuando_la_consulta_la_trae()
+    {
+        var conversacion = Guid.NewGuid();
+        var (conHilo, mediador) = Montar(Detalle() with { ConversacionOrigenId = conversacion });
+
+        var enlace = conHilo.Find(".visita360-conversacion-origen a");
+        enlace.GetAttribute("href").Should().Be($"/comunicaciones?conversacion={conversacion}");
+        enlace.TextContent.Should().Be("Abrir conversación");
+        enlace.GetAttribute("aria-label").Should().StartWith("Abrir conversación", "el nombre accesible empieza por el texto visible")
+            .And.Contain("Sede Sevilla");
+
+        var otra = Guid.NewGuid();
+        mediador.Detalles[otra] = Detalle(id: otra);
+        var sinHilo = Render<VisitaDetalle>(p => p.Add(x => x.VisitaId, otra));
+        sinHilo.WaitForAssertion(() => sinHilo.FindAll(".visita360-datos").Should().NotBeEmpty());
+        sinHilo.FindAll(".visita360-conversacion-origen").Should().BeEmpty();
+        sinHilo.FindAll("a[href^='/comunicaciones']").Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(EstadoDocumento.Vencido, "Gestionar")]
     [InlineData(EstadoDocumento.EnTolerancia, "Gestionar")]
