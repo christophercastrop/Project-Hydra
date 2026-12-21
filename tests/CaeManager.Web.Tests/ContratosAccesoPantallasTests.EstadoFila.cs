@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
