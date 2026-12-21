@@ -1399,6 +1399,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Visitas.ObtenerDetalleVisitaQueryHandler", "IConfiguracionQueryContext"),
         ("Visitas.ObtenerDetalleVisitaQueryHandler", "IEmpresasQueryContext"),
         ("Visitas.ObtenerDetalleVisitaQueryHandler", "ITrabajadoresQueryContext"),
+        // Visita 360 enlaza la conversación en la que se pidió la Visita con la misma regla que las visitas anteriores de
+        // Centro 360 (ConversacionAbribleDeVisita): la bandeja (ConversacionesVisibles) lee el hilo y su buzón.
+        ("Visitas.ObtenerDetalleVisitaQueryHandler", "IComunicacionesQueryContext"),
+        ("Visitas.ObtenerDetalleVisitaQueryHandler", "IIntegracionesQueryContext"),
         // P1-X2: el aviso de visita de un Centro sin gestión CAE lee el Centro (nombre,
         // modalidad), las Empresas (proveedora y la de cada Trabajador) y los
         // Trabajadores (solo nombre y apellidos), igual que ObtenerDetalleVisita.

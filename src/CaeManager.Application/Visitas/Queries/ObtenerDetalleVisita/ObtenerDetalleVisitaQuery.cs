@@ -1,7 +1,9 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas.GestionPorCorreo;
@@ -68,12 +70,19 @@ public record DetalleVisitaDto(
     bool ContactoVisible = false,
     string? ContactoNombre = null,
     string? ContactoTelefono = null,
-    string? ContactoCorreo = null);
+    string? ContactoCorreo = null,
+    // La conversación en la que se pidió la Visita, o el hilo al que se vinculó después y que hoy tiene sus mensajes. Solo
+    // si quien consulta puede abrirla, con la misma regla que las visitas anteriores de Centro 360
+    // (ConversacionAbribleDeVisita); si no, la Visita se creó a mano o no se sabe en qué hilo están, es null y los casos
+    // no se distinguen.
+    Guid? ConversacionOrigenId = null);
 
 public class ObtenerDetalleVisitaQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
     ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos,
-    IConfiguracionQueryContext configuracionContext, IPoliticaNotaInterna politicaNotaInterna)
+    IConfiguracionQueryContext configuracionContext, IPoliticaNotaInterna politicaNotaInterna,
+    IComunicacionesQueryContext comunicacionesContext, IIntegracionesQueryContext integracionesContext,
+    ICurrentUserService usuarioActual, ITenantActual tenantActual, IDisponibilidadComunicaciones comunicacionesDisponibles)
     : IRequestHandler<ObtenerDetalleVisitaQuery, DetalleVisitaDto?>
 {
     public async Task<DetalleVisitaDto?> Handle(ObtenerDetalleVisitaQuery request, CancellationToken cancellationToken)
@@ -114,7 +123,9 @@ public class ObtenerDetalleVisitaQueryHandler(
                 v.DocumentacionGestionadaEnUtc,
                 v.ContactoNombre,
                 v.ContactoTelefono,
-                v.ContactoCorreo
+                v.ContactoCorreo,
+                v.ConversacionOrigenId,
+                v.CreadoEnUtc
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -155,6 +166,15 @@ public class ObtenerDetalleVisitaQueryHandler(
         // y alcance de GESTIÓN del Centro. Ver el Centro con la cartera de lectura no basta para ver a la persona.
         var conContacto = conNotaInterna && await alcanceDatos.CentroParaGestionVisibleAsync(visita.CentroId, cancellationToken);
 
+        Guid? conversacionAbrible = null;
+        if (visita.ConversacionOrigenId is { } conversacionOrigenId)
+        {
+            var abribles = await new ConversacionAbribleDeVisita(comunicacionesContext, integracionesContext,
+                    alcanceDatos, usuarioActual, tenantActual, comunicacionesDisponibles, politicaNotaInterna)
+                .ResolverAsync([new OrigenDeVisita(visita.Id, conversacionOrigenId, visita.CreadoEnUtc)], cancellationToken);
+            conversacionAbrible = abribles.TryGetValue(visita.Id, out var hilo) ? hilo : null;
+        }
+
         return new DetalleVisitaDto(
             visita.Id, visita.CentroNombre, visita.ClienteRazonSocial, visita.EmpresaId, visita.EmpresaRazonSocial,
             visita.FechaInicio, visita.FechaFin, conNotaInterna ? visita.Notas : null, visita.NotificadoCliente, trabajadores,
@@ -174,6 +194,7 @@ public class ObtenerDetalleVisitaQueryHandler(
             conContacto,
             conContacto ? visita.ContactoNombre : null,
             conContacto ? visita.ContactoTelefono : null,
-            conContacto ? visita.ContactoCorreo : null);
+            conContacto ? visita.ContactoCorreo : null,
+            conversacionAbrible);
     }
 }

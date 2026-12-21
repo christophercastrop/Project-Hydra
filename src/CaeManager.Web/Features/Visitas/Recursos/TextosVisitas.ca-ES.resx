@@ -72,6 +72,12 @@
   <data name="EtiquetaOrigen" xml:space="preserve">
     <value>Origen</value>
   </data>
+  <data name="Visita360VerConversacion" xml:space="preserve">
+    <value>Obrir conversa</value>
+  </data>
+  <data name="Visita360VerConversacionDe" xml:space="preserve">
+    <value>Obrir la conversa en què es va demanar la visita a {0}</value>
+  </data>
   <data name="ColumnaDocumentacion" xml:space="preserve">
     <value>Documentació</value>
   </data>

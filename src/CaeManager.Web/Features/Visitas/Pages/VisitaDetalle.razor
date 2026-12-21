@@ -319,7 +319,21 @@
                             <div class="visita360-dato-ancho"><dt>@Textos["DetalleTitularCentro"]</dt><dd>@visita.ClienteRazonSocial</dd></div>
                             <div class="visita360-dato-ancho"><dt>@Textos["DetalleEmpresa"]</dt><dd>@visita.EmpresaRazonSocial</dd></div>
                             <div><dt>@Textos["DetalleEntrada"]</dt><dd>@(visita.HoraEstimadaAcceso?.ToString("HH:mm") ?? Textos["DetalleSinHora"].Value)</dd></div>
-                            <div><dt>@Textos["EtiquetaOrigen"]</dt><dd>@TextoOrigen(visita.Origen)</dd></div>
+                            <div>
+                                <dt>@Textos["EtiquetaOrigen"]</dt>
+                                <dd>
+                                    @TextoOrigen(visita.Origen)
+                                    @* GD-23a: solo llega si quien consulta puede abrir el hilo (ConversacionAbribleDeVisita, la misma
+                                       regla que las visitas anteriores de Centro 360). Sin él no se pinta nada. *@
+                                    @if (visita.ConversacionOrigenId is { } conversacionId)
+                                    {
+                                        <span class="visita360-conversacion-origen">
+                                            <a href="@($"/comunicaciones?conversacion={conversacionId}")"
+                                               aria-label="@Textos["Visita360VerConversacionDe", visita.CentroNombre]">@Textos["Visita360VerConversacion"]</a>
+                                        </span>
+                                    }
+                                </dd>
+                            </div>
                             <div><dt>@Textos["EtiquetaTrabajadores"]</dt><dd>@visita.TotalTrabajadores</dd></div>
                             @if (!EsSinGestionCae && !EsCancelada)
                             {

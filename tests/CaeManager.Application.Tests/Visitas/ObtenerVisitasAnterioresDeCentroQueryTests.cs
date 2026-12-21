@@ -187,9 +187,9 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
 
     /// <summary>Cadena de <paramref name="vinculos"/> hilos seguidos tras la Visita.</summary>
     [Theory]
-    [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos - 1, true)]
-    [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos, false)]
-    [InlineData(ObtenerVisitasAnterioresDeCentroQueryHandler.MaximoVinculos + 3, false)]
+    [InlineData(ConversacionAbribleDeVisita.MaximoVinculos - 1, true)]
+    [InlineData(ConversacionAbribleDeVisita.MaximoVinculos, false)]
+    [InlineData(ConversacionAbribleDeVisita.MaximoVinculos + 3, false)]
     public async Task Al_llegar_al_tope_de_vinculos_no_enlaza_ningun_hilo(int vinculos, bool enlaza)
     {
         var centro = Guid.NewGuid();

@@ -1,9 +1,11 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Visitas;
@@ -43,6 +45,13 @@ public class VisitasAnterioresDeCentroBajoRlsTests : IAsyncLifetime
         _propietario.Tenants.AddRange(tenantSesion, tenantAjeno);
         await _propietario.SaveChangesAsync();
         (_tenantSesion, _tenantAjeno) = (tenantSesion.Id, tenantAjeno.Id);
+        // Visita 360 calcula la urgencia con los parámetros del Tenant.
+        foreach (var tenantId in new[] { _tenantSesion, _tenantAjeno })
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+            _propietario.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
+            await _propietario.SaveChangesAsync();
+        }
         _tenantDeLaPeticion = new TenantActualDeLaPeticion(_tenantSesion);
     }
 
@@ -102,6 +111,52 @@ public class VisitasAnterioresDeCentroBajoRlsTests : IAsyncLifetime
         (await runtime.Visitas.IgnoreQueryFilters().CountAsync(v => v.Id == visitaAjena)).Should().Be(0);
         (await runtime.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == ajeno)).Should().Be(0);
         (await runtime.EventosConversacion.IgnoreQueryFilters().CountAsync(e => e.ReferenciaId == ajeno)).Should().Be(0);
+    }
+
+    /// <summary>Visita 360 (GD-23a) resuelve el hilo con la misma pieza: mismo aislamiento, una sola Visita.</summary>
+    [Fact]
+    public async Task Visita_360_sigue_el_vinculo_propio_e_ignora_el_hilo_y_el_vinculo_de_otro_Tenant()
+    {
+        var (origen, destino) = (await HiloAsync(_tenantSesion), await HiloAsync(_tenantSesion));
+        var propio = await HiloAsync(_tenantSesion);
+        var ajeno = await HiloAsync(_tenantAjeno);
+        var (_, conVinculo) = await VisitaPasadaAsync(_tenantSesion, "Planta Springfield", origen);
+        var (_, conVinculoAjeno) = await VisitaPasadaAsync(_tenantSesion, "Planta Ogdenville", propio, "B10000024");
+        var (_, conHiloAjeno) = await VisitaPasadaAsync(_tenantSesion, "Planta North Haverbrook", ajeno, "B10000032");
+        await VincularAsync(_tenantSesion, origen, destino);
+        await VincularAsync(_tenantAjeno, propio, ajeno);
+
+        (await LeerDetalleAsync(conVinculo))!.ConversacionOrigenId.Should().Be(destino);
+        (await LeerDetalleAsync(conVinculoAjeno))!.ConversacionOrigenId.Should().Be(propio,
+            "el vínculo es del Tenant ajeno: si se leyera, el hilo propio dejaría de enlazarse");
+        (await LeerDetalleAsync(conHiloAjeno))!.ConversacionOrigenId.Should().BeNull(
+            "el identificador es exacto, pero el hilo es de otro Tenant");
+    }
+
+    [Fact]
+    public async Task Visita_360_de_otro_Tenant_no_se_devuelve_y_RLS_oculta_su_hilo()
+    {
+        var ajeno = await HiloAsync(_tenantAjeno);
+        var (_, visitaAjena) = await VisitaPasadaAsync(_tenantAjeno, "Planta Shelbyville", ajeno);
+
+        (await LeerDetalleAsync(visitaAjena)).Should().BeNull();
+
+        // Control del instrumento: la Visita y su hilo existen; sin el filtro global de EF solo RLS puede ocultarlos.
+        (await _propietario.Visitas.IgnoreQueryFilters().CountAsync(v => v.Id == visitaAjena && v.ConversacionOrigenId == ajeno)).Should().Be(1);
+        await using var runtime = CrearRuntime();
+        (await runtime.Visitas.IgnoreQueryFilters().CountAsync(v => v.Id == visitaAjena)).Should().Be(0);
+        (await runtime.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == ajeno)).Should().Be(0);
+    }
+
+    private async Task<DetalleVisitaDto?> LeerDetalleAsync(Guid visitaId)
+    {
+        await using var runtime = CrearRuntime();
+        var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), Roles.Administrador, tenantOrigenId: _tenantSesion);
+        var alcance = new AlcanceDatosService(runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
+        return await new ObtenerDetalleVisitaQueryHandler(runtime, runtime, runtime, runtime, alcance, runtime,
+                PoliticaNotaInternaPruebas.Con(Roles.Administrador), runtime, runtime, usuario, _tenantDeLaPeticion,
+                ConversacionDeVisitaPruebas.Abiertas)
+            .Handle(new ObtenerDetalleVisitaQuery(visitaId), CancellationToken.None);
     }
 
     private async Task<IReadOnlyList<VisitaAnteriorDeCentroDto>> LeerAsync(Guid centroId)

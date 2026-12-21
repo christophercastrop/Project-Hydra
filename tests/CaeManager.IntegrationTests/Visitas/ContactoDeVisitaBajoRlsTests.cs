@@ -91,7 +91,7 @@ public class ContactoDeVisitaBajoRlsTests : IAsyncLifetime
     {
         await using var runtime = CrearRuntime(Roles.Administrador);
         var handler = new ObtenerDetalleVisitaQueryHandler(runtime, runtime, runtime, runtime,
-            Alcance(runtime, Roles.Administrador), runtime, PoliticaNotaInternaPruebas.Con(Roles.Administrador));
+            Alcance(runtime, Roles.Administrador), runtime, PoliticaNotaInternaPruebas.Con(Roles.Administrador), runtime, runtime, ConversacionDeVisitaPruebas.SinUsuario, ConversacionDeVisitaPruebas.SinTenant, ConversacionDeVisitaPruebas.Cerradas);
 
         var propia = await handler.Handle(new ObtenerDetalleVisitaQuery(_visitaPropia), CancellationToken.None);
         var ajena = await handler.Handle(new ObtenerDetalleVisitaQuery(_visitaAjena), CancellationToken.None);
@@ -112,7 +112,7 @@ public class ContactoDeVisitaBajoRlsTests : IAsyncLifetime
             ? new AlcanceDatosServiceFalso()
             : new AlcanceDatosServiceFalso(centroIdsParaGestion: []);
         var handler = new ObtenerDetalleVisitaQueryHandler(runtime, runtime, runtime, runtime, alcance, runtime,
-            PoliticaNotaInternaPruebas.Con(politicaPermite ? Roles.GestorCae : Roles.Cliente));
+            PoliticaNotaInternaPruebas.Con(politicaPermite ? Roles.GestorCae : Roles.Cliente), runtime, runtime, ConversacionDeVisitaPruebas.SinUsuario, ConversacionDeVisitaPruebas.SinTenant, ConversacionDeVisitaPruebas.Cerradas);
 
         var detalle = await handler.Handle(new ObtenerDetalleVisitaQuery(_visitaPropia), CancellationToken.None);
 

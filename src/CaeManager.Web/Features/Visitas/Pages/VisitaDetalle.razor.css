@@ -246,3 +246,9 @@
     gap: var(--space-2);
     margin-top: var(--space-3);
 }
+
+/* GD-23a: el enlace a la conversación de origen va en su línea, bajo el origen. */
+.visita360-conversacion-origen {
+    display: block;
+    margin-top: var(--space-1);
+}
