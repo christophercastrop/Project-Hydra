@@ -166,14 +166,14 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
         // la cartera se cerró, retira la selección y AccesoRetirado vuelve a pedir la página entera (forceLoad). Navegar
         // mientras tanto compite con esa recarga y Playwright aborta una de las dos (net::ERR_ABORTED, #794). Se espera
         // a lo observable: la marca de arriba solo desaparece cuando el documento nuevo sustituye al anterior, y el
-        // nuevo avisa de que el acceso ya no está vigente. No se mira aquí el selector de Tenant: la recarga
-        // llega con la selección ya retirada, la autorización de la página la deniega y /acceso-denegado, que es donde
-        // la revalidación avisa, se pinta sin selector.
+        // nuevo avisa de que el acceso ya no está vigente. No se mira aquí el selector de Tenant: la recarga llega con
+        // la cookie todavía puesta pero sin rol efectivo, la autorización de la página la deniega y /acceso-denegado,
+        // donde la revalidación retira la selección y avisa, se pinta sin selector.
         await pagina.WaitForFunctionAsync("() => window.__antesDeLaRetirada === undefined", null, new() { Timeout = 30_000 });
         await Ayudas.EsperarCargaAsync(pagina, LoadState.NetworkIdle);
         await Expect(pagina.GetByText("Tu acceso a la organización que tenías seleccionada ya no está vigente.")).ToBeVisibleAsync(new() { Timeout = 30_000 });
 
-        // En la petición siguiente la sesión ya no está en ese Tenant, no lo ofrece y no lee sus datos. La recarga ya retiró
+        // En la petición siguiente la sesión ya no está en ese Tenant ni lo ofrece. La recarga ya retiró
         // la selección, y en la cartera de B queda un solo Tenant beneficiario: esa petición lo activa por defecto
         // (TenantBeneficiarioPorDefectoMiddleware), que es donde estaba al iniciar sesión.
         // Control positivo: ve al Trabajador de ese Tenant. Sin esto, las ausencias de abajo pasarían también con la
