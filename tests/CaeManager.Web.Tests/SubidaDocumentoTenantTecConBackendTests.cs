@@ -206,8 +206,10 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             registro ?? NullLogger<SubidaDocumentoTenantTecConBackend>.Instance,
             Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
+    private static readonly DateOnly Emision = new(2026, 11, 10);
+
     private static SolicitudSubidaTec Solicitud(Guid requerimientoId, byte[] contenido, string nombre = "formacion.pdf", DateOnly? emision = null) =>
-        new(requerimientoId, [Archivo(nombre, contenido)], emision, null, "Curso de 2026");
+        new(requerimientoId, [Archivo(nombre, contenido)], emision ?? Emision, null, "Curso de 2026");
 
     private static ArchivoSubidaTec Archivo(string nombre, byte[] contenido) =>
         new(nombre, contenido.Length, _ => new MemoryStream(contenido));
@@ -220,7 +222,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var mediador = new MediadorDePrueba([fila, otra]);
         var almacen = new AlmacenEnMemoria();
         var solicitud = new SolicitudSubidaTec(fila.Id,
-            [Archivo("z.pdf", PdfDeUnaPagina(90)), Archivo("a.pdf", PdfDeUnaPagina(180))], null, null, null);
+            [Archivo("z.pdf", PdfDeUnaPagina(90)), Archivo("a.pdf", PdfDeUnaPagina(180))], Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
 
@@ -253,7 +255,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var mediador = new MediadorDePrueba([fila]);
         var almacen = new AlmacenEnMemoria();
         var solicitud = new SolicitudSubidaTec(fila.Id,
-            [Archivo("uno.pdf", PdfDeUnaPagina(90)), Archivo("dos.pdf", flujo.ToArray())], null, null, null);
+            [Archivo("uno.pdf", PdfDeUnaPagina(90)), Archivo("dos.pdf", flujo.ToArray())], Emision, null, null);
         var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
 
         if (exigeApertura)
@@ -283,7 +285,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var imagen = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
         var solicitud = new SolicitudSubidaTec(fila.Id,
             [Archivo("uno.pdf", PdfDeUnaPagina(90)), Archivo("foto.png", imagen), Archivo("tres.docx", Word())],
-            null, null, null);
+            Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen, conversor: new ConversorDePrueba()).SubirAsync(solicitud);
 
@@ -328,7 +330,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var pdf = PdfDeUnaPagina();
         using var flujo = new LecturaInterrumpida(pdf, fuente);
         var solicitud = new SolicitudSubidaTec(fila.Id,
-            [Archivo("uno.pdf", pdf), new ArchivoSubidaTec("dos.pdf", pdf.Length, _ => flujo)], null, null, null);
+            [Archivo("uno.pdf", pdf), new ArchivoSubidaTec("dos.pdf", pdf.Length, _ => flujo)], Emision, null, null);
 
         var subir = () => Adaptador(mediador, almacen, registro).SubirAsync(solicitud, fuente.Token);
 
@@ -357,7 +359,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             archivo = archivo with { Abrir = _ => throw fallo };
 
         var respuesta = await Adaptador(mediador, almacen, registro, new ConversorDePrueba(fallo))
-            .SubirAsync(new SolicitudSubidaTec(fila.Id, [archivo], null, null, null));
+            .SubirAsync(new SolicitudSubidaTec(fila.Id, [archivo], Emision, null, null));
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
         respuesta.Mensaje.Should().Contain(ocupado ? "ocupada" : "Inténtalo de nuevo").And.NotContain(nombre);
@@ -383,7 +385,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var archivo = new ArchivoSubidaTec("privado.pdf", 100, _ => throw new PresupuestoMemoriaAgotadoException());
 
         var respuesta = await Adaptador(mediador, almacen, registro)
-            .SubirAsync(new SolicitudSubidaTec(fila.Id, [archivo], null, null, null));
+            .SubirAsync(new SolicitudSubidaTec(fila.Id, [archivo], Emision, null, null));
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
         respuesta.Mensaje.Should().Contain("servidor está ocupado").And.Contain("Espera").And.NotContain("privado.pdf");
@@ -401,7 +403,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         // Firma e IHDR de 1 × 1, sin los datos de imagen.
         var truncado = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC");
         var solicitud = new SolicitudSubidaTec(fila.Id,
-            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("foto.png", truncado)], null, null, null);
+            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("foto.png", truncado)], Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
 
@@ -419,7 +421,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var almacen = new AlmacenEnMemoria();
         var conversor = new ConversorDePrueba(new InvalidDataException(CorreoPersonal));
         var solicitud = new SolicitudSubidaTec(fila.Id,
-            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("dos.docx", Word())], null, null, null);
+            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("dos.docx", Word())], Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen, conversor: conversor).SubirAsync(solicitud);
 
@@ -442,7 +444,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
         var conversor = new ConversorDePrueba(new FalloConversionWordPdfException(motivo, CorreoPersonal));
         var solicitud = new SolicitudSubidaTec(fila.Id,
-            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("dos.docx", Word())], null, null, null);
+            [Archivo("uno.pdf", PdfDeUnaPagina()), Archivo("dos.docx", Word())], Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen, registro, conversor).SubirAsync(solicitud);
 
@@ -517,7 +519,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var malo = Archivo("medio.pdf", System.Text.Encoding.UTF8.GetBytes(datos));
         var solicitud = new SolicitudSubidaTec(fila.Id,
             [Archivo("uno.pdf", PdfDeUnaPagina()), malo with { Tamano = malo.Tamano + diferencia },
-                Archivo("tres.pdf", PdfDeUnaPagina())], null, null, null);
+                Archivo("tres.pdf", PdfDeUnaPagina())], Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
 
@@ -539,7 +541,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var almacen = new AlmacenEnMemoria();
         var abiertos = 0;
         var archivo = new ArchivoSubidaTec("origen.pdf", tamano, _ => { abiertos++; return Stream.Null; });
-        var solicitud = new SolicitudSubidaTec(fila.Id, Enumerable.Repeat(archivo, cantidad).ToArray(), null, null, null);
+        var solicitud = new SolicitudSubidaTec(fila.Id, Enumerable.Repeat(archivo, cantidad).ToArray(), Emision, null, null);
 
         var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
 
@@ -581,15 +583,26 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Eliminados.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Sin_emision_se_toma_hoy_como_en_el_alta_individual()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_fecha_de_emision_no_se_lee_el_archivo_ni_se_guarda_nada(bool renovacion)
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
         var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var abiertos = 0;
+        var pdf = PdfDeUnaPagina();
+        var archivo = new ArchivoSubidaTec("formacion.pdf", pdf.Length, _ => { abiertos++; return new MemoryStream(pdf); });
+        var solicitud = new SolicitudSubidaTec(fila.Id, [archivo], null, DiaDeNegocio.Hoy().AddYears(1), null,
+            renovacion ? new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) : null, EsperabaAlta: !renovacion);
 
-        await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(solicitud);
 
-        mediador.Subidas.Should().ContainSingle().Which.FechaEmision.Should().Be(DiaDeNegocio.Hoy());
+        respuesta.Should().Be(new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "Indica la fecha de emisión del documento."));
+        abiertos.Should().Be(0);
+        almacen.Guardados.Should().BeEmpty();
+        mediador.Subidas.Should().BeEmpty();
     }
 
     [Fact]
@@ -793,6 +806,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(90), "anverso.pdf", contentType: "application/pdf"),
             InputFileContent.CreateFromText("sin firma", "incorrecto.pdf"),
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(180), "reverso.pdf", contentType: "application/pdf"));
+        cut.FindAll(".sub-campos input")[0].Change(Emision.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("2 (incorrecto.pdf)"));
@@ -805,6 +819,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));
         almacen.Guardados.Should().ContainSingle();
         mediador.Subidas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
+        mediador.Subidas.Single().FechaEmision.Should().Be(Emision, "se guarda la fecha escrita");
         mediador.Consultas.Should().Be(3, "la lectura inicial de cada intento y la del siguiente pendiente tras el éxito");
         using var flujo = new MemoryStream(almacen.Guardados.Values.Single());
         using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);

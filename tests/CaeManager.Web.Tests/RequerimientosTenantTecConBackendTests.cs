@@ -444,6 +444,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             .Should().Be(DocumentoOrigenId, "control: la lista se ha releído"));
         Pintado().Should().Equal(esperado);
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        cut.FindAll(".sub-campos input")[0].Change("2024-01-02");
         cut.FindAll("[role=dialog] button").Single(x => x.TextContent.Trim() == "Subir documento").Click();
 
         cut.WaitForAssertion(() => subida.Recibida.Should().NotBeNull());

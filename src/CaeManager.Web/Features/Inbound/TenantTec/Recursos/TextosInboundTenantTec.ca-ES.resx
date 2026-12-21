@@ -804,6 +804,9 @@
   <data name="SbCentro" xml:space="preserve">
     <value>Centre</value>
   </data>
+  <data name="SbCheckEmisionFalta" xml:space="preserve">
+    <value>Indica la data d&apos;emissió del document.</value>
+  </data>
   <data name="SbCheckEmisionMal" xml:space="preserve">
     <value>La data d&apos;emissió no pot ser futura.</value>
   </data>
