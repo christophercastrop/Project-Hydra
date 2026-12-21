@@ -1172,7 +1172,8 @@ public sealed class InboundTenantTecTests : BunitContext
         }
 
         await ComprobarBloqueo();
-        // Borrada o ilegible (el campo admite el año 10000): en ningún caso se queda la fecha anterior.
+        // Borrada o ilegible: en ningún caso se queda la fecha anterior. La máscara del kit lee este
+        // año de cinco cifras como una fecha imposible.
         foreach (var invalida in new[] { "", "10000-01-01" })
         {
             EscribirEmision(cut);
