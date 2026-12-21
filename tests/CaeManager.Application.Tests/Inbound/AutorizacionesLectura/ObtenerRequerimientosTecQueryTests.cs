@@ -92,10 +92,11 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     private ObtenerRequerimientosTecQueryHandler Handler(
-        LectorRequerimientosTecFalso? lector = null, string? rol = Administrador, IAutorizacionInbound? puerta = null) =>
+        LectorRequerimientosTecFalso? lector = null, string? rol = Administrador, IAutorizacionInbound? puerta = null,
+        ReferenciasCorreccionTec? referencias = null) =>
         new(lector ?? new LectorRequerimientosTecFalso(_requisitos, _tenantTce), _asignaciones, _trabajadores, _empresas,
             _tipos, _documentos, _configuracion, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
-            puerta ?? new AutorizacionInboundQuePermite(), _veredictos);
+            puerta ?? new AutorizacionInboundQuePermite(), _veredictos, referencias);
 
     private Task<IReadOnlyList<RequerimientoTecDto>> Leer(ObtenerRequerimientosTecQueryHandler? handler = null, bool conVeredictos = true) =>
         (handler ?? Handler()).Handle(new ObtenerRequerimientosTecQuery(conVeredictos), CancellationToken.None);
@@ -563,6 +564,25 @@ public partial class ObtenerRequerimientosTecQueryTests
         fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, Validada, antiguoConFecha.Id));
         fila.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
         fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
+    }
+
+    [Fact]
+    public async Task La_lectura_de_Inicio_devuelve_el_motivo_sin_registrar_una_referencia_de_subida()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(requisito, documento, EstadoVeredictoTec.Rechazada, Rechazada, "Falta el sello.");
+        var referencias = new ReferenciasCorreccionTec();
+        var handler = Handler(referencias: referencias);
+
+        var fila = (await handler.Handle(new ObtenerRequerimientosTecQuery(), default)).Single();
+        fila.Veredicto!.MotivoRechazo.Should().Be("Falta el sello.");
+        referencias.Buscar(fila.Id).Should().BeNull();
+
+        await handler.Handle(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), default);
+        referencias.Buscar(fila.Id)!.Original!.DocumentoId.Should().Be(documento.Id);
     }
 
     [Fact]

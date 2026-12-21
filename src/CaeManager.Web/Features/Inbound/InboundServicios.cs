@@ -47,6 +47,7 @@ public static class InboundServicios
         servicios.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
         servicios.AddSingleton(new ComponenteDeInicio(typeof(TrabajoDeHoy), Orden: 50) { AntesDelPanel = true });
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
+        servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoRequerimientosAlInicio), Orden: 105));
         servicios.AddSingleton(sp => new PanelDeWorkspace(EntidadWorkspace.ContratoAcceso, typeof(ContratoAccesoWorkspacePanel),
             () => sp.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>()["Kicker"].Value));
         servicios.AddSingleton(sp => new PanelDeWorkspace(EntidadWorkspace.ContratoAccesoRecibido, typeof(ContratoRecibidoWorkspacePanel), () => sp.GetRequiredService<IStringLocalizer<TenantTec.Recursos.TextosVistaContratoRecibido>>()["Rotulo"].Value));
