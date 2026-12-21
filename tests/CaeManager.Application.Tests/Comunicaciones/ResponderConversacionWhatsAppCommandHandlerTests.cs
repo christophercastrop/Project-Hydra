@@ -1,4 +1,5 @@
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
+using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
@@ -74,6 +75,32 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
             new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", SalientesVistos: 1), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         _whatsApp.EnviosRealizados.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Ana y Bea tienen abierto el mismo hilo de WhatsApp. Ana lo vincula con otro y contesta allí; Bea, que sigue viendo el
+    /// de origen, pulsa Enviar. El origen se ha quedado sin mensajes: contar respuestas no basta para saber que ya se contestó.
+    /// </summary>
+    [Fact]
+    public async Task Si_otra_persona_vinculo_el_hilo_no_sale_nada_desde_la_pantalla_abierta_del_origen()
+    {
+        var clienteId = Guid.NewGuid();
+        var origen = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
+        origen.AsignarCliente(clienteId);
+        var destino = new Conversacion("Consulta por correo", clienteId);
+        _conversaciones.Agregar(destino);
+
+        (await new VincularConversacionCommandHandler(
+                _conversaciones, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), _unitOfWork)
+            .Handle(new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        destino.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "ana@ejemplo.test", "La de Ana");
+
+        var resultado = await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(origen.Id, "La de Bea", SalientesVistos: 0), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue("el contacto ya tiene la respuesta de Ana");
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _whatsApp.EnviosRealizados.Should().BeEmpty();
     }
 
     [Fact]
