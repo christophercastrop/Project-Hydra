@@ -247,6 +247,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Centros.EstablecerDocumentacionRequeridaCentroCommandHandler", "ITiposDocumentoQueryContext"),
         ("Centros.ObtenerCanalesGestionDeCentroQueryHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Centros.ObtenerCentroPorIdQueryHandler", "IClientesQueryContext"),
+        ("Centros.ObtenerComoSeEntraEnCentroQueryHandler", "IComunicacionesQueryContext"),
+        ("Centros.ObtenerComoSeEntraEnCentroQueryHandler", "IVisitasQueryContext"),
         ("Centros.ObtenerCentroPorIdQueryHandler", "IEmpresasQueryContext"),
         ("Centros.ObtenerCentrosParaSelectorQueryHandler", "IClientesQueryContext"),
         ("Centros.ObtenerCentrosParaSelectorQueryHandler", "IEmpresasQueryContext"),
