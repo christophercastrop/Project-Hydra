@@ -157,6 +157,11 @@ services:
       # Para apagarla, quitar la opción o ponerla en "false".
       Despliegue__Identificador: "staging"
       Inbound__AutorizacionUnica__Habilitada: "true"
+      # Validación de documentos de contratistas (cola, decisiones y descarga del original):
+      # encendida en cada despliegue de staging para la beta (Chris, 2026-12-21, D1). Antes
+      # la encendía Chris a mano en `.env.staging`. Producción no la tiene: allí sigue apagada
+      # hasta resolver D-12 (quien sube puede validar) y B-22 (la copia de un rechazo no se borra).
+      Inbound__Validacion__Habilitado: "true"
     volumes:
       - caemanager-staging-data:/data
       # P44b — certificado de cliente del conector de Microsoft 365 (PEM); ver el

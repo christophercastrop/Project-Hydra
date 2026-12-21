@@ -80,6 +80,18 @@ public class PrimerAccesoAutorizacionUnicaTests
             .Disponible.Should().Be(disponible, "aunque la opción llegara copiada al fichero de entorno de producción");
     }
 
+    // Chris, 2026-12-21 (D1): la validación de documentos de contratistas se enciende en cada despliegue
+    // de staging para la beta; producción sigue sin la clave hasta resolver D-12 y B-22.
+    [Theory]
+    [InlineData("docker-compose.staging.yml", "true")]
+    [InlineData("docker-compose.produccion.yml", null)]
+    public void Solo_el_Compose_de_staging_enciende_la_validacion_de_contratistas(string fichero, string? esperado)
+    {
+        Valor(Servicio(fichero, "app-azul"), "Inbound__Validacion__Habilitado").Should().Be(esperado);
+        Servicio(fichero, "app-verde").Should().NotContain(l => l.Contains("Inbound__Validacion", StringComparison.Ordinal),
+            "la ranura verde hereda de la azul");
+    }
+
     [Theory]
     [InlineData(".env.example")]
     [InlineData(".env.staging.example")]
