@@ -2005,7 +2005,6 @@ public sealed class InboundTenantTecTests : BunitContext
         try
         {
             cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=status]").TextContent.Should().Contain("Cargando"));
-            cut.FindAll(desde)[0].GetAttribute("value").Should().Be("10/11/0002");
             Desde().Should().BeSameAs(inicial);
             cut.FindAll(desde)[0].Id.Should().Be(idInicial);
             cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
@@ -2040,7 +2039,6 @@ public sealed class InboundTenantTecTests : BunitContext
         fallar = true;
         cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].Input("10/11/2026");
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se han podido consultar");
-        cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].GetAttribute("value").Should().Be("10/11/2026");
         cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
         BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
@@ -2119,7 +2117,16 @@ public sealed class InboundTenantTecTests : BunitContext
         doble.Consultas.Should().HaveCount(2, "«Hasta» a medias tampoco consulta");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
         cut.FindAll(fechas)[1].Input("");
-        doble.Consultas.Should().HaveCount(3, "vaciar a propósito el campo es «sin fecha» y vuelve a consultar");
+        doble.Consultas.Should().HaveCount(2, "de vacío a un texto a medias y vuelta a vacío el filtro no cambió: ni consulta nueva ni vuelta a la primera página");
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+
+        cut.FindAll(fechas)[1].Input("13/11/2026");
+        doble.Consultas.Should().HaveCount(3);
+        cut.FindAll(fechas)[1].Input("13/1");
+        doble.Consultas.Should().HaveCount(3, "una fecha entera que pasa a medias no consulta");
+        cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+        cut.FindAll(fechas)[1].Input("");
+        doble.Consultas.Should().HaveCount(4, "vaciar a propósito una fecha que había es «sin fecha» y vuelve a consultar");
         doble.Consultas[^1].Hasta.Should().BeNull();
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
     }

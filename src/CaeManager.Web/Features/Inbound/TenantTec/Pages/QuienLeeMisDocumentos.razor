@@ -234,10 +234,11 @@
                 </label>
                 @* @key: «Limpiar filtros» recrea los dos campos; un texto a medias ya llegó aquí como «sin fecha» y vaciarlo otra vez
                    sería el mismo valor, así que sin recrearlos seguiría en pantalla con la marca puesta. *@
-                <CampoFecha @key="@($"desde-{_generacionFechas}")" @ref="_campoDesde" Etiqueta="@Textos["QlFiltroDesde"]"
+                @{ var claves = new ClavesDeHermanos(); }
+                <CampoFecha @key="claves.De(_generacionFechas)" @ref="_campoDesde" Etiqueta="@Textos["QlFiltroDesde"]"
                             Valor="_filtroDesde" ValorChanged="CambiarDesdeAsync"
                             NoValido="_desdeNoValida" NoValidoChanged="CambiarDesdeNoValidaAsync" />
-                <CampoFecha @key="@($"hasta-{_generacionFechas}")" Etiqueta="@Textos["QlFiltroHasta"]"
+                <CampoFecha @key="claves.De(_generacionFechas)" Etiqueta="@Textos["QlFiltroHasta"]"
                             Valor="_filtroHasta" ValorChanged="CambiarHastaAsync"
                             NoValido="_hastaNoValida" NoValidoChanged="CambiarHastaNoValidaAsync"
                             MensajeError="@(RangoInvertido ? Textos["QlRangoInvertido"].Value : null)" />
@@ -323,6 +324,7 @@
     private bool _desdeNoValida;
     private bool _hastaNoValida;
     private int _generacionFechas;
+    private bool _consultaOmitida;
     private bool RangoInvertido => _filtroDesde > _filtroHasta;
 
     // Un texto a medias llega al filtro como «sin fecha»: sin esperar a que se complete, la lista sería la del registro entero.
@@ -479,20 +481,24 @@
     }
 
     // Al completarse la fecha, el campo avisa primero del valor (con la marca aún puesta, sin consulta) y después de la marca:
-    // es este segundo aviso el que consulta.
+    // es este segundo aviso el que consulta, y solo si se omitió una consulta. Pasar de vacío a un texto a medias y volver a
+    // vaciarlo no cambia el filtro: no se repite la consulta ni se vuelve a la primera página.
     private Task CambiarDesdeNoValidaAsync(bool noValida)
     {
         var incompletaAntes = FechaIncompleta;
         _desdeNoValida = noValida;
-        return incompletaAntes && !FechaIncompleta ? FiltrarRegistroAsync() : Task.CompletedTask;
+        return ReconsultarSiSeCompletoAsync(incompletaAntes);
     }
 
     private Task CambiarHastaNoValidaAsync(bool noValida)
     {
         var incompletaAntes = FechaIncompleta;
         _hastaNoValida = noValida;
-        return incompletaAntes && !FechaIncompleta ? FiltrarRegistroAsync() : Task.CompletedTask;
+        return ReconsultarSiSeCompletoAsync(incompletaAntes);
     }
+
+    private Task ReconsultarSiSeCompletoAsync(bool incompletaAntes) =>
+        incompletaAntes && !FechaIncompleta && _consultaOmitida ? FiltrarRegistroAsync() : Task.CompletedTask;
 
     private Task FiltrarRegistroAsync()
     {
@@ -527,6 +533,7 @@
         var version = ++_versionRegistro;
         _errorRegistro = false;
         _cargandoRegistro = !SinConsulta;
+        _consultaOmitida = SinConsulta;
         if (SinConsulta)
             return;
 
