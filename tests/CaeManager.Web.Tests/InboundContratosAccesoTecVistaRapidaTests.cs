@@ -169,10 +169,13 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     }
 
     [Fact]
-    public async Task Aceptar_no_abre_la_Vista_rapida()
+    public async Task La_columna_de_acciones_no_abre_la_Vista_rapida()
     {
         var cut = Lista(Contrato(EstadoContratoTec.PendienteDeAceptar));
 
+        // bUnit deja de burbujear si el botón repinta la fila, así que el corte lo fija la celda.
+        var celda = () => PulsarAsync(Fila(cut).QuerySelector("td.mc-acciones")!);
+        await celda.Should().ThrowAsync<MissingEventHandlerException>("el clic no llega a la fila");
         await PulsarAsync(Boton(Fila(cut), "Aceptar contrato"));
 
         cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain("Fábrica Vigo Bouzas");
