@@ -96,6 +96,14 @@ public class PrimerAccesoAutorizacionUnicaTests
     [InlineData(".env.example")]
     [InlineData(".env.staging.example")]
     [InlineData("docker-compose.rec196-override.yml")]
+    public void Ninguna_plantilla_de_entorno_enciende_la_validacion_de_contratistas(string fichero) =>
+        Lineas(fichero).Should().NotContain(l => l.Contains("Inbound__Validacion__Habilitado", StringComparison.OrdinalIgnoreCase),
+            "`.env.example` es la plantilla del `.env` de producción; en staging la pone el Compose");
+
+    [Theory]
+    [InlineData(".env.example")]
+    [InlineData(".env.staging.example")]
+    [InlineData("docker-compose.rec196-override.yml")]
     public void Ningun_otro_fichero_de_despliegue_lleva_las_senales(string fichero) =>
         Lineas(fichero).Should().NotContain(l => l.Contains("Despliegue__Identificador", StringComparison.OrdinalIgnoreCase)
             || l.Contains("AutorizacionUnica", StringComparison.OrdinalIgnoreCase));
