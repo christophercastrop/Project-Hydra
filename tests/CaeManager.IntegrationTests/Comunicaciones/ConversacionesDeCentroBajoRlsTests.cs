@@ -85,7 +85,7 @@ public class ConversacionesDeCentroBajoRlsTests : IAsyncLifetime
         var ajeno = await HiloAsync(_tenantAjeno);
         var centroAjeno = await CentroConVisitaDesdeHiloAsync(_tenantAjeno, "Planta Shelbyville", ajeno);
 
-        (await LeerAsync(centroAjeno)).Should().BeEmpty();
+        (await LeerAsync(centroAjeno)).Should().BeNull("un Centro de otro Tenant no es un Centro sin conversaciones");
 
         (await _propietario.Centros.IgnoreQueryFilters().CountAsync(c => c.Id == centroAjeno)).Should().Be(1);
         await using var runtime = CrearRuntime();

@@ -1593,6 +1593,24 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public void Volver_atras_a_Conversaciones_sin_la_lectura_no_deja_la_ficha_en_blanco()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        var navegador = Services.GetRequiredService<NavigationManager>();
+        navegador.NavigateTo($"/centros/{id}?pestana=conversaciones");
+        var cut = Renderizar(id);
+
+        navegador.NavigateTo($"/centros/{id}?pestana=ficha");
+        navegador.NavigateTo($"/centros/{id}?pestana=conversaciones");
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Trabajadores"));
+    }
+
+    [Fact]
     public void La_pestana_Conversaciones_enlaza_cada_hilo_y_dice_su_limite()
     {
         var id = Guid.NewGuid();
@@ -1630,10 +1648,15 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     [Fact]
-    public void Si_la_carga_de_conversaciones_falla_la_pestana_lo_dice_y_Reintentar_las_trae()
+    public async Task Si_la_carga_de_conversaciones_falla_la_pestana_lo_dice_y_Reintentar_las_trae()
     {
         var id = Guid.NewGuid();
-        var mediador = Registrar(new MediatorFalso { FallarConversaciones = true });
+        Task? retenida = null;
+        var mediador = Registrar(new MediatorFalso
+        {
+            FallarConversaciones = true,
+            Retener = p => p is CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro.ObtenerConversacionesDeCentroQuery ? retenida : null
+        });
         mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
         mediador.Resumenes[id] = Resumen(id, "Centro Norte");
         mediador.Conversaciones[id] = [];
@@ -1643,7 +1666,14 @@ public partial class Centro360Gen2Tests : BunitContext
         cut.Markup.Should().Contain("No se pudieron cargar las conversaciones");
 
         mediador.FallarConversaciones = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        var respuesta = new TaskCompletionSource();
+        retenida = respuesta.Task;
+        var reintento = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
+
+        // Con la consulta en vuelo la pestaña activa sigue en la barra.
+        cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Contain("Conversaciones");
+        respuesta.SetResult();
+        await reintento;
 
         cut.Markup.Should().Contain("Sin conversaciones vinculadas").And.NotContain("No se pudieron cargar las conversaciones");
     }

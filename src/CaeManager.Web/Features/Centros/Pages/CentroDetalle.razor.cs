@@ -335,6 +335,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
 
         if (_centroCargado == CentroId)
         {
+            // «Atrás» a una pestaña que esta persona no tiene: a la de entrada, no a un cuerpo en blanco.
+            if (!_cargando && _pestana == PestanaConversaciones && !HayPestanaConversaciones)
+                _pestana = PestanaTrabajadores;
             await CargarLecturasFase2Async();
             return;
         }

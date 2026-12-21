@@ -45,8 +45,11 @@ public class ObtenerConversacionesDeCentroQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
             return null;
 
-        // Por el contexto de Centros: el filtro global de Tenant y de eliminados decide si ese Centro existe aquí.
+        // Por el contexto de Centros: el filtro global de Tenant y de eliminados decide si ese Centro existe aquí. Con alcance
+        // total, CentroVisibleAsync admite cualquier id: un Centro de otro Tenant o eliminado tampoco da la lectura.
         var centroIds = centrosContext.Centros.Where(c => c.Id == request.CentroId).Select(c => c.Id);
+        if (!await centroIds.AnyAsync(cancellationToken))
+            return null;
         var ligadas = ConversacionesLigadasACentros.Ids(comunicacionesContext, gestionesContext, visitasContext, centroIds);
 
         var visibles = await ConversacionesVisibles.FiltrarAsync(

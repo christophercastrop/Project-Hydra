@@ -107,6 +107,26 @@ public class ObtenerConversacionesDeCentroQueryTests
     }
 
     [Fact]
+    public async Task Un_Centro_que_no_existe_en_el_ambito_no_da_la_lectura_aunque_el_alcance_lo_admita()
+    {
+        var idDeFuera = Guid.NewGuid();
+
+        (await Handler([idDeFuera]).Handle(new(idDeFuera), CancellationToken.None)).Should().BeNull();
+    }
+
+    /// <summary>La puerta de rol no descansa en la nota interna: una Sesión Privilegiada la ve sin tener rol de negocio.</summary>
+    [Theory]
+    [InlineData("Cliente")]
+    [InlineData(null)]
+    public async Task Sin_rol_de_la_bandeja_no_hay_lectura_aunque_la_nota_interna_si_se_lea(string? rol)
+    {
+        var centro = UnCentro("Planta norte");
+
+        (await Handler([centro.Id], rol, politica: PoliticaNotaInternaPruebas.Con("Administrador"))
+            .Handle(new(centro.Id), CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Sin_permiso_de_nota_interna_no_hay_lectura()
     {
         var centro = UnCentro("Planta norte");
