@@ -1,4 +1,4 @@
-﻿using CaeManager.Application.Centros.Queries.ObtenerDocumentacionVehiculosDeCentro;
+using CaeManager.Application.Centros.Queries.ObtenerDocumentacionVehiculosDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionEmpresasDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Application.Auditoria.Queries;
@@ -1591,6 +1591,18 @@ public partial class Centro360Gen2Tests : BunitContext
 
         cut.FindAll("[role=tab]").Select(t => t.TextContent.Trim()).Should().NotContain("Conversaciones");
         cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Contain("Trabajadores");
+    }
+
+    /// <summary>Sin esta línea de arranque la pestaña desaparece para todos, sin error ni registro.</summary>
+    [Fact]
+    public void El_arranque_registra_la_pestana_Conversaciones_de_Centro_360()
+    {
+        var carpeta = new DirectoryInfo(AppContext.BaseDirectory);
+        while (carpeta is not null && !File.Exists(Path.Combine(carpeta.FullName, "CaeManager.slnx")) && !File.Exists(Path.Combine(carpeta.FullName, "CaeManager.sln")))
+            carpeta = carpeta.Parent;
+
+        File.ReadAllText(Path.Combine(carpeta!.FullName, "src", "CaeManager.Web", "Program.cs"))
+            .Should().Contain("ComunicacionesServicios.Registrar(builder.Services);");
     }
 
     [Fact]
