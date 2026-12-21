@@ -37,5 +37,8 @@ else
 }
 
 @code {
-    [Parameter, EditorRequired] public IReadOnlyList<ConversacionDeCentroDto> Conversaciones { get; set; } = [];
+    /// <summary>Lo que devolvió la consulta; llega sin tipo porque Centro 360 no conoce a este módulo.</summary>
+    [Parameter, EditorRequired] public object Datos { get; set; } = null!;
+
+    private IReadOnlyList<ConversacionDeCentroDto> Conversaciones => (IReadOnlyList<ConversacionDeCentroDto>)Datos;
 }

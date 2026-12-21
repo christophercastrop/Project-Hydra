@@ -1,4 +1,4 @@
-using CaeManager.Application.Centros.Queries.ObtenerDocumentacionVehiculosDeCentro;
+﻿using CaeManager.Application.Centros.Queries.ObtenerDocumentacionVehiculosDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionEmpresasDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Application.Auditoria.Queries;
@@ -243,6 +243,7 @@ public partial class Centro360Gen2Tests : BunitContext
     private MediatorFalso Registrar(MediatorFalso mediador)
     {
         Services.AddScoped<IMediator>(_ => mediador);
+        CaeManager.Web.Features.Comunicaciones.ComunicacionesServicios.Registrar(Services);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddLocalization();
@@ -1604,6 +1605,8 @@ public partial class Centro360Gen2Tests : BunitContext
         var cut = Renderizar(id);
 
         navegador.NavigateTo($"/centros/{id}?pestana=ficha");
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Ficha"));
         navegador.NavigateTo($"/centros/{id}?pestana=conversaciones");
 
         cut.WaitForAssertion(() => cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle()

@@ -1,7 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using CaeManager.Web.Features.Documentos;
-using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionEmpresasDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Domain.Documentos;
@@ -209,8 +208,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     private CentroListaDto? _resumen;
     private IReadOnlyList<VisitaResumenDto> _visitas = [];
     private IReadOnlyList<CanalGestionResumenDto> _canales = [];
-    /// <summary><c>null</c>: quien consulta no tiene esta lectura (ver <see cref="ObtenerConversacionesDeCentroQuery"/>).</summary>
-    private IReadOnlyList<ConversacionDeCentroDto>? _conversaciones;
+    /// <summary><c>null</c>: quien consulta no tiene esta lectura, o ningún módulo aporta la pestaña.</summary>
+    private object? _conversaciones;
+    private PestanaConversacionesDeCentro? PestanaHablado => PestanasHablado.FirstOrDefault();
     private bool _errorConversaciones;
     private int _documentosPorReclamar;
 
@@ -533,7 +533,9 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
         // El error no se borra hasta tener respuesta: al reintentar, la pestaña activa no desaparece de la barra.
         try
         {
-            var conversaciones = await Mediator.Send(new ObtenerConversacionesDeCentroQuery(centroId), _cancelacion);
+            var conversaciones = PestanaHablado is { } pestana
+                ? await pestana.Cargar(Mediator, centroId, _cancelacion)
+                : null;
             if (carga != _cargaDetalle) return;
             _conversaciones = conversaciones;
             _errorConversaciones = false;

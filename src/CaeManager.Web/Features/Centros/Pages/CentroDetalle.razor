@@ -21,6 +21,7 @@
 @using CaeManager.Web.Features.Centros.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentros> Textos
+@inject IEnumerable<PestanaConversacionesDeCentro> PestanasHablado
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_detalle?.Nombre ?? "Centro") — @Marca.Nombre</PageTitle>
@@ -183,7 +184,8 @@
                     {
                         @if (_conversaciones is not null)
                         {
-                            <CentroConversaciones Conversaciones="_conversaciones" />
+                            <DynamicComponent Type="PestanaHablado!.Componente"
+                                              Parameters="@(new Dictionary<string, object> { ["Datos"] = _conversaciones })" />
                         }
                         else if (_errorConversaciones)
                         {
