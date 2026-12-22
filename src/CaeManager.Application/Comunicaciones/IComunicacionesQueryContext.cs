@@ -37,4 +37,13 @@ public interface IComunicacionesQueryContext
     /// </para>
     /// </summary>
     Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Como <see cref="EnInstantaneaDeLecturaAsync{T}"/>, pero sin aceptar una foto más débil: con una transacción ambiente por
+    /// debajo de REPEATABLE READ, o con un <c>TransactionScope</c>, falla cerrado con <see cref="InvalidOperationException"/>
+    /// sin leer nada. Una Query no la abre por su cuenta: quien decide la visibilidad y lee después va por
+    /// <see cref="LecturaConVisibilidad"/>, que además descarta las memorias y revalida la Sesión Privilegiada
+    /// (<c>InstantaneaSoloPorLecturaConVisibilidadTests</c>).
+    /// </summary>
+    Task<T> EnInstantaneaDeLecturaEstrictaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default);
 }

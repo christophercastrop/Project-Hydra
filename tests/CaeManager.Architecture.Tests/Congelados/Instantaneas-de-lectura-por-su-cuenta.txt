@@ -1,0 +1,7 @@
+# Clases de Application que abren la instantanea de lectura de IComunicacionesQueryContext por su cuenta, o la de cualquier
+# otro puerto desde Comunicaciones o Visitas, en vez de ir por LecturaConVisibilidad
+# (InstantaneaSoloPorLecturaConVisibilidadTests). Solo encoge: una consulta nueva usa la pieza.
+#
+# Medida el 2026-12-22: una entrada. BloqueoRespuestaSugerida es anterior a la pieza, no es una Query (la usan comandos y
+# consultas), abre la instantanea que admite una transaccion ambiente y descarta el alcance al entrar.
+Comunicaciones.BloqueoRespuestaSugerida :: IComunicacionesQueryContext.EnInstantaneaDeLecturaAsync = 1
