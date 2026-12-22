@@ -558,11 +558,14 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 
         respuesta.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Otra", true)]);
         await pendiente;
+        TextoDe(cut).Should().Contain("Plataforma: Portal", "la respuesta de la apertura anterior no se aplica");
 
+        var propia = Candidata("Propia");
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([propia]);
         await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
         var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
         comando.UrlAcceso.Should().Be(Otra, "barrera: la dirección coincide con la de la apertura anterior");
-        comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
+        comando.ProveedorPlataformaCaeId.Should().Be(propia.Id, "esta apertura identifica su dirección antes de guardar");
     }
 
     /// <summary>Salir dos veces del campo sin cambiarlo pide una sola identificación, y no puede pisar lo elegido después.</summary>

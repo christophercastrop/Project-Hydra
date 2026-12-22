@@ -2298,7 +2298,7 @@ else
             if (!await EsperarPlataformaDeLaDireccionAsync())
                 return;
 
-            var notas =string.IsNullOrWhiteSpace(_notasCanalEdicion) ? null : _notasCanalEdicion;
+            var notas = string.IsNullOrWhiteSpace(_notasCanalEdicion) ? null : _notasCanalEdicion;
             Guid? proveedorPlataformaCaeId = Guid.TryParse(_proveedorPlataformaCaeIdEdicion, out var proveedorId) ? proveedorId : null;
 
             Result resultado;
