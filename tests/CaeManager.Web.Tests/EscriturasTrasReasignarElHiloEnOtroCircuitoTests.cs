@@ -326,6 +326,26 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         auditadas.Should().NotBeEmpty("control: lo que sí cambió se audita").And.NotContain(nameof(Conversacion));
     }
 
+    /// <summary>Si la conversación cambia de verdad en el mismo guardado que pide compararla, su versión se renueva y el cambio se audita.</summary>
+    [Fact]
+    public async Task Un_cambio_real_junto_a_la_comparacion_renueva_la_version_y_queda_auditado()
+    {
+        await using var circuito = await AbrirAsync(
+            AsignarOtroCliente, new AuditoriaInterceptor(Doble.De<IActorAuditoria>(ActorAuditoria.SinResolver)));
+        var conversacion = circuito.Conversaciones.Local.Single(c => c.Id == _conversacionId);
+        var version = conversacion.Version;
+
+        new ConversacionRepository(circuito).ExigirMismaVersionAlGuardar(conversacion);
+        conversacion.AsignarCliente(_otroClienteEmpresarialEnCartera);
+        await circuito.SaveChangesAsync();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Conversaciones.SingleAsync(c => c.Id == _conversacionId)).Version.Should().NotBe(version);
+        var fila = await comprobacion.RegistrosAuditoria.IgnoreQueryFilters().SingleAsync(r => r.EntidadTipo == nameof(Conversacion));
+        fila.Accion.Should().Be("Modificado");
+        fila.DatosDespues.Should().Contain(nameof(Conversacion.ClienteId)).And.Contain(_otroClienteEmpresarialEnCartera.ToString());
+    }
+
     /// <summary>
     /// La prioridad ya está guardada y falla el guardado que confirma el aviso. Lo que quedó sin guardar no puede bloquear
     /// los demás Commands del circuito.

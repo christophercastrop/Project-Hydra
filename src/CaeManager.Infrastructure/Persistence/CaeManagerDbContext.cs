@@ -858,6 +858,7 @@ public partial class CaeManagerDbContext(
     /// <summary>
     /// Entidades cuya versión compara el próximo guardado sin renovarla, porque nada de ellas cambia. La petición la lee
     /// <see cref="Interceptors.ConcurrenciaOptimistaInterceptor"/>; marcar <c>Version</c> como modificada, sin más, la renueva.
+    /// También la lee la auditoría, que no registra como modificación una comparación.
     /// Vale para un guardado, con todos sus reintentos, y se vacía al terminar, salga bien o mal.
     /// </summary>
     internal HashSet<object> VersionesQueSoloSeComparan { get; } = new(ReferenceEqualityComparer.Instance);
