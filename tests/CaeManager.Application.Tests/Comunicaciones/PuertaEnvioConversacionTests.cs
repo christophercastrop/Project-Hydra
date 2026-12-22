@@ -55,16 +55,16 @@ public class PuertaEnvioConversacionTests
         _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, Alcance(), _graph, Acceso(), new FileStorageServiceFalso(),
         Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }), _unitOfWork,
         NullLogger<ResponderConversacionCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
-        new ActorAuditoriaFijoFalso());
+        new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
 
     private ResponderConversacionWhatsAppCommandHandler ResponderWhatsApp() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, Alcance(), _whatsApp, _unitOfWork,
         NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
-        new ActorAuditoriaFijoFalso());
+        new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
 
     private MigrarConversacionACorreoCommandHandler Migrar() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, Alcance(), _graph, Acceso(),
-        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias, new ActorAuditoriaFijoFalso(),
+        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias, new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(),
         new DescarteCambiosPendientesFalso());
 
     private AprobarRecordatorioConversacionCommandHandler Aprobar() => new(

@@ -103,6 +103,15 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public void GuardarSoloLoAnadido(Conversacion conversacion) => SoloConLoAnadido.Add(conversacion.Id);
 
+    /// <summary>Fechas a las que se pidió adelantar la del último mensaje.</summary>
+    public List<DateTime> FechasAdelantadas { get; } = [];
+
+    public Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default)
+    {
+        FechasAdelantadas.Add(fechaUtc);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 

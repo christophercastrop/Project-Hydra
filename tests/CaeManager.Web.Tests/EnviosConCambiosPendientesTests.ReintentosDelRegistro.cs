@@ -186,9 +186,6 @@ public partial class EnviosConCambiosPendientesTests
     {
         var choques = new ChocaSiempre(ProveedorDe(via), AsignarDesdeOtroCircuitoAsync);
         await using var circuito = await AbrirAsync(via, choques);
-        DateTime fechaAntes;
-        await using (var antes = CrearContexto(_tenant))
-            fechaAntes = (await antes.Conversaciones.SingleAsync(c => c.Id == _hiloId)).FechaUltimoMensajeUtc;
 
         (await EnviarAceptadoAsync(Peticion(via), circuito, servicios =>
             servicios.AddSingleton<IResolucionParticipanteConversacionService>(new ResolucionConAviso(_ => Task.CompletedTask))))
@@ -199,7 +196,8 @@ public partial class EnviosConCambiosPendientesTests
         (await SalientesAsync(lectura)).Should().Be(1);
         var hilo = await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId);
         hilo.EjecutivoAsignadoId.Should().Be(choques.Ejecutivos[^1], "el registro no pisa lo que guardó la otra persona");
-        hilo.FechaUltimoMensajeUtc.Should().Be(fechaAntes);
+        var enviado = await lectura.Mensajes.SingleAsync(m => m.ConversacionId == _hiloId && m.Direccion == DireccionMensaje.Saliente);
+        hilo.FechaUltimoMensajeUtc.Should().Be(enviado.FechaUtc, "la bandeja filtra y ordena por ella");
         _trazas.Errores.Should().BeEmpty();
         _trazas.Todas.Should().ContainSingle(t => t.Contains("solo dejaron guardar el mensaje") && t.Contains(_hiloId.ToString()));
         circuito.ChangeTracker.HasChanges().Should().BeFalse();
@@ -251,7 +249,7 @@ public partial class EnviosConCambiosPendientesTests
         if (estadoSql is null)
             _trazas.Errores.Should().Contain(t => t.Contains("se conservan sus 2 archivos"));
         else if (fallaAlEliminar)
-            _trazas.Errores.Should().Contain(t => t.Contains("No se pudieron borrar 2 archivos"));
+            _trazas.Errores.Should().Contain(t => t.Contains("No se pudo confirmar el borrado de 2 archivos"));
         else
             _trazas.Errores.Should().ContainSingle();
         _trazas.Todas.Should().NotContain(t => t.Contains("uno.pdf") || t.Contains("dos.pdf"));
@@ -385,12 +383,16 @@ public partial class EnviosConCambiosPendientesTests
 
         public Action? AlLeerElAncla { get; set; }
 
+        public Action? AlAdelantarLaFecha { get; set; }
+
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
             if (metodo!.Name == nameof(IConversacionRepository.ObtenerPorIdAsync) && AlReleer is not null)
                 return ReleerAsync((Guid)argumentos![0]!);
             if (metodo.Name == nameof(IConversacionRepository.ObtenerAnclaGuardadaAsync))
                 AlLeerElAncla?.Invoke();
+            if (metodo.Name == nameof(IConversacionRepository.AdelantarFechaUltimoMensajeAsync))
+                AlAdelantarLaFecha?.Invoke();
             return metodo.Invoke(Real, BindingFlags.DoNotWrapExceptions, null, argumentos, null);
         }
 

@@ -55,6 +55,12 @@ public interface IConversacionRepository
     void GuardarSoloLoAnadido(Conversacion conversacion);
 
     /// <summary>
+    /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado; no toca nada
+    /// más de la conversación. Completa <see cref="GuardarSoloLoAnadido"/>, que no escribe su fila.
+    /// </summary>
+    Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que
     /// se suma un mensaje entrante nuevo, o null si es el primero del hilo o el anterior está cerrado.
     /// Acotado por <paramref name="conexionIntegracionId"/> (auditoría módulo

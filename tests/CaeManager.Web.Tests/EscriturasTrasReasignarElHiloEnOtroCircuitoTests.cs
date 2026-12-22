@@ -724,6 +724,13 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton(Doble.De<ICriterioDeOutbound>(false));
         servicios.AddSingleton<AccesoGraphService>();
         servicios.AddSingleton<IActorAuditoria, ActorDelCircuito>();
+        servicios.AddSingleton<ITenantActual>(new TenantDelCircuito(circuito));
+    }
+
+    /// <summary>El Tenant con el que el contexto filtra y sella: en la aplicación los dos salen del mismo servicio.</summary>
+    private sealed class TenantDelCircuito(CaeManagerDbContext circuito) : ITenantActual
+    {
+        public Guid? TenantId => circuito.TenantPropietarioId;
     }
 
     /// <summary>Como el real, lee en cada llamada la cuenta con la que está abierto el circuito.</summary>

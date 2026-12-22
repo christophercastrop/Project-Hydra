@@ -19,7 +19,7 @@ public class RegistroEnvioAceptadoTests
     private readonly Conversacion _conversacion = new("Hilo", Guid.NewGuid());
 
     [Fact]
-    public async Task Con_una_laBaseque_no_responde_termina_al_agotar_el_plazo_y_no_empieza_otro_intento()
+    public async Task Con_una_base_que_no_responde_termina_al_agotar_el_plazo_y_no_empieza_otro_intento()
     {
         var laBase = new BaseFalsa(ct => Task.Delay(Timeout.Infinite, ct));
 
@@ -60,9 +60,9 @@ public class RegistroEnvioAceptadoTests
         _conversaciones.Agregar(_conversacion);
         return new RegistroEnvioAceptado(
                 _conversaciones, new ComunicacionesQueryContextFalso(), laBase, new RecargaFalsa(_conversaciones, _conversacion.Id),
-                new ActorAuditoriaFijoFalso(), NullLogger.Instance)
+                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), NullLogger.Instance)
             .RegistrarAsync(
-                _conversacion, new EnvioAceptado("Graph", AceptadoEnUtc, ActorAuditoria.SinResolver, CanalConversacion.Correo, null),
+                _conversacion, new EnvioAceptado("Graph", AceptadoEnUtc, ActorAuditoria.SinResolver, _conversacion.TenantId, CanalConversacion.Correo, null),
                 (destino, intento) =>
                 {
                     _intentos.Add(intento);

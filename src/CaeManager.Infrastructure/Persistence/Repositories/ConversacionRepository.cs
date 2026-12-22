@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace CaeManager.Infrastructure.Persistence.Repositories;
 
-public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversacionRepository, IMensajesExternosIngeridos
+public partial class ConversacionRepository(CaeManagerDbContext dbContext) : IConversacionRepository, IMensajesExternosIngeridos
 {
     public Task<Conversacion?> ObtenerUltimaCerradaPorHiloExternoAsync(
         Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default) =>

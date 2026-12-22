@@ -269,6 +269,9 @@ public partial class EnviosConCambiosPendientesTests
         /// <summary>Lo que pasa mientras se almacena un archivo.</summary>
         public Func<Task>? AlGuardar { get; init; }
 
+        /// <summary>Lo que pasa mientras se borra un archivo.</summary>
+        public Func<Task>? AlEliminar { get; init; }
+
         public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
             if (nombreArchivoOriginal == nombre)
@@ -281,10 +284,13 @@ public partial class EnviosConCambiosPendientesTests
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        public async Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Eliminados++;
-            return FallaAlEliminar ? throw new IOException($"No se pudo borrar {identificador}.") : Task.CompletedTask;
+            if (FallaAlEliminar)
+                throw new IOException($"No se pudo borrar {identificador}.");
+            if (AlEliminar is not null)
+                await AlEliminar();
         }
     }
 

@@ -80,7 +80,8 @@ public class ResponderConversacionCommandHandler(
     IRegistroExportacionService registroSalida,
     IDescarteCambiosPendientes descarteCambios,
     MemoriasDeAutorizacion memorias,
-    IActorAuditoria actorAuditoria)
+    IActorAuditoria actorAuditoria,
+    ITenantActual tenantActual)
     : IRequestHandler<ResponderConversacionCommand, Result>
 {
     /// <summary>Para almacenar todos los adjuntos de un mensaje ya enviado: un almacén que no responde no puede impedir registrarlo.</summary>
@@ -122,7 +123,8 @@ public class ResponderConversacionCommandHandler(
             // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así
             // que no necesita MensajeExternoId para idempotencia. El Id que da Graph
             // (solo la respuesta con marca) va a la traza de origen.
-            var aceptado = new EnvioAceptado("Graph", DateTime.UtcNow, autorizadoPor, conversacion.Canal, MensajeExternoId: null);
+            var aceptado = new EnvioAceptado(
+                "Graph", DateTime.UtcNow, autorizadoPor, conversacion.TenantId, conversacion.Canal, MensajeExternoId: null);
             var (remitente, mensajeExternoId) = envioResultado.Valor;
             OrigenContenidoEnvio.TrazarEnvioAceptado(logger, "Microsoft 365", conversacion.Id, mensajeExternoId, sugerencia);
             await RegistrarAceptadoAsync(conversacion, aceptado, remitente, request, sugerencia);
@@ -172,7 +174,7 @@ public class ResponderConversacionCommandHandler(
     private async Task RegistrarAceptadoAsync(
         Conversacion conversacion, EnvioAceptado aceptado, string remitente, ResponderConversacionCommand request, RespuestaSugerida? sugerencia)
     {
-        var registro = new RegistroEnvioAceptado(repositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, logger);
+        var registro = new RegistroEnvioAceptado(repositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, logger);
         var almacenados = await AlmacenarAdjuntosAsync(registro, aceptado, request);
 
         var resultado = await registro.RegistrarAsync(conversacion, aceptado, (destino, intento) =>
@@ -188,7 +190,7 @@ public class ResponderConversacionCommandHandler(
         if (almacenados.Count == 0 || resultado == ResultadoRegistro.Consta)
             return;
         if (resultado == ResultadoRegistro.NoConsta)
-            await EliminarSinReferenciaAsync(request.ConversacionId, [.. almacenados.Select(a => a.ArchivoUrl)]);
+            await EliminarSinReferenciaAsync(registro, aceptado, request.ConversacionId, [.. almacenados.Select(a => a.ArchivoUrl)]);
         else
             logger.LogError(
                 "No se sabe si el mensaje enviado por Graph consta en la conversación {ConversacionId}: se conservan sus {Archivos} archivos almacenados, que pueden no tener referencia. Requiere reconciliación manual.",
@@ -224,7 +226,7 @@ public class ResponderConversacionCommandHandler(
                 {
                     // Sin referencia no hay con qué borrarlo.
                     if (!string.IsNullOrWhiteSpace(archivoUrl))
-                        await EliminarSinReferenciaAsync(request.ConversacionId, [archivoUrl]);
+                        await EliminarSinReferenciaAsync(registro, aceptado, request.ConversacionId, [archivoUrl]);
                     throw;
                 }
 
@@ -246,8 +248,11 @@ public class ResponderConversacionCommandHandler(
     /// <summary>
     /// Solo con la falta de referencia confirmada. El borrado no afecta al resultado del envío: lo que no se pueda borrar queda
     /// en la traza, con cuántos son y sin sus nombres (mismo criterio que la ingesta de correo con sus archivos huérfanos).
+    /// El almacén busca el archivo en el Tenant del circuito y no avisa si no lo encuentra, así que un borrado solo cuenta como
+    /// hecho si el circuito seguía con la identidad del envío antes y después.
     /// </summary>
-    private async Task EliminarSinReferenciaAsync(Guid conversacionId, IReadOnlyList<string> archivos)
+    private async Task EliminarSinReferenciaAsync(
+        RegistroEnvioAceptado registro, EnvioAceptado aceptado, Guid conversacionId, IReadOnlyList<string> archivos)
     {
         using var tope = new CancellationTokenSource(TopeDelAlmacen);
         var sinBorrar = 0;
@@ -256,7 +261,14 @@ public class ResponderConversacionCommandHandler(
         {
             try
             {
-                await almacenamiento.EliminarAsync(archivoUrl, tope.Token);
+                if (await registro.SigueLaIdentidadAsync(aceptado))
+                {
+                    await almacenamiento.EliminarAsync(archivoUrl, tope.Token);
+                    if (await registro.SigueLaIdentidadAsync(aceptado))
+                        continue;
+                }
+
+                sinBorrar++;
             }
 #pragma warning disable CA1031 // El mensaje ya salió: limpiar un archivo no puede devolver un error que invite a repetirlo.
             catch (Exception ex)
@@ -267,10 +279,10 @@ public class ResponderConversacionCommandHandler(
             }
         }
 
-        if (fallo is not null)
+        if (sinBorrar > 0)
             logger.LogError(
-                "No se pudieron borrar {Archivos} archivos sin referencia de un mensaje enviado por Graph en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
-                sinBorrar, conversacionId, DiagnosticoExcepcion.Describir(fallo));
+                "No se pudo confirmar el borrado de {Archivos} archivos sin referencia de un mensaje enviado por Graph en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
+                sinBorrar, conversacionId, fallo is null ? null : DiagnosticoExcepcion.Describir(fallo));
     }
 
     /// <summary>Con el envío aceptado, la dirección del buzón por el que salió y el identificador de Graph, si lo da.</summary>
