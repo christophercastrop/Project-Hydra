@@ -229,7 +229,7 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
 
         panel.Find("h2").TextContent.Should().Be("Fábrica Vigo Bouzas");
         panel.FindAll(".campo-info-etiqueta").Select(e => e.TextContent.Trim()).Should().Equal(
-            "Cliente", "Confirmación del Cliente", "Vigencia", "Estado");
+            "Cliente", "Confirmación por la Empresa contratista", "Vigencia", "Estado");
         panel.Find("[data-pieza=vista-datos]").TextContent.Should()
             .Contain("Conservas Rías Altas S.A.").And.Contain("Cliente nuevo: sin confirmar").And.Contain("2035").And.Contain("Activo");
         panel.Find("a.boton-360").GetAttribute("href").Should().Be($"/inbound/mis-contratos-acceso/{ContratoId}");
@@ -524,8 +524,8 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
     // ------------------------------------------------------------ Textos
 
     [Theory]
-    [InlineData("es-ES", "Vista rápida", "Confirmación del Cliente", "La fecha de fin ya ha pasado")]
-    [InlineData("ca-ES", "Vista ràpida", "Confirmació del Client", "La data de finalització ja ha passat")]
+    [InlineData("es-ES", "Vista rápida", "Confirmación por la Empresa contratista", "La fecha de fin ya ha pasado")]
+    [InlineData("ca-ES", "Vista ràpida", "Confirmació per l'Empresa contractista", "La data de finalització ja ha passat")]
     public void La_lista_y_el_panel_hablan_los_dos_idiomas(string cultura, string boton, string confirmacion, string motivo)
     {
         using var _ = new CulturaTemporal(cultura);

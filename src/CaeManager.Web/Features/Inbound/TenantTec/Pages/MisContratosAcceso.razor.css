@@ -49,8 +49,16 @@
     white-space: nowrap;
 }
 
-.mc-acciones .mc-celda-secundaria {
-    margin-left: 8px;
+/* «Aceptar contrato» decide y «Vista rápida» solo consulta: van separadas. */
+.mc-acciones-grupo {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+}
+
+/* La barra de la fila abierta, solo en su borde izquierdo: la regla común .fila-enfocada td la pinta en cada celda. */
+.mc-tabla tr.fila-enfocada td:not(:first-child) {
+    box-shadow: none;
 }
 
 .mc-pie {

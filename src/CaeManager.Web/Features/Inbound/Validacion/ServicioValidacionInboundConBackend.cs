@@ -42,7 +42,7 @@ public sealed class ServicioValidacionInboundConBackend(
     AperturasValidacionInbound aperturas, ICurrentUserService usuarioActual)
     : IServicioValidacionInbound
 {
-    private const string RolEmpresaContratista = "Empresa contratista";
+    private const string RolEmpresaContratista = LogicaValidacionInbound.RolHabitualEmpresa;
     private readonly IStringLocalizer _textosContrato = localizadores.Create(typeof(TextosContratosAcceso));
     private string EmpresaNoDisponible => _textosContrato["EmpresaNoDisponible"].Value;
 

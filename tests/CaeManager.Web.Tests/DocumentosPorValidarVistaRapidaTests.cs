@@ -206,6 +206,39 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         cut.Find(".dpv-grupo td").GetAttribute("colspan").Should().Be(cut.FindAll(".dpv-tabla thead th").Count.ToString(CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public void El_nombre_del_titular_va_encima_de_las_fechas_del_documento()
+    {
+        ConCola(Fila(IdA));
+
+        var cut = Render<DocumentosPorValidar>();
+        var celda = cut.Find("a.dpv-titular").ParentElement!.TextContent;
+
+        celda.IndexOf("Ana Pérez", StringComparison.Ordinal).Should().BeGreaterThanOrEqualTo(0)
+            .And.BeLessThan(celda.IndexOf("Emisión", StringComparison.Ordinal));
+        celda.IndexOf("Emisión", StringComparison.Ordinal).Should()
+            .BeLessThan(celda.IndexOf("Vencimiento", StringComparison.Ordinal));
+    }
+
+    // El rótulo de la columna ya dice «Empresa contratista»: debajo del nombre solo va un rol que diga otra cosa.
+    [Theory]
+    [InlineData("Empresa contratista", "Montajes Ebro")]
+    [InlineData("Subcontrata", "Montajes Ebro Subcontrata")]
+    public void El_rol_bajo_el_nombre_de_la_empresa_solo_sale_si_dice_algo_distinto_de_la_columna(string rol, string esperado)
+    {
+        ConCola(Fila(IdA) with { RolEmpresaContratista = rol });
+        var cut = Lista();
+        var panel = Panel(IdA);
+
+        var indice = cut.FindAll(".dpv-tabla thead th").Select(th => th.TextContent.Trim()).ToList().IndexOf("Empresa contratista");
+        Compacto(cut.FindAll("tr[data-documento] > td")[indice].TextContent).Should().Be(esperado);
+        var campo = panel.FindAll(".campo-info")
+            .Single(c => c.QuerySelector(".campo-info-etiqueta")!.TextContent.Trim() == "Empresa contratista");
+        Compacto(campo.QuerySelector(".campo-info-valor")!.TextContent).Should().Be(esperado);
+
+        static string Compacto(string texto) => string.Join(" ", texto.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     // ---------------------------------------------------------------- La Vista rápida
 
     [Fact]

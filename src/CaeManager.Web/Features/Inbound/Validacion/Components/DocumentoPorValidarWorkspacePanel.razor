@@ -22,7 +22,10 @@
         <CampoInfo Etiqueta="@Textos["Entidad"]" Valor="@LogicaValidacionInbound.Texto(documento.Entidad, Textos)" />
         <CampoInfo Etiqueta="@Textos["EmpresaContratista"]">
             <div>@documento.EmpresaContratista</div>
-            <div>@documento.RolEmpresaContratista</div>
+            @if (LogicaValidacionInbound.RolQueAporta(documento) is { } rol)
+            {
+                <div>@rol</div>
+            }
         </CampoInfo>
         <CampoInfo Etiqueta="@Textos["Centro"]" Valor="@string.Join(", ", documento.Centros)" />
         <CampoInfo Etiqueta="@Textos["Emision"]" Valor="@LogicaValidacionInbound.TextoFecha(documento.Emision)" />
