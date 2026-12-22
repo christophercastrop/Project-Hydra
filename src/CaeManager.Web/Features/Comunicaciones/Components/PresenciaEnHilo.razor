@@ -2,8 +2,8 @@
    comprobación del servidor al enviar (RespuestasSinVer). Sin nadie más no pinta nada.
    Solo se figura y se enseña a quien sigue pudiendo leer el hilo con la identidad que lo abrió: se comprueba al entrar, cada minuto y
    antes de enseñar un cambio. Ante la duda o un error, se sale y no se enseña a nadie.
-   Lo que se relee sin pedirlo (un aviso de otra persona, el ciclo) pasa por el CoordinadorDeRelectura, como el resto de la página:
-   si la persona ha perdido alcance, o no se puede comprobar, se sale y no se vuelve hasta abrir de nuevo el hilo. *@
+   Todo pasa por el CoordinadorDeRelectura, también entrar y decir que se escribe: es quien descarta la autorización que el circuito
+   guarda en memoria. Si la persona ha perdido alcance, o no se puede comprobar, se sale y no se vuelve hasta abrir de nuevo el hilo. *@
 @using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Presencia
 @using CaeManager.Application.Comunicaciones.Queries.ComprobarPresenciaEnConversacion
@@ -38,6 +38,19 @@
     /// <summary>Quien mira tiene una respuesta a medias en esta conversación.</summary>
     [Parameter] public bool Escribiendo { get; set; }
 
+    /// <summary>
+    /// Lo que vale para toda la apertura del hilo. Lo guarda la página: una recarga vuelve a montar este componente sin que se haya
+    /// abierto de nuevo el hilo, y no puede servir para volver a entrar con otra identidad.
+    /// </summary>
+    [Parameter] public AperturaDelHilo? Apertura { get; set; }
+
+    public sealed class AperturaDelHilo
+    {
+        /// <summary>Con quién se entró. Con otra identidad no se vuelve a entrar.</summary>
+        internal IdentidadEnConversacion? Identidad { get; set; }
+        internal bool Cerrada { get; set; }
+    }
+
     private IEntradaEnConversacion? _entrada;
     private Guid? _conversacionDeLaEntrada;
     private IReadOnlyList<PersonaEnConversacion> _otras = [];
@@ -47,9 +60,10 @@
     private bool _retirada;
     private ExecutionContext? _contextoPropio;
 
-    /// <summary>Con quién se entró en esta apertura. Con otra identidad no se vuelve a entrar hasta abrir de nuevo el hilo.</summary>
-    private IdentidadEnConversacion? _identidad;
-    private bool _cerrada;
+    private AperturaDelHilo _apertura = new();
+
+    /// <summary>Ya se ha pedido decir que se escribe: no se vuelve a comprobar el acceso por cada tecla.</summary>
+    private bool _escribiendoPedido;
 
     /// <summary>Cambios ajenos sin atender: los que llegan durante una comprobación se resuelven con una sola más.</summary>
     private int _avisos;
@@ -73,12 +87,12 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_retirada) return;
-        if (_conversacionDeLaEntrada != ConversacionId)
+        if (_conversacionDeLaEntrada != ConversacionId || (Apertura is not null && !ReferenceEquals(Apertura, _apertura)))
         {
             Salir();
             _conversacionDeLaEntrada = ConversacionId;
-            _identidad = null;
-            _cerrada = false;
+            _apertura = Apertura ?? new();
+            _escribiendoPedido = Escribiendo;
             _contextoPropio = ExecutionContext.Capture();
             if (_ciclo is null)
             {
@@ -89,11 +103,23 @@
                     return ReleerPorElCoordinadorAsync();
                 });
             }
-            await ComprobarYActualizarAsync();
+            Coordinador.AnotarAviso();
+            await ReleerPorElCoordinadorAsync();
             return;
         }
 
-        if (!AccesoRetirado) _entrada?.Escribiendo(Escribiendo);
+        if (AccesoRetirado || Escribiendo == _escribiendoPedido) return;
+        _escribiendoPedido = Escribiendo;
+        if (!Escribiendo)
+        {
+            _entrada?.Escribiendo(false);
+        }
+        else if (_entrada is not null)
+        {
+            // Decir algo nuevo a las demás pide el acceso de ahora, no el de la última comprobación.
+            Coordinador.AnotarAviso();
+            await ReleerPorElCoordinadorAsync();
+        }
     }
 
     // Llega en el hilo de la otra persona: se vuelve al propio sin hacerla esperar, y con el idioma y el contexto de quien mira.
@@ -126,12 +152,12 @@
     }
 
     /// <summary>
-    /// Lo que se relee sin pedirlo, por el coordinador: si no relee (alcance menguado, selección retirada o sin poder
-    /// comprobarlo), se sale y no se vuelve en esta apertura.
+    /// La comprobación del hilo, por el coordinador: si no relee (alcance menguado, selección retirada o sin poder comprobarlo),
+    /// se sale y no se vuelve en esta apertura.
     /// </summary>
     private async Task ReleerPorElCoordinadorAsync()
     {
-        if (_retirada || _cerrada) return;
+        if (_retirada || _apertura.Cerrada) return;
         if (!await Coordinador.ReleerAsync(ComprobarYActualizarAsync) || AccesoRetirado) Cerrar();
     }
 
@@ -142,14 +168,14 @@
 
     private void Cerrar()
     {
-        _cerrada = true;
+        _apertura.Cerrada = true;
         Salir();
         StateHasChanged();
     }
 
     private async Task ComprobarYActualizarAsync()
     {
-        if (_retirada || _cerrada || _ciclo is not { } ciclo) return;
+        if (_retirada || _apertura.Cerrada || _ciclo is not { } ciclo) return;
         if (AccesoRetirado)
         {
             Cerrar();
@@ -157,6 +183,9 @@
         }
         var comprobacion = ++_comprobacion;
         var conversacionId = ConversacionId;
+        // Quién hay, leído antes de preguntar: así la comprobación es posterior a todo lo que se va a enseñar. Quien entre o cambie
+        // mientras tanto no se enseña con ella; su propio aviso pide otra.
+        var vistas = _entrada?.Otras();
 
         IdentidadEnConversacion? identidad = null;
         IReadOnlyDictionary<Guid, string> nombres = _nombres;
@@ -174,23 +203,27 @@
         }
 
         if (!Vigente(comprobacion, conversacionId)) return;
-        if (identidad is null || (_identidad is not null && !_identidad.EsLaMismaQue(identidad)))
+        if (identidad is null || (_apertura.Identidad is { } anterior && !anterior.EsLaMismaQue(identidad)))
         {
             // Sin acceso (o sin saberlo) se sale y se vuelve a preguntar en el siguiente ciclo; con otra identidad, no se vuelve.
-            _cerrada = identidad is not null;
+            _apertura.Cerrada = identidad is not null;
             Salir();
             StateHasChanged();
             return;
         }
 
-        _identidad = identidad;
+        _apertura.Identidad = identidad;
         _entrada ??= Presencia.Entrar(identidad, conversacionId, AlCambiar);
         _entrada.Escribiendo(Escribiendo);
 
         var entrada = _entrada;
-        // Una sola instantánea, la de esta comprobación: quien entre mientras se leen los nombres no se enseña con un acceso
-        // comprobado antes de su llegada. Su propio aviso pide otra comprobación.
-        var vistas = entrada.Otras();
+        if (vistas is null)
+        {
+            // Recién entrado: quien ya estaba pudo llegar después de preguntar. Se enseña con otra comprobación.
+            if (entrada.Otras().Count > 0) AlCambiar();
+            return;
+        }
+
         var sinNombre = vistas.Select(p => p.UsuarioId).Where(id => !nombres.ContainsKey(id)).ToList();
         if (sinNombre.Count > 0)
         {
@@ -220,12 +253,7 @@
 
     private string Nombre(Guid usuarioId) => _nombres.GetValueOrDefault(usuarioId) ?? Textos["OtraPersona"].Value;
 
-    private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(() =>
-    {
-        _cerrada = true;
-        Salir();
-        StateHasChanged();
-    });
+    private void AlRetirarseLaSeleccion(Guid retirado) => _ = InvokeAsync(Cerrar);
 
     // La sesión del circuito cambió: se sale ya y solo se vuelve si el alcance se mantiene y la comprobación da la misma identidad.
     private void AlCambiarLaSesion(Task<AuthenticationState> estado) => _ = InvokeAsync(async () =>

@@ -63,8 +63,97 @@ public class PresenciaEnHiloTests : BunitContext
         Services.AddSingleton(_coordinador);
     }
 
-    private IRenderedComponent<PresenciaEnHilo> Pintar(bool escribiendo = false) =>
-        Render<PresenciaEnHilo>(p => p.Add(x => x.ConversacionId, _conversacion).Add(x => x.Escribiendo, escribiendo));
+    private IRenderedComponent<PresenciaEnHilo> Pintar(bool escribiendo = false, PresenciaEnHilo.AperturaDelHilo? apertura = null) =>
+        Render<PresenciaEnHilo>(p => p.Add(x => x.ConversacionId, _conversacion).Add(x => x.Escribiendo, escribiendo).Add(x => x.Apertura, apertura));
+
+    [Fact]
+    public void Para_entrar_se_comprueba_antes_el_alcance_sin_la_memoria_del_circuito()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var lecturas = _huella.Lecturas.Count;
+
+        // Lo que autorizó abrir el hilo puede seguir en la memoria del circuito: el alcance se vuelve a leer sin ella.
+        _huella.Fallo = new InvalidOperationException("sin base de datos");
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => _huella.Lecturas.Skip(lecturas).Should().NotBeEmpty().And.OnlyContain(descarta => descarta));
+        cut.WaitForAssertion(() => _coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar));
+        otra.Otras().Should().BeEmpty();
+        cut.FindAll("p").Should().BeEmpty();
+        _preguntas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Volver_a_montar_el_hilo_en_la_misma_apertura_no_deja_entrar_con_otra_identidad()
+    {
+        using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        var apertura = new PresenciaEnHilo.AperturaDelHilo();
+        var cut = Pintar(apertura: apertura);
+        cut.WaitForAssertion(() => otra.Otras().Should().ContainSingle());
+        await DisposeComponentsAsync();
+        otra.Otras().Should().BeEmpty("control");
+
+        var intrusa = Guid.NewGuid();
+        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(Identidad(_tenant, intrusa));
+        var preguntas = _preguntas.Count;
+        var remontado = Pintar(apertura: apertura);
+        remontado.WaitForAssertion(() => _preguntas.Should().HaveCount(preguntas + 1));
+        await remontado.InvokeAsync(() => { });
+        otra.Otras().Should().BeEmpty("la recarga no es una apertura nueva");
+
+        // Cerrada, ni siquiera con la identidad de antes: hace falta abrir de nuevo el hilo.
+        await DisposeComponentsAsync();
+        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(Identidad(_tenant, _usuario));
+        var otraVez = Pintar(apertura: apertura);
+        await otraVez.InvokeAsync(() => { });
+        _preguntas.Should().HaveCount(preguntas + 1);
+        otra.Otras().Should().BeEmpty();
+
+        otraVez.Render(p => p.Add(x => x.Apertura, new PresenciaEnHilo.AperturaDelHilo()));
+        otraVez.WaitForAssertion(() => otra.Otras().Should().ContainSingle());
+    }
+
+    [Fact]
+    public void Tras_perder_el_acceso_no_se_anuncia_que_escribe()
+    {
+        var anunciado = false;
+        IEntradaEnConversacion? otra = null;
+        otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion,
+            () => anunciado |= otra!.Otras().Any(p => p.UsuarioId == _usuario && p.Escribiendo));
+        using var salida = otra;
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll("p").Should().ContainSingle());
+
+        // El acceso se retira y nadie avisa: todavía no ha tocado el ciclo.
+        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
+        cut.Render(p => p.Add(x => x.Escribiendo, true));
+
+        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty());
+        anunciado.Should().BeFalse("se comprueba antes de anunciarlo, no después");
+    }
+
+    [Fact]
+    public async Task Quien_entra_mientras_se_comprueba_el_acceso_no_se_ensena_con_esa_comprobacion()
+    {
+        var cut = Pintar();
+        var lenta = new TaskCompletionSource<IdentidadEnConversacion?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _acceso = () => lenta.Task;
+        var preguntas = _preguntas.Count;
+        var personasPintadas = new List<int>();
+        cut.OnMarkupUpdated += (_, _) => personasPintadas.Add(cut.FindAll("[role=status] p").Count);
+        using var bea = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        cut.WaitForAssertion(() => _preguntas.Should().HaveCount(preguntas + 1));
+
+        // La base ya ha respondido que sí; antes de que llegue esa respuesta entra otra persona y quien mira pierde el acceso.
+        _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
+        using var carla = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
+        lenta.SetResult(Identidad(_tenant, _usuario));
+
+        cut.WaitForAssertion(() => bea.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "la comprobación siguiente ya no da acceso"));
+        await cut.InvokeAsync(() => { });
+        personasPintadas.Should().NotContain(n => n > 1, "Carla llegó después de la comprobación que autorizó esa lista");
+        cut.FindAll("p").Should().BeEmpty();
+    }
 
     [Fact]
     public void Avisa_de_quien_entra_escribe_y_se_va()
@@ -111,14 +200,14 @@ public class PresenciaEnHiloTests : BunitContext
         cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, false)));
 
         cut.Render(p => p.Add(x => x.Escribiendo, true));
-        otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true));
+        cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true)));
 
         var siguiente = Guid.NewGuid();
         cut.Render(p => p.Add(x => x.ConversacionId, siguiente));
         otra.Otras().Should().BeEmpty();
         cut.FindAll("p").Should().BeEmpty();
         _preguntas.First().Should().Be(_conversacion);
-        _preguntas.Last().Should().Be(siguiente, "el acceso se comprueba sobre el hilo que se abre");
+        cut.WaitForAssertion(() => _preguntas.Last().Should().Be(siguiente, "el acceso se comprueba sobre el hilo que se abre"));
     }
 
     [Fact]

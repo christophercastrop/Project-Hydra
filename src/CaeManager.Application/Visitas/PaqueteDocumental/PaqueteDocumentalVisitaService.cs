@@ -52,7 +52,8 @@ public class PaqueteDocumentalVisitaService(
             del {paquete.FechaInicio:dd/MM/yyyy} al {paquete.FechaFin:dd/MM/yyyy} ({paquete.Documentos.Count} documento(s)).</p>
             """;
 
-        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteAutomaticoEmail, cuerpo);
+        var mensaje = conversacion.AgregarMensaje(
+            DireccionMensaje.Saliente, conversacion.Canal, RemitenteAutomaticoEmail, cuerpo, esAutomatico: true);
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
     }
 

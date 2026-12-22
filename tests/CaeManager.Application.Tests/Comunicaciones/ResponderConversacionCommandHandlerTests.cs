@@ -128,17 +128,36 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandler(repositorio, unitOfWork, permitirRemitenteSimulado: true);
 
         var sinVerla = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>La segunda.</p>", SalientesVistos: 0), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>La segunda.</p>", MensajesVistos: []), CancellationToken.None);
 
         sinVerla.Error.Codigo.Should().Be(RespuestasSinVer.Codigo);
         conversacion.Mensajes.Should().ContainSingle();
         unitOfWork.VecesGuardado.Should().Be(0);
 
         var trasLeerla = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>La segunda.</p>", SalientesVistos: 1), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>La segunda.</p>", MensajesVistos: [.. conversacion.Mensajes.Select(m => m.Id)]), CancellationToken.None);
 
         trasLeerla.EsExitoso.Should().BeTrue();
         conversacion.Mensajes.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_quedo_sin_los_mensajes_mostrados_no_sale_nada()
+    {
+        var conversacion = new Conversacion("Duda sobre vigencia documental", clienteId: Guid.NewGuid());
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@ejemplo.com", "<p>Hola.</p>");
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        repositorio.MensajesEnLaBase[conversacion.Id] = [];
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var resultado = await CrearHandler(repositorio, unitOfWork, permitirRemitenteSimulado: true).Handle(
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta.</p>", MensajesVistos: [.. conversacion.Mensajes.Select(m => m.Id)]),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(RespuestasSinVer.Codigo);
+        conversacion.Mensajes.Should().ContainSingle();
+        unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

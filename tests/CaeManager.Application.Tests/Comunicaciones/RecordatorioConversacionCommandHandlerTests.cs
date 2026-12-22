@@ -83,7 +83,7 @@ public class RecordatorioConversacionCommandHandlerTests
         conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.test", "<p>Ya contesté.</p>");
 
         var resultado = await CrearAprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", SalientesVistos: 0), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", MensajesVistos: []), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
         conversacion.Mensajes.Should().ContainSingle();
@@ -99,19 +99,66 @@ public class RecordatorioConversacionCommandHandlerTests
         conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.test", "<p>Recordatorio.</p>");
 
         var resultado = await CrearAprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", SalientesVistos: 0), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", MensajesVistos: []), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo,
             "la página relee el hilo con este código; un «ya resuelto» no enseñaría lo que salió");
+    }
+
+    /// <summary>Quien contestó cambió además el estado del hilo: el recordatorio ya no aplica, pero lo que hay que enseñar es la respuesta.</summary>
+    [Fact]
+    public async Task Si_la_respuesta_de_otra_persona_dejo_el_recordatorio_sin_vigencia_se_ensena_esa_respuesta()
+    {
+        var (conversacion, propuesta) = Sembrar();
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.test", "<p>Ya contesté.</p>");
+        conversacion.CambiarEstado(EstadoConversacion.Pendiente, DateTime.UtcNow).EsExitoso.Should().BeTrue();
+        propuesta.SigueVigentePara(conversacion).Should().BeFalse("control");
+
+        var resultado = await CrearAprobar().Handle(
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", MensajesVistos: []), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+    }
+
+    [Fact]
+    public async Task Los_mensajes_vistos_al_aprobar_llegan_al_envio()
+    {
+        var (conversacion, propuesta) = Sembrar();
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "equipo@ejemplo.test", "<p>Ya vista.</p>");
+        Guid[] vistos = [.. conversacion.Mensajes.Select(m => m.Id)];
+        var responder = new ResponderQueObserva(Result.Exito);
+
+        (await new AprobarRecordatorioConversacionCommandHandler(
+                _conversaciones, _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
+            .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", vistos), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        responder.Ultimo!.MensajesVistos.Should().Equal(vistos, "el envío vuelve a comprobarlo tras reservar la aprobación");
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_quedo_sin_los_mensajes_mostrados_el_recordatorio_no_sale_y_sigue_propuesto()
+    {
+        var (conversacion, propuesta) = Sembrar();
+
+        var resultado = await CrearAprobar().Handle(
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", MensajesVistos: [Guid.NewGuid()]), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        conversacion.Mensajes.Should().BeEmpty();
+        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
     }
 
     /// <summary>Doble del envío: anota en qué estado estaba la reserva cuando se envió, o lanza como un fallo de red.</summary>
     private sealed class ResponderQueObserva(Func<Result> alEnviar) : IRequestHandler<ResponderConversacionCommand, Result>
     {
         public int Envios { get; private set; }
+        public ResponderConversacionCommand? Ultimo { get; private set; }
         public Task<Result> Handle(ResponderConversacionCommand request, CancellationToken cancellationToken)
         {
             Envios++;
+            Ultimo = request;
             return Task.FromResult(alEnviar());
         }
     }

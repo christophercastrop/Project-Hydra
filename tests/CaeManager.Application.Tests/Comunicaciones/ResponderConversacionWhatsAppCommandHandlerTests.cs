@@ -63,16 +63,17 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
     public async Task Si_otra_persona_ya_contesto_no_llama_a_meta_hasta_que_se_relee_el_hilo()
     {
         var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
+        Guid[] vistosAntes = [.. conversacion.Mensajes.Select(m => m.Id)];
         conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.WhatsApp, "+34686543364", "La primera");
 
         var sinVerla = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", SalientesVistos: 0), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", MensajesVistos: vistosAntes), CancellationToken.None);
 
         sinVerla.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
         _whatsApp.EnviosRealizados.Should().BeEmpty();
 
         (await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", SalientesVistos: 1), CancellationToken.None))
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", MensajesVistos: [.. conversacion.Mensajes.Select(m => m.Id)]), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         _whatsApp.EnviosRealizados.Should().ContainSingle();
     }
@@ -89,6 +90,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         origen.AsignarCliente(clienteId);
         var destino = new Conversacion("Consulta por correo", clienteId);
         _conversaciones.Agregar(destino);
+        Guid[] vistosPorBea = [.. origen.Mensajes.Select(m => m.Id)];
 
         (await new VincularConversacionCommandHandler(
                 _conversaciones, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), _unitOfWork)
@@ -96,7 +98,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         destino.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "ana@ejemplo.test", "La de Ana");
 
         var resultado = await CrearHandler().Handle(
-            new ResponderConversacionWhatsAppCommand(origen.Id, "La de Bea", SalientesVistos: 0), CancellationToken.None);
+            new ResponderConversacionWhatsAppCommand(origen.Id, "La de Bea", MensajesVistos: vistosPorBea), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue("el contacto ya tiene la respuesta de Ana");
         resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);

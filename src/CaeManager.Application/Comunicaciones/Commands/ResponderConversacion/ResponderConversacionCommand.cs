@@ -15,11 +15,11 @@ namespace CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 /// La sugerencia de Vega que el redactor insertó, si la hay (issue #2007). El servidor la valida
 /// (<see cref="OrigenContenidoEnvio.OrigenDelEnvioAsync"/>); sin ella, el origen sale de comparar el texto.
 /// </param>
-/// <param name="SalientesVistos">Mensajes salientes que tenía a la vista quien responde (<see cref="RespuestasSinVer"/>).</param>
+/// <param name="MensajesVistos">Los mensajes que tenía a la vista quien responde (<see cref="RespuestasSinVer"/>).</param>
 [AreaDelEncargo("Comunicaciones")]
 public record ResponderConversacionCommand(
     Guid ConversacionId, string CuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto>? Adjuntos = null, Guid? RespuestaSugeridaId = null,
-    int? SalientesVistos = null)
+    IReadOnlyCollection<Guid>? MensajesVistos = null)
     : ICommand;
 
 public class ResponderConversacionCommandValidator : AbstractValidator<ResponderConversacionCommand>
@@ -81,7 +81,7 @@ public class ResponderConversacionCommandHandler(
         if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
             return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
 
-        var sinVer = RespuestasSinVer.Comprobar(conversacion, request.SalientesVistos);
+        var sinVer = await RespuestasSinVer.ComprobarAsync(repositorio, conversacion.Id, request.MensajesVistos, cancellationToken);
         if (sinVer.EsFallido)
             return sinVer;
 

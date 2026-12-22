@@ -40,7 +40,7 @@
     @* Solo con propuesta: sin ella no hay nada que revisar, ni un aviso de navegación más en la página. *@
     <DrawerFormulario Visible="_abierto" VisibleChanged="v => _abierto = v" Titulo="@Textos["Titulo"]"
                       Subtitulo="@Textos["Subtitulo", FormatearPropuestaEn(_propuesta.PropuestaEnUtc)]"
-                      Ancho="AnchoDrawer.Ancho" HayCambios="() => _abierto && _borrador != _borradorInicial"
+                      Ancho="AnchoDrawer.Ancho" HayCambios="() => HayCambios"
                       Guardando="_enviando" MensajeError="@_mensajeError" OnGuardar="AprobarAsync"
                       MotivoGuardarDeshabilitado="@MotivoAprobarDeshabilitado"
                       TextoGuardar="@Textos["BotonAprobarYEnviar"]" TextoGuardando="@Textos["BotonEnviando"]" TextoCancelar="@Textos["BotonCancelar"]">
@@ -74,8 +74,15 @@
     [Parameter] public EstadoConversacion Estado { get; set; }
     [Parameter] public DateTime FechaUltimoMensajeUtc { get; set; }
 
-    /// <summary>Respuestas que enseña el hilo: si al aprobar ya hay más, otra persona contestó y no se envía.</summary>
-    [Parameter] public int? SalientesVistos { get; set; }
+    /// <summary>
+    /// Los mensajes de una conversación que ya se ven en pantalla. Se piden al abrir el cajón, que tapa el hilo: lo que llegue
+    /// después no se ha visto, y si es una respuesta, al aprobar no se envía.
+    /// </summary>
+    [Parameter] public Func<Guid, IReadOnlyCollection<Guid>>? MensajesPintados { get; set; }
+
+    /// <summary>El cajón está abierto con el texto cambiado: la página lo cuenta como respuesta a medias ante las demás personas.</summary>
+    [Parameter] public bool Editando { get; set; }
+    [Parameter] public EventCallback<bool> EditandoChanged { get; set; }
 
     /// <summary>
     /// No se envió porque otra persona ya contestó: la página relee el hilo. Releerlo vuelve a montar esta fila, así que el texto
@@ -99,11 +106,13 @@
     private string _borrador = string.Empty;
     private string _borradorInicial = string.Empty;
     private bool _abierto;
+    private IReadOnlyCollection<Guid>? _vistosAlAbrir;
     private bool _enviando;
     private bool _descartando;
     private string? _mensajeError;
     private bool _desechado;
     private bool _ocupado => _enviando || _descartando;
+    private bool HayCambios => _abierto && _borrador != _borradorInicial;
     private (Guid, EstadoConversacion, DateTime)? _cargadoPara;
 
     private string Detalle(RecordatorioPropuestoDto propuesta) => string.IsNullOrWhiteSpace(propuesta.Destinatario)
@@ -172,9 +181,15 @@
         _borradorInicial = texto;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (HayCambios != Editando) await EditandoChanged.InvokeAsync(HayCambios);
+    }
+
     private void Abrir()
     {
         _mensajeError = null;
+        _vistosAlAbrir = MensajesPintados?.Invoke(ConversacionId);
         _abierto = true;
     }
 
@@ -194,7 +209,7 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador, SalientesVistos));
+                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador, _vistosAlAbrir));
             if (resultado.EsFallido && resultado.Error.Codigo == RespuestasSinVer.Codigo)
             {
                 // La página relee el hilo para enseñar esa respuesta: el recordatorio sigue propuesto, por si aún hace falta.

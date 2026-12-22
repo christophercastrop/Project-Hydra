@@ -1,3 +1,4 @@
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
@@ -102,6 +103,46 @@ public class VincularConversacionCommandTests : IAsyncLifetime
             evento.Tipo.Should().Be(TipoEventoConversacion.ConversacionVinculada);
             evento.ReferenciaId.Should().Be(conversacionWhatsAppId);
         }
+    }
+
+    /// <summary>
+    /// El contexto de datos vive lo que el circuito: el de quien responde ya rastreaba el hilo cuando otra persona lo vinculó, y
+    /// al volver a pedirlo conserva los mensajes que ya no están. La comprobación tiene que leer lo guardado.
+    /// </summary>
+    [Fact]
+    public async Task Quien_ya_tenia_cargado_el_hilo_vinculado_por_otra_persona_no_puede_responder_sin_releerlo()
+    {
+        Guid origenId, destinoId;
+        await using (var siembra = CrearContexto())
+        {
+            var cliente = Empresa.CrearComoCliente("Cliente Matching S.L.", "B10380194", false, null, null);
+            siembra.Empresas.Add(cliente);
+            await siembra.SaveChangesAsync();
+            var origen = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), cliente.Id, null);
+            origen.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111222", "Hola");
+            var destino = new Conversacion("Consulta", cliente.Id);
+            siembra.Conversaciones.AddRange(origen, destino);
+            await siembra.SaveChangesAsync();
+            (origenId, destinoId) = (origen.Id, destino.Id);
+        }
+
+        await using var circuitoDeBea = CrearContexto();
+        var deBea = new ConversacionRepository(circuitoDeBea);
+        Guid[] vistos = [.. (await deBea.ObtenerPorIdAsync(origenId))!.Mensajes.Select(m => m.Id)];
+        (await RespuestasSinVer.ComprobarAsync(deBea, origenId, vistos, CancellationToken.None)).EsExitoso.Should().BeTrue("control: nadie lo ha tocado");
+
+        await using (var circuitoDeAna = CrearContexto())
+        {
+            (await new VincularConversacionCommandHandler(
+                    new ConversacionRepository(circuitoDeAna), new EventoConversacionRepository(circuitoDeAna), _alcanceDatos, circuitoDeAna)
+                .Handle(new VincularConversacionCommand(origenId, destinoId), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+
+        (await deBea.ObtenerPorIdAsync(origenId))!.Mensajes.Should().ContainSingle("control: el agregado rastreado sigue con el mensaje que se fue");
+        var resultado = await RespuestasSinVer.ComprobarAsync(deBea, origenId, vistos, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(RespuestasSinVer.Codigo);
     }
 
     private CaeManagerDbContext CrearContexto()

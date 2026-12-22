@@ -117,6 +117,24 @@ public class RecordatorioPropuestoTests : BunitContext
     }
 
     [Fact]
+    public void Dice_a_la_pagina_que_hay_un_texto_a_medias_y_que_deja_de_haberlo()
+    {
+        Proponer();
+        var editando = false;
+        var componente = Renderizar();
+        componente.Render(p => p.Bind(c => c.Editando, editando, v => editando = v));
+        Revisar(componente);
+        editando.Should().BeFalse("abrirlo no es escribir");
+
+        componente.Find("textarea").Input("Mi texto editado");
+        editando.Should().BeTrue();
+
+        componente.Render(p => p.Add(c => c.Editando, true));
+        Pulsar(componente, "Aprobar y enviar");
+        editando.Should().BeFalse("ya ha salido");
+    }
+
+    [Fact]
     public void Si_otra_persona_ya_contesto_se_avisa_y_la_pagina_relee_el_hilo()
     {
         Proponer();
@@ -124,13 +142,18 @@ public class RecordatorioPropuestoTests : BunitContext
             CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo, "Ya ha salido otra respuesta."));
         RecordatorioPropuesto.Borrador? conservado = null;
         var componente = Renderizar(() => throw new InvalidOperationException("no se envió"));
-        componente.Render(p => p.Add(c => c.SalientesVistos, 2).Add(c => c.OnYaContestada, b => conservado = b));
+        Guid[] alAbrir = [Guid.NewGuid(), Guid.NewGuid()];
+        IReadOnlyCollection<Guid> pintados = alAbrir;
+        componente.Render(p => p.Add(c => c.MensajesPintados, _ => pintados).Add(c => c.OnYaContestada, b => conservado = b));
         Revisar(componente);
+        // La página relee el hilo con el cajón abierto: tapado, lo que llega no se ha visto.
+        pintados = [.. alAbrir, Guid.NewGuid()];
+        componente.Render();
         componente.Find("textarea").Input("Mi texto editado");
 
         Pulsar(componente, "Aprobar y enviar");
 
-        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle().Which.SalientesVistos.Should().Be(2);
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle().Which.MensajesVistos.Should().Equal(alAbrir, "cuenta lo que se veía al abrir el cajón");
         conservado!.Texto.Should().Be("Mi texto editado");
         Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "Ya ha salido otra respuesta.");
         componente.FindAll(".recordatorio-propuesto").Should().ContainSingle("sigue propuesto");

@@ -490,7 +490,7 @@
             }
             else if (_detalle is not null)
             {
-                AnotarSalientesDibujados(_detalle);
+                <HiloPintado Detalle="_detalle" OnPintado="AnotarHiloPintado" />
                 <CabeceraConversacion Detalle="_detalle" ConAcciones="@(_vista == "clientes")"
                                       SlaRestante="FilaDeLaConversacionAbierta?.SlaRestante" VencimientoSlaUtc="FilaDeLaConversacionAbierta?.VencimientoSlaUtc"
                                       OnVolver="VolverABandejaAsync" OnCopiarEnlace="CopiarEnlaceAsync"
@@ -528,7 +528,7 @@
 
                   <SoloConEscritura>
                     <RecordatorioPropuesto ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"
-                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" SalientesVistos="SalientesDe(_detalle)"
+                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" MensajesPintados="MensajesPintadosDe" @bind-Editando="_recordatorioEnEdicion"
                                            BorradorConservado="_borradorRecordatorio" OnYaContestada="@ConservaBorradorYRecarga()"
                                            OnEnviado="@RecargaHiloYListaDeEstaApertura()" OnDescartadoORestaurado="@RecargaListaCallback" />
 
@@ -538,7 +538,8 @@
                             <button type="button" aria-pressed="@(_notaInternaActiva ? "true" : "false")" @onclick="() => _notaInternaActiva = true">@TextosLista["NotaInterna"]</button>
                         </div>
                     </div>
-                    <PresenciaEnHilo @key="_detalle.Id" ConversacionId="_detalle.Id" Escribiendo="@(!string.IsNullOrWhiteSpace(_textoRespuesta))" />
+                    <PresenciaEnHilo @key="_detalle.Id" ConversacionId="_detalle.Id" Apertura="_aperturaDePresencia"
+                                     Escribiendo="@(_recordatorioEnEdicion || !string.IsNullOrWhiteSpace(_textoRespuesta))" />
                     <div class="bandeja-editor-publico" hidden="@_notaInternaActiva">
                     <ComposerBar Canal="_detalle.Canal" VentanaAbierta="VentanaAbierta" CierreVentanaLocal="@CierreVentanaLocal"
                                  Texto="@_textoRespuesta" TextoChanged="CambiarTextoRespuesta" Enviando="_enviando" OnEnviar="EnviarAsync"

@@ -442,6 +442,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _borradorNota = new();
         _edicionesAdjuntos = [];
         _borradorRecordatorio = null;
+        _recordatorioEnEdicion = false;
+        _aperturaDePresencia = new();
         CambiarContexto(conAviso: false);
     }
 
@@ -534,6 +536,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private RecordatorioPropuesto.Borrador? _borradorRecordatorio;
 
+    /// <summary>El recordatorio propuesto está abierto y con el texto cambiado: para las demás personas es una respuesta a medias.</summary>
+    private bool _recordatorioEnEdicion;
+
+    /// <summary>Con quién se entró en la presencia de esta apertura y si se cerró: sobrevive a las recargas que remontan el hilo.</summary>
+    private PresenciaEnHilo.AperturaDelHilo _aperturaDePresencia = new();
+
     /// <summary>
     /// Un recordatorio que no salió porque otra persona ya contestó: se guarda su texto antes de releer el hilo, que desmonta la fila. El
     /// texto va con su propuesta, así que nunca aparece en otra conversación.
@@ -543,8 +551,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var apertura = _aperturaVigente;
         return EventCallback.Factory.Create<RecordatorioPropuesto.Borrador>(this, borrador =>
         {
+            // De otra apertura ya no hay fila que lo recoja: guardarlo pisaría el de la conversación abierta.
+            if (apertura != _aperturaVigente) return Task.CompletedTask;
             _borradorRecordatorio = borrador;
-            return RecargarSiMismaAperturaAsync(apertura);
+            return CargarDetalleAsync();
         });
     }
 
@@ -2403,7 +2413,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // durante la confirmación de la sugerencia o el envío se abre otra conversación, sale lo que se pidió enviar en esta
         // y a esta, nunca el borrador de la otra; y lo de la otra no se borra al terminar (LimpiarLoEnviado).
         var esWhatsApp = detalle.Canal == CanalConversacion.WhatsApp;
-        var salientesVistos = SalientesVistosDe(detalle);
+        var mensajesVistos = MensajesPintadosDe(detalle.Id);
 
         _enviando = true;
         // Instantánea exacta de lo que sale: con éxito se limpia solo eso (LimpiarLoEnviado). WhatsApp no lleva adjuntos.
@@ -2416,9 +2426,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = esWhatsApp
-                ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega, salientesVistos), _ciclo.Token)
+                ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega, mensajesVistos), _ciclo.Token)
                 : await Mediator.Send(new ResponderConversacionCommand(
-                    conversacionId, enviado.Texto, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega, salientesVistos),
+                    conversacionId, enviado.Texto, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega, mensajesVistos),
                     _ciclo.Token);
 
             if (resultado.EsFallido)
@@ -2473,31 +2483,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
-    private static int SalientesDe(ConversacionDetalleDto detalle) =>
-        detalle.Mensajes.Count(m => RespuestasSinVer.Cuenta(m.Direccion, m.EsAutomatico));
-
     /// <summary>
-    /// Las respuestas del hilo tal como se pintaron por última vez. Una relectura en sitio asigna el detalle nuevo y sigue
-    /// esperando (macros, Centros, Trabajadores) antes de pintarlo, con el redactor activo: lo que viaja al enviar es lo que ya
-    /// se ha visto, no lo que acaba de llegar.
+    /// El hilo tal como ha llegado a la pantalla (<see cref="HiloPintado"/>). Una relectura en sitio asigna el detalle nuevo y
+    /// sigue esperando (macros, Centros, Trabajadores) antes de pintarlo, con el redactor activo: lo que viaja al enviar es lo que
+    /// ya se ha visto, no lo que acaba de llegar.
     /// </summary>
-    private (Guid ConversacionId, int Salientes)? _salientesPintados;
+    private ConversacionDetalleDto? _hiloPintado;
 
-    /// <summary>Lo del último dibujado del hilo, aún sin confirmar que ha llegado a la pantalla.</summary>
-    private (Guid ConversacionId, int Salientes)? _salientesDibujados;
+    private void AnotarHiloPintado(ConversacionDetalleDto detalle) => _hiloPintado = detalle;
 
-    // Al dibujar y no después de pintar: entre lo uno y lo otro (la confirmación del navegador) _detalle puede ser ya otro.
-    private void AnotarSalientesDibujados(ConversacionDetalleDto detalle) => _salientesDibujados = (detalle.Id, SalientesDe(detalle));
-
-    protected override void OnAfterRender(bool firstRender)
-    {
-        base.OnAfterRender(firstRender);
-        _salientesPintados = _salientesDibujados;
-    }
-
-    /// <summary>Sin un pintado de esta conversación, ninguna: si ya hay respuestas, el servidor las enseña en vez de enviar.</summary>
-    private int SalientesVistosDe(ConversacionDetalleDto detalle) =>
-        _salientesPintados is { } pintados && pintados.ConversacionId == detalle.Id ? pintados.Salientes : 0;
+    /// <summary>Sin un pintado de esta conversación, ninguno: si ya hay respuestas, el servidor las enseña en vez de enviar.</summary>
+    private IReadOnlyCollection<Guid> MensajesPintadosDe(Guid conversacionId) =>
+        _hiloPintado is { } pintado && pintado.Id == conversacionId ? [.. pintado.Mensajes.Select(m => m.Id)] : [];
 
     /// <summary>
     /// Otra persona contestó mientras se escribía (<see cref="RespuestasSinVer"/>): se relee el hilo para que su respuesta quede a
@@ -2516,7 +2513,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta) || string.IsNullOrWhiteSpace(_emailFallback))
             return;
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
-        var salientesVistos = SalientesVistosDe(detalle);
+        var mensajesVistos = MensajesPintadosDe(detalle.Id);
 
         // Como en EnviarAsync (revisión Codex r1, ALTO 3): lo que se envía y a dónde se fija antes de esperar.
         _enviando = true;
@@ -2528,7 +2525,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = await Mediator.Send(new MigrarConversacionACorreoCommand(
-                conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega, salientesVistos), _ciclo.Token);
+                conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega, mensajesVistos), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
