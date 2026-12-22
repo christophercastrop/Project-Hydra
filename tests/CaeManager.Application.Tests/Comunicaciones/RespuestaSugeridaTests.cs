@@ -22,6 +22,7 @@ using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.Data.Common;
 
 namespace CaeManager.Application.Tests.Comunicaciones;
@@ -64,8 +65,21 @@ public class RespuestaSugeridaTests
         _comunicaciones, _respuestas, alcance ?? new AlcanceDatosServiceFalso(),
         new CurrentUserServiceFalso(sinUsuario ? null : _usuarioId), _unidad);
 
-    private ObtenerRespuestaSugeridaQueryHandler Obtener(bool puedeLeer = true, AlcanceDatosServiceFalso? alcance = null, bool sesionPrivilegiada = false) => new(
-        _comunicaciones, alcance ?? new AlcanceDatosServiceFalso(), new PoliticaNotaInternaFalsa(puedeLeer), new SesionFalsa(sesionPrivilegiada));
+    private ObtenerRespuestaSugeridaQueryHandler Obtener(
+        bool puedeLeer = true, IAlcanceDatosService? alcance = null, bool sesionPrivilegiada = false, bool sesionYaNoResuelve = false)
+    {
+        alcance ??= new AlcanceDatosServiceFalso();
+        var sesion = new SesionFalsa(activa: sesionPrivilegiada, seleccionada: sesionPrivilegiada || sesionYaNoResuelve);
+        var servicios = new ServiceCollection();
+        servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
+        servicios.AddSingleton(alcance);
+        servicios.AddSingleton(alcance as IInvalidadorAlcance ?? new SinMemoria());
+        servicios.AddSingleton<IPoliticaNotaInterna>(new PoliticaNotaInternaFalsa(puedeLeer));
+        servicios.AddSingleton<ISesionPrivilegiadaActual>(sesion);
+        servicios.AddSingleton<ICoordenadaSesionPrivilegiada>(sesion);
+        servicios.AddSingleton<LecturaConVisibilidad>();
+        return ActivatorUtilities.CreateInstance<ObtenerRespuestaSugeridaQueryHandler>(servicios.BuildServiceProvider());
+    }
 
     private Conversacion Hilo(Guid? clienteId = null, bool anclada = true, CanalConversacion canal = CanalConversacion.Correo)
     {
@@ -731,8 +745,52 @@ public class RespuestaSugeridaTests
         dto.Should().BeNull();
     }
 
-    private sealed class SesionFalsa(bool activa) : ISesionPrivilegiadaActual
+    /// <summary>La cartera se retira mientras el circuito conserva memoizada la de antes: decide la de la base.</summary>
+    [Fact]
+    public async Task La_consulta_deja_de_dar_la_sugerencia_al_retirar_la_cartera_aunque_este_memoizada()
     {
+        var clienteEmpresarialId = Guid.NewGuid();
+        var conversacion = Hilo(clienteEmpresarialId);
+        Sugerencia(conversacion);
+        var alcance = new AlcanceMemoizadoRevocableFalso(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarialId]));
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Contain(clienteEmpresarialId, "control: la cartera queda memoizada");
+        alcance.Revocar();
+
+        (await Obtener(alcance: alcance).Handle(new(conversacion.Id), CancellationToken.None)).Should().BeNull();
+        _comunicaciones.LecturasDeRespuestasSugeridas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_consulta_decide_el_acceso_y_lee_dentro_de_la_instantanea()
+    {
+        var conversacion = Hilo();
+        Sugerencia(conversacion);
+
+        (await Obtener().Handle(new(conversacion.Id), CancellationToken.None)).Should().NotBeNull();
+
+        _comunicaciones.ConsultasFueraDeInstantanea.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_consulta_se_cierra_si_la_Sesion_Privilegiada_seleccionada_ya_no_resuelve()
+    {
+        var conversacion = Hilo();
+        Sugerencia(conversacion);
+
+        (await Obtener(sesionYaNoResuelve: true).Handle(new(conversacion.Id), CancellationToken.None)).Should().BeNull();
+        _comunicaciones.LecturasDeRespuestasSugeridas.Should().Be(0);
+    }
+
+    private sealed class SinMemoria : IInvalidadorAlcance
+    {
+        public void Invalidar() { }
+    }
+
+    private sealed class SesionFalsa(bool activa, bool seleccionada) : ISesionPrivilegiadaActual, ICoordenadaSesionPrivilegiada
+    {
+        public bool HaySeleccionada => seleccionada;
+
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) => RevalidarAsync(cancellationToken);
 
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) => Task.FromResult<SesionPrivilegiadaActiva?>(
