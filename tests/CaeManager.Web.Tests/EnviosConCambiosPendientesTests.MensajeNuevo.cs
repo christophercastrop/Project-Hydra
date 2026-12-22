@@ -372,7 +372,7 @@ public partial class EnviosConCambiosPendientesTests
     {
         var guardados = 0;
         return new AlGuardarLoAceptado(ProveedorDe(Correo), (_, _) =>
-            ++guardados <= RegistroEnvioAceptado.MaximoIntentos ? choque() : enElUltimo?.Invoke() ?? Task.CompletedTask);
+            ++guardados <= 3 ? choque() : enElUltimo?.Invoke() ?? Task.CompletedTask);
     }
 
     private async Task<Result<Guid>> EnviarNuevoAsync(
