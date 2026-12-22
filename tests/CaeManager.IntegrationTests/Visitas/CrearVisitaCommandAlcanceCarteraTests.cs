@@ -218,7 +218,8 @@ public class CrearVisitaCommandAlcanceCarteraTests : IAsyncLifetime
             new SugerenciaVisitaCorreoRepository(contexto), contexto,
             new PaqueteDocumentalNulo(), new EvaluadorExpedienteNulo(), usuario, new PublicadorNulo(), contexto,
             NullLogger<CrearVisitaCommandHandler>.Instance,
-            new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente()));
+            new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente()),
+            new ConversacionRepository(contexto), contexto);
 
         var dia = DiaDeNegocio.Hoy().AddDays(1);
         return await handler.Handle(new CrearVisitaCommand(centroId, dia, dia, [trabajadorId], Notas: null), CancellationToken.None);

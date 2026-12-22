@@ -95,6 +95,23 @@ public static class AlcanceDeMensajesDeConversacion
             : Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
     }
 
+    /// <summary>
+    /// Para el Command de otro módulo que anota algo sobre la conversación y de ella solo necesita su Cliente empresarial: lo
+    /// lee como <see cref="CargarActualAsync"/> y deja pedida la comparación de versión para el guardado siguiente. Se llama
+    /// justo antes de guardar, con el resto ya comprobado.
+    /// </summary>
+    internal static async Task<Result<Guid?>> ClienteEmpresarialComparandoVersionAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Error noEncontrada,
+        CancellationToken cancellationToken)
+    {
+        var conversacion = await alcance.CargarActualAsync(conversaciones, conversacionId, noEncontrada, cancellationToken);
+        if (conversacion.EsFallido)
+            return Result.Fallo<Guid?>(conversacion.Error);
+
+        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
+        return Result.Exito(conversacion.Valor.Anclas().ClienteEmpresarial);
+    }
+
     /// <summary><see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> sobre una conversación leída sin rastreo.</summary>
     public static Task<bool> ConversacionVisibleAsync(
         this IAlcanceDatosService alcance, Conversacion conversacion, CancellationToken cancellationToken = default) =>

@@ -73,6 +73,7 @@ public class CrearVisitaCommandHandler(
     IPaqueteDocumentalVisitaService paqueteDocumental, IEvaluadorExpedienteVisitaService evaluadorExpediente,
     ICurrentUserService currentUserService, IPublisher publisher, IUnitOfWork unitOfWork,
     ILogger<CrearVisitaCommandHandler> logger, IAlcanceDatosService alcanceDatos,
+    IConversacionRepository conversaciones, IDescarteCambiosPendientes descarteCambios,
     IActorAuditoria? actorAuditoria = null,
     // Opcional para no reescribir los tests que construyen el handler sin asignar; el contenedor siempre lo resuelve. Sin él,
     // una petición con AsignarYCrearGestiones se rechaza en vez de crear la Visita sin asignar.
@@ -126,19 +127,28 @@ public class CrearVisitaCommandHandler(
         Visita? visita = null;
         DestinoPaqueteVisita? destinoDelPaquete = null;
 
-        if (request.AsignarYCrearGestiones)
+        try
         {
-            var alta = await altaConAsignaciones!.EjecutarAsync(
-                request.CentroId, request.FechaFin, trabajadorIds, RevalidarBajoElCandadoAsync, AgregarVisitaAsync, cancellationToken);
-            if (alta.EsFallido)
-                return Result.Fallo<Guid>(alta.Error);
+            if (request.AsignarYCrearGestiones)
+            {
+                var alta = await altaConAsignaciones!.EjecutarAsync(
+                    request.CentroId, request.FechaFin, trabajadorIds, RevalidarBajoElCandadoAsync, AgregarVisitaAsync, cancellationToken);
+                if (alta.EsFallido)
+                    return Result.Fallo<Guid>(alta.Error);
+            }
+            else
+            {
+                var agregada = await AgregarVisitaAsync(cancellationToken);
+                if (agregada.EsFallido)
+                    return Result.Fallo<Guid>(agregada.Error);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
         }
-        else
+        catch (DbUpdateException)
         {
-            var agregada = await AgregarVisitaAsync(cancellationToken);
-            if (agregada.EsFallido)
-                return Result.Fallo<Guid>(agregada.Error);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            // Ni la Visita ni la sugerencia resuelta pueden quedar pendientes en el circuito: otro guardado suyo las escribiría.
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
         }
 
         return await DespuesDeGuardarAsync(visita!, destinoDelPaquete, cancellationToken);
@@ -174,12 +184,13 @@ public class CrearVisitaCommandHandler(
             // o si solo la alcanza con lo guardado, no se crea nada: una Visita sin su sugerencia la dejaría pendiente, y confirmarla otra vez crearía la segunda.
             SugerenciaVisitaCorreo? sugerencia = null;
             DestinoPaqueteVisita? destinoAutorizado = null;
+            Conversacion? conversacionAutorizada = null;
             if (request.SugerenciaVisitaCorreoId is { } sugerenciaId)
             {
                 var obtenida = await ObtenerSugerenciaDentroDeAlcanceAsync(sugerenciaId, ct);
                 if (obtenida.EsFallido)
                     return Result.Fallo<VisitaAgregada>(obtenida.Error);
-                (sugerencia, destinoAutorizado) = obtenida.Valor;
+                (sugerencia, destinoAutorizado, conversacionAutorizada) = obtenida.Valor;
             }
 
             // El origen sale del canal del mensaje del que nació la sugerencia, no de que exista una:
@@ -233,6 +244,10 @@ public class CrearVisitaCommandHandler(
                     if (solicitudUtc is not null)
                         nueva.RegistrarOrigenSolicitud(conversacionOrigenId, solicitudUtc.Value);
                 }
+
+                // Reasignada en el propio guardado, no se crea la Visita ni se resuelve la sugerencia: la lleva ya otra persona.
+                if (conversacionAutorizada is not null)
+                    conversaciones.ExigirMismaVersionAlGuardar(conversacionAutorizada);
             }
 
             // Las Gestiones que nacen con la Visita se enlazan al mensaje del que nació la sugerencia, ya comprobado dentro
@@ -316,10 +331,12 @@ public class CrearVisitaCommandHandler(
     /// intento desde el mismo circuito decide con la Conversación actual, y la resuelve o, si ya no se alcanza, crea la Visita
     /// sin sugerencia. Si con lo cargado no se alcanzaba, se mira otra vez con lo actual: si ahora sí, falla igual, porque la
     /// Visita nacería dejando pendiente una sugerencia que quien la crea podría volver a confirmar; si tampoco, no hay
-    /// sugerencia ni destino, y la Visita nace sin ella. Una reasignación entre esta comprobación y el guardado de la
-    /// Visita no se detecta aquí: la sugerencia queda resuelta, y sin paquete ni evento.
+    /// sugerencia ni destino, y la Visita nace sin ella. Con la sugerencia se devuelve la Conversación releída, para exigir su
+    /// versión al guardar la Visita: un cambio de otra persona entre esta comprobación y ese guardado es un conflicto. Se relee
+    /// porque la cargada puede ser anterior a otro correo, que no impide crear la Visita; y antes de comprobar el destino,
+    /// porque vincular una Conversación ya cerrada no le cambia la versión y el guardado no lo detectaría.
     /// </summary>
-    private async Task<Result<(SugerenciaVisitaCorreo? Sugerencia, DestinoPaqueteVisita? Destino)>> ObtenerSugerenciaDentroDeAlcanceAsync(
+    private async Task<Result<(SugerenciaVisitaCorreo? Sugerencia, DestinoPaqueteVisita? Destino, Conversacion? Conversacion)>> ObtenerSugerenciaDentroDeAlcanceAsync(
         Guid sugerenciaId, CancellationToken cancellationToken)
     {
         var mensajeId = await comunicacionesContext.SugerenciasVisitaCorreo
@@ -337,7 +354,13 @@ public class CrearVisitaCommandHandler(
 
         // La comprobación va la última, lo más cerca posible de resolver la sugerencia.
         var sugerencia = await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
-        if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+        var releida = alcanzada && !conversaciones.TieneCambiosPendientes(destino.ConversacionId)
+            ? await conversaciones.ObtenerActualPorIdAsync(destino.ConversacionId, cancellationToken)
+            : null;
+        var motivo = await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken);
+        if (motivo is null && alcanzada && (releida is null || DestinoPaqueteVisita.De(releida, id) != destino))
+            motivo = "cambió mientras se comprobaba";
+        if (motivo is not null)
         {
             logger.LogWarning(
                 "La sugerencia de visita {SugerenciaId} no se resuelve ni se envía el paquete documental a su conversación {ConversacionId}: {Motivo}.",
@@ -346,18 +369,18 @@ public class CrearVisitaCommandHandler(
                 return NoCrear();
         }
         else if (alcanzada)
-            return Result.Exito<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)>((sugerencia, destino));
+            return Result.Exito<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?, Conversacion?)>((sugerencia, destino, releida));
 
         // No la alcanzaba. La comprobación ha recalculado el alcance y ha cargado lo guardado: se mira si ahora sí.
         return await LeerDestinoAsync(id, cancellationToken) is { } actual && await AlcanzaAsync(actual, cancellationToken)
             ? NoCrear()
             : SinSugerencia();
 
-        static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)> NoCrear() =>
-            Result.Fallo<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)>(ConversacionCambiada);
+        static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?, Conversacion?)> NoCrear() =>
+            Result.Fallo<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?, Conversacion?)>(ConversacionCambiada);
 
-        static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)> SinSugerencia() =>
-            Result.Exito<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)>((null, null));
+        static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?, Conversacion?)> SinSugerencia() =>
+            Result.Exito<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?, Conversacion?)>((null, null, null));
     }
 
     /// <summary>El destino según la Conversación que hoy tiene el mensaje, con los datos de la instancia cargada si la hay.</summary>

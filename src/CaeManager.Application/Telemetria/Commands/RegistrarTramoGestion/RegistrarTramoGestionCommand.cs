@@ -3,6 +3,7 @@ using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Telemetria;
 using FluentValidation;
 using MediatR;
@@ -39,11 +40,12 @@ public class RegistrarTramoGestionCommandValidator : AbstractValidator<Registrar
 
 public class RegistrarTramoGestionCommandHandler(
     IRegistroTiempoGestionRepository repositorio,
-    IComunicacionesQueryContext comunicacionesContext,
+    IConversacionRepository conversaciones,
     IConfiguracionQueryContext configuracionContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<RegistrarTramoGestionCommand, Result>
 {
     /// <summary>
@@ -63,37 +65,47 @@ public class RegistrarTramoGestionCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("TiempoGestion.SinUsuario", "No pudimos identificar de quién es este tramo."));
 
-        // Verificación de Id ajeno: el filtro de tenant ya descarta una conversación de
-        // otro tenant, pero no basta — un hilo de un buzón personal ajeno también tiene
-        // ClienteId null (mismo hallazgo que PR #190, AlcanceDeConversacionesYBuzonesTests
-        // lo mecaniza). ConversacionVisibleAsync cubre las dos cosas: cartera del Cliente
-        // Y, si el hilo está atado a un buzón personal, que sea el propio dueño.
-        var conversacion = await comunicacionesContext.Conversaciones
-            .Where(c => c.Id == request.ConversacionId)
-            .Select(c => new { c.Id, c.ClienteId, c.EmpresaId, c.ConexionIntegracionId })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("TiempoGestion.ConversacionNoEncontrada", "No encontramos esta conversación."));
-
         var segundos = Math.Min(request.SegundosActivos, SegundosMaximosPorTramo);
 
         // Un tramo de cero segundos no aporta nada y ensucia las medias: abrir un hilo
-        // y cerrarlo al instante no es tiempo de gestión.
+        // y cerrarlo al instante no es tiempo de gestión. Va antes de leer la conversación:
+        // no se escribe nada, así que no hay versión que comparar.
         if (segundos == 0) return Result.Exito();
+
+        // Verificación de Id ajeno: el filtro de tenant ya descarta una conversación de
+        // otro tenant, pero no basta — un hilo de un buzón personal ajeno también tiene
+        // ClienteId null (mismo hallazgo que PR #190, AlcanceDeConversacionesYBuzonesTests
+        // lo mecaniza). El alcance cubre las dos cosas: cartera del Cliente empresarial
+        // Y, si el hilo está atado a un buzón personal, que sea el propio dueño.
+        // Se decide con lo guardado, y al guardar se compara la versión: el tramo lleva el
+        // Cliente empresarial del hilo, y reasignado entre medias quedaría anotado al anterior.
+        var clienteEmpresarial = await alcanceDatos.ClienteEmpresarialComparandoVersionAsync(
+            conversaciones, request.ConversacionId,
+            Error.Crear("TiempoGestion.ConversacionNoEncontrada", "No encontramos esta conversación."), cancellationToken);
+        if (clienteEmpresarial.EsFallido)
+            return Result.Fallo(clienteEmpresarial.Error);
 
         try
         {
             repositorio.Agregar(new RegistroTiempoGestion(
-                conversacion.Id, usuarioId.Value, conversacion.ClienteId,
+                request.ConversacionId, usuarioId.Value, clienteEmpresarial.Valor,
                 request.InicioUtc, request.FinUtc, segundos, request.Motivo));
         }
         catch (ArgumentException ex)
         {
+            descarteCambios.DescartarCambiosPendientes();
             return Result.Fallo(Error.Crear("TiempoGestion.Invalido", ex.Message));
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
+        }
         return Result.Exito();
     }
 }

@@ -1317,7 +1317,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Subcontratas.RegistrarVerificacionExternaSubcontrataCommandHandler", "IEmpresasQueryContext"),
         ("Subcontratas.RegistrarVerificacionExternaSubcontrataCommandHandler", "ITiposDocumentoQueryContext"),
         ("Telemetria.ObtenerTiempoGestionConversacionQueryHandler", "IConfiguracionQueryContext"),
-        ("Telemetria.RegistrarTramoGestionCommandHandler", "IComunicacionesQueryContext"),
+        // El tramo lleva el Cliente empresarial del hilo: su versión se compara al guardar.
+        ("Telemetria.RegistrarTramoGestionCommandHandler", "IConversacionRepository"),
         ("Telemetria.RegistrarTramoGestionCommandHandler", "IConfiguracionQueryContext"),
         ("Tenants.AbrirAccesoSoporteCommandHandler", "IRegistroActividadSoporteRepository"),
         ("Tenants.CerrarAccesoSoporteCommandHandler", "IRegistroActividadSoporteRepository"),
@@ -1386,6 +1387,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Vehiculos.ObtenerVehiculosQueryHandler", "ISubcontratasQueryContext"),
         ("Visitas.CrearVisitaCommandHandler", "ICentrosQueryContext"),
         ("Visitas.CrearVisitaCommandHandler", "IComunicacionesQueryContext"),
+        // La versión de la Conversación de la sugerencia se compara al guardar: reasignada entre medias, no se crea la Visita.
+        ("Visitas.CrearVisitaCommandHandler", "IConversacionRepository"),
         ("Visitas.CrearVisitaCommandHandler", "ISugerenciaVisitaCorreoRepository"),
         ("Visitas.CrearVisitaCommandHandler", "ITrabajadoresQueryContext"),
         // S-B-1: crear, editar y añadir desde el panel solo admiten Trabajadores de la Empresa del

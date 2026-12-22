@@ -191,7 +191,8 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
             db, alcance ?? new AlcanceDatosServiceFalso(), directorio);
         var avisos = new AlertaCriticaService(repositorio, new NotificacionUsuarioRepository(db), directorio, tenant,
             new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
-        return new(repositorio, acceso, avisos, new IncidenciaRepository(db), alcance ?? new AlcanceDatosServiceFalso(), db);
+        return new(repositorio, acceso, avisos, new IncidenciaRepository(db), alcance ?? new AlcanceDatosServiceFalso(),
+            new ConversacionRepository(db), db, db);
     }
 
     private CaeManagerDbContext CrearContexto(Guid tenantId)
