@@ -244,12 +244,18 @@ public class ProcesadorWebhookSuscripcionTests
     {
         var (_, db) = TenantVinculado(EstadoComercialTenant.Activa);
         var procesador = new ProcesadorWebhookSuscripcion(
-            db, new StripeQueNoContesta(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso(), unitOfWork);
-        using var cancelacion = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            db, new StripeQueNoContesta(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso(), unitOfWork)
+        {
+            // Sin plazo propio: lo único que puede cortar la espera es la cancelación de quien llama.
+            LimiteConsulta = Timeout.InfiniteTimeSpan,
+        };
+        using var cancelacion = new CancellationTokenSource();
 
-        var procesar = () => procesador.ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Activa), cancelacion.Token);
+        var procesar = procesador.ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Activa), cancelacion.Token);
+        procesar.IsCompleted.Should().BeFalse("la consulta sigue en curso");
+        await cancelacion.CancelAsync();
 
-        await procesar.Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => procesar.WaitAsync(EsperaMaximaDelTest)).Should().ThrowAsync<OperationCanceledException>();
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
@@ -269,8 +275,7 @@ public class ProcesadorWebhookSuscripcionTests
 
         var procesar = procesador.ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Cancelada), CancellationToken.None);
 
-        (await Task.WhenAny(procesar, Task.Delay(TimeSpan.FromSeconds(10)))).Should().BeSameAs(procesar, "el límite es de 50 ms");
-        (await procesar).Should().Be(new ProcesamientoWebhookSuscripcion(
+        (await procesar.WaitAsync(EsperaMaximaDelTest)).Should().Be(new ProcesamientoWebhookSuscripcion(
             ResultadoWebhookSuscripcion.ProveedorNoDisponible, "PaymentProvider.TiempoAgotado"));
         tenant.EstadoComercial.Should().Be(EstadoComercialTenant.Activa);
         unitOfWork.VecesGuardado.Should().Be(0);
@@ -281,15 +286,26 @@ public class ProcesadorWebhookSuscripcionTests
     {
         var (_, db) = TenantVinculado(EstadoComercialTenant.Activa);
         var procesador = new ProcesadorWebhookSuscripcion(
-            db, new StripeQueIgnoraLaCancelacion(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso(), unitOfWork);
-        using var cancelacion = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            db, new StripeQueIgnoraLaCancelacion(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso(), unitOfWork)
+        {
+            // Sin plazo propio: lo único que puede cortar la espera es la cancelación de quien llama.
+            LimiteConsulta = Timeout.InfiniteTimeSpan,
+        };
+        using var cancelacion = new CancellationTokenSource();
 
         var procesar = procesador.ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Activa), cancelacion.Token);
+        procesar.IsCompleted.Should().BeFalse("la consulta sigue en curso");
+        await cancelacion.CancelAsync();
 
-        (await Task.WhenAny(procesar, Task.Delay(TimeSpan.FromSeconds(10)))).Should().BeSameAs(procesar, "la cancelación llega a los 50 ms");
-        await FluentActions.Awaiting(() => procesar).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => procesar.WaitAsync(EsperaMaximaDelTest)).Should().ThrowAsync<OperationCanceledException>();
         unitOfWork.VecesGuardado.Should().Be(0);
     }
+
+    /// <summary>
+    /// Solo se agota si la espera no se corta. Holgada a propósito: con el equipo saturado, un margen de diez
+    /// segundos vencía antes de que se atendiera un temporizador de 50 ms.
+    /// </summary>
+    private static readonly TimeSpan EsperaMaximaDelTest = TimeSpan.FromMinutes(1);
 
     private sealed class StripeQueIgnoraLaCancelacion : IPaymentProvider
     {
