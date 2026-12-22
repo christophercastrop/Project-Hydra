@@ -56,7 +56,7 @@ public class IntencionConversacionTests
         resultado.EsFallido.Should().BeTrue();
         unidad.VecesGuardado.Should().Be(0);
         intenciones.Intencion.ConfirmadaPorPersona.Should().BeFalse();
-        (await new ObtenerIntencionConversacionQueryHandler(conversaciones, Con(intenciones.Intencion), alcance).Handle(new(conversacion.Id), default)).Should().BeNull();
+        (await new ObtenerIntencionConversacionQueryHandler(Con(conversacion, intenciones.Intencion), alcance).Handle(new(conversacion.Id), default)).Should().BeNull();
     }
 
     [Fact]
@@ -64,17 +64,43 @@ public class IntencionConversacionTests
     {
         var empresaId = Guid.NewGuid();
         var conversacion = new Conversacion("Acceso", empresaId);
-        var conversaciones = new ConversacionRepositorioFalso();
-        conversaciones.Agregar(conversacion);
         var intencion = new IntencionConversacion(conversacion.Id, Guid.NewGuid(), IntencionCae.CoordinacionAcceso,
             ConfianzaIntencion.Alta, TipoEntidadIntencion.Trabajador, Guid.NewGuid());
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [empresaId], trabajadorIdsVisibles: []);
-        var resultado = await new ObtenerIntencionConversacionQueryHandler(conversaciones, Con(intencion), alcance)
+        var resultado = await new ObtenerIntencionConversacionQueryHandler(Con(conversacion, intencion), alcance)
             .Handle(new(conversacion.Id), default);
         resultado.Should().NotBeNull();
         resultado!.IntencionActual.Should().Be(IntencionCae.CoordinacionAcceso);
         resultado.EntidadPropuestaId.Should().BeNull();
         resultado.TipoEntidadPropuesta.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_hilo_reasignado_fuera_de_la_cartera_deja_de_dar_su_intencion()
+    {
+        var clienteEmpresarialId = Guid.NewGuid();
+        var conversacion = new Conversacion("Acceso", clienteEmpresarialId);
+        var intencion = new IntencionConversacion(
+            conversacion.Id, Guid.NewGuid(), IntencionCae.CoordinacionAcceso, ConfianzaIntencion.Alta);
+        var handler = new ObtenerIntencionConversacionQueryHandler(
+            Con(conversacion, intencion), new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarialId]));
+        (await handler.Handle(new(conversacion.Id), default)).Should().NotBeNull("control: el hilo está en la cartera");
+
+        conversacion.AsignarCliente(Guid.NewGuid());
+        intencion.Confirmar(IntencionCae.UrgenciaAcceso);
+
+        (await handler.Handle(new(conversacion.Id), default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Sin_el_hilo_en_el_contexto_filtrado_no_sale_la_intencion_ni_con_acceso_total()
+    {
+        var conversacion = new Conversacion("Acceso", Guid.NewGuid());
+        var intencion = new IntencionConversacion(conversacion.Id, Guid.NewGuid(), IntencionCae.Otras, ConfianzaIntencion.Baja);
+        var contexto = new ComunicacionesQueryContextFalso { ListaIntencionesConversacion = { intencion } };
+
+        (await new ObtenerIntencionConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+            .Handle(new(conversacion.Id), default)).Should().BeNull();
     }
 
     [Fact]
@@ -92,8 +118,8 @@ public class IntencionConversacionTests
         intenciones.Intencion.CambiadaPorPersona.Should().BeTrue();
     }
 
-    private static ComunicacionesQueryContextFalso Con(IntencionConversacion intencion) =>
-        new() { ListaIntencionesConversacion = { intencion } };
+    private static ComunicacionesQueryContextFalso Con(Conversacion conversacion, IntencionConversacion intencion) =>
+        new() { ListaConversaciones = { conversacion }, ListaIntencionesConversacion = { intencion } };
 
     private sealed class RepositorioFalso(IntencionConversacion intencion) : IIntencionConversacionRepository
     {

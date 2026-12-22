@@ -20,21 +20,25 @@ public record IntencionConversacionDto(IntencionCae IntencionActual, IntencionCa
 public record ObtenerIntencionConversacionQuery(Guid ConversacionId) : IRequest<IntencionConversacionDto?>;
 
 public class ObtenerIntencionConversacionQueryHandler(
-    IConversacionRepository conversaciones, IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos)
+    IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerIntencionConversacionQuery, IntencionConversacionDto?>
 {
     public async Task<IntencionConversacionDto?> Handle(ObtenerIntencionConversacionQuery request, CancellationToken cancellationToken)
     {
-        var conversacion = await conversaciones.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
-        // ClienteId es deuda terminológica del ancla a la Empresa en posición de Cliente empresarial.
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId,
-            conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken)) return null;
-        // Sin seguimiento, y no por el repositorio de los Commands: si el circuito ya la tiene rastreada, EF devolvería la
-        // confirmación anterior y no la de la base.
-        var intencion = await comunicacionesContext.IntencionesConversacion
+        // Las anclas que deciden la visibilidad y la intención que se devuelve salen de la misma sentencia, así que son del
+        // mismo instante. Sin seguimiento, y no por los repositorios de los Commands: si el circuito ya tiene rastreado el
+        // hilo o su intención, EF devolvería las anclas o la confirmación anteriores y no las de la base.
+        var hilo = await (
+            from c in comunicacionesContext.Conversaciones
+            join i in comunicacionesContext.IntencionesConversacion on c.Id equals i.ConversacionId
+            where c.Id == request.ConversacionId
+            // ClienteId es deuda terminológica del ancla a la Empresa en posición de Cliente empresarial.
+            select new { AnclaCliente = c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, Intencion = i })
             .AsNoTracking()
-            .FirstOrDefaultAsync(i => i.ConversacionId == request.ConversacionId, cancellationToken);
-        if (intencion is null) return null;
+            .FirstOrDefaultAsync(cancellationToken);
+        if (hilo is null || !await alcanceDatos.ConversacionVisibleAsync(
+            hilo.AnclaCliente, hilo.EmpresaId, hilo.ConexionIntegracionId, cancellationToken)) return null;
+        var intencion = hilo.Intencion;
         var entidadVisible = intencion.EntidadPropuestaId is { } entidadId && intencion.TipoEntidadPropuesta switch
         {
             TipoEntidadIntencion.Trabajador => await alcanceDatos.TrabajadorVisibleAsync(entidadId, cancellationToken),

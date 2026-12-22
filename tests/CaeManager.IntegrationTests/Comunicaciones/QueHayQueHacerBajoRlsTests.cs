@@ -238,8 +238,9 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         var alcance = new AlcanceDatosService(
             runtime, usuario, new TenantActualDeLaPeticion(_tenantSesion), new SesionPrivilegiadaAusente());
         var consulta = new ObtenerQueHayQueHacerQuery(ConversacionId: _propio.ConversacionId);
-        (await PreguntarAsync(runtime, alcance, consulta, invalidador: alcance))
-            .Should().NotBeNull("control: con la Asignación de Cartera vigente el hilo es visible");
+        // Sin descartar: con el alcance real, la salida de esta consulta vaciaría la memo que mide el control siguiente.
+        (await PreguntarAsync(runtime, alcance, consulta, invalidador: new SinMemoDeAlcance()))
+            .Should().NotBeNull("control: con la Asignación de Cartera vigente el hilo es visible, y el alcance queda memoizado");
 
         await RevocarCarteraAsync(carteraId);
 
@@ -345,8 +346,11 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
             .Should().BeNull("la sesión solo alcanza su Tenant objetivo");
     }
 
-    [Fact]
-    public async Task Revocada_la_concesion_la_Sesion_Privilegiada_memoizada_ya_no_da_la_lista()
+    /// <summary>Una entrada por caso: la primera consulta deja memoizado que la sesión ya no resuelve, y la segunda no probaría nada.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revocada_la_concesion_la_Sesion_Privilegiada_memoizada_ya_no_da_la_lista(bool desdeLaGestion)
     {
         var (tecnico, concesionId, sesionId) = await AbrirSesionPrivilegiadaAsync();
         var seleccion = new SesionSeleccionada(_tenantSesion, sesionId);
@@ -362,10 +366,10 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         }
 
         (await sesion.ObtenerAsync()).Should().NotBeNull("control: la memo todavía concede");
-        (await PreguntarAsync(
-            runtime, alcance, new(ConversacionId: _propio.ConversacionId), invalidador: alcance, sesion: sesion)).Should().BeNull();
-        (await PreguntarAsync(
-            runtime, alcance, new(GestionId: _propio.GestionDelHiloId), invalidador: alcance, sesion: sesion)).Should().BeNull();
+        ObtenerQueHayQueHacerQuery consulta = desdeLaGestion
+            ? new(GestionId: _propio.GestionDelHiloId)
+            : new(ConversacionId: _propio.ConversacionId);
+        (await PreguntarAsync(runtime, alcance, consulta, invalidador: alcance, sesion: sesion)).Should().BeNull();
     }
 
     [Fact]
@@ -401,22 +405,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task Una_intencion_ya_rastreada_y_confirmada_despues_decide_con_su_valor_de_la_base()
     {
-        Guid conversacionId;
-        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
-        {
-            await using var siembra = ContextoPropietario();
-            var conversacion = new Conversacion("Entrada a Nave Norte", _propio.ClienteEmpresarialId);
-            siembra.Conversaciones.Add(conversacion);
-            await siembra.SaveChangesAsync();
-            var mensaje = new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo,
-                "obra@cliente.local", "<p>Queremos entrar</p>", DateTime.UtcNow.AddHours(-1));
-            siembra.Mensajes.Add(mensaje);
-            await siembra.SaveChangesAsync();
-            siembra.IntencionesConversacion.Add(new IntencionConversacion(
-                conversacion.Id, mensaje.Id, IntencionCae.CoordinacionAcceso, ConfianzaIntencion.Media));
-            await siembra.SaveChangesAsync();
-            conversacionId = conversacion.Id;
-        }
+        var conversacionId = await SembrarHiloConIntencionAsync();
         await using var runtime = ContextoRuntime();
         var rastreada = await runtime.IntencionesConversacion.SingleAsync(i => i.ConversacionId == conversacionId);
         var consulta = new ObtenerQueHayQueHacerQuery(ConversacionId: conversacionId);
@@ -434,6 +423,60 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         (await PreguntarAsync(runtime, ConCartera(_propio), consulta))
             .Should().Contain(t => t.Tipo == TipoTareaPorHacer.AnotarVisitaPedida);
         rastreada.ConfirmadaPorPersona.Should().BeFalse("control: el contexto conserva rastreado el valor anterior");
+    }
+
+    /// <summary>
+    /// El circuito tiene el hilo rastreado con su Cliente empresarial anterior. Otra conexión lo reasigna fuera de la cartera y
+    /// cambia la intención: deciden las anclas de la base, no las rastreadas.
+    /// </summary>
+    [Fact]
+    public async Task La_intencion_de_un_hilo_ya_rastreado_y_reasignado_fuera_de_la_cartera_no_se_devuelve()
+    {
+        var conversacionId = await SembrarHiloConIntencionAsync();
+        await using var runtime = ContextoRuntime();
+        var rastreado = await runtime.Conversaciones.SingleAsync(c => c.Id == conversacionId);
+        var consulta = new ObtenerIntencionConversacionQuery(conversacionId);
+        Task<IntencionConversacionDto?> IntencionAsync(Bloque cartera) =>
+            new EmisorSobrePostgres(runtime, ConCartera(cartera), null).Send(consulta);
+        (await IntencionAsync(_propio))!.IntencionActual
+            .Should().Be(IntencionCae.CoordinacionAcceso, "control: antes de reasignar, el hilo está en la cartera");
+
+        Guid otroClienteEmpresarialId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            var otroCliente = Empresa.CrearComoCliente("Cliente fuera de cartera S.L.", "B12345674", false, null, null);
+            otra.Empresas.Add(otroCliente);
+            await otra.SaveChangesAsync();
+            (await otra.Conversaciones.SingleAsync(c => c.Id == conversacionId)).AsignarCliente(otroCliente.Id);
+            (await otra.IntencionesConversacion.SingleAsync(i => i.ConversacionId == conversacionId))
+                .Confirmar(IntencionCae.UrgenciaAcceso);
+            await otra.SaveChangesAsync();
+            otroClienteEmpresarialId = otroCliente.Id;
+        }
+
+        (await IntencionAsync(_propio)).Should().BeNull();
+        rastreado.ClienteId.Should().Be(_propio.ClienteEmpresarialId, "control: el contexto conserva rastreada el ancla anterior");
+        (await IntencionAsync(_propio with { ClienteEmpresarialId = otroClienteEmpresarialId }))!.IntencionActual
+            .Should().Be(IntencionCae.UrgenciaAcceso, "control: la intención cambiada existe y la ve quien tiene el hilo en su cartera");
+    }
+
+    /// <summary>Un hilo del Cliente empresarial propio con un mensaje entrante y su intención sin confirmar, de confianza media.</summary>
+    private async Task<Guid> SembrarHiloConIntencionAsync()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var siembra = ContextoPropietario();
+        var conversacion = new Conversacion("Entrada a Nave Norte", _propio.ClienteEmpresarialId);
+        siembra.Conversaciones.Add(conversacion);
+        await siembra.SaveChangesAsync();
+        var mensaje = new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "obra@cliente.local", "<p>Queremos entrar</p>", DateTime.UtcNow.AddHours(-1));
+        siembra.Mensajes.Add(mensaje);
+        await siembra.SaveChangesAsync();
+        siembra.IntencionesConversacion.Add(new IntencionConversacion(
+            conversacion.Id, mensaje.Id, IntencionCae.CoordinacionAcceso, ConfianzaIntencion.Media));
+        await siembra.SaveChangesAsync();
+        return conversacion.Id;
     }
 
     /// <summary>Un Gestor CAE del propio Tenant con una Asignación de Cartera vigente sobre todo él.</summary>
@@ -600,8 +643,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
                 ObtenerGestionesQuery q => await Gestiones(contexto, alcance).Handle(q, cancellationToken),
                 ObtenerDocumentacionVisitaQuery q => await new ObtenerDocumentacionVisitaQueryHandler(
                     contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance).Handle(q, cancellationToken),
-                ObtenerIntencionConversacionQuery q => await new ObtenerIntencionConversacionQueryHandler(
-                    new ConversacionRepository(contexto), contexto, alcance)
+                ObtenerIntencionConversacionQuery q => await new ObtenerIntencionConversacionQueryHandler(contexto, alcance)
                     .Handle(q, cancellationToken),
                 ObtenerCanalesGestionDeCentroQuery q => await new ObtenerCanalesGestionDeCentroQueryHandler(
                     contexto, contexto, alcance).Handle(q, cancellationToken),
