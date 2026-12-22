@@ -60,15 +60,16 @@
           <SoloConEscritura>
             @if (Detalle.ClienteId is null)
             {
-                <CampoSelect Valor="@ClienteTriage" ValorChanged="ClienteTriageChanged">
+                @* Otra versión, otro selector: el navegador no conserva marcada una opción de la anterior. *@
+                <CampoSelect @key="Detalle.Version" Valor="@ClienteTriage" ValorChanged="ClienteTriageChanged">
                     <option value="">Asignar Cliente empresarial…</option>
                     @foreach (var cliente in ClientesSelector)
                     {
-                        <option value="@cliente.Id">@cliente.RazonSocial</option>
+                        <option value="@(new EleccionClienteEmpresarial(cliente.Id, Detalle.Version).Valor)">@cliente.RazonSocial</option>
                     }
                 </CampoSelect>
                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
-                       Deshabilitado="string.IsNullOrEmpty(ClienteTriage)" Cargando="AsignandoCliente" OnClick="() => OnAsignarCliente.InvokeAsync(Detalle)">
+                       Deshabilitado="string.IsNullOrEmpty(ClienteTriage)" Cargando="AsignandoCliente" OnClick="OnAsignarCliente">
                     Asignar
                 </Boton>
             }
@@ -119,14 +120,11 @@
     [Parameter] public EventCallback OnSiguiente { get; set; }
 
     [Parameter] public IReadOnlyList<ClienteSelectorDto> ClientesSelector { get; set; } = [];
+    /// <summary>La elección vigente, con el formato de <see cref="EleccionClienteEmpresarial.Valor"/>; vacía si no la hay.</summary>
     [Parameter] public string ClienteTriage { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ClienteTriageChanged { get; set; }
     [Parameter] public bool AsignandoCliente { get; set; }
-    /// <summary>
-    /// Entrega el detalle que esta cabecera tiene pintado. La página puede haber leído ya otro que todavía no se ve, y asignar vale solo
-    /// para lo que se veía al pulsar (<c>AsignarClienteConversacionCommand.VersionVista</c>).
-    /// </summary>
-    [Parameter] public EventCallback<ConversacionDetalleDto> OnAsignarCliente { get; set; }
+    [Parameter] public EventCallback OnAsignarCliente { get; set; }
 
     [Parameter] public IReadOnlyList<EjecutivoSelectorDto> Ejecutivos { get; set; } = [];
     [Parameter] public string EjecutivoSeleccionado { get; set; } = string.Empty;

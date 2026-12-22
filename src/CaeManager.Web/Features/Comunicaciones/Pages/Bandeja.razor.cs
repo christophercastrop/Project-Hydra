@@ -340,8 +340,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool _cambiandoEjecutivo;
     private bool _cambiandoEstado;
 
-    private string _clienteTriageSeleccionado = string.Empty;
-    private bool _asignandoCliente;
+    private EleccionClienteEmpresarial? _eleccionDeCliente;
+    private EleccionClienteEmpresarial? _eleccionEnVuelo;
+    private bool AsignandoCliente => _eleccionEnVuelo is not null;
 
     // --- Actualizar documentación desde adjunto (§ 12.7) ---
     private bool _modalActualizarDocumentoVisible;
@@ -1878,7 +1879,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _notaInternaActiva = false;
         _textoRespuesta = string.Empty;
         _macroSeleccionadaId = string.Empty;
-        _clienteTriageSeleccionado = string.Empty;
+        _eleccionDeCliente = null;
         _adjuntosPendientes.Clear();
         _errorAdjuntos = null;
         _centroFormatosSeleccionado = string.Empty;
@@ -1981,6 +1982,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga != _cargaDetalleVigente) return;
 
             _detalle = detalle;
+            RetirarEleccionDeOtraVersion();
             // Otra conversación o el mismo hilo con otro Cliente empresarial: el contexto en memoria deja de ser el suyo y lo que
             // espera sobre el anterior deja de escribir (CambiarContexto, también cierra el modal de documentación cargado).
             if (detalle is not null && !ContextoEs(id, ClienteDelDetalle(detalle)))
@@ -2639,26 +2641,56 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
-    /// <param name="mostrado">El detalle que se veía al pulsar, que lo da la cabecera: <c>_detalle</c> puede ser ya otro sin pintar.</param>
-    private async Task AsignarClienteTriageAsync(ConversacionDetalleDto mostrado)
+    private void ElegirClienteTriage(string valor)
     {
-        if (_conversacionSeleccionadaId != mostrado.Id || !Guid.TryParse(_clienteTriageSeleccionado, out var clienteId)) return;
+        _eleccionDeCliente = EleccionClienteEmpresarial.Leer(valor);
+        RetirarEleccionDeOtraVersion();
+    }
 
-        _asignandoCliente = true;
+    /// <summary>
+    /// Elegir el Cliente empresarial vale para la versión de la conversación que se veía. En cuanto la página tiene otra, la elección
+    /// se retira y se avisa, aunque el navegador todavía no la haya pintado: el clic que ya venga de camino no encuentra qué asignar.
+    /// </summary>
+    private void RetirarEleccionDeOtraVersion()
+    {
+        if (_eleccionDeCliente is not { } eleccion || eleccion.VersionVista == _detalle?.Version) return;
+
+        _eleccionDeCliente = null;
+        // De la que se está asignando avisa su propio resultado: el cambio de versión puede ser el suyo.
+        if (eleccion != _eleccionEnVuelo) AvisarDeConversacionCambiadaAlAsignar();
+    }
+
+    private void AvisarDeConversacionCambiadaAlAsignar() =>
+        ToastService.Mostrar("La conversación ha cambiado. Revísala antes de asignar el Cliente empresarial.", TonoToast.Advertencia);
+
+    private async Task AsignarClienteTriageAsync()
+    {
+        if (AsignandoCliente || _detalle?.Id != _conversacionSeleccionadaId) return;
+        // «Asignar» solo se puede pulsar con una elección: si al llegar el clic ya no está, se retiró entretanto.
+        if (_detalle is not { } detalle || _eleccionDeCliente is not { } eleccion)
+        {
+            AvisarDeConversacionCambiadaAlAsignar();
+            return;
+        }
+
+        _eleccionEnVuelo = eleccion;
         var vigencia = CapturarVigencia();
         try
         {
-            var resultado = await Mediator.Send(new AsignarClienteConversacionCommand(mostrado.Id, clienteId, mostrado.Version), _ciclo.Token);
+            var resultado = await Mediator.Send(new AsignarClienteConversacionCommand(detalle.Id, eleccion.Cliente, eleccion.VersionVista), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                // Se enseña lo que cambió sin desmontar lo que se esté escribiendo. El Cliente empresarial elegido se conserva:
-                // volver a pulsar «Asignar» ya decide sobre el hilo recargado.
-                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto && MismaApertura(vigencia))
-                    await RevisarHiloAbiertoAsync();
+                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto) return;
+
+                // La elección se retira antes de recargar, y aunque la recarga falle: un segundo clic no la reutiliza. Se enseña lo
+                // que cambió sin desmontar lo que se esté escribiendo.
+                if (_eleccionDeCliente == eleccion) _eleccionDeCliente = null;
+                if (MismaApertura(vigencia)) await RevisarHiloAbiertoAsync();
                 return;
             }
 
+            if (_eleccionDeCliente == eleccion) _eleccionDeCliente = null;
             ToastService.Mostrar("Conversación asignada al Cliente.", TonoToast.Exito);
             // Mismo criterio que el resto de acciones sobre el hilo: con otra apertura, solo la lista.
             if (MismaApertura(vigencia)) await CargarDetalleAsync();
@@ -2666,7 +2698,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         finally
         {
-            _asignandoCliente = false;
+            _eleccionEnVuelo = null;
         }
     }
 

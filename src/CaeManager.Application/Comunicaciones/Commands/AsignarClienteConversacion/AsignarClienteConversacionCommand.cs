@@ -44,14 +44,15 @@ public class AsignarClienteConversacionCommandHandler(
         if (cliente is null || !await alcanceDatos.ClienteVisibleAsync(cliente.Id, cancellationToken))
             return Result.Fallo(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente."));
 
-        var carga = await alcanceDatos.CargarParaModificarAsync(
+        var carga = await alcanceDatos.CargarActualAsync(
             conversacionRepositorio, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
         if (carga.EsFallido)
             return Result.Fallo(carga.Error);
         var conversacion = carga.Valor;
 
-        // La carga compara lo guardado con la copia del circuito, no con lo que se veía. Entre esta comparación y el guardado
-        // responde el token. Sin ConcurrenciaOptimista.Verificar, que da por buena una versión vacía.
+        // Se compara lo guardado con lo que se veía, no con la copia del circuito: la carga la relee, porque una copia antigua no
+        // dice nada de lo que mostraba la pantalla y rechazaría una decisión tomada sobre la versión de ahora. Entre esta
+        // comparación y el guardado responde el token. Sin ConcurrenciaOptimista.Verificar, que da por buena una versión vacía.
         if (conversacion.Version != request.VersionVista)
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 

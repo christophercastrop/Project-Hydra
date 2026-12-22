@@ -3385,8 +3385,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var efecto = await LiberarAccionEnVueloAsync(p => p is AsignarClienteConversacionCommand, Result.Exito(),
             (cut, _, _) =>
             {
-                FijarCampoPrivado(cut, "_clienteTriageSeleccionado", ClienteEbroId.ToString());
-                return InvocarPrivado(cut, "AsignarClienteTriageAsync", cut.FindComponent<CabeceraConversacion>().Instance.Detalle);
+                FijarCampoPrivado(cut, "_eleccionDeCliente", new EleccionClienteEmpresarial(ClienteEbroId, VersionPintada(cut)));
+                return InvocarPrivado(cut, "AsignarClienteTriageAsync");
             }, cambiaApertura);
 
         HayToast(this, "Conversación asignada al Cliente.").Should().BeTrue("el aviso de éxito sale con cualquier apertura");
