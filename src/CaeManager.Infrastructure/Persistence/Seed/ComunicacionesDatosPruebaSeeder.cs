@@ -29,7 +29,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// </summary>
 public static class ComunicacionesDatosPruebaSeeder
 {
-    private const string RemitenteSimuladoTenant = "equipo-cae@buzon-simulado.local";
+    private const string RemitenteSimuladoTenant = CaeManager.Application.Comunicaciones.RemitentesSinEnvioReal.Simulado;
 
     private static readonly string[] AsuntosConversacion =
     [

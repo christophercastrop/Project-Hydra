@@ -35,14 +35,20 @@ public sealed class ConversacionAbribleDeVisita(
 
     private sealed record Vinculo(Guid Id, Guid Origen, Guid Destino, DateTime FechaUtc);
 
+    /// <summary>
+    /// Si quien consulta puede abrir algún hilo, antes de mirar cuál. Lista cerrada de roles: el rol Cliente no entra en la
+    /// bandeja, y una Sesión Privilegiada sin rol de negocio tampoco.
+    /// </summary>
+    public async Task<bool> PuedeAbrirAlgunoAsync(CancellationToken cancellationToken) =>
+        comunicacionesDisponibles.EstaActivo
+        && await usuarioActual.ObtenerRolEfectivoAsync() is { } rol && AccesoATriage.Roles.Contains(rol)
+        && await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
+
     /// <summary>Por Visita, el hilo abrible. Las Visitas sin hilo abrible no aparecen.</summary>
     public async Task<IReadOnlyDictionary<Guid, Guid>> ResolverAsync(
         IReadOnlyCollection<OrigenDeVisita> origenes, CancellationToken cancellationToken)
     {
-        // Lista cerrada de roles: el rol Cliente no entra en la bandeja, y una Sesión Privilegiada sin rol de negocio tampoco.
-        if (origenes.Count == 0 || !comunicacionesDisponibles.EstaActivo
-            || await usuarioActual.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol)
-            || !await politicaNotaInterna.PuedeLeerAsync(cancellationToken))
+        if (origenes.Count == 0 || !await PuedeAbrirAlgunoAsync(cancellationToken))
             return new Dictionary<Guid, Guid>();
 
         var vinculos = await VinculosDesdeAsync(

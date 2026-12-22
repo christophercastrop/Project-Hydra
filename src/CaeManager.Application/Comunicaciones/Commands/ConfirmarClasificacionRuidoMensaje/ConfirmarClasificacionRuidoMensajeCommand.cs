@@ -27,8 +27,10 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
     IClasificacionRuidoMensajeRepository clasificacionMensajeRepositorio,
     IClasificacionRuidoDetalleGestionRepository clasificacionDetalleRepositorio,
     IComunicacionesQueryContext comunicacionesContext,
+    IConversacionRepository conversaciones,
     IAlcanceDatosService alcanceDatos,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<ConfirmarClasificacionRuidoMensajeCommand, Result>
 {
     public async Task<Result> Handle(ConfirmarClasificacionRuidoMensajeCommand request, CancellationToken cancellationToken)
@@ -36,7 +38,7 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
         // Verificación de Id ajeno (mismo hallazgo que PR #190,
         // AlcanceDeConversacionesYBuzonesTests lo mecaniza): el Mensaje pertenece a una
         // Conversacion que puede estar atada al buzón personal de otro gestor —
-        // ConversacionVisibleAsync cubre cartera de Cliente y buzón personal a la vez.
+        // CargarActualAsync cubre cartera de Cliente y buzón personal a la vez, con lo guardado en la base.
         var conversacionDelMensaje = await comunicacionesContext.Mensajes
             .Where(m => m.Id == request.MensajeId)
             .Select(m => new { m.ConversacionId })
@@ -46,14 +48,12 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
             return Result.Fallo(Error.Crear(
                 "ClasificacionRuidoMensaje.NoEncontrada", "No encontramos ninguna clasificación de ruido para este mensaje."));
 
-        var conversacion = await comunicacionesContext.Conversaciones
-            .Where(c => c.Id == conversacionDelMensaje.ConversacionId)
-            .Select(c => new { c.ClienteId, c.EmpresaId, c.ConexionIntegracionId })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear(
-                "ClasificacionRuidoMensaje.NoEncontrada", "No encontramos ninguna clasificación de ruido para este mensaje."));
+        var carga = await alcanceDatos.CargarActualAsync(
+            conversaciones, conversacionDelMensaje.ConversacionId,
+            Error.Crear("ClasificacionRuidoMensaje.NoEncontrada", "No encontramos ninguna clasificación de ruido para este mensaje."),
+            cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
 
         var clasificacionMensaje = await clasificacionMensajeRepositorio.ObtenerPorMensajeIdAsync(request.MensajeId, cancellationToken);
         clasificacionMensaje?.ConfirmarManualmente();
@@ -86,7 +86,18 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
             }
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Si otra persona reasigna el hilo entre medias, quien confirma puede haber perdido el acceso: no se guarda.
+        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
+        }
+
         return Result.Exito();
     }
 }

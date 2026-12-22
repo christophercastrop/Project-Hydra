@@ -13,7 +13,7 @@ public interface IConversacionRepository
     /// Server vive lo que el circuito— ya tenía cargado: raíz, Mensajes con sus Adjuntos y Participantes, también los
     /// mensajes que otra persona movió aquí al vincular dos conversaciones. No pierde trabajo pendiente: una conversación
     /// con cambios sin guardar en este contexto se devuelve tal cual, sin releer. Por eso quien decida un envío hace dos
-    /// comprobaciones, y ninguna basta sola: que no haya nada sin guardar (<see cref="TieneCambiosPendientes"/>), porque la
+    /// comprobaciones, y ninguna basta sola: que no haya nada sin guardar (<see cref="HayCambiosPendientes"/>), porque la
     /// versión solo cambia al guardar, y que su <c>Version</c> sea la de <see cref="ObtenerAnclaGuardadaAsync"/>, porque
     /// otra persona pudo guardar después de esta lectura.
     /// </summary>
@@ -26,11 +26,26 @@ public interface IConversacionRepository
     Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Si este contexto tiene algo sin guardar en la conversación: la raíz, un Mensaje, un Adjunto, un Participante o un
-    /// cambio de estado. Quien va a guardar por otro motivo (aprobar un recordatorio) o a enviar lo pregunta antes: el
-    /// guardado siguiente lo volcaría sin que nadie lo hubiera decidido, y la versión no lo delata porque solo cambia al guardar.
+    /// Si este contexto tiene algo sin guardar, sea de una conversación o no. Lo pregunta el Command que va a guardar o a
+    /// enviar antes de cambiar nada: su guardado confirmaría también lo ajeno, y su conflicto lo descartaría. La versión no lo
+    /// delata, porque solo cambia al guardar.
+    /// </summary>
+    bool HayCambiosPendientes();
+
+    /// <summary>
+    /// Si este contexto tiene algo sin guardar en esa conversación: la raíz, un Mensaje, un Adjunto, un Participante o un
+    /// cambio de estado. Más estrecha que <see cref="HayCambiosPendientes"/>, para quien solo decide si lo cargado de una
+    /// conversación es lo guardado y puede tener pendiente trabajo propio de otra entidad, como al dar de alta una Visita.
+    /// Un Adjunto con cambios cargado sin su Mensaje cuenta para cualquier conversación, porque no se sabe de cuál es.
     /// </summary>
     bool TieneCambiosPendientes(Guid id);
+
+    /// <summary>
+    /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo
+    /// que se guarde esté en otra tabla. No renueva la <c>Version</c>, salvo que el guardado cambie también otro dato de su
+    /// fila: quien la tenga cargada para registrar un mensaje que ya ha salido no choca con este guardado.
+    /// </summary>
+    void ExigirMismaVersionAlGuardar(Conversacion conversacion);
 
     /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que

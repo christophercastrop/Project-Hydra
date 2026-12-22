@@ -1,7 +1,9 @@
 using CaeManager.Application.Common;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -17,7 +19,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicAsistenteIaService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicAsistenteIaService> logger) : IAsistenteIaService
+    ILogger<AnthropicAsistenteIaService> logger,
+    TimeProvider? reloj = null) : IAsistenteIaService
 {
     private const string SystemPrompt =
         """
@@ -111,7 +114,8 @@ public class AnthropicAsistenteIaService(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.Asistente);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -125,7 +129,7 @@ public class AnthropicAsistenteIaService(
                     "AsistenteIa.ErrorApi", "No pudimos contactar al asistente. Intenta de nuevo en unos minutos."));
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             // Solo el rechazo: una respuesta de chat cortada por el tope de
             // tokens sigue siendo legible y se entrega tal cual, a diferencia
@@ -139,7 +143,7 @@ public class AnthropicAsistenteIaService(
                     "AsistenteIa.RespuestaRechazada", "El asistente no puede responder a esa pregunta. Intenta reformularla."));
             }
 
-            var texto = cuerpo?.Content.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
@@ -149,6 +153,22 @@ public class AnthropicAsistenteIaService(
             }
 
             return Result.Exito(texto);
+        }
+        catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            logger.LogWarning(
+                "Tiempo agotado al preguntar al asistente con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<string>(Error.Crear(
+                "AsistenteIa.TiempoAgotado", "No pudimos contactar al asistente. Intenta de nuevo en unos minutos."));
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(
+                "Respuesta ilegible de la API de Anthropic al preguntar al asistente (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<string>(Error.Crear(
+                "AsistenteIa.RespuestaInvalida", "No pudimos contactar al asistente. Intenta de nuevo en unos minutos."));
         }
         catch (HttpRequestException ex)
         {
@@ -172,7 +192,7 @@ public class AnthropicAsistenteIaService(
         [property: JsonPropertyName("content")] string Content);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("stop_reason")] string? StopReason = null);
 
     private sealed record BloqueContenidoAnthropic(

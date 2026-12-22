@@ -125,16 +125,16 @@ public class PropuestaRecordatorioConversacionTests
         var ahora = LunesOnceMadrid.AddDays(3);
         var propuesta = PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahora, SinFestivos)!;
 
-        propuesta.Restaurar(conversacion).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorNoDescartada,
+        propuesta.Restaurar(conversacion.Estado, conversacion.EstadoDesdeUtc).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorNoDescartada,
             "una propuesta Pendiente no tiene descarte que deshacer");
 
         propuesta.Descartar(ahora).EsExitoso.Should().BeTrue();
-        propuesta.Restaurar(conversacion).EsExitoso.Should().BeTrue();
+        propuesta.Restaurar(conversacion.Estado, conversacion.EstadoDesdeUtc).EsExitoso.Should().BeTrue();
         propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente, "Deshacer la devuelve, la misma propuesta");
         propuesta.ResueltaEnUtc.Should().BeNull();
 
         propuesta.Aprobar(ahora).EsExitoso.Should().BeTrue();
-        propuesta.Restaurar(conversacion).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorNoDescartada,
+        propuesta.Restaurar(conversacion.Estado, conversacion.EstadoDesdeUtc).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorNoDescartada,
             "una aprobada ya salió: no se restaura");
     }
 
@@ -147,10 +147,10 @@ public class PropuestaRecordatorioConversacionTests
         propuesta.Descartar(ahora).EsExitoso.Should().BeTrue();
 
         conversacion.CambiarEstado(EstadoConversacion.Abierta, ahora).EsExitoso.Should().BeTrue();
-        propuesta.Restaurar(conversacion).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorEsperaTerminada);
+        propuesta.Restaurar(conversacion.Estado, conversacion.EstadoDesdeUtc).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorEsperaTerminada);
 
         conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddHours(1)).EsExitoso.Should().BeTrue();
-        propuesta.Restaurar(conversacion).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorEsperaTerminada,
+        propuesta.Restaurar(conversacion.Estado, conversacion.EstadoDesdeUtc).Error.Should().Be(PropuestaRecordatorioConversacion.ErrorEsperaTerminada,
             "una espera nueva es otra espera: tendrá su propia propuesta");
         propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada);
     }

@@ -42,6 +42,7 @@ public class GenerarRespuestaSugeridaCommandValidator : AbstractValidator<Genera
 /// </summary>
 public class GenerarRespuestaSugeridaCommandHandler(
     IComunicacionesQueryContext comunicaciones,
+    IConversacionRepository conversaciones,
     IRespuestaSugeridaRepository respuestas,
     RellenoMacroRespuesta relleno,
     IRedaccionRespuestaIa redaccion,
@@ -55,6 +56,8 @@ public class GenerarRespuestaSugeridaCommandHandler(
     : IRequestHandler<GenerarRespuestaSugeridaCommand, Result<Guid>>
 {
     private const string ViolacionDeUnicidad = "23505";
+
+    public static readonly Error NoEncontrada = Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación.");
 
     public static readonly Error NoProcede = Error.Crear(
         "Sugerencia.NoProcede", "Solo se sugiere respuesta a una conversación sin resolver cuyo último mensaje es entrante.");
@@ -73,15 +76,21 @@ public class GenerarRespuestaSugeridaCommandHandler(
 
     public async Task<Result<Guid>> Handle(GenerarRespuestaSugeridaCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await comunicaciones.Conversaciones.FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        // El circuito puede tener el hilo cargado con las anclas de antes, y el alcance se decide con las de la base. Los
+        // cambios sin guardar se rechazan ya aquí: la transacción de abajo vacía el contexto si falla y los perdería.
+        var alEmpezar = await alcanceDatos.CargarActualAsync(conversaciones, request.ConversacionId, NoEncontrada, cancellationToken);
+        if (alEmpezar.EsFallido)
+            return Result.Fallo<Guid>(alEmpezar.Error);
+        var conversacion = alEmpezar.Valor;
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
             return Result.Fallo<Guid>(Error.Crear("Sugerencia.SinAutor", "No pudimos identificar quién pide la sugerencia."));
 
         if (conversacion.Estado is EstadoConversacion.Resuelta or EstadoConversacion.Cerrada)
             return Result.Fallo<Guid>(NoProcede);
+
+        // Copiados ahora: la instancia se relee al guardar. El texto se prepara para este Cliente empresarial, Empresa y canal.
+        var preparadaPara = (conversacion.Anclas(), conversacion.Canal);
 
         // Antes de elegir el último: un mensaje que entre entre las dos lecturas hace que el recuento no cuadre al guardar.
         var mensajesAlEmpezar = await ContarMensajesAsync(conversacion.Id, cancellationToken);
@@ -120,9 +129,18 @@ public class GenerarRespuestaSugeridaCommandHandler(
         {
             var guardado = await transaccion.EjecutarAsync(async ct =>
             {
-                // Vega tarda: lo que se comprobó arriba puede haber cambiado mientras redactaba.
+                // Vega tarda: lo que se comprobó arriba puede haber cambiado mientras redactaba. El acceso también: la
+                // transacción descarta en cada intento el alcance memoizado, así que se decide con la cartera de ahora. De aquí
+                // al guardado, un cambio de la conversación lo frena su versión.
+                var alGuardar = await alcanceDatos.CargarActualAsync(conversaciones, conversacion.Id, NoEncontrada, ct);
+                if (alGuardar.EsFallido)
+                    return Result.Fallo(alGuardar.Error);
                 if (!await SigueProcediendoAsync(conversacion.Id, mensajesAlEmpezar, ct))
                     return Result.Fallo(NoProcede);
+                // Reasignada a otro Cliente empresarial de la misma cartera, el acceso sigue, pero el texto es para el anterior.
+                // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado.
+                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara)
+                    return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
                 if (await respuestas.ObtenerActivaPorConversacionAsync(conversacion.Id, ct) is { } anterior)
                 {
@@ -140,6 +158,7 @@ public class GenerarRespuestaSugeridaCommandHandler(
                     ? RespuestaSugerida.DesdeMacro(conversacion.Id, ultimoMensaje.Id, macro, texto.Valor, autorId, ahora)
                     : RespuestaSugerida.DeVega(conversacion.Id, ultimoMensaje.Id, texto.Valor, autorId, ahora);
                 respuestas.Agregar(nueva);
+                conversaciones.ExigirMismaVersionAlGuardar(alGuardar.Valor);
                 await unitOfWork.SaveChangesAsync(ct);
 
                 id = nueva.Id;
@@ -150,9 +169,13 @@ public class GenerarRespuestaSugeridaCommandHandler(
         }
         catch (DbUpdateException excepcion) when (EsConflictoConOtraGeneracion(excepcion))
         {
-            // El índice único parcial impide dos activas, y el token de versión, sustituir una que ya cambió.
+            // El índice único parcial impide dos activas, y el token de versión, sustituir una que ya cambió. Si la que cambió
+            // es la conversación, nadie ha generado otra: se dice lo que ha pasado. Solo el choque de versión señala su fila;
+            // el del índice puede traer todas las del lote, y la conversación va en él.
             descarteCambios.DescartarCambiosPendientes();
-            return Result.Fallo<Guid>(Conflicto);
+            return Result.Fallo<Guid>(excepcion is DbUpdateConcurrencyException && excepcion.Entries.Any(e => e.Entity is Conversacion)
+                ? ConcurrenciaOptimista.Conflicto("esta conversación")
+                : Conflicto);
         }
     }
 

@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -14,7 +15,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicDocumentAIProvider(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicDocumentAIProvider> logger) : IDocumentAIProvider
+    ILogger<AnthropicDocumentAIProvider> logger,
+    TimeProvider? reloj = null) : IDocumentAIProvider
 {
     public string Codigo => "anthropic";
 
@@ -193,7 +195,8 @@ public class AnthropicDocumentAIProvider(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.Documentos);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -202,7 +205,7 @@ public class AnthropicDocumentAIProvider(
                 return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.ErrorApi", "No pudimos procesar el documento automáticamente."));
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
@@ -214,7 +217,7 @@ public class AnthropicDocumentAIProvider(
                     $"{prefijoError}.RespuestaIncompleta", "No pudimos procesar el documento automáticamente."));
             }
 
-            var texto = cuerpo?.Content.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
@@ -228,6 +231,20 @@ public class AnthropicDocumentAIProvider(
             // sin copiar el cuerpo (ver CorrelacionRespuestaIa).
             return Result.Exito(new RespuestaConUso(
                 texto, cuerpo?.Usage?.TokensEntrada ?? 0, cuerpo?.Usage?.TokensSalida ?? 0, cuerpo?.Model, CorrelacionRespuestaIa.Describir(respuesta)));
+        }
+        catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            logger.LogWarning(
+                "Tiempo agotado al leer un documento con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.TiempoAgotado", "No pudimos procesar el documento automáticamente."));
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(
+                "Respuesta ilegible de la API de Anthropic al leer un documento (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.RespuestaInvalida", "No pudimos procesar el documento automáticamente."));
         }
         catch (HttpRequestException ex)
         {
@@ -423,7 +440,7 @@ public class AnthropicDocumentAIProvider(
         [property: JsonPropertyName("data")] string Data);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("usage")] UsoAnthropic? Usage,
         // El modelo resuelto que atendió la llamada — puede diferir del alias
         // pedido en la solicitud. Ver AuditoriaExtraccionIa.ModeloExacto.

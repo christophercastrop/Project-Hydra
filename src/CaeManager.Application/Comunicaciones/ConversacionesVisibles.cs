@@ -8,7 +8,7 @@ namespace CaeManager.Application.Comunicaciones;
 /// <summary>
 /// Las conversaciones que un listado puede mostrar, con la misma regla que la acción que abre cada una
 /// (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>, y con ella
-/// <see cref="AlcanceDeMensajesDeConversacion.MensajeVisibleAsync"/>), traducida a SQL (D-6 b, R-3a). La usa la bandeja de
+/// <see cref="AlcanceDeMensajesDeConversacion.ConversacionVisibleAsync"/>), traducida a SQL (D-6 b, R-3a). La usa la bandeja de
 /// Comunicaciones (<c>ObtenerConversacionesQuery</c>), para que el listado no muestre lo que la acción rechaza ni al revés.
 /// El handler de sugerencias de Visita aplica este filtro por lotes directamente, junto al filtro de Centros de la sesión.
 /// El prellenado comprueba la conversación de origen con <c>ConversacionVisibleAsync</c>. La regla de conversación tiene dos partes:

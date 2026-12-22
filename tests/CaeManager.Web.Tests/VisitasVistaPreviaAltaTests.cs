@@ -4,6 +4,7 @@ using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Centros.Queries.ObtenerTrabajadoresAsignadosDeCentro;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Visitas.AltaDeVisita;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
@@ -70,6 +71,9 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         /// <summary>Si se informa, la lista de asignados de ese Centro no responde hasta que el test la libere.</summary>
         public (Guid CentroId, TaskCompletionSource<bool> Puerta)? AsignadosRetenidos { get; set; }
 
+        /// <summary>La sugerencia desde la que se abre el alta, si se abre desde una.</summary>
+        public SugerenciaVisitaPrefillDto? Sugerencia { get; init; }
+
         private static Task<T> Respuesta<T>(object? valor) => Task.FromResult((T)valor!);
 
         private static async Task<T> EsperarPlan<T>(Task<PlanAltaVisitaPreviaDto?> pendiente) => (T)(await pendiente as object)!;
@@ -122,6 +126,9 @@ public class VisitasVistaPreviaAltaTests : BunitContext
                         ? EsperarAsignados<TResponse>(puertaCrear.Task, resultadoCrear)
                         : Respuesta<TResponse>(resultadoCrear);
 
+                case ObtenerSugerenciaVisitaCorreoQuery:
+                    return Respuesta<TResponse>(Sugerencia);
+
                 default:
                     throw new NotSupportedException(request.GetType().Name);
             }
@@ -149,11 +156,13 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         Solapadas = [new AsignacionPrevistaDto(Guid.NewGuid(), "Bruno Pérez")],
     };
 
-    private IRenderedComponent<Visitas> Renderizar(MediatorAlta mediator)
+    private IRenderedComponent<Visitas> Renderizar(MediatorAlta mediator, string? ruta = null)
     {
         Services.AddScoped<IMediator>(_ => mediator);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
+        if (ruta is not null)
+            Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);
         return Render<Visitas>();
     }
 
@@ -217,6 +226,47 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         await GuardarAsync(cut);
 
         mediator.Creaciones.Should().ContainSingle().Which.AsignarYCrearGestiones.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_la_conversacion_ha_cambiado_el_formulario_sigue_abierto_con_lo_escrito_y_se_puede_volver_a_guardar()
+    {
+        const string Mensaje = "No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar.";
+        var mediator = new MediatorAlta
+        {
+            Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
+            Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy.AddDays(1), Hoy.AddDays(2), "Piden visita"),
+            RechazoAlCrear = Error.Crear("Visita.ConversacionCambiada", Mensaje),
+        };
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia.Id}");
+        await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find(".drawer-panel textarea").InputAsync(new ChangeEventArgs { Value = "Entrada por la puerta norte" });
+
+        await GuardarAsync(cut);
+
+        cut.FindAll(".drawer-panel").Should().ContainSingle("no se ha creado nada: el formulario sigue abierto");
+        cut.Find(".drawer-panel").TextContent.Should().Contain(Mensaje);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("nada dice que se haya creado");
+        cut.FindComponent<CampoTextarea>().Instance.Valor.Should().Be("Entrada por la puerta norte", "lo escrito sigue a la vista");
+
+        // El segundo envío lleva lo mismo que el primero, sugerencia incluida: lo escrito no se perdió.
+        mediator.RechazoAlCrear = null;
+        await GuardarAsync(cut);
+
+        mediator.Creaciones.Should().HaveCount(2);
+        mediator.Creaciones[1].Should().BeEquivalentTo(mediator.Creaciones[0]);
+        mediator.Creaciones[1].Should().BeEquivalentTo(new
+        {
+            CentroId = Centro,
+            FechaInicio = Hoy.AddDays(1),
+            FechaFin = Hoy.AddDays(2),
+            TrabajadorIds = new[] { Trabajador },
+            Notas = "Entrada por la puerta norte",
+            SugerenciaVisitaCorreoId = (Guid?)mediator.Sugerencia.Id,
+            AsignarYCrearGestiones = true,
+        });
+        cut.FindAll(".drawer-panel").Should().BeEmpty("la Visita está creada: el formulario se cierra");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be("Visita creada correctamente.");
     }
 
     private static IElement BotonGuardar(IRenderedComponent<Visitas> cut) => cut.Find(".drawer-pie .boton-primario");

@@ -43,13 +43,15 @@ public sealed record DocumentoDeGestionAutomaticaDto(
 /// del Trabajador titular a ese Centro (null en un Documento de Empresa o sin Asignación). <paramref name="VersionAcreditacion"/>
 /// es la versión de la acreditación que se leyó: «Esta plataforma no lo pide» la devuelve para no pisar un cambio posterior
 /// (<c>MarcarAcreditacionNoRequeridaCommand</c>). Vacía, el comando lo rechaza.
+/// <paramref name="UrlAcceso"/> es null si la guardada puede llevar credenciales (<see cref="CredencialesEnUrl"/>), y entonces
+/// <paramref name="UrlAccesoOculta"/> dice que existe.
 /// </summary>
 public sealed record PasoGestionAutomaticaDto(
     Guid AcreditacionId, EstadoAcreditacion Estado, bool Hecho, DateOnly? FechaVencimientoEnPlataforma,
     Guid CanalId, string Plataforma, string? UrlAcceso, bool TieneUsuario, string? Notas,
     Guid CentroId, string CentroNombre, string? ClienteNombre,
     string? CentroCodigo = null, string? CentroDireccion = null, DateOnly? InicioAsignacion = null,
-    Guid VersionAcreditacion = default);
+    Guid VersionAcreditacion = default, bool UrlAccesoOculta = false);
 
 /// <summary>
 /// Pestaña Trabajador de «Datos a mano» (ventana de la Gestión, § 1.1): lo que los portales piden del Trabajador titular,
@@ -228,11 +230,11 @@ public class ObtenerGestionAutomaticaQueryHandler(
                 var centro = centros.GetValueOrDefault(p.CentroId);
                 return new PasoGestionAutomaticaDto(
                     p.AcreditacionId, p.Estado, GestionAutomatica.PasoHecho(p.Estado), p.FechaVencimientoEnPlataforma,
-                    p.CanalId, p.Plataforma, canal?.UrlAcceso, canal?.TieneUsuario ?? false, canal?.Notas,
+                    p.CanalId, p.Plataforma, CredencialesEnUrl.Visible(canal?.UrlAcceso), canal?.TieneUsuario ?? false, canal?.Notas,
                     p.CentroId, p.CentroNombre, clientes.GetValueOrDefault(p.ClienteEmpresarialId),
                     centro?.CodigoCentro, centro?.Direccion,
                     inicioPorCentro.TryGetValue(p.CentroId, out var inicio) ? inicio : null,
-                    p.VersionAcreditacion);
+                    p.VersionAcreditacion, CredencialesEnUrl.Contiene(canal?.UrlAcceso));
             })
             .ToList();
 

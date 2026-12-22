@@ -55,6 +55,11 @@
                         }
                     </div>
 
+                    @if (_plataforma.UrlPortalOculto)
+                    {
+                        <p class="texto-descriptivo" data-portal-oculto>@Textos["PlataformaCaePortalOculto"]</p>
+                    }
+
                     <SoloConEscritura>
                         @if (!string.IsNullOrWhiteSpace(_plataforma.CodigoCliente))
                         {
@@ -149,6 +154,13 @@
     <CampoTexto Etiqueta="@Textos["PlataformaCaeCampoPlataforma"]" Valor="@_bNombre" ValorChanged="v => { _bNombre = v; _errorModal = null; }"
                 Placeholder="@Textos["PlataformaCaeCampoPlataformaPlaceholder"]" />
     <CampoTexto Etiqueta="@Textos["PlataformaCaeCampoUrl"]" Valor="@_bUrl" ValorChanged="v => { _bUrl = v; _errorModal = null; }" Type="url" />
+    @if (_direccionOcultaAlAbrir)
+    {
+        <p class="texto-ayuda-campo">@Textos["PlataformaCaePortalOcultoAyuda"]</p>
+        <label class="campo-checkbox">
+            <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["PlataformaCaeQuitarDireccion"]
+        </label>
+    }
     <CampoTexto Etiqueta="@Textos["PlataformaCaeCodigoCliente"]" Valor="@_bCodigo" ValorChanged="v => { _bCodigo = v; _errorModal = null; }"
                 Placeholder="@Textos["PlataformaCaeCampoCodigoPlaceholder"]" />
     <p class="texto-ayuda-campo">@Textos["PlataformaCaeAyudaPlataforma"]</p>

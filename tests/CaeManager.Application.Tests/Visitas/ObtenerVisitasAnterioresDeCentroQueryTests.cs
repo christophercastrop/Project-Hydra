@@ -41,6 +41,15 @@ public class ObtenerVisitasAnterioresDeCentroQueryTests
         public bool EstaActivo => activo;
     }
 
+    /// <summary>Con ella pública, comparar dos respuestas diría qué Visitas nacieron de un hilo que no se puede abrir.</summary>
+    [Fact]
+    public void La_opcion_de_solo_con_hilo_de_origen_no_se_alcanza_desde_la_peticion_publica()
+    {
+        typeof(ObtenerVisitasAnterioresDeCentroQuery).GetProperties().Select(p => p.Name).Should()
+            .Contain(nameof(ObtenerVisitasAnterioresDeCentroQuery.SoloRealizadas), "control: las públicas sí salen")
+            .And.NotContain(nameof(ObtenerVisitasAnterioresDeCentroQuery.SoloConHiloDeOrigen));
+    }
+
     private static Visita VisitaPasadaCon(Guid centro, Conversacion? origen)
     {
         var hoy = DiaDeNegocio.Hoy();

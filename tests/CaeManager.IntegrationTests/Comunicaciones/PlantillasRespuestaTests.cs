@@ -38,9 +38,9 @@ public class PlantillasRespuestaTests : IAsyncLifetime
         contexto.MacrosRespuesta.Add(plantilla);
         await contexto.SaveChangesAsync();
         var alcance = new AlcanceDatosServiceFalso();
-        var aplicar = new AplicarMacroCommandHandler(contexto,
+        var aplicar = new AplicarMacroCommandHandler(new ConversacionRepository(contexto),
             new RellenoMacroRespuesta(contexto, contexto, contexto, contexto, contexto, PendientesDeReclamacionFabrica.Crear(contexto, alcance), alcance),
-            alcance, new EventoConversacionRepository(contexto), contexto);
+            alcance, new EventoConversacionRepository(contexto), contexto, contexto);
 
         var resultado = await aplicar.Handle(new(conversacion.Id, plantilla.Id), CancellationToken.None);
         resultado.Valor.Should().Be("Hola Empresa destinataria");

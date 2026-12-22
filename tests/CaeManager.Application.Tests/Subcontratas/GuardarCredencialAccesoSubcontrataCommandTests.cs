@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Subcontratas.Commands.GuardarCredencialAccesoSubcontrata;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Empresas;
@@ -36,7 +37,7 @@ public class GuardarCredencialAccesoSubcontrataCommandTests
 
         var resultado = await handler.Handle(
             new GuardarCredencialAccesoSubcontrataCommand(
-                subcontrata.Id, "https://portal.nuevo.example", "campo", "usuario-nuevo", Contrasena: contrasenaEnviada, Notas: "notas-nuevas"),
+                subcontrata.Id, "https://portal.nuevo.example", "campo", "usuario-nuevo", Contrasena: contrasenaEnviada, Notas: "notas-nuevas", CambiarUrlAcceso: true),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -46,6 +47,54 @@ public class GuardarCredencialAccesoSubcontrataCommandTests
         credencial.Usuario.Should().Be("usuario-nuevo");
         credencial.Notas.Should().Be("notas-nuevas");
     }
+
+    [Theory]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example", null, false, "https://usuario-ficticio:clave-ficticia@portal.example")]
+    [InlineData("https://portal.example", null, false, "https://portal.example")]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example", null, true, null)]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example", "https://nuevo.example", true, "https://nuevo.example")]
+    [InlineData("https://portal.example", null, true, null)]
+    public async Task Editar_solo_toca_la_direccion_si_se_pide_cambiarla(string guardada, string? enviada, bool cambiar, string? esperada)
+    {
+        var entidad = Empresa.CrearComoSubcontrata("Contrata propia S.L.", null, NivelServicioSubcontrata.Gestionada.ToString());
+        var entidades = new EmpresaRepositorioFalso();
+        entidades.Agregar(entidad);
+        var credenciales = new CredencialAccesoSubcontrataRepositorioFalso();
+        credenciales.Agregar(new CredencialAccesoSubcontrata(entidad.Id, guardada, "campo", "usuario", "secreta", "notas"));
+        var handler = new GuardarCredencialAccesoSubcontrataCommandHandler(
+            entidades, credenciales, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [entidad.Id]), new UnitOfWorkFalso());
+
+        var resultado = await handler.Handle(
+            new GuardarCredencialAccesoSubcontrataCommand(entidad.Id, enviada, "campo", "usuario", null, "notas", cambiar), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        credenciales.Credenciales.Single().UrlAcceso.Should().Be(esperada);
+    }
+
+    [Theory]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example")]
+    [InlineData("https://portal.example/acceso?password=clave-ficticia")]
+    public void El_validador_rechaza_una_direccion_con_credenciales_y_dice_por_que(string url)
+    {
+        var validacion = new GuardarCredencialAccesoSubcontrataCommandValidator().Validate(
+            new GuardarCredencialAccesoSubcontrataCommand(Guid.NewGuid(), url, null, null, null));
+
+        validacion.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be(CredencialesEnUrl.MensajeDeRechazo);
+    }
+
+    [Theory]
+    [InlineData("https://portal.example/acceso")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void El_validador_admite_una_direccion_limpia_o_vacia(string? url) =>
+        new GuardarCredencialAccesoSubcontrataCommandValidator().Validate(
+            new GuardarCredencialAccesoSubcontrataCommand(Guid.NewGuid(), url, null, null, null)).IsValid.Should().BeTrue();
+
+    [Fact]
+    public void Una_direccion_demasiado_larga_se_rechaza_por_la_longitud_sin_mirar_credenciales() =>
+        new GuardarCredencialAccesoSubcontrataCommandValidator().Validate(
+            new GuardarCredencialAccesoSubcontrataCommand(Guid.NewGuid(), "https://a@b.example/" + new string('a', 500), null, null, null))
+            .Errors.Should().ContainSingle().Which.ErrorCode.Should().Be("MaximumLengthValidator");
 
     [Fact]
     public async Task Editar_con_contrasena_no_vacia_la_reemplaza()

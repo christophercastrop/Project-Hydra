@@ -48,6 +48,14 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// la propuesta se descarta y no se envía: también si salió después de aprobarla, porque el envío vuelve a comprobar la
 /// vigencia justo antes de llamar a Graph.
 /// </para>
+///
+/// <para>
+/// La conversación se relee, así que una copia antigua del circuito no es un conflicto: aquí solo se escribe la propuesta.
+/// Los dos guardados previos al envío comparan además su versión (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>):
+/// si otra persona la guarda mientras se decide, hay conflicto y no sale nada. Compararla no la renueva, para no hacer chocar
+/// el registro de un mensaje que otra persona ya haya enviado. El guardado que libera la propuesta no la compara: tiene que
+/// poder hacerse siempre.
+/// </para>
 /// </summary>
 public class AprobarRecordatorioConversacionCommandHandler(
     IConversacionRepository conversaciones,
@@ -78,6 +86,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
         if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && !propuesta.SigueVigentePara(conversacion))
         {
             propuesta.Descartar(ahora);
+            conversaciones.ExigirMismaVersionAlGuardar(conversacion);
             await GuardarAsync(cancellationToken);
             return Result.Fallo(ErrorYaNoAplica);
         }
@@ -85,6 +94,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
         var aprobacion = propuesta.Aprobar(ahora);
         if (aprobacion.EsFallido)
             return aprobacion;
+        conversaciones.ExigirMismaVersionAlGuardar(conversacion);
         await GuardarAsync(cancellationToken);
 
         Result envio;

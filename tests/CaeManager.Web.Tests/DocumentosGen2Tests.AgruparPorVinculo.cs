@@ -53,7 +53,7 @@ public partial class DocumentosGen2Tests
     /// en Nalanda, uno pendiente en Ctaima y uno sin vínculo. Los recuentos de las cabeceras son mayores que la página a
     /// propósito: la página debe pintar los del servidor, no contar sus filas.
     /// </summary>
-    private static EscenarioVinculos ConVinculos(string? urlNalanda = "https://nalanda.example.com")
+    private static EscenarioVinculos ConVinculos(string? urlNalanda = "https://nalanda.example.com", bool nalandaOculta = false)
     {
         var sinVigencia = DocumentoDeFila();
         var rechazado = DocumentoDeFila() with { Id = Guid.NewGuid(), PropietarioNombre = "Ana Ruiz Pardo" };
@@ -78,7 +78,8 @@ public partial class DocumentosGen2Tests
         var resumenPlataforma = new Dictionary<string, ResumenDeGrupo>
         {
             [NalandaId.ToString()] = ResumenPlataforma("Nalanda", 7, urlNalanda,
-                (EstadoEnPlataformaFiltro.Rechazado, 1), (EstadoEnPlataformaFiltro.SinVigencia, 4)),
+                (EstadoEnPlataformaFiltro.Rechazado, 1), (EstadoEnPlataformaFiltro.SinVigencia, 4)) with
+            { UrlPortalOculto = nalandaOculta },
             [CtaimaId.ToString()] = ResumenPlataforma("Ctaima", 1, null, (EstadoEnPlataformaFiltro.PendienteDeSubir, 1)),
             [ObtenerDocumentosQuery.GrupoSin] = ResumenPlataforma(string.Empty, 1, null),
         };
@@ -305,6 +306,25 @@ public partial class DocumentosGen2Tests
         portal.GetAttribute("target").Should().Be("_blank");
         portal.GetAttribute("rel").Should().Be("noopener noreferrer");
         portal.GetAttribute("aria-label").Should().Be("Abrir el portal de Nalanda en una pestaña nueva");
+    }
+
+    [Theory]
+    [InlineData("GestorCae", true)]
+    [InlineData("Consulta", true)]
+    [InlineData("Cliente", false)]
+    public async Task Con_la_direccion_del_grupo_oculta_la_cabecera_dice_el_motivo(string rol, bool avisa)
+    {
+        var e = ConVinculos(urlNalanda: null, nalandaOculta: true);
+        var (cut, _) = Renderizar(e.Mediador, rol: rol);
+        cut.WaitForAssertion(() => cut.Find("tbody button.enlace-nombre-fila"));
+
+        await Agrupar(cut, "Por Plataforma CAE");
+
+        cut.WaitForAssertion(() => cut.FindAll("tr.documentos-cabecera-grupo-vinculo").Should().HaveCount(3));
+        cut.FindAll(".documentos-abrir-portal").Should().BeEmpty();
+        CabeceraDeVinculo(cut, NalandaId.ToString()).QuerySelectorAll("[data-portal-oculto]").Select(a => a.TextContent.Trim())
+            .Should().Equal(avisa ? ["No mostramos la dirección del portal porque puede incluir un usuario o una contraseña."] : []);
+        CabeceraDeVinculo(cut, CtaimaId.ToString()).QuerySelector("[data-portal-oculto]").Should().BeNull();
     }
 
     [Fact]

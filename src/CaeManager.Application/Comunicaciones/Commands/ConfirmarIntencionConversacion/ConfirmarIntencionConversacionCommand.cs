@@ -26,16 +26,18 @@ public class ConfirmarIntencionConversacionCommandHandler(
 {
     public async Task<Result> Handle(ConfirmarIntencionConversacionCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await conversaciones.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
-        // Deuda terminológica existente: ClienteId es la Empresa en posición de Cliente empresarial.
-        // Se conserva el control de Asignación de Cartera de la conversación sin modificar su modelo.
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId,
-            conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        // Con las anclas de la base: la conversación que el circuito ya rastree puede ser de antes de una reasignación. Si
+        // cambia de aquí al guardado, quien confirma puede haber perdido el acceso: por eso se compara su versión.
+        var carga = await alcanceDatos.CargarActualAsync(
+            conversaciones, request.ConversacionId,
+            Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."), cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
         var intencion = await intenciones.ObtenerPorConversacionIdAsync(request.ConversacionId, cancellationToken);
         if (intencion is null)
             return Result.Fallo(Error.Crear("IntencionConversacion.NoEncontrada", "Esta conversación todavía no tiene una propuesta de intención."));
         intencion.Confirmar(request.Intencion);
+        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

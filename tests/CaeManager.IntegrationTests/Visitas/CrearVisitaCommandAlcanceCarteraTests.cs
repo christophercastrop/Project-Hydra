@@ -242,8 +242,11 @@ public class CrearVisitaCommandAlcanceCarteraTests : IAsyncLifetime
 
     private sealed class PaqueteDocumentalNulo : IPaqueteDocumentalVisitaService
     {
-        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default) =>
+        public Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);

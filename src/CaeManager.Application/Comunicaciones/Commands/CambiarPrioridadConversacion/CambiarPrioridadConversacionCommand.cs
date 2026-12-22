@@ -22,15 +22,17 @@ public class CambiarPrioridadConversacionCommandValidator : AbstractValidator<Ca
 
 public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository repositorio,
     IAlcanceDatosService alcanceDatos, IContextoOperativoConversacionService contexto, IUnitOfWork unitOfWork,
-    ILogger<CambiarPrioridadConversacionCommandHandler> logger)
+    IDescarteCambiosPendientes descarteCambios, ILogger<CambiarPrioridadConversacionCommandHandler> logger)
     : IRequestHandler<CambiarPrioridadConversacionCommand, Result>
 {
     public async Task<Result> Handle(CambiarPrioridadConversacionCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await repositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId,
-                conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        // Con otra versión cargada no se sigue: el Operador CAE al que se avisa sale de las anclas de esta conversación.
+        var carga = await alcanceDatos.CargarParaModificarAsync(
+            repositorio, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
+        var conversacion = carga.Valor;
 
         var operacion = request.Prioridad == PrioridadConversacion.Critica
             ? await contexto.ResolverAsync(conversacion.TenantId, conversacion.ClienteId, conversacion.EmpresaId, cancellationToken)
@@ -50,7 +52,10 @@ public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository 
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // La prioridad ya está guardada. El proceso de fondo reintenta el evento pendiente sin duplicar avisos.
+                // La prioridad ya está guardada. El proceso de fondo reintenta el evento pendiente sin duplicar avisos. Lo que
+                // no se guardó se descarta: es de este Command, porque al cargar no había nada pendiente, y dejarlo
+                // impediría cualquier otro cambio del circuito.
+                descarteCambios.DescartarCambiosPendientes();
                 logger.LogWarning(
                     "El aviso de prioridad Crítica {EventoId} queda pendiente de reintento. {Diagnostico}",
                     eventoId, DiagnosticoExcepcion.Describir(ex));

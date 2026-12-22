@@ -182,10 +182,11 @@ public record GrupoDeFilaDocumentalDto(string Clave, AcreditacionEnGrupoDto? Acr
 /// <param name="UrlAccesoCanal">
 /// La dirección del portal del canal de ESTA acreditación (la que usa «Abrir portal» en el menú de su fila), con la regla operativa
 /// (no la del motivo de rechazo, que además corta a Consulta): solo si el usuario gestiona el Centro del canal; <c>null</c> para el
-/// rol Cliente, sin dirección anotada o si el canal no la tiene. Tal como está guardada (la pantalla la normaliza y valida); es la dirección, nunca la credencial.
+/// rol Cliente, sin dirección anotada o si la anotada puede llevar credenciales (<c>CredencialesEnUrl</c>). La pantalla la normaliza y valida.
 /// </param>
+/// <param name="UrlAccesoOculta">Hay una dirección anotada que no se devuelve porque puede llevar credenciales, con el mismo corte.</param>
 public record AcreditacionEnGrupoDto(Guid Id, EstadoAcreditacion Estado, EstadoVigenciaEnPlataforma EstadoVigencia,
-    string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null)
+    string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null, bool UrlAccesoOculta = false)
 {
     /// <summary>La misma regla que «Sin vigencia» en la pestaña Plataformas CAE: aceptada sin vigencia confirmada.</summary>
     public bool SinVigencia => Estado == EstadoAcreditacion.Aceptada && EstadoVigencia == EstadoVigenciaEnPlataforma.SinConfirmar;
@@ -200,10 +201,11 @@ public record AcreditacionEnGrupoDto(Guid Id, EstadoAcreditacion Estado, EstadoV
 /// <param name="UrlPortal">
 /// La dirección del portal cuando los canales del grupo con dirección anotada, en Centros que el usuario gestiona, anotan
 /// una sola (sin distinguir mayúsculas ni espacios; los canales sin dirección no cuentan); null si no hay ninguna, si hay
-/// varias distintas o si el usuario no gestiona (rol Cliente). Es la dirección, nunca la credencial.
+/// varias distintas, si la única puede llevar credenciales (<c>CredencialesEnUrl</c>) o si el usuario no gestiona (rol Cliente).
 /// </param>
+/// <param name="UrlPortalOculto">La única dirección del grupo no se devuelve porque puede llevar credenciales: la pantalla lo dice.</param>
 public record ResumenDeGrupoDocumental(int Total, IReadOnlyDictionary<string, int> PorEstado, string Nombre,
-    IReadOnlyDictionary<EstadoEnPlataformaFiltro, int> EnPlataforma, string? UrlPortal = null)
+    IReadOnlyDictionary<EstadoEnPlataformaFiltro, int> EnPlataforma, string? UrlPortal = null, bool UrlPortalOculto = false)
     : ResumenDeGrupo(Total, PorEstado);
 
 /// <param name="ClienteNombre">Nombre del Cliente empresarial contraparte del Centro, no del Tenant propietario.</param>
@@ -828,7 +830,10 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 resumen[grupo.Key.ToString()] = new ResumenDeGrupoDocumental(
                     grupo.Sum(f => f.Filas), new Dictionary<string, int>(), nombres.GetValueOrDefault(grupo.Key, "Plataforma"),
-                    enPlataforma, urlsDelGrupo.Count == 1 ? urlsDelGrupo[0] : null);
+                    enPlataforma,
+                    // La regla se aplica al resultado, no antes: ocultar una de dos direcciones no puede dejar la otra como única.
+                    urlsDelGrupo.Count == 1 ? CredencialesEnUrl.Visible(urlsDelGrupo[0]) : null,
+                    urlsDelGrupo.Count == 1 && CredencialesEnUrl.Contiene(urlsDelGrupo[0]));
             }
         }
         else
@@ -939,14 +944,16 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                 filas.Add(elemento with { Grupo = sinVinculo });
                 continue;
             }
+            // Regla operativa, no la del motivo: Centros que el usuario gestiona (Consulta sí recibe la dirección);
+            // el rol Cliente no la recibe, ni sabe si hay una oculta.
+            bool Gestiona(Guid centroId) => centrosGestion == null || centrosGestion.Contains(centroId);
             filas.AddRange(suyas.Select(v => elemento with
             {
                 Grupo = new GrupoDeFilaDocumentalDto(v.ProveedorId!.Value.ToString(), new AcreditacionEnGrupoDto(
                     v.AcreditacionId, v.Estado, v.EstadoVigencia, clientesEmpresariales.GetValueOrDefault(v.ClienteId, "—"),
                     motivos.GetValueOrDefault(v.AcreditacionId),
-                    // Regla operativa, no la del motivo: Centros que el usuario gestiona (Consulta sí recibe la dirección);
-                    // el rol Cliente no la recibe.
-                    centrosGestion == null || centrosGestion.Contains(v.CentroId) ? v.UrlAcceso : null))
+                    Gestiona(v.CentroId) ? CredencialesEnUrl.Visible(v.UrlAcceso) : null,
+                    Gestiona(v.CentroId) && CredencialesEnUrl.Contiene(v.UrlAcceso)))
             }));
         }
         return filas;

@@ -65,8 +65,9 @@ public class AltaBuzonMicrosoft365Service(IMicrosoft365GraphClient graphClient)
         var directorio = directorioGuid.ToString("D");
 
         var tokenAplicacion = await graphClient.ObtenerTokenAplicacionAsync(directorio, cancellationToken);
+        // Un tiempo agotado no dice nada de los permisos del directorio: no manda a revisarlos.
         if (tokenAplicacion.EsFallido)
-            return Fallo(ErrorSinAccesoCompartido);
+            return Fallo(tokenAplicacion.Error.Codigo == CodigosErrorMicrosoft365.TiempoAgotado ? ErrorAutenticacion : ErrorSinAccesoCompartido);
 
         var identidad = await graphClient.ObtenerIdentidadBuzonAsync(
             tokenAplicacion.Valor.AccessToken, new BuzonGraph(buzonCompartido!, EsCompartido: true), cancellationToken);

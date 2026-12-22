@@ -146,6 +146,30 @@ public sealed class PlataformaTabBucleCorreccionTests : BunitContext
         cut.Markup.Should().Contain("Todo acreditado.");
     }
 
+    [Theory]
+    [InlineData("es-ES", "No mostramos la dirección del portal porque puede incluir un usuario o una contraseña.")]
+    [InlineData("ca-ES", "No mostrem l'adreça del portal perquè pot incloure un usuari o una contrasenya.")]
+    public void Con_la_direccion_oculta_la_fila_dice_el_motivo_en_vez_de_perder_Abrir_portal(string idioma, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo(idioma);
+        try
+        {
+            _mediador.UrlPortal = null;
+            _mediador.PortalOculto = true;
+
+            var cut = Render<PlataformaTab>();
+
+            Fila(cut, RechazadaId).QuerySelector("a").Should().BeNull();
+            Fila(cut, RechazadaId).QuerySelector("[data-portal-oculto]")!.TextContent.Should().Be(aviso);
+            Fila(cut, PendienteOtraPlataformaId).QuerySelector("[data-portal-oculto]").Should().BeNull("esa no tiene dirección guardada");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public void Sin_deep_link_no_hay_aviso_ni_fila_resaltada()
     {
@@ -186,7 +210,8 @@ public sealed class PlataformaTabBucleCorreccionTests : BunitContext
 
     private sealed class Mediador : IMediator
     {
-        public string UrlPortal { get; set; } = "portal.nalanda.example/login";
+        public string? UrlPortal { get; set; } = "portal.nalanda.example/login";
+        public bool PortalOculto { get; set; }
         public EstadoAcreditacion EstadoRechazada { get; set; } = EstadoAcreditacion.Rechazada;
         public bool SinAcreditaciones { get; set; }
 
@@ -202,7 +227,7 @@ public sealed class PlataformaTabBucleCorreccionTests : BunitContext
                         new ClienteAcreditacionesDto(Guid.NewGuid(), "Cliente Norte S.A.",
                         [
                             new AcreditacionDrillDownDto(RechazadaId, DocumentoRechazadoId, "Iker Etxeberria", "Formación PRL",
-                                EstadoRechazada, "Firma ilegible", UrlAccesoCanal: UrlPortal)
+                                EstadoRechazada, "Firma ilegible", UrlAccesoCanal: UrlPortal, UrlAccesoOculta: PortalOculto)
                         ])
                     ]),
                     new ProveedorAcreditacionesDto(Guid.NewGuid(), "Dokify", "dokify",

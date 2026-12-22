@@ -22,7 +22,8 @@ public record DescartarSugerenciaGestionCorreoCommand(Guid Id) : ICommand;
 
 public class DescartarSugerenciaGestionCorreoCommandHandler(
     IDetalleSugerenciaGestionCorreoRepository repositorio, IComunicacionesQueryContext comunicacionesContext,
-    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
+    IConversacionRepository conversaciones, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
+    IUnitOfWork unitOfWork, IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<DescartarSugerenciaGestionCorreoCommand, Result>
 {
     private static readonly Error NoEncontrada =
@@ -30,22 +31,38 @@ public class DescartarSugerenciaGestionCorreoCommandHandler(
 
     public async Task<Result> Handle(DescartarSugerenciaGestionCorreoCommand request, CancellationToken cancellationToken)
     {
-        var mensajeId = await (
+        var conversacionId = await (
             from detalle in comunicacionesContext.DetallesSugerenciaGestionCorreo
             where detalle.Id == request.Id
             join sugerencia in comunicacionesContext.SugerenciasGestionCorreo on detalle.SugerenciaGestionCorreoId equals sugerencia.Id
-            select (Guid?)sugerencia.MensajeId)
+            join mensaje in comunicacionesContext.Mensajes on sugerencia.MensajeId equals mensaje.Id
+            select (Guid?)mensaje.ConversacionId)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (mensajeId is null || !await alcanceDatos.MensajeVisibleAsync(comunicacionesContext, mensajeId.Value, cancellationToken))
+        if (conversacionId is not { } id)
             return Result.Fallo(NoEncontrada);
+
+        // Con las anclas guardadas y comparando la versión al guardar, como descartar una sugerencia de Visita: si el hilo se
+        // reasigna entre medias, quien descarta puede haber perdido el acceso.
+        var carga = await alcanceDatos.CargarActualAsync(conversaciones, id, NoEncontrada, cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
 
         var detalleSugerido = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (detalleSugerido is null)
             return Result.Fallo(NoEncontrada);
 
         detalleSugerido.Resolver(ResolucionSugerencia.Descartada, await currentUserService.ObtenerUsuarioActualIdAsync());
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
+        }
 
         return Result.Exito();
     }

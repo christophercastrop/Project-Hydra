@@ -8,6 +8,7 @@
     en ClienteWorkspacePanel.razor), y mostrar aquí los centros de sus
     Clientes describía datos ajenos a la Empresa, no propios.
 *@
+@using CaeManager.Application.Centros
 @using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector
 @using CaeManager.Application.Empresas.Commands.BorrarCredencialAccesoEmpresaContrasena
 @using CaeManager.Application.Empresas.Commands.EditarEmpresa
@@ -118,8 +119,22 @@ else
                     }
                     <div class="campo-con-boton">
                         <CampoTexto Etiqueta="URL" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
-                        <BotonCopiar Valor="@_credencialUrl" Etiqueta="la URL" />
+                        @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                        {
+                            <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CredencialCopiarUrlGuardada"]" />
+                        }
+                        else
+                        {
+                            <BotonCopiar Valor="@_credencialUrl" Etiqueta="la URL" />
+                        }
                     </div>
+                    @if (_urlAccesoOculta)
+                    {
+                        <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["CredencialDireccionOcultaAyuda"]</p>
+                        <label class="campo-checkbox">
+                            <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["CredencialQuitarDireccion"]
+                        </label>
+                    }
                     <div class="campo-con-boton">
                         <CampoTexto Etiqueta="Empresa / Cliente / Proveedor" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
                         <BotonCopiar Valor="@_credencialCampoEmpresa" Etiqueta="este campo" />
@@ -300,6 +315,16 @@ else
     private Dictionary<string, string> _erroresInformacion = new();
 
     private string _credencialUrl = string.Empty;
+    /// <summary>La dirección con la que se abrió la edición: solo si el campo difiere de ella se pide cambiarla.</summary>
+    private string _credencialUrlCargada = string.Empty;
+    /// <summary>Hay una dirección guardada que la precarga no devuelve; se conserva si no se escribe otra ni se marca quitarla.</summary>
+    private bool _urlAccesoOculta;
+    private bool _quitarDireccionGuardada;
+
+    /// <summary>Con una dirección oculta, el campo vacío o con solo espacios la conserva: se cambia escribiendo otra o marcando quitarla.</summary>
+    private bool CambiaLaDireccion => _urlAccesoOculta
+        ? _quitarDireccionGuardada || !string.IsNullOrWhiteSpace(_credencialUrl)
+        : _credencialUrl != _credencialUrlCargada;
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -335,7 +360,7 @@ else
         [_razonSocialInfo, _cifInfo, _cnaeInfo, _convenioAplicableInfo, _esActividadAnexoIInfo, _clienteIdsInfo];
 
     private object?[] ValoresCredenciales() =>
-        [_credencialUrl, _credencialCampoEmpresa, _credencialUsuario, _credencialContrasena, _credencialNotas];
+        [_credencialUrl, _quitarDireccionGuardada, _credencialCampoEmpresa, _credencialUsuario, _credencialContrasena, _credencialNotas];
 
     /// <summary>Solo mientras se sale a activar el 2FA que exige la credencial.</summary>
     private bool _saliendoAConfigurarSegundoFactor;
@@ -534,6 +559,9 @@ else
             _erroresInformacion = new Dictionary<string, string>();
 
             _credencialUrl = credencial?.UrlAcceso ?? string.Empty;
+            _credencialUrlCargada = _credencialUrl;
+            _urlAccesoOculta = credencial?.UrlAccesoOculta ?? false;
+            _quitarDireccionGuardada = false;
             _credencialCampoEmpresa = credencial?.CampoEmpresa ?? string.Empty;
             _credencialUsuario = credencial?.Usuario ?? string.Empty;
             _credencialContrasena = string.Empty;
@@ -648,14 +676,20 @@ else
 
         try
         {
-            var urlAcceso = string.IsNullOrWhiteSpace(_credencialUrl) ? null : _credencialUrl;
+            var urlEscrita = _credencialUrl;
+            var cambiarUrlAcceso = CambiaLaDireccion;
+            var urlAcceso = string.IsNullOrWhiteSpace(urlEscrita) ? null : urlEscrita;
             var campoEmpresa = string.IsNullOrWhiteSpace(_credencialCampoEmpresa) ? null : _credencialCampoEmpresa;
             var usuario = string.IsNullOrWhiteSpace(_credencialUsuario) ? null : _credencialUsuario;
             var contrasena = string.IsNullOrWhiteSpace(_credencialContrasena) ? null : _credencialContrasena;
             var notas = string.IsNullOrWhiteSpace(_credencialNotas) ? null : _credencialNotas;
+            // Lo que queda guardado, en el orden de ValoresCredenciales y tomado antes de esperar: lo que se escriba durante el
+            // guardado no se ha enviado y sigue siendo un cambio sin guardar.
+            var contrasenaEscrita = _credencialContrasena;
+            object?[] guardado = [urlEscrita, false, _credencialCampoEmpresa, _credencialUsuario, string.Empty, _credencialNotas];
 
             var resultado = await Mediator.Send(
-                new GuardarCredencialAccesoEmpresaCommand(detalle.Id, urlAcceso, campoEmpresa, usuario, contrasena, notas));
+                new GuardarCredencialAccesoEmpresaCommand(detalle.Id, urlAcceso, campoEmpresa, usuario, contrasena, notas, cambiarUrlAcceso));
             if (resultado.EsFallido)
             {
                 if (generacion == _generacion)
@@ -669,14 +703,30 @@ else
 
             ToastService.Mostrar($"Credenciales de {detalle.RazonSocial} guardadas correctamente.", TonoToast.Exito);
             _hayCredencialGuardada = true;
-            _credencialContrasena = string.Empty;
-            _instantaneaCredenciales.Fijar(ValoresCredenciales());
+            _credencialUrlCargada = urlEscrita;
+            if (cambiarUrlAcceso)
+            {
+                _urlAccesoOculta = false;
+                _quitarDireccionGuardada = false;
+            }
+            if (_credencialContrasena == contrasenaEscrita) _credencialContrasena = string.Empty;
+            _instantaneaCredenciales.Fijar(guardado);
         }
         // P1-I2: escribir la credencial exige el mismo 2FA que leerla.
         catch (SegundoFactorRequeridoParaCredencialesException)
         {
             if (generacion == _generacion)
                 await IrAConfigurarSegundoFactorSinAvisoAsync();
+        }
+        // Lo que el validador rechaza se arregla aquí mismo: se dice el motivo, no «intenta nuevamente».
+        catch (ValidationException ex)
+        {
+            var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["CredencialRevisaDatos"].Value;
+            var motivo = mensaje == CredencialesEnUrl.MensajeDeRechazo ? Textos["CredencialDireccionRechazada"].Value : mensaje;
+            if (generacion == _generacion)
+                _mensajeErrorCredenciales = motivo;
+            else
+                ToastService.Mostrar(Textos["CredencialErrorConMotivo", detalle.RazonSocial, motivo], TonoToast.Error);
         }
         catch (Exception)
         {
@@ -699,7 +749,14 @@ else
     /// la única vía que decodifica la contraseña, y sigue marcada como
     /// <c>IConsultaDeSecretosDeTenant</c>.
     /// </summary>
-    private async Task<string?> ObtenerContrasenaParaCopiarAsync()
+    private Task<string?> ObtenerContrasenaParaCopiarAsync() =>
+        ObtenerSecretoParaCopiarAsync(c => c.Contrasena, "No hay ninguna contraseña guardada.");
+
+    /// <summary>La dirección que la precarga no devuelve: la misma lectura con doble factor y registro, y solo al copiar.</summary>
+    private Task<string?> ObtenerDireccionParaCopiarAsync() =>
+        ObtenerSecretoParaCopiarAsync(c => c.UrlAcceso, Textos["CredencialSinDireccion"]);
+
+    private async Task<string?> ObtenerSecretoParaCopiarAsync(Func<CredencialAccesoEmpresaDto, string?> elegir, string avisoSinValor)
     {
         if (_detalle is null) return null;
 
@@ -717,13 +774,14 @@ else
             return null;
         }
         if (generacion != _generacion) return null;
-        if (string.IsNullOrEmpty(credencial?.Contrasena))
+        var valor = credencial is null ? null : elegir(credencial);
+        if (string.IsNullOrEmpty(valor))
         {
-            ToastService.Mostrar("No hay ninguna contraseña guardada.", TonoToast.Info);
+            ToastService.Mostrar(avisoSinValor, TonoToast.Info);
             return null;
         }
 
-        return credencial.Contrasena;
+        return valor;
     }
 
     private void AbrirBorrarContrasena() => _confirmarBorrarContrasenaVisible = true;

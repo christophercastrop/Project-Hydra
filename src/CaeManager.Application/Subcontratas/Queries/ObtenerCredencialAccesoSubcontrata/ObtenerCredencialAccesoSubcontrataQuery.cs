@@ -10,6 +10,10 @@ namespace CaeManager.Application.Subcontratas.Queries.ObtenerCredencialAccesoSub
 public record ObtenerCredencialAccesoSubcontrataQuery(Guid SubcontrataId)
     : IRequest<CredencialAccesoSubcontrataDto?>, IConsultaDeSecretosDeTenant;
 
+/// <param name="UrlAcceso">
+/// Tal como está guardada, aunque lleve credenciales: esta lectura exige doble factor (<c>IConsultaDeSecretosDeTenant</c>), queda
+/// registrada y solo se pide con un clic. La precarga (<c>ObtenerCredencialAccesoSubcontrataSinContrasenaQuery</c>) no la devuelve.
+/// </param>
 public record CredencialAccesoSubcontrataDto(string? UrlAcceso, string? CampoEmpresa, string? Usuario, string? Contrasena, string? Notas);
 
 public class ObtenerCredencialAccesoSubcontrataQueryHandler(

@@ -33,8 +33,15 @@ public class AplicarMacroCommandTests
     {
         alcance ??= new AlcanceDatosServiceFalso();
         return new(
-            _comunicaciones, new RellenoMacroRespuesta(_comunicaciones, _empresas, _centros, _trabajadores, _visitas, _pendientes, alcance),
-            alcance, _eventos, _unidad);
+            Guardadas(), new RellenoMacroRespuesta(_comunicaciones, _empresas, _centros, _trabajadores, _visitas, _pendientes, alcance),
+            alcance, _eventos, _unidad, new DescarteCambiosPendientesFalso());
+    }
+
+    private ConversacionRepositorioFalso Guardadas()
+    {
+        var conversaciones = new ConversacionRepositorioFalso();
+        _comunicaciones.ListaConversaciones.ForEach(conversaciones.Agregar);
+        return conversaciones;
     }
 
     [Fact]
@@ -140,8 +147,8 @@ public class AplicarMacroCommandTests
         var pendientes = PendientesDeReclamacionPruebas.Crear(
             new DocumentosQueryContextFalso(), tipos, _trabajadores, asignaciones, _centros, _empresas, alcance);
         var handler = new AplicarMacroCommandHandler(
-            _comunicaciones, new RellenoMacroRespuesta(_comunicaciones, _empresas, _centros, _trabajadores, _visitas, pendientes, alcance),
-            alcance, _eventos, _unidad);
+            Guardadas(), new RellenoMacroRespuesta(_comunicaciones, _empresas, _centros, _trabajadores, _visitas, pendientes, alcance),
+            alcance, _eventos, _unidad, new DescarteCambiosPendientesFalso());
 
         var resultado = await handler.Handle(new(conversacion.Id, macro.Id), CancellationToken.None);
 

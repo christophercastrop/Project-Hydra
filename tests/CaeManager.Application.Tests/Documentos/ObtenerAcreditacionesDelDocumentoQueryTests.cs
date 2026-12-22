@@ -279,6 +279,19 @@ public class ObtenerAcreditacionesDelDocumentoQueryTests
     }
 
     [Fact]
+    public async Task Una_direccion_con_credenciales_incrustadas_no_sale_ni_para_quien_gestiona()
+    {
+        var e = new Escenario();
+        var centro = e.ConCentro(e.ConEmpresa("Cliente empresarial"), "Centro Norte");
+        e.Acreditar(centro, e.ConPlataforma("Nalanda"), "https://usuario-ficticio:clave-ficticia@nalanda.example/acceso");
+
+        var resultado = await e.LeerAsync();
+
+        resultado!.Acreditaciones.Should().ContainSingle()
+            .Which.Should().Match<AcreditacionDelDocumentoDto>(a => a.UrlAccesoCanal == null && a.UrlAccesoOculta);
+    }
+
+    [Fact]
     public async Task Sin_la_Plataforma_CAE_ni_el_Cliente_empresarial_en_su_contexto_la_fila_sale_con_el_nombre_de_reserva()
     {
         var e = new Escenario();

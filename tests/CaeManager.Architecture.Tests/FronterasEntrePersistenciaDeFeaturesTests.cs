@@ -750,6 +750,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IAsignacionesQueryContext"),
         // Asignación de Cartera: el ítem sugerido y el mensaje de origen solo se enlazan si la Conversación es visible.
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IComunicacionesQueryContext"),
+        // La versión de esa Conversación se compara al guardar: reasignada entre medias, no se guarda nada.
+        ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IConversacionRepository"),
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IDetalleSugerenciaGestionCorreoRepository"),
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "ITipoDocumentoRepository"),
         ("Gestiones.ObtenerGestionesQueryHandler", "ICentrosQueryContext"),
@@ -1390,6 +1392,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Centro (o de una Subcontrata con Relación Empresarial vigente con ella) y visibles
         // (TrabajadoresAdmisiblesEnVisita): leen el Centro, los Trabajadores y las Relaciones.
         ("Visitas.CrearVisitaCommandHandler", "IEmpresasQueryContext"),
+        // «Cómo se entra aquí» (GD-2b): comprueba que el Centro existe en el ámbito y lee, en una sola instantánea, los
+        // mensajes y adjuntos del hilo abrible de la última Visita.
+        ("Visitas.ObtenerComoSeEntraEnCentroQueryHandler", "IComunicacionesQueryContext"),
+        ("Visitas.ObtenerComoSeEntraEnCentroQueryHandler", "ICentrosQueryContext"),
         // Vista previa de «Crear visita» (decisión de Chris, 2026-11-19): las mismas lecturas que CrearVisita para el Centro y
         // los Trabajadores admisibles; el plan lo calcula PlanAltaVisitaService.
         ("Visitas.ObtenerPlanAltaVisitaQueryHandler", "ICentrosQueryContext"),

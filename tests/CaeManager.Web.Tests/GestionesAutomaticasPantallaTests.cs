@@ -462,6 +462,20 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
+    public void Entrar_en_la_plataforma_con_la_direccion_oculta_dice_el_motivo_y_no_que_falta()
+    {
+        var pasos = SeisPasosNuevos();
+        pasos[0] = pasos[0] with { UrlAcceso = null, UrlAccesoOculta = true };
+        var m = Montar();
+        var cut = Detallar(m, Detalle(pasos));
+
+        cut.Find("[data-direccion-oculta]").TextContent.Should()
+            .Be("Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña.");
+        cut.FindAll("[data-sin-direccion]").Should().BeEmpty();
+        cut.FindAll("[data-entrar-plataforma] a[href^='http']").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Rol_Consulta_puede_abrir_la_plataforma_pero_no_copia_ni_marca()
     {
         var m = Montar(Roles.Consulta);

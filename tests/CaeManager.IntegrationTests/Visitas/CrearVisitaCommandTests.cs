@@ -85,7 +85,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         resultado.EsFallido.Should().BeFalse();
         publicador.Publicados.Should().ContainSingle()
             .Which.Should().BeOfType<VisitaCreadaEvent>()
-            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor));
+            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor, conversacion.Version));
         await using var lectura = CrearContexto();
         (await lectura.Visitas.SingleAsync(v => v.Id == resultado.Valor)).Origen.Should().Be(OrigenVisita.Correo,
             "una Visita creada desde una sugerencia de correo conserva su origen");
@@ -136,7 +136,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         resultado.EsFallido.Should().BeFalse();
         publicador.Publicados.Should().ContainSingle()
             .Which.Should().BeOfType<VisitaCreadaEvent>()
-            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor));
+            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor, conversacion.Version));
         await using var lectura = CrearContexto();
         (await lectura.Visitas.SingleAsync(v => v.Id == resultado.Valor)).Origen.Should().Be(OrigenVisita.WhatsApp,
             "el origen sale del canal del mensaje de la sugerencia, no de que exista una");
@@ -307,8 +307,11 @@ public class CrearVisitaCommandTests : IAsyncLifetime
 
     private class PaqueteDocumentalDeMentira : IPaqueteDocumentalVisitaService
     {
-        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default) =>
+        public Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);

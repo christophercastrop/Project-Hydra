@@ -418,6 +418,10 @@
             {
                 <Boton Variante="VarianteBoton.Secundario" Href="@destino" target="_blank" rel="noopener noreferrer">@Textos["AbrirCarpeta"]</Boton>
             }
+            else if (_credencial?.UrlAccesoOculta == true)
+            {
+                <p class="texto-vacio-seccion" data-direccion-oculta="">@Textos["CarpetaDireccionOculta"]</p>
+            }
         </Tarjeta>
     };
 

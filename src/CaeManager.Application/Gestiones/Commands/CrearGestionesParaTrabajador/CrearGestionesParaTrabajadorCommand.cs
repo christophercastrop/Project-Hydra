@@ -46,11 +46,15 @@ public class CrearGestionesParaTrabajadorCommandHandler(
     IGestionRepository gestionRepositorio,
     IDetalleSugerenciaGestionCorreoRepository detalleSugerenciaRepositorio,
     IComunicacionesQueryContext comunicacionesContext,
+    IConversacionRepository conversaciones,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<CrearGestionesParaTrabajadorCommand, Result<ResultadoCrearGestionesDto>>
 {
+    private static readonly Error FueraDeAlcance = Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación.");
+
     public async Task<Result<ResultadoCrearGestionesDto>> Handle(
         CrearGestionesParaTrabajadorCommand request, CancellationToken cancellationToken)
     {
@@ -82,10 +86,20 @@ public class CrearGestionesParaTrabajadorCommandHandler(
         // El mensaje de origen solo se enlaza si su Conversación está al alcance de quien mira: una
         // Gestión de esta cartera no puede quedar atada a un hilo de otra. Fuera de alcance, o si no
         // existe, la Gestión nace sin origen.
-        var mensajeOrigenId = request.MensajeOrigenId is { } mensajeId
-            && await alcanceDatos.MensajeVisibleAsync(comunicacionesContext, mensajeId, cancellationToken)
-                ? mensajeId
-                : (Guid?)null;
+        var hiloDeOrigenId = await HiloDelMensajeAsync(request.MensajeOrigenId, cancellationToken);
+        var hiloDeOrigen = await CargarHiloAsync(hiloDeOrigenId, cancellationToken);
+        if (hiloDeOrigen.EsFallido)
+            return Result.Fallo<ResultadoCrearGestionesDto>(hiloDeOrigen.Error);
+
+        // El hilo del ítem sugerido se carga también antes de agregar nada: con cambios pendientes no se puede releer. Si es el
+        // mismo, no se carga otra vez: releerlo suelta la instancia anterior, y su versión ya no se podría exigir.
+        var hiloDelItemId = await HiloDelMensajeAsync(
+            await MensajeDelDetalleAsync(request.DetalleSugerenciaGestionCorreoId, cancellationToken), cancellationToken);
+        var hiloDelItem = hiloDelItemId == hiloDeOrigenId ? hiloDeOrigen : await CargarHiloAsync(hiloDelItemId, cancellationToken);
+        if (hiloDelItem.EsFallido)
+            return Result.Fallo<ResultadoCrearGestionesDto>(hiloDelItem.Error);
+
+        var mensajeOrigenId = hiloDeOrigen.Valor is null ? null : request.MensajeOrigenId;
 
         foreach (var centroId in centroIds)
         {
@@ -97,8 +111,7 @@ public class CrearGestionesParaTrabajadorCommandHandler(
         // Conversación del mensaje que lo originó, el mismo criterio con el que
         // ObtenerConversacionPorIdQuery lo enseña. Fuera de alcance se trata igual que un Id que no
         // existe: las Gestiones del Trabajador nacen, pero el ítem de otra cartera no se toca.
-        if (request.DetalleSugerenciaGestionCorreoId is { } detalleId
-            && await DetalleDentroDeAlcanceAsync(detalleId, cancellationToken))
+        if (request.DetalleSugerenciaGestionCorreoId is { } detalleId && hiloDelItem.Valor is not null)
         {
             var detalle = await detalleSugerenciaRepositorio.ObtenerPorIdAsync(detalleId, cancellationToken);
 
@@ -116,20 +129,47 @@ public class CrearGestionesParaTrabajadorCommandHandler(
             }
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Si otra persona reasigna el hilo entre medias, no se guarda nada: ni la Gestión atada a él ni el ítem resuelto.
+        foreach (var hilo in new[] { hiloDeOrigen.Valor, hiloDelItem.Valor }.OfType<Conversacion>().Distinct())
+            conversaciones.ExigirMismaVersionAlGuardar(hilo);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
+        }
 
         return Result.Exito(new ResultadoCrearGestionesDto(centroIds.Count));
     }
 
-    private async Task<bool> DetalleDentroDeAlcanceAsync(Guid detalleId, CancellationToken cancellationToken)
-    {
-        var mensajeId = await (
+    private async Task<Guid?> MensajeDelDetalleAsync(Guid? detalleId, CancellationToken cancellationToken) =>
+        detalleId is null ? null : await (
             from detalle in comunicacionesContext.DetallesSugerenciaGestionCorreo
             where detalle.Id == detalleId
             join sugerencia in comunicacionesContext.SugerenciasGestionCorreo on detalle.SugerenciaGestionCorreoId equals sugerencia.Id
             select (Guid?)sugerencia.MensajeId)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return mensajeId is { } id && await alcanceDatos.MensajeVisibleAsync(comunicacionesContext, id, cancellationToken);
+    private async Task<Guid?> HiloDelMensajeAsync(Guid? mensajeId, CancellationToken cancellationToken) =>
+        mensajeId is null ? null : await comunicacionesContext.Mensajes
+            .Where(m => m.Id == mensajeId)
+            .Select(m => (Guid?)m.ConversacionId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>La Conversación con lo guardado; <c>null</c> si no hay, no existe o no está al alcance.</summary>
+    private async Task<Result<Conversacion?>> CargarHiloAsync(Guid? conversacionId, CancellationToken cancellationToken)
+    {
+        if (conversacionId is not { } id)
+            return Result.Exito<Conversacion?>(null);
+
+        var carga = await alcanceDatos.CargarActualAsync(conversaciones, id, FueraDeAlcance, cancellationToken);
+        if (carga.EsExitoso)
+            return Result.Exito<Conversacion?>(carga.Valor);
+        return carga.Error.Equals(FueraDeAlcance)
+            ? Result.Exito<Conversacion?>(null)
+            : Result.Fallo<Conversacion?>(carga.Error);
     }
 }

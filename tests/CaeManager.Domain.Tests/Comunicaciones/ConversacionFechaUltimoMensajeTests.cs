@@ -21,6 +21,25 @@ public class ConversacionFechaUltimoMensajeTests
     }
 
     [Fact]
+    public void AgregarMensajeComparandoVersion_renueva_la_version_aunque_la_ultima_fecha_sea_futura()
+    {
+        var conversacion = new Conversacion("Aviso");
+        var futura = DateTime.UtcNow.AddDays(1);
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "a@b.local", "<p>x</p>", futura);
+        var version = conversacion.Version;
+
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "c@d.local", "<p>y</p>");
+        conversacion.Version.Should().Be(version, "control: sin mover la fecha, AgregarMensaje no toca la raíz");
+
+        var mensaje = conversacion.AgregarMensajeComparandoVersion(
+            DireccionMensaje.Saliente, CanalConversacion.Correo, "c@d.local", "<p>z</p>");
+
+        conversacion.Version.Should().NotBe(version);
+        conversacion.FechaUltimoMensajeUtc.Should().Be(futura);
+        conversacion.Mensajes.Should().Contain(mensaje);
+    }
+
+    [Fact]
     public void AlinearFechaConLosMensajes_toma_la_del_mensaje_mas_reciente()
     {
         var conversacion = new Conversacion("Aviso");

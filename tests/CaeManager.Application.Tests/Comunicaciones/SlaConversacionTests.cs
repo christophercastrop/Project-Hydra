@@ -56,7 +56,7 @@ public class SlaConversacionTests
         repositorio.Agregar(conversacion);
         var contexto = new ContextoFalso();
         var handler = new CambiarPrioridadConversacionCommandHandler(repositorio, new AlcanceDatosServiceFalso(), contexto,
-            new UnitOfWorkFalso(), NullLogger<CambiarPrioridadConversacionCommandHandler>.Instance);
+            new UnitOfWorkFalso(), new DescarteCambiosPendientesFalso(), NullLogger<CambiarPrioridadConversacionCommandHandler>.Instance);
         (await handler.Handle(new(conversacion.Id, PrioridadConversacion.Critica), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await handler.Handle(new(conversacion.Id, PrioridadConversacion.Critica), CancellationToken.None)).EsExitoso.Should().BeTrue();
         contexto.Avisos.Should().Be(1);
@@ -72,7 +72,7 @@ public class SlaConversacionTests
         var contexto = new ContextoFalso();
         var guardado = new UnitOfWorkFalso();
         var handler = new CambiarPrioridadConversacionCommandHandler(repositorio, new AlcanceDatosServiceFalso(tieneAccesoTotal: false),
-            contexto, guardado, NullLogger<CambiarPrioridadConversacionCommandHandler>.Instance);
+            contexto, guardado, new DescarteCambiosPendientesFalso(), NullLogger<CambiarPrioridadConversacionCommandHandler>.Instance);
         (await handler.Handle(new(conversacion.Id, PrioridadConversacion.Critica), CancellationToken.None)).EsFallido.Should().BeTrue();
         conversacion.Prioridad.Should().Be(PrioridadConversacion.Normal);
         guardado.VecesGuardado.Should().Be(0);
@@ -87,11 +87,13 @@ public class SlaConversacionTests
         repositorio.Agregar(conversacion);
         var contexto = new ContextoFalso { Fallar = true };
         var registro = new RegistroQueCapturaTodo<CambiarPrioridadConversacionCommandHandler>();
+        var descarte = new DescarteCambiosPendientesFalso();
         var handler = new CambiarPrioridadConversacionCommandHandler(repositorio, new AlcanceDatosServiceFalso(), contexto,
-            new UnitOfWorkFalso(), registro);
+            new UnitOfWorkFalso(), descarte, registro);
         (await handler.Handle(new(conversacion.Id, PrioridadConversacion.Critica), CancellationToken.None)).EsExitoso.Should().BeTrue();
         conversacion.Prioridad.Should().Be(PrioridadConversacion.Critica);
         conversacion.AvisoCriticaPendienteId.Should().NotBeNull();
+        descarte.VecesDescartado.Should().Be(1);
         var eventoId = conversacion.AvisoCriticaPendienteId;
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()

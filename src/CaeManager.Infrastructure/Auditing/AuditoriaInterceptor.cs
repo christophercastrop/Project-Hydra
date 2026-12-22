@@ -1,8 +1,10 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using System.Text.Json;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.ApiKeys;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
@@ -123,6 +125,9 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero.
 /// 16. El CIF o NIF del Tenant propietario (<see cref="CaeManager.Domain.Tenants.CifPropietarioTenant"/>, DN-1): su tabla
 ///    no la lee ningún rol de la aplicación y <c>RegistrosAuditoria</c> sí. Ver el comentario de esa entrada.
+/// 17. La dirección de acceso a una plataforma (<see cref="DireccionesDeAccesoPorTipo"/>), solo cuando puede llevar credenciales
+///    (<see cref="CredencialesEnUrl"/>: usuario:clave@, ?password=…). Se decide valor a valor, así que en una misma edición la
+///    anterior puede salir enmascarada y la nueva en claro; una dirección limpia se sigue registrando.
 /// </summary>
 public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesInterceptor
 {
@@ -165,6 +170,18 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             [typeof(IdentityUserLogin<Guid>)] = EntidadTipoAuditoria.LoginExterno,
             [typeof(IdentityUserToken<Guid>)] = EntidadTipoAuditoria.TokenDeUsuario,
         };
+
+    /// <summary>
+    /// La propiedad con la dirección de acceso de cada entidad que guarda una. No va en <see cref="PropiedadesSensiblesPorTipo"/>
+    /// porque no es un secreto por sí misma: solo se enmascara el valor que puede llevar credenciales (punto 17).
+    /// </summary>
+    private static readonly Dictionary<Type, string> DireccionesDeAccesoPorTipo = new()
+    {
+        [typeof(CanalGestionDocumental)] = nameof(CanalGestionDocumental.UrlAcceso),
+        [typeof(CredencialAccesoEmpresa)] = nameof(CredencialAccesoEmpresa.UrlAcceso),
+        [typeof(CredencialAccesoSubcontrata)] = nameof(CredencialAccesoSubcontrata.UrlAcceso),
+        [typeof(PlataformaCaeClienteEmpresarial)] = nameof(PlataformaCaeClienteEmpresarial.UrlPortal),
+    };
 
     private static readonly Dictionary<Type, HashSet<string>> PropiedadesSensiblesPorTipo = new()
     {
@@ -503,6 +520,7 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         // el mismo patrón que la vía de arriba (Domain no referencia
         // Application), y por eso los números de los dos espejos coinciden.
         var tipoActor = (TipoActorAuditoria)actor.ResolverTipoActor();
+        var soloComparar = (context as Persistence.CaeManagerDbContext)?.VersionesQueSoloSeComparan;
 
         foreach (var entrada in context.ChangeTracker.Entries())
         {
@@ -585,6 +603,7 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
                 ? CamposPersonalesDeTrabajador
                 : PropiedadesSensiblesPorTipo.GetValueOrDefault(entrada.Entity.GetType())
                   ?? (entrada.Entity as IPropiedadesSensiblesAuditoria)?.PropiedadesSensiblesAuditoria.ToHashSet();
+            var direccionDeAcceso = DireccionesDeAccesoPorTipo.GetValueOrDefault(entrada.Entity.GetType());
             var silenciosas = PropiedadesSilenciosasPorTipo.GetValueOrDefault(entrada.Entity.GetType());
 
             // En Added/Deleted no hay "propiedad modificada" que distinguir —
@@ -615,11 +634,17 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
                 && propiedades.All(p => silenciosas.Contains(p.Metadata.Name)))
                 continue;
 
+            // Se pidió comparar la versión y nada más cambia: la entidad queda igual, lo que cambia está en otra tabla.
+            // Si además cambió otra propiedad, la fila se genera entera.
+            if (entrada.State == EntityState.Modified && soloComparar?.Contains(entrada.Entity) == true
+                && propiedades.All(p => p.Metadata.Name == nameof(IVersionable.Version)))
+                continue;
+
             string? datosAntes = entrada.State != EntityState.Added
-                ? SerializarValores(propiedades, sensibles, usarValorOriginal: true)
+                ? SerializarValores(propiedades, sensibles, direccionDeAcceso, usarValorOriginal: true)
                 : null;
             string? datosDespues = entrada.State != EntityState.Deleted
-                ? SerializarValores(propiedades, sensibles, usarValorOriginal: false,
+                ? SerializarValores(propiedades, sensibles, direccionDeAcceso, usarValorOriginal: false,
                     motivoEmision: entrada.State == EntityState.Added && entrada.Entity is ClaveApi clave ? clave.MotivoEmision : null)
                 : null;
 
@@ -686,13 +711,17 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
     // con la pérdida de transaccionalidad que implica decidida a la vista.
 
     private static string SerializarValores(
-        IEnumerable<PropertyEntry> propiedades, HashSet<string>? propiedadesSensibles, bool usarValorOriginal, string? motivoEmision = null)
+        IEnumerable<PropertyEntry> propiedades, HashSet<string>? propiedadesSensibles, string? direccionDeAcceso,
+        bool usarValorOriginal, string? motivoEmision = null)
     {
-        var valores = propiedades.ToDictionary(
-            p => p.Metadata.Name,
-            object? (p) => propiedadesSensibles?.Contains(p.Metadata.Name) == true
-                ? "***"
-                : usarValorOriginal ? p.OriginalValue : p.CurrentValue);
+        var valores = propiedades.ToDictionary(p => p.Metadata.Name, p => ValorAuditable(p));
+
+        object? ValorAuditable(PropertyEntry propiedad)
+        {
+            if (propiedadesSensibles?.Contains(propiedad.Metadata.Name) == true) return "***";
+            var valor = usarValorOriginal ? propiedad.OriginalValue : propiedad.CurrentValue;
+            return propiedad.Metadata.Name == direccionDeAcceso && CredencialesEnUrl.Contiene(valor as string) ? "***" : valor;
+        }
 
         if (motivoEmision is not null) valores[nameof(ClaveApi.MotivoEmision)] = motivoEmision;
         return JsonSerializer.Serialize(valores);

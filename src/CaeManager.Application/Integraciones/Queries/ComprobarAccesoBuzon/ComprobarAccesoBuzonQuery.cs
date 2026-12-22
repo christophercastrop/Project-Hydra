@@ -33,8 +33,8 @@ public enum ResultadoComprobacionAccesoBuzon
 /// verificación ni toca la suscripción ni la reclamación. Quien deja una conexión en ConError sigue siendo el ciclo diario o
 /// «Reconectar».
 /// <para>
-/// No es un Command porque no muta ningún agregado, pero, como <c>ObtenerEstructuraBuzonQuery</c>, guarda al final en un
-/// buzón personal: <see cref="AccesoGraphService"/> puede rotar el refresh token y no lo persiste por sí solo.
+/// No es un Command porque no muta ningún agregado, pero, como <c>ObtenerEstructuraBuzonQuery</c>, guarda la credencial de un
+/// buzón personal cuando Graph la renueva, y solo eso (<see cref="AccesoGraphService.ObtenerAccessTokenVigenteYGuardarAsync"/>).
 /// </para>
 /// <para>
 /// Solo el Administrador comprueba, con la misma guarda que «Reconectar»: el rol efectivo se mira antes de leer nada, la
@@ -51,9 +51,7 @@ public class ComprobarAccesoBuzonQueryHandler(
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
     AccesoGraphService accesoGraph,
-    IMicrosoft365GraphClient graphClient,
-    IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios)
+    IMicrosoft365GraphClient graphClient)
     : IRequestHandler<ComprobarAccesoBuzonQuery, Result<ResultadoComprobacionAccesoBuzon>>
 {
     public async Task<Result<ResultadoComprobacionAccesoBuzon>> Handle(
@@ -94,26 +92,11 @@ public class ComprobarAccesoBuzonQueryHandler(
                 ReactivarConexionCommandHandler.CodigoReconexionNecesaria,
                 "Esta conexión no tiene la comprobación de buzón: desconéctala y vuelve a conectarla desde Conexiones.");
 
-        var token = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
+        var token = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (token.EsFallido)
             return SinComprobacion();
 
-        Result<string> leida;
-        try
-        {
-            leida = await graphClient.ObtenerIdentidadBuzonAsync(token.Valor, BuzonGraph.De(conexion), cancellationToken);
-        }
-        catch
-        {
-            // Cancelación o fallo inesperado tras refrescar: la credencial rotada no queda rastreada para otra operación.
-            if (!conexion.EsBuzonCompartido)
-                descarteCambios.DescartarCambiosPendientes();
-            throw;
-        }
-
-        if (!conexion.EsBuzonCompartido)
-            await GuardarTokenRotadoAsync(cancellationToken);
-
+        var leida = await graphClient.ObtenerIdentidadBuzonAsync(token.Valor, BuzonGraph.De(conexion), cancellationToken);
         if (leida.EsFallido)
             return CodigosErrorMicrosoft365.EsSinAccesoBuzon(leida.Error)
                 ? Result.Exito(ResultadoComprobacionAccesoBuzon.SinAcceso)
@@ -124,20 +107,6 @@ public class ComprobarAccesoBuzonQueryHandler(
             : Fallo(
                 ReactivarConexionCommandHandler.CodigoReconexionNecesaria,
                 "La dirección de esta conexión corresponde ahora a otro buzón: desconéctala y vuelve a conectarla desde Conexiones.");
-    }
-
-    /// <summary>Un guardado fallido no deja la credencial rastreada para que la guarde otra operación del circuito.</summary>
-    private async Task GuardarTokenRotadoAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch
-        {
-            descarteCambios.DescartarCambiosPendientes();
-            throw;
-        }
     }
 
     private static Result<ResultadoComprobacionAccesoBuzon> SinComprobacion() => Fallo(

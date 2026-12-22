@@ -227,7 +227,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         var detalles = new ClasificacionesDeDetalleFalsas(clasificacion);
         var unidad = new UnitOfWorkFalso();
         var handler = new ConfirmarClasificacionRuidoMensajeCommandHandler(
-            new ClasificacionRuidoMensajeRepositorioFalso(), detalles, escenario.Comunicaciones, escenario.AlcanceDelEscenario(), unidad);
+            new ClasificacionRuidoMensajeRepositorioFalso(), detalles, escenario.Comunicaciones, escenario.Guardadas(), escenario.AlcanceDelEscenario(), unidad,
+            new DescarteCambiosPendientesFalso());
 
         Result resultado;
         using (AmbitoComunicacionesSoloInbound.Fijar(acotada: soloInbound))
@@ -263,7 +264,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         var detalles = new ClasificacionesDeDetalleFalsas(clasificacionDeGestion);
         var unidad = new UnitOfWorkFalso();
         var handler = new ConfirmarClasificacionRuidoMensajeCommandHandler(
-            clasificacionesDelMensaje, detalles, escenario.Comunicaciones, escenario.AlcanceDelEscenario(), unidad);
+            clasificacionesDelMensaje, detalles, escenario.Comunicaciones, escenario.Guardadas(), escenario.AlcanceDelEscenario(), unidad,
+            new DescarteCambiosPendientesFalso());
 
         Result resultado;
         using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
@@ -314,6 +316,13 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         }
 
         public AlcanceDatosServiceFalso AlcanceDelEscenario() => Alcance();
+
+        public ConversacionRepositorioFalso Guardadas()
+        {
+            var conversaciones = new ConversacionRepositorioFalso();
+            Comunicaciones.ListaConversaciones.ForEach(conversaciones.Agregar);
+            return conversaciones;
+        }
 
         /// <summary>Una sugerencia de Gestión con un detalle pendiente que es repetición de algo ya reclamado: ruido.</summary>
         public ClasificacionRuidoDetalleGestion SugerenciaDeGestionSoloConRepeticiones(Mensaje mensaje)

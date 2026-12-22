@@ -6,14 +6,14 @@ using MediatR;
 
 namespace CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 
-/// <summary>Historial de una carpeta del buzón real — ver <c>ObtenerEstructuraBuzonQuery</c> sobre por qué esto llama a Graph en vivo y por qué guarda cambios pese a ser una consulta.</summary>
+/// <summary>Historial de una carpeta del buzón real — ver <c>ObtenerEstructuraBuzonQuery</c> sobre por qué esto llama a Graph en vivo y por qué guarda la credencial renovada pese a ser una consulta.</summary>
 [AreaDelEncargo("Integraciones")]
 public record ObtenerMensajesCarpetaQuery(Guid ConexionIntegracionId, string CarpetaExternoId, int Pagina = 1)
     : IRequest<Result<IReadOnlyList<MensajeResumenGraphDto>>>;
 
 public class ObtenerMensajesCarpetaQueryHandler(
     IConexionIntegracionRepository conexionRepositorio, AccesoGraphService accesoGraph, IMicrosoft365GraphClient graphClient,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerMensajesCarpetaQuery, Result<IReadOnlyList<MensajeResumenGraphDto>>>
 {
     private const int TamanoPagina = 25;
@@ -41,25 +41,18 @@ public class ObtenerMensajesCarpetaQueryHandler(
         if (!conexion.OperativaVerificada(DateTime.UtcNow))
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(ErroresBuzonSinVerificar.Crear());
 
-        var tokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
+        var tokenResultado = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (tokenResultado.EsFallido)
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(tokenResultado.Error);
 
         // Pedir el token puede tardar (y rotar el refresh token): se relee la conexión de la base justo antes de llamar a
         // Graph. Si otra operación la desconectó o la pasó a ConError entre medias, no se muestra el buzón. El token rotado
-        // se guarda igual.
+        // ya está guardado.
         if (!await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, cancellationToken))
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(ErroresBuzonSinVerificar.Crear());
-        }
 
         var skip = (Math.Max(1, request.Pagina) - 1) * TamanoPagina;
-        var mensajesResultado = await graphClient.ListarMensajesAsync(
+        return await graphClient.ListarMensajesAsync(
             tokenResultado.Valor, BuzonGraph.De(conexion), request.CarpetaExternoId, TamanoPagina, skip, cancellationToken);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return mensajesResultado;
     }
 }

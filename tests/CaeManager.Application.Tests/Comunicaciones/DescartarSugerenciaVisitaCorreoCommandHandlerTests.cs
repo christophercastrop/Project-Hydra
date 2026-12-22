@@ -17,6 +17,7 @@ public class DescartarSugerenciaVisitaCorreoCommandHandlerTests
     private readonly Guid _clienteDeMiCartera = Guid.NewGuid();
     private readonly Guid _clienteDeOtraCartera = Guid.NewGuid();
     private readonly ComunicacionesQueryContextFalso _contexto = new();
+    private readonly ConversacionRepositorioFalso _conversaciones = new();
     private readonly SugerenciaVisitaCorreoRepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
 
@@ -31,6 +32,7 @@ public class DescartarSugerenciaVisitaCorreoCommandHandlerTests
         var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, null, null, null, "Resumen", 90, 0, 0);
 
         _contexto.ListaConversaciones.Add(conversacion);
+        _conversaciones.Agregar(conversacion);
         _contexto.ListaMensajes.Add(mensaje);
         _contexto.ListaSugerenciasVisitaCorreo.Add(sugerencia);
         _repositorio.Agregar(sugerencia);
@@ -38,7 +40,7 @@ public class DescartarSugerenciaVisitaCorreoCommandHandlerTests
     }
 
     private DescartarSugerenciaVisitaCorreoCommandHandler Crear(IAlcanceDatosService alcance) =>
-        new(_repositorio, _contexto, alcance, new CurrentUserServiceFalso(), _unitOfWork);
+        new(_repositorio, _contexto, _conversaciones, alcance, new CurrentUserServiceFalso(), _unitOfWork);
 
     private AlcanceDatosServiceFalso GestorConCarteraExplicita(bool? triajeVisible = null) =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], conexionesIntegracionAjenas: [_buzonPersonalDeOtroGestor],

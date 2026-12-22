@@ -202,6 +202,20 @@ public class Conversacion : EntidadBase
     }
 
     /// <summary>
+    /// <see cref="AgregarMensaje"/> para lo que solo puede salir si nadie ha escrito en esta Conversación desde que se leyó.
+    /// <see cref="AgregarMensaje"/> no toca la raíz cuando el último mensaje tiene una fecha posterior (la pone el proveedor
+    /// y puede venir del futuro): solo se insertaría el Mensaje, la versión no se compararía y una reasignación simultánea
+    /// pasaría inadvertida. Aquí se renueva siempre, así que el guardado choca con cualquier otra escritura.
+    /// </summary>
+    public Mensaje AgregarMensajeComparandoVersion(
+        DireccionMensaje direccion, CanalConversacion canal, string remitente, string cuerpoHtml)
+    {
+        var mensaje = AgregarMensaje(direccion, canal, remitente, cuerpoHtml);
+        RenovarVersion();
+        return mensaje;
+    }
+
+    /// <summary>
     /// Una respuesta del interlocutor reabre sola la conversación que dimos por resuelta y la que estaba esperando
     /// precisamente esa respuesta (decisión 2026-10-17). Solo si el mensaje es posterior al cambio de estado: uno
     /// atrasado —ingesta tardía de un correo anterior a la resolución— no deshace lo que el Gestor CAE ya resolvió.
@@ -362,6 +376,12 @@ public class Conversacion : EntidadBase
     /// Los Participantes de <paramref name="origen"/> no se trasladan: hoy
     /// WhatsApp (el único canal que hace de origen en este flujo) nunca los
     /// puebla (§ 14, hueco ya identificado), así que no hay nada que perder.
+    ///
+    /// Los mensajes están en otra tabla. Si los que llegan son más antiguos que los de este hilo, su fila no cambia, y la de
+    /// <paramref name="origen"/> tampoco si ya estaba Cerrada. No se renueva ninguna de las dos versiones, porque haría chocar
+    /// el registro de una respuesta que el proveedor ya aceptó. El llamador bloquea la fila de <paramref name="origen"/> y lo
+    /// relee antes, para no mover mensajes que ya se llevó otra vinculación, y pide comparar las dos versiones
+    /// (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>).
     /// </summary>
     public void AbsorberMensajesDe(Conversacion origen)
     {

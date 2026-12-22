@@ -49,7 +49,7 @@ internal static class PuertaEnvioConversacion
 
     public static readonly Error CambiosSinGuardar = Error.Crear(
         "Conversacion.CambiosSinGuardar",
-        "Esta conversación tiene cambios sin guardar y el mensaje no ha salido. Recarga la página y vuelve a enviarlo.");
+        "Hay cambios sin guardar y el mensaje no ha salido. Recarga la página y vuelve a enviarlo.");
 
     public static readonly Error VinculadaAOtra = Error.Crear(
         "Conversacion.VinculadaAOtra",
@@ -72,15 +72,15 @@ internal static class PuertaEnvioConversacion
 
     /// <summary>
     /// En este orden: existe y es visible con lo guardado (un único error, para no revelar que existe), no se vinculó a
-    /// otra, el buzón o la línea de salida está en la cartera, la conversación cargada es la guardada y no tiene nada
-    /// pendiente, canal y ventana. Devuelve la conversación con la que se decide el resto del envío. Al migrar a correo la
+    /// otra, el buzón o la línea de salida está en la cartera, el circuito no tiene nada sin guardar, la conversación cargada
+    /// es la guardada, canal y ventana. Devuelve la conversación con la que se decide el resto del envío. Al migrar a correo la
     /// salida no es la conexión de la conversación: el buzón elegido se comprueba antes de enviar.
     /// </summary>
     public static async Task<Result<Conversacion>> AbrirAsync(
         IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
         Guid conversacionId, ViaEnvioConversacion via, CancellationToken cancellationToken)
     {
-        var guardada = await VisibleConLoGuardadoAsync(conversaciones, alcanceDatos, conversacionId, cancellationToken);
+        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
         if (guardada is null)
             return Result.Fallo<Conversacion>(NoEncontrada);
         if (guardada.Absorbida)
@@ -96,14 +96,15 @@ internal static class PuertaEnvioConversacion
         if (conversacion is null)
             return Result.Fallo<Conversacion>(NoEncontrada);
 
-        var momento = ComprobarCargadaYMomento(conversaciones, guardada, conversacion, via);
+        var momento = ComprobarCargadaYMomento(conversaciones.HayCambiosPendientes(), guardada, conversacion, via);
         return momento.EsFallido ? Result.Fallo<Conversacion>(momento.Error) : Result.Exito(conversacion);
     }
 
     /// <summary>
     /// La misma decisión otra vez, justo antes de llamar al proveedor: todo lo de <see cref="AbrirAsync"/> con lo guardado y
     /// con la autorización recalculada, el recordatorio (si lo que sale es uno) sigue vigente y la conexión
-    /// <paramref name="conexionId"/>, por la que sale, sigue operativa.
+    /// <paramref name="conexionId"/>, por la que sale, sigue operativa. Tampoco aquí admite nada sin guardar: el envío guarda la
+    /// credencial que renueva al pedir el token (<see cref="AccesoGraphService.ObtenerAccessTokenVigenteYGuardarAsync"/>).
     /// </summary>
     public static async Task<Result> ComprobarAntesDeEnviarAsync(
         IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
@@ -114,7 +115,7 @@ internal static class PuertaEnvioConversacion
         memorias.Descartar();
         using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
 
-        var guardada = await VisibleConLoGuardadoAsync(conversaciones, alcanceDatos, conversacion.Id, cancellationToken);
+        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacion.Id, cancellationToken);
         if (guardada is null)
             return Result.Fallo(NoEncontrada);
         if (guardada.Absorbida)
@@ -127,7 +128,7 @@ internal static class PuertaEnvioConversacion
         if (recordatorio is not null && !recordatorio.SigueVigentePara(guardada.Estado, guardada.EstadoDesdeUtc))
             return Result.Fallo(AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica);
 
-        var momento = ComprobarCargadaYMomento(conversaciones, guardada, conversacion, via);
+        var momento = ComprobarCargadaYMomento(conversaciones.HayCambiosPendientes(), guardada, conversacion, via);
         if (momento.EsFallido)
             return momento;
 
@@ -138,16 +139,6 @@ internal static class PuertaEnvioConversacion
 
     public static readonly Error LineaNoDisponible = Error.Crear(
         "ConversacionWhatsApp.LineaNoDisponible", "La línea de WhatsApp de esta conversación no está disponible.");
-
-    private static async Task<AnclaGuardadaConversacion?> VisibleConLoGuardadoAsync(
-        IConversacionRepository conversaciones, IAlcanceDatosService alcanceDatos, Guid conversacionId, CancellationToken cancellationToken)
-    {
-        var guardada = await conversaciones.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
-        return guardada is not null && await alcanceDatos.ConversacionVisibleAsync(
-            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
-            ? guardada
-            : null;
-    }
 
     /// <summary>
     /// El buzón o la línea de salida está en la cartera de quien envía. Al migrar a correo, además, el buzón que se eligió
@@ -173,11 +164,12 @@ internal static class PuertaEnvioConversacion
     }
 
     private static Result ComprobarCargadaYMomento(
-        IConversacionRepository conversaciones, AnclaGuardadaConversacion guardada, Conversacion conversacion, ViaEnvioConversacion via)
+        bool hayCambiosAjenos, AnclaGuardadaConversacion guardada, Conversacion conversacion, ViaEnvioConversacion via)
     {
-        // Lo pendiente del circuito no se relee, para no perderlo, y tampoco se envía con ello: el guardado que registra el
-        // mensaje, o el que aprueba el recordatorio, lo volcaría sin que nadie lo hubiera decidido.
-        if (conversaciones.TieneCambiosPendientes(conversacion.Id))
+        // Lo pendiente del circuito, en esta conversación o en cualquier otra cosa, no se relee, para no perderlo, y tampoco se
+        // envía con ello: el guardado que registra el mensaje, o el que aprueba el recordatorio, lo volcaría sin que nadie lo
+        // hubiera decidido.
+        if (hayCambiosAjenos)
             return Result.Fallo(CambiosSinGuardar);
 
         // Alguien la guardó después de cargarla: el mensaje se habría decidido sin verlo y su registro chocaría con el token

@@ -340,6 +340,30 @@
   <data name="TarjetaCarpeta" xml:space="preserve">
     <value>Carpeta de documentació</value>
   </data>
+  <data name="CredencialDireccionOcultaAyuda" xml:space="preserve">
+    <value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya. Es conserva si no n'escrius una altra ni la treus; per veure-la, copia-la.</value>
+  </data>
+  <data name="CredencialQuitarDireccion" xml:space="preserve">
+    <value>Treure l'adreça desada</value>
+  </data>
+  <data name="CredencialCopiarUrlGuardada" xml:space="preserve">
+    <value>la URL desada</value>
+  </data>
+  <data name="CredencialSinDireccion" xml:space="preserve">
+    <value>No hi ha cap adreça desada.</value>
+  </data>
+  <data name="CredencialDireccionRechazada" xml:space="preserve">
+    <value>L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.</value>
+  </data>
+  <data name="CredencialRevisaDatos" xml:space="preserve">
+    <value>Revisa les dades de les credencials.</value>
+  </data>
+  <data name="CredencialErrorConMotivo" xml:space="preserve">
+    <value>No hem pogut desar les credencials de {0}. {1}</value>
+  </data>
+  <data name="CarpetaDireccionOculta" xml:space="preserve">
+    <value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya.</value>
+  </data>
   <data name="AbrirCarpeta" xml:space="preserve">
     <value>Obrir</value>
   </data>

@@ -38,7 +38,7 @@ public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<R
 /// soportadas en v1 → el envío libre se bloquea en servidor, no solo en la
 /// UI), envía texto plano por la línea de la conversación y solo persiste
 /// el mensaje si Meta lo aceptó (sin mensajes fantasma, mismo criterio que
-/// el handler de correo). El wamid devuelto se guarda como MensajeExternoId
+/// el handler de correo). El wamid devuelto, si lo hay, se guarda como MensajeExternoId
 /// para casar los statuses (delivered/read/failed) posteriores.
 ///
 /// Envío real y registro local no comparten transacción (auditoría módulo

@@ -58,6 +58,23 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
+    /// <summary>Un fallo aquí dejaría el texto listo para mandarse otra vez, y Meta ya lo aceptó.</summary>
+    [Fact]
+    public async Task Un_envio_aceptado_sin_identificador_queda_registrado_como_enviado()
+    {
+        var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
+        _whatsApp.SinWamid = true;
+
+        var resultado = await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var saliente = conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente);
+        saliente.MensajeExternoId.Should().BeNull();
+        saliente.EstadoEntrega.Should().Be(EstadoEntregaMensaje.Enviado);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
     [Fact]
     public async Task Bloquea_el_envio_fuera_de_la_ventana_de_24_horas_sin_llamar_a_meta()
     {

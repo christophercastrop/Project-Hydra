@@ -147,7 +147,7 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         var unidad = new UnidadQueAntesDeGuardar(primero, () => Resolver(segundo).Handle(
             new ResolverRespuestaSugeridaCommand(_sugerenciaPropia, AccionRespuestaSugerida.Descartar), CancellationToken.None));
         var handler = new ResolverRespuestaSugeridaCommandHandler(
-            primero, new RespuestaSugeridaRepository(primero), Alcance(primero), Usuario(), unidad);
+            new ConversacionRepository(primero), new RespuestaSugeridaRepository(primero), Alcance(primero), Usuario(), unidad);
 
         var confirmar = () => handler.Handle(
             new ResolverRespuestaSugeridaCommand(_sugerenciaPropia, AccionRespuestaSugerida.Confirmar), CancellationToken.None);
@@ -367,17 +367,23 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
     {
         var alcance = Alcance(runtime);
         return new GenerarRespuestaSugeridaCommandHandler(
-            runtime, new RespuestaSugeridaRepository(runtime),
+            runtime, new ConversacionRepository(runtime), new RespuestaSugeridaRepository(runtime),
             new RellenoMacroRespuesta(runtime, runtime, runtime, runtime, runtime, PendientesDeReclamacionFabrica.Crear(runtime, alcance), alcance),
             redaccion ?? new RedaccionFija(), new InstruccionHabilitada(), _tenantDeLaPeticion, alcance, Usuario(),
             new TransaccionDeComando(runtime), runtime, runtime);
     }
 
     private ResolverRespuestaSugeridaCommandHandler Resolver(CaeManagerDbContext runtime) => new(
-        runtime, new RespuestaSugeridaRepository(runtime), Alcance(runtime), Usuario(), runtime);
+        new ConversacionRepository(runtime), new RespuestaSugeridaRepository(runtime), Alcance(runtime), Usuario(), runtime);
 
-    private ObtenerRespuestaSugeridaQueryHandler Obtener(CaeManagerDbContext runtime) => new(
-        runtime, Alcance(runtime), PoliticaNotaInternaPruebas.Con(Roles.Administrador), new SesionPrivilegiadaAusente());
+    private ObtenerRespuestaSugeridaQueryHandler Obtener(CaeManagerDbContext runtime)
+    {
+        var alcance = Alcance(runtime);
+        var sesion = new SesionPrivilegiadaAusente();
+        return new ObtenerRespuestaSugeridaQueryHandler(
+            runtime, alcance, PoliticaNotaInternaPruebas.Con(Roles.Administrador), sesion,
+            new LecturaConVisibilidad(runtime, alcance, [], sesion, sesion));
+    }
 
     private CurrentUserServiceFalso Usuario() => new(_usuarioId, Roles.Administrador, tenantOrigenId: _tenantSesion);
 
@@ -518,8 +524,10 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         public Guid? SesionPrivilegiadaIdSeleccionada => null;
     }
 
-    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
+    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual, ICoordenadaSesionPrivilegiada
     {
+        public bool HaySeleccionada => false;
+
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<SesionPrivilegiadaActiva?>(null);
 

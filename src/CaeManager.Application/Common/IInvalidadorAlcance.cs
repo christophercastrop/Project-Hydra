@@ -20,7 +20,8 @@ namespace CaeManager.Application.Common;
 /// ReactivarAsignacion, GenerarDocumentoIndividual y CrearVisita con AsignarYCrearGestiones, que lo hace en
 /// AltaDeVisitaConAsignaciones; EjecutarImportacion sigue pendiente, issue #2118), para no
 /// decidir con el alcance de antes de esperarlo. Y <c>CrearTipoDocumento</c>, que vuelve a comprobar el rol antes de guardar. Y <see cref="MemoriasDeAutorizacion"/>,
-/// con las que los envíos de Comunicaciones vuelven a autorizar justo antes de llamar al proveedor. Solo la
+/// con las que los envíos de Comunicaciones vuelven a autorizar justo antes de llamar al proveedor, y el paquete
+/// documental de una Visita antes de armarlo y de adjuntarlo. Solo la
 /// memoización de esta instancia: no toca el ámbito de Tenant, la cartera ni la autorización.
 /// </summary>
 public interface IInvalidadorAlcance

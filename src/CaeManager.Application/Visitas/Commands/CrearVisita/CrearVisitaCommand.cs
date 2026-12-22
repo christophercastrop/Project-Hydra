@@ -79,6 +79,12 @@ public class CrearVisitaCommandHandler(
     IAltaDeVisitaConAsignaciones? altaConAsignaciones = null)
     : IRequestHandler<CrearVisitaCommand, Result<Guid>>
 {
+    /// <summary>
+    /// Con lo guardado, la Conversación de la sugerencia ya no es la que se autorizó o quien crea la Visita ya no la alcanza, o
+    /// solo la alcanza ahora, o tiene cambios sin guardar en el propio circuito: no se ha creado nada.
+    /// </summary>
+    public const string CodigoConversacionCambiada = "Visita.ConversacionCambiada";
+
     public async Task<Result<Guid>> Handle(CrearVisitaCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
@@ -118,7 +124,7 @@ public class CrearVisitaCommandHandler(
                 AltaDeVisitaConAsignaciones.CodigoSinAutoridad, "No puedes dar de alta a estos trabajadores en este centro."));
 
         Visita? visita = null;
-        Guid? conversacionParaPaquete = null;
+        DestinoPaqueteVisita? destinoDelPaquete = null;
 
         if (request.AsignarYCrearGestiones)
         {
@@ -135,7 +141,7 @@ public class CrearVisitaCommandHandler(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return await DespuesDeGuardarAsync(visita!, conversacionParaPaquete, cancellationToken);
+        return await DespuesDeGuardarAsync(visita!, destinoDelPaquete, cancellationToken);
 
         // Solo con AsignarYCrearGestiones, bajo el candado: lo comprobado arriba no vale (ISerializacionAltasAcreditacionEmpresa),
         // la Asignación de Cartera pudo revocarse mientras se esperaba. Se relee con la misma regla y la misma respuesta que
@@ -155,19 +161,26 @@ public class CrearVisitaCommandHandler(
 
         // Agrega la Visita, sus Trabajadores y lo que resuelve de la sugerencia, sin guardar. Con AsignarYCrearGestiones corre
         // dentro de la operación serializada de IAltaDeVisitaConAsignaciones, que puede reintentarse con el contexto vacío: por
-        // eso la sugerencia se carga aquí dentro y no antes.
+        // eso la sugerencia se carga aquí dentro y no antes, y el destino del paquete se vuelve a fijar con ella.
         async Task<Result<VisitaAgregada>> AgregarVisitaAsync(CancellationToken ct)
         {
-            conversacionParaPaquete = null;
+            destinoDelPaquete = null;
 
             // Asignación de Cartera de la sugerencia: solo cuenta si quien mira alcanza la Conversación
             // del mensaje que la originó, el mismo criterio con el que ObtenerConversacionPorIdQuery la
             // enseña. Fuera de alcance se trata igual que un Id que no existe: la Visita nace, pero la
             // sugerencia de otra cartera no se resuelve, su Conversación no se enlaza y no se le envía
-            // ningún paquete documental.
-            var sugerencia = request.SugerenciaVisitaCorreoId is { } sugerenciaId
-                ? await ObtenerSugerenciaDentroDeAlcanceAsync(sugerenciaId, ct)
-                : null;
+            // ningún paquete documental. En cambio, si la alcanzaba y con lo guardado ya no es la que se autorizó,
+            // o si solo la alcanza con lo guardado, no se crea nada: una Visita sin su sugerencia la dejaría pendiente, y confirmarla otra vez crearía la segunda.
+            SugerenciaVisitaCorreo? sugerencia = null;
+            DestinoPaqueteVisita? destinoAutorizado = null;
+            if (request.SugerenciaVisitaCorreoId is { } sugerenciaId)
+            {
+                var obtenida = await ObtenerSugerenciaDentroDeAlcanceAsync(sugerenciaId, ct);
+                if (obtenida.EsFallido)
+                    return Result.Fallo<VisitaAgregada>(obtenida.Error);
+                (sugerencia, destinoAutorizado) = obtenida.Valor;
+            }
 
             // El origen sale del canal del mensaje del que nació la sugerencia, no de que exista una:
             // una sugerencia detectada por WhatsApp crea una Visita de origen WhatsApp.
@@ -203,16 +216,13 @@ public class CrearVisitaCommandHandler(
                 sugerencia.Resolver(
                     huboEdicion ? ResolucionSugerencia.ConfirmadaConEdicion : ResolucionSugerencia.Confirmada,
                     await currentUserService.ObtenerUsuarioActualIdAsync());
-                conversacionParaPaquete = await comunicacionesContext.Mensajes
-                    .Where(m => m.Id == sugerencia.MensajeId)
-                    .Select(m => (Guid?)m.ConversacionId)
-                    .FirstOrDefaultAsync(ct);
+                destinoDelPaquete = destinoAutorizado;
 
                 // Instante que el cliente considera "yo avisé": el primer mensaje entrante
                 // del hilo, no el mensaje del que la IA sacó la sugerencia — si el hilo
                 // arrancó pidiendo la visita y luego hubo idas y venidas, el margen se
                 // cuenta desde el principio, a favor del cliente.
-                if (conversacionParaPaquete is { } conversacionOrigenId)
+                if (destinoDelPaquete is { ConversacionId: var conversacionOrigenId })
                 {
                     var solicitudUtc = await comunicacionesContext.Mensajes
                         .Where(m => m.ConversacionId == conversacionOrigenId && m.Direccion == DireccionMensaje.Entrante)
@@ -232,7 +242,7 @@ public class CrearVisitaCommandHandler(
     }
 
     private async Task<Result<Guid>> DespuesDeGuardarAsync(
-        Visita visita, Guid? conversacionParaPaquete, CancellationToken cancellationToken)
+        Visita visita, DestinoPaqueteVisita? destinoDelPaquete, CancellationToken cancellationToken)
     {
         // Una visita puede nacer ya con todo el papeleo en regla — si es así, el
         // expediente se sella aquí mismo y la antelación efectiva coincide con la nominal.
@@ -250,13 +260,13 @@ public class CrearVisitaCommandHandler(
         // Mejor esfuerzo, en una segunda operación separada: un fallo
         // generando el paquete documental (storage inconsistente, hilo
         // borrado entre medias) no debe deshacer la Visita ya creada, que es
-        // el resultado principal de este Command.
-        if (conversacionParaPaquete is { } conversacionId)
+        // el resultado principal de este Command. El servicio guarda por su cuenta
+        // y no adjunta nada si lo guardado ya no es el destino que se autorizó.
+        if (destinoDelPaquete is { } destino)
         {
             try
             {
-                await paqueteDocumental.GenerarYEnviarAsync(visita.Id, conversacionId, cancellationToken);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                await paqueteDocumental.GenerarYEnviarAsync(visita.Id, destino, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -268,9 +278,22 @@ public class CrearVisitaCommandHandler(
             // Publicado DESPUÉS del commit (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md
             // § 6.5): un evento sobre una Visita que todavía no existe en la
             // base de datos rompería al suscriptor que escribe el timeline.
+            // Se vuelve a decidir aquí: la Conversación pudo reasignarse o vincularse a otra mientras se guardaba la Visita o
+            // se armaba el paquete, y el evento quedaría en un hilo que ya no es el autorizado. La versión se lee antes de
+            // decidir y viaja con el evento: si la reasignan después de decidir, quien lo escribe lo detecta al guardar.
             try
             {
-                await publisher.Publish(new VisitaCreadaEvent(conversacionId, visita.Id), cancellationToken);
+                var version = await comunicacionesContext.Conversaciones
+                    .Where(c => c.Id == destino.ConversacionId)
+                    .Select(c => (Guid?)c.Version)
+                    .FirstOrDefaultAsync(cancellationToken);
+                var motivo = await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken);
+                if (version is not { } autorizada || motivo is not null)
+                    logger.LogWarning(
+                        "Visita {VisitaId}: no se registra el evento de timeline en la conversación {ConversacionId}: {Motivo}.",
+                        visita.Id, destino.ConversacionId, motivo ?? "no existe");
+                else
+                    await publisher.Publish(new VisitaCreadaEvent(destino.ConversacionId, visita.Id, autorizada), cancellationToken);
             }
             catch (Exception ex)
             {
@@ -283,18 +306,81 @@ public class CrearVisitaCommandHandler(
         return Result.Exito(visita.Id);
     }
 
-    private async Task<SugerenciaVisitaCorreo?> ObtenerSugerenciaDentroDeAlcanceAsync(Guid sugerenciaId, CancellationToken cancellationToken)
+    /// <summary>
+    /// La sugerencia, si quien crea la Visita alcanza la Conversación de su mensaje, y el destino del paquete que con ello
+    /// queda autorizado. Los dos salen de UNA lectura: el destino es el de la misma instancia que se autoriza. Si el circuito
+    /// ya la tenía cargada, EF devuelve esa instancia, quizá desfasada; no se sustituye por lo guardado, porque entonces una
+    /// reasignación ya hecha pasaría por autorizada. Por eso, antes de devolverla para resolverla, el destino se compara con lo
+    /// guardado (<see cref="IPaqueteDocumentalVisitaService.MotivoParaNoUsarDestinoAsync"/>): si difiere, falla con
+    /// <see cref="CodigoConversacionCambiada"/> y quien llama no crea la Visita. Esa comprobación deja cargado lo guardado: otro
+    /// intento desde el mismo circuito decide con la Conversación actual, y la resuelve o, si ya no se alcanza, crea la Visita
+    /// sin sugerencia. Si con lo cargado no se alcanzaba, se mira otra vez con lo actual: si ahora sí, falla igual, porque la
+    /// Visita nacería dejando pendiente una sugerencia que quien la crea podría volver a confirmar; si tampoco, no hay
+    /// sugerencia ni destino, y la Visita nace sin ella. Una reasignación entre esta comprobación y el guardado de la
+    /// Visita no se detecta aquí: la sugerencia queda resuelta, y sin paquete ni evento.
+    /// </summary>
+    private async Task<Result<(SugerenciaVisitaCorreo? Sugerencia, DestinoPaqueteVisita? Destino)>> ObtenerSugerenciaDentroDeAlcanceAsync(
+        Guid sugerenciaId, CancellationToken cancellationToken)
     {
         var mensajeId = await comunicacionesContext.SugerenciasVisitaCorreo
             .Where(s => s.Id == sugerenciaId)
             .Select(s => (Guid?)s.MensajeId)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (mensajeId is not { } id || !await alcanceDatos.MensajeVisibleAsync(comunicacionesContext, id, cancellationToken))
-            return null;
+        if (mensajeId is not { } id)
+            return SinSugerencia();
 
-        return await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
+        // Se autoriza la copia, no la instancia rastreada: lo que se devuelve es exactamente lo que se autorizó.
+        if (await LeerDestinoAsync(id, cancellationToken) is not { } destino)
+            return SinSugerencia();
+        var alcanzada = await AlcanzaAsync(destino, cancellationToken);
+
+        // La comprobación va la última, lo más cerca posible de resolver la sugerencia.
+        var sugerencia = await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
+        if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+        {
+            logger.LogWarning(
+                "La sugerencia de visita {SugerenciaId} no se resuelve ni se envía el paquete documental a su conversación {ConversacionId}: {Motivo}.",
+                sugerenciaId, destino.ConversacionId, motivo);
+            if (alcanzada)
+                return NoCrear();
+        }
+        else if (alcanzada)
+            return Result.Exito<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)>((sugerencia, destino));
+
+        // No la alcanzaba. La comprobación ha recalculado el alcance y ha cargado lo guardado: se mira si ahora sí.
+        return await LeerDestinoAsync(id, cancellationToken) is { } actual && await AlcanzaAsync(actual, cancellationToken)
+            ? NoCrear()
+            : SinSugerencia();
+
+        static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)> NoCrear() =>
+            Result.Fallo<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)>(ConversacionCambiada);
+
+        static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)> SinSugerencia() =>
+            Result.Exito<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)>((null, null));
     }
+
+    /// <summary>El destino según la Conversación que hoy tiene el mensaje, con los datos de la instancia cargada si la hay.</summary>
+    private async Task<DestinoPaqueteVisita?> LeerDestinoAsync(Guid mensajeId, CancellationToken cancellationToken)
+    {
+        var conversacion = await (
+            from mensaje in comunicacionesContext.Mensajes
+            where mensaje.Id == mensajeId
+            join c in comunicacionesContext.Conversaciones on mensaje.ConversacionId equals c.Id
+            select c)
+            .FirstOrDefaultAsync(cancellationToken);
+        return conversacion is null ? null : DestinoPaqueteVisita.De(conversacion, mensajeId);
+    }
+
+    private Task<bool> AlcanzaAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken) =>
+        alcanceDatos.ConversacionVisibleAsync(
+            destino.ClienteEmpresarialId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken);
+
+    // Recargar es para el único motivo que puede repetirse: cambios sin guardar de esa Conversación en el propio circuito.
+    private static readonly Error ConversacionCambiada = Error.Crear(
+        CodigoConversacionCambiada,
+        "No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar. " +
+        "Si vuelves a ver este aviso, recarga la página.");
 
     private static Result<Guid> CentroNoEncontrado() =>
         Result.Fallo<Guid>(Error.Crear("Visita.CentroNoEncontrado", "No encontramos este centro."));
