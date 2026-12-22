@@ -6,9 +6,9 @@ namespace CaeManager.Infrastructure.Integraciones;
 
 /// <summary>
 /// Regla de reintento de los clientes que entregan mensajes (Microsoft Graph y
-/// WhatsApp Cloud API): un <c>POST</c> no se repite si el proveedor pudo haberlo
-/// aceptado, porque el destinatario recibiría el mensaje dos veces. Ninguno de
-/// los dos ofrece idempotencia en estos endpoints.
+/// WhatsApp Cloud API): esta capa no repite un <c>POST</c> si el proveedor pudo
+/// haberlo aceptado, porque el destinatario recibiría el mensaje dos veces.
+/// Tampoco el alta de una suscripción, que quedaría duplicada.
 ///
 /// La regla restringe la predeterminada de la biblioteca, no la sustituye: solo
 /// puede quitar reintentos, nunca añadirlos. Un <c>POST</c> nuevo a cualquiera

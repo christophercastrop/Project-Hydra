@@ -83,18 +83,20 @@ public class ReintentosDeEnvioHttpTests
     }
 
     [Theory]
-    [InlineData(Envio.RespuestaGraph, false)]
-    [InlineData(Envio.TextoWhatsApp, false)]
-    [InlineData(Envio.RespuestaGraph, true)]
-    [InlineData(Envio.TextoWhatsApp, true)]
-    public async Task Un_envio_que_el_proveedor_no_llego_a_procesar_se_reintenta(Envio envio, bool falloDeConexion)
+    [InlineData(Envio.RespuestaGraph, null)]
+    [InlineData(Envio.TextoWhatsApp, null)]
+    [InlineData(Envio.RespuestaGraph, HttpRequestError.ConnectionError)]
+    [InlineData(Envio.TextoWhatsApp, HttpRequestError.ConnectionError)]
+    [InlineData(Envio.RespuestaGraph, HttpRequestError.NameResolutionError)]
+    [InlineData(Envio.RespuestaGraph, HttpRequestError.SecureConnectionError)]
+    public async Task Un_envio_que_el_proveedor_no_llego_a_procesar_se_reintenta(Envio envio, HttpRequestError? falloPrevio)
     {
         var red = new Red((peticion, numero, _) =>
         {
             if (numero > 1)
                 return Task.FromResult(Correcta(peticion));
-            if (falloDeConexion)
-                throw new HttpRequestException(HttpRequestError.ConnectionError);
+            if (falloPrevio is { } fallo)
+                throw new HttpRequestException(fallo);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
         });
         await using var servicios = Componer(red);
@@ -125,6 +127,27 @@ public class ReintentosDeEnvioHttpTests
         await servicios.GetRequiredService<IWhatsAppCloudApiClient>().DescargarMediaAsync(Token, "media-1", CancellationToken.None);
 
         red.Peticiones.Should().HaveCount(3).And.OnlyContain(p => p.Metodo == HttpMethod.Get);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renovar_o_eliminar_una_suscripcion_conserva_su_reintento(bool renovar)
+    {
+        var red = new Red((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        }));
+        await using var servicios = Componer(red);
+        var graph = servicios.GetRequiredService<Microsoft365GraphClient>();
+
+        if (renovar)
+            await graph.RenovarSuscripcionAsync(Token, "suscripcion-1", CancellationToken.None);
+        else
+            await graph.EliminarSuscripcionAsync(Token, "suscripcion-1", CancellationToken.None);
+
+        red.Peticiones.Should().HaveCount(3)
+            .And.OnlyContain(p => p.Metodo == (renovar ? HttpMethod.Patch : HttpMethod.Delete));
     }
 
     [Fact]

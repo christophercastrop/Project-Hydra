@@ -1374,7 +1374,7 @@ public static class InfrastructureServiceCollectionExtensions
 
     /// <summary>
     /// <see cref="AplicarResilienciaHttp"/> para los clientes que envían mensajes: mismos timeouts y circuit
-    /// breaker, y las lecturas se reintentan igual; un envío no (ver <see cref="Integraciones.ReintentoSinRepetirEnvios"/>).
+    /// breaker, y las lecturas se reintentan igual; un POST, solo si no llegó a procesarse (ver <see cref="Integraciones.ReintentoSinRepetirEnvios"/>).
     /// </summary>
     private static IHttpStandardResiliencePipelineBuilder AplicarResilienciaHttpSinRepetirEnvios(
         this IHttpClientBuilder constructor, TimeSpan timeoutPorIntento) =>
