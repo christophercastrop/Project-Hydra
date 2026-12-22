@@ -15,7 +15,7 @@ namespace CaeManager.Architecture.Tests;
 /// <para>
 /// Cuenta toda llamada a <c>ConversacionVisibleAsync</c> o <c>AdjuntoAlcanzableAsync</c> de Application que recibe una
 /// <see cref="Conversacion"/> o un miembro suyo, salvo si la variable de la que sale se inicializa con
-/// <c>AsNoTracking()</c>. No ve las anclas copiadas antes a otra variable ni el criterio aplicado sin esas llamadas.
+/// <c>AsNoTracking()</c> en la propia consulta, no en una subconsulta. No ve las anclas copiadas antes a otra variable ni el criterio aplicado sin esas llamadas.
 /// </para>
 /// </summary>
 public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
@@ -87,11 +87,15 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
                     _ = ConversacionVisibleAsync(limpia!);
                     var ancla = await hilos.Select(h => new { h.ClienteId, h.EmpresaId }).FirstOrDefaultAsync();
                     _ = ConversacionVisibleAsync(ancla!.ClienteId, ancla.EmpresaId);
+                    var subconsulta = await hilos.FirstOrDefaultAsync(h => hilos.AsNoTracking().Any(o => o.Id == h.Id));
+                    _ = ConversacionVisibleAsync(subconsulta!);                                  // cuenta
+                    var unida = await (from h in hilos.AsNoTracking() select new { Hilo = h }).FirstOrDefaultAsync();
+                    _ = ConversacionVisibleAsync(unida!.Hilo);
                 }
             }
             """;
 
-        Medir([CSharpSyntaxTree.ParseText(codigo, path: "Sonda.cs")]).Select(x => x.Linea).Should().Equal(13, 14, 16, 17);
+        Medir([CSharpSyntaxTree.ParseText(codigo, path: "Sonda.cs")]).Select(x => x.Linea).Should().Equal(13, 14, 16, 17, 23);
     }
 
     private static List<(string Fichero, int Linea)> Medir(IReadOnlyList<SyntaxTree> arboles)
@@ -129,8 +133,21 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
         if (origen is IParameterSymbol { ContainingSymbol: IMethodSymbol metodo } && Decisiones.Contains(metodo.Name)) return false;
 
         return origen?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: { } valor }
-            || !valor.DescendantNodes().OfType<IdentifierNameSyntax>().Any(i => i.Identifier.Text == "AsNoTracking");
+            || !SinRastreo(valor);
     }
+
+    /// <summary>Si la consulta lleva <c>AsNoTracking()</c> en su cadena o en una de sus fuentes; en EF vale para toda ella.</summary>
+    private static bool SinRastreo(ExpressionSyntax consulta) => consulta switch
+    {
+        AwaitExpressionSyntax espera => SinRastreo(espera.Expression),
+        ParenthesizedExpressionSyntax parentesis => SinRastreo(parentesis.Expression),
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax acceso } =>
+            acceso.Name.Identifier.Text == "AsNoTracking" || SinRastreo(acceso.Expression),
+        QueryExpressionSyntax q => SinRastreo(q.FromClause.Expression) || q.Body.Clauses.Any(c =>
+            c is JoinClauseSyntax union && SinRastreo(union.InExpression)
+            || c is FromClauseSyntax otra && SinRastreo(otra.Expression)),
+        _ => false
+    };
 
     private static string Raiz()
     {
