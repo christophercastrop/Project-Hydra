@@ -274,7 +274,7 @@ public class ReclamacionesTabTests : BunitContext
             await AbrirComponerAsync(cut);
             await BotonPorTexto(cut, $"Enviar reclamación ({lote.Documentos.Count})").ClickAsync(new MouseEventArgs());
             await BotonPorTexto(cut, "Confirmar y enviar").ClickAsync(new MouseEventArgs());
-            mediador.Enviadas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().HaveCount(2, "el lote dice cuándo se reclamó por última vez");
+            mediador.Enviadas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().ContainSingle("recargarlos perdería la selección");
             await BotonPorTexto(cut, "Enviadas").ClickAsync(new MouseEventArgs());
         }
         else
@@ -292,26 +292,39 @@ public class ReclamacionesTabTests : BunitContext
         mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle();
     }
 
-    /// <summary>Son dos cargas seguidas: la segunda no puede leer el token de una pestaña que se retiró durante la primera.</summary>
+    /// <summary>
+    /// El aviso puede pedir que se repita, y solo se reconoce como la misma reclamación si lleva los mismos documentos y
+    /// contactos. Recargar los lotes los marcaba todos otra vez: el reintento mandaba otro correo, también a quien se había desmarcado.
+    /// </summary>
     [Fact]
-    public async Task Retirar_la_pestana_mientras_se_recarga_el_historial_tras_enviar_no_lanza_ni_pide_los_lotes()
+    public async Task Tras_un_fallo_de_registro_repetir_la_reclamacion_nueva_manda_la_misma_seleccion()
     {
-        var lote = LoteConTodoPreseleccionado("Arcos SPA");
-        var retenida = new TaskCompletionSource<object?>();
+        var completo = LoteConTodoPreseleccionado("Arcos SPA");
+        var lote = completo with
+        {
+            Documentos = [.. completo.Documentos, completo.Documentos[0] with { DocumentoId = Guid.NewGuid(), TipoDocumentoNombre = "Formación PRL" }],
+            Destinatarios = [.. completo.Destinatarios!, new DestinatarioAgendaDto(Guid.NewGuid(), "Luis Prats", "luis@arcos.example", ["RLC/TC1"])]
+        };
         var mediador = new MediadorControlado { Lotes = _ => [lote], AlEnviar = _ => FalloDeRegistro() };
         var (cut, _) = Renderizar(mediador);
         await AbrirComponerAsync(cut);
-        mediador.Interceptar = p => p is ObtenerReclamacionesEnviadasQuery ? retenida.Task : null;
-        await BotonPorTexto(cut, $"Enviar reclamación ({lote.Documentos.Count})").ClickAsync(new MouseEventArgs());
-        var envio = BotonPorTexto(cut, "Confirmar y enviar").ClickAsync(new MouseEventArgs());
-        envio.IsCompleted.Should().BeFalse("control: la recarga del historial sigue en vuelo");
+        await cut.Find("input[aria-label*='Formación PRL']").ChangeAsync(new ChangeEventArgs { Value = false });
+        await cut.FindAll(".reclamacion-destinatarios label").Single(l => l.TextContent.Contains("luis@arcos.example"))
+            .QuerySelector("input")!.ChangeAsync(new ChangeEventArgs { Value = false });
 
-        await cut.InvokeAsync(cut.Instance.Dispose);
-        await cut.InvokeAsync(() => retenida.SetResult(new ResultadoPaginado<ReclamacionEnviadaDto>([], 0, 1, 20)));
+        for (var vez = 0; vez < 2; vez++)
+        {
+            await cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Enviar reclamación (", StringComparison.Ordinal))
+                .ClickAsync(new MouseEventArgs());
+            await BotonPorTexto(cut, "Confirmar y enviar").ClickAsync(new MouseEventArgs());
+        }
 
-        var terminar = () => envio;
-        await terminar.Should().NotThrowAsync();
-        mediador.Enviadas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().ContainSingle();
+        var enviados = mediador.Enviadas.OfType<EnviarReclamacionCommand>().ToList();
+        enviados.Should().HaveCount(2);
+        enviados[0].DocumentoIds.Should().Equal([lote.Documentos[0].DocumentoId], "control: el otro se desmarcó");
+        enviados[0].ContactoIdsSeleccionados.Should().Equal([lote.Destinatarios![0].ContactoId], "control: el otro se desmarcó");
+        enviados[1].DocumentoIds.Should().Equal(enviados[0].DocumentoIds);
+        enviados[1].ContactoIdsSeleccionados.Should().Equal(enviados[0].ContactoIdsSeleccionados);
     }
 
     private static Result<EnvioReclamacionResultado> FalloDeRegistro() => Result.Fallo<EnvioReclamacionResultado>(Error.Crear(

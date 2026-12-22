@@ -797,11 +797,10 @@ else
                     await CargarAsync();
                 else if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoRegistroFallido)
                 {
-                    // Volver a «Enviadas» no la recarga: se deja al día aquí, por lo mismo que en ReclamarDeNuevoAsync. Una
-                    // carga tras otra, porque comparten la base; y entre las dos la pestaña pudo desecharse, y con ella el token.
+                    // Volver a «Enviadas» no la recarga: se deja al día aquí, por lo mismo que en ReclamarDeNuevoAsync. Los lotes
+                    // no: recargarlos marca otra vez todos los documentos y contactos, y con otra selección el reintento que
+                    // pide el aviso no se reconoce como tal y manda el correo de nuevo, también a quien se había desmarcado.
                     await CambiarPaginaHistorialAsync(1);
-                    if (!_desechado)
-                        await CargarAsync();
                 }
                 return;
             }
