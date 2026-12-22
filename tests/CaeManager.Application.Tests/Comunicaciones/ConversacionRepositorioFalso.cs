@@ -44,8 +44,12 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     /// </summary>
     public HashSet<Guid> ConCambiosPendientes { get; } = [];
 
+    /// <summary>Se invoca antes de cada relectura por Id: permite que otra persona cambie la «base» entre buscar el hilo y releerlo.</summary>
+    public Action<Guid>? AlReleer { get; set; }
+
     public Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        AlReleer?.Invoke(id);
         if (!ConCambiosPendientes.Contains(id))
             _rastreadas.Remove(id);
         return ObtenerPorIdAsync(id, cancellationToken);

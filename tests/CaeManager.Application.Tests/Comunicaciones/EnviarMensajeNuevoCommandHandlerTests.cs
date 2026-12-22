@@ -117,6 +117,63 @@ public class EnviarMensajeNuevoCommandHandlerTests
         cargada.Mensajes.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Otra persona cierra el hilo entre buscarlo y releerlo, con el correo ya enviado: el mensaje va a la continuación o, si aún
+    /// no hay, a una conversación nueva enlazada; nunca al historial cerrado.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_cierran_el_hilo_mientras_se_relee_el_mensaje_no_se_escribe_en_el_cerrado(bool conContinuacion)
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        var (handler, conversaciones, _) = CrearHandler(conexion);
+        var cerrada = new Conversacion("Bienvenida");
+        cerrada.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        conversaciones.Agregar(cerrada);
+        Conversacion? continuacion = null;
+        conversaciones.AlReleer = _ =>
+        {
+            if (cerrada.Estado == EstadoConversacion.Cerrada)
+                return;
+            cerrada.CambiarEstado(EstadoConversacion.Cerrada);
+            if (conContinuacion)
+                conversaciones.Agregar(continuacion = Conversacion.ContinuarCorreo(cerrada, "Bienvenida"));
+        };
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        cerrada.Mensajes.Should().BeEmpty();
+        var destino = conversaciones.Conversaciones.Should().ContainSingle(c => c.Id != cerrada.Id).Subject;
+        resultado.Valor.Should().Be(destino.Id);
+        destino.Mensajes.Should().ContainSingle();
+        destino.ConversacionAnteriorId.Should().Be(cerrada.Id);
+        if (conContinuacion)
+            destino.Should().BeSameAs(continuacion);
+    }
+
+    /// <summary>El caso inverso: reabren el hilo cerrado entre buscarlo y releerlo, y el mensaje se suma a él.</summary>
+    [Fact]
+    public async Task Si_reabren_el_hilo_cerrado_mientras_se_relee_el_mensaje_se_suma_a_el()
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        var (handler, conversaciones, _) = CrearHandler(conexion);
+        var reabierta = new Conversacion("Bienvenida");
+        reabierta.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        reabierta.CambiarEstado(EstadoConversacion.Cerrada);
+        conversaciones.Agregar(reabierta);
+        conversaciones.AlReleer = _ => reabierta.CambiarEstado(EstadoConversacion.Abierta);
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        conversaciones.Conversaciones.Should().ContainSingle();
+        reabierta.Mensajes.Should().ContainSingle();
+    }
+
     /// <summary>El Cliente empresarial del buzón decide quién escribe por él: vale el guardado, no el que el circuito tenía.</summary>
     [Fact]
     public async Task El_buzon_se_autoriza_con_lo_guardado_y_no_con_la_instancia_cargada()

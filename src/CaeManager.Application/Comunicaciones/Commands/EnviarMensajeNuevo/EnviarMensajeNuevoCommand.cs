@@ -212,15 +212,8 @@ public class EnviarMensajeNuevoCommandHandler(
         OrigenContenidoEnvio.TrazarEnvioAceptado(
             (ILogger?)logger ?? NullLogger.Instance, "Microsoft 365", conversacionId: null, envioResultado.Valor.MensajeExternoId, sugerencia);
 
-        var conversacion = await conversacionRepositorio.ObtenerPorHiloExternoAsync(conexion.Id, envioResultado.Valor.HiloExternoId, cancellationToken);
-        var anterior = conversacion is null
-            ? await conversacionRepositorio.ObtenerUltimaCerradaPorHiloExternoAsync(conexion.Id, envioResultado.Valor.HiloExternoId, cancellationToken)
-            : null;
         // El titular del hilo se compara abajo con lo guardado: el circuito podía tenerlo cargado con el de antes.
-        if (conversacion is not null)
-            conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacion.Id, cancellationToken);
-        else if (anterior is not null)
-            anterior = await conversacionRepositorio.ObtenerActualPorIdAsync(anterior.Id, cancellationToken);
+        var (conversacion, anterior) = await ObtenerHiloActualAsync(conexion.Id, envioResultado.Valor.HiloExternoId, cancellationToken);
 
         // D6=a: con el marco del Tenant solo Inbound, el mensaje no se suma a un hilo sin Empresa (triaje o un Cliente;
         // un hilo con Cliente nunca tiene Empresa): ese Tenant no lo ve. El correo ya salió (como en el caso de otro
@@ -294,6 +287,28 @@ public class EnviarMensajeNuevoCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito(conversacion.Id);
+    }
+
+    /// <summary>
+    /// El hilo del proveedor con lo guardado: la conversación activa o, si no hay, la última cerrada. Buscarla y releerla son
+    /// dos lecturas, y otra persona puede cerrarla o reabrirla entre ambas: manda el estado de la segunda, para no escribir en
+    /// una cerrada que ya tiene continuación.
+    /// </summary>
+    private async Task<(Conversacion? Activa, Conversacion? Cerrada)> ObtenerHiloActualAsync(
+        Guid conexionId, string hiloExternoId, CancellationToken cancellationToken)
+    {
+        async Task<Conversacion?> ReleerAsync(Conversacion? hallada) =>
+            hallada is null ? null : await conversacionRepositorio.ObtenerActualPorIdAsync(hallada.Id, cancellationToken);
+
+        var activa = await ReleerAsync(await conversacionRepositorio.ObtenerPorHiloExternoAsync(conexionId, hiloExternoId, cancellationToken));
+        if (activa is { Estado: EstadoConversacion.Cerrada })
+            activa = await ReleerAsync(await conversacionRepositorio.ObtenerPorHiloExternoAsync(conexionId, hiloExternoId, cancellationToken));
+        if (activa is { Estado: not EstadoConversacion.Cerrada })
+            return (activa, null);
+
+        var cerrada = await ReleerAsync(
+            await conversacionRepositorio.ObtenerUltimaCerradaPorHiloExternoAsync(conexionId, hiloExternoId, cancellationToken));
+        return cerrada is { Estado: not EstadoConversacion.Cerrada } ? (cerrada, null) : (null, cerrada);
     }
 
     /// <summary>El Cliente empresarial al que se ancla el hilo nuevo: ninguno con ancla de Empresa; si no, el pedido o el del buzón.</summary>
