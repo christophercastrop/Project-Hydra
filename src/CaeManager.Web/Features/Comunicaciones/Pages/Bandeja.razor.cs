@@ -473,8 +473,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private TaskCompletionSource? _recargaDetalle;
 
     /// <summary>
-    /// La recarga en curso no la ha pedido la persona (un mensaje nuevo, un envío rechazado porque el hilo cambió) y es del hilo
-    /// que ya ve: no se pinta el esqueleto, que desmontaría la respuesta y la nota interna que esté escribiendo.
+    /// La recarga en curso no la ha pedido la persona y es del hilo que ya ve: no se pinta el esqueleto, que desmontaría la
+    /// respuesta y la nota interna que esté escribiendo.
     /// </summary>
     private bool _relecturaEnSitio;
 
@@ -504,8 +504,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// conversación), no se recarga la que hay ahora, que desmontaría su nota interna a medias (revisión Codex r7 de la #2167,
     /// MEDIO 3).
     /// </summary>
-    private Task RecargarSiMismaAperturaAsync(int apertura, bool enSitio = false) =>
-        apertura == _aperturaVigente ? CargarDetalleDesdeAsync(null, enSitio) : Task.CompletedTask;
+    private Task RecargarSiMismaAperturaAsync(int apertura) =>
+        apertura == _aperturaVigente ? CargarDetalleAsync() : Task.CompletedTask;
 
     /// <summary>El callback lleva la apertura del momento en que se pinta, no la del momento en que el hijo lo invoca.</summary>
     private EventCallback RecargaDeEstaApertura()
@@ -527,33 +527,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             await RecargarSiMismaAperturaAsync(apertura);
             await RecargarListaSiSigueVivaAsync();
         });
-    }
-
-    /// <summary>
-    /// El recordatorio propuesto no salió porque la conversación había cambiado: como <see cref="RecargaHiloYListaDeEstaApertura"/>,
-    /// pero en sitio, para no desmontar el texto del recordatorio ni la respuesta o la nota interna a medias.
-    /// </summary>
-    private EventCallback RelecturaDelHiloDesfasadoDeEstaApertura()
-    {
-        var apertura = _aperturaVigente;
-        return EventCallback.Factory.Create(this, async () =>
-        {
-            await RecargarSiMismaAperturaAsync(apertura, enSitio: true);
-            await RecargarListaSiSigueVivaAsync();
-        });
-    }
-
-    /// <summary>
-    /// El envío no salió: se dice por qué y no se toca lo escrito. Si fue porque la conversación cambió
-    /// (<see cref="HiloDesfasadoAlEnviar"/>), se vuelve a leer el hilo antes de soltar «Enviar», en sitio, para que se vea lo que
-    /// llegó sin perder el texto, los adjuntos, la dirección alternativa ni la sugerencia de Vega. Con otra apertura no se
-    /// recarga nada: el hilo que hay ahora no es el del envío.
-    /// </summary>
-    private async Task AvisarEnvioFallidoAsync(Error error, Vigencia vigencia)
-    {
-        ToastService.MostrarError(error);
-        if (HiloDesfasadoAlEnviar.EsMotivoDe(error))
-            await RecargarSiMismaAperturaAsync(vigencia.Apertura, enSitio: true);
     }
 
     /// <summary>
@@ -2434,7 +2407,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // los adjuntos — el gestor corrige y vuelve a darle a Enviar
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor).
-                await AvisarEnvioFallidoAsync(resultado.Error, enviado.Vigencia);
+                ToastService.MostrarError(resultado.Error);
                 return;
             }
 
@@ -2500,7 +2473,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                await AvisarEnvioFallidoAsync(resultado.Error, enviado.Vigencia);
+                ToastService.MostrarError(resultado.Error);
                 return;
             }
 
