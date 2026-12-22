@@ -32,11 +32,13 @@ public class RegistroEventosConversacionSinDatosPersonalesTests
     {
         var conversacionId = Guid.NewGuid();
         var registro = new RegistroQueCapturaTodo<RegistrarEventoVisitaCreadaHandler>();
+        var descarte = new DescarteCambiosPendientesFalso();
         var handler = new RegistrarEventoVisitaCreadaHandler(
-            new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro);
+            new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro, descarte);
 
         await handler.Handle(new(conversacionId, Guid.NewGuid()), CancellationToken.None);
 
+        descarte.VecesDescartado.Should().Be(1, "el evento que no se guardó no puede quedar pendiente en el contexto");
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
             .Contain($"No se pudo registrar el evento de Visita creada en la conversación {conversacionId}.")

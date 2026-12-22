@@ -350,6 +350,7 @@ src/CaeManager.Application/Trabajadores/Queries/ObtenerDocumentacionPorCentroDeT
 src/CaeManager.Application/Usuarios/Commands/CrearUsuario/CrearUsuarioCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Usuarios/Commands/EditarUsuario/EditarUsuarioCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Usuarios/IGestionCuentasUsuario.cs :: ClienteId = 3
+src/CaeManager.Application/Visitas/PaqueteDocumental/DestinoPaqueteVisita.cs :: ClienteId = 1
 src/CaeManager.Application/Visitas/Queries/ObtenerDetalleVisita/ObtenerDetalleVisitaQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Visitas/Queries/ObtenerVisitaPorId/ObtenerVisitaPorIdQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Visitas/Queries/ObtenerVisitas/ObtenerVisitasQuery.cs :: ClienteId = 4

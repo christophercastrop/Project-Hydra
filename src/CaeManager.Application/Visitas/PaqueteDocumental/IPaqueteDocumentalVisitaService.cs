@@ -23,10 +23,52 @@ public interface IPaqueteDocumentalVisitaService
 {
     /// <summary>
     /// Construye el zip (<see cref="ConstruirAsync"/>), registra el acceso a cada documento sensible
-    /// que contiene (DEC-36, S-B-3) y lo adjunta a la conversación. El registro va antes de adjuntar y
+    /// que contiene (DEC-36, S-B-3), lo adjunta a la conversación y guarda. El registro va antes de adjuntar y
     /// falla en cerrado: sin constancia, el paquete no sale.
+    ///
+    /// <para>
+    /// Se decide antes de armar el zip y otra vez justo antes de cada intento de adjuntarlo, siempre con lo guardado en la
+    /// base y con el alcance recalculado. La conversación tiene que existir, no haberse vinculado a otra (aunque después se
+    /// reabriera), conservar el mensaje del que nació la sugerencia, estar al alcance de quien crea la Visita y conservar el Cliente empresarial, la Empresa y la conexión de <paramref name="destino"/>, aunque
+    /// quien crea la Visita alcance también los nuevos. Si no, no se arma o no se adjunta, no se sigue a la conversación a la
+    /// que se vinculó, se elimina el zip si ya existía y queda un aviso en el log. Que mientras tanto entrara otro correo no
+    /// impide adjuntar.
+    /// </para>
+    ///
+    /// <para>
+    /// Guarda aquí, y no quien llama, para poder eliminar el zip si el guardado falla. Un choque con otra escritura en ese
+    /// guardado se detecta por la versión, que se compara siempre, sea cual sea la fecha del último mensaje
+    /// (<c>Conversacion.AgregarMensajeComparandoVersion</c>): se vuelve a decidir y se reintenta una vez. Si choca de nuevo sale
+    /// como excepción, y quien llama decide que no deshaga la Visita. Lo que no cambia la versión de la conversación (que se
+    /// cierre la Asignación de Cartera, o que se vincule una ya cerrada) no se detecta entre la última decisión y el guardado.
+    /// </para>
     /// </summary>
-    Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default);
+    /// <param name="visitaId">La Visita, ya guardada.</param>
+    /// <param name="destino">
+    /// El destino que quien llama autorizó al crear la Visita, tomado de la misma lectura con la que lo autorizó. Leerlo de
+    /// nuevo para llamar aquí anularía la comparación: una reasignación hecha entre medias pasaría por autorizada.
+    /// </param>
+    /// <param name="cancellationToken">El de la petición.</param>
+    Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ¿Sigue siendo <paramref name="destino"/> la Conversación que se autorizó? La misma comprobación con la que
+    /// <see cref="GenerarYEnviarAsync"/> decide si adjunta, para lo demás que <c>CrearVisitaCommand</c> escribe por esa
+    /// Conversación: resolver la sugerencia y publicar <c>VisitaCreadaEvent</c>. Se decide con lo guardado en la base y con el
+    /// alcance recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la
+    /// Visita y conserva el Cliente empresarial, la Empresa y la conexión autorizados, aunque alcance también los nuevos.
+    /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar. Antes de resolver
+    /// la sugerencia, un motivo impide crear la Visita, salvo que quien la crea no alcance la Conversación ni antes ni después:
+    /// entonces la Visita nace sin sugerencia. Con la Visita ya guardada, solo impide que se escriba en la Conversación.
+    ///
+    /// <para>
+    /// Si lo guardado difiere de <paramref name="destino"/>, deja cargada en el contexto la Conversación que hoy tiene el mensaje
+    /// de origen, tal como está guardada: un intento posterior del mismo circuito decide con lo actual en vez de volver a
+    /// rechazar. No toca una Conversación con cambios sin guardar, que se sigue rechazando mientras los tenga, ni el resto del
+    /// contexto.
+    /// </para>
+    /// </summary>
+    Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Construye el zip con la misma selección que <see cref="GenerarYEnviarAsync"/>

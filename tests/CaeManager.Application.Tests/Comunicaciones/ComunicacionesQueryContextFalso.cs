@@ -16,10 +16,15 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
         }
     }
     public List<Mensaje> ListaMensajes { get; } = [];
+
+    /// <summary>Si se informa, la base no responde: toda consulta a Mensajes falla con esta excepción.</summary>
+    public Exception? ExcepcionAlLeerMensajes { get; set; }
+
     public IQueryable<Mensaje> Mensajes
     {
         get
         {
+            if (ExcepcionAlLeerMensajes is { } fallo) throw fallo;
             ContarConsultaFueraDeInstantanea();
             return new TestAsyncQueryable<Mensaje>(ListaMensajes.AsQueryable());
         }

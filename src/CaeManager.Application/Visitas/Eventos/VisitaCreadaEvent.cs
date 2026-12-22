@@ -7,7 +7,8 @@ namespace CaeManager.Application.Visitas.Eventos;
 /// transacción (mismo patrón que <c>MensajeWhatsAppRecibidoEvent</c> —
 /// Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 6.5: "el orquestador publica, no
 /// invoca") — solo cuando la Visita se creó desde una <c>SugerenciaVisitaCorreo</c>
-/// y se pudo resolver a qué Conversacion pertenece. Una Visita creada
+/// y su Conversacion, según lo guardado al publicar, sigue siendo la que se
+/// autorizó: si se reasignó o se vinculó a otra, no se publica. Una Visita creada
 /// directamente desde <c>/visitas</c> (sin sugerencia) no tiene hilo al que
 /// avisar y no publica nada. Sin TenantId explícito: a diferencia de
 /// <c>MensajeWhatsAppRecibidoEvent</c> (publicado desde un hosted service que

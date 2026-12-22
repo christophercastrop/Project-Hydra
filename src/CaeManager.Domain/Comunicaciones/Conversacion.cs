@@ -202,6 +202,20 @@ public class Conversacion : EntidadBase
     }
 
     /// <summary>
+    /// <see cref="AgregarMensaje"/> para lo que solo puede salir si nadie ha escrito en esta Conversación desde que se leyó.
+    /// <see cref="AgregarMensaje"/> no toca la raíz cuando el último mensaje tiene una fecha posterior (la pone el proveedor
+    /// y puede venir del futuro): solo se insertaría el Mensaje, la versión no se compararía y una reasignación simultánea
+    /// pasaría inadvertida. Aquí se renueva siempre, así que el guardado choca con cualquier otra escritura.
+    /// </summary>
+    public Mensaje AgregarMensajeComparandoVersion(
+        DireccionMensaje direccion, CanalConversacion canal, string remitente, string cuerpoHtml)
+    {
+        var mensaje = AgregarMensaje(direccion, canal, remitente, cuerpoHtml);
+        RenovarVersion();
+        return mensaje;
+    }
+
+    /// <summary>
     /// Una respuesta del interlocutor reabre sola la conversación que dimos por resuelta y la que estaba esperando
     /// precisamente esa respuesta (decisión 2026-10-17). Solo si el mensaje es posterior al cambio de estado: uno
     /// atrasado —ingesta tardía de un correo anterior a la resolución— no deshace lo que el Gestor CAE ya resolvió.
