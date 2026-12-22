@@ -420,21 +420,45 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 
     /// <summary>El alta admite un acceso sin dirección, pero no sin plataforma.</summary>
     [Theory]
+    // Sin llegar a escribir ninguna dirección.
+    [InlineData(null)]
     [InlineData(0)]
     [InlineData(1)]
-    public async Task En_el_alta_vaciar_la_direccion_deja_elegir_la_plataforma(int candidatas)
+    public async Task En_el_alta_sin_direccion_se_puede_elegir_la_plataforma(int? candidatas)
     {
         var (cut, mediador) = Pintar(null, oculta: true);
         await Boton(cut, "Añadir acceso").ClickAsync(new MouseEventArgs());
         _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(candidatas == 0 ? [] : [Candidata()]);
-        await EscribirDireccionAsync(cut, Otra);
-        await EscribirDireccionAsync(cut, "");
+        if (candidatas is not null)
+        {
+            await EscribirDireccionAsync(cut, Otra);
+            await EscribirDireccionAsync(cut, "");
+        }
 
         await ElegirPlataformaAsync(cut, "Del catálogo");
         await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
 
         mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle()
             .Which.ProveedorPlataformaCaeId.Should().Be(Catalogo[0].Id);
+    }
+
+    [Fact]
+    public async Task Volver_a_una_direccion_con_varias_candidatas_ofrece_solo_esas_y_vaciarla_todo_el_catalogo()
+    {
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([Candidata("B"), Candidata("C")]);
+        var (cut, _) = Pintar(Guardada, oculta: false, conPlataforma: false);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        IEnumerable<string> Opciones() =>
+            cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.Opciones.Select(o => o.Texto);
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([]);
+        await EscribirDireccionAsync(cut, Otra);
+        Opciones().Should().Equal(["Del catálogo"], "barrera: la otra dirección no coincide con ninguna");
+
+        await EscribirDireccionAsync(cut, Guardada);
+        Opciones().Should().Equal("B", "C");
+
+        await EscribirDireccionAsync(cut, "");
+        Opciones().Should().Equal("Del catálogo");
     }
 
     [Fact]
