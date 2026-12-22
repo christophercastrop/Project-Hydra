@@ -71,12 +71,14 @@ internal static class PlazoDeCuerpoDeProveedor
         var leido = new ByteArrayContent(cuerpo);
         foreach (var (nombre, valores) in original.Headers)
         {
-            // La longitud la calcula el contenido nuevo. De un error solo se leen códigos ASCII: sin el tipo, un juego de
-            // caracteres que .NET no conoce, aunque venga repetido, no impide leerlos.
-            if (!string.Equals(nombre, "Content-Length", StringComparison.OrdinalIgnoreCase)
-                && (respuesta.IsSuccessStatusCode || !string.Equals(nombre, "Content-Type", StringComparison.OrdinalIgnoreCase)))
+            // La longitud la calcula el contenido nuevo.
+            if (!string.Equals(nombre, "Content-Length", StringComparison.OrdinalIgnoreCase))
                 leido.Headers.TryAddWithoutValidation(nombre, valores);
         }
+
+        // De un error solo se leen códigos ASCII: un juego de caracteres que .NET no conoce no debe impedirlo.
+        if (!respuesta.IsSuccessStatusCode && leido.Headers.ContentType is { } tipo)
+            tipo.CharSet = null;
 
         respuesta.Content = leido;
         original.Dispose();
