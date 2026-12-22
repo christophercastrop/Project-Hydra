@@ -244,12 +244,18 @@ public class ProcesadorWebhookSuscripcionTests
     {
         var (_, db) = TenantVinculado(EstadoComercialTenant.Activa);
         var procesador = new ProcesadorWebhookSuscripcion(
-            db, new StripeQueNoContesta(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso(), unitOfWork);
-        using var cancelacion = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            db, new StripeQueNoContesta(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso(), unitOfWork)
+        {
+            // Sin plazo propio: lo único que puede cortar la espera es la cancelación de quien llama.
+            LimiteConsulta = Timeout.InfiniteTimeSpan,
+        };
+        using var cancelacion = new CancellationTokenSource();
 
-        var procesar = () => procesador.ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Activa), cancelacion.Token);
+        var procesar = procesador.ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Activa), cancelacion.Token);
+        procesar.IsCompleted.Should().BeFalse("la consulta sigue en curso");
+        await cancelacion.CancelAsync();
 
-        await procesar.Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => procesar.WaitAsync(EsperaMaximaDelTest)).Should().ThrowAsync<OperationCanceledException>();
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
