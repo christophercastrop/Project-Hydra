@@ -96,8 +96,7 @@ public class RegistroEnvioReclamacionService(
     /// apuntado en el registro previo (<see cref="EnvioReclamacion"/>) y a <see cref="VentanaDeReintento"/> le queda
     /// <see cref="MargenParaInvitar"/>, el reintento de la misma reclamación no lo vuelve a mandar y el mensaje invita a
     /// repetirla en el plazo que dice; si no, la mandaría otra vez, y el mensaje pide que no se repita. Si no se pudo comprobar
-    /// si la reclamación quedó guardada, lo dice y manda al historial actualizado, sin invitar a repetirla. Público para que
-    /// la UI recargue el historial: la reclamación puede constar aunque sea un fallo.
+    /// si la reclamación quedó guardada, lo dice y manda antes al historial.
     /// </summary>
     public const string CodigoRegistroFallido = "Reclamacion.RegistroFallido";
 
@@ -540,8 +539,7 @@ public class RegistroEnvioReclamacionService(
 
     /// <summary>
     /// El correo salió y consta apuntado, pero no se pudo leer si la reclamación llegó a guardarse. Si se guardó, repetirla es
-    /// otra reclamación y otro correo: no se invita a hacerlo, y se pide actualizar la página porque el historial que ya
-    /// estaba en pantalla es anterior al envío y no la enseña.
+    /// otra reclamación y otro correo: antes hay que mirar el historial.
     /// </summary>
     /// <param name="sinEntregar">Por SMTP, a quién no le ha llegado.</param>
     private static Result SalioSinPoderComprobar(EnvioReclamacion envio, IReadOnlyList<string> sinEntregar) =>
@@ -549,8 +547,8 @@ public class RegistroEnvioReclamacionService(
             CodigoRegistroFallido,
             "El correo de la reclamación ya ha salido, pero no hemos podido comprobar si quedó registrada. " +
             (QuedaMargenParaRepetir(envio)
-                ? "Actualiza la página y búscala en el historial de reclamaciones; mientras no lo hayas comprobado, no la repitas, porque podría llegar dos veces."
-                : "Actualiza la página y búscala en el historial de reclamaciones, pero no la repitas aunque no aparezca, porque podría llegar dos veces.") +
+                ? "Revisa el historial de reclamaciones en unos minutos: si aparece, no la repitas; si no aparece, vuelve a enviarla antes de que pase una hora."
+                : "Revisa el historial de reclamaciones y no vuelvas a enviarla aunque no aparezca, porque podría llegar dos veces.") +
             NoEnviadaA(sinEntregar)));
 
     private static string NoEnviadaA(IReadOnlyList<string>? sinEntregar) =>
