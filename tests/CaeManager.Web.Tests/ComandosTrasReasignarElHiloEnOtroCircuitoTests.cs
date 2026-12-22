@@ -135,11 +135,14 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_crean_las_Gestiones()
+    /// <summary>La Bandeja envía solo el ítem sugerido, sin mensaje de origen: su hilo también frena el guardado.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_crean_las_Gestiones(bool conMensajeDeOrigen)
     {
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
-        var crear = await PrepararGestionesAsync(circuito);
+        var crear = await PrepararGestionesAsync(circuito, conMensajeDeOrigen);
 
         await DebeFrenarloLaVersionAsync(circuito, crear);
 
@@ -149,7 +152,8 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     }
 
     /// <summary>Crear las Gestiones de un ítem sugerido en el hilo, con su Trabajador y su Centro dentro de la cartera.</summary>
-    private async Task<Func<Task<Result<ResultadoCrearGestionesDto>>>> PrepararGestionesAsync(CaeManagerDbContext circuito)
+    private async Task<Func<Task<Result<ResultadoCrearGestionesDto>>>> PrepararGestionesAsync(
+        CaeManagerDbContext circuito, bool conMensajeDeOrigen = true)
     {
         var (trabajadorId, centroId) = (Guid.NewGuid(), Guid.NewGuid());
         var tipo = new TipoDocumento("Formación en altura", 12, false, 1, AmbitoAplicacion.Trabajador);
@@ -163,7 +167,7 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
                 circuito, Doble.De<ITipoDocumentoRepository>(tipo), new GestionRepository(circuito),
                 new DetalleSugerenciaGestionCorreoRepository(circuito), circuito, new ConversacionRepository(circuito), cartera,
                 Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito, circuito)
-            .Handle(new(trabajadorId, tipo.Id, detalle.Id, _mensajeEntranteId), CancellationToken.None);
+            .Handle(new(trabajadorId, tipo.Id, detalle.Id, conMensajeDeOrigen ? _mensajeEntranteId : null), CancellationToken.None);
     }
 
     [Fact]

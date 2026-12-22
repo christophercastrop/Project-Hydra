@@ -13,6 +13,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Comunicaciones;
@@ -128,12 +129,13 @@ public class VincularConversacionCommandTests : IAsyncLifetime
         var limite = TimeSpan.FromSeconds(30);
         var origenBloqueado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // El segundo guardado de la primera es el que traslada los mensajes: el primero ya bloqueó el origen.
-        await using var primera = CrearContexto(new AntesDelGuardado(2, async () =>
+        await using var segunda = CrearContexto();
+        await segunda.Database.OpenConnectionAsync();
+        await using var primera = CrearContexto(new AntesDelGuardado(2, async enCurso =>
         {
             origenBloqueado.SetResult();
-            await EsperarAQuienEspereUnBloqueoAsync(limite);
+            await EsperarAQueLaBloqueeAsync(bloqueada: segunda, porQuien: enCurso, limite);
         }));
-        await using var segunda = CrearContexto();
 
         var vinculacionPrimera = VincularAsync(primera, origen.Id, primerDestino.Id);
         await Task.WhenAny(origenBloqueado.Task, vinculacionPrimera).WaitAsync(limite);
@@ -155,22 +157,25 @@ public class VincularConversacionCommandTests : IAsyncLifetime
                 new TransaccionDeComando(contexto), contexto)
             .Handle(new VincularConversacionCommand(origenId, destinoId), CancellationToken.None);
 
-    /// <summary>La base es solo de esta prueba: quien espera un bloqueo en ella es la otra vinculación.</summary>
-    private async Task EsperarAQuienEspereUnBloqueoAsync(TimeSpan limite)
+    /// <summary>Las dos conexiones están abiertas: PostgreSQL dice si una espera precisamente a la otra.</summary>
+    private async Task EsperarAQueLaBloqueeAsync(DbContext bloqueada, DbContext porQuien, TimeSpan limite)
     {
+        var (enEspera, bloqueante) = (Conexion(bloqueada), Conexion(porQuien));
         await using var observador = CrearContexto();
         var hasta = DateTime.UtcNow + limite;
-        while (await observador.Database
-            .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
-            .SingleAsync() == 0)
+        while (!await observador.Database
+            .SqlQuery<bool>($"SELECT {bloqueante} = ANY(pg_blocking_pids({enEspera})) AS \"Value\"")
+            .SingleAsync())
         {
             if (DateTime.UtcNow > hasta)
                 throw new TimeoutException("La segunda vinculación no esperó a la primera.");
             await Task.Delay(50);
         }
+
+        static int Conexion(DbContext contexto) => ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
     }
 
-    private sealed class AntesDelGuardado(int cual, Func<Task> accion) : SaveChangesInterceptor
+    private sealed class AntesDelGuardado(int cual, Func<DbContext, Task> accion) : SaveChangesInterceptor
     {
         private int _guardados;
 
@@ -178,7 +183,7 @@ public class VincularConversacionCommandTests : IAsyncLifetime
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
             if (++_guardados == cual)
-                await accion();
+                await accion(eventData.Context!);
             return result;
         }
     }
