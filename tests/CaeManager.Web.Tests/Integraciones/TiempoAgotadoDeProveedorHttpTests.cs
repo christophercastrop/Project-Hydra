@@ -307,6 +307,36 @@ public class TiempoAgotadoDeProveedorHttpTests
             red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"), "Microsoft no lo envió");
     }
 
+    [Theory]
+    [InlineData(Llamada.CanjeDeTokens)]
+    [InlineData(Llamada.EnvioDeBorradorNuevo)]
+    [InlineData(Llamada.TextoWhatsApp)]
+    public async Task Una_cancelacion_ajena_al_leer_un_rechazo_no_lo_cambia(Llamada llamada)
+    {
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoPorFragmentos(() => throw new TaskCanceledException(), [1]), HttpStatusCode.Forbidden)
+            : Correcta(peticion)));
+        await using var servicios = Componer(red);
+
+        var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None).WaitAsync(GuardaDePrueba);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed");
+    }
+
+    [Fact]
+    public async Task Un_rechazo_de_WhatsApp_con_un_texto_ilegible_sigue_siendo_un_rechazo()
+    {
+        var red = new Red((_, _) => Task.FromResult(ConCuerpo(
+            new ByteArrayContent("""{"error":{"code":100,"type":"\ud800"}}"""u8.ToArray()), HttpStatusCode.BadRequest)));
+        await using var servicios = Componer(red);
+
+        var resultado = await LlamarAsync(servicios, Llamada.TextoWhatsApp, CancellationToken.None).WaitAsync(GuardaDePrueba);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed");
+    }
+
     /// <summary>Las carpetas hijas son un complemento: si Microsoft las niega, se listan las principales.</summary>
     [Fact]
     public async Task Un_rechazo_de_las_carpetas_hijas_sin_su_cuerpo_deja_las_principales()

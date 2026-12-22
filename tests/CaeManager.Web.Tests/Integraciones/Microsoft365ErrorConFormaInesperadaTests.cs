@@ -12,7 +12,7 @@ namespace CaeManager.Web.Tests.Integraciones;
 
 /// <summary>
 /// Entra manda <c>error</c> como texto y Graph como objeto. Ninguna forma legal pero inesperada del cuerpo de un error
-/// cambia el resultado que ve quien llama: el código solo sirve para el log y para distinguir dos casos.
+/// impide que quien llama reciba el resultado que corresponde al estado HTTP.
 /// </summary>
 public class Microsoft365ErrorConFormaInesperadaTests
 {
@@ -25,6 +25,11 @@ public class Microsoft365ErrorConFormaInesperadaTests
     [InlineData(DeEntra, "invalid_grant")]
     [InlineData("""{"error":{"code":"ErrorItemNotFound"}}""", "ErrorItemNotFound")]
     [InlineData("""{"error":"User persona@ejemplo.test not found"}""", "desconocido")]
+    [InlineData("""{"error":"34600000000"}""", "desconocido")]
+    [InlineData("""{"error":"persona_ejemplo"}""", "desconocido")]
+    [InlineData("""{"error":{"code":"User persona@ejemplo.test not found"}}""", "desconocido")]
+    [InlineData("""{"error":{"code":"34600000000"}}""", "desconocido")]
+    [InlineData("""{"error":{"code":""}}""", "desconocido")]
     [InlineData("""{"error":""}""", "desconocido")]
     [InlineData("""{"error":null}""", "desconocido")]
     [InlineData("""{"error":401}""", "desconocido")]
@@ -66,15 +71,19 @@ public class Microsoft365ErrorConFormaInesperadaTests
     }
 
     [Fact]
-    public async Task El_codigo_en_texto_distingue_los_mismos_casos_que_en_objeto()
+    public async Task Un_juego_de_caracteres_desconocido_no_impide_leer_el_error()
     {
-        var mensaje = await Cliente(HttpStatusCode.NotFound, """{"error":"ErrorItemNotFound"}""")
+        const string Charset = "x-desconocido";
+        var refresco = await Cliente(HttpStatusCode.TooManyRequests, DeEntra, TimeSpan.FromSeconds(120), Charset)
+            .RefrescarTokensAsync("refresco", CancellationToken.None);
+        var respuesta = await Cliente(HttpStatusCode.BadRequest, DeEntra, charset: Charset)
+            .EnviarRespuestaAsync("token", Propio, "origen", "cuerpo", null, CancellationToken.None);
+        var mensaje = await Cliente(HttpStatusCode.NotFound, """{"error":{"code":"ErrorItemNotFound"}}""", charset: Charset)
             .ObtenerMensajeAsync("token", Compartido, "mensaje-1", CancellationToken.None);
-        var identidad = await Cliente(HttpStatusCode.NotFound, """{"error":"MailboxNotEnabledForRESTAPI"}""")
-            .ObtenerIdentidadBuzonAsync("token", Propio, CancellationToken.None);
 
+        refresco.Error.ReintentarTras.Should().Be(TimeSpan.FromSeconds(120));
+        respuesta.Error.Codigo.Should().Be("Integraciones.Microsoft365.ErrorEnvio");
         mensaje.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeNoEncontrado);
-        identidad.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.SinBuzonExchange);
     }
 
     /// <summary>Estas llamadas no capturan una excepción al leer el código: saldría hacia quien llama.</summary>
@@ -92,16 +101,17 @@ public class Microsoft365ErrorConFormaInesperadaTests
         borrado.Error.Codigo.Should().Be("Integraciones.Microsoft365.ErrorSuscripcion");
     }
 
-    private static Microsoft365GraphClient Cliente(HttpStatusCode estado, string cuerpo, TimeSpan? espera = null) => new(
-        new HttpClient(new Respuesta(estado, cuerpo, espera)),
+    private static Microsoft365GraphClient Cliente(HttpStatusCode estado, string cuerpo, TimeSpan? espera = null, string charset = "utf-8") => new(
+        new HttpClient(new Respuesta(estado, cuerpo, espera, charset)),
         Options.Create(new Microsoft365GraphOptions { ClientId = "cliente", ClientSecret = "secreto" }),
         NullLogger<Microsoft365GraphClient>.Instance);
 
-    private sealed class Respuesta(HttpStatusCode estado, string cuerpo, TimeSpan? espera) : HttpMessageHandler
+    private sealed class Respuesta(HttpStatusCode estado, string cuerpo, TimeSpan? espera, string charset) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var respuesta = new HttpResponseMessage(estado) { Content = new StringContent(cuerpo, Encoding.UTF8, "application/json") };
+            respuesta.Content.Headers.ContentType!.CharSet = charset;
             if (espera is { } valor)
                 respuesta.Headers.RetryAfter = new RetryConditionHeaderValue(valor);
             return Task.FromResult(respuesta);

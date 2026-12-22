@@ -57,7 +57,9 @@ internal static class PlazoDeCuerpoDeProveedor
         {
             return await contenido.LeerConPlazoAsync(MaximoBytesDeError, reloj, cancellationToken) ?? [];
         }
-        catch (Exception ex) when (ex is TimeoutRejectedException or HttpRequestException)
+        // Una cancelación que no pidió quien llama tampoco borra el rechazo, que ya está en el estado.
+        catch (Exception ex) when (ex is TimeoutRejectedException or HttpRequestException
+                                   || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             return [];
         }
@@ -73,6 +75,10 @@ internal static class PlazoDeCuerpoDeProveedor
             if (!string.Equals(nombre, "Content-Length", StringComparison.OrdinalIgnoreCase))
                 leido.Headers.TryAddWithoutValidation(nombre, valores);
         }
+
+        // De un error solo se leen códigos ASCII: un juego de caracteres que .NET no conoce no debe impedirlo.
+        if (!respuesta.IsSuccessStatusCode && leido.Headers.ContentType is { } tipo)
+            tipo.CharSet = null;
 
         respuesta.Content = leido;
         original.Dispose();

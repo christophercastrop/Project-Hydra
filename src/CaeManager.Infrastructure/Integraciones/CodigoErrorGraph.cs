@@ -12,11 +12,20 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// que lo provocó (auditoría módulo 6). Los logs de aplicación no son un
 /// canal protegido ni de retención corta, así que solo el código —diseñado
 /// por Microsoft para ser estable y no sensible— se considera seguro de
-/// persistir ahí.
+/// persistir ahí. Y como el cuerpo puede no ser de Microsoft, solo se admite
+/// lo que tiene forma de código (Graph) o es un código conocido (Entra).
 /// Nunca lanza: quien llama decide su resultado después de pedir el código.
 /// </summary>
 internal static class CodigoErrorGraph
 {
+    // Los del punto de conexión de tokens. Es una lista cerrada, así que una forma parecida no basta para llegar al log.
+    private static readonly HashSet<string> CodigosDeEntra = new(StringComparer.Ordinal)
+    {
+        "access_denied", "consent_required", "interaction_required", "invalid_client", "invalid_grant",
+        "invalid_request", "invalid_resource", "invalid_scope", "login_required", "server_error",
+        "temporarily_unavailable", "unauthorized_client", "unsupported_grant_type",
+    };
+
     public static string Extraer(string cuerpoJson)
     {
         try
@@ -28,13 +37,13 @@ internal static class CodigoErrorGraph
                 var codigo = error.ValueKind switch
                 {
                     JsonValueKind.Object when error.TryGetProperty("code", out var deGraph)
-                        && deGraph.ValueKind == JsonValueKind.String => deGraph.GetString(),
-                    // El texto de «error» solo vale si tiene forma de código: una frase de un intermediario no va al log.
-                    JsonValueKind.String when error.GetString() is { Length: <= 128 } deEntra
-                        && deEntra.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') => deEntra,
+                        && deGraph.ValueKind == JsonValueKind.String
+                        && deGraph.GetString() is { } texto && TieneFormaDeCodigo(texto) => texto,
+                    JsonValueKind.String when error.GetString() is { } deEntra
+                        && CodigosDeEntra.Contains(deEntra) => deEntra,
                     _ => null,
                 };
-                if (codigo is { Length: > 0 })
+                if (codigo is not null)
                     return codigo;
             }
         }
@@ -47,4 +56,9 @@ internal static class CodigoErrorGraph
 
         return "desconocido";
     }
+
+    // Una frase, un correo o un teléfono no la tienen.
+    private static bool TieneFormaDeCodigo(string texto) =>
+        texto is { Length: > 0 and <= 128 } && char.IsAsciiLetter(texto[0])
+        && texto.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 }
