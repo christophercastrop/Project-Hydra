@@ -16,6 +16,7 @@ using CaeManager.Application.Tests.Reclamaciones;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Visitas;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Plataforma;
@@ -759,6 +760,47 @@ public class RespuestaSugeridaTests
 
         (await Obtener(alcance: alcance).Handle(new(conversacion.Id), CancellationToken.None)).Should().BeNull();
         _comunicaciones.LecturasDeRespuestasSugeridas.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Por MediatR, con lo que registra <c>AddApplication</c>: <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/>
+    /// descarta el alcance memoizado antes del handler. El control llama al handler sin el pipeline: con la memoria intacta
+    /// deja pasar, así que lo que cierra es el pipeline.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Command_enviado_por_MediatR_descarta_la_cartera_memoizada(bool porMediatR)
+    {
+        var clienteEmpresarialId = Guid.NewGuid();
+        var sugerencia = Sugerencia(Hilo(clienteEmpresarialId));
+        var alcance = new AlcanceMemoizadoRevocableFalso(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarialId]));
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Contain(clienteEmpresarialId, "control: la cartera queda memoizada");
+        alcance.Revocar();
+
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddApplication();
+        servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
+        servicios.AddSingleton<IRespuestaSugeridaRepository>(_respuestas);
+        servicios.AddSingleton<IAlcanceDatosService>(alcance);
+        servicios.AddSingleton<IInvalidadorAlcance>(alcance);
+        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(_usuarioId, "GestorCae", _tenantId));
+        servicios.AddSingleton<ITenantActual>(new TenantActualFijo(_tenantId));
+        servicios.AddSingleton<IUnitOfWork>(_unidad);
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var command = new ResolverRespuestaSugeridaCommand(sugerencia.Id, AccionRespuestaSugerida.Descartar);
+
+        var resultado = porMediatR
+            ? await ambito.ServiceProvider.GetRequiredService<MediatR.ISender>().Send(command)
+            : await ActivatorUtilities.CreateInstance<ResolverRespuestaSugeridaCommandHandler>(ambito.ServiceProvider)
+                .Handle(command, CancellationToken.None);
+
+        resultado.EsFallido.Should().Be(porMediatR);
+        sugerencia.Estado.Should().Be(porMediatR ? EstadoRespuestaSugerida.Propuesta : EstadoRespuestaSugerida.Descartada);
+        if (porMediatR) resultado.Error.Codigo.Should().Be("Sugerencia.NoEncontrada");
     }
 
     [Fact]
