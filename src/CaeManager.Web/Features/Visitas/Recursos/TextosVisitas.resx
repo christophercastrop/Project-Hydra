@@ -327,9 +327,6 @@
   <data name="ToastCreada" xml:space="preserve">
     <value>Visita creada correctamente.</value>
   </data>
-  <data name="ToastCreadaSugerenciaPendiente" xml:space="preserve">
-    <value>Visita creada: no hace falta crearla otra vez. La sugerencia sigue pendiente porque la conversación ha cambiado.</value>
-  </data>
   <data name="ToastActualizada" xml:space="preserve">
     <value>Visita actualizada correctamente.</value>
   </data>

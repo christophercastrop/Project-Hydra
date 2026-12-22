@@ -57,12 +57,14 @@ public interface IPaqueteDocumentalVisitaService
     /// Conversación: resolver la sugerencia y publicar <c>VisitaCreadaEvent</c>. Se decide con lo guardado en la base y con el
     /// alcance recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la
     /// Visita y conserva el Cliente empresarial, la Empresa y la conexión autorizados, aunque alcance también los nuevos.
-    /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar.
+    /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar. Antes de resolver
+    /// la sugerencia, un motivo impide crear la Visita; con la Visita ya guardada, solo que se escriba en la Conversación.
     ///
     /// <para>
     /// Si lo guardado difiere de <paramref name="destino"/>, deja cargada en el contexto la Conversación que hoy tiene el mensaje
-    /// de origen, tal como está guardada: un intento posterior del mismo circuito autoriza lo actual en vez de volver a
-    /// rechazar. No toca una Conversación con cambios sin guardar ni el resto del contexto.
+    /// de origen, tal como está guardada: un intento posterior del mismo circuito decide con lo actual en vez de volver a
+    /// rechazar. No toca una Conversación con cambios sin guardar, que se sigue rechazando mientras los tenga, ni el resto del
+    /// contexto.
     /// </para>
     /// </summary>
     Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);

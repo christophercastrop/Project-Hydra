@@ -40,8 +40,9 @@ namespace CaeManager.Web.Tests;
 /// Crear una Visita desde una Conversación deja en ella el paquete documental aunque la Conversación haya cambiado en la
 /// base después de que el circuito la cargara: el contexto de datos vive lo que el circuito y EF no refresca lo que ya
 /// rastrea. Pero solo si, con lo guardado, sigue siendo la Conversación que se autorizó y la alcanza quien crea la Visita: el
-/// paquete puede llevar aptitudes médicas y no puede acabar en el hilo de otro Cliente empresarial. Lo mismo vale para
-/// resolver la sugerencia y para el evento de Visita creada; la Visita nace en todos los casos.
+/// paquete puede llevar aptitudes médicas y no puede acabar en el hilo de otro Cliente empresarial. Lo mismo vale para el
+/// evento de Visita creada. Si el cambio se ve antes de resolver la sugerencia, no se crea nada y el intento siguiente crea
+/// una sola Visita; si llega después, la Visita ya está creada y solo se queda sin paquete o sin evento.
 ///
 /// <para>
 /// Usa el Command, el servicio, el repositorio y el alcance reales sobre dos contextos con la misma base, con el interceptor
@@ -75,6 +76,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     private readonly AlmacenamientoEnMemoria _almacenamiento = new();
     private readonly RegistroDeAccesos _accesos = new();
     private readonly List<string> _avisos = [];
+    private readonly Dictionary<Guid, Guid> _carteraPorCliente = [];
 
     /// <summary>Por cada evento publicado, si el contexto del circuito tenía entonces algo sin guardar.</summary>
     private readonly List<bool> _pendienteAlPublicar = [];
@@ -126,7 +128,9 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         var ahora = DateTime.UtcNow.AddMinutes(-1);
         var operacion = AsignacionOperacion.Interna(
             _tenant, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteEmpresarial.Id), ahora, null, ahora);
-        return [operacion, AsignacionCartera.Interna(operacion, _gestora, AmbitoAsignacion.Universal, ahora, null, ahora)];
+        var cartera = AsignacionCartera.Interna(operacion, _gestora, AmbitoAsignacion.Universal, ahora, null, ahora);
+        _carteraPorCliente[clienteEmpresarial.Id] = cartera.Id;
+        return [operacion, cartera];
     }
 
     [Fact]
@@ -207,41 +211,39 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reasignada_antes_del_alta_con_la_Conversacion_desfasada_en_el_circuito_ni_se_arma_el_paquete()
+    public async Task Reasignada_antes_del_alta_con_la_Conversacion_desfasada_en_el_circuito_no_se_crea_nada()
     {
         // El circuito la ve todavía como estaba al cargarla; se decide con lo guardado, antes de resolver la sugerencia.
         await using var circuito = CrearContexto();
         await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
         await ReasignarAsync(_clienteFueraDeCartera);
 
-        await CrearVisitaAsync(circuito);
-
-        await ComprobarSinPaqueteAsync("fuera del alcance", sugerenciaResuelta: false);
-        _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
-        _almacenamiento.ZipsGuardados.Should().Be(0);
+        await ComprobarNadaCreadoAsync(circuito, await IntentarAsync(circuito), "fuera del alcance");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Reasignada_antes_de_armar_a_otro_Cliente_empresarial_que_tambien_alcanza_ni_se_arma_el_paquete(bool antesDelAlta)
+    [Fact]
+    public async Task Reasignada_mientras_se_guarda_la_Visita_a_otro_Cliente_empresarial_que_tambien_alcanza_ni_se_arma_el_paquete()
     {
-        // El alta autorizó el envío al primero: porque la tenía cargada de antes, o porque la reasignan mientras guarda la Visita.
-        await using var circuito = CrearContexto(
-            antesDelAlta ? [] : [new AntesDeGuardar<Visita>(() => ReasignarAsync(_otroClienteVisible))]);
-        if (antesDelAlta)
-        {
-            await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
-            await ReasignarAsync(_otroClienteVisible);
-        }
+        // El alta autorizó el envío al primero. Ya estaba decidido: la sugerencia queda resuelta, pero nada más.
+        await using var circuito = CrearContexto(new AntesDeGuardar<Visita>(() => ReasignarAsync(_otroClienteVisible)));
 
         await CrearVisitaAsync(circuito);
 
         (await LeerConversacionAsync()).ClienteId.Should().Be(_otroClienteVisible.Id, "control: la reasignación consta");
-        // Si la reasignan en el propio guardado de la Visita ya estaba decidido: la sugerencia queda resuelta, pero nada más.
-        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial", sugerenciaResuelta: !antesDelAlta);
+        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial");
         _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
         _almacenamiento.ZipsGuardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Reasignada_antes_del_alta_a_otro_Cliente_empresarial_que_tambien_alcanza_no_se_crea_nada()
+    {
+        // El circuito la tenía cargada con el primero: alcanzar los dos no basta.
+        await using var circuito = CrearContexto();
+        await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
+        await ReasignarAsync(_otroClienteVisible);
+
+        await ComprobarNadaCreadoAsync(circuito, await IntentarAsync(circuito), "cambió de Cliente empresarial");
     }
 
     [Fact]
@@ -361,20 +363,6 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     [InlineData(Cambio.ReasignadaFueraDeCartera, "fuera del alcance")]
     [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial")]
     [InlineData(Cambio.Vinculada, "se vinculó a otra")]
-    public async Task Si_cambia_tras_autorizarla_y_antes_de_resolver_la_sugerencia_esta_sigue_pendiente(Cambio cambio, string motivo)
-    {
-        await using var circuito = CrearContexto();
-
-        await CrearVisitaAsync(circuito, alCargarLaSugerencia: () => AplicarAsync(cambio));
-
-        await ComprobarSinPaqueteAsync(motivo, sugerenciaResuelta: false);
-        _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
-    }
-
-    [Theory]
-    [InlineData(Cambio.ReasignadaFueraDeCartera, "fuera del alcance")]
-    [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial")]
-    [InlineData(Cambio.Vinculada, "se vinculó a otra")]
     public async Task Si_cambia_despues_de_adjuntar_el_paquete_no_se_registra_el_evento(Cambio cambio, string motivo)
     {
         await using var circuito = CrearContexto(new TrasGuardar<Mensaje>(() => AplicarAsync(cambio)));
@@ -392,27 +380,126 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial", true)]
     [InlineData(Cambio.Vinculada, "se vinculó a otra", false)]
     [InlineData(Cambio.Vinculada, "se vinculó a otra", true)]
-    public async Task Tras_el_rechazo_otro_intento_del_mismo_circuito_resuelve_la_sugerencia_en_la_Conversacion_actual(
+    public async Task Si_cambia_antes_de_resolver_la_sugerencia_no_se_crea_nada_y_el_segundo_intento_crea_una_sola_Visita_y_la_resuelve(
         Cambio cambio, string motivo, bool asignando)
     {
         await using var circuito = CrearContexto();
-        await CrearVisitaAsync(circuito, alCargarLaSugerencia: () => AplicarAsync(cambio), asignando: asignando);
-        await ComprobarSinPaqueteAsync(motivo, sugerenciaResuelta: false);
-        _avisos.Clear();
+        var primero = await IntentarAsync(circuito, alCargarLaSugerencia: () => AplicarAsync(cambio), asignando: asignando);
+        await ComprobarNadaCreadoAsync(circuito, primero, motivo);
 
-        var segunda = await CrearVisitaAsync(circuito, asignando: asignando, visitas: 2);
+        var visitaId = await CrearVisitaAsync(circuito, asignando: asignando);
 
-        await ComprobarResueltaEnAsync(cambio == Cambio.Vinculada ? _conversacionDeDestino.Id : _conversacion.Id, segunda);
+        await ComprobarResueltaEnAsync(cambio == Cambio.Vinculada ? _conversacionDeDestino.Id : _conversacion.Id, visitaId);
+        await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
+    }
+
+    public enum Perdida { ReasignadaFueraDeCartera, CarteraRevocada, Eliminada }
+
+    [Theory]
+    [InlineData(Perdida.ReasignadaFueraDeCartera, "fuera del alcance", false)]
+    [InlineData(Perdida.ReasignadaFueraDeCartera, "fuera del alcance", true)]
+    [InlineData(Perdida.CarteraRevocada, "fuera del alcance", false)]
+    [InlineData(Perdida.CarteraRevocada, "fuera del alcance", true)]
+    [InlineData(Perdida.Eliminada, "no existe", false)]
+    [InlineData(Perdida.Eliminada, "no existe", true)]
+    public async Task Si_deja_de_alcanzarla_no_se_crea_nada_y_el_segundo_intento_crea_una_sola_Visita_sin_sugerencia(
+        Perdida perdida, string motivo, bool asignando)
+    {
+        // La Conversación es de un Cliente empresarial y el Centro de otro: perder la Asignación de Cartera del primero no
+        // quita el Centro. La Gestora CAE no se queda bloqueada, y la sugerencia sigue pendiente para quien la lleve ahora.
+        await ReasignarAsync(_otroClienteVisible);
+        await using var circuito = CrearContexto();
+        var primero = await IntentarAsync(circuito, alCargarLaSugerencia: () => PerderAsync(perdida), asignando: asignando);
+        await ComprobarNadaCreadoAsync(circuito, primero, motivo);
+
+        await CrearVisitaAsync(circuito, asignando: asignando);
+
+        await using var contexto = CrearContexto();
+        await ComprobarSugerenciaYEventoAsync(sugerenciaResuelta: false, conEvento: false);
+        (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(0);
+        _almacenamiento.ZipsGuardados.Should().Be(0);
+        await ComprobarAsignacionYGestionAsync(asignando, mensajeOrigenId: null);
     }
 
     [Fact]
-    public async Task Cargada_cuando_no_la_alcanzaba_y_reasignada_despues_a_uno_que_si_el_segundo_intento_resuelve_la_sugerencia()
+    public async Task Si_pierde_tambien_la_Asignacion_de_Cartera_del_Centro_el_segundo_intento_responde_que_no_existe()
     {
+        await using var circuito = CrearContexto();
+        var primero = await IntentarAsync(circuito, alCargarLaSugerencia: () => RevocarCarteraAsync(_clienteEmpresarial));
+        await ComprobarNadaCreadoAsync(circuito, primero, "fuera del alcance");
+
+        var segundo = await IntentarAsync(circuito);
+
+        segundo.EsFallido.Should().BeTrue();
+        segundo.Error.Codigo.Should().Be("Visita.CentroNoEncontrado");
+        await using var contexto = CrearContexto();
+        (await contexto.Visitas.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_cambios_sin_guardar_en_la_Conversacion_no_se_crea_nada_y_al_recargar_la_pagina_se_crea_una_sola_Visita(bool asignando)
+    {
+        await using (var circuito = CrearContexto())
+        {
+            var cargada = (await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id))!;
+            cargada.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
+
+            var primero = await IntentarAsync(circuito, asignando: asignando);
+
+            primero.EsFallido.Should().BeTrue();
+            primero.Error.Codigo.Should().Be("Visita.ConversacionCambiada");
+            primero.Error.Mensaje.Should().Contain("recarga la página");
+            _avisos.Should().ContainSingle().Which.Should().Contain("tiene cambios sin guardar");
+            circuito.ChangeTracker.Entries<Visita>().Should().BeEmpty();
+            if (!asignando)
+                // Sin la operación serializada, que vacía el contexto al fallar, lo pendiente sigue ahí y se vuelve a rechazar.
+                (await IntentarAsync(circuito)).EsFallido.Should().BeTrue();
+            await using var contexto = CrearContexto();
+            (await contexto.Visitas.CountAsync()).Should().Be(0);
+            _avisos.Clear();
+        }
+
+        // Recargar la página abre otro circuito, con su propio contexto.
+        await using var recargado = CrearContexto();
+        var visitaId = await CrearVisitaAsync(recargado, asignando: asignando);
+
+        await ComprobarResueltaEnAsync(_conversacion.Id, visitaId);
+    }
+
+    [Fact]
+    public async Task Si_se_cancela_en_la_comprobacion_posterior_al_guardado_la_Visita_consta_como_creada_y_sin_evento()
+    {
+        using var peticion = new CancellationTokenSource();
+        await using var circuito = CrearContexto(new TrasGuardar<Mensaje>(() =>
+        {
+            peticion.Cancel();
+            return Task.CompletedTask;
+        }));
+
+        await CrearVisitaAsync(circuito, cancellationToken: peticion.Token);
+
+        await using var contexto = CrearContexto();
+        (await contexto.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().BeTrue();
+        (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(1, "control: el paquete ya había salido");
+        (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
+        _pendienteAlPublicar.Should().BeEmpty("control: se canceló en la comprobación, antes de publicar");
+        _avisos.Should().ContainSingle().Which.Should().Contain("evento de timeline").And.Contain(nameof(OperationCanceledException));
+    }
+
+    [Fact]
+    public async Task Cargada_cuando_no_la_alcanzaba_la_Visita_nace_sin_sugerencia_y_la_comprobacion_deja_cargado_lo_guardado()
+    {
+        // Con lo cargado no la alcanzaba: es el caso de siempre, sin sugerencia y sin fallo, aunque ya sea de un Cliente
+        // empresarial que sí alcanza. Otro intento la resuelve porque la comprobación dejó cargado lo guardado.
         await ReasignarAsync(_clienteFueraDeCartera);
         await using var circuito = CrearContexto();
         await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
         await ReasignarAsync(_otroClienteVisible);
+
         await CrearVisitaAsync(circuito);
+
         await ComprobarSinPaqueteAsync("cambió de Cliente empresarial", sugerenciaResuelta: false);
         _avisos.Clear();
 
@@ -427,11 +514,17 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         await using var circuito = CrearContexto();
         (await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacionDeDestino.Id))!.AsignarCliente(_otroClienteVisible.Id);
 
-        await CrearVisitaAsync(circuito, alCargarLaSugerencia: () => ReasignarAsync(_otroClienteVisible));
+        var primero = await IntentarAsync(circuito, alCargarLaSugerencia: () => ReasignarAsync(_otroClienteVisible));
 
-        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial", sugerenciaResuelta: false);
+        primero.EsFallido.Should().BeTrue();
+        circuito.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).Select(e => e.Entity)
+            .Should().ContainSingle("solo queda pendiente lo que ya lo estaba").Which.Should().BeOfType<Conversacion>()
+            .Which.Id.Should().Be(_conversacionDeDestino.Id);
+        await circuito.SaveChangesAsync();
         await using var contexto = CrearContexto();
         (await contexto.Conversaciones.SingleAsync(c => c.Id == _conversacionDeDestino.Id)).ClienteId.Should().Be(_otroClienteVisible.Id);
+        (await contexto.Visitas.CountAsync()).Should().Be(0, "ese otro guardado no escribe nada del alta rechazada");
+        (await contexto.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().BeFalse();
     }
 
     [Fact]
@@ -461,7 +554,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Si_falla_el_guardado_del_evento_no_queda_pendiente_ni_se_pierde_lo_que_hubiera_sin_guardar()
+    public async Task Si_falla_el_guardado_del_evento_no_queda_pendiente_ni_se_pierde_lo_que_hubiera_sin_guardar_antes_del_alta()
     {
         await using var circuito = CrearContexto(
             new AntesDeGuardar<EventoConversacion>(() => throw new InvalidOperationException("caída simulada")));
@@ -471,7 +564,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         // Otro guardado del mismo circuito, que ya no falla.
         await circuito.SaveChangesAsync();
 
-        _pendienteAlPublicar.Should().Equal([false], "al publicar, el alta ya guardó todo: descartar no pierde nada ajeno");
+        _pendienteAlPublicar.Should().Equal([false], "control: en este recorrido el alta ya guardó lo que había pendiente antes de publicar");
         await using var contexto = CrearContexto();
         (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
         (await contexto.Conversaciones.SingleAsync(c => c.Id == _conversacionDeDestino.Id)).ClienteId.Should().Be(_otroClienteVisible.Id);
@@ -509,17 +602,54 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         _ => VincularALaDeDestinoAsync(),
     };
 
+    private Task PerderAsync(Perdida perdida) => perdida switch
+    {
+        Perdida.ReasignadaFueraDeCartera => ReasignarAsync(_clienteFueraDeCartera),
+        Perdida.CarteraRevocada => RevocarCarteraAsync(_otroClienteVisible),
+        _ => EliminarConversacionAsync(),
+    };
+
+    private async Task RevocarCarteraAsync(Empresa clienteEmpresarial)
+    {
+        var carteraId = _carteraPorCliente[clienteEmpresarial.Id];
+        await using var otro = CrearContexto();
+        (await otro.AsignacionesCartera.SingleAsync(c => c.Id == carteraId)).Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+        await otro.SaveChangesAsync();
+    }
+
+    private async Task EliminarConversacionAsync()
+    {
+        await using var otro = CrearContexto();
+        await otro.Conversaciones.Where(c => c.Id == _conversacion.Id).ExecuteDeleteAsync();
+    }
+
     private AlcanceDatosService Alcance(CaeManagerDbContext circuito, Gestora gestora) =>
         new(circuito, gestora, new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
 
+    /// <summary>El alta que se espera que cree la Visita. Ver <see cref="IntentarAsync"/>.</summary>
+    /// <param name="visitas">Cuántas tiene que haber al terminar.</param>
+    private async Task<Guid> CrearVisitaAsync(
+        CaeManagerDbContext circuito, bool asignando = false, Func<Task>? trasDeshacerElPrimerIntento = null, int visitas = 1,
+        CancellationToken cancellationToken = default)
+    {
+        var resultado = await IntentarAsync(
+            circuito, asignando: asignando, trasDeshacerElPrimerIntento: trasDeshacerElPrimerIntento, cancellationToken: cancellationToken);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        await using var comprobacion = CrearContexto();
+        (await comprobacion.Visitas.CountAsync()).Should().Be(visitas, "una por petición");
+        return resultado.Valor;
+    }
+
+    /// <summary>Envía el Command como el circuito: si falla, se restauran los cambios del contexto (<see cref="RestauracionCambiosDeComandoBehavior{TRequest,TResponse}"/>).</summary>
     /// <param name="circuito">El contexto del circuito, con lo que ya tenga cargado.</param>
     /// <param name="alCargarLaSugerencia">Lo que hace otra persona con la Conversación ya autorizada y la sugerencia sin resolver.</param>
     /// <param name="asignando">Con <c>AsignarYCrearGestiones</c>, como la pantalla.</param>
     /// <param name="trasDeshacerElPrimerIntento">Asignando, el primer intento se deshace en la base y, tras esto, se repite.</param>
-    /// <param name="visitas">Cuántas tiene que haber al terminar.</param>
-    private async Task<Guid> CrearVisitaAsync(
+    /// <param name="cancellationToken">El de la petición.</param>
+    private async Task<Result<Guid>> IntentarAsync(
         CaeManagerDbContext circuito, Func<Task>? alCargarLaSugerencia = null, bool asignando = false,
-        Func<Task>? trasDeshacerElPrimerIntento = null, int visitas = 1)
+        Func<Task>? trasDeshacerElPrimerIntento = null, CancellationToken cancellationToken = default)
     {
         var gestora = new Gestora(_gestora, _tenant);
         var alcance = Alcance(circuito, gestora);
@@ -533,27 +663,66 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             gestora, new PublicadorDelTimeline(circuito, _avisos, _pendienteAlPublicar), circuito,
             new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance,
             altaConAsignaciones: new AltaDeVisitaConAsignaciones(
-                Doble.De<IPlanAltaVisitaService>(PlanConUnaGestion()), Doble.De<IAutoridadAsignacionesService>(),
+                Doble.De<IPlanAltaVisitaService>(PlanConUnaAsignacionYUnaGestion()),
+                Doble.De<IAutoridadAsignacionesService>((IReadOnlyList<Guid>)[_trabajador.Id]),
                 new AsignacionRepository(circuito), new GestionRepository(circuito), Doble.De<IAltaAcreditacionesPlataformaService>(),
                 new SerializacionSinCandado(circuito, trasDeshacerElPrimerIntento), alcance, circuito, new VisitaRepository(circuito)));
 
+        using var instantanea = ((IRestauracionCambiosDeComando)circuito).CapturarRestauracion();
         var resultado = await handler.Handle(
             new CrearVisitaCommand(
-                _centro.Id, Hoy.AddDays(1), Hoy.AddDays(2), [_trabajador.Id], null, _sugerencia.Id, AsignarYCrearGestiones: asignando), default);
-
-        resultado.EsExitoso.Should().BeTrue();
-        await using var comprobacion = CrearContexto();
-        (await comprobacion.Visitas.CountAsync()).Should().Be(visitas, "la Visita se crea en todos los casos, y una por petición");
-        return resultado.Valor;
+                _centro.Id, Hoy.AddDays(1), Hoy.AddDays(2), [_trabajador.Id], null, _sugerencia.Id, AsignarYCrearGestiones: asignando),
+            cancellationToken);
+        if (resultado.EsFallido)
+            instantanea.Restaurar();
+        return resultado;
     }
 
-    /// <summary>El Trabajador ya está asignado al Centro y le falta un documento.</summary>
-    private PlanAltaVisitaDto PlanConUnaGestion() => new(
-        Asignaciones: [],
+    /// <summary>El Trabajador no está asignado al Centro y le falta un documento.</summary>
+    private PlanAltaVisitaDto PlanConUnaAsignacionYUnaGestion() => new(
+        [new AsignacionPrevistaDto(_trabajador.Id, "Ana Prueba")],
         [new GestionPrevistaDto(_trabajador.Id, "Ana Prueba", Guid.NewGuid(), "Reconocimiento", MotivoGestionPrevista.Falta)],
         Solapadas: []);
 
-    /// <summary>La sugerencia, el paquete y el evento de la segunda Visita quedan en <paramref name="conversacionId"/>, y solo ahí.</summary>
+    /// <summary>
+    /// El intento falló por <paramref name="motivo"/> y no ha creado nada, ni en la base ni en el contexto del circuito: otro
+    /// guardado suyo tampoco escribe nada. Deja <see cref="_avisos"/> vacío para el intento siguiente.
+    /// </summary>
+    private async Task ComprobarNadaCreadoAsync(CaeManagerDbContext circuito, Result<Guid> resultado, string motivo)
+    {
+        resultado.EsFallido.Should().BeTrue("la Conversación ya no es la que se autorizó");
+        resultado.Error.Codigo.Should().Be("Visita.ConversacionCambiada");
+        resultado.Error.Mensaje.Should().StartWith(
+            "No se ha creado la visita porque la conversación ha cambiado. Revisa los datos y vuelve a guardar.");
+        circuito.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).Should().BeEmpty();
+        (await circuito.SaveChangesAsync()).Should().Be(0, "otro guardado del circuito no escribe nada del alta rechazada");
+
+        await using var contexto = CrearContexto();
+        using (new AssertionScope())
+        {
+            (await contexto.Visitas.CountAsync()).Should().Be(0);
+            (await contexto.VisitasTrabajadores.CountAsync()).Should().Be(0);
+            (await contexto.Asignaciones.CountAsync()).Should().Be(0);
+            (await contexto.Gestiones.CountAsync()).Should().Be(0);
+            (await contexto.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().BeFalse("sigue pendiente");
+            (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(0);
+            (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
+            _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
+            _almacenamiento.ZipsGuardados.Should().Be(0);
+            _avisos.Should().ContainSingle().Which.Should().Contain(motivo).And.NotContain("Demo").And.NotContain("@");
+        }
+        _avisos.Clear();
+    }
+
+    /// <summary>Asignando, una Asignación y una Gestión, enlazada al mensaje solo si la Visita resolvió la sugerencia; si no, ninguna.</summary>
+    private async Task ComprobarAsignacionYGestionAsync(bool asignando, Guid? mensajeOrigenId)
+    {
+        await using var contexto = CrearContexto();
+        (await contexto.Asignaciones.CountAsync()).Should().Be(asignando ? 1 : 0);
+        (await contexto.Gestiones.Select(g => g.MensajeOrigenId).ToListAsync()).Should().Equal(asignando ? [mensajeOrigenId] : Array.Empty<Guid?>());
+    }
+
+    /// <summary>La sugerencia, el paquete y el evento de la Visita del último intento quedan en <paramref name="conversacionId"/>, y solo ahí.</summary>
     private async Task ComprobarResueltaEnAsync(Guid conversacionId, Guid visitaId)
     {
         await using var contexto = CrearContexto();
@@ -800,7 +969,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 
     /// <summary>
     /// La operación del alta sin el candado, que es de PostgreSQL. Con <paramref name="trasDeshacer"/>, el primer intento se
-    /// escribe y se deshace en la base, y se repite con el contexto vacío, como hace la real ante un error transitorio.
+    /// escribe y se deshace en la base, y se repite con el contexto vacío, como hace la real ante un error transitorio. Si la
+    /// operación falla, vacía el contexto, también como la real (<see cref="TransaccionDeComando"/>).
     /// </summary>
     private sealed class SerializacionSinCandado(CaeManagerDbContext circuito, Func<Task>? trasDeshacer) : ISerializacionAltasAcreditacionEmpresa
     {
@@ -817,7 +987,10 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
                 circuito.ChangeTracker.Clear();
                 await trasDeshacer();
             }
-            return await operacion(cancellationToken);
+            var resultado = await operacion(cancellationToken);
+            if (resultado.EsFallido)
+                circuito.ChangeTracker.Clear();
+            return resultado;
         }
     }
 

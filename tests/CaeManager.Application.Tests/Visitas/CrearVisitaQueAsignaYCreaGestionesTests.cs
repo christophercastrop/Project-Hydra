@@ -79,6 +79,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     /// <summary>Por qué lo guardado ya no es el destino autorizado, o null si lo sigue siendo.</summary>
     private Func<string?> _motivoParaNoUsarDestino = () => null;
 
+    private int _vecesComprobadoElDestino;
+
     private PlanFalso Plan(bool sinSolapadas = false) => new(_asignaciones, _trabajadores.ListaTrabajadores, _tipoFormacion, sinSolapadas);
 
     private CrearVisitaCommandHandler Handler(
@@ -93,7 +95,14 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
         return new CrearVisitaCommandHandler(
             _visitas, _visitaTrabajadores, _centros, _trabajadores, _empresas, _sugerencias,
-            _comunicaciones, new PaqueteQueNoEnvia(_destinosDelPaquete, () => _motivoParaNoUsarDestino(), fallarDespuesDeGuardar),
+            _comunicaciones, new PaqueteQueNoEnvia(
+                _destinosDelPaquete,
+                () =>
+                {
+                    _vecesComprobadoElDestino++;
+                    return _motivoParaNoUsarDestino();
+                },
+                fallarDespuesDeGuardar),
             fallarDespuesDeGuardar ? new RegistroM9Visitas.EvaluadorQueFalla() : new EvaluadorQueNoSella(),
             new CurrentUserServiceFalso(Guid.NewGuid()),
             fallarDespuesDeGuardar ? new PublicadorQueFalla() : _publicador, _unitOfWork,
@@ -406,19 +415,21 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Un_reintento_que_pierde_la_sugerencia_crea_una_sola_Visita_sin_nada_de_la_Conversacion(bool fueraDeAlcance)
+    public async Task Un_reintento_con_la_Conversacion_cambiada_solo_crea_la_Visita_si_ya_no_la_alcanza(bool fueraDeAlcance)
     {
-        // El primer intento la alcanzaba y se deshizo; antes del segundo reasignan la Conversación. Lo que el primero dejó en
-        // memoria (el destino del paquete) no puede sobrevivirle: enviaría la documentación a una Conversación ya ajena.
+        // El primer intento la alcanzaba y se deshizo; antes del segundo la cambian. En los dos casos la comprobación da un
+        // motivo: si con lo cargado aún la alcanza, no se crea nada; si no, la Visita nace sin sugerencia. Lo que el primero dejó
+        // en memoria (el destino del paquete) no puede sobrevivirle: enviaría la documentación a una Conversación ya ajena.
         var (conversacion, mensajeId, sugerencia) = SembrarSugerencia();
         Guid? mensajeDelPrimerIntento = null;
+        var comprobacionesDelPrimero = 0;
         _serializacion.AntesDeReintentarTrasConfirmar = () =>
         {
             mensajeDelPrimerIntento = _gestiones.Gestiones.Should().ContainSingle().Subject.MensajeOrigenId;
+            comprobacionesDelPrimero = _vecesComprobadoElDestino;
             if (fueraDeAlcance)
                 conversacion.AsignarCliente(Guid.NewGuid());
-            else
-                _motivoParaNoUsarDestino = () => "ya no es el destino autorizado";
+            _motivoParaNoUsarDestino = () => "ya no es el destino autorizado";
             DeshacerLaResolucion();
             _visitas.Visitas.Clear();
             _visitaTrabajadores.Agregadas.Clear();
@@ -428,17 +439,30 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         var resultado = await Handler().Handle(
             Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
 
-        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
         mensajeDelPrimerIntento.Should().Be(mensajeId, "control: el primer intento sí tenía la sugerencia");
+        comprobacionesDelPrimero.Should().Be(1);
+        _vecesComprobadoElDestino.Should().Be(2, "también sin alcanzarla se comprueba: es lo que deja cargado lo guardado");
+        _sugerencias.Sugerencias.Should().ContainSingle().Which.Resuelta.Should().BeFalse("sigue pendiente para quien lleve ahora la Conversación");
+        _destinosDelPaquete.Should().BeEmpty();
+        _publicador.Publicados.Should().BeEmpty();
+        if (!fueraDeAlcance)
+        {
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be("Visita.ConversacionCambiada");
+            _unitOfWork.VecesGuardado.Should().Be(1, "control: el segundo intento no guardó nada");
+            _visitas.Visitas.Should().BeEmpty();
+            _visitaTrabajadores.Agregadas.Should().BeEmpty();
+            _gestiones.Gestiones.Should().BeEmpty();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
         _unitOfWork.VecesGuardado.Should().Be(2, "control: el segundo intento volvió a escribir");
         var visita = _visitas.Visitas.Should().ContainSingle().Subject;
         visita.Id.Should().Be(resultado.Valor);
-        _sugerencias.Sugerencias.Should().ContainSingle().Which.Resuelta.Should().BeFalse("sigue pendiente para quien lleve ahora la Conversación");
         visita.Origen.Should().Be(OrigenVisita.Manual);
         visita.ConversacionOrigenId.Should().BeNull();
         _gestiones.Gestiones.Should().ContainSingle().Which.MensajeOrigenId.Should().BeNull();
-        _destinosDelPaquete.Should().BeEmpty();
-        _publicador.Publicados.Should().BeEmpty();
     }
 
     [Fact]
