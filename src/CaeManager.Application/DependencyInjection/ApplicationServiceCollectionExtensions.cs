@@ -163,6 +163,8 @@ public static class ApplicationServiceCollectionExtensions
         services.TryAddScoped<IInvalidadorAlcance, InvalidadorAlcanceInerte>();
         // Para los Commands que vuelven a autorizar justo antes de enviar un mensaje (PuertaEnvioConversacion).
         services.AddScoped<MemoriasDeAutorizacion>();
+        // Decidir la visibilidad y leer después en la misma instantánea: Scoped, como las memorias que descarta.
+        services.AddScoped<LecturaConVisibilidad>();
         // Memoizaciones de lectura del layout (MemoPorContexto): Scoped (petición o circuito), nunca singleton, con
         // clave por usuario y contexto. Cada una se expone también como IMemoPorContexto, la MISMA instancia, para
         // que InvalidacionAlcanceBehavior las descarte en cada Command.

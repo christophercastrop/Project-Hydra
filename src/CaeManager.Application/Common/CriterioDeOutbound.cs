@@ -69,7 +69,8 @@ public interface ICriterioDeOutbound
 /// defecto), con reloj monotónico;</item>
 /// <item>se descarta antes y después de cada Command (<see cref="IMemoPorContexto"/>), y
 /// <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> va antes que la guarda en el pipeline: un comando se
-/// autoriza con una lectura hecha dentro de él, y la lectura siguiente ve la línea que contrató o retiró;</item>
+/// autoriza con una lectura hecha dentro de él, y la lectura siguiente ve la línea que contrató o retiró. También al
+/// entrar y al salir de cada <see cref="Comunicaciones.LecturaConVisibilidad"/>;</item>
 /// <item>una lectura que empezó antes de un descarte se devuelve, pero no se guarda (la misma regla de generación que
 /// <c>AlcanceDatosService</c>). Un error de lectura tampoco se guarda: se propaga.</item>
 /// </list>
@@ -125,7 +126,10 @@ public sealed class CriterioDeOutbound(IServiceProvider servicios, TimeSpan? cad
         return respuesta;
     }
 
-    /// <summary>Descarta lo memoizado. Lo invoca <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> en cada Command.</summary>
+    /// <summary>
+    /// Descarta lo memoizado. Lo invocan <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> en cada Command y
+    /// <see cref="Comunicaciones.LecturaConVisibilidad"/> en cada intento de su lectura.
+    /// </summary>
     public void Invalidar()
     {
         lock (_cerrojo)

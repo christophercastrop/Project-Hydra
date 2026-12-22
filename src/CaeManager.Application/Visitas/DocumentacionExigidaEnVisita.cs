@@ -129,24 +129,28 @@ public sealed class DocumentacionExigidaEnVisita
     }
 
     /// <summary>Basta un Documento que cubra; si ninguno cubre, uno sin confirmar podría hacerlo. Una renuncia no cubre.</summary>
-    private static CoberturaDeVisita CoberturaDe(TipoAplicable tipo, IEnumerable<DocumentoLeido> delTipo, DateOnly fechaFin)
+    private static (CoberturaDeVisita Cobertura, DateOnly? Vence) CoberturaDe(
+        TipoAplicable tipo, IEnumerable<DocumentoLeido> delTipo, DateOnly fechaFin)
     {
         // Un Tipo archivado no admite altas: pedirlo sería pedir algo que no se puede cumplir.
         if (!tipo.Requerido || tipo.Archivado)
-            return CoberturaDeVisita.Cubierto;
+            return (CoberturaDeVisita.Cubierto, null);
 
         var coberturas = delTipo.Where(d => !d.EsRenuncia).Select(d =>
         {
             var vigencia = VigenciaDocumento.Rehidratar(d.EstadoVigencia, d.FechaVencimiento);
             if (ReglaBloqueoDeAcceso.VencimientoEfectivo(new DocumentoParaAcceso(vigencia, d.FechaEmision), tipo.PeriodicidadEspecialMeses) is { } vence)
-                return vence >= fechaFin ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.VenceAntes;
-            return vigencia.Estado == EstadoVigenciaDocumento.NoCaduca ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.SinConfirmar;
-        }).ToHashSet();
+                return (Cobertura: vence >= fechaFin ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.VenceAntes, Vence: (DateOnly?)vence);
+            return (vigencia.Estado == EstadoVigenciaDocumento.NoCaduca ? CoberturaDeVisita.Cubierto : CoberturaDeVisita.SinConfirmar, null);
+        }).ToList();
 
         if (coberturas.Count == 0)
-            return CoberturaDeVisita.Falta;
-        return coberturas.Contains(CoberturaDeVisita.Cubierto) ? CoberturaDeVisita.Cubierto
-            : coberturas.Contains(CoberturaDeVisita.SinConfirmar) ? CoberturaDeVisita.SinConfirmar : CoberturaDeVisita.VenceAntes;
+            return (CoberturaDeVisita.Falta, null);
+        if (coberturas.Any(c => c.Cobertura == CoberturaDeVisita.Cubierto))
+            return (CoberturaDeVisita.Cubierto, null);
+        return coberturas.Any(c => c.Cobertura == CoberturaDeVisita.SinConfirmar)
+            ? (CoberturaDeVisita.SinConfirmar, null)
+            : (CoberturaDeVisita.VenceAntes, coberturas.Max(c => c.Vence));
     }
 
     private SeccionDocumentacionDto ConstruirSeccion(
@@ -179,7 +183,8 @@ public sealed class DocumentacionExigidaEnVisita
 
             items.Add(new DocumentoVisitaItemDto(
                 documento.Id, trabajadorId, documento.TipoDocumentoId, tipos[documento.TipoDocumentoId].Nombre,
-                estado, documento.FechaVencimiento, documento.ArchivoUrl, coberturas[documento.TipoDocumentoId]));
+                estado, documento.FechaVencimiento, documento.ArchivoUrl,
+                coberturas[documento.TipoDocumentoId].Cobertura, coberturas[documento.TipoDocumentoId].Vence));
         }
 
         foreach (var tipo in tipos.Values)
@@ -187,7 +192,7 @@ public sealed class DocumentacionExigidaEnVisita
             // La renuncia ya salió arriba como «Faltante», con su Documento: no se duplica con el marcador sin Documento.
             if (!tipo.Requerido || documentosPorTipo.Contains(tipo.Id)) continue;
 
-            items.Add(new DocumentoVisitaItemDto(null, trabajadorId, tipo.Id, tipo.Nombre, EstadoDocumento.Faltante, null, null, coberturas[tipo.Id]));
+            items.Add(new DocumentoVisitaItemDto(null, trabajadorId, tipo.Id, tipo.Nombre, EstadoDocumento.Faltante, null, null, coberturas[tipo.Id].Cobertura));
         }
 
         var ordenados = items.OrderBy(i => SeveridadEstadoDocumento.Rango(i.Estado)).ThenBy(i => i.TipoDocumentoNombre).ToList();

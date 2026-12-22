@@ -138,12 +138,12 @@
                                         {
                                             <div class="dpv-mut dpv-pequeno">@documento.Requerimiento</div>
                                         }
+                                        <a class="dpv-titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault @onclick:stopPropagation="true">@documento.Titular</a>
+                                        <div class="dpv-mut dpv-pequeno">@documento.Identificador</div>
                                         <div class="dpv-mut dpv-pequeno">
                                             @TextosValidacion["Emision"] @LogicaValidacionInbound.TextoFecha(documento.Emision) ·
                                             @TextosValidacion["Vencimiento"] @(documento.Vencimiento is null ? TextosValidacion["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(documento.Vencimiento))
                                         </div>
-                                        <a class="dpv-titular" href="/inbound/validacion/@id" @onclick="() => AbrirAsync(id)" @onclick:preventDefault @onclick:stopPropagation="true">@documento.Titular</a>
-                                        <div class="dpv-mut dpv-pequeno">@documento.Identificador</div>
                                         @if (documento.Propio)
                                         {
                                             @* D-12: la fila sigue en la cola, señalada; Validar lo rechaza la pantalla y el servidor. *@
@@ -153,7 +153,10 @@
                                     <td>@TextoEntidad(documento.Entidad)</td>
                                     <td>
                                         <div>@documento.EmpresaContratista</div>
-                                        <div class="dpv-mut dpv-pequeno">@documento.RolEmpresaContratista</div>
+                                        @if (LogicaValidacionInbound.RolQueAporta(documento) is { } rol)
+                                        {
+                                            <div class="dpv-mut dpv-pequeno">@rol</div>
+                                        }
                                     </td>
                                     <td title="@string.Join(", ", documento.Centros)">@TextoCentros(documento.Centros)</td>
                                     <td class="@(LogicaValidacionInbound.Tramo(documento, _cola!.Ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>

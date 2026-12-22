@@ -72,7 +72,7 @@
         }
         else if (item is MensajeDetalleDto mensaje)
         {
-            var esRuidoSinConfirmar = EsRuidoSinConfirmar(mensaje);
+            var esRuidoSinConfirmar = mensaje.EsRuidoSinConfirmar;
             <div class="timeline-mensaje-fila timeline-mensaje-fila-@mensaje.Direccion.ToString().ToLowerInvariant() @(esRuidoSinConfirmar ? "timeline-mensaje-fila-ruido" : null)">
                 <div class="timeline-mensaje timeline-mensaje-@mensaje.Direccion.ToString().ToLowerInvariant()">
                     <div class="timeline-mensaje-cabecera">
@@ -179,10 +179,6 @@
     [Parameter] public IReadOnlyDictionary<Guid, string> AvataresNotas { get; set; } = new Dictionary<Guid, string>();
     [Parameter] public EventCallback<Guid> OnActualizarDocumentoDesdeAdjunto { get; set; }
     [Parameter] public EventCallback<Guid> OnConfirmarRuido { get; set; }
-
-    /// <summary>Ronda de reducción de ruido en Comunicaciones — mismo criterio en las dos formas en que un mensaje llega marcado como ruido, ver MensajeDetalleDto.</summary>
-    private static bool EsRuidoSinConfirmar(MensajeDetalleDto mensaje) =>
-        (mensaje.MotivoRuido != MotivoRuidoMensaje.Ninguno || mensaje.TieneSoloRepeticionesPendientes) && !mensaje.RuidoConfirmadoManualmente;
 
     /// <summary>Texto de pantalla del origen de un participante: el nombre del valor del enum no llega a la interfaz (D2 de Chris, 2026-11-19).</summary>
     private string TextoDeOrigen(TipoParticipanteOrigen origen) => TextosOrigen["TimelineOrigen" + origen].Value;
