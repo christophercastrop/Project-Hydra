@@ -308,6 +308,14 @@ public class ObtenerQueHayQueHacerQueryTests
         _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: [Guid.NewGuid()]);
 
         (await Consultar(gestionId: gestion.Id)).Should().BeNull();
+
+        // Competidora visible: preguntar por la de fuera de cartera no puede apoyarse en que se vea otra.
+        var deOtroCentro = new Gestion(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), mensajeOrigenId: null);
+        _gestiones.Lista.Add(deOtroCentro);
+        _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: [mundo.Centro.Id]);
+
+        (await Consultar(gestionId: gestion.Id)).Should().NotBeNull("control: esta sí está en cartera");
+        (await Consultar(gestionId: deOtroCentro.Id)).Should().BeNull();
     }
 
     [Fact]
