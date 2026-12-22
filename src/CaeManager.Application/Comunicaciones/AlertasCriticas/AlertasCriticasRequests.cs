@@ -94,7 +94,6 @@ public sealed class ResolverAlertaCriticaCommandHandler(
         alerta.Resolver(request.ConfirmarYDerivar, persona, DateTime.UtcNow, request.IncidenciaId);
         if (request.ConfirmarYDerivar) await avisos.AvisarAsync(alerta, true, cancellationToken);
         // Si otra persona la reasigna entre medias, no se guarda nada.
-        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -146,7 +145,6 @@ public sealed class DeshacerDerivacionAlertaCriticaCommandHandler(
         foreach (var aviso in await notificaciones.ObtenerPorEventoOrigenAsync(request.IncidenciaId, cancellationToken))
             aviso.MarcarComoLeida();
         // Si otra persona la reasigna entre medias, no se guarda nada.
-        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

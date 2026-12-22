@@ -108,7 +108,6 @@ public static class AlcanceDeMensajesDeConversacion
         if (conversacion.EsFallido)
             return Result.Fallo<Guid?>(conversacion.Error);
 
-        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
         return Result.Exito(conversacion.Valor.Anclas().ClienteEmpresarial);
     }
 

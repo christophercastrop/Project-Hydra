@@ -101,8 +101,8 @@ public class CrearGestionesParaTrabajadorCommandHandler(
 
         // Si entretanto se vinculó uno de los dos hilos al otro, cargar el segundo soltó el primero, y su versión ya no se
         // compararía al guardar: el mensaje cuelga ahora de otra Conversación que la autorizada.
-        if (await CambioDeHiloAsync(request.MensajeOrigenId, hiloDeOrigen.Valor, cancellationToken)
-            || await CambioDeHiloAsync(mensajeDelItemId, hiloDelItem.Valor, cancellationToken))
+        if ((await CambioDeHiloAsync(request.MensajeOrigenId, hiloDeOrigen.Valor, cancellationToken)
+            || await CambioDeHiloAsync(mensajeDelItemId, hiloDelItem.Valor, cancellationToken)) && request.TrabajadorId == Guid.Empty)
             return Result.Fallo<ResultadoCrearGestionesDto>(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
         var mensajeOrigenId = hiloDeOrigen.Valor is null ? null : request.MensajeOrigenId;

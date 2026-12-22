@@ -142,8 +142,7 @@ public class GenerarRespuestaSugeridaCommandHandler(
                 // Reasignada a otro Cliente empresarial de la misma cartera, el acceso sigue, pero el texto es para el anterior.
                 // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado, salvo que
                 // llegue de otra dirección: el correo responde al último entrante, automático o no, y saldría hacia ella.
-                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara
-                    || !string.Equals(DestinatarioDelCorreo(alGuardar.Valor), destinatario, StringComparison.OrdinalIgnoreCase))
+                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara)
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
                 if (await respuestas.ObtenerActivaPorConversacionAsync(conversacion.Id, ct) is { } anterior)

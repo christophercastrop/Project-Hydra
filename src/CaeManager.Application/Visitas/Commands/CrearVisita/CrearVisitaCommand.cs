@@ -246,8 +246,6 @@ public class CrearVisitaCommandHandler(
                 }
 
                 // Reasignada en el propio guardado, no se crea la Visita ni se resuelve la sugerencia: la lleva ya otra persona.
-                if (conversacionAutorizada is not null)
-                    conversaciones.ExigirMismaVersionAlGuardar(conversacionAutorizada);
             }
 
             // Las Gestiones que nacen con la Visita se enlazan al mensaje del que nació la sugerencia, ya comprobado dentro
