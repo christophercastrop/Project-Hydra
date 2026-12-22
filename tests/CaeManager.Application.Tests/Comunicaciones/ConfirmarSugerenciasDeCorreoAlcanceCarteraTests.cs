@@ -38,6 +38,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
     private readonly Guid _clienteDeOtraCartera = Guid.NewGuid();
     private readonly Guid _conexionDeOtroGestor = Guid.NewGuid();
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
+    private readonly ConversacionRepositorioFalso _guardadas = new();
 
     private Mensaje SembrarMensajeEnConversacionDe(Guid clienteId, Guid? conexionIntegracionId = null)
     {
@@ -46,6 +47,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
             conversacion.AsociarConexion(conexion, "hilo-1");
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
         _comunicaciones.ListaConversaciones.Add(conversacion);
+        _guardadas.Agregar(conversacion);
         _comunicaciones.ListaMensajes.Add(mensaje);
         return mensaje;
     }
@@ -252,11 +254,9 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         var detalles = new DetallesFalsos();
         detalles.Lista.Add(detalle);
 
-        var guardadas = new ConversacionRepositorioFalso();
-        _comunicaciones.ListaConversaciones.ForEach(guardadas.Agregar);
         var gestiones = new GestionRepositorioFalso();
         var handler = new CrearGestionesParaTrabajadorCommandHandler(
-            asignaciones, tipos, gestiones, detalles, _comunicaciones, guardadas,
+            asignaciones, tipos, gestiones, detalles, _comunicaciones, _guardadas,
             alcance ?? new AlcanceDatosServiceFalso(
                 tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], trabajadorIdsVisibles: [trabajadorId], centroIdsVisibles: [centroId],
                 conexionesIntegracionAjenas: [_conexionDeOtroGestor], triajeVisible: triajeVisible),
@@ -363,6 +363,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         var conversacion = new Conversacion("Correo sin triar");
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>Sin ancla.</p>");
         _comunicaciones.ListaConversaciones.Add(conversacion);
+        _guardadas.Agregar(conversacion);
         _comunicaciones.ListaMensajes.Add(mensaje);
         return mensaje;
     }
