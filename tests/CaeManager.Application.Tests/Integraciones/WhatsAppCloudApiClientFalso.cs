@@ -9,6 +9,10 @@ public class WhatsAppCloudApiClientFalso : IWhatsAppCloudApiClient
     public NotificacionWhatsAppDto NotificacionADevolver { get; set; } = new("111222333", [], []);
     public List<(string PhoneNumberId, string Telefono, string Texto)> EnviosRealizados { get; } = [];
     public bool FallarEnvios { get; set; }
+
+    /// <summary>Meta acepta el envío, pero su identificador no se pudo leer.</summary>
+    public bool SinWamid { get; set; }
+
     public MediaDescargadoWhatsAppDto? MediaADevolver { get; set; }
 
     private int _contadorWamid;
@@ -20,14 +24,14 @@ public class WhatsAppCloudApiClientFalso : IWhatsAppCloudApiClient
 
     public NotificacionWhatsAppDto ExtraerNotificacion(string payloadJson, string phoneNumberId) => NotificacionADevolver;
 
-    public Task<Result<string>> EnviarTextoAsync(
+    public Task<Result<string?>> EnviarTextoAsync(
         string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto, CancellationToken cancellationToken)
     {
         if (FallarEnvios)
-            return Task.FromResult(Result.Fallo<string>(Error.Crear("Integraciones.WhatsApp.ErrorEnvio", "Fallo simulado.")));
+            return Task.FromResult(Result.Fallo<string?>(Error.Crear("Integraciones.WhatsApp.ErrorEnvio", "Fallo simulado.")));
 
         EnviosRealizados.Add((phoneNumberId, telefonoDestino, texto));
-        return Task.FromResult(Result.Exito($"wamid.enviado-{++_contadorWamid}"));
+        return Task.FromResult(Result.Exito(SinWamid ? null : $"wamid.enviado-{++_contadorWamid}"));
     }
 
     public Task<Result<MediaDescargadoWhatsAppDto>> DescargarMediaAsync(

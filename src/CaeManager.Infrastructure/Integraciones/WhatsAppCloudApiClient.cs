@@ -223,7 +223,7 @@ public class WhatsAppCloudApiClient(
         return new NotificacionWhatsAppDto(phoneNumberId, mensajes, estados);
     }
 
-    public async Task<Result<string>> EnviarTextoAsync(
+    public async Task<Result<string?>> EnviarTextoAsync(
         string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto, CancellationToken cancellationToken)
     {
         var url = $"{BaseGraphMeta}/{opciones.Value.VersionApi}/{phoneNumberId}/messages";
@@ -242,42 +242,62 @@ public class WhatsAppCloudApiClient(
 
         try
         {
-            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(peticion, _reloj, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, _reloj, cancellationToken, leerCuerpoDeExito: false);
             if (!respuesta.IsSuccessStatusCode)
             {
                 var (codigo, subcodigo, tipo, idTraza) = await DiagnosticoErrorMetaAsync(respuesta.Content, cancellationToken);
                 logger.LogError(
                     "Meta devolvió {StatusCode} al enviar WhatsApp por la línea {PhoneNumberId} (código {CodigoMeta}, subcódigo {SubcodigoMeta}, tipo {TipoMeta}, fbtrace_id {FbtraceId}).",
                     (int)respuesta.StatusCode, phoneNumberId, codigo, subcodigo, tipo, idTraza);
-                return Result.Fallo<string>(Error.Crear(
+                return Result.Fallo<string?>(Error.Crear(
                     "Integraciones.WhatsApp.ErrorEnvio", "No pudimos enviar el mensaje de WhatsApp."));
             }
 
-            using var documento = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync(cancellationToken));
-            var wamid = documento.RootElement.TryGetProperty("messages", out var mensajes) &&
-                        mensajes.ValueKind == JsonValueKind.Array &&
-                        mensajes.GetArrayLength() > 0 &&
-                        mensajes[0].TryGetProperty("id", out var id)
-                ? id.GetString()
-                : null;
-
-            return string.IsNullOrWhiteSpace(wamid)
-                ? Result.Fallo<string>(Error.Crear(
-                    "Integraciones.WhatsApp.ErrorEnvio", "Meta no devolvió el identificador del mensaje enviado."))
-                : Result.Exito(wamid);
+            // Meta ya lo aceptó: sin identificador sigue enviado. Darlo por fallido invitaría a mandarlo otra vez.
+            var wamid = await LeerWamidAsync(respuesta.Content, cancellationToken);
+            if (wamid is null)
+                logger.LogWarning(
+                    "Meta aceptó un WhatsApp por la línea {PhoneNumberId}, pero no se pudo leer su identificador: no se podrá seguir su entrega.",
+                    phoneNumberId);
+            return Result.Exito(wamid);
         }
         catch (HttpRequestException ex)
         {
             logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<string>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
+            return Result.Fallo<string?>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
         }
         // Con un tiempo agotado no se sabe si Meta aceptó el mensaje.
         catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Meta no respondió a tiempo al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<string>(ErrorTiempoAgotado);
+            return Result.Fallo<string?>(ErrorTiempoAgotado);
+        }
+    }
+
+    /// <summary>El identificador de un envío aceptado (messages[0].id), o null si el cuerpo no llega entero o no lo trae.</summary>
+    private async Task<string?> LeerWamidAsync(HttpContent contenido, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var cuerpo = await contenido.LeerConPlazoAsync(httpClient.MaxResponseContentBufferSize, _reloj, cancellationToken);
+            using var documento = JsonDocument.Parse(cuerpo);
+            return documento.RootElement.ValueKind == JsonValueKind.Object &&
+                   documento.RootElement.TryGetProperty("messages", out var mensajes) &&
+                   mensajes.ValueKind == JsonValueKind.Array &&
+                   mensajes.GetArrayLength() > 0 &&
+                   mensajes[0].ValueKind == JsonValueKind.Object &&
+                   mensajes[0].TryGetProperty("id", out var id) &&
+                   id.ValueKind == JsonValueKind.String &&
+                   !string.IsNullOrWhiteSpace(id.GetString())
+                ? id.GetString()
+                : null;
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            return null;
         }
     }
 
@@ -354,7 +374,7 @@ public class WhatsAppCloudApiClient(
             peticionBinario.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenAcceso);
 
             using var respuestaBinario = await httpClient.EnviarConPlazoDeCuerpoAsync(
-                peticionBinario, _reloj, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
+                peticionBinario, _reloj, cancellationToken, leerCuerpoDeExito: false);
             if ((int)respuestaBinario.StatusCode is >= 300 and < 400)
             {
                 // Redirección no seguida (ver CrearManejadorSinRedirecciones): el
@@ -375,7 +395,7 @@ public class WhatsAppCloudApiClient(
             // dato declarado por Meta, no una garantía sobre los bytes reales
             // — se vuelve a acotar mientras se copia, en vez de confiar solo
             // en el metadato (auditoría módulo 6).
-            var contenido = await respuestaBinario.Content.LeerAdjuntoAsync(
+            var contenido = await respuestaBinario.Content.LeerConPlazoAsync(
                 LimitesMediaWhatsApp.TamanoMaximoBytes, _reloj, cancellationToken);
             if (contenido is null)
                 return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(

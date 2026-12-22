@@ -6,38 +6,41 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// El plazo para leer el cuerpo de una respuesta de Microsoft Graph o de Meta. El de la resiliencia HTTP termina al
 /// llegar las cabeceras y el de <see cref="HttpClient"/> es infinito en estos dos clientes, así que sin este un cuerpo
 /// que deja de llegar no termina nunca. Al vencer lanza <see cref="TimeoutRejectedException"/>, que recogen los mismos
-/// <c>catch</c> que los demás tiempos agotados (<see cref="TiempoAgotadoDeProveedor"/>). No reintenta nada.
+/// <c>catch</c> que los demás tiempos agotados (<see cref="TiempoAgotadoDeProveedor"/>); si la conexión se corta,
+/// <see cref="HttpRequestException"/>. No reintenta nada.
 /// </summary>
 internal static class PlazoDeCuerpoDeProveedor
 {
     /// <summary>El mismo valor que el plazo por intento configurado para estas llamadas.</summary>
     private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(30);
 
+    /// <summary>El cuerpo de un error solo aporta diagnóstico: uno mayor se descarta.</summary>
+    private const long MaximoBytesDeError = 1024 * 1024;
+
     /// <summary>
-    /// Envía y, salvo con <see cref="HttpCompletionOption.ResponseHeadersRead"/>, deja el cuerpo entero en memoria
-    /// dentro del plazo. Con esa opción el cuerpo queda sin leer: se lee con <see cref="LeerAdjuntoAsync"/>.
+    /// Envía y deja el cuerpo entero en memoria. Con <paramref name="leerCuerpoDeExito"/> en false, el de una respuesta
+    /// correcta queda sin leer: quien no lo necesita decide con el estado, y quien sí, lo lee con
+    /// <see cref="LeerConPlazoAsync"/>. Una respuesta de error conserva siempre su estado y sus cabeceras, aunque su
+    /// cuerpo no llegue.
     /// </summary>
     internal static async Task<HttpResponseMessage> EnviarConPlazoDeCuerpoAsync(
         this HttpClient cliente,
         HttpRequestMessage peticion,
         TimeProvider reloj,
         CancellationToken cancellationToken,
-        HttpCompletionOption fin = HttpCompletionOption.ResponseContentRead)
+        bool leerCuerpoDeExito = true)
     {
         var respuesta = await cliente.SendAsync(peticion, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (fin == HttpCompletionOption.ResponseHeadersRead)
+        if (respuesta.IsSuccessStatusCode && !leerCuerpoDeExito)
             return respuesta;
 
         try
         {
-            await ConPlazoAsync(
-                async (token, _) =>
-                {
-                    await respuesta.Content.LoadIntoBufferAsync(token);
-                    return true;
-                },
-                reloj,
-                cancellationToken);
+            var cuerpo = respuesta.IsSuccessStatusCode
+                ? await respuesta.Content.LeerConPlazoAsync(cliente.MaxResponseContentBufferSize, reloj, cancellationToken)
+                    ?? throw new HttpRequestException("El cuerpo de la respuesta del proveedor supera el máximo admitido.")
+                : await LeerCuerpoDeErrorAsync(respuesta.Content, reloj, cancellationToken);
+            SustituirCuerpo(respuesta, cuerpo);
             return respuesta;
         }
         catch
@@ -47,11 +50,39 @@ internal static class PlazoDeCuerpoDeProveedor
         }
     }
 
+    private static async Task<byte[]> LeerCuerpoDeErrorAsync(
+        HttpContent contenido, TimeProvider reloj, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await contenido.LeerConPlazoAsync(MaximoBytesDeError, reloj, cancellationToken) ?? [];
+        }
+        catch (Exception ex) when (ex is TimeoutRejectedException or HttpRequestException)
+        {
+            return [];
+        }
+    }
+
+    private static void SustituirCuerpo(HttpResponseMessage respuesta, byte[] cuerpo)
+    {
+        var original = respuesta.Content;
+        var leido = new ByteArrayContent(cuerpo);
+        foreach (var (nombre, valores) in original.Headers)
+        {
+            // La longitud la calcula el contenido nuevo.
+            if (!string.Equals(nombre, "Content-Length", StringComparison.OrdinalIgnoreCase))
+                leido.Headers.TryAddWithoutValidation(nombre, valores);
+        }
+
+        respuesta.Content = leido;
+        original.Dispose();
+    }
+
     /// <summary>
     /// Copia el cuerpo sin pasar de <paramref name="maximoBytes"/>; devuelve null si lo supera. El plazo vuelve a
-    /// empezar con cada fragmento: corta una descarga parada, no una lenta.
+    /// empezar con cada fragmento: corta una lectura parada, no una lenta.
     /// </summary>
-    internal static Task<byte[]?> LeerAdjuntoAsync(
+    internal static Task<byte[]?> LeerConPlazoAsync(
         this HttpContent contenido, long maximoBytes, TimeProvider reloj, CancellationToken cancellationToken) =>
         ConPlazoAsync<byte[]?>(
             async (token, renovarPlazo) =>
@@ -89,6 +120,11 @@ internal static class PlazoDeCuerpoDeProveedor
             // La cancelación de quien llama manda: nunca se presenta como tiempo agotado.
             cancellationToken.ThrowIfCancellationRequested();
             throw new TimeoutRejectedException("El cuerpo de la respuesta del proveedor dejó de llegar.", ex);
+        }
+        // Leído como flujo, un corte de la conexión no llega como HttpRequestException, que es lo que esperan los clientes.
+        catch (IOException ex)
+        {
+            throw new HttpRequestException("La conexión se cortó antes de recibir el cuerpo entero.", ex);
         }
     }
 }

@@ -36,6 +36,9 @@ public class TiempoAgotadoDeProveedorHttpTests
 
     private static readonly BuzonGraph Buzon = new("buzon@ejemplo.test", EsCompartido: false);
 
+    /// <summary>Va por <c>/users/…</c>, que tiene su propio camino de envío en el cliente.</summary>
+    private static readonly BuzonGraph BuzonCompartido = new("compartido@ejemplo.test", EsCompartido: true);
+
     /// <summary>Cada petición a un proveedor que puede quedarse sin respuesta.</summary>
     public enum Llamada
     {
@@ -63,6 +66,21 @@ public class TiempoAgotadoDeProveedorHttpTests
     }
 
     public static TheoryData<Llamada> Todas() => new(Enum.GetValues<Llamada>());
+
+    /// <summary>Con el estado basta: el cuerpo de una respuesta correcta no dice nada más.</summary>
+    private static readonly Llamada[] SeDecidenPorElEstado =
+        [Llamada.Respuesta, Llamada.EnvioDeRespuestaConMarca, Llamada.EnvioDeBorradorNuevo, Llamada.EliminarSuscripcion];
+
+    /// <summary>Las que fallan si su cuerpo no llega. El texto de WhatsApp no está: aceptado, cuenta como enviado.</summary>
+    public static TheoryData<Llamada, bool> NecesitanElCuerpo()
+    {
+        var casos = new TheoryData<Llamada, bool>();
+        foreach (var llamada in Enum.GetValues<Llamada>().Except([.. SeDecidenPorElEstado, Llamada.TextoWhatsApp]))
+            casos.Add(llamada, false);
+        foreach (var llamada in new[] { Llamada.IdentidadDelBuzon, Llamada.BorradorNuevo, Llamada.Mensaje, Llamada.Adjunto })
+            casos.Add(llamada, true);
+        return casos;
+    }
 
     /// <summary>El plazo que vence es el del intento, en la resiliencia: llega como <c>TimeoutRejectedException</c>.</summary>
     [Theory]
@@ -146,8 +164,8 @@ public class TiempoAgotadoDeProveedorHttpTests
 
     /// <summary>Llegan las cabeceras y el cuerpo deja de llegar: ni la resiliencia ni <c>HttpClient</c> cubren esa lectura.</summary>
     [Theory]
-    [MemberData(nameof(Todas))]
-    public async Task Cabeceras_sin_cuerpo_devuelven_un_fallo_controlado(Llamada llamada)
+    [MemberData(nameof(NecesitanElCuerpo))]
+    public async Task Cabeceras_sin_cuerpo_devuelven_un_fallo_controlado(Llamada llamada, bool compartido)
     {
         var reloj = new RelojManual();
         var parado = NuevaSenal();
@@ -156,7 +174,7 @@ public class TiempoAgotadoDeProveedorHttpTests
             : Correcta(peticion)));
         await using var servicios = Componer(red, reloj: reloj);
 
-        var tarea = LlamarAsync(servicios, llamada, CancellationToken.None);
+        var tarea = LlamarAsync(servicios, llamada, CancellationToken.None, compartido);
         await parado.Task.WaitAsync(GuardaDePrueba);
         reloj.Avanzar(PlazoDelCuerpo);
         var resultado = await tarea.WaitAsync(GuardaDePrueba);
@@ -164,9 +182,122 @@ public class TiempoAgotadoDeProveedorHttpTests
         AfirmarTiempoAgotado(llamada, resultado);
     }
 
+    /// <summary>Microsoft ya dijo que sí: un fallo invitaría a mandar el correo otra vez.</summary>
+    [Theory]
+    [InlineData(Llamada.Respuesta, false)]
+    [InlineData(Llamada.Respuesta, true)]
+    [InlineData(Llamada.EnvioDeRespuestaConMarca, false)]
+    [InlineData(Llamada.EnvioDeRespuestaConMarca, true)]
+    [InlineData(Llamada.EnvioDeBorradorNuevo, false)]
+    [InlineData(Llamada.EnvioDeBorradorNuevo, true)]
+    [InlineData(Llamada.EliminarSuscripcion, false)]
+    public async Task Lo_que_Microsoft_acepta_no_espera_a_un_cuerpo_que_no_llega(Llamada llamada, bool compartido)
+    {
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoParado(NuevaSenal()))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: new RelojManual());
+
+        var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None, compartido).WaitAsync(GuardaDePrueba);
+
+        resultado.EsExitoso.Should().BeTrue();
+        red.Peticiones.Count(p => EsLaLlamada(llamada, p)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("parado")]
+    [InlineData("cortado")]
+    [InlineData("<html>")]
+    [InlineData("[]")]
+    [InlineData("""{"messages":[]}""")]
+    [InlineData("""{"messages":[{"id":""}]}""")]
+    public async Task Un_WhatsApp_aceptado_sin_identificador_legible_cuenta_como_enviado(string cuerpo)
+    {
+        var reloj = new RelojManual();
+        var parado = NuevaSenal();
+        var red = new Red((_, _) => Task.FromResult(ConCuerpo(cuerpo switch
+        {
+            "parado" => new CuerpoParado(parado),
+            "cortado" => new CuerpoCortado(),
+            _ => new StringContent(cuerpo),
+        })));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var tarea = servicios.GetRequiredService<IWhatsAppCloudApiClient>()
+            .EnviarTextoAsync(Token, "linea-1", "+34600000000", "texto", CancellationToken.None);
+        if (cuerpo == "parado")
+        {
+            await parado.Task.WaitAsync(GuardaDePrueba);
+            reloj.Avanzar(PlazoDelCuerpo);
+        }
+
+        var resultado = await tarea.WaitAsync(GuardaDePrueba);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().BeNull();
+        red.Peticiones.Should().ContainSingle();
+    }
+
+    /// <summary>El estado ya dice qué pasó: que falte el detalle del error no lo convierte en un resultado incierto.</summary>
     [Theory]
     [MemberData(nameof(Todas))]
-    public async Task La_cancelacion_con_el_cuerpo_parado_se_propaga(Llamada llamada)
+    public async Task Un_rechazo_con_el_cuerpo_parado_sigue_siendo_un_rechazo(Llamada llamada)
+    {
+        var reloj = new RelojManual();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoParado(parado), HttpStatusCode.Forbidden)
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var tarea = LlamarAsync(servicios, llamada, CancellationToken.None);
+        await parado.Task.WaitAsync(GuardaDePrueba);
+        reloj.Avanzar(PlazoDelCuerpo);
+        var resultado = await tarea.WaitAsync(GuardaDePrueba);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().NotBe(TiempoAgotado).And.NotBe(TiempoAgotadoWhatsApp);
+        if (llamada is Llamada.EnvioDeRespuestaConMarca or Llamada.EnvioDeBorradorNuevo)
+            red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"), "Microsoft no lo envió");
+    }
+
+    /// <summary>También en lo que no es un adjunto, el plazo es entre fragmentos.</summary>
+    [Fact]
+    public async Task Una_respuesta_que_avanza_despacio_se_lee_entera()
+    {
+        var reloj = new RelojManual();
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(Llamada.BorradorNuevo, peticion)
+            ? ConCuerpo(new CuerpoPorFragmentos(() => reloj.Avanzar(TimeSpan.FromSeconds(20)),
+                "{\"id\":\"borrador-1\","u8.ToArray(), "\"conversationId\":"u8.ToArray(), "\"hilo-1\"}"u8.ToArray()))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var resultado = await LlamarAsync(servicios, Llamada.BorradorNuevo, CancellationToken.None).WaitAsync(GuardaDePrueba);
+
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(Llamada.Mensaje, "Integraciones.Microsoft365.ErrorRed")]
+    [InlineData(Llamada.Adjunto, "Integraciones.Microsoft365.ErrorRed")]
+    [InlineData(Llamada.BinarioDeMedia, "Integraciones.WhatsApp.ErrorRed")]
+    public async Task Una_conexion_cortada_a_medias_devuelve_un_fallo_de_red(Llamada llamada, string codigo)
+    {
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoCortado())
+            : Correcta(peticion)));
+        await using var servicios = Componer(red);
+
+        var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None).WaitAsync(GuardaDePrueba);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(codigo);
+    }
+
+    [Theory]
+    [MemberData(nameof(NecesitanElCuerpo))]
+    [InlineData(Llamada.TextoWhatsApp, false)]
+    public async Task La_cancelacion_con_el_cuerpo_parado_se_propaga(Llamada llamada, bool compartido)
     {
         using var quienLlama = new CancellationTokenSource();
         var parado = NuevaSenal();
@@ -175,7 +306,7 @@ public class TiempoAgotadoDeProveedorHttpTests
             : Correcta(peticion)));
         await using var servicios = Componer(red, reloj: new RelojManual());
 
-        var tarea = LlamarAsync(servicios, llamada, quienLlama.Token);
+        var tarea = LlamarAsync(servicios, llamada, quienLlama.Token, compartido);
         await parado.Task.WaitAsync(GuardaDePrueba);
         await quienLlama.CancelAsync();
         var llamar = () => tarea.WaitAsync(GuardaDePrueba);
@@ -263,7 +394,8 @@ public class TiempoAgotadoDeProveedorHttpTests
 
     private static TaskCompletionSource NuevaSenal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static HttpResponseMessage ConCuerpo(HttpContent cuerpo) => new(HttpStatusCode.OK) { Content = cuerpo };
+    private static HttpResponseMessage ConCuerpo(HttpContent cuerpo, HttpStatusCode estado = HttpStatusCode.OK) =>
+        new(estado) { Content = cuerpo };
 
     private static void AfirmarTiempoAgotado(Llamada llamada, Result resultado)
     {
@@ -276,8 +408,10 @@ public class TiempoAgotadoDeProveedorHttpTests
         resultado.Error.Mensaje.Should().Be(mensaje);
     }
 
-    private static async Task<Result> LlamarAsync(IServiceProvider servicios, Llamada llamada, CancellationToken cancelacion)
+    private static async Task<Result> LlamarAsync(
+        IServiceProvider servicios, Llamada llamada, CancellationToken cancelacion, bool compartido = false)
     {
+        var buzon = compartido ? BuzonCompartido : Buzon;
         var graph = servicios.GetRequiredService<Microsoft365GraphClient>();
         var whatsApp = servicios.GetRequiredService<IWhatsAppCloudApiClient>();
         return llamada switch
@@ -285,14 +419,14 @@ public class TiempoAgotadoDeProveedorHttpTests
             Llamada.TokenDeAplicacion => await graph.ObtenerTokenAplicacionAsync(Guid.NewGuid().ToString(), cancelacion),
             Llamada.CanjeDeTokens => await graph.RefrescarTokensAsync("refresco", cancelacion),
             Llamada.Perfil => await graph.ObtenerBuzonEmailAsync(Token, cancelacion),
-            Llamada.IdentidadDelBuzon => await graph.ObtenerIdentidadBuzonAsync(Token, Buzon, cancelacion),
-            Llamada.Respuesta => await graph.EnviarRespuestaAsync(Token, Buzon, "origen", "cuerpo", null, cancelacion),
+            Llamada.IdentidadDelBuzon => await graph.ObtenerIdentidadBuzonAsync(Token, buzon, cancelacion),
+            Llamada.Respuesta => await graph.EnviarRespuestaAsync(Token, buzon, "origen", "cuerpo", null, cancelacion),
             Llamada.CrearRespuestaConMarca or Llamada.EnvioDeRespuestaConMarca => await graph.EnviarRespuestaAsync(
-                Token, Buzon, "origen", "cuerpo", null, cancelacion, contenidoIaRevisada: true),
+                Token, buzon, "origen", "cuerpo", null, cancelacion, contenidoIaRevisada: true),
             Llamada.BorradorNuevo or Llamada.EnvioDeBorradorNuevo => await graph.EnviarNuevoMensajeAsync(
-                Token, Buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null, _ => Task.FromResult(true), cancelacion),
-            Llamada.Mensaje => await graph.ObtenerMensajeAsync(Token, Buzon, "mensaje-1", cancelacion),
-            Llamada.Adjunto => await graph.ObtenerContenidoAdjuntoAsync(Token, Buzon, "mensaje-1", "adjunto-1", cancelacion),
+                Token, buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null, _ => Task.FromResult(true), cancelacion),
+            Llamada.Mensaje => await graph.ObtenerMensajeAsync(Token, buzon, "mensaje-1", cancelacion),
+            Llamada.Adjunto => await graph.ObtenerContenidoAdjuntoAsync(Token, buzon, "mensaje-1", "adjunto-1", cancelacion),
             Llamada.Carpetas or Llamada.CarpetasHijas => await graph.ListarCarpetasAsync(
                 Token, Buzon, _ => Task.FromResult(true), cancelacion),
             Llamada.Mensajes => await graph.ListarMensajesAsync(Token, Buzon, "carpeta-1", 10, 0, cancelacion),
@@ -322,7 +456,7 @@ public class TiempoAgotadoDeProveedorHttpTests
             Llamada.Respuesta => Es(HttpMethod.Post, "/reply"),
             Llamada.CrearRespuestaConMarca => Es(HttpMethod.Post, "/createReply"),
             Llamada.EnvioDeRespuestaConMarca or Llamada.EnvioDeBorradorNuevo => Es(HttpMethod.Post, "/send"),
-            Llamada.BorradorNuevo => Es(HttpMethod.Post, "/v1.0/me/messages"),
+            Llamada.BorradorNuevo => Es(HttpMethod.Post, "/messages"),
             Llamada.Mensaje => Es(HttpMethod.Get, "/messages/mensaje-1"),
             Llamada.Adjunto => Es(HttpMethod.Get, "/$value"),
             Llamada.Carpetas => Es(HttpMethod.Get, "/me/mailFolders"),
@@ -436,6 +570,33 @@ public class TiempoAgotadoDeProveedorHttpTests
         }
     }
 
+    /// <summary>Cuerpo que entrega unos bytes y pierde la conexión.</summary>
+    private sealed class CuerpoCortado : HttpContent
+    {
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            var entregado = false;
+            return Task.FromResult<Stream>(new Flujo((destino, _) =>
+            {
+                if (entregado)
+                    throw new HttpIOException(HttpRequestError.ResponseEnded);
+
+                entregado = true;
+                destino.Span[0] = (byte)'{';
+                return ValueTask.FromResult(1);
+            }));
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new HttpIOException(HttpRequestError.ResponseEnded);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     /// <summary>Cuerpo que llega a trozos; antes de cada uno pasa el tiempo que la prueba diga.</summary>
     private sealed class CuerpoPorFragmentos(Action esperar, params byte[][] fragmentos) : HttpContent
     {
@@ -455,7 +616,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         }
 
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
-            throw new NotSupportedException("El adjunto se lee como flujo, no se vuelca entero.");
+            throw new NotSupportedException("El cuerpo se lee como flujo, no se vuelca entero.");
 
         protected override bool TryComputeLength(out long length)
         {

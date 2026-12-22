@@ -451,7 +451,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
             // /reply responde 202 sin cuerpo: no hay Id del correo que salió.
             if (respuesta.IsSuccessStatusCode)
                 return Result.Exito<string?>(null);
@@ -555,7 +555,7 @@ public class Microsoft365GraphClient(
             using var peticionEnvio = NuevaPeticionGraph(
                 HttpMethod.Post, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}/send", accessToken);
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken);
+            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken, leerCuerpoDeExito: false);
             // El Id inmutable sobrevive al paso de Borradores a Elementos enviados: identifica el correo que salió.
             if (respuestaEnvio.IsSuccessStatusCode)
                 return Result.Exito<string?>(borradorId);
@@ -689,7 +689,7 @@ public class Microsoft365GraphClient(
             // inmutable en la URL si la petición la declara. Sin esto, un Id
             // inmutable se leería como Id normal y la llamada fallaría.
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken);
+            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken, leerCuerpoDeExito: false);
 
             if (!respuestaEnvio.IsSuccessStatusCode)
             {
@@ -747,7 +747,7 @@ public class Microsoft365GraphClient(
             using var peticionEliminar = NuevaPeticionGraph(
                 HttpMethod.Delete, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeExternoId)}", accessToken);
             peticionEliminar.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuesta = await EnviarPeticionGraphAsync(peticionEliminar, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticionEliminar, cancellationToken, leerCuerpoDeExito: false);
             if (!respuesta.IsSuccessStatusCode)
                 logger.LogWarning(
                     "Microsoft Graph devolvió {StatusCode} al eliminar el borrador sin enviar {MensajeId}.", (int)respuesta.StatusCode, mensajeExternoId);
@@ -978,11 +978,11 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
             if (!respuesta.IsSuccessStatusCode)
                 return Result.Fallo<byte[]>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos descargar este adjunto."));
 
-            var contenido = await respuesta.Content.LeerAdjuntoAsync(
+            var contenido = await respuesta.Content.LeerConPlazoAsync(
                 LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes, _reloj, cancellationToken);
             if (contenido is null)
                 return Result.Fallo<byte[]>(Error.Crear(
@@ -1221,7 +1221,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
             if (respuesta.IsSuccessStatusCode || respuesta.StatusCode == System.Net.HttpStatusCode.NotFound)
                 return Result.Exito(); // ya no existe también cuenta como "eliminada"
 
@@ -1469,10 +1469,10 @@ public class Microsoft365GraphClient(
 
     private async Task<HttpResponseMessage> EnviarPeticionGraphAsync(
         HttpRequestMessage peticion, CancellationToken cancellationToken,
-        HttpCompletionOption fin = HttpCompletionOption.ResponseContentRead)
+        bool leerCuerpoDeExito = true)
     {
         if (peticion.RequestUri?.AbsolutePath.StartsWith("/v1.0/users/", StringComparison.OrdinalIgnoreCase) != true)
-            return await httpClient.EnviarConPlazoDeCuerpoAsync(peticion, _reloj, cancellationToken, fin);
+            return await httpClient.EnviarConPlazoDeCuerpoAsync(peticion, _reloj, cancellationToken, leerCuerpoDeExito);
 
         // Graph necesita la dirección en la URI de transporte. La traza usa una plantilla fija y el filtro
         // excluye la instrumentación automática de la petición original, antes de que entre al pipeline HTTP.
@@ -1485,7 +1485,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(peticion, _reloj, cancellationToken, fin);
+            var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(peticion, _reloj, cancellationToken, leerCuerpoDeExito);
             actividad?.SetTag("http.response.status_code", (int)respuesta.StatusCode);
             if ((int)respuesta.StatusCode >= 400)
                 actividad?.SetStatus(ActivityStatusCode.Error);
