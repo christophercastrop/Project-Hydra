@@ -211,6 +211,10 @@
         {
             await OnEnviado.InvokeAsync();
         }
+        catch (OperationCanceledException)
+        {
+            // Se salió de la pantalla durante la relectura: no hay fallo que anunciar.
+        }
         catch (Exception ex)
         {
             Logger.LogError("Error al recargar tras enviar un mensaje. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));

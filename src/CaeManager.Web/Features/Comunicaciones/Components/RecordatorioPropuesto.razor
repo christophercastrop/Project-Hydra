@@ -9,6 +9,7 @@
     propuesta es de la conversación, no de un vencimiento); el asunto no se edita porque el recordatorio es una respuesta del
     hilo; y «Centros» no se pinta porque la conversación no lo sabe.
 *@
+@using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion
@@ -195,9 +196,13 @@
             {
                 await alEnviar.InvokeAsync();
             }
+            catch (OperationCanceledException)
+            {
+                // Se salió de la pantalla durante la relectura: no hay fallo que anunciar.
+            }
             catch (Exception ex)
             {
-                Logger.LogError(ex, "Error al recargar tras aprobar el recordatorio de la conversación {ConversacionId}.", ConversacionId);
+                Logger.LogError("Error al recargar tras aprobar el recordatorio de la conversación {ConversacionId}. {Diagnostico}", ConversacionId, DiagnosticoExcepcion.Describir(ex));
                 ToastService.Mostrar(Comunes["CambiosSinCargar"].Value, TonoToast.Error);
             }
         }
