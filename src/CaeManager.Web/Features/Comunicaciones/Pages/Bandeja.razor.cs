@@ -2421,12 +2421,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // El medidor y el detalle son los de la conversación pintada: con otra apertura, solo la lista. Se comprueba tras cada
             // espera, como en CambiarEstadoAsync: si mientras el medidor cierra el tramo se abre otra conversación, recargarla
             // desmontaría su nota interna a medias (revisión Codex r7 de la #2167, MEDIO 2).
-            if (MismaApertura(enviado.Vigencia))
+            await RecargarTrasEnvioAsync(async () =>
             {
-                await RegistrarAccionMedidaAsync();
-                if (MismaApertura(enviado.Vigencia)) await CargarDetalleAsync();
-            }
-            await CargarListaAsync();
+                if (MismaApertura(enviado.Vigencia))
+                {
+                    await RegistrarAccionMedidaAsync();
+                    if (MismaApertura(enviado.Vigencia)) await CargarDetalleAsync();
+                }
+                await CargarListaAsync();
+            });
         }
         catch (OperationCanceledException)
         {
@@ -2481,8 +2484,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             LimpiarLoEnviado(enviado);
             ToastService.Mostrar("Mensaje enviado por correo — la conversación continúa en este mismo hilo.", TonoToast.Exito);
 
-            if (MismaApertura(enviado.Vigencia)) await CargarDetalleAsync();
-            await CargarListaAsync();
+            await RecargarTrasEnvioAsync(async () =>
+            {
+                if (MismaApertura(enviado.Vigencia)) await CargarDetalleAsync();
+                await CargarListaAsync();
+            });
         }
         catch (OperationCanceledException)
         {
@@ -2501,6 +2507,26 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         finally
         {
             _enviando = false;
+        }
+    }
+
+    /// <summary>
+    /// Lo que se relee cuando el envío ya ha ido bien. Un fallo aquí es de carga: con el aviso de envío, la persona repetiría
+    /// un correo que ya salió.
+    /// </summary>
+    private async Task RecargarTrasEnvioAsync(Func<Task> recargar)
+    {
+        try
+        {
+            await recargar();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Error al recargar tras un envío. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            ToastService.Mostrar(TextosComunesPagina["CambiosSinCargar"].Value, TonoToast.Error);
         }
     }
 
@@ -3263,7 +3289,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             ToastService.Mostrar("Mensaje enviado.", TonoToast.Exito);
             _redactarVisible = false;
-            await AplicarFiltrosAsync();
+            await RecargarTrasEnvioAsync(AplicarFiltrosAsync);
         }
         catch (OperationCanceledException)
         {

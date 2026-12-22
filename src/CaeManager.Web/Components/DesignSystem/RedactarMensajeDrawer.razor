@@ -8,6 +8,7 @@
     para consumir este componente no aporta nada que no fuera puramente
     cosmético, así que no se ha arriesgado esa regresión.
 *@
+@using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo
 @using CaeManager.Application.Integraciones
 @using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion
@@ -19,6 +20,7 @@
 @inject IMediator Mediator
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosComunes> Comunes
+@inject Microsoft.Extensions.Logging.ILogger<RedactarMensajeDrawer> Logger
 
 <DrawerFormulario Visible="Visible" VisibleChanged="CerrarAsync" Titulo="Redactar mensaje"
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_enviando" MensajeError="@_error"
@@ -188,20 +190,31 @@
                 _error = resultado.Error.Mensaje;
                 return;
             }
-
-            ToastService.Mostrar("Mensaje enviado.", TonoToast.Exito);
-            // Enviado: lo escrito ya no se pierde, aunque el llamador navegue en OnEnviado.
-            FijarInstantaneaFormulario();
-            await OnEnviado.InvokeAsync();
-            await CerrarAsync(false);
         }
         catch (Exception)
         {
             _error = "No pudimos enviar el mensaje. Intenta nuevamente.";
+            return;
         }
         finally
         {
             _enviando = false;
+        }
+
+        ToastService.Mostrar("Mensaje enviado.", TonoToast.Exito);
+        // Enviado: lo escrito ya no se pierde, aunque el llamador navegue en OnEnviado.
+        FijarInstantaneaFormulario();
+        // Se cierra antes de avisar al llamador: su recarga puede fallar, y el correo ya ha salido.
+        await CerrarAsync(false);
+
+        try
+        {
+            await OnEnviado.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Error al recargar tras enviar un mensaje. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            ToastService.Mostrar(Comunes["CambiosSinCargar"].Value, TonoToast.Error);
         }
     }
 }

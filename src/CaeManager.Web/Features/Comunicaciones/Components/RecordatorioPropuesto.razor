@@ -23,6 +23,7 @@
 @inject IMediator Mediator
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosRecordatorioConversacion> Textos
+@inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 @inject ILogger<RecordatorioPropuesto> Logger
 
 @if (_propuesta is not null)
@@ -188,7 +189,17 @@
             AplicarPropuesta(null);
             ToastService.Mostrar(string.IsNullOrWhiteSpace(destinatario)
                 ? Textos["ToastEnviado"] : Textos["ToastEnviadoA", destinatario], TonoToast.Exito);
-            await alEnviar.InvokeAsync();
+
+            // Ya ha salido: si falla la relectura de la página, es un fallo de carga y no de envío.
+            try
+            {
+                await alEnviar.InvokeAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Error al recargar tras aprobar el recordatorio de la conversación {ConversacionId}.", ConversacionId);
+                ToastService.Mostrar(Comunes["CambiosSinCargar"].Value, TonoToast.Error);
+            }
         }
         catch (ValidationException ex)
         {
