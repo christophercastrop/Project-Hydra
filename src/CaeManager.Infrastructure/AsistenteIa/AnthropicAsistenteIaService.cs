@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Integraciones;
