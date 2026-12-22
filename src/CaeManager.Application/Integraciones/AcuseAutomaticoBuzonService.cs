@@ -58,7 +58,7 @@ public class AcuseAutomaticoBuzonService(
                     acuse.Conversacion.Id, ex.GetType().Name);
 
                 // Descartar suelta también las conversaciones del resto del lote: un acuse suyo saldría sin quedar registrado.
-                descarteCambios.DescartarCambiosPendientes();
+                descarteCambios.DescartarTrasEnviar(logger);
                 return;
             }
         }

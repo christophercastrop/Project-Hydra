@@ -20,8 +20,8 @@ namespace CaeManager.Application.Reclamaciones;
 /// (<c>Reclamacion.EnvioFallido</c> si no llegó a nadie y no se registró
 /// nada; <c>Reclamacion.EnvioParcial</c> si llegó a una parte, que es la
 /// única que queda registrada en el historial;
-/// <c>Reclamacion.RegistroFallido</c> si el correo salió y no se pudo guardar el
-/// registro, que el reintento completa sin volver a mandarlo) — ver
+/// <c>Reclamacion.RegistroFallido</c> si el correo salió y la reclamación no se
+/// pudo guardar: su mensaje dice si se puede repetir sin que llegue dos veces) — ver
 /// <c>RegistroEnvioReclamacionService</c>.
 /// </para>
 /// </summary>

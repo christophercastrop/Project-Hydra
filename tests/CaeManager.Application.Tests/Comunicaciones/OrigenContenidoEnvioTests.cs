@@ -141,13 +141,14 @@ public class OrigenContenidoEnvioTests
                 new LoggerRecolector<MigrarConversacionACorreoCommandHandler>(_trazas))
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, Ana, cuerpo, respuestaSugeridaId), CancellationToken.None);
 
-    private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo) =>
+    private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo, Guid? clienteId = null) =>
         new EnviarMensajeNuevoCommandHandler(
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
+                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa(),
                 new LoggerRecolector<EnviarMensajeNuevoCommandHandler>(_trazas))
-            .Handle(new EnviarMensajeNuevoCommand(conexion.Id, [Ana], "Documentación", cuerpo), CancellationToken.None);
+            .Handle(new EnviarMensajeNuevoCommand(conexion.Id, [Ana], "Documentación", cuerpo, ClienteId: clienteId), CancellationToken.None);
 
     private void SinEnvio(Conversacion conversacion)
     {
@@ -534,13 +535,18 @@ public class OrigenContenidoEnvioTests
     public async Task Un_mensaje_nuevo_deja_la_traza_de_origen_aunque_falle_el_guardado()
     {
         var conexion = Buzon();
-        var sugerencia = Revisada(HiloDeCorreo(conexion));
+        // Se suma a este hilo: el doble del repositorio no deshace una conversación nueva cuyo guardado falla.
+        var titular = Guid.NewGuid();
+        var hilo = HiloDeCorreo(conexion, titular);
+        _graph.MensajeEnviadoADevolver = new("msg-ext-falso-123", hilo.HiloExternoId!);
+        var sugerencia = Revisada(hilo);
         _unidad.ExcepcionAlGuardar = new InvalidOperationException("la base se cayó");
 
-        var enviar = () => EnviarNuevo(conexion, TextoSugerido);
+        var resultado = await EnviarNuevo(conexion, TextoSugerido, titular);
 
-        await enviar.Should().ThrowAsync<InvalidOperationException>();
+        resultado.EsExitoso.Should().BeTrue("un error invitaría a repetir un correo que ya salió");
         TrazaDeOrigen(OrigenContenidoMensaje.VegaRevisada, sugerencia.Id);
+        _trazas.Should().Contain(t => t.Contains("no se pudo guardar o confirmar. Requiere reconciliación manual") && t.Contains(conexion.Id.ToString()));
     }
 
     [Fact]
