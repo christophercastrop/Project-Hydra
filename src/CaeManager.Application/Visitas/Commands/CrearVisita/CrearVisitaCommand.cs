@@ -250,13 +250,13 @@ public class CrearVisitaCommandHandler(
         // Mejor esfuerzo, en una segunda operación separada: un fallo
         // generando el paquete documental (storage inconsistente, hilo
         // borrado entre medias) no debe deshacer la Visita ya creada, que es
-        // el resultado principal de este Command. El servicio guarda por su cuenta
-        // y vuelve a autorizar la Conversación con lo guardado.
+        // el resultado principal de este Command.
         if (conversacionParaPaquete is { } conversacionId)
         {
             try
             {
                 await paqueteDocumental.GenerarYEnviarAsync(visita.Id, conversacionId, cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
             }
             catch (Exception ex)
             {

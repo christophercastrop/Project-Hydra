@@ -1043,9 +1043,7 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     private PaqueteDocumentalVisitaService CrearServicio() =>
-        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro,
-            _alcance, MemoriasDePrueba.Crear(_alcance, cierraPorSoloInbound: () => _tenantSoloInbound), _comunicaciones, _unitOfWork,
-            _descarte, _logger);
+        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro, _logger);
 
     private Task<PaqueteDocumentalZip?> ConstruirAsync() => CrearServicio().ConstruirAsync(_visita.Id);
 

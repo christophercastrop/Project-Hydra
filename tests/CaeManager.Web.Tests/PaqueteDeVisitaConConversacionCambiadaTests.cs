@@ -253,8 +253,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             circuito, gestora, new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
         var paquete = new PaqueteDocumentalVisitaService(
             circuito, circuito, circuito, circuito, circuito, circuito, new ConversacionRepository(circuito),
-            _almacenamiento, _accesos, alcance, new MemoriasDeAutorizacion(alcance, [], gestora, new CriterioConOutbound()),
-            circuito, circuito, circuito, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
+            _almacenamiento, _accesos, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
         var handler = new CrearVisitaCommandHandler(
             new VisitaRepository(circuito), new VisitaTrabajadorRepository(circuito), circuito, circuito, circuito,
             new SugerenciaVisitaCorreoRepository(circuito), circuito, paquete, Doble.De<IEvaluadorExpedienteVisitaService>(),
