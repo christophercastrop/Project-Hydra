@@ -36,17 +36,16 @@ public class RestaurarRecordatorioConversacionCommandHandler(
 {
     public async Task<Result> Handle(RestaurarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
     {
-        var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
+        var conversacion = await conversaciones.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
+        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(
+                conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
+            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
 
-        // La última lectura antes de guardar: aquí no se modifica la conversación, así que su token Version no frena una
-        // reasignación. El de la propuesta solo frena que dos personas la resuelvan a la vez.
-        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, request.ConversacionId, cancellationToken);
-        if (guardada is null)
-            return Result.Fallo(PuertaEnvioConversacion.NoEncontrada);
-        if (propuesta is null || propuesta.ConversacionId != request.ConversacionId)
+        var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
+        if (propuesta is null || propuesta.ConversacionId != conversacion.Id)
             return Result.Fallo(Error.Crear("Recordatorio.NoEncontrado", "No encontramos este recordatorio."));
 
-        var restauracion = propuesta.Restaurar(guardada.Estado, guardada.EstadoDesdeUtc);
+        var restauracion = propuesta.Restaurar(conversacion.Estado, conversacion.EstadoDesdeUtc);
         if (restauracion.EsFallido)
             return restauracion;
 

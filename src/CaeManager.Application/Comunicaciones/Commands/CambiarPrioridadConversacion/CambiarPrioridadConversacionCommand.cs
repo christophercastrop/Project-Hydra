@@ -27,12 +27,10 @@ public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository 
 {
     public async Task<Result> Handle(CambiarPrioridadConversacionCommand request, CancellationToken cancellationToken)
     {
-        // Con otra versión cargada no se sigue: el Operador CAE al que se avisa sale de las anclas de esta conversación.
-        var carga = await alcanceDatos.CargarParaModificarAsync(
-            repositorio, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
-        if (carga.EsFallido)
-            return Result.Fallo(carga.Error);
-        var conversacion = carga.Valor;
+        var conversacion = await repositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
+        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId,
+                conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
+            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
 
         var operacion = request.Prioridad == PrioridadConversacion.Critica
             ? await contexto.ResolverAsync(conversacion.TenantId, conversacion.ClienteId, conversacion.EmpresaId, cancellationToken)

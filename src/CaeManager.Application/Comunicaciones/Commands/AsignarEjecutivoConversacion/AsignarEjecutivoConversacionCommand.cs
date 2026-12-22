@@ -40,14 +40,12 @@ public class AsignarEjecutivoConversacionCommandHandler(
 {
     public async Task<Result> Handle(AsignarEjecutivoConversacionCommand request, CancellationToken cancellationToken)
     {
+        var conversacion = await repositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
         // El repositorio ya filtra por tenant; esto cierra el alcance dentro
         // del tenant (hallazgo N-3): un gestor con el Guid de una conversación
         // que ya no está en su cartera podía reasignarla.
-        var carga = await alcanceDatos.CargarParaModificarAsync(
-            repositorio, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
-        if (carga.EsFallido)
-            return Result.Fallo(carga.Error);
-        var conversacion = carga.Valor;
+        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
+            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
 
         // null es legítimo: es "desasignar".
         if (request.EjecutivoId is { } ejecutivoId &&

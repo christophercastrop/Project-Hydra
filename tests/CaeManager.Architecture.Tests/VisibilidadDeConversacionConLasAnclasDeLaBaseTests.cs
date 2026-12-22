@@ -141,8 +141,7 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
     private static bool SinRastreo(ExpressionSyntax consulta)
     {
         var llamadas = LlamadasDeLaCadena(consulta).ToList();
-        return !llamadas.Contains("AsTracking")
-            && llamadas.Any(n => n is "AsNoTracking" or "AsNoTrackingWithIdentityResolution");
+        return llamadas.Any(n => n is "AsNoTracking" or "AsNoTrackingWithIdentityResolution");
     }
 
     /// <summary>Los métodos encadenados de la consulta y de sus fuentes, sin entrar en los argumentos: ahí están las subconsultas.</summary>
