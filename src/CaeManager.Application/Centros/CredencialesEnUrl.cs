@@ -20,8 +20,8 @@ public static partial class CredencialesEnUrl
         "La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.";
 
     /// <summary>
-    /// Lo único que se busca como trozo, porque ninguna palabra corriente lo lleva dentro: <c>mypassword</c>,
-    /// <c>passwordusuario</c>, <c>userpasswd</c>.
+    /// Lo único que se busca como trozo, porque casi ninguna palabra corriente lo lleva dentro: <c>mypassword</c>,
+    /// <c>passwordusuario</c>, <c>userpasswd</c>. La excepción conocida, <c>contrasentido</c>, se oculta.
     /// </summary>
     private static readonly string[] RaicesDeSecreto = ["password", "passwd", "passphrase", "contrasen"];
 
@@ -151,7 +151,7 @@ public static partial class CredencialesEnUrl
 
     /// <summary>
     /// Compara palabras enteras, salvo las <see cref="RaicesDeSecreto"/>, que se buscan como trozo, y «token», que también vale como
-    /// final de palabra (<c>cftoken</c>). Así <c>secretaria</c>, <c>keyword</c>, <c>tokenizer</c> o <c>pinar</c> no nombran una
+    /// final de palabra, con sufijo o sin él (<c>cftoken</c>, <c>accesstokenid</c>). Así <c>secretaria</c>, <c>keyword</c>, <c>tokenizer</c> o <c>pinar</c> no nombran una
     /// credencial. Un nombre ambiguo, como <c>claveEmpresa</c>, cuenta como credencial.
     /// </summary>
     private static bool NombraUnSecreto(string texto)
@@ -174,7 +174,7 @@ public static partial class CredencialesEnUrl
     }
 
     private static bool EsSecreto(string nombre) =>
-        nombre.EndsWith("token", StringComparison.Ordinal)
+        Sufijos.Prepend("").Any(s => nombre.EndsWith("token" + s, StringComparison.Ordinal))
         || EsConAdornos(nombre, Secretos) || EsConAdornos(nombre, SecretosCompuestos);
 
     /// <summary>Si el nombre está entre los buscados, tal cual o al quitarle los prefijos de formulario y, como mucho, un sufijo.</summary>

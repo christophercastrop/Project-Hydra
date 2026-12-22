@@ -50,6 +50,7 @@ public class CredencialesEnUrlTests
     [InlineData("https://portal.test/?q=password=x")]
     [InlineData("https://portal.test/?q=x+password=y")]
     [InlineData("https://portal.test/?a=1+usuario=marta")]
+    [InlineData("https://portal.test/?a=valor+usuario=marta")]
     [InlineData("https://portal.test/?ctl00%24MainContent%24txtUsuario=marta")]
     public void Una_direccion_que_puede_llevar_credenciales_se_oculta_entera(string url)
     {
@@ -126,6 +127,8 @@ public class CredencialesEnUrlTests
     [InlineData("ctl00$txtUsuario", "ctl00$ddlCentro")]
     [InlineData("ctl00$MainContent$txtUsuario", "ctl00$MainContent$ddlTipoUsuario")]
     [InlineData("user+name", "nombre+centro")]
+    [InlineData("tokenid", "contraste")]
+    [InlineData("accesstokenid", "valor+usuario")]
     [InlineData("claveEmpresa", "clavel")]
     [InlineData("pinCentro", "pintura")]
     public void Los_nombres_de_credencial_se_distinguen_de_los_corrientes(string deCredencial, string corriente)
