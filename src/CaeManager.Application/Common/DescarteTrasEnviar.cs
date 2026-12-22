@@ -1,7 +1,6 @@
-using CaeManager.Application.Common;
 using Microsoft.Extensions.Logging;
 
-namespace CaeManager.Application.Comunicaciones;
+namespace CaeManager.Application.Common;
 
 /// <summary>El descarte de lo que quedó sin guardar cuando el mensaje ya ha salido.</summary>
 internal static class DescarteTrasEnviar
