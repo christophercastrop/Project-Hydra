@@ -960,6 +960,9 @@
   <data name="ErrorActualizarVerificacion" xml:space="preserve"><value>No pudimos guardar los cambios de la verificación. Intenta nuevamente en unos segundos.</value></data>
   <data name="ToastVerificacionRecuperada" xml:space="preserve"><value>Verificación de «{0}» recuperada.</value></data>
   <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No pudimos deshacer el cambio de la verificación.</value></data>
-  <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas; para verla, usa «Ver credenciales».</value></data>
+  <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas; para verla, cópiala.</value></data>
+  <data name="CopiarLaUrlGuardada" xml:space="preserve"><value>la URL guardada</value></data>
+  <data name="ToastSinDireccionGuardada" xml:space="preserve"><value>No hay ninguna dirección guardada.</value></data>
+  <data name="ErrorDireccionRechazada" xml:space="preserve"><value>La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.</value></data>
   <data name="QuitarDireccionGuardada" xml:space="preserve"><value>Quitar la dirección guardada</value></data>
 </root>

@@ -184,19 +184,46 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
     }
 
     [Fact]
-    public async Task Si_el_servidor_rechaza_la_direccion_el_formulario_sigue_abierto_y_dice_el_motivo()
+    public async Task Con_la_direccion_oculta_escribir_solo_espacios_sin_marcar_quitar_no_la_borra()
     {
-        var mediador = new MediatorFalso { DireccionRechazada = true };
+        var mediador = ConDireccionOculta();
         var cut = Montar(mediador);
         cut.Find("[data-editar-plataforma]").Click();
-        cut.Find("input[type=url]").Input("https://usuario-ficticio:clave-ficticia@portal.example");
+        cut.Find("input[type=url]").Input("   ");
         cut.Find("input[type=url]").Blur();
 
         Guardar(cut);
 
-        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain(CaeManager.Application.Centros.CredencialesEnUrl.MensajeDeRechazo), Plazo);
-        cut.Find("input[type=url]").Should().NotBeNull("el formulario no se cierra");
-        mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle().Which.CambiarUrlPortal.Should().BeTrue();
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle()
+            .Which.Should().Match<GuardarPlataformaCaeClienteCommand>(c => c.UrlPortal == null && !c.CambiarUrlPortal), Plazo);
+    }
+
+    /// <summary>Este formulario no tiene campos de usuario ni contraseña: el motivo dice dónde se guardan.</summary>
+    [Theory]
+    [InlineData("es-ES", "La dirección del portal no puede llevar usuario, contraseña ni el signo «@». El usuario y la contraseña se guardan aparte, en el acceso de cada Empresa.")]
+    [InlineData("ca-ES", "L'adreça del portal no pot portar usuari, contrasenya ni el signe «@». L'usuari i la contrasenya es desen a part, a l'accés de cada Empresa.")]
+    public async Task Si_el_servidor_rechaza_la_direccion_el_formulario_sigue_abierto_y_dice_el_motivo(string idioma, string motivo)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(idioma);
+        try
+        {
+            var mediador = new MediatorFalso { DireccionRechazada = true };
+            var cut = Montar(mediador);
+            cut.Find("[data-editar-plataforma]").Click();
+            cut.Find("input[type=url]").Input("https://usuario-ficticio:clave-ficticia@portal.example");
+            cut.Find("input[type=url]").Blur();
+
+            cut.FindAll("button").Last(b => b.TextContent.Trim() is "Guardar" or "Desa").Click();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=alert]").TextContent.Should().Contain(motivo), Plazo);
+            cut.Find("input[type=url]").Should().NotBeNull("el formulario no se cierra");
+            mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle().Which.CambiarUrlPortal.Should().BeTrue();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

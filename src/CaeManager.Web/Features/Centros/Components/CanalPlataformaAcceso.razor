@@ -13,6 +13,7 @@
     Solo http(s): la URL es texto libre y un javascript: en un href ejecutaría script. Si no es navegable se enseña
     como texto, sin enlace. La dirección solo llega a quien gestiona el Centro: para el rol Cliente,
     ObtenerCanalesGestionDeCentroQuery la devuelve null y este bloque no pinta nada (ni botón, ni title, ni aria-label).
+    Si a quien gestiona el Centro no se le devuelve porque puede llevar credenciales, se dice en vez de callarlo.
 
     Copiar lo que el canal sirve para pegar en otra parte. Usuario y contraseña no vienen en el DTO: se piden al
     servidor solo al pulsar (DEC-53/DEC-62) y no se pintan; cada lectura efectiva queda en la auditoría del Tenant
@@ -36,6 +37,10 @@
             @Canal.UrlAcceso
         }
     </span>
+}
+else if (Canal.UrlAccesoOculta)
+{
+    <span class="texto-ayuda-campo" data-direccion-oculta="">@Textos["DireccionOcultaCentro360"]</span>
 }
 @if (Canal.Tipo == TipoCanalGestion.Plataforma && Canal.TieneCredenciales)
 {

@@ -960,6 +960,9 @@
   <data name="ErrorActualizarVerificacion" xml:space="preserve"><value>No hem pogut desar els canvis de la verificació. Torna-ho a provar d'aquí a uns segons.</value></data>
   <data name="ToastVerificacionRecuperada" xml:space="preserve"><value>Verificació de «{0}» recuperada.</value></data>
   <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No hem pogut desfer el canvi de la verificació.</value></data>
-  <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya. Es conserva si no n'escrius una altra ni la treus; per veure-la, fes servir «Veure credencials».</value></data>
+  <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya. Es conserva si no n'escrius una altra ni la treus; per veure-la, copia-la.</value></data>
+  <data name="CopiarLaUrlGuardada" xml:space="preserve"><value>la URL desada</value></data>
+  <data name="ToastSinDireccionGuardada" xml:space="preserve"><value>No hi ha cap adreça desada.</value></data>
+  <data name="ErrorDireccionRechazada" xml:space="preserve"><value>L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.</value></data>
   <data name="QuitarDireccionGuardada" xml:space="preserve"><value>Treure l'adreça desada</value></data>
 </root>

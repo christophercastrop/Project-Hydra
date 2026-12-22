@@ -1042,5 +1042,6 @@
   <data name="ConversacionUltimoMensaje360" xml:space="preserve"><value>#{0} · último mensaje {1}</value></data>
   <data name="ConversacionesRecortadas360" xml:space="preserve"><value>Se muestran las {0} más recientes.</value></data>
   <data name="UrlAccesoOculta360" xml:space="preserve"><value>Guardada, pero no se muestra</value></data>
+  <data name="DireccionOcultaCentro360" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña.</value></data>
   <data name="UrlAccesoOcultaAyuda360" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra.</value></data>
 </root>

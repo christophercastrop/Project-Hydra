@@ -154,7 +154,7 @@
     <CampoTexto Etiqueta="@Textos["PlataformaCaeCampoPlataforma"]" Valor="@_bNombre" ValorChanged="v => { _bNombre = v; _errorModal = null; }"
                 Placeholder="@Textos["PlataformaCaeCampoPlataformaPlaceholder"]" />
     <CampoTexto Etiqueta="@Textos["PlataformaCaeCampoUrl"]" Valor="@_bUrl" ValorChanged="v => { _bUrl = v; _errorModal = null; }" Type="url" />
-    @if (_plataforma is { UrlPortalOculto: true })
+    @if (_direccionOcultaAlAbrir)
     {
         <p class="texto-ayuda-campo">@Textos["PlataformaCaePortalOcultoAyuda"]</p>
         <label class="campo-checkbox">

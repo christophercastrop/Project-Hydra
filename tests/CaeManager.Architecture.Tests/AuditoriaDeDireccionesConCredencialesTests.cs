@@ -74,6 +74,17 @@ public class AuditoriaDeDireccionesConCredencialesTests
         ComprobarEnmascarada(estropeada.DatosDespues!, tipo);
     }
 
+    /// <summary>El cambio queda registrado aunque los dos lados salgan enmascarados.</summary>
+    [Theory]
+    [MemberData(nameof(Entidades))]
+    public void El_cambio_entre_dos_direcciones_con_credenciales_se_registra_con_los_dos_lados_enmascarados(string tipo)
+    {
+        var registro = Modificar(tipo, ConUsuarioYClave, ConClaveEnParametro);
+
+        ComprobarEnmascarada(registro.DatosAntes!, tipo);
+        ComprobarEnmascarada(registro.DatosDespues!, tipo);
+    }
+
     [Theory]
     [MemberData(nameof(Entidades))]
     public void Una_direccion_limpia_se_sigue_registrando(string tipo)

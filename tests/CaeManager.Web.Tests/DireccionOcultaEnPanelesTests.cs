@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
@@ -38,6 +39,14 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class DireccionOcultaEnPanelesTests : BunitContext
 {
+    private readonly CultureInfo _culturaAnterior = CultureInfo.CurrentUICulture;
+
+    protected override void Dispose(bool disposing)
+    {
+        CultureInfo.CurrentUICulture = _culturaAnterior;
+        base.Dispose(disposing);
+    }
+
     private const string Oculta = "https://usuario-ficticio:clave-ficticia@portal.example/acceso";
     private const string Motivo = "puede incluir un usuario o una contraseña";
     private static readonly Guid Id = Guid.NewGuid();
@@ -45,10 +54,11 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     private MediadorPorFuncion _mediador = null!;
     private bool _rechazaElValidador;
     private string? _direccionVisible;
+    private TaskCompletionSource<Result>? _guardadoPendiente;
 
     private object Guardar() => _rechazaElValidador
         ? throw new ValidationException([new ValidationFailure("UrlAcceso", CredencialesEnUrl.MensajeDeRechazo)])
-        : Result.Exito();
+        : _guardadoPendiente is { } pendiente ? pendiente.Task : Result.Exito();
 
     private async Task<IRenderedComponent<IComponent>> EditarAsync(bool empresa)
     {
@@ -94,8 +104,25 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         cut.Find(".campo-con-boton input").Blur();
     }
 
+    private static void EscribirContrasena(IRenderedComponent<IComponent> cut, string contrasena)
+    {
+        cut.Find("input[type=password]").Input(contrasena);
+        cut.Find("input[type=password]").Blur();
+    }
+
     private static Task GuardarAsync(IRenderedComponent<IComponent> cut) =>
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar credenciales").ClickAsync(new MouseEventArgs());
+        cut.FindAll("button").Single(b => b.TextContent.Trim() is "Guardar credenciales" or "Desar credencials").ClickAsync(new MouseEventArgs());
+
+    /// <summary>Lo que consulta el aviso de salida del panel.</summary>
+    private static bool HayCambiosSinGuardar(IRenderedComponent<IComponent> cut) =>
+        cut.FindComponents<AvisoCambiosSinGuardar>().Any(a => a.Instance.HayCambios());
+
+    private string? UltimaContrasenaEnviada() => _mediador.Enviadas.Last() switch
+    {
+        GuardarCredencialAccesoEmpresaCommand c => c.Contrasena,
+        GuardarCredencialAccesoSubcontrataCommand c => c.Contrasena,
+        var otra => throw new InvalidOperationException($"Lo último enviado no es un guardado: {otra.GetType().Name}.")
+    };
 
     /// <summary>Lo que llega al servidor, igual para los dos Commands.</summary>
     private (string? Url, bool Cambiar) UltimoGuardado() => _mediador.Enviadas.Last() switch
@@ -119,6 +146,47 @@ public class DireccionOcultaEnPanelesTests : BunitContext
 
         UltimoGuardado().Should().Be((null, false));
         cut.FindAll("[data-direccion-oculta]").Should().ContainSingle("sigue guardada");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Escribir_solo_espacios_sin_marcar_quitar_no_la_borra(bool empresa)
+    {
+        var cut = await EditarAsync(empresa);
+
+        Escribir(cut, "   ");
+        await GuardarAsync(cut);
+
+        UltimoGuardado().Should().Be((null, false));
+        cut.FindAll("[data-direccion-oculta]").Should().ContainSingle("sigue guardada");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lo_que_se_escribe_mientras_se_guarda_sigue_sin_guardar(bool empresa)
+    {
+        _guardadoPendiente = new TaskCompletionSource<Result>();
+        var cut = await EditarAsync(empresa);
+        Escribir(cut, "https://primera.example");
+        EscribirContrasena(cut, "primera-ficticia");
+
+        var guardado = GuardarAsync(cut);
+        Escribir(cut, "https://segunda.example");
+        EscribirContrasena(cut, "segunda-ficticia");
+        await cut.InvokeAsync(() => _guardadoPendiente.SetResult(Result.Exito()));
+        await guardado;
+
+        UltimoGuardado().Should().Be(("https://primera.example", true));
+        HayCambiosSinGuardar(cut).Should().BeTrue("la segunda dirección y la segunda contraseña no se han enviado");
+
+        _guardadoPendiente = null;
+        await GuardarAsync(cut);
+
+        UltimoGuardado().Should().Be(("https://segunda.example", true));
+        UltimaContrasenaEnviada().Should().Be("segunda-ficticia", "guardar la primera no borra la que se estaba escribiendo");
+        HayCambiosSinGuardar(cut).Should().BeFalse("control: con todo enviado no queda nada pendiente");
     }
 
     [Theory]
@@ -178,17 +246,40 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         await GuardarAsync(cut);
 
         cut.Find(".alerta-formulario[role=alert]").TextContent.Should().Be(CredencialesEnUrl.MensajeDeRechazo);
+        cut.FindAll("[data-direccion-oculta]").Should().ContainSingle("la rechazada no sustituye a la guardada");
     }
 
-    [Fact]
-    public async Task La_direccion_oculta_de_una_Empresa_se_copia_con_un_clic_por_la_lectura_registrada()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task En_catalan_el_aviso_la_casilla_y_el_rechazo_se_leen_en_catalan(bool empresa)
     {
-        var cut = await EditarAsync(empresa: true);
-        _mediador.Enviadas.OfType<ObtenerCredencialAccesoEmpresaQuery>().Should().BeEmpty("sin clic no se lee");
+        _rechazaElValidador = true;
+        var cut = await EditarAsync(empresa);
+        CultureInfo.CurrentUICulture = new CultureInfo("ca-ES");
+
+        Escribir(cut, Oculta);
+        await GuardarAsync(cut);
+
+        cut.Find(".alerta-formulario[role=alert]").TextContent.Should()
+            .Be("L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.");
+        cut.Find("[data-direccion-oculta]").TextContent.Should().Be("Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o "
+            + "una contrasenya. Es conserva si no n'escrius una altra ni la treus; per veure-la, copia-la.");
+        cut.Find("label:has([data-quitar-direccion])").TextContent.Trim().Should().Be("Treure l'adreça desada");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_direccion_oculta_se_copia_desde_la_edicion_con_un_clic_por_la_lectura_registrada(bool empresa)
+    {
+        var cut = await EditarAsync(empresa);
+        int Lecturas() => _mediador.Enviadas.Count(p => p is ObtenerCredencialAccesoEmpresaQuery or ObtenerCredencialAccesoSubcontrataQuery);
+        Lecturas().Should().Be(0, "sin clic no se lee");
 
         await cut.Find(".campo-con-boton .boton-copiar").ClickAsync(new MouseEventArgs());
 
-        _mediador.Enviadas.OfType<ObtenerCredencialAccesoEmpresaQuery>().Should().ContainSingle();
+        Lecturas().Should().Be(1);
         JSInterop.Invocations.SelectMany(i => i.Arguments).Should().Contain(Oculta);
         cut.Markup.Should().NotContain("clave-ficticia", "copiarla no la pinta");
     }

@@ -177,7 +177,14 @@ else
                     }
                     <div class="campo-con-boton">
                         <CampoTexto Etiqueta="@Textos["RotuloUrl"]" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
-                        <BotonCopiar Valor="@_credencialUrl" Etiqueta="@Textos["CopiarLaUrl"]" />
+                        @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                        {
+                            <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CopiarLaUrlGuardada"]" />
+                        }
+                        else
+                        {
+                            <BotonCopiar Valor="@_credencialUrl" Etiqueta="@Textos["CopiarLaUrl"]" />
+                        }
                     </div>
                     @if (_urlAccesoOculta)
                     {
@@ -752,7 +759,10 @@ else
     private bool _urlAccesoOculta;
     private bool _quitarDireccionGuardada;
 
-    private bool CambiaLaDireccion => _credencialUrl != _credencialUrlCargada || (_urlAccesoOculta && _quitarDireccionGuardada);
+    /// <summary>Con una dirección oculta, el campo vacío o con solo espacios la conserva: se cambia escribiendo otra o marcando quitarla.</summary>
+    private bool CambiaLaDireccion => _urlAccesoOculta
+        ? _quitarDireccionGuardada || !string.IsNullOrWhiteSpace(_credencialUrl)
+        : _credencialUrl != _credencialUrlCargada;
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -1421,12 +1431,19 @@ else
     /// sigue siendo la única vía que descifra la contraseña, y sigue marcada
     /// como <c>IConsultaDeSecretosDeTenant</c>.
     /// </summary>
-    private async Task<string?> ObtenerContrasenaParaCopiarAsync()
+    private Task<string?> ObtenerContrasenaParaCopiarAsync() =>
+        ObtenerSecretoParaCopiarAsync(c => c.Contrasena, Textos["ToastSinContrasenaGuardada"]);
+
+    /// <summary>La dirección que la precarga no devuelve: la misma lectura con doble factor y registro, y solo al copiar.</summary>
+    private Task<string?> ObtenerDireccionParaCopiarAsync() =>
+        ObtenerSecretoParaCopiarAsync(c => c.UrlAcceso, Textos["ToastSinDireccionGuardada"]);
+
+    private async Task<string?> ObtenerSecretoParaCopiarAsync(Func<CredencialAccesoSubcontrataDto, string?> elegir, string avisoSinValor)
     {
         if (_detalle is null) return null;
 
         // Si el usuario cambia de Subcontrata con la consulta en vuelo, ni se
-        // copia la contraseña de la anterior ni se toca el estado de la nueva.
+        // copia el dato de la anterior ni se toca el estado de la nueva.
         var generacion = _generacion;
         CredencialAccesoSubcontrataDto? credencial;
         try
@@ -1444,13 +1461,14 @@ else
             return null;
         }
         if (generacion != _generacion) return null;
-        if (string.IsNullOrEmpty(credencial?.Contrasena))
+        var valor = credencial is null ? null : elegir(credencial);
+        if (string.IsNullOrEmpty(valor))
         {
-            ToastService.Mostrar(Textos["ToastSinContrasenaGuardada"], TonoToast.Info);
+            ToastService.Mostrar(avisoSinValor, TonoToast.Info);
             return null;
         }
 
-        return credencial.Contrasena;
+        return valor;
     }
 
     private void CancelarEdicionInformacion() => _editandoInformacion = false;
@@ -1774,6 +1792,9 @@ else
             var usuario = string.IsNullOrWhiteSpace(_credencialUsuario) ? null : _credencialUsuario;
             var contrasena = string.IsNullOrWhiteSpace(_credencialContrasena) ? null : _credencialContrasena;
             var notas = string.IsNullOrWhiteSpace(_credencialNotas) ? null : _credencialNotas;
+            // Lo que queda guardado, en el orden de ValoresCredenciales y tomado antes de esperar: lo que se escriba durante el
+            // guardado no se ha enviado y sigue siendo un cambio sin guardar.
+            object?[] guardado = [urlEscrita, false, _credencialCampoEmpresa, _credencialUsuario, _credencialContrasena, _credencialNotas];
 
             var resultado = await Mediator.Send(
                 new GuardarCredencialAccesoSubcontrataCommand(detalle.Id, urlAcceso, campoEmpresa, usuario, contrasena, notas, cambiarUrlAcceso));
@@ -1787,10 +1808,12 @@ else
 
             ToastService.Mostrar(Textos["ToastCredencialesGuardadas"], TonoToast.Exito);
             _credencialUrlCargada = urlEscrita;
-            if (cambiarUrlAcceso) _urlAccesoOculta = false;
-            _quitarDireccionGuardada = false;
-            if (generacion == _generacion)
-                _instantaneaCredenciales.Fijar(ValoresCredenciales());
+            if (cambiarUrlAcceso)
+            {
+                _urlAccesoOculta = false;
+                _quitarDireccionGuardada = false;
+            }
+            _instantaneaCredenciales.Fijar(guardado);
             // La tarjeta de lectura tenía la versión anterior: se suelta.
             OcultarCredencial();
         }
@@ -1804,7 +1827,10 @@ else
         catch (ValidationException ex)
         {
             if (generacion == _generacion)
-                _mensajeErrorCredenciales = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
+            {
+                var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"].Value;
+                _mensajeErrorCredenciales = mensaje == CredencialesEnUrl.MensajeDeRechazo ? Textos["ErrorDireccionRechazada"].Value : mensaje;
+            }
         }
         catch (Exception)
         {
