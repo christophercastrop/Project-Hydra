@@ -67,7 +67,7 @@ public class PresenciaEnHiloTests : BunitContext
         Render<PresenciaEnHilo>(p => p.Add(x => x.ConversacionId, _conversacion).Add(x => x.Escribiendo, escribiendo).Add(x => x.Apertura, apertura));
 
     [Fact]
-    public void Para_entrar_se_comprueba_antes_el_alcance_sin_la_memoria_del_circuito()
+    public async Task Para_entrar_se_comprueba_antes_el_alcance_sin_la_memoria_del_circuito()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var lecturas = _huella.Lecturas.Count;
@@ -76,8 +76,8 @@ public class PresenciaEnHiloTests : BunitContext
         _huella.Fallo = new InvalidOperationException("sin base de datos");
         var cut = Pintar();
 
-        cut.WaitForAssertion(() => _huella.Lecturas.Skip(lecturas).Should().NotBeEmpty().And.OnlyContain(descarta => descarta));
-        cut.WaitForAssertion(() => _coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar));
+        await SeCumpleAsync(() => _huella.Lecturas.Skip(lecturas).Should().NotBeEmpty().And.OnlyContain(descarta => descarta));
+        await SeCumpleAsync(() => _coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar));
         otra.Otras().Should().BeEmpty();
         cut.FindAll("p").Should().BeEmpty();
         _preguntas.Should().BeEmpty();
@@ -89,7 +89,7 @@ public class PresenciaEnHiloTests : BunitContext
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var apertura = new PresenciaEnHilo.AperturaDelHilo();
         var cut = Pintar(apertura: apertura);
-        cut.WaitForAssertion(() => otra.Otras().Should().ContainSingle());
+        await SeCumpleAsync(() => otra.Otras().Should().ContainSingle());
         await DisposeComponentsAsync();
         otra.Otras().Should().BeEmpty("control");
 
@@ -97,7 +97,7 @@ public class PresenciaEnHiloTests : BunitContext
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(Identidad(_tenant, intrusa));
         var preguntas = _preguntas.Count;
         var remontado = Pintar(apertura: apertura);
-        remontado.WaitForAssertion(() => _preguntas.Should().HaveCount(preguntas + 1));
+        await SeCumpleAsync(() => _preguntas.Should().HaveCount(preguntas + 1));
         await remontado.InvokeAsync(() => { });
         otra.Otras().Should().BeEmpty("la recarga no es una apertura nueva");
 
@@ -110,11 +110,11 @@ public class PresenciaEnHiloTests : BunitContext
         otra.Otras().Should().BeEmpty();
 
         otraVez.Render(p => p.Add(x => x.Apertura, new PresenciaEnHilo.AperturaDelHilo()));
-        otraVez.WaitForAssertion(() => otra.Otras().Should().ContainSingle());
+        await SeCumpleAsync(() => otra.Otras().Should().ContainSingle());
     }
 
     [Fact]
-    public void Tras_perder_el_acceso_no_se_anuncia_que_escribe()
+    public async Task Tras_perder_el_acceso_no_se_anuncia_que_escribe()
     {
         var anunciado = false;
         IEntradaEnConversacion? otra = null;
@@ -128,7 +128,7 @@ public class PresenciaEnHiloTests : BunitContext
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
         cut.Render(p => p.Add(x => x.Escribiendo, true));
 
-        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty());
+        await SeCumpleAsync(() => otra.Otras().Should().BeEmpty());
         anunciado.Should().BeFalse("se comprueba antes de anunciarlo, no después");
     }
 
@@ -142,14 +142,14 @@ public class PresenciaEnHiloTests : BunitContext
         var personasPintadas = new List<int>();
         cut.OnMarkupUpdated += (_, _) => personasPintadas.Add(cut.FindAll("[role=status] p").Count);
         using var bea = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
-        await HastaQueAsync(() => _preguntas.Count == preguntas + 1);
+        await SeCumpleAsync(() => _preguntas.Should().HaveCount(preguntas + 1));
 
         // La base ya ha respondido que sí; antes de que llegue esa respuesta entra otra persona y quien mira pierde el acceso.
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
         using var carla = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         lenta.SetResult(Identidad(_tenant, _usuario));
 
-        cut.WaitForAssertion(() => bea.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "la comprobación siguiente ya no da acceso"));
+        await SeCumpleAsync(() => bea.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "la comprobación siguiente ya no da acceso"));
         await cut.InvokeAsync(() => { });
         personasPintadas.Should().NotContain(n => n > 1, "Carla llegó después de la comprobación que autorizó esa lista");
         cut.FindAll("p").Should().BeEmpty();
@@ -193,21 +193,21 @@ public class PresenciaEnHiloTests : BunitContext
     }
 
     [Fact]
-    public void Dice_a_las_demas_que_se_escribe_y_al_cambiar_de_hilo_deja_el_anterior()
+    public async Task Dice_a_las_demas_que_se_escribe_y_al_cambiar_de_hilo_deja_el_anterior()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
-        cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, false)));
+        await SeCumpleAsync(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, false)));
 
         cut.Render(p => p.Add(x => x.Escribiendo, true));
-        cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true)));
+        await SeCumpleAsync(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true)));
 
         var siguiente = Guid.NewGuid();
         cut.Render(p => p.Add(x => x.ConversacionId, siguiente));
         otra.Otras().Should().BeEmpty();
         cut.FindAll("p").Should().BeEmpty();
         _preguntas.First().Should().Be(_conversacion);
-        cut.WaitForAssertion(() => _preguntas.Last().Should().Be(siguiente, "el acceso se comprueba sobre el hilo que se abre"));
+        await SeCumpleAsync(() => _preguntas.Last().Should().Be(siguiente, "el acceso se comprueba sobre el hilo que se abre"));
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public class PresenciaEnHiloTests : BunitContext
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
-        cut.WaitForAssertion(() => otra.Otras().Should().ContainSingle());
+        await SeCumpleAsync(() => otra.Otras().Should().ContainSingle());
 
         await DisposeComponentsAsync();
 
@@ -246,7 +246,7 @@ public class PresenciaEnHiloTests : BunitContext
     }
 
     [Fact]
-    public void Los_cambios_que_llegan_durante_una_comprobacion_se_resuelven_con_una_sola_mas()
+    public async Task Los_cambios_que_llegan_durante_una_comprobacion_se_resuelven_con_una_sola_mas()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
@@ -262,11 +262,11 @@ public class PresenciaEnHiloTests : BunitContext
         lenta.SetResult(Identidad(_tenant, _usuario));
 
         cut.WaitForAssertion(() => cut.Find("p").TextContent.Should().Contain("a medias"));
-        cut.WaitForAssertion(() => _preguntas.Should().HaveCount(antes + 2));
+        await SeCumpleAsync(() => _preguntas.Should().HaveCount(antes + 2));
     }
 
     [Fact]
-    public void Un_Encargo_de_administracion_que_llega_o_se_va_no_saca_del_hilo()
+    public async Task Un_Encargo_de_administracion_que_llega_o_se_va_no_saca_del_hilo()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
@@ -276,7 +276,7 @@ public class PresenciaEnHiloTests : BunitContext
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(propia with { Actor = propia.Actor with { EncargoAdministracionId = Guid.NewGuid() } });
         _reloj.Vencer();
 
-        cut.WaitForAssertion(() => _preguntas.Should().HaveCountGreaterThan(1));
+        await SeCumpleAsync(() => _preguntas.Should().HaveCountGreaterThan(1));
         cut.FindAll("p").Should().ContainSingle();
         otra.Otras().Should().ContainSingle();
     }
@@ -334,19 +334,19 @@ public class PresenciaEnHiloTests : BunitContext
     }
 
     [Fact]
-    public void Quien_perdio_el_acceso_no_ve_a_quien_entra_despues()
+    public async Task Quien_perdio_el_acceso_no_ve_a_quien_entra_despues()
     {
         var cut = Pintar();
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
 
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
 
-        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty("se comprueba antes de enseñar el cambio, sin esperar al ciclo"));
+        await SeCumpleAsync(() => otra.Otras().Should().BeEmpty("se comprueba antes de enseñar el cambio, sin esperar al ciclo"));
         cut.FindAll("p").Should().BeEmpty();
     }
 
     [Fact]
-    public void Si_no_se_puede_comprobar_el_acceso_sale_y_vuelve_cuando_se_sabe()
+    public async Task Si_no_se_puede_comprobar_el_acceso_sale_y_vuelve_cuando_se_sabe()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
@@ -367,7 +367,7 @@ public class PresenciaEnHiloTests : BunitContext
 
     [Theory]
     [MemberData(nameof(CambiosDeIdentidad))]
-    public void Con_otra_identidad_sale_y_no_vuelve_hasta_abrir_de_nuevo_el_hilo(string cambio)
+    public async Task Con_otra_identidad_sale_y_no_vuelve_hasta_abrir_de_nuevo_el_hilo(string cambio)
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
@@ -400,7 +400,7 @@ public class PresenciaEnHiloTests : BunitContext
 
         cut.Render(p => p.Add(x => x.ConversacionId, Guid.NewGuid()));
         cut.Render(p => p.Add(x => x.ConversacionId, _conversacion));
-        cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true)));
+        await SeCumpleAsync(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, true)));
     }
 
     [Fact]
@@ -455,14 +455,14 @@ public class PresenciaEnHiloTests : BunitContext
         _huella.Fallo = new InvalidOperationException("sin base de datos");
         using var tercera = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
 
-        cut.WaitForAssertion(() => otra.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "sin releer, quien mira deja de figurar"));
+        await SeCumpleAsync(() => otra.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "sin releer, quien mira deja de figurar"));
         cut.FindAll("p").Should().BeEmpty("ni ve a quien ya estaba ni a quien acaba de entrar");
         _preguntas.Should().HaveCount(preguntas, "la comprobación del hilo solo corre a través del coordinador");
 
         _huella.Fallo = null;
         var avisos = _coordinador.AvisosAnotados;
         _reloj.Vencer();
-        cut.WaitForAssertion(() => _coordinador.AvisosAnotados.Should().BeGreaterThan(avisos, "el ciclo ha corrido"));
+        await SeCumpleAsync(() => _coordinador.AvisosAnotados.Should().BeGreaterThan(avisos, "el ciclo ha corrido"));
         // Detrás de lo que el ciclo hubiera pedido al coordinador: si fuera a volver, ya habría vuelto.
         (await cut.InvokeAsync(() => _coordinador.ReleerAsync(() => Task.CompletedTask))).Should().BeTrue("control: el alcance ya se puede comprobar");
         await cut.InvokeAsync(() => { });
@@ -472,7 +472,7 @@ public class PresenciaEnHiloTests : BunitContext
     }
 
     [Fact]
-    public void Al_cambiar_la_sesion_solo_vuelve_a_preguntar_si_el_coordinador_confirma_el_alcance()
+    public async Task Al_cambiar_la_sesion_solo_vuelve_a_preguntar_si_el_coordinador_confirma_el_alcance()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
@@ -482,22 +482,22 @@ public class PresenciaEnHiloTests : BunitContext
         _huella.Fallo = new InvalidOperationException("sin base de datos");
         _sesion.Cambiar();
 
-        cut.WaitForAssertion(() => _coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar));
+        await SeCumpleAsync(() => _coordinador.Situacion.Should().Be(SituacionDeRelectura.SinCargar));
         otra.Otras().Should().BeEmpty();
         _preguntas.Should().HaveCount(preguntas);
     }
 
     [Fact]
-    public void Si_la_pagina_pierde_el_alcance_sale_en_el_acto_y_deja_de_decir_que_escribe()
+    public async Task Si_la_pagina_pierde_el_alcance_sale_en_el_acto_y_deja_de_decir_que_escribe()
     {
         using var otra = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         var cut = Pintar();
-        cut.WaitForAssertion(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, false)));
+        await SeCumpleAsync(() => otra.Otras().Should().Equal(new PersonaEnConversacion(_usuario, false)));
         var preguntas = _preguntas.Count;
 
         _coordinador.AlRevalidarLaSeleccion(EstadoDeLaSeleccion.Denegada);
 
-        cut.WaitForAssertion(() => otra.Otras().Should().BeEmpty("sin esperar al ciclo ni a otro aviso"));
+        await SeCumpleAsync(() => otra.Otras().Should().BeEmpty("sin esperar al ciclo ni a otro aviso"));
         cut.FindAll("p").Should().BeEmpty();
         cut.Render(p => p.Add(x => x.Escribiendo, true));
         otra.Otras().Should().BeEmpty();
@@ -515,28 +515,37 @@ public class PresenciaEnHiloTests : BunitContext
         cut.OnMarkupUpdated += (_, _) => personasPintadas.Add(cut.FindAll("[role=status] p").Count);
 
         using var entradaDeBea = _presencia.Entrar(Identidad(_tenant, bea), _conversacion, () => { });
-        await HastaQueAsync(() => _directorio.Pedidos.Count == 1);
-        _directorio.Pedidos.Should().ContainSingle().Which.Should().Equal(bea);
+        await SeCumpleAsync(() => _directorio.Pedidos.Should().ContainSingle().Which.Should().Equal(bea));
 
         // Mientras se lee su nombre, quien mira pierde el acceso al hilo y entra otra persona.
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
         using var tercera = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
         nombres.SetResult(new Dictionary<Guid, string> { [bea] = "Bea" });
 
-        cut.WaitForAssertion(() => entradaDeBea.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "la comprobación siguiente ya no da acceso"));
+        await SeCumpleAsync(() => entradaDeBea.Otras().Should().NotContain(p => p.UsuarioId == _usuario, "la comprobación siguiente ya no da acceso"));
         await cut.InvokeAsync(() => { });
         personasPintadas.Should().NotContain(n => n > 1, "la tercera persona llegó después de la comprobación que autorizó esa lista");
         cut.FindAll("p").Should().BeEmpty();
     }
 
-    /// <summary>WaitForAssertion solo vuelve a mirar cuando el componente se dibuja; con una lectura retenida no hay dibujado.</summary>
-    private static async Task HastaQueAsync(Func<bool> condicion)
+    /// <summary>
+    /// WaitForAssertion solo vuelve a mirar cuando el componente se dibuja, y entrar, salir o preguntar no siempre dibujan: aquí se
+    /// repite la aserción hasta que se cumple.
+    /// </summary>
+    private static async Task SeCumpleAsync(Action asercion)
     {
         var limite = DateTime.UtcNow.AddSeconds(10);
-        while (!condicion())
+        while (true)
         {
-            DateTime.UtcNow.Should().BeBefore(limite, "lo esperado no ha ocurrido");
-            await Task.Delay(10);
+            try
+            {
+                asercion();
+                return;
+            }
+            catch (Exception) when (DateTime.UtcNow < limite)
+            {
+                await Task.Delay(10);
+            }
         }
     }
 
