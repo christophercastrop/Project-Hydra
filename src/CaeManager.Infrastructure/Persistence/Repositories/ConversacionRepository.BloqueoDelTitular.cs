@@ -6,33 +6,18 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 public partial class ConversacionRepository
 {
     /// <summary>
-    /// Un UPDATE que renueva la versión: la base evalúa la condición sobre la fila ya bloqueada (si otro la tenía, espera a que
-    /// confirme y la vuelve a evaluar) y retiene el bloqueo hasta el final de la transacción. Fuera de una se soltaría al terminar
-    /// la sentencia y no protegería nada. Con el bloqueo solo no bastaría: una reasignación que lo espera encontraría después la
-    /// versión con la que se cargó y prosperaría. Pasa por el filtro de Tenant y la RLS, y no por <c>AuditoriaInterceptor</c>: de
-    /// la conversación no cambia ningún dato, y el alta del mensaje se audita al guardarlo.
+    /// Un UPDATE que deja la versión como estaba: la base evalúa la condición sobre la fila ya bloqueada (si otro la tenía, espera
+    /// a que confirme y la vuelve a evaluar) y retiene el bloqueo hasta el final de la transacción. Fuera de una se soltaría al
+    /// terminar la sentencia y no protegería nada. Pasa por el filtro de Tenant y la RLS.
     /// </summary>
     public async Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default)
     {
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException("El bloqueo de la conversación necesita una transacción abierta.");
 
-        var version = Guid.NewGuid();
-        var bloqueada = await dbContext.Conversaciones
+        return await dbContext.Conversaciones
             .Where(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId && c.EmpresaId == conversacion.EmpresaId
                 && c.Estado != EstadoConversacion.Cerrada)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Version, version), cancellationToken) == 1;
-
-        // La sentencia no pasa por el ChangeTracker: la copia rastreada seguiría con la versión que ya no está en la base, y
-        // cualquier guardado posterior de su fila en esta transacción chocaría consigo mismo.
-        if (bloqueada && dbContext.Entry(conversacion) is { State: not EntityState.Detached } entrada)
-        {
-            var rastreada = entrada.Property(c => c.Version);
-            rastreada.CurrentValue = version;
-            rastreada.OriginalValue = version;
-            rastreada.IsModified = false;
-        }
-
-        return bloqueada;
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Version, c => c.Version), cancellationToken) == 1;
     }
 }

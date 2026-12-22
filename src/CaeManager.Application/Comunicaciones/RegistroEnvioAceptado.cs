@@ -56,8 +56,7 @@ internal enum ResultadoRegistro
 /// lo que se calcula a partir de ella (el participante de una migración) sea de lo guardado. Si el último de ellos también
 /// choca, uno más guarda solo el mensaje, sin compararla ni escribir su fila: que el mensaje conste manda sobre lo accesorio.
 /// Si el mensaje no salió de una conversación, sino que el proveedor lo agrupó en una, ese intento la bloquea antes de escribir
-/// y solo escribe si sigue siendo de quien envía. Ahí todos los intentos renuevan además su versión: quien la cargó antes de que
-/// constara el mensaje choca al reasignarla, y el mensaje no acaba en la cartera de otro Cliente empresarial.
+/// y solo escribe si sigue siendo de quien envía: así no acaba en la cartera de otro Cliente empresarial.
 /// Con él guardado, la fecha del último mensaje de la conversación se adelanta aparte, sin tocar nada más de ella.
 /// Cuando no se consigue queda una traza para reconciliarlo a mano, sin datos personales.
 /// </para>
@@ -118,14 +117,12 @@ internal sealed class RegistroEnvioAceptado(
     /// se debe escribir en la que hay: no se intenta más.
     /// </param>
     /// <returns>
-    /// Con el resultado, la conversación en la que consta. Null si no se confirma que conste en ninguna, aunque el proveedor lo
-    /// agrupara en una que ya existía: desde la última lectura puede haber cambiado de titular, y enlazarla la mostraría a quien
-    /// no la lleva.
+    /// Con el resultado, la conversación en la que consta o la que ya existía y no lo recibió. Null si no hay ninguna que se
+    /// pueda enlazar, o si el último intento no llegó a confirmar que se pueda escribir en la que había.
     /// </returns>
     /// <param name="transaccion">
     /// Para el intento que no compara la versión: comprobar de quién es el hilo y guardar el mensaje en él van con su fila
-    /// bloqueada. Los demás no la necesitan: una reasignación entre medias cambia la versión que comparan, y la que llega después
-    /// de cargarla antes choca con la que renuevan.
+    /// bloqueada. Los demás no la necesitan, porque una reasignación entre medias cambia la versión que comparan.
     /// </param>
     public Task<(ResultadoRegistro Resultado, Guid? ConversacionId)> RegistrarEnHiloAsync(
         Func<CancellationToken, Task<DestinoDelRegistro?>> buscarDestino, EnvioAceptado envio,
@@ -173,13 +170,15 @@ internal sealed class RegistroEnvioAceptado(
         var guardadoIncierto = false;
         var guardadoSoloElMensaje = false;
         var guardando = false;
+        // El hilo encontrado es de quien envía según el último intento, y nada ha dicho después que haya cambiado.
+        var hiloConfirmado = false;
 
         // Busca dónde escribir, añade el mensaje y lo guarda. Con la transacción, la base puede repetirlo entero.
         async Task<(Paso Paso, Guid? Donde)> DarPasoAsync(int intento, bool bloqueando, CancellationToken cancellationToken)
         {
             // Una repetición de la base: no se sabe si la vez anterior llegó a confirmarse.
             guardadoIncierto |= guardando;
-            guardando = false;
+            (guardando, hiloConfirmado) = (false, false);
 
             if (!await SigueLaIdentidadAsync(envio))
                 return (Paso.OtraIdentidad, null);
@@ -202,6 +201,7 @@ internal sealed class RegistroEnvioAceptado(
                 return (Paso.SinDestino, null);
 
             (conversacionId, esNueva) = (destino.Conversacion.Id, destino.EsNueva);
+            hiloConfirmado = !esNueva;
             // Un intento anterior puede confirmarse entre la comprobación de arriba y esta lectura.
             if (destino.Conversacion.Mensajes.Any(m => m.Id == mensajeId && m.Canal == envio.Canal && m.Direccion == DireccionMensaje.Saliente))
                 return (Paso.YaConstaba, destino.Conversacion.Id);
@@ -210,8 +210,6 @@ internal sealed class RegistroEnvioAceptado(
             await anadirMensaje(destino.Conversacion, new IntentoDeRegistro(mensajeId, envio.AceptadoEnUtc, soloElMensaje, cancellationToken));
             if (soloElMensaje)
                 repositorio.GuardarSoloLoAnadido(destino.Conversacion);
-            else if (!esNueva && conversacionFija is null)
-                repositorio.RenovarVersionAlGuardar(destino.Conversacion);
             else if (!esNueva)
                 repositorio.ExigirMismaVersionAlGuardar(destino.Conversacion);
 
@@ -262,8 +260,7 @@ internal sealed class RegistroEnvioAceptado(
                     break;
                 }
 
-                // También si ya constaba: la base repite el intento cuando se pierde la confirmación de la vez anterior.
-                return await ConstaEnAsync(donde!.Value, guardadoSoloElMensaje, reloj.Token);
+                return await ConstaEnAsync(donde!.Value, soloElMensaje: paso == Paso.Guardado && guardadoSoloElMensaje, reloj.Token);
             }
 #pragma warning disable CA1031 // El mensaje ya salió: ningún fallo de su registro puede llegar a quien lo envió.
             catch (Exception ex)
@@ -273,6 +270,8 @@ internal sealed class RegistroEnvioAceptado(
                 // comprobación de la vuelta siguiente, o la última.
                 fallo = ex;
                 guardadoIncierto |= guardando && !LaBaseLoRechazo(ex);
+                // Quien ganó pudo cambiar el hilo de titular: hasta volver a leerlo no se sabe de quién es.
+                hiloConfirmado &= ex is not DbUpdateConcurrencyException;
                 Soltar();
             }
         }
@@ -286,8 +285,8 @@ internal sealed class RegistroEnvioAceptado(
         logger.LogError(
             "El mensaje se envió por {Canal} pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
             envio.Proveedor, conversacionId, fallo is null ? null : DiagnosticoExcepcion.Describir(fallo));
-        // Sin que conste, un hilo buscado no se devuelve: ningún fallo dice si siguió siendo de quien envía.
-        return (seSabe && !guardadoIncierto ? ResultadoRegistro.NoConsta : ResultadoRegistro.Incierto, conversacionFija);
+        return (seSabe && !guardadoIncierto ? ResultadoRegistro.NoConsta : ResultadoRegistro.Incierto,
+            conversacionFija ?? (hiloConfirmado ? conversacionId : null));
     }
 
     /// <summary>
