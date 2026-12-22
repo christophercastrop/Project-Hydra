@@ -58,7 +58,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private Guid _whatsAppId;
     private Guid _propuestaId;
 
-    /// <summary>Los que modifican la conversación; los del recordatorio solo modifican la propuesta.</summary>
+    /// <summary>Los que parten de la copia cargada; los del recordatorio releen la conversación y no chocan con una copia antigua.</summary>
     private static readonly string[] SobreLaConversacion =
         [AsignarElMismoCliente, CorregirElContacto, AsignarOtroCliente, AsignarEjecutivo, CambiarEstado, CambiarPrioridad,
             VincularOrigen, VincularDestino, VincularCerradaOrigen, VincularCerradaDestino];
@@ -141,10 +141,10 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
     /// <summary>
     /// La carrera entre comprobar y guardar: la frena el token Version, también cuando lo que el Command escribe está en
-    /// otra tabla y la fila de la conversación no cambiaría. Fuera quedan los del recordatorio, que no la modifican.
+    /// otra tabla y la fila de la conversación no cambiaría.
     /// </summary>
     [Theory]
-    [MemberData(nameof(ModificanLaConversacion))]
+    [MemberData(nameof(Todos))]
     public async Task Reasignada_entre_la_comprobacion_y_el_guardado_el_token_Version_impide_escribir(string comando)
     {
         await using var circuito = await AbrirAsync(comando);
@@ -201,6 +201,29 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         (await EjecutarAsync(AsignarElMismoCliente, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
 
         (await FotoAsync()).Should().Equal(antes, "ni siquiera se renueva la versión");
+    }
+
+    /// <summary>El conflicto suelta la conversación, pero el contacto cargado seguía diciendo lo que ya no está guardado.</summary>
+    [Fact]
+    public async Task Tras_el_conflicto_el_reintento_deja_el_telefono_en_el_mismo_Cliente_empresarial_que_el_hilo()
+    {
+        await using var circuito = await AbrirAsync(AsignarElMismoCliente);
+        (await EjecutarAsync(AsignarElMismoCliente, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+        await using (var otro = CrearContexto(_tenant))
+        {
+            (await otro.Conversaciones.SingleAsync(c => c.Id == _whatsAppId)).AsignarCliente(_otroClienteEmpresarialEnCartera);
+            (await otro.ContactosWhatsApp.SingleAsync()).ReasignarCliente(_otroClienteEmpresarialEnCartera);
+            await otro.SaveChangesAsync();
+        }
+
+        var antes = await FotoAsync();
+        await DebeSerConflictoAsync(circuito, await EjecutarAsync(AsignarElMismoCliente, circuito, CarteraDeDos), antes);
+
+        (await EjecutarAsync(AsignarElMismoCliente, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Conversaciones.SingleAsync(c => c.Id == _whatsAppId)).ClienteId.Should().Be(_clienteEmpresarialEnCartera);
+        (await comprobacion.ContactosWhatsApp.SingleAsync()).ClienteId.Should().Be(_clienteEmpresarialEnCartera);
     }
 
     [Fact]
