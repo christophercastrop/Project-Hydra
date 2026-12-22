@@ -1,0 +1,49 @@
+using System.Net;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
+
+namespace CaeManager.Infrastructure.Integraciones;
+
+/// <summary>
+/// Regla de reintento de los clientes que entregan mensajes (Microsoft Graph y
+/// WhatsApp Cloud API): un <c>POST</c> no se repite si el proveedor pudo haberlo
+/// aceptado, porque el destinatario recibiría el mensaje dos veces. Ninguno de
+/// los dos ofrece idempotencia en estos endpoints.
+///
+/// La regla restringe la predeterminada de la biblioteca, no la sustituye: solo
+/// puede quitar reintentos, nunca añadirlos. Un <c>POST</c> nuevo a cualquiera
+/// de los dos proveedores nace restringido.
+/// </summary>
+internal static class ReintentoSinRepetirEnvios
+{
+    // El canje de tokens es un POST que no entrega nada a nadie: repetirlo no duplica.
+    private const string HostDeTokens = "login.microsoftonline.com";
+
+    public static void Restringir(HttpRetryStrategyOptions reintento)
+    {
+        var esTransitorio = reintento.ShouldHandle;
+        reintento.ShouldHandle = async argumentos =>
+            await esTransitorio(argumentos).ConfigureAwait(false) &&
+            (PuedeRepetirse(argumentos.Context.GetRequestMessage()) || NoLlegoAProcesarse(argumentos.Outcome));
+    }
+
+    // PATCH y DELETE fijan un estado (caducidad de una suscripción, borrado): repetirlos no duplica.
+    private static bool PuedeRepetirse(HttpRequestMessage? peticion) =>
+        peticion is not null &&
+        (peticion.Method != HttpMethod.Post ||
+         string.Equals(peticion.RequestUri?.Host, HostDeTokens, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// El <c>429</c> rechaza la petición sin procesarla, y un fallo al resolver,
+    /// conectar o negociar TLS ocurre antes de enviar nada. Un 5xx, un 408, un
+    /// timeout o una conexión cortada a medias no dicen si el envío se aceptó.
+    /// </summary>
+    private static bool NoLlegoAProcesarse(Outcome<HttpResponseMessage> resultado) =>
+        resultado.Result?.StatusCode == HttpStatusCode.TooManyRequests ||
+        resultado.Exception is HttpRequestException
+        {
+            HttpRequestError: HttpRequestError.NameResolutionError
+                or HttpRequestError.ConnectionError
+                or HttpRequestError.SecureConnectionError
+        };
+}

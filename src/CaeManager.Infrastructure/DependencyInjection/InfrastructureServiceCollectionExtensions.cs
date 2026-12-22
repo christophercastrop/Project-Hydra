@@ -335,7 +335,7 @@ public static class InfrastructureServiceCollectionExtensions
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
             // Los registradores de la factoría usan la URI de transporte, con el correo del buzón compartido.
             .RemoveAllLoggers()
-            .AplicarResilienciaHttp(TimeSpan.FromSeconds(30));
+            .AplicarResilienciaHttpSinRepetirEnvios(TimeSpan.FromSeconds(30));
         services.AddTransient<CaeManager.Application.Integraciones.IMicrosoft365GraphClient>(sp =>
             ActivatorUtilities.CreateInstance<GuardaEnvioMicrosoft365GraphClient>(sp, sp.GetRequiredService<Microsoft365GraphClient>()));
 
@@ -392,7 +392,7 @@ public static class InfrastructureServiceCollectionExtensions
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
             // S-C-3: nunca seguir redirecciones con el Bearer de la línea.
             .ConfigurePrimaryHttpMessageHandler(WhatsAppCloudApiClient.CrearManejadorSinRedirecciones)
-            .AplicarResilienciaHttp(TimeSpan.FromSeconds(30));
+            .AplicarResilienciaHttpSinRepetirEnvios(TimeSpan.FromSeconds(30));
 
         services.AvisarSiConfiguracionAMedias(WhatsAppCloudApiOptions.SeccionConfiguracion, opcionesWhatsApp,
             "La ingesta del webhook de WhatsApp NO se ha registrado y el webhook rechaza todo: los mensajes de las líneas conectadas no entran.");
@@ -1371,6 +1371,15 @@ public static class InfrastructureServiceCollectionExtensions
             opciones.CircuitBreaker.SamplingDuration = timeoutPorIntento * 3;
             opciones.Retry.MaxRetryAttempts = 2;
         });
+
+    /// <summary>
+    /// <see cref="AplicarResilienciaHttp"/> para los clientes que envían mensajes: mismos timeouts y circuit
+    /// breaker, y las lecturas se reintentan igual; un envío no (ver <see cref="Integraciones.ReintentoSinRepetirEnvios"/>).
+    /// </summary>
+    private static IHttpStandardResiliencePipelineBuilder AplicarResilienciaHttpSinRepetirEnvios(
+        this IHttpClientBuilder constructor, TimeSpan timeoutPorIntento) =>
+        constructor.AplicarResilienciaHttp(timeoutPorIntento)
+            .Configure(opciones => Integraciones.ReintentoSinRepetirEnvios.Restringir(opciones.Retry));
 
     /// <summary>
     /// Resiliencia para un cliente que llama a un proveedor de IA de pago.
