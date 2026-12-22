@@ -691,6 +691,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
 
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
     /// <summary>El error de siempre para lo que no se ve, y nada escrito: ni por el Command ni pendiente en el circuito.</summary>
