@@ -46,7 +46,7 @@ public class PaqueteDocumentalVisitaService(
     public async Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
     {
         // Antes de armar nada: armar el paquete registra accesos a documentos sensibles.
-        if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
+        if (await MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } rechazo)
         {
             AvisarSinAdjuntar(visitaId, destino.ConversacionId, rechazo);
             return;
@@ -119,14 +119,12 @@ public class PaqueteDocumentalVisitaService(
         }
     }
 
-    /// <summary>
-    /// ¿Se le puede adjuntar el paquete a esta Conversación? Se decide con lo guardado en la base y con el alcance
-    /// recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la Visita y
-    /// conserva el Cliente empresarial, la Empresa y la conexión que se autorizaron, aunque alcance también los nuevos.
+    /// <inheritdoc/>
+    /// <remarks>
     /// <c>Absorbida</c> no basta para saber si se vinculó: deja de ser cierta si después se reabre y recibe otro correo. Con
-    /// cambios sin guardar no se decide: lo cargado no sería lo guardado. Devuelve el motivo para no adjuntar, o null.
-    /// </summary>
-    private async Task<string?> MotivoParaNoAdjuntarAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken)
+    /// cambios sin guardar no se decide: lo cargado no sería lo guardado.
+    /// </remarks>
+    public async Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
     {
         if (conversacionRepositorio.TieneCambiosPendientes(destino.ConversacionId))
             return "tiene cambios sin guardar";
@@ -159,7 +157,7 @@ public class PaqueteDocumentalVisitaService(
         if (conversacion is null)
             return (null, "no existe");
 
-        if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
+        if (await MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } rechazo)
             return (null, rechazo);
 
         return DestinoPaqueteVisita.De(conversacion, destino.MensajeOrigenId) == destino ? (conversacion, string.Empty) : (null, CambioDeDestino);

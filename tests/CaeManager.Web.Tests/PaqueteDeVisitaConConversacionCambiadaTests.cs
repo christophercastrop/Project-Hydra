@@ -1,8 +1,10 @@
 using System.Text;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Eventos;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
+using CaeManager.Application.Visitas.Eventos;
 using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -35,7 +37,8 @@ namespace CaeManager.Web.Tests;
 /// Crear una Visita desde una Conversación deja en ella el paquete documental aunque la Conversación haya cambiado en la
 /// base después de que el circuito la cargara: el contexto de datos vive lo que el circuito y EF no refresca lo que ya
 /// rastrea. Pero solo si, con lo guardado, sigue siendo la Conversación que se autorizó y la alcanza quien crea la Visita: el
-/// paquete puede llevar aptitudes médicas y no puede acabar en el hilo de otro Cliente empresarial.
+/// paquete puede llevar aptitudes médicas y no puede acabar en el hilo de otro Cliente empresarial. Lo mismo vale para
+/// resolver la sugerencia y para el evento de Visita creada; la Visita nace en todos los casos.
 ///
 /// <para>
 /// Usa el Command, el servicio, el repositorio y el alcance reales sobre dos contextos con la misma base, con el interceptor
@@ -172,7 +175,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 
         await CrearVisitaAsync(circuito);
 
-        await ComprobarSinPaqueteAsync(nameof(DbUpdateConcurrencyException));
+        await ComprobarSinPaqueteAsync(nameof(DbUpdateConcurrencyException), conEvento: true);
         (await LeerConversacionAsync()).Mensajes.Should().HaveCount(3, "los correos que guardó el otro se conservan");
     }
 
@@ -200,14 +203,14 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     [Fact]
     public async Task Reasignada_antes_del_alta_con_la_Conversacion_desfasada_en_el_circuito_ni_se_arma_el_paquete()
     {
-        // El alta la ve todavía como estaba al cargarla y resuelve la sugerencia; el paquete se decide con lo guardado.
+        // El circuito la ve todavía como estaba al cargarla; se decide con lo guardado, antes de resolver la sugerencia.
         await using var circuito = CrearContexto();
         await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
         await ReasignarAsync(_clienteFueraDeCartera);
 
         await CrearVisitaAsync(circuito);
 
-        await ComprobarSinPaqueteAsync("fuera del alcance");
+        await ComprobarSinPaqueteAsync("fuera del alcance", sugerenciaResuelta: false);
         _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
         _almacenamiento.ZipsGuardados.Should().Be(0);
     }
@@ -229,7 +232,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         await CrearVisitaAsync(circuito);
 
         (await LeerConversacionAsync()).ClienteId.Should().Be(_otroClienteVisible.Id, "control: la reasignación consta");
-        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial");
+        // Si la reasignan en el propio guardado de la Visita ya estaba decidido: la sugerencia queda resuelta, pero nada más.
+        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial", sugerenciaResuelta: !antesDelAlta);
         _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
         _almacenamiento.ZipsGuardados.Should().Be(0);
     }
@@ -345,7 +349,46 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         await ComprobarSinPaqueteAsync("fuera del alcance");
     }
 
-    private async Task CrearVisitaAsync(CaeManagerDbContext circuito)
+    public enum Cambio { ReasignadaFueraDeCartera, ReasignadaAOtroVisible, Vinculada }
+
+    [Theory]
+    [InlineData(Cambio.ReasignadaFueraDeCartera, "fuera del alcance")]
+    [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial")]
+    [InlineData(Cambio.Vinculada, "se vinculó a otra")]
+    public async Task Si_cambia_tras_autorizarla_y_antes_de_resolver_la_sugerencia_esta_sigue_pendiente(Cambio cambio, string motivo)
+    {
+        await using var circuito = CrearContexto();
+
+        await CrearVisitaAsync(circuito, alCargarLaSugerencia: () => AplicarAsync(cambio));
+
+        await ComprobarSinPaqueteAsync(motivo, sugerenciaResuelta: false);
+        _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
+    }
+
+    [Theory]
+    [InlineData(Cambio.ReasignadaFueraDeCartera, "fuera del alcance")]
+    [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial")]
+    [InlineData(Cambio.Vinculada, "se vinculó a otra")]
+    public async Task Si_cambia_despues_de_adjuntar_el_paquete_no_se_registra_el_evento(Cambio cambio, string motivo)
+    {
+        await using var circuito = CrearContexto(new TrasGuardar<Mensaje>(() => AplicarAsync(cambio)));
+
+        await CrearVisitaAsync(circuito);
+
+        await using var contexto = CrearContexto();
+        (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(1, "control: el paquete ya había salido");
+        (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
+        _avisos.Should().ContainSingle().Which.Should().Contain("evento de timeline").And.Contain(motivo).And.NotContain("Demo");
+    }
+
+    private Task AplicarAsync(Cambio cambio) => cambio switch
+    {
+        Cambio.ReasignadaFueraDeCartera => ReasignarAsync(_clienteFueraDeCartera),
+        Cambio.ReasignadaAOtroVisible => ReasignarAsync(_otroClienteVisible),
+        _ => VincularALaDeDestinoAsync(),
+    };
+
+    private async Task CrearVisitaAsync(CaeManagerDbContext circuito, Func<Task>? alCargarLaSugerencia = null)
     {
         var gestora = new Gestora(_gestora, _tenant);
         var alcance = new AlcanceDatosService(
@@ -356,8 +399,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             circuito, circuito, circuito, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
         var handler = new CrearVisitaCommandHandler(
             new VisitaRepository(circuito), new VisitaTrabajadorRepository(circuito), circuito, circuito, circuito,
-            new SugerenciaVisitaCorreoRepository(circuito), circuito, paquete, Doble.De<IEvaluadorExpedienteVisitaService>(),
-            gestora, new PublicadorNulo(), circuito, new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance);
+            new SugerenciasConGancho(new SugerenciaVisitaCorreoRepository(circuito), alCargarLaSugerencia), circuito, paquete, Doble.De<IEvaluadorExpedienteVisitaService>(),
+            gestora, new PublicadorDelTimeline(circuito, _avisos), circuito, new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance);
 
         var resultado = await handler.Handle(
             new CrearVisitaCommand(_centro.Id, Hoy.AddDays(1), Hoy.AddDays(2), [_trabajador.Id], null, _sugerencia.Id), default);
@@ -371,6 +414,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     {
         var guardada = await LeerConversacionAsync();
         using var _ = new AssertionScope();
+        await ComprobarSugerenciaYEventoAsync(sugerenciaResuelta: true, conEvento: true);
         _avisos.Should().BeEmpty();
         _almacenamiento.Zips.Should().ContainSingle();
         _accesos.Registrados.Should().ContainSingle("control: armar el paquete sí registra el acceso");
@@ -379,15 +423,32 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             .Which.Adjuntos.Should().ContainSingle("la Visita nace con su paquete documental").Which.TipoContenido.Should().Be("application/zip");
     }
 
-    private async Task ComprobarSinPaqueteAsync(string motivo)
+    private async Task ComprobarSinPaqueteAsync(string motivo, bool sugerenciaResuelta = true, bool conEvento = false)
     {
         await using var contexto = CrearContexto();
         using var _ = new AssertionScope();
+        await ComprobarSugerenciaYEventoAsync(sugerenciaResuelta, conEvento);
         (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(0, "no sale en ninguna Conversación");
         (await contexto.Set<AdjuntoMensaje>().CountAsync()).Should().Be(0);
         _almacenamiento.Zips.Should().BeEmpty("un zip que no se adjunta no queda huérfano en el almacén");
-        _avisos.Should().ContainSingle().Which.Should().Contain(motivo)
-            .And.NotContain("@").And.NotContain("Demo").And.NotContain("clave/", "el aviso no lleva datos personales ni la clave del fichero");
+        _avisos.Should().ContainSingle(a => a.Contains("paquete documental")).Which.Should().Contain(motivo);
+        _avisos.Should().HaveCount(sugerenciaResuelta && !conEvento ? 2 : 1, "que falte el evento de una sugerencia resuelta también consta");
+        _avisos.Should().OnlyContain(
+            a => !a.Contains('@') && !a.Contains("Demo") && !a.Contains("clave/"), "el aviso no lleva datos personales ni la clave del fichero");
+    }
+
+    /// <summary>La Visita solo nace enlazada a la Conversación si resolvió la sugerencia.</summary>
+    private async Task ComprobarSugerenciaYEventoAsync(bool sugerenciaResuelta, bool conEvento)
+    {
+        await using var contexto = CrearContexto();
+        var sugerencia = await contexto.SugerenciasVisitaCorreo.SingleAsync();
+        sugerencia.Resuelta.Should().Be(sugerenciaResuelta);
+        var visita = await contexto.Visitas.SingleAsync();
+        visita.ConversacionOrigenId.Should().Be(sugerenciaResuelta ? _conversacion.Id : null);
+        visita.Origen.Should().Be(sugerenciaResuelta ? OrigenVisita.Correo : OrigenVisita.Plataforma);
+        var eventos = await contexto.EventosConversacion.Where(e => e.Tipo == TipoEventoConversacion.VisitaCreada).ToListAsync();
+        eventos.Select(e => (e.ConversacionId, e.ReferenciaId)).Should().Equal(
+            conEvento ? [(_conversacion.Id, visita.Id)] : Array.Empty<(Guid, Guid)>());
     }
 
     private async Task<Conversacion> LeerConversacionAsync()
@@ -461,6 +522,45 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Ejecuta la acción una vez, justo después del guardado del circuito que inserta un <typeparamref name="T"/>.</summary>
+    private sealed class TrasGuardar<T>(Func<Task> accion) : SaveChangesInterceptor where T : class
+    {
+        private bool _insertando;
+        private bool _hecha;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _insertando = eventData.Context!.ChangeTracker.Entries<T>().Any(e => e.State == EntityState.Added);
+            return ValueTask.FromResult(result);
+        }
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (_insertando && !_hecha)
+            {
+                _hecha = true;
+                await accion();
+            }
+            return result;
+        }
+    }
+
+    /// <summary>El repositorio real; la acción ocurre al cargar la sugerencia, ya autorizada su Conversación y sin resolverla aún.</summary>
+    private sealed class SugerenciasConGancho(ISugerenciaVisitaCorreoRepository real, Func<Task>? alCargar) : ISugerenciaVisitaCorreoRepository
+    {
+        public async Task<SugerenciaVisitaCorreo?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            var sugerencia = await real.ObtenerPorIdAsync(id, cancellationToken);
+            if (alCargar is not null)
+                await alCargar();
+            return sugerencia;
+        }
+
+        public void Agregar(SugerenciaVisitaCorreo sugerencia) => real.Agregar(sugerencia);
+    }
+
     private sealed class AlmacenamientoEnMemoria : IFileStorageService
     {
         public Func<Task>? AlAbrir { get; set; }
@@ -526,12 +626,16 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         public Task<bool> CierraPorSoloInboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
-    private sealed class PublicadorNulo : IPublisher
+    /// <summary>Entrega el evento al manejador real, que lo escribe en el timeline con el contexto del circuito.</summary>
+    private sealed class PublicadorDelTimeline(CaeManagerDbContext circuito, List<string> avisos) : IPublisher
     {
-        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Publish(object notification, CancellationToken cancellationToken = default) =>
+            new RegistrarEventoVisitaCreadaHandler(
+                new EventoConversacionRepository(circuito), circuito, new RegistroDeAvisos<RegistrarEventoVisitaCreadaHandler>(avisos))
+                .Handle((VisitaCreadaEvent)notification, cancellationToken);
 
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
-            where TNotification : INotification => Task.CompletedTask;
+            where TNotification : INotification => Publish((object)notification, cancellationToken);
     }
 
     private sealed class RegistroDeAvisos<T>(List<string> avisos) : ILogger<T>

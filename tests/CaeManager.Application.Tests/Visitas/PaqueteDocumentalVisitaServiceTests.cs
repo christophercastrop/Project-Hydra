@@ -1075,6 +1075,26 @@ public class PaqueteDocumentalVisitaServiceTests
         _descarte.Veces.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_se_puede_comprobar_si_el_mensaje_consta_se_conserva_el_zip_y_no_se_reintenta(bool choca)
+    {
+        // Sin saber si el Mensaje se guardó: eliminar el zip podría dejarlo con un adjunto roto, y reintentar, enviarlo dos veces.
+        SembrarDocumento();
+        Exception alGuardar = choca ? new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException() : new TimeoutException();
+        _unitOfWork.ExcepcionAlGuardar = alGuardar;
+        _descarte.AlDescartar = () => _comunicaciones.ExcepcionAlLeerMensajes = new IOException("detalle-interno");
+
+        (await ((Func<Task>)GenerarAsync).Should().ThrowAsync<Exception>()).Which
+            .Should().BeSameAs(alGuardar, "sale el fallo del guardado, no el de la comprobación");
+
+        _unitOfWork.TokensDeGuardado.Should().ContainSingle("un solo intento de guardar");
+        _almacenamiento.ArchivosGuardados.Should().Be(2, "el documento de origen y el zip que ese mensaje puede necesitar");
+        _logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Mensaje
+            .Should().Contain("se conserva el zip").And.Contain(nameof(IOException)).And.NotContain("detalle-interno");
+    }
+
     [Fact]
     public async Task Si_no_se_puede_eliminar_el_zip_queda_avisado_sin_su_clave_y_no_rompe_nada()
     {

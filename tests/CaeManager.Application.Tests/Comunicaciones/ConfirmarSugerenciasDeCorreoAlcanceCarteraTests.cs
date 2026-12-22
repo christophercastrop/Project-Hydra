@@ -407,6 +407,9 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
             return Task.CompletedTask;
         }
 
+        public Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
+
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
     }

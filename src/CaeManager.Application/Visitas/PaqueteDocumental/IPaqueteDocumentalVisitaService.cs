@@ -52,6 +52,16 @@ public interface IPaqueteDocumentalVisitaService
     Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// ¿Sigue siendo <paramref name="destino"/> la Conversación que se autorizó? La misma comprobación con la que
+    /// <see cref="GenerarYEnviarAsync"/> decide si adjunta, para lo demás que <c>CrearVisitaCommand</c> escribe por esa
+    /// Conversación: resolver la sugerencia y publicar <c>VisitaCreadaEvent</c>. Se decide con lo guardado en la base y con el
+    /// alcance recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la
+    /// Visita y conserva el Cliente empresarial, la Empresa y la conexión autorizados, aunque alcance también los nuevos.
+    /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar.
+    /// </summary>
+    Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Construye el zip con la misma selección que <see cref="GenerarYEnviarAsync"/>
     /// (vigentes, uno por titular y tipo, nunca vencidos) sin adjuntarlo a ninguna
     /// conversación. Lo usa la descarga manual de un Centro gestionado por correo (P1-X1).

@@ -74,6 +74,10 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
     private readonly SugerenciaVisitaCorreoRepositorioFalso _sugerencias = new();
     private readonly List<DestinoPaqueteVisita> _destinosDelPaquete = [];
+    private readonly PublisherFalso _publicador = new();
+
+    /// <summary>Por qué lo guardado ya no es el destino autorizado, o null si lo sigue siendo.</summary>
+    private string? _motivoParaNoUsarDestino;
 
     private PlanFalso Plan(bool sinSolapadas = false) => new(_asignaciones, _trabajadores.ListaTrabajadores, _tipoFormacion, sinSolapadas);
 
@@ -89,10 +93,10 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
         return new CrearVisitaCommandHandler(
             _visitas, _visitaTrabajadores, _centros, _trabajadores, _empresas, _sugerencias,
-            _comunicaciones, new PaqueteQueNoEnvia(_destinosDelPaquete, fallarDespuesDeGuardar),
+            _comunicaciones, new PaqueteQueNoEnvia(_destinosDelPaquete, () => _motivoParaNoUsarDestino, fallarDespuesDeGuardar),
             fallarDespuesDeGuardar ? new RegistroM9Visitas.EvaluadorQueFalla() : new EvaluadorQueNoSella(),
             new CurrentUserServiceFalso(Guid.NewGuid()),
-            fallarDespuesDeGuardar ? new PublicadorQueFalla() : new PublisherFalso(), _unitOfWork,
+            fallarDespuesDeGuardar ? new PublicadorQueFalla() : _publicador, _unitOfWork,
             registro ?? NullLogger<CrearVisitaCommandHandler>.Instance, alcance, actorAuditoria: null,
             altaConAsignaciones: sinServicioDeAlta ? null : alta);
     }
@@ -397,6 +401,42 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
             sugerencia.MensajeId));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_reintento_que_pierde_la_sugerencia_crea_una_sola_Visita_sin_nada_de_la_Conversacion(bool fueraDeAlcance)
+    {
+        // El primer intento la alcanzaba y se deshizo; antes del segundo reasignan la Conversación. Lo que el primero dejó en
+        // memoria (el destino del paquete) no puede sobrevivirle: enviaría la documentación a una Conversación ya ajena.
+        var (conversacion, mensajeId, sugerencia) = SembrarSugerencia();
+        Guid? mensajeDelPrimerIntento = null;
+        _serializacion.AntesDeReintentarTrasConfirmar = () =>
+        {
+            mensajeDelPrimerIntento = _gestiones.Gestiones.Should().ContainSingle().Subject.MensajeOrigenId;
+            if (fueraDeAlcance)
+                conversacion.AsignarCliente(Guid.NewGuid());
+            else
+                _motivoParaNoUsarDestino = "ya no es el destino autorizado";
+            _visitas.Visitas.Clear();
+            _visitaTrabajadores.Agregadas.Clear();
+            _gestiones.Gestiones.Clear();
+        };
+
+        var resultado = await Handler().Handle(
+            Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        mensajeDelPrimerIntento.Should().Be(mensajeId, "control: el primer intento sí tenía la sugerencia");
+        _unitOfWork.VecesGuardado.Should().Be(2, "control: el segundo intento volvió a escribir");
+        var visita = _visitas.Visitas.Should().ContainSingle().Subject;
+        visita.Id.Should().Be(resultado.Valor);
+        visita.Origen.Should().Be(OrigenVisita.Plataforma);
+        visita.ConversacionOrigenId.Should().BeNull();
+        _gestiones.Gestiones.Should().ContainSingle().Which.MensajeOrigenId.Should().BeNull();
+        _destinosDelPaquete.Should().BeEmpty();
+        _publicador.Publicados.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Los_tres_fallos_posteriores_al_alta_se_registran_con_el_id_de_visita()
     {
@@ -574,8 +614,12 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         public void Invalidar() { }
     }
 
-    private sealed class PaqueteQueNoEnvia(List<DestinoPaqueteVisita> destinos, bool fallar = false) : IPaqueteDocumentalVisitaService
+    private sealed class PaqueteQueNoEnvia(
+        List<DestinoPaqueteVisita> destinos, Func<string?> motivoParaNoUsarDestino, bool fallar) : IPaqueteDocumentalVisitaService
     {
+        public Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
+            Task.FromResult(motivoParaNoUsarDestino());
+
         public Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
         {
             destinos.Add(destino);

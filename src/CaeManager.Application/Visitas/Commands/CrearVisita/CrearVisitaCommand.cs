@@ -164,7 +164,7 @@ public class CrearVisitaCommandHandler(
             // del mensaje que la originó, el mismo criterio con el que ObtenerConversacionPorIdQuery la
             // enseña. Fuera de alcance se trata igual que un Id que no existe: la Visita nace, pero la
             // sugerencia de otra cartera no se resuelve, su Conversación no se enlaza y no se le envía
-            // ningún paquete documental.
+            // ningún paquete documental. Igual si, con lo guardado, ya no es la Conversación que se autorizó.
             var (sugerencia, destinoAutorizado) = request.SugerenciaVisitaCorreoId is { } sugerenciaId
                 ? await ObtenerSugerenciaDentroDeAlcanceAsync(sugerenciaId, ct)
                 : (null, null);
@@ -265,9 +265,16 @@ public class CrearVisitaCommandHandler(
             // Publicado DESPUÉS del commit (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md
             // § 6.5): un evento sobre una Visita que todavía no existe en la
             // base de datos rompería al suscriptor que escribe el timeline.
+            // Se vuelve a decidir aquí: la Conversación pudo reasignarse o vincularse a otra mientras se guardaba la Visita o
+            // se armaba el paquete, y el evento quedaría en un hilo que ya no es el autorizado.
             try
             {
-                await publisher.Publish(new VisitaCreadaEvent(destino.ConversacionId, visita.Id), cancellationToken);
+                if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+                    logger.LogWarning(
+                        "Visita {VisitaId}: no se registra el evento de timeline en la conversación {ConversacionId}: {Motivo}.",
+                        visita.Id, destino.ConversacionId, motivo);
+                else
+                    await publisher.Publish(new VisitaCreadaEvent(destino.ConversacionId, visita.Id), cancellationToken);
             }
             catch (Exception ex)
             {
@@ -284,8 +291,10 @@ public class CrearVisitaCommandHandler(
     /// La sugerencia, si quien crea la Visita alcanza la Conversación de su mensaje, y el destino del paquete que con ello
     /// queda autorizado. Los dos salen de UNA lectura: el destino es el de la misma instancia que se autoriza. Si el circuito
     /// ya la tenía cargada, EF devuelve esa instancia, quizá desfasada; no se sustituye por lo guardado, porque entonces una
-    /// reasignación ya hecha pasaría por autorizada. <see cref="IPaqueteDocumentalVisitaService"/> compara este destino con lo
-    /// guardado y, si difiere, no arma ni adjunta nada.
+    /// reasignación ya hecha pasaría por autorizada. Por eso, antes de devolverla para resolverla, el destino se compara con lo
+    /// guardado (<see cref="IPaqueteDocumentalVisitaService.MotivoParaNoUsarDestinoAsync"/>): si difiere, no hay sugerencia ni
+    /// destino, y queda pendiente para quien lleve ahora la Conversación. Una reasignación entre esta comprobación y el
+    /// guardado de la Visita no se detecta aquí: la sugerencia queda resuelta, y sin paquete ni evento.
     /// </summary>
     private async Task<(SugerenciaVisitaCorreo? Sugerencia, DestinoPaqueteVisita? Destino)> ObtenerSugerenciaDentroDeAlcanceAsync(
         Guid sugerenciaId, CancellationToken cancellationToken)
@@ -313,7 +322,17 @@ public class CrearVisitaCommandHandler(
                 destino.ClienteEmpresarialId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken))
             return (null, null);
 
-        return (await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken), destino);
+        // La comprobación va la última, lo más cerca posible de resolver la sugerencia.
+        var sugerencia = await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
+        if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+        {
+            logger.LogWarning(
+                "La sugerencia de visita {SugerenciaId} no se resuelve ni se envía el paquete documental a su conversación {ConversacionId}: {Motivo}.",
+                sugerenciaId, destino.ConversacionId, motivo);
+            return (null, null);
+        }
+
+        return (sugerencia, destino);
     }
 
     private static Result<Guid> CentroNoEncontrado() =>
