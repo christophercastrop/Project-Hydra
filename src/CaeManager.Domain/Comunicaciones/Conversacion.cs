@@ -357,6 +357,12 @@ public class Conversacion : EntidadBase
     public void RegistrarCambioDeContactoWhatsApp() => RenovarVersion();
 
     /// <summary>
+    /// Se descarta o se restaura el recordatorio propuesto para esta espera (<see cref="PropuestaRecordatorioConversacion"/>).
+    /// Está en otra tabla: renovar la versión hace que ese guardado compare la de la conversación con la que se decidió.
+    /// </summary>
+    public void RegistrarResolucionDeRecordatorio() => RenovarVersion();
+
+    /// <summary>
     /// Fusiona los mensajes de <paramref name="origen"/> en este hilo —
     /// resultado de una vinculación confirmada por el gestor tras el
     /// Conversation Matching Engine (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 13.2). Nunca

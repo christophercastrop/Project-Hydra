@@ -37,16 +37,19 @@ public class DescartarRecordatorioConversacionCommandHandler(
     {
         var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
 
-        // La última lectura antes de guardar: aquí no se modifica la conversación, así que su token Version no frena una
-        // reasignación. El de la propuesta solo frena que dos personas la resuelvan a la vez.
-        if (await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, request.ConversacionId, cancellationToken) is null)
-            return Result.Fallo(PuertaEnvioConversacion.NoEncontrada);
+        // El token de la propuesta solo frena que dos personas la resuelvan a la vez; una reasignación o el fin de la espera
+        // los frena el de la conversación, que por eso se renueva.
+        var carga = await alcanceDatos.CargarActualAsync(
+            conversaciones, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
         if (propuesta is null || propuesta.ConversacionId != request.ConversacionId)
             return Result.Fallo(Error.Crear("Recordatorio.NoEncontrado", "No encontramos este recordatorio."));
 
         var descarte = propuesta.Descartar(DateTime.UtcNow);
         if (descarte.EsFallido)
             return descarte;
+        carga.Valor.RegistrarResolucionDeRecordatorio();
 
         try
         {

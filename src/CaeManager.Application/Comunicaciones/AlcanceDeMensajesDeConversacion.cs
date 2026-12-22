@@ -81,6 +81,27 @@ public static class AlcanceDeMensajesDeConversacion
         return Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
     }
 
+    /// <summary>
+    /// Como <see cref="CargarParaModificarAsync"/>, para el Command que solo escribe en otra tabla: relee la conversación en
+    /// vez de partir de la copia del circuito, así que una copia antigua no da conflicto. Solo lo da un cambio de otra
+    /// persona durante el Command, y al guardar lo frena el token si el método de dominio renueva la versión.
+    /// </summary>
+    internal static async Task<Result<Conversacion>> CargarActualAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Error noEncontrada,
+        CancellationToken cancellationToken)
+    {
+        var guardada = await alcance.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
+        if (guardada is null)
+            return Result.Fallo<Conversacion>(noEncontrada);
+
+        var conversacion = await conversaciones.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
+        if (conversacion is null)
+            return Result.Fallo<Conversacion>(noEncontrada);
+        return conversacion.Version == guardada.Version
+            ? Result.Exito(conversacion)
+            : Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
+    }
+
     /// <summary><see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> sobre una conversación leída sin rastreo.</summary>
     public static Task<bool> ConversacionVisibleAsync(
         this IAlcanceDatosService alcance, Conversacion conversacion, CancellationToken cancellationToken = default) =>
