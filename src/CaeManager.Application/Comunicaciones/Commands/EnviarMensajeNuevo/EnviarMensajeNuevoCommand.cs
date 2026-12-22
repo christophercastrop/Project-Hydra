@@ -32,8 +32,8 @@ namespace CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 /// Con el correo aceptado ya no devuelve error: invitaría a mandarlo otra vez. Lo
 /// registra <see cref="RegistroEnvioAceptado"/>, que vuelve a buscar el hilo en cada
 /// intento. Si no llega a constar, porque la base no lo admite o porque el hilo es de
-/// otro titular, queda una traza para reconciliarlo a mano y el resultado es el Id de
-/// la conversación que ya existía o <see cref="SinConversacion"/>.
+/// otro titular, queda una traza para reconciliarlo a mano y el resultado es
+/// <see cref="SinConversacion"/>, aunque el hilo ya existiera.
 /// </summary>
 /// <param name="EmpresaId">
 /// Ancla de Empresa contraparte para el hilo que se abre, excluyente con
@@ -111,8 +111,8 @@ public class EnviarMensajeNuevoCommandHandler(
     : IRequestHandler<EnviarMensajeNuevoCommand, Result<Guid>>
 {
     /// <summary>
-    /// Para identificar a todos los destinatarios en cada intento de registro. Es accesorio: ni gastándolo en todos los intentos
-    /// agota <see cref="RegistroEnvioAceptado.Tope"/>, que es el de guardar el mensaje.
+    /// Para identificar a todos los destinatarios, una vez y antes de registrar nada: es accesorio y no gasta
+    /// <see cref="RegistroEnvioAceptado.Tope"/>, que es el de guardar el mensaje.
     /// </summary>
     private static readonly TimeSpan TopeDeLaIdentificacion = TimeSpan.FromSeconds(3);
 
@@ -246,6 +246,8 @@ public class EnviarMensajeNuevoCommandHandler(
         var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, conversacionId: null, almacenamiento, traza);
         await adjuntos.AlmacenarAsync(request.Adjuntos);
 
+        var identificados = await IdentificarDestinatariosAsync(request, clienteId, registro, aceptado, traza);
+
         var sinDestino = "no se pudo guardar o confirmar";
         Conversacion? nueva = null;
         async Task<DestinoDelRegistro?> BuscarDestinoAsync(CancellationToken ct)
@@ -297,7 +299,7 @@ public class EnviarMensajeNuevoCommandHandler(
             return new(nueva, EsNueva: true);
         }
 
-        var (resultado, conversacionId) = await registro.RegistrarEnHiloAsync(BuscarDestinoAsync, aceptado, async (destino, intento) =>
+        var (resultado, conversacionId) = await registro.RegistrarEnHiloAsync(BuscarDestinoAsync, aceptado, (destino, intento) =>
         {
             var mensaje = destino.AgregarMensaje(
                 DireccionMensaje.Saliente, aceptado.Canal, remitente, request.CuerpoHtml, intento.AceptadoEnUtc, mensajeExternoId,
@@ -307,7 +309,8 @@ public class EnviarMensajeNuevoCommandHandler(
                 destino.AlinearFechaConLosMensajes();
             OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
             adjuntos.AdjuntarA(mensaje);
-            await AgregarParticipantesAsync(destino, request, clienteId, traza, intento.Tope);
+            AgregarParticipantes(destino, request, identificados);
+            return Task.CompletedTask;
         }, transaccion);
         await adjuntos.TrasRegistrarAsync(resultado);
 
@@ -319,28 +322,24 @@ public class EnviarMensajeNuevoCommandHandler(
     }
 
     /// <summary>
-    /// Los destinatarios (Para) y las copias (Cc) son participantes del hilo igual: cambia solo el rol. Con el correo ya fuera,
-    /// no saber de quién es una dirección no impide registrarlo: el participante queda sin identificar. De quién es depende del
-    /// Cliente empresarial del mensaje, no de la conversación, así que vale también sin comparar su versión.
+    /// De quién es cada dirección. Con el correo ya fuera, no saberlo no impide registrarlo: la que falta queda sin identificar.
+    /// Depende del Cliente empresarial del mensaje, no de la conversación, así que se resuelve una vez y vale para todos los
+    /// intentos. Tiene que ser antes de ellos: el último guarda en una transacción, y en PostgreSQL una consulta que falla
+    /// dentro la deja abortada aunque su excepción se capture, y con ella el registro del mensaje.
     /// </summary>
-    private async Task AgregarParticipantesAsync(
-        Conversacion conversacion, EnviarMensajeNuevoCommand request, Guid? clienteEmpresarial, ILogger traza, CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<string, (TipoParticipanteOrigen Tipo, Guid? EntidadId)>> IdentificarDestinatariosAsync(
+        EnviarMensajeNuevoCommand request, Guid? clienteEmpresarial, RegistroEnvioAceptado registro, EnvioAceptado aceptado, ILogger traza)
     {
-        using var plazo = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        plazo.CancelAfter(TopeDeLaIdentificacion);
-        foreach (var (email, rol) in request.Destinatarios.Select(d => (d, RolParticipante.Para))
-                     .Concat((request.Copia ?? []).Select(c => (c, RolParticipante.Cc))))
+        var identificados = new Dictionary<string, (TipoParticipanteOrigen Tipo, Guid? EntidadId)>(StringComparer.OrdinalIgnoreCase);
+        using var plazo = new CancellationTokenSource(TopeDeLaIdentificacion);
+        foreach (var email in request.Destinatarios.Concat(request.Copia ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            // Al sumarse a un hilo ya existente el destinatario suele estar ya
-            // registrado — no se duplica la fila (no hay índice único que lo
-            // impida, así que la guarda va aquí).
-            if (conversacion.Participantes.Any(p => p.Rol == rol && string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)))
-                continue;
-
-            var (tipoOrigen, entidadRelacionadaId) = (TipoParticipanteOrigen.Desconocido, (Guid?)null);
             try
             {
-                (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(email, clienteEmpresarial, plazo.Token);
+                // Con otra identidad no se lee más: el registro lo comprobará y dejará su traza.
+                if (!await registro.SigueLaIdentidadAsync(aceptado))
+                    break;
+                identificados[email] = await resolucionParticipante.ResolverAsync(email, clienteEmpresarial, plazo.Token);
             }
 #pragma warning disable CA1031 // El mensaje ya salió: que falle la identificación no puede dejarlo sin registrar.
             catch (Exception ex)
@@ -350,7 +349,29 @@ public class EnviarMensajeNuevoCommandHandler(
                     "No se pudo identificar a un destinatario del correo nuevo enviado por el buzón {ConexionIntegracionId}. {Diagnostico}",
                     request.ConexionIntegracionId, DiagnosticoExcepcion.Describir(ex));
             }
+        }
 
+        return identificados;
+    }
+
+    /// <summary>
+    /// Los destinatarios (Para) y las copias (Cc) son participantes del hilo igual: cambia solo el rol. Sin consultas: puede
+    /// ejecutarse dentro de la transacción del último intento.
+    /// </summary>
+    private static void AgregarParticipantes(
+        Conversacion conversacion, EnviarMensajeNuevoCommand request,
+        IReadOnlyDictionary<string, (TipoParticipanteOrigen Tipo, Guid? EntidadId)> identificados)
+    {
+        foreach (var (email, rol) in request.Destinatarios.Select(d => (d, RolParticipante.Para))
+                     .Concat((request.Copia ?? []).Select(c => (c, RolParticipante.Cc))))
+        {
+            // Al sumarse a un hilo ya existente el destinatario suele estar ya
+            // registrado — no se duplica la fila (no hay índice único que lo
+            // impida, así que la guarda va aquí).
+            if (conversacion.Participantes.Any(p => p.Rol == rol && string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var (tipoOrigen, entidadRelacionadaId) = identificados.GetValueOrDefault(email, (TipoParticipanteOrigen.Desconocido, null));
             conversacion.AgregarParticipante(email, rol, tipoOrigen, entidadRelacionadaId);
         }
     }

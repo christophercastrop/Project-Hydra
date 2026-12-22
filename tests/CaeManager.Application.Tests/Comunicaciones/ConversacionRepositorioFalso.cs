@@ -98,6 +98,11 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public void ExigirMismaVersionAlGuardar(Conversacion conversacion) => ConVersionExigida.Add(conversacion.Id);
 
+    /// <summary>Conversaciones cuya versión se pidió comparar y renovar al guardar.</summary>
+    public List<Guid> ConVersionRenovada { get; } = [];
+
+    public void RenovarVersionAlGuardar(Conversacion conversacion) => ConVersionRenovada.Add(conversacion.Id);
+
     /// <summary>Conversaciones de las que se pidió guardar solo lo añadido, sin comparar su versión.</summary>
     public List<Guid> SoloConLoAnadido { get; } = [];
 

@@ -105,7 +105,7 @@ public partial class EnviosConCambiosPendientesTests
         var resultado = await EnviarNuevoAsync(circuito);
 
         resultado.EsExitoso.Should().BeTrue("repetirlo lo enviaría otra vez");
-        resultado.Valor.Should().Be(existente ? _hiloId : Guid.Empty, "nadie puede enlazar una conversación que no se guardó");
+        resultado.Valor.Should().Be(Guid.Empty, "no consta en ninguna conversación, y la que había puede haber cambiado de titular");
         await NoConstaYSePuedeReconciliarAsync(circuito);
         _trazas.Todas.Should().NotContain(t => t.Contains(Destinatario) || t.Contains(Texto));
     }
@@ -178,12 +178,18 @@ public partial class EnviosConCambiosPendientesTests
     public async Task Si_el_circuito_pasa_a_otra_cuenta_el_correo_nuevo_no_se_escribe_con_ella(bool existente)
     {
         var cuenta = new CuentaDelCircuito();
+        var resolucion = new ResolucionConAviso(_ => Task.CompletedTask);
         await using var circuito = await AbrirMensajeNuevoAsync(existente);
         ProveedorDe(Correo).AlAceptar = () => cuenta.CambiarAsync();
 
-        var resultado = await EnviarNuevoAsync(circuito, ademas: servicios => servicios.AddSingleton<ICurrentUserService>(cuenta));
+        var resultado = await EnviarNuevoAsync(circuito, ademas: servicios =>
+        {
+            servicios.AddSingleton<ICurrentUserService>(cuenta);
+            servicios.AddSingleton<IResolucionParticipanteConversacionService>(resolucion);
+        });
 
         resultado.EsExitoso.Should().BeTrue();
+        resolucion.Llamadas.Should().Be(0, "tampoco se lee con ella de quién es cada dirección");
         await NoConstaYSePuedeReconciliarAsync(circuito);
     }
 
@@ -305,6 +311,130 @@ public partial class EnviosConCambiosPendientesTests
         await NoConstaYSePuedeReconciliarAsync(circuito);
     }
 
+    /// <summary>
+    /// Otra persona cargó la conversación antes de que constara el mensaje y la reasigna después, sin saber que está. Si
+    /// prosperara, se lo llevaría a la cartera de otro Cliente empresarial. La conversación tiene ya un mensaje posterior: su
+    /// fecha no avanza, así que lo único que puede hacer chocar a la reasignación es que registrar el mensaje renueve la versión.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_reasignacion_cargada_antes_de_que_conste_el_mensaje_choca_al_guardarse(bool enElUltimoIntento)
+    {
+        CaeManagerDbContext? otraPersona = null;
+        Conversacion? cargada = null;
+        async Task CargarAsync()
+        {
+            otraPersona!.ChangeTracker.Clear();
+            cargada = await otraPersona.Conversaciones.SingleAsync(c => c.Id == _hiloId);
+        }
+
+        var choques = 0;
+        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, enElUltimoIntento
+            ? [ChocanLosQueComparan(async () =>
+            {
+                choques++;
+                await AsignarDesdeOtroCircuitoAsync(Guid.NewGuid());
+                // Lo que lee tras el último choque es lo mismo que encontrará el intento que no compara.
+                await CargarAsync();
+            })]
+            : []);
+        await using var otro = otraPersona = CrearContexto(_tenant);
+        await circuito.Conversaciones.Where(c => c.Id == _hiloId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaUltimoMensajeUtc, DateTime.UtcNow.AddDays(1)));
+        await circuito.Entry(circuito.Conversaciones.Local.Single(c => c.Id == _hiloId)).ReloadAsync();
+        await CargarAsync();
+
+        var resultado = await EnviarNuevoAsync(circuito);
+
+        choques.Should().Be(enElUltimoIntento ? 3 : 0, "control del instrumento");
+        resultado.Valor.Should().Be(_hiloId);
+        cargada!.AsignarCliente(Guid.NewGuid());
+        var reasignar = () => otraPersona.SaveChangesAsync();
+        await reasignar.Should().ThrowAsync<DbUpdateConcurrencyException>("se decidió sin conocer el mensaje que ahora consta");
+        await ConstaUnaVezAsync(_hiloId);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).ClienteId.Should().Be(_clienteEmpresarialEnCartera);
+    }
+
+    /// <summary>
+    /// Todos los intentos validan el hilo y fallan sin decir por qué, y en el último ya es de otro Cliente empresarial: que el
+    /// fallo no sea un choque de versiones no confirma de quién es.
+    /// </summary>
+    [Fact]
+    public async Task Un_hilo_reasignado_durante_un_fallo_que_no_es_un_choque_no_se_devuelve()
+    {
+        var guardados = 0;
+        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, new AlGuardarLoAceptado(ProveedorDe(Correo), async (_, _) =>
+        {
+            if (++guardados == 3)
+                await ReasignarElHiloAsync(Guid.NewGuid());
+            throw new DbUpdateException("Se cortó la conexión.");
+        }));
+
+        var resultado = await EnviarNuevoAsync(circuito);
+
+        guardados.Should().Be(3, "control del instrumento: el último intento es el que coincide con la reasignación");
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(Guid.Empty, "enlazar esa conversación la mostraría a quien no la lleva");
+        await NoConstaYSePuedeReconciliarAsync(circuito);
+    }
+
+    /// <summary>
+    /// Identificar al destinatario falla. Como en PostgreSQL, si la consulta que falla va dentro de una transacción, la deja
+    /// abortada aunque se capture su excepción, y nada de lo que se guarde después en ella se confirma. SQLite no lo hace.
+    /// </summary>
+    [Fact]
+    public async Task Que_falle_la_identificacion_no_impide_que_el_ultimo_intento_registre_el_mensaje()
+    {
+        CaeManagerDbContext? contexto = null;
+        var (abortada, ultimo) = (false, false);
+        var resolucion = new ResolucionConAviso(_ =>
+        {
+            abortada |= contexto!.Database.CurrentTransaction is not null;
+            throw new TimeoutException("La base no respondió a tiempo.");
+        });
+        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, ChocanLosQueComparan(
+            () => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid()),
+            () =>
+            {
+                ultimo = true;
+                return abortada
+                    ? throw new DbUpdateException("La transacción está abortada.", new RechazoDeLaBase("25P02"))
+                    : Task.CompletedTask;
+            }));
+        contexto = circuito;
+
+        var resultado = await EnviarNuevoAsync(
+            circuito, ademas: servicios => servicios.AddSingleton<IResolucionParticipanteConversacionService>(resolucion));
+
+        ultimo.Should().BeTrue("control del instrumento: se llegó al intento que guarda en una transacción");
+        resultado.Valor.Should().Be(_hiloId);
+        await ConstaUnaVezAsync(_hiloId);
+        resolucion.Llamadas.Should().Be(1, "se resuelve una vez para todos los intentos");
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.ParticipantesConversacion.SingleAsync(p => p.ConversacionId == _hiloId)).TipoOrigen
+            .Should().Be(TipoParticipanteOrigen.Desconocido);
+    }
+
+    /// <summary>
+    /// El último intento se confirma, se pierde la respuesta y la base lo repite entero: la repetición encuentra el mensaje, y la
+    /// conversación tiene que quedar igualmente con su fecha.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_ultimo_intento_se_repite_tras_confirmarse_la_fecha_del_ultimo_mensaje_se_adelanta()
+    {
+        await using var circuito = await AbrirMensajeNuevoAsync(
+            existente: true, ChocanLosQueComparan(() => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid())));
+        var transaccion = new SeRepiteTrasConfirmarse(circuito);
+
+        var resultado = await EnviarNuevoAsync(circuito, ademas: servicios => servicios.AddSingleton<ITransaccionDeComando>(transaccion));
+
+        transaccion.Confirmados.Should().Be(1, "control del instrumento: la primera vez se confirmó y la segunda no guardó nada");
+        resultado.Valor.Should().Be(_hiloId);
+        await ConstaUnaVezAsync(_hiloId);
+    }
+
     /// <summary>Lo ajeno estaba antes de empezar, o aparece mientras el proveedor crea el borrador.</summary>
     [Theory]
     [InlineData(false)]
@@ -376,6 +506,34 @@ public partial class EnviosConCambiosPendientesTests
         var guardados = 0;
         return new AlGuardarLoAceptado(ProveedorDe(Correo), (_, _) =>
             ++guardados <= 3 ? choque() : enElUltimo?.Invoke() ?? Task.CompletedTask);
+    }
+
+    /// <summary>
+    /// Como los reintentos de la base ante una confirmación sin respuesta: suelta lo rastreado y ejecuta otra vez la operación.
+    /// </summary>
+    private sealed class SeRepiteTrasConfirmarse(CaeManagerDbContext circuito) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(circuito);
+
+        public int Confirmados { get; private set; }
+
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            await UnaVezAsync();
+            circuito.ChangeTracker.Clear();
+            return await UnaVezAsync();
+
+            async Task<Result> UnaVezAsync()
+            {
+                var resultado = await _real.EjecutarAsync(operacion, cancellationToken);
+                Confirmados += resultado.EsExitoso ? 1 : 0;
+                return resultado;
+            }
+        }
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private async Task<Result<Guid>> EnviarNuevoAsync(

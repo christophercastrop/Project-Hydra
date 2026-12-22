@@ -63,6 +63,13 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
         dbContext.VersionesQueSoloSeComparan.Add(conversacion);
     }
 
+    /// <summary>Marcar la versión como modificada, sin pedir que solo se compare, basta: el interceptor la renueva.</summary>
+    public void RenovarVersionAlGuardar(Conversacion conversacion)
+    {
+        dbContext.VersionesQueSoloSeComparan.Remove(conversacion);
+        dbContext.Entry(conversacion).Property(c => c.Version).IsModified = true;
+    }
+
     public void GuardarSoloLoAnadido(Conversacion conversacion)
     {
         dbContext.VersionesQueSoloSeComparan.Remove(conversacion);

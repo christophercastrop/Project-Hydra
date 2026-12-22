@@ -93,8 +93,10 @@ public class RegistroEnvioReclamacionService(
 
     /// <summary>
     /// Fallo con efecto: el correo salió (a todos o a parte) y la reclamación no quedó registrada. Si lo que salió consta
-    /// apuntado en el registro previo (<see cref="EnvioReclamacion"/>), el reintento de la misma reclamación no lo vuelve a
-    /// mandar y el mensaje invita a repetirla; si no consta, la mandaría otra vez, y el mensaje pide que no se repita.
+    /// apuntado en el registro previo (<see cref="EnvioReclamacion"/>) y a <see cref="VentanaDeReintento"/> le queda
+    /// <see cref="MargenParaInvitar"/>, el reintento de la misma reclamación no lo vuelve a mandar y el mensaje invita a
+    /// repetirla en el plazo que dice; si no, la mandaría otra vez, y el mensaje pide que no se repita. Si no se pudo comprobar
+    /// si la reclamación quedó guardada, lo dice y manda antes al historial.
     /// </summary>
     public const string CodigoRegistroFallido = "Reclamacion.RegistroFallido";
 
@@ -109,6 +111,12 @@ public class RegistroEnvioReclamacionService(
     /// una reclamación nueva y el registro antiguo queda como rastro de lo que salió sin registrarse.
     /// </summary>
     public static readonly TimeSpan VentanaDeReintento = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Lo que tiene que quedar de <see cref="VentanaDeReintento"/> para invitar a repetir el envío. El mensaje pide que sea antes
+    /// de una hora; la otra es para quien lo lee o lo hace tarde: pasada la ventana, repetirlo manda el correo otra vez.
+    /// </summary>
+    public static readonly TimeSpan MargenParaInvitar = TimeSpan.FromHours(2);
 
     public async Task<Result> EnviarYRegistrarAsync(
         TitularReclamacion titular,
@@ -390,11 +398,12 @@ public class RegistroEnvioReclamacionService(
     /// </summary>
     /// <param name="consta">Un intento anterior, o la misma reclamación desde otro circuito, ya lo dejó apuntado.</param>
     /// <returns>
-    /// El registro previo, rastreado y con el apunte guardado. Null si no se pudo apuntar, o si otro circuito ya lo cerró con su
-    /// propia reclamación: este correo es otro y no tiene dónde constar.
+    /// El registro previo, rastreado y con el apunte guardado. Null si no se confirma que quedara apuntado, o si otro circuito ya
+    /// lo cerró con su propia reclamación: este correo es otro y no tiene dónde constar.
     /// </returns>
     private async Task<EnvioReclamacion?> ApuntarAsync(Guid envioId, Func<EnvioReclamacion, bool> consta, Action<EnvioReclamacion> apuntar)
     {
+        // La vuelta de más solo comprueba: el último intento puede haberse confirmado y haberse perdido su respuesta.
         for (var intento = 1; ; intento++)
         {
             try
@@ -412,6 +421,8 @@ public class RegistroEnvioReclamacionService(
                 {
                     if (!consta(envio))
                     {
+                        if (intento > IntentosDeApunte)
+                            return null;
                         apuntar(envio);
                         await unitOfWork.SaveChangesAsync(CancellationToken.None);
                     }
@@ -434,7 +445,7 @@ public class RegistroEnvioReclamacionService(
 
             // En Blazor Server el contexto vive lo que el circuito: lo que quedó a medias no puede viajar en otro guardado, y el
             // intento siguiente parte de lo que hay en la base. Sin contexto limpio, leería como guardado lo que no lo está.
-            if (!descarteCambios.DescartarTrasEnviar(logger) || intento == IntentosDeApunte)
+            if (!descarteCambios.DescartarTrasEnviar(logger) || intento > IntentosDeApunte)
                 return null;
             await Task.Delay(EsperaEntreApuntes * intento);
         }
@@ -460,7 +471,7 @@ public class RegistroEnvioReclamacionService(
                 "Reclamación: el correo salió, pero no pudimos guardar la reclamación de su registro previo {EnvioReclamacionId} ({TipoExcepcion}).",
                 envio.Id, ex.GetType().Name);
             if (!descarteCambios.DescartarTrasEnviar(logger))
-                return SalioSinRegistrar();
+                return SalioSinPoderComprobar(envio);
         }
 
         EnvioReclamacion? guardado;
@@ -474,26 +485,42 @@ public class RegistroEnvioReclamacionService(
                 "Reclamación: no pudimos comprobar qué quedó guardado en el registro previo {EnvioReclamacionId} ({TipoExcepcion}).",
                 envio.Id, ex.GetType().Name);
             descarteCambios.DescartarTrasEnviar(logger);
-            guardado = null;
+            return SalioSinPoderComprobar(envio);
         }
 
         // El guardado se confirmó y lo que falló fue su respuesta.
         if (guardado?.ReclamacionDocumentalId == reclamacion.Id)
             return Result.Exito();
 
-        // Solo si consta lo que ya salió, el reintento lo reanuda sin volver a mandarlo.
-        if (guardado is { EstaRegistrado: false } && (guardado.ConversacionId is not null || guardado.Entregados.Count > 0))
+        // Solo si consta lo que ya salió y queda ventana, el reintento lo reanuda sin volver a mandarlo.
+        if (guardado is { EstaRegistrado: false } && (guardado.ConversacionId is not null || guardado.Entregados.Count > 0)
+            && QuedaMargenParaRepetir(guardado))
         {
             return Result.Fallo(Error.Crear(
                 CodigoRegistroFallido,
                 "El correo de la reclamación ya ha salido, al menos a una parte de los destinatarios, pero no pudimos guardarla. " +
-                "Vuelve a enviarla en unos minutos para que quede registrada; puede que a alguno le llegue dos veces."));
+                "Vuelve a enviarla en unos minutos, antes de que pase una hora, para que quede registrada; puede que a alguno le llegue dos veces."));
         }
 
         return SalioSinRegistrar();
     }
 
-    /// <summary>El correo salió y no hay constancia que evite repetirlo: quien envió no debe volver a hacerlo.</summary>
+    private static bool QuedaMargenParaRepetir(EnvioReclamacion envio) =>
+        envio.IniciadoEnUtc + VentanaDeReintento - DateTime.UtcNow >= MargenParaInvitar;
+
+    /// <summary>
+    /// El correo salió y consta apuntado, pero no se pudo leer si la reclamación llegó a guardarse. Si se guardó, repetirla es
+    /// otra reclamación y otro correo: antes hay que mirar el historial.
+    /// </summary>
+    private static Result SalioSinPoderComprobar(EnvioReclamacion envio) =>
+        Result.Fallo(Error.Crear(
+            CodigoRegistroFallido,
+            "El correo de la reclamación ya ha salido, pero no hemos podido comprobar si quedó registrada. " +
+            (QuedaMargenParaRepetir(envio)
+                ? "Revisa el historial de reclamaciones en unos minutos: si aparece, no la repitas; si no aparece, vuelve a enviarla antes de que pase una hora."
+                : "Revisa el historial de reclamaciones y no vuelvas a enviarla aunque no aparezca, porque podría llegar dos veces.")));
+
+    /// <summary>El correo salió y no se ha confirmado nada que evite repetirlo: quien envió no debe volver a hacerlo.</summary>
     /// <param name="entregados">Por SMTP, a quién le llegó: va uno a uno y puede quedar a medias. Null si salió para todos a la vez.</param>
     /// <param name="sinEntregar">Por SMTP, a quién no le ha llegado.</param>
     private static Result SalioSinRegistrar(IReadOnlyList<string>? entregados = null, IReadOnlyList<string>? sinEntregar = null)
@@ -502,8 +529,8 @@ public class RegistroEnvioReclamacionService(
         var resto = sinEntregar is { Count: > 0 } ? $" No la hemos enviado a {string.Join(", ", sinEntregar)}." : string.Empty;
         return Result.Fallo(Error.Crear(
             CodigoRegistroFallido,
-            $"El correo de la reclamación ya ha salido{aQuien}, pero no pudimos registrarlo. " +
-            $"No vuelvas a enviarla, porque llegaría dos veces.{resto}"));
+            $"El correo de la reclamación ya ha salido{aQuien}, pero no hemos podido confirmar que quedara registrado. " +
+            $"No vuelvas a enviarla, porque podría llegar dos veces.{resto}"));
     }
 
     /// <summary>La reclamación ya está registrada: que falle su reflejo en la conversación no puede salir como un fallo del envío.</summary>

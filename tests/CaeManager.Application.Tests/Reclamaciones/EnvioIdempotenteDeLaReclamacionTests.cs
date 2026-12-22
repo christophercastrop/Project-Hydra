@@ -135,7 +135,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         primero.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido,
             "la pantalla tiene que decir que el correo salió, no un error genérico ni una excepción");
-        primero.Error.Mensaje.Should().Contain("Vuelve a enviarla en unos minutos", "su entrega consta: repetirla no la manda otra vez");
+        primero.Error.Mensaje.Should().Contain(
+            "Vuelve a enviarla en unos minutos, antes de que pase una hora", "su entrega consta: repetirla en plazo no la manda otra vez");
         entorno.Base.ReclamacionesGuardadas.Should().BeEmpty();
         entorno.Base.VecesDescartado.Should().Be(1);
 
@@ -160,10 +161,58 @@ public class EnvioIdempotenteDeLaReclamacionTests
         entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
     }
 
+    /// <summary>
+    /// Lo que salió consta y el reintento no lo repetiría, pero la ventana en la que lo reconoce se acaba: si se invita cerca
+    /// del final, quien lo hace un rato después manda el correo otra vez.
+    /// </summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(30, true)]
+    [InlineData(-1, false)]
+    [InlineData(-119, false)]
+    public async Task Solo_se_invita_a_repetirla_si_queda_ventana_de_sobra(int minutosPorEncimaDelMargen, bool invita)
+    {
+        var entorno = Construir();
+        entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 entrega, 3 reclamación
+        entorno.Base.AlFallarElGuardado = () => entorno.Base.Envejecer(
+            RegistroEnvioReclamacionService.VentanaDeReintento - RegistroEnvioReclamacionService.MargenParaInvitar
+            - TimeSpan.FromMinutes(minutosPorEncimaDelMargen));
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        if (invita)
+            resultado.Error.Mensaje.Should().Contain("Vuelve a enviarla en unos minutos, antes de que pase una hora");
+        else
+            PideQueNoSeRepita(resultado);
+        RegistroEnvioReclamacionService.MargenParaInvitar.Should().BeGreaterThan(TimeSpan.FromHours(1), "es el plazo que da el mensaje");
+    }
+
+    /// <summary>
+    /// La reclamación pudo guardarse, y entonces repetirla sería otra reclamación y otro correo: el mensaje dice que no se sabe y
+    /// manda antes al historial. Si a la ventana del reintento no le queda margen, no invita a repetirla de ningún modo.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Si_no_se_puede_comprobar_que_consta_lo_que_salio_no_se_invita_a_repetir(bool contextoLiberado)
+    public async Task Si_no_se_puede_comprobar_si_quedo_registrada_se_dice_y_se_manda_al_historial(bool sinMargen)
+    {
+        var entorno = Construir();
+        entorno.Base.FallarEnGuardado.UnionWith([3, 4]); // 1 previo, 2 entrega, 3 reclamación, 4 la del reintento
+        await Enviar(entorno, [Contacto]);
+        if (sinMargen)
+            entorno.Base.Envejecer(RegistroEnvioReclamacionService.VentanaDeReintento - TimeSpan.FromHours(1));
+        entorno.Base.AlFallarElGuardado = () => entorno.Base.FallaAlLeerElRegistro = _ => true;
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        entorno.Correo.Entregados.Should().Equal([Contacto], "control: el reintento reanudó el mismo registro previo");
+        NoSabeSiQuedoRegistrada(resultado, invita: !sinMargen);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_se_puede_comprobar_que_consta_lo_que_salio_no_se_afirma_que_no_se_registro(bool contextoLiberado)
     {
         var entorno = Construir(conBuzon: true);
         entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 hilo apuntado, 3 reclamación
@@ -175,7 +224,28 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         var resultado = await Enviar(entorno, [Contacto]);
 
-        PideQueNoSeRepita(resultado);
+        NoSabeSiQuedoRegistrada(resultado, invita: true);
+    }
+
+    /// <summary>
+    /// Fallan todos los intentos de apuntar lo que salió, pero el último se confirmó y lo que se perdió fue su respuesta: consta,
+    /// y la reclamación se registra.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_ultimo_apunte_se_confirmo_sin_respuesta_la_reclamacion_se_registra(bool conBuzon)
+    {
+        var entorno = Construir(conBuzon: conBuzon);
+        entorno.Base.FallarEnGuardado.UnionWith([2, 3]); // 1 previo, 2 a 4 los intentos de apuntar lo que salió
+        entorno.Base.FallarYaGuardado.Add(4);
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        resultado.EsExitoso.Should().BeTrue("decir que no consta impediría registrarla, y nadie podría repetirla");
+        (entorno.Correo.Entregados.Count + entorno.Mediador.Mensajes.Count).Should().Be(1);
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+        entorno.Base.EnviosGuardados.Should().ContainSingle().Which.EstaRegistrado.Should().BeTrue();
     }
 
     [Theory]
@@ -277,8 +347,20 @@ public class EnvioIdempotenteDeLaReclamacionTests
     {
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
-        resultado.Error.Mensaje.Should().Contain("ya ha salido").And.Contain("No vuelvas a enviarla, porque llegaría dos veces")
-            .And.NotContain("Vuelve a enviarla");
+        resultado.Error.Mensaje.Should().Contain("ya ha salido").And.Contain("No vuelvas a enviarla, porque podría llegar dos veces")
+            .And.NotContainEquivalentOf("vuelve a enviarla");
+    }
+
+    private static void NoSabeSiQuedoRegistrada(Result resultado, bool invita)
+    {
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
+        resultado.Error.Mensaje.Should().Contain("ya ha salido").And.Contain("no hemos podido comprobar si quedó registrada")
+            .And.Contain("Revisa el historial de reclamaciones");
+        if (invita)
+            resultado.Error.Mensaje.Should().Contain("si aparece, no la repitas").And.Contain("vuelve a enviarla antes de que pase una hora");
+        else
+            resultado.Error.Mensaje.Should().Contain("no vuelvas a enviarla").And.NotContainEquivalentOf("vuelve a enviarla");
     }
 
     [Fact]
