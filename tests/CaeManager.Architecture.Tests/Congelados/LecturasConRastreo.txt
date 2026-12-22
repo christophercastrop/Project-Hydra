@@ -23,7 +23,6 @@ Clientes/Queries/ObtenerPlataformaCaeCliente/ObtenerPlataformaCaeClienteQuery.cs
 Comercial/Common/ProcesadorWebhookSuscripcion.cs :: Tenant = 1
 Comunicaciones/AlcanceDeMensajesDeConversacion.cs :: Conversacion = 1
 Comunicaciones/Queries/ObtenerBorradorPedirPrioridad/ObtenerBorradorPedirPrioridadQuery.cs :: Centro = 1
-Comunicaciones/Queries/ObtenerConversacionPorId/ObtenerConversacionPorIdQuery.cs :: DetalleSugerenciaGestionCorreo = 1
 Comunicaciones/Queries/ObtenerConversacionPorId/ObtenerConversacionPorIdQuery.cs :: MacroRespuesta = 1
 Comunicaciones/Queries/ObtenerConversacionPorId/ObtenerConversacionPorIdQuery.cs :: SugerenciaVisitaCorreo = 1
 Comunicaciones/Queries/ObtenerMensajesBuzonPersonal/ObtenerMensajesBuzonPersonalQuery.cs :: ClasificacionRuidoMensaje = 1

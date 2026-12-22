@@ -440,6 +440,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IIntegracionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IOperacionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "ITenantsQueryContext"),
+        // «Qué hay que hacer» (GD-21) lee el mensaje de origen de una Gestión que el listado de Gestiones ya ha dado por
+        // visible: el listado no lo proyecta, porque quien ve la Gestión puede no poder abrir su conversación. Solo lectura.
+        ("Comunicaciones.ObtenerQueHayQueHacerQueryHandler", "IGestionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "ICentrosQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "IClientesQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "IDocumentosQueryContext"),

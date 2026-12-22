@@ -30,7 +30,7 @@ public class SituacionConversacionTests : BunitContext
         new(Guid.NewGuid(), direccion, CanalConversacion.Correo, "persona@example.test", "", fecha, [], null, []);
 
     private static VisitaDelHiloDto Visita(string centro, int dias) =>
-        new(Guid.NewGuid(), centro, DiaDeNegocio.Hoy().AddDays(dias), DiaDeNegocio.Hoy().AddDays(dias));
+        new(Guid.NewGuid(), centro, DiaDeNegocio.Hoy().AddDays(dias), DiaDeNegocio.Hoy().AddDays(dias), Guid.NewGuid());
 
     private static DocumentoVisitaItemDto Documento(EstadoDocumento estado) =>
         new(null, null, Guid.NewGuid(), "Documento", estado, null, null, estado switch
@@ -159,7 +159,7 @@ public class SituacionConversacionTests : BunitContext
     public void Al_cambiar_de_dia_el_enlace_y_los_documentos_pasan_juntos_a_la_visita_siguiente()
     {
         var dia = new DateTimeOffset(2026, 6, 15, 10, 0, 0, TimeSpan.Zero);
-        VisitaDelHiloDto El(string centro, int diaDeJunio) => new(Guid.NewGuid(), centro, new(2026, 6, diaDeJunio), new(2026, 6, diaDeJunio));
+        VisitaDelHiloDto El(string centro, int diaDeJunio) => new(Guid.NewGuid(), centro, new(2026, 6, diaDeJunio), new(2026, 6, diaDeJunio), Guid.NewGuid());
         var (acaba, empieza) = (El("Centro Norte", 15), El("Centro Sur", 16));
         _mediador.Documentacion = new(Guid.NewGuid(), Seccion(), [Trabajador()]);
         var detalle = Detalle() with { Visitas = [acaba, empieza] };

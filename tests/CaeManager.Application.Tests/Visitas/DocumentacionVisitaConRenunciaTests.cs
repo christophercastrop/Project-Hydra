@@ -101,6 +101,23 @@ public class DocumentacionVisitaConRenunciaTests
 
         item.Estado.Should().Be(estado);
         item.Cobertura.Should().Be(cobertura);
+        // La fecha que justifica renovar es la de este Centro: con periodicidad, emisión + meses y no la del Documento.
+        DateOnly? vencimientoEnElCentro = cobertura != CoberturaDeVisita.VenceAntes ? null
+            : periodicidadMeses is { } meses ? Hoy.AddDays(emitido).AddMonths(meses) : Hoy.AddDays(vence);
+        item.VencimientoEnElCentro.Should().Be(vencimientoEnElCentro);
+    }
+
+    [Fact]
+    public async Task Con_varios_documentos_que_vencen_antes_manda_el_que_mas_dura()
+    {
+        foreach (var vence in new[] { 1, 2 })
+            _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+                _trabajador.Id, _tipo.Id, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(vence))));
+
+        var items = await DocumentosDelTrabajador();
+
+        items.Should().HaveCount(2).And.OnlyContain(i =>
+            i.Cobertura == CoberturaDeVisita.VenceAntes && i.VencimientoEnElCentro == Hoy.AddDays(2));
     }
 
     [Fact]
