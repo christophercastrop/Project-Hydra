@@ -270,6 +270,10 @@ public partial class EnviosConCambiosPendientesTests
         await using var circuito = await AbrirAsync(via);
         await using (var otro = CrearContexto(_tenant))
         {
+            // El esquema de la prueba no crea los índices; en PostgreSQL este existe.
+            var tabla = otro.Model.FindEntityType(typeof(Mensaje))!.GetTableName();
+            await otro.Database.ExecuteSqlRawAsync(
+                "CREATE UNIQUE INDEX \"UX_Externo\" ON \"" + tabla + "\" (\"TenantId\", \"MensajeExternoId\")");
             var hiloId = enLaMismaConversacion ? _hiloId : _otroHiloId;
             var hilo = await otro.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == hiloId);
             hilo.AgregarMensaje(
