@@ -348,8 +348,9 @@ public class Microsoft365ConectarErroresTests
     }
 
     /// <summary>
-    /// Lo que el cliente Graph no traduce a un Result (el límite de tiempo o el circuito abierto de la resiliencia del cliente
-    /// tipado, un perfil que no es JSON) vuelve con el aviso de autenticación, con el state ya consumido, y nunca con un 500.
+    /// El límite de tiempo en el canje, que el cliente Graph devuelve como Result, y lo que no traduce (el circuito abierto
+    /// de la resiliencia del cliente tipado, un perfil que no es JSON) vuelven con el aviso de autenticación, con el state ya
+    /// consumido, y nunca con un 500.
     /// </summary>
     [Theory]
     [InlineData("timeout-canje")]
@@ -398,10 +399,10 @@ public class Microsoft365ConectarErroresTests
         const string codigoOAuth = "codigo-oauth-reservado";
         var escenario = new Escenario();
         var solicitud = escenario.SolicitudValida();
-        // Antes de consumir, cualquier excepción del guardado; después, solo lo que el cliente Graph no traduce a Result (tiempo agotado de la resiliencia).
+        // Antes de consumir, cualquier excepción del guardado; después, solo lo que el cliente Graph no traduce a Result (circuito abierto de la resiliencia).
         Exception fallo = fallaElConsumo
             ? new InvalidOperationException($"Fallo del callback para {correo}.")
-            : new Polly.Timeout.TimeoutRejectedException($"Fallo del callback para {correo}.");
+            : new Polly.CircuitBreaker.BrokenCircuitException($"Fallo del callback para {correo}.");
         if (fallaElConsumo)
             escenario.Unidad.Fallo = fallo;
         else

@@ -60,6 +60,8 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
         DirectoriosConTokenDeAplicacion.Add(directorioId);
         CancelacionesDeToken.Add(cancellationToken);
         AlObtenerTokenAplicacion?.Invoke();
+        if (ErrorTokenAplicacion is { } error)
+            return Task.FromResult(Result.Fallo<TokenAplicacionGraphDto>(error));
         return Task.FromResult(FallaTokenAplicacion
             ? Result.Fallo<TokenAplicacionGraphDto>(Error.Crear("Integraciones.Microsoft365.PermisoSinAcotar", "fallo simulado"))
             : Result.Exito(new TokenAplicacionGraphDto("token-aplicacion-falso", DateTime.UtcNow.AddHours(1))));
@@ -70,6 +72,9 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
 
     /// <summary>El directorio no da token de aplicación (sin consentimiento o con permiso de correo sin acotar).</summary>
     public bool FallaTokenAplicacion { get; set; }
+
+    /// <summary>Error concreto que devuelve la petición del token de aplicación; null, ninguno.</summary>
+    public Error? ErrorTokenAplicacion { get; set; }
 
     /// <summary>Dirección del buzón propio que devuelve <c>/me</c>.</summary>
     public string BuzonEmailPropio { get; set; } = "buzon@cliente-falso.test";
