@@ -33,6 +33,13 @@ public interface IConversacionRepository
     bool HayCambiosPendientes();
 
     /// <summary>
+    /// Si este contexto tiene algo sin guardar en esa conversación: la raíz, un Mensaje, un Adjunto, un Participante o un
+    /// cambio de estado. Más estrecha que <see cref="HayCambiosPendientes"/>, para quien solo decide si lo cargado de una
+    /// conversación es lo guardado y puede tener pendiente trabajo propio de otra entidad, como al dar de alta una Visita.
+    /// </summary>
+    bool TieneCambiosPendientes(Guid id);
+
+    /// <summary>
     /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo
     /// que se guarde esté en otra tabla. No renueva la <c>Version</c>, salvo que el guardado cambie también otro dato de su
     /// fila: quien la tenga cargada para registrar un mensaje que ya ha salido no choca con este guardado.
