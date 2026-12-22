@@ -532,7 +532,7 @@ else
                 var turno = TurnoCanal;
             }
 
-            <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Para qué sirve este acceso" Valor="@_etiquetaPropositoEdicion" ValorChanged="v => _etiquetaPropositoEdicion = v"
+            <CampoTexto @key="@(claves.De(("proposito", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Para qué sirve este acceso" Valor="@_etiquetaPropositoEdicion" ValorChanged="v => _etiquetaPropositoEdicion = v"
                         Placeholder="Gestión general" />
             <p class="workspace-nota-contextual">Es lo que distingue un acceso de otro en la lista — por ejemplo «Gestión general» o «Trabajadores extranjeros — filial alemana».</p>
 
@@ -546,7 +546,7 @@ else
 
             @if (_tipoCanalEdicion == nameof(TipoCanalGestion.Plataforma))
             {
-                <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="URL de acceso" Valor="@_urlAccesoEdicion" ValorChanged="v => _urlAccesoEdicion = v"
+                <CampoTexto @key="@(claves.De(("direccion", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="URL de acceso" Valor="@_urlAccesoEdicion" ValorChanged="v => _urlAccesoEdicion = v"
                             OnBlur="AlSalirDeLaDireccionAsync" Placeholder="https://portal-del-cliente.com/login" />
                 @if (_urlAccesoOcultaEdicion)
                 {
@@ -587,17 +587,17 @@ else
                 }
                 @if (_canalIdEditando is null || _cambiarCredencialesEdicion)
                 {
-                    <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Usuario" Valor="@_usuarioEdicion" ValorChanged="v => _usuarioEdicion = v" />
-                    <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Contraseña" Type="password" Valor="@_contrasenaEdicion" ValorChanged="v => _contrasenaEdicion = v" />
+                    <CampoTexto @key="@(claves.De(("usuario", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Usuario" Valor="@_usuarioEdicion" ValorChanged="v => _usuarioEdicion = v" />
+                    <CampoTexto @key="@(claves.De(("contrasena", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Contraseña" Type="password" Valor="@_contrasenaEdicion" ValorChanged="v => _contrasenaEdicion = v" />
                 }
             }
             else
             {
-                <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Correos de destino (separados por coma)" Valor="@_emailsDestinatariosEdicion" ValorChanged="v => _emailsDestinatariosEdicion = v" />
-                <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Contacto" Valor="@_nombreContactoEdicion" ValorChanged="v => _nombreContactoEdicion = v" />
+                <CampoTexto @key="@(claves.De(("correos", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Correos de destino (separados por coma)" Valor="@_emailsDestinatariosEdicion" ValorChanged="v => _emailsDestinatariosEdicion = v" />
+                <CampoTexto @key="@(claves.De(("contacto", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Contacto" Valor="@_nombreContactoEdicion" ValorChanged="v => _nombreContactoEdicion = v" />
             }
 
-            <CampoTextarea Deshabilitado="CamposCanalBloqueados" Etiqueta="Notas" Valor="@_notasCanalEdicion" ValorChanged="v => _notasCanalEdicion = v" Filas="3" />
+            <CampoTextarea @key="@(claves.De(("notas", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Notas" Valor="@_notasCanalEdicion" ValorChanged="v => _notasCanalEdicion = v" Filas="3" />
         </ChildContent>
     </DrawerFormulario>
 
@@ -1330,8 +1330,9 @@ else
     private bool CamposCanalBloqueados => _guardandoCanal && _formularioCanalGuardado == _formularioCanal;
 
     /// <summary>
-    /// Vuelve a crear los desplegables tras un rechazo: descartan lo que se cambió mientras llegaba el bloqueo, pero no
-    /// reponen lo que el navegador ya pintó.
+    /// Vuelve a crear los campos tras un rechazo. Los desplegables descartan lo que se cambió mientras llegaba el bloqueo,
+    /// pero no reponen lo que el navegador ya pintó. Los de texto lo reponen, pero aceptarían sin enseñarla una pulsación
+    /// anterior que llegase después; el campo retirado, que se quedó bloqueado, la descarta.
     /// </summary>
     private int _rechazosDeCanal;
 

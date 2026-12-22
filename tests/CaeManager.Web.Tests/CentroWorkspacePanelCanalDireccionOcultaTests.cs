@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Centros;
@@ -436,6 +437,33 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         cut.WaitForAssertion(() => cut.Find(CasillaCredenciales).HasAttribute("checked").Should().BeTrue("la marca de ahora sí vale"));
     }
 
+    /// <summary>Dos pulsaciones enviadas antes del bloqueo: una llega durante el guardado y la otra, tras el rechazo.</summary>
+    [Fact]
+    public async Task Una_pulsacion_que_llega_tras_el_rechazo_no_se_guarda_sin_verse()
+    {
+        var respuesta = new TaskCompletionSource<Result>();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        mediador.RespuestaAlEditar = respuesta.Task;
+        await Control(cut, "Notas").InputAsync(new ChangeEventArgs { Value = "AB" });
+        // El navegador conserva el manejador del campo que tenía delante, aunque ya se haya sustituido por otro.
+        var campo = cut.FindComponents<CampoTextarea>().Single(c => c.Instance.Etiqueta == "Notas").Instance;
+        var manejador = typeof(CampoTextarea).GetMethod("ManejarCambioAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Task EscribirAsync(string texto) =>
+            cut.InvokeAsync(() => (Task)manejador.Invoke(campo, [new ChangeEventArgs { Value = texto }])!);
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+
+        await EscribirAsync("A");
+        respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        await EscribirAsync("");
+
+        Control(cut, "Notas").TextContent.Should().Be("AB");
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().HaveCount(2)
+            .And.OnlyContain(c => c.Notas == "AB", "es lo que se ve en los dos envíos");
+    }
+
     /// <summary>El catálogo solo trae las activas: la puesta tiene que verse aunque no esté en él.</summary>
     [Theory]
     [InlineData(false, "Portal")]
@@ -476,9 +504,9 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
 
         CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
-        string?[] Desplegables() =>
-            [Control(cut, "Tipo de canal").Id, tipo == nameof(TipoCanalGestion.Plataforma) ? Control(cut, "Plataforma").Id : null];
-        var antes = Desplegables();
+        string[] Creados() => [.. CamposDelCanal(cut).Select(c => c.Id).OfType<string>().Where(id => id.Length > 0)];
+        var antes = Creados();
+        antes.Should().HaveCountGreaterThan(4);
         var cambiarTipo = cut.FindComponents<CampoSelect>().Single(s => s.Instance.Etiqueta == "Tipo de canal").Instance.ValorChanged;
         var otroTipo = tipo == nameof(TipoCanalGestion.Email) ? nameof(TipoCanalGestion.Plataforma) : nameof(TipoCanalGestion.Email);
         await cut.InvokeAsync(() => cambiarTipo.InvokeAsync(otroTipo));
@@ -487,10 +515,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         await cut.InvokeAsync(() => cambiarTipo.InvokeAsync(otroTipo));
 
-        var despues = Desplegables();
-        despues[0].Should().NotBe(antes[0], "creado de nuevo, muestra el tipo que se guardó");
-        if (antes[1] is not null)
-            despues[1].Should().NotBe(antes[1], "creado de nuevo, muestra la plataforma que se guardó");
+        Creados().Should().HaveSameCount(antes).And.NotIntersectWith(antes, "creados de nuevo, muestran lo que se guardó");
         Control(cut, "Tipo de canal").GetAttribute("value").Should().Be(tipo);
     }
 
