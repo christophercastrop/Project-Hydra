@@ -9,6 +9,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
@@ -66,6 +67,9 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton(_aperturas);
         Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(new UsuarioFijo());
         Services.AddScoped<ColaEnCursoValidacion>();
+        Services.AddScoped<FilasPorValidarEnPantalla>();
+        Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
+        Services.AddScoped<ContextWorkspaceService>();
         _mediador.Cola.AddRange([Pendiente(DocA, "Ana Pérez"), Pendiente(DocB, "Luis Gil")]);
     }
 
@@ -1074,7 +1078,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cut = Render<DocumentosPorValidar>();
 
         cut.Markup.Should().Contain("Ana Pérez").And.Contain("Luis Gil").And.Contain("Montajes Moncayo S.L.").And.Contain("Planta Zaragoza Norte");
-        cut.Markup.Should().Contain("! Sin lectura con IA").And.NotContain("✓ Todo correcto").And.NotContain("0 sin detectar");
+        cut.FindAll("td.col-estado").Should().NotBeEmpty().And.OnlyContain(c => c.TextContent.Trim() == "Sin lectura con IA");
         cut.FindAll("tbody input[type=checkbox]").Should().OnlyContain(c => c.HasAttribute("disabled"), "sin lectura con IA nada entra en lote");
     }
 

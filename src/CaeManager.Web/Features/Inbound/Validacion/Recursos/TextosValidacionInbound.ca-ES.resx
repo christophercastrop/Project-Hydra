@@ -85,7 +85,7 @@
     <value>Sense lectura amb IA: compara-ho tu amb el document.</value>
   </data>
   <data name="SinLecturaIa" xml:space="preserve">
-    <value>! Sense lectura amb IA</value>
+    <value>Sense lectura amb IA</value>
   </data>
   <data name="SinPaginasConDescarga" xml:space="preserve">
     <value>El document no es pot mostrar. Descarrega'l per revisar-lo.</value>
@@ -640,19 +640,19 @@
     <value>Sense detectar</value>
   </data>
   <data name="LecturaCorrecta" xml:space="preserve">
-    <value>✓ Tot correcte</value>
+    <value>Tot correcte</value>
   </data>
   <data name="LecturaUnError" xml:space="preserve">
-    <value>✕ 1 dada amb error</value>
+    <value>1 dada amb error</value>
   </data>
   <data name="LecturaVariosErrores" xml:space="preserve">
-    <value>✕ {0} dades amb error</value>
+    <value>{0} dades amb error</value>
   </data>
   <data name="LecturaUnoSinDetectar" xml:space="preserve">
-    <value>! 1 sense detectar</value>
+    <value>1 sense detectar</value>
   </data>
   <data name="LecturaSinDetectar" xml:space="preserve">
-    <value>! {0} sense detectar</value>
+    <value>{0} sense detectar</value>
   </data>
   <data name="AnadirAlLote" xml:space="preserve">
     <value>Afegir al lot</value>
@@ -707,5 +707,23 @@
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Desfer ({0} s)</value>
+  </data>
+  <data name="VistaRapida" xml:space="preserve">
+    <value>Vista ràpida</value>
+  </data>
+  <data name="VistaRapidaAria" xml:space="preserve">
+    <value>Vista ràpida: {0}, {1}</value>
+  </data>
+  <data name="VistaRapidaDocumento" xml:space="preserve">
+    <value>Document per validar</value>
+  </data>
+  <data name="VistaRapidaRevisar" xml:space="preserve">
+    <value>Revisar document</value>
+  </data>
+  <data name="VistaRapidaFueraDeLaLista" xml:space="preserve">
+    <value>Aquest document ja no és a la llista que veus.</value>
+  </data>
+  <data name="VistaRapidaSinLista" xml:space="preserve">
+    <value>Obre «Documents per validar» per veure aquest document.</value>
   </data>
 </root>

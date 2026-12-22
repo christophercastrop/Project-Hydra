@@ -1,0 +1,49 @@
+@* Vista rápida de un documento por validar en el Context Workspace. Solo consulta: enseña exactamente lo que ya enseña su fila de la cola
+   (el requerimiento puede ser un certificado de aptitud) y un botón que lleva a la pantalla de validación, donde se abre el original. *@
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IStringLocalizer<TextosValidacionInbound> Textos
+
+@if (Lista.Fila(EntidadId) is { } documento)
+{
+    <div class="workspace-cabecera-entidad">
+        <h2 class="workspace-titulo-entidad">@documento.Requerimiento</h2>
+    </div>
+    <div class="workspace-grupo-campos" data-pieza="vista-datos">
+        <CampoInfo Etiqueta="@Textos["Titular"]">
+            <div>@documento.Titular</div>
+            <div>@documento.Identificador</div>
+            @if (documento.Propio)
+            {
+                <div>@Textos["SubidoPorTi"]</div>
+            }
+        </CampoInfo>
+        <CampoInfo Etiqueta="@Textos["Entidad"]" Valor="@LogicaValidacionInbound.Texto(documento.Entidad, Textos)" />
+        <CampoInfo Etiqueta="@Textos["EmpresaContratista"]">
+            <div>@documento.EmpresaContratista</div>
+            <div>@documento.RolEmpresaContratista</div>
+        </CampoInfo>
+        <CampoInfo Etiqueta="@Textos["Centro"]" Valor="@string.Join(", ", documento.Centros)" />
+        <CampoInfo Etiqueta="@Textos["Emision"]" Valor="@LogicaValidacionInbound.TextoFecha(documento.Emision)" />
+        <CampoInfo Etiqueta="@Textos["Vencimiento"]"
+                   Valor="@(documento.Vencimiento is null ? Textos["SinFechaIndicada"].Value : LogicaValidacionInbound.TextoFecha(documento.Vencimiento))" />
+        <CampoInfo Etiqueta="@Textos["ColumnaSubido"]" Valor="@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)" />
+        <CampoInfo Etiqueta="@Textos["LecturaIa"]">
+            <EstadoLectura Documento="documento" />
+        </CampoInfo>
+    </div>
+    <Boton Variante="VarianteBoton.Primario" OnClick="Revisar">@Textos["VistaRapidaRevisar"]</Boton>
+}
+else if (!EnLaLista)
+{
+    <p role="status" data-vista-sin-documento="sin-lista">@Textos["VistaRapidaSinLista"]</p>
+}
+else if (!Lista.Publicada)
+{
+    <EstadoCargando Filas="4" />
+}
+else
+{
+    <p role="status" data-vista-sin-documento="fuera-de-la-lista">@Textos["VistaRapidaFueraDeLaLista"]</p>
+}

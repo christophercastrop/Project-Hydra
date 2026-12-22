@@ -1,6 +1,10 @@
+using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
+using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.Validacion;
 
@@ -121,6 +125,9 @@ public static class ValidacionInboundServiceCollectionExtensions
         services.AddSingleton<AperturasValidacionInbound>();
         services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         services.AddScoped<ColaEnCursoValidacion>();
+        services.AddScoped<FilasPorValidarEnPantalla>();
+        services.AddSingleton(sp => new PanelDeWorkspace(EntidadWorkspace.DocumentoPorValidar, typeof(DocumentoPorValidarWorkspacePanel),
+            () => sp.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>()["VistaRapidaDocumento"].Value));
         return services;
     }
 }
