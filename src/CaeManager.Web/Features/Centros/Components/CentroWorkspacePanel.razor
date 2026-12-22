@@ -538,7 +538,7 @@ else
 
             @if (_canalIdEditando is null)
             {
-                <CampoSelect @key="claves.De(("tipo", _rechazosDeCanal))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => ElegirTipoDeCanal(v, turno)">
+                <CampoSelect @key="@(claves.De(("tipo", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => ElegirTipoDeCanal(v, turno)">
                     <option value="@nameof(TipoCanalGestion.Plataforma)">Plataforma — portal externo con login</option>
                     <option value="@nameof(TipoCanalGestion.Email)">Correo — sin portal, se envía a un contacto</option>
                 </CampoSelect>
@@ -574,7 +574,7 @@ else
                     {
                         <p class="workspace-nota-contextual">@_mensajeResolucionProveedor</p>
                     }
-                    <SelectorEntidad @key="claves.De(("plataforma", _rechazosDeCanal))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
+                    <SelectorEntidad @key="@(claves.De(("plataforma", _rechazosDeCanal)))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
                                       Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="v => ElegirProveedorAMano(v, turno)"
                                       Opciones="_opcionesSelectorProveedor" />
                 }

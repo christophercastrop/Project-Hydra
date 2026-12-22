@@ -432,7 +432,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         comando.CambiarUrlAcceso.Should().BeFalse();
         comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
 
-        await ManejadorDeCasilla(cut, "data-cambiar-credenciales").InvokeAsync(new ChangeEventArgs { Value = true });
+        await cut.InvokeAsync(() => ManejadorDeCasilla(cut, "data-cambiar-credenciales").InvokeAsync(new ChangeEventArgs { Value = true }));
         cut.WaitForAssertion(() => cut.Find(CasillaCredenciales).HasAttribute("checked").Should().BeTrue("la marca de ahora sí vale"));
     }
 
