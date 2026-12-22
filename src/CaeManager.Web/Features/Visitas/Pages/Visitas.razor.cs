@@ -1720,6 +1720,24 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             await _selectorTrabajadores.EnfocarAsync();
     }
 
+    /// <summary>
+    /// ¿Se creó la Visita sin resolver la sugerencia de la que partía? Lo dice su origen, que solo es <see cref="OrigenVisita.Manual"/>
+    /// si nació sin sugerencia (<see cref="Visita.OrigenAlCrear"/>). No se pregunta por la sugerencia porque puede haber quedado
+    /// fuera del alcance de quien mira.
+    /// </summary>
+    private async Task<bool> NacioSinSuSugerenciaAsync(Guid visitaId)
+    {
+        try
+        {
+            return await Mediator.Send(new ObtenerDetalleVisitaQuery(visitaId)) is { Origen: OrigenVisita.Manual };
+        }
+        catch (Exception)
+        {
+            // La Visita ya existe: que falle esta lectura no puede decir que no se guardó, porque llevaría a crearla otra vez.
+            return false;
+        }
+    }
+
     private async Task GuardarAsync()
     {
         _guardando = true;
@@ -1749,6 +1767,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             string? mensajeError;
             // Se captura antes del await: es la Visita que se envía y la fila que se refresca después.
             var editandoId = _editandoId;
+            var sugerenciaPendiente = false;
 
             if (editandoId is null)
             {
@@ -1770,9 +1789,11 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
                 // Crear la Visita es la única confirmación: con la vista previa válida se pide siempre asignar y abrir las
                 // Gestiones que ella mostró (el servidor aplica la misma regla bajo el candado).
+                var sugerenciaId = _sugerenciaVisitaCorreoId;
                 var resultado = await Mediator.Send(new CrearVisitaCommand(
-                    centroId, fechaInicio, fechaFin, trabajadorIds, notas, _sugerenciaVisitaCorreoId, horaEstimada, AsignarYCrearGestiones: true));
+                    centroId, fechaInicio, fechaFin, trabajadorIds, notas, sugerenciaId, horaEstimada, AsignarYCrearGestiones: true));
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
+                sugerenciaPendiente = sugerenciaId is not null && resultado.EsExitoso && await NacioSinSuSugerenciaAsync(resultado.Valor);
             }
             else
             {
@@ -1797,9 +1818,12 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             }
             else
             {
-                ToastService.Mostrar(
-                    editandoId is null ? Textos["ToastCreada"].Value : Textos["ToastActualizada"].Value,
-                    TonoToast.Exito);
+                if (sugerenciaPendiente)
+                    ToastService.Mostrar(Textos["ToastCreadaSugerenciaPendiente"], TonoToast.Advertencia);
+                else
+                    ToastService.Mostrar(
+                        editandoId is null ? Textos["ToastCreada"].Value : Textos["ToastActualizada"].Value,
+                        TonoToast.Exito);
 
                 _drawerVisible = false;
                 if (editandoId is not { } editada || !await RefrescarFilaAsync(editada))

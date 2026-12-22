@@ -34,8 +34,7 @@ public class RegistrarEventoVisitaCreadaHandler(
             logger.LogWarning(
                 "No se pudo registrar el evento de Visita creada en la conversación {ConversacionId}. {Diagnostico}",
                 notification.ConversacionId, DiagnosticoExcepcion.Describir(ex));
-            // Vacía el contexto entero, no solo el evento. El alta guardó lo que había pendiente antes de publicarlo; lo que
-            // algo posterior a ese guardado hubiera dejado sin guardar también se descarta.
+            // No pierde cambios ajenos: el evento se publica después de que el alta guardara todo lo pendiente.
             descarteCambios.DescartarCambiosPendientes();
         }
     }
