@@ -160,9 +160,10 @@ public partial class EnviosConCambiosPendientesTests
             .Should().Be(TipoParticipanteOrigen.Desconocido);
     }
 
-    /// <summary>La vinculación simultánea mueve los mensajes que ya había; el que estaba saliendo se queda en el hilo vinculado, con su traza.</summary>
+    /// <summary>La vinculación simultánea mueve los mensajes que ya había; el que estaba saliendo se queda en el hilo vinculado, con su traza. Solo una conversación de WhatsApp puede vincularse a otra.</summary>
     [Theory]
-    [MemberData(nameof(Vias))]
+    [InlineData(WhatsApp)]
+    [InlineData(Migracion)]
     public async Task Si_la_conversacion_se_vincula_a_otra_entre_medias_el_mensaje_queda_en_ella_y_se_traza(string via)
     {
         await using var circuito = await AbrirAsync(via);

@@ -523,10 +523,11 @@ public class OrigenContenidoEnvioTests
         Buzon();
         _unidad.ExcepcionAlGuardar = new InvalidOperationException("la base se cayó");
 
-        var migrar = () => MigrarACorreo(conversacion, TextoSugerido, sugerencia.Id);
+        var resultado = await MigrarACorreo(conversacion, TextoSugerido, sugerencia.Id);
 
-        await migrar.Should().ThrowAsync<InvalidOperationException>();
+        resultado.EsExitoso.Should().BeTrue("un error invitaría a repetir un correo que ya salió");
         TrazaDeOrigen(OrigenContenidoMensaje.VegaRevisada, sugerencia.Id);
+        _trazas.Should().ContainSingle(t => t.Contains("Requiere reconciliación manual") && t.Contains(conversacion.Id.ToString()));
     }
 
     [Fact]

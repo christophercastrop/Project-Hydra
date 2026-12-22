@@ -193,7 +193,7 @@ public class RastroSalidaComunicacionesTests
             new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        _descarte.VecesDescartado.Should().Be(1);
+        _descarte.VecesDescartado.Should().Be(3, "se intenta registrar tres veces y cada fallo suelta lo suyo");
     }
 
     private (ResponderConversacionWhatsAppCommandHandler Handler, Conversacion Conversacion) WhatsApp(
@@ -249,7 +249,7 @@ public class RastroSalidaComunicacionesTests
         var resultado = await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, "respuesta"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        _descarte.VecesDescartado.Should().Be(1);
+        _descarte.VecesDescartado.Should().Be(3, "se intenta registrar tres veces y cada fallo suelta lo suyo");
     }
 
     [Fact]
