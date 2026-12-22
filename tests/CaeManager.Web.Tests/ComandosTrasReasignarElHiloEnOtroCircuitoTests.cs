@@ -121,6 +121,20 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeFalse();
     }
 
+    /// <summary>Origen e ítem en el mismo hilo: se exige la versión de la única instancia rastreada.</summary>
+    [Fact]
+    public async Task Sin_cambio_ajeno_la_Gestion_nace_con_su_origen_y_el_item_se_resuelve()
+    {
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var crear = await PrepararGestionesAsync(circuito);
+
+        (await crear()).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Gestiones.SingleAsync()).MensajeOrigenId.Should().Be(_mensajeEntranteId);
+        (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_crean_las_Gestiones()
     {

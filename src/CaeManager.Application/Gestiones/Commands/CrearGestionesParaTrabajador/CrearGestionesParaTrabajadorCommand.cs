@@ -86,13 +86,16 @@ public class CrearGestionesParaTrabajadorCommandHandler(
         // El mensaje de origen solo se enlaza si su Conversación está al alcance de quien mira: una
         // Gestión de esta cartera no puede quedar atada a un hilo de otra. Fuera de alcance, o si no
         // existe, la Gestión nace sin origen.
-        var hiloDeOrigen = await CargarHiloAsync(request.MensajeOrigenId, cancellationToken);
+        var hiloDeOrigenId = await HiloDelMensajeAsync(request.MensajeOrigenId, cancellationToken);
+        var hiloDeOrigen = await CargarHiloAsync(hiloDeOrigenId, cancellationToken);
         if (hiloDeOrigen.EsFallido)
             return Result.Fallo<ResultadoCrearGestionesDto>(hiloDeOrigen.Error);
 
-        // El hilo del ítem sugerido se carga también antes de agregar nada: con cambios pendientes no se puede releer.
-        var hiloDelItem = await CargarHiloAsync(
+        // El hilo del ítem sugerido se carga también antes de agregar nada: con cambios pendientes no se puede releer. Si es el
+        // mismo, no se carga otra vez: releerlo suelta la instancia anterior, y su versión ya no se podría exigir.
+        var hiloDelItemId = await HiloDelMensajeAsync(
             await MensajeDelDetalleAsync(request.DetalleSugerenciaGestionCorreoId, cancellationToken), cancellationToken);
+        var hiloDelItem = hiloDelItemId == hiloDeOrigenId ? hiloDeOrigen : await CargarHiloAsync(hiloDelItemId, cancellationToken);
         if (hiloDelItem.EsFallido)
             return Result.Fallo<ResultadoCrearGestionesDto>(hiloDelItem.Error);
 
@@ -150,16 +153,15 @@ public class CrearGestionesParaTrabajadorCommandHandler(
             select (Guid?)sugerencia.MensajeId)
             .FirstOrDefaultAsync(cancellationToken);
 
-    /// <summary>La Conversación del mensaje, con lo guardado; <c>null</c> si no hay mensaje, no existe o no está al alcance.</summary>
-    private async Task<Result<Conversacion?>> CargarHiloAsync(Guid? mensajeId, CancellationToken cancellationToken)
-    {
-        if (mensajeId is null)
-            return Result.Exito<Conversacion?>(null);
-
-        var conversacionId = await comunicacionesContext.Mensajes
+    private async Task<Guid?> HiloDelMensajeAsync(Guid? mensajeId, CancellationToken cancellationToken) =>
+        mensajeId is null ? null : await comunicacionesContext.Mensajes
             .Where(m => m.Id == mensajeId)
             .Select(m => (Guid?)m.ConversacionId)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>La Conversación con lo guardado; <c>null</c> si no hay, no existe o no está al alcance.</summary>
+    private async Task<Result<Conversacion?>> CargarHiloAsync(Guid? conversacionId, CancellationToken cancellationToken)
+    {
         if (conversacionId is not { } id)
             return Result.Exito<Conversacion?>(null);
 

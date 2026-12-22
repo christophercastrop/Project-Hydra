@@ -750,6 +750,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IAsignacionesQueryContext"),
         // Asignación de Cartera: el ítem sugerido y el mensaje de origen solo se enlazan si la Conversación es visible.
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IComunicacionesQueryContext"),
+        // La versión de esa Conversación se compara al guardar: reasignada entre medias, no se guarda nada.
+        ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IConversacionRepository"),
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "IDetalleSugerenciaGestionCorreoRepository"),
         ("Gestiones.CrearGestionesParaTrabajadorCommandHandler", "ITipoDocumentoRepository"),
         ("Gestiones.ObtenerGestionesQueryHandler", "ICentrosQueryContext"),
