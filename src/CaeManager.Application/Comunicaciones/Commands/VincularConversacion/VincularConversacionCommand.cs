@@ -1,4 +1,4 @@
-using CaeManager.Application.Common;
+﻿using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -105,8 +105,6 @@ public class VincularConversacionCommandHandler(
         // Bloquea la fila del origen hasta confirmar y después lo relee. Vincular mensajes antiguos no renueva ninguna de las
         // dos versiones, así que comparar la del origen no basta: la copia del circuito puede ser de esta versión y no tener
         // los que otra persona le vinculó, o seguir teniendo los que ya se llevó, o se está llevando ahora, a otro hilo.
-        repositorio.ExigirMismaVersionAlGuardar(origen);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
         origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);
         if (origen is null)
             return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));

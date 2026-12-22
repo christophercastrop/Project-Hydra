@@ -1,4 +1,4 @@
-using CaeManager.Application.Common;
+﻿using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -50,7 +50,6 @@ public class DescartarSugerenciaVisitaCorreoCommandHandler(
             return Result.Fallo(NoEncontrada);
 
         sugerencia.Resolver(ResolucionSugerencia.Descartada, await currentUserService.ObtenerUsuarioActualIdAsync());
-        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito();

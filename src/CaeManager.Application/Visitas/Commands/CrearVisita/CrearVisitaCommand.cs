@@ -1,4 +1,4 @@
-using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
+﻿using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
@@ -283,11 +283,11 @@ public class CrearVisitaCommandHandler(
             // decidir y viaja con el evento: si la reasignan después de decidir, quien lo escribe lo detecta al guardar.
             try
             {
+                var motivo = await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken);
                 var version = await comunicacionesContext.Conversaciones
                     .Where(c => c.Id == destino.ConversacionId)
                     .Select(c => (Guid?)c.Version)
                     .FirstOrDefaultAsync(cancellationToken);
-                var motivo = await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken);
                 if (version is not { } autorizada || motivo is not null)
                     logger.LogWarning(
                         "Visita {VisitaId}: no se registra el evento de timeline en la conversación {ConversacionId}: {Motivo}.",
