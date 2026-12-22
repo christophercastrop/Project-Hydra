@@ -91,17 +91,30 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
         if (envio.EsFallido)
             return envio;
 
-        // El correo ya salió y su conversación ya está guardada. Si la marca no entra (alguien
+        // El correo ya salió. Si la marca no entra (alguien
         // tocó la Visita en este instante, o la base falla al guardar), el envío no se da por
         // fallido: responder con error invitaría a reenviar el mismo paquete. La Visita se queda
         // «Por gestionar», que es el lado seguro, y se puede marcar a mano. Por lo mismo el
         // guardado no atiende a la cancelación de la petición: el correo ya no se puede retirar.
         try
         {
-            visita.MarcarDocumentacionGestionada(DateTime.UtcNow);
+            // Registrar el correo puede haber soltado lo que el circuito tenía cargado: la marca en la Visita de antes no se
+            // guardaría. La releída solo se marca si sigue siendo la que se preparó.
+            var actual = await repositorio.ObtenerPorIdAsync(visita.Id, CancellationToken.None);
+            if (actual is null || ConcurrenciaOptimista.Verificar(actual, request.VersionVisita, "esta visita") is not null)
+            {
+                logger.LogWarning(
+                    "El paquete de la visita {VisitaId} se envió, pero no se marcó su documentación como gestionada: la visita cambió entre medias.",
+                    visita.Id);
+                return envio;
+            }
+
+            actual.MarcarDocumentacionGestionada(DateTime.UtcNow);
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
         }
-        catch (DbUpdateException ex)
+#pragma warning disable CA1031 // El correo ya salió: ningún fallo de la marca puede llegar a quien lo envió.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
             logger.LogWarning(
                 "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada. {Diagnostico}",

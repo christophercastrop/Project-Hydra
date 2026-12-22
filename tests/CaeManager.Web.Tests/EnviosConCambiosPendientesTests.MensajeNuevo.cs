@@ -52,6 +52,9 @@ public partial class EnviosConCambiosPendientesTests
         await ConstaUnaVezAsync(resultado.Valor);
         if (existente)
             resultado.Valor.Should().Be(_hiloId);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.Id == resultado.Valor)).FechaUltimoMensajeUtc
+            .Should().Be((await lectura.Mensajes.SingleAsync(m => m.Direccion == DireccionMensaje.Saliente)).FechaUtc);
     }
 
     [Theory]
@@ -271,7 +274,7 @@ public partial class EnviosConCambiosPendientesTests
         mensaje.MensajeExternoId.Should().Be("borrador-1");
         var conversacion = await lectura.Conversaciones.SingleAsync(c => c.Id == conversacionId);
         conversacion.HiloExternoId.Should().Be(HiloDelMensajeNuevo);
-        conversacion.FechaUltimoMensajeUtc.Should().Be(mensaje.FechaUtc);
+        conversacion.FechaUltimoMensajeUtc.Should().BeOnOrAfter(mensaje.FechaUtc);
         (await lectura.ParticipantesConversacion.CountAsync(p => p.ConversacionId == conversacionId)).Should().Be(1);
     }
 

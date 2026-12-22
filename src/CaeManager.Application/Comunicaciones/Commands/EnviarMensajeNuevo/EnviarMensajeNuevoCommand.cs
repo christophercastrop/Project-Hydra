@@ -28,6 +28,12 @@ namespace CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 /// reventaría el guardado — así que se busca antes y, si el hilo ya existe, el
 /// mensaje se suma a él y se devuelve su Id. Es además lo correcto de negocio:
 /// para Graph es la misma conversación, y para el gestor también.
+///
+/// Con el correo aceptado ya no devuelve error: invitaría a mandarlo otra vez. Lo
+/// registra <see cref="RegistroEnvioAceptado"/>, que vuelve a buscar el hilo en cada
+/// intento. Si no llega a constar, porque la base no lo admite o porque el hilo es de
+/// otro titular, queda una traza para reconciliarlo a mano y el resultado es el Id de
+/// la conversación que ya existía o <see cref="SinConversacion"/>.
 /// </summary>
 /// <param name="EmpresaId">
 /// Ancla de Empresa contraparte para el hilo que se abre, excluyente con
@@ -44,7 +50,11 @@ namespace CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 public record EnviarMensajeNuevoCommand(
     Guid ConexionIntegracionId, IReadOnlyList<string> Destinatarios, string Asunto, string CuerpoHtml,
     Guid? ClienteId = null, IReadOnlyList<AdjuntoParaEnviarDto>? Adjuntos = null, Guid? EmpresaId = null,
-    IReadOnlyList<string>? Copia = null, OrigenSalidaComunicacion Origen = OrigenSalidaComunicacion.Redaccion) : ICommand<Guid>;
+    IReadOnlyList<string>? Copia = null, OrigenSalidaComunicacion Origen = OrigenSalidaComunicacion.Redaccion) : ICommand<Guid>
+{
+    /// <summary>El correo salió, pero no hay conversación que enlazar. No es un Id: quien guarde el resultado tiene que distinguirlo.</summary>
+    public static readonly Guid SinConversacion = Guid.Empty;
+}
 
 public class EnviarMensajeNuevoCommandValidator : AbstractValidator<EnviarMensajeNuevoCommand>
 {
@@ -78,10 +88,6 @@ public static class ErroresEnviarMensajeNuevo
     public static readonly Error BuzonCambioAntesDeEnviar = Error.Crear(
         "Conversacion.BuzonCambioAntesDeEnviar",
         "El buzón ha cambiado de Cliente y el mensaje no ha salido. Revisa desde qué buzón escribes y vuelve a enviarlo.");
-
-    public static readonly Error HiloFueraDeLosHilosConEmpresa = Error.Crear(
-        "Conversacion.HiloFueraDeLosHilosConEmpresa",
-        "El proveedor agrupó este mensaje en una conversación sin empresa contratista, que tu organización no ve. El correo ya salió, pero no se ha guardado en esa conversación.");
 }
 
 public class EnviarMensajeNuevoCommandHandler(
@@ -97,11 +103,23 @@ public class EnviarMensajeNuevoCommandHandler(
     IResolucionParticipanteConversacionService resolucionParticipante,
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
+    IActorAuditoria actorAuditoria,
+    ITenantActual tenantActual,
+    IDescarteCambiosPendientes descarteCambios,
     ILogger<EnviarMensajeNuevoCommandHandler>? logger = null)
     : IRequestHandler<EnviarMensajeNuevoCommand, Result<Guid>>
 {
+    /// <summary>
+    /// Para identificar a todos los destinatarios en cada intento de registro. Es accesorio: ni gastándolo en todos los intentos
+    /// agota <see cref="RegistroEnvioAceptado.Tope"/>, que es el de guardar el mensaje.
+    /// </summary>
+    private static readonly TimeSpan TopeDeLaIdentificacion = TimeSpan.FromSeconds(3);
+
     public async Task<Result<Guid>> Handle(EnviarMensajeNuevoCommand request, CancellationToken cancellationToken)
     {
+        // Antes de autorizar nada: el registro del envío exige que el circuito siga con esta identidad.
+        var autorizadoPor = await actorAuditoria.ObtenerAsync();
+
         // Con lo guardado: el Cliente empresarial del buzón decide quién escribe por él, y el circuito puede tener otro cargado.
         var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(request.ConexionIntegracionId, cancellationToken);
         if (conexion is null || !await alcanceDatos.ClienteOpcionalVisibleAsync(conexion.ClienteId, cancellationToken))
@@ -113,6 +131,10 @@ public class EnviarMensajeNuevoCommandHandler(
         // correo desde el buzón personal de un colega pasando su Id a mano.
         if (!await alcanceDatos.ConexionIntegracionVisibleAsync(conexion.Id, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("ConexionIntegracion.NoEncontrada", "No encontramos esta conexión."));
+
+        // Como en PuertaEnvioConversacion: lo pendiente del circuito ni se pierde ni se guarda con el mensaje sin que nadie lo pida.
+        if (conversacionRepositorio.HayCambiosPendientes())
+            return Result.Fallo<Guid>(PuertaEnvioConversacion.CambiosSinGuardar);
 
         if (conexion.Estado != EstadoConexionIntegracion.Habilitada)
             return Result.Fallo<Guid>(Error.Crear("ConexionIntegracion.NoDisponible", "Este buzón no está disponible."));
@@ -192,6 +214,8 @@ public class EnviarMensajeNuevoCommandHandler(
                 return ErroresEnviarMensajeNuevo.BuzonCambioAntesDeEnviar;
             if (await ComprobarDestinoAsync(delHilo, request.EmpresaId, ct) is { } yaFueraDeCartera)
                 return yaFueraDeCartera;
+            if (conversacionRepositorio.HayCambiosPendientes())
+                return PuertaEnvioConversacion.CambiosSinGuardar;
 
             return await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct)
                 ? null
@@ -208,85 +232,126 @@ public class EnviarMensajeNuevoCommandHandler(
             contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega);
         if (envioResultado.EsFallido)
             return Result.Fallo<Guid>(motivo ?? envioResultado.Error);
-        // El correo ya salió: lo que falle desde aquí (hilo de otro titular, adjuntos, guardado) no lo deshace.
-        OrigenContenidoEnvio.TrazarEnvioAceptado(
-            (ILogger?)logger ?? NullLogger.Instance, "Microsoft 365", conversacionId: null, envioResultado.Valor.MensajeExternoId, sugerencia);
 
-        // El titular del hilo se compara abajo con lo guardado: el circuito podía tenerlo cargado con el de antes.
-        var (conversacion, anterior) = await ObtenerHiloActualAsync(conexion.Id, envioResultado.Valor.HiloExternoId, cancellationToken);
+        // El correo ya salió: nada de lo que falle desde aquí lo deshace ni se devuelve como error.
+        var (mensajeExternoId, hiloExternoId) = (envioResultado.Valor.MensajeExternoId, envioResultado.Valor.HiloExternoId);
+        var aceptado = new EnvioAceptado("Graph", DateTime.UtcNow, autorizadoPor, conexion.TenantId, CanalConversacion.Correo, mensajeExternoId);
+        var (conexionId, remitente) = (conexion.Id, conexion.BuzonEmail);
+        var traza = (ILogger?)logger ?? NullLogger.Instance;
+        OrigenContenidoEnvio.TrazarEnvioAceptado(traza, "Microsoft 365", conversacionId: null, mensajeExternoId, sugerencia);
 
-        // D6=a: con el marco del Tenant solo Inbound, el mensaje no se suma a un hilo sin Empresa (triaje o un Cliente;
-        // un hilo con Cliente nunca tiene Empresa): ese Tenant no lo ve. El correo ya salió (como en el caso de otro
-        // titular), pero no se guarda en ese hilo. Un hilo anterior cerrado sin Empresa no se escribe: tampoco se enlaza,
-        // y el mensaje abre un hilo nuevo anclado a la Empresa.
-        if (soloHilosConEmpresa)
+        var registro = new RegistroEnvioAceptado(
+            conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, traza);
+        var adjuntos = new AdjuntosDeEnvioAceptado(registro, aceptado, conversacionId: null, almacenamiento, traza);
+        await adjuntos.AlmacenarAsync(request.Adjuntos);
+
+        var sinDestino = "no se pudo guardar o confirmar";
+        Conversacion? nueva = null;
+        async Task<DestinoDelRegistro?> BuscarDestinoAsync(CancellationToken ct)
         {
-            if (conversacion is { EmpresaId: null })
-                return Result.Fallo<Guid>(ErroresEnviarMensajeNuevo.HiloFueraDeLosHilosConEmpresa);
-            if (anterior is { EmpresaId: null })
-                anterior = null;
-        }
+            // El titular del hilo se compara con lo guardado: el circuito podía tenerlo cargado con el de antes.
+            var (conversacion, anterior) = await ObtenerHiloActualAsync(conexionId, hiloExternoId, ct);
 
-        var hiloExistente = conversacion ?? anterior;
+            // D6=a: con el marco del Tenant solo Inbound, el mensaje no se suma a un hilo sin Empresa (triaje o un Cliente;
+            // un hilo con Cliente nunca tiene Empresa): ese Tenant no lo ve. Un hilo anterior cerrado sin Empresa no se
+            // escribe: tampoco se enlaza, y el mensaje abre un hilo nuevo anclado a la Empresa.
+            if (soloHilosConEmpresa)
+            {
+                if (conversacion is { EmpresaId: null })
+                {
+                    sinDestino = "el proveedor lo agrupó en una conversación sin Empresa contratista, que el Tenant no ve";
+                    return null;
+                }
 
-        // El hilo que devuelve Graph puede existir ya y estar anclado a OTRO
-        // titular (mismo asunto y destinatario agrupan en Outlook). Sumar el
-        // mensaje ahí lo metería en la bandeja de quien tenga ese titular en
-        // cartera y lo escondería de quien tiene el nuestro — el alcance
-        // comprobado arriba se perdería justo en el último paso. Un hilo sin
-        // ancla (triaje) sí puede recibirlo y no se ancla aquí; desde D-6 b
-        // (R-3a) solo lo ve quien pasa TriajeVisibleAsync, así que quien envía
-        // con un ámbito acotado deja de ver ese mensaje. Anclarlo es un
-        // incremento propio (con el marco del Tenant solo Inbound, ni siquiera ese: ver arriba).
-        if (hiloExistente is not null &&
-            ((hiloExistente.ClienteId is not null && hiloExistente.ClienteId != clienteId) ||
-             (hiloExistente.EmpresaId is not null && hiloExistente.EmpresaId != request.EmpresaId)))
-        {
-            return Result.Fallo<Guid>(Error.Crear(
-                "Conversacion.HiloDeOtroTitular",
-                "El proveedor agrupó este mensaje en una conversación que pertenece a otro titular. Respóndele desde esa conversación."));
-        }
+                if (anterior is { EmpresaId: null })
+                    anterior = null;
+            }
 
-        if (conversacion is null)
-        {
-            conversacion = new Conversacion(request.Asunto, clienteId, empresaId: request.EmpresaId);
-            conversacion.AsociarConexion(conexion.Id, envioResultado.Valor.HiloExternoId);
+            // El hilo que devuelve Graph puede existir ya y estar anclado a OTRO
+            // titular (mismo asunto y destinatario agrupan en Outlook). Sumar el
+            // mensaje ahí lo metería en la bandeja de quien tenga ese titular en
+            // cartera y lo escondería de quien tiene el nuestro — el alcance
+            // comprobado arriba se perdería justo en el último paso. Un hilo sin
+            // ancla (triaje) sí puede recibirlo y no se ancla aquí; desde D-6 b
+            // (R-3a) solo lo ve quien pasa TriajeVisibleAsync, así que quien envía
+            // con un ámbito acotado deja de ver ese mensaje. Anclarlo es un
+            // incremento propio (con el marco del Tenant solo Inbound, ni siquiera ese: ver arriba).
+            if ((conversacion ?? anterior) is { } existente &&
+                (existente.TenantId != aceptado.TenantPropietarioId ||
+                 (existente.ClienteId is not null && existente.ClienteId != clienteId) ||
+                 (existente.EmpresaId is not null && existente.EmpresaId != request.EmpresaId)))
+            {
+                sinDestino = "el proveedor lo agrupó en una conversación de otro titular";
+                return null;
+            }
+
+            if (conversacion is not null)
+                return new(conversacion, EsNueva: false);
+
+            nueva = new Conversacion(request.Asunto, clienteId, empresaId: request.EmpresaId);
+            nueva.AsociarConexion(conexionId, hiloExternoId);
             if (anterior is not null)
-                conversacion.EnlazarConversacionAnterior(anterior);
-            conversacionRepositorio.Agregar(conversacion);
+                nueva.EnlazarConversacionAnterior(anterior);
+            conversacionRepositorio.Agregar(nueva);
+            return new(nueva, EsNueva: true);
         }
 
-        var mensaje = conversacion.AgregarMensaje(
-            DireccionMensaje.Saliente, conversacion.Canal, conexion.BuzonEmail, request.CuerpoHtml,
-            mensajeExternoId: envioResultado.Valor.MensajeExternoId);
-        OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-        // Los destinatarios (Para) y las copias (Cc) son participantes del hilo igual: cambia solo el rol.
-        foreach (var (destinatario, rol) in request.Destinatarios.Select(d => (d, RolParticipante.Para))
+        var (resultado, conversacionId) = await registro.RegistrarEnHiloAsync(BuscarDestinoAsync, aceptado, async (destino, intento) =>
+        {
+            var mensaje = destino.AgregarMensaje(
+                DireccionMensaje.Saliente, aceptado.Canal, remitente, request.CuerpoHtml, intento.AceptadoEnUtc, mensajeExternoId,
+                mensajeId: intento.MensajeId);
+            // La conversación nueva se crea después de aceptarse el correo: su fecha es la del mensaje, no la de su alta.
+            if (ReferenceEquals(destino, nueva))
+                destino.AlinearFechaConLosMensajes();
+            OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
+            adjuntos.AdjuntarA(mensaje);
+            await AgregarParticipantesAsync(destino, request, clienteId, traza, intento.Tope);
+        });
+        await adjuntos.TrasRegistrarAsync(resultado);
+
+        if (resultado != ResultadoRegistro.Consta)
+            traza.LogError(
+                "El correo nuevo {MensajeExternoId} salió por el buzón {ConexionIntegracionId} en el hilo {HiloExternoId} y no consta: {Motivo}. Requiere reconciliación manual.",
+                mensajeExternoId, conexionId, hiloExternoId, sinDestino);
+        return Result.Exito(conversacionId ?? EnviarMensajeNuevoCommand.SinConversacion);
+    }
+
+    /// <summary>
+    /// Los destinatarios (Para) y las copias (Cc) son participantes del hilo igual: cambia solo el rol. Con el correo ya fuera,
+    /// no saber de quién es una dirección no impide registrarlo: el participante queda sin identificar. De quién es depende del
+    /// Cliente empresarial del mensaje, no de la conversación, así que vale también sin comparar su versión.
+    /// </summary>
+    private async Task AgregarParticipantesAsync(
+        Conversacion conversacion, EnviarMensajeNuevoCommand request, Guid? clienteEmpresarial, ILogger traza, CancellationToken cancellationToken)
+    {
+        using var plazo = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        plazo.CancelAfter(TopeDeLaIdentificacion);
+        foreach (var (email, rol) in request.Destinatarios.Select(d => (d, RolParticipante.Para))
                      .Concat((request.Copia ?? []).Select(c => (c, RolParticipante.Cc))))
         {
             // Al sumarse a un hilo ya existente el destinatario suele estar ya
             // registrado — no se duplica la fila (no hay índice único que lo
             // impida, así que la guarda va aquí).
-            if (conversacion.Participantes.Any(p => p.Rol == rol &&
-                                                   string.Equals(p.Email, destinatario, StringComparison.OrdinalIgnoreCase)))
+            if (conversacion.Participantes.Any(p => p.Rol == rol && string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
-            var (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(destinatario, clienteId, cancellationToken);
-            conversacion.AgregarParticipante(destinatario, rol, tipoOrigen, entidadRelacionadaId);
-        }
-
-        if (request.Adjuntos is { Count: > 0 })
-        {
-            foreach (var adjunto in request.Adjuntos)
+            var (tipoOrigen, entidadRelacionadaId) = (TipoParticipanteOrigen.Desconocido, (Guid?)null);
+            try
             {
-                using var flujo = new MemoryStream(adjunto.Contenido);
-                var archivoUrl = await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
-                mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
+                (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(email, clienteEmpresarial, plazo.Token);
             }
-        }
+#pragma warning disable CA1031 // El mensaje ya salió: que falle la identificación no puede dejarlo sin registrar.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                traza.LogWarning(
+                    "No se pudo identificar a un destinatario del correo nuevo enviado por el buzón {ConexionIntegracionId}. {Diagnostico}",
+                    request.ConexionIntegracionId, DiagnosticoExcepcion.Describir(ex));
+            }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Exito(conversacion.Id);
+            conversacion.AgregarParticipante(email, rol, tipoOrigen, entidadRelacionadaId);
+        }
     }
 
     /// <summary>

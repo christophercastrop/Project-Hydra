@@ -10,6 +10,7 @@ using CaeManager.Domain.Integraciones;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacion;
 
@@ -45,7 +46,9 @@ public class PedirPrioridadValidacionCommandHandler(
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
     IMediator mediator,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios,
+    ILogger<PedirPrioridadValidacionCommandHandler> logger)
     : IRequestHandler<PedirPrioridadValidacionCommand, Result>
 {
     public async Task<Result> Handle(PedirPrioridadValidacionCommand request, CancellationToken cancellationToken)
@@ -87,8 +90,22 @@ public class PedirPrioridadValidacionCommandHandler(
         if (envioResultado.EsFallido)
             return Result.Fallo(envioResultado.Error);
 
-        solicitudRepositorio.Agregar(new SolicitudPrioridadDocumento(centro.Id, usuarioId.Value, DateTime.UtcNow));
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // El correo ya salió: ni la cancelación ni un fallo al anotar la solicitud se devuelven como error, que invitaría a
+        // enviarlo otra vez.
+        try
+        {
+            solicitudRepositorio.Agregar(new SolicitudPrioridadDocumento(centro.Id, usuarioId.Value, DateTime.UtcNow));
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+#pragma warning disable CA1031 // El correo ya salió: ningún fallo posterior puede llegar a quien lo envió.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            logger.LogError(
+                "La petición de prioridad del Centro {CentroId} se envió, pero no se pudo anotar la solicitud. Requiere reconciliación manual. {Diagnostico}",
+                request.CentroId, DiagnosticoExcepcion.Describir(ex));
+        }
 
         return Result.Exito();
     }

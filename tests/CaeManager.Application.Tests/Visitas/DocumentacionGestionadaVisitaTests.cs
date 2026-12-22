@@ -71,6 +71,7 @@ public class DocumentacionGestionadaVisitaTests
     {
         public List<EnviarMensajeNuevoCommand> Enviados { get; } = [];
         public Result<Guid> Respuesta { get; set; } = Result.Exito(Guid.NewGuid());
+        public Action? AlEnviar { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -78,6 +79,7 @@ public class DocumentacionGestionadaVisitaTests
                 throw new NotSupportedException(request.GetType().Name);
 
             Enviados.Add(mensaje);
+            AlEnviar?.Invoke();
             return Task.FromResult((TResponse)(object)Respuesta);
         }
 
@@ -421,6 +423,30 @@ public class DocumentacionGestionadaVisitaTests
         RegistroM9Visitas.Comprobar(escenario.Registro,
             "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada.", "VisitaId", escenario.Visita.Id,
             porConcurrencia ? "DbUpdateConcurrencyException" : "DbUpdateException");
+    }
+
+    /// <summary>
+    /// Registrar el correo puede soltar lo que el circuito tenía cargado: la marca va a la Visita releída, y solo si sigue siendo
+    /// la que se preparó.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_marca_del_paquete_enviado_va_a_la_visita_releida_si_no_ha_cambiado(bool cambio)
+    {
+        var escenario = new Escenario();
+        var releida = new Visita(escenario.Centro.Id, Fecha, Fecha.AddDays(1), null);
+        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(releida, escenario.Visita.Id);
+        if (!cambio)
+            typeof(Visita).GetProperty(nameof(Visita.Version))!.DeclaringType!.GetProperty(nameof(Visita.Version))!.SetValue(releida, escenario.Visita.Version);
+        escenario.Emisor.AlEnviar = () => escenario.Visitas.Visitas[0] = releida;
+
+        (await escenario.EnviarPaqueteAsync()).EsExitoso.Should().BeTrue("el correo ya salió");
+
+        escenario.UnitOfWork.VecesGuardado.Should().Be(cambio ? 0 : 1);
+        releida.DocumentacionGestionadaEnUtc.HasValue.Should().Be(!cambio);
+        escenario.Visita.DocumentacionGestionadaEnUtc.Should().BeNull("esa instancia ya no se guarda");
+        escenario.Registro.Entradas.Should().HaveCount(cambio ? 1 : 0);
     }
 
     /// <summary>

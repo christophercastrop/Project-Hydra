@@ -204,9 +204,9 @@ public class RegistroEnvioReclamacionService(
                 ? new EnviarMensajeNuevoCommand(conexionId.Value, destinatarios, asunto, cuerpoHtml, ClienteId: titular.Id, Copia: enCopia, Origen: Comunicaciones.OrigenSalidaComunicacion.Reclamacion)
                 : new EnviarMensajeNuevoCommand(conexionId.Value, destinatarios, asunto, cuerpoHtml, EmpresaId: titular.Id, Copia: enCopia, Origen: Comunicaciones.OrigenSalidaComunicacion.Reclamacion);
 
-            // Si el comando del buzón falla después de que Graph aceptara el correo (hilo de otro titular, o su propio
-            // guardado), deja el hilo rastreado sin guardar: se descarta para que no viaje en el guardado de otra
-            // operación del mismo circuito. Ese caso residual sí reenvía en el reintento, porque no hay hilo apuntado.
+            // Un fallo del comando del buzón quiere decir que el correo no salió: con el correo aceptado siempre da éxito,
+            // aunque no haya conversación que enlazar. Lo que dejara rastreado se descarta para que no viaje en el guardado de
+            // otra operación del mismo circuito.
             Result<Guid> envioResultado;
             try
             {
@@ -227,7 +227,8 @@ public class RegistroEnvioReclamacionService(
             conversacionId = envioResultado.Valor;
 
             // El hilo se apunta en el registro previo antes de registrar la reclamación: si ese segundo guardado
-            // falla, el reintento ve que el buzón ya lo mandó y no lo vuelve a mandar.
+            // falla, el reintento ve que el buzón ya lo mandó y no lo vuelve a mandar. También sin conversación que enlazar.
+            envio = await RecuperarEnvioAsync(envio);
             envio.RegistrarConversacion(envioResultado.Valor);
             var hiloGuardado = await GuardarTrasEnviarAsync();
             if (hiloGuardado.EsFallido)
@@ -339,6 +340,10 @@ public class RegistroEnvioReclamacionService(
             destinatariosFallidos = fallidos;
         }
 
+        // El correo salió por el buzón, pero su conversación no consta: la reclamación se registra sin enlazarla.
+        if (conversacionId == EnviarMensajeNuevoCommand.SinConversacion)
+            conversacionId = null;
+
         var reclamacion = titular.Ambito == AmbitoAplicacion.Cliente
             ? ReclamacionDocumental.ParaCliente(titular.Id, usuarioId.Value, destinatarioUnico, DateTime.UtcNow, documentoIds, conversacionId, documentosQueFaltan)
             : titular.DocumentosDeTrabajadores
@@ -370,6 +375,26 @@ public class RegistroEnvioReclamacionService(
         }
 
         return Result.Exito();
+    }
+
+    /// <summary>
+    /// El registro del correo por el buzón puede haber soltado lo que el circuito tenía cargado, y con ello el registro previo:
+    /// lo que se apuntara en él no se guardaría y el reintento volvería a enviar. Si no se puede releer, sigue con el que había.
+    /// </summary>
+    private async Task<EnvioReclamacion> RecuperarEnvioAsync(EnvioReclamacion envio)
+    {
+        try
+        {
+            // Con margen: la base guarda el inicio con menos precisión que la instancia que había en memoria.
+            return await envios.ObtenerPendienteAsync(envio.UsuarioId, envio.Huella, envio.IniciadoEnUtc.AddMinutes(-1), CancellationToken.None) ?? envio;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                "Reclamación: el correo salió pero no pudimos releer su registro previo {EnvioReclamacionId} ({TipoExcepcion}).",
+                envio.Id, ex.GetType().Name);
+            return envio;
+        }
     }
 
     /// <summary>

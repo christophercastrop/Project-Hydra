@@ -116,7 +116,8 @@ public class BloqueoRespuestaSugeridaTests
         new EnviarMensajeNuevoCommandHandler(
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
-                new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
+                new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
+                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones))
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, ["ana@contrata.test"], "Documentación", cuerpo), CancellationToken.None);
 
     [Fact]
@@ -942,7 +943,8 @@ public class BloqueoRespuestaSugeridaTests
         new EnviarMensajeNuevoCommandHandler(
                 _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
-                new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
+                new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro,
+                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones))
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, destinatarios, "Documentación", cuerpo, Copia: copia), CancellationToken.None);
 
     [Fact]

@@ -16,7 +16,9 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 
 public class EnviarMensajeNuevoCommandHandlerTests
 {
-    private static (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
+    private readonly RegistroQueCapturaTodo<EnviarMensajeNuevoCommandHandler> _trazas = new();
+
+    private (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
         ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
         IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null,
         CredencialIntegracionRepositorioFalso? credenciales = null)
@@ -36,9 +38,20 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
             new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso());
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones),
+            _trazas);
 
         return (handler, conversaciones, graphClient);
+    }
+
+    /// <summary>El correo ya salió: un error invitaría a repetirlo. Queda la traza con la que encontrarlo y nada que enlazar.</summary>
+    private void SalioSinConstar(Result<Guid> resultado, string mensajeExternoId, string motivo)
+    {
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(EnviarMensajeNuevoCommand.SinConversacion);
+        _trazas.Entradas.Select(e => e.Contenido).Should().Contain(t =>
+            t.Contains(mensajeExternoId) && t.Contains(motivo) && t.Contains("Requiere reconciliación manual"));
     }
 
     [Fact]
@@ -113,7 +126,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var resultado = await handler.Handle(
             new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("Conversacion.HiloDeOtroTitular");
+        SalioSinConstar(resultado, "msg-ext-falso-123", "otro titular");
         guardada.Mensajes.Should().BeEmpty();
         cargada.Mensajes.Should().BeEmpty();
     }
@@ -331,7 +344,8 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient),
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso());
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones));
 
         var resultado = await handler.Handle(
             new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@tenant.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
@@ -460,7 +474,8 @@ public class EnviarMensajeNuevoCommandHandlerTests
 
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso());
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso(),
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones));
 
         // 1. Enviar mensaje saliente
         var resultadoEnvio = await handler.Handle(
@@ -569,8 +584,8 @@ public class EnviarMensajeNuevoCommandHandlerTests
 
         var resultado = await handler.Handle(mando, CancellationToken.None);
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Conversacion.HiloDeOtroTitular");
+        SalioSinConstar(resultado, "msg-3", "otro titular");
+        conversaciones.Conversaciones.Should().ContainSingle("no se crea otro hilo");
         ajena.Mensajes.Should().BeEmpty("el mensaje no puede acabar en el hilo de otro titular");
     }
 
@@ -593,7 +608,8 @@ public class EnviarMensajeNuevoCommandHandlerTests
 
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso());
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones));
 
         var resultado = await handler.Handle(
             new EnviarMensajeNuevoCommand(conexionPersonal.Id, ["destinatario@cliente.com"], "Asunto", "<p>Cuerpo</p>"),
@@ -648,7 +664,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
                 new EnviarMensajeNuevoCommand(conexion.Id, ["c@contratista.com"], "Asunto", "<p>…</p>", EmpresaId: Guid.NewGuid()),
                 CancellationToken.None);
 
-        resultado.Error.Should().Be(ErroresEnviarMensajeNuevo.HiloFueraDeLosHilosConEmpresa);
+        SalioSinConstar(resultado, "msg-4", "sin Empresa contratista");
         existente.Mensajes.Should().BeEmpty("el mensaje no puede acabar en un hilo que ese Tenant no ve");
         conversaciones.Conversaciones.Should().ContainSingle("no se crea otro hilo");
     }

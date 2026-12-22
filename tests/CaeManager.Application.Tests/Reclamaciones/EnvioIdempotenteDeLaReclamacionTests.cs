@@ -323,6 +323,32 @@ public class EnvioIdempotenteDeLaReclamacionTests
         entorno.Mediador.TokenDelMensaje.CanBeCanceled.Should().BeFalse();
     }
 
+    /// <summary>
+    /// El correo salió por el buzón y no consta en ninguna conversación, o su registro soltó lo que el circuito tenía cargado:
+    /// si después falla guardar la reclamación, el reintento la registra sin volver a enviarla.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task El_reintento_no_reenvia_aunque_el_correo_no_conste_o_su_registro_soltara_lo_cargado(bool sinConversacion, bool sueltaLoCargado)
+    {
+        var entorno = Construir(conBuzon: true);
+        entorno.Mediador.SinConversacion = sinConversacion;
+        if (sueltaLoCargado)
+            entorno.Mediador.AlEnviar = entorno.Base.DescartarCambiosPendientes;
+        entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 conversación apuntada, 3 reclamación
+
+        var primero = await Enviar(entorno, [Contacto]);
+        var reintento = await Enviar(entorno, [Contacto]);
+
+        primero.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
+        reintento.EsExitoso.Should().BeTrue();
+        entorno.Mediador.Mensajes.Should().ContainSingle("el correo ya salió");
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle()
+            .Which.ConversacionId.Should().Be(sinConversacion ? null : entorno.Mediador.UltimaConversacion);
+    }
+
     [Fact]
     public async Task Un_buzon_conectado_entre_un_intento_por_SMTP_y_su_reintento_no_cambia_de_carril()
     {
@@ -511,6 +537,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
         public CancellationToken TokenDelMensaje { get; private set; }
         public Error? Fallo { get; set; }
         public bool Lanzar { get; set; }
+        public bool SinConversacion { get; set; }
+        public Action? AlEnviar { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -525,7 +553,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
             if (Fallo is not null)
                 return Task.FromResult((TResponse)(object)Result.Fallo<Guid>(Fallo));
 
-            UltimaConversacion = Guid.NewGuid();
+            AlEnviar?.Invoke();
+            UltimaConversacion = SinConversacion ? EnviarMensajeNuevoCommand.SinConversacion : Guid.NewGuid();
             return Task.FromResult((TResponse)(object)Result.Exito(UltimaConversacion));
         }
 
