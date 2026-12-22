@@ -50,7 +50,7 @@ public interface IConversacionRepository
     /// <summary>
     /// El guardado siguiente inserta lo que se haya añadido a la conversación (sus mensajes) y no escribe su fila ni compara su
     /// versión: lo que otra persona haya guardado en ella se conserva, y los cambios de esta copia en sus propios datos se
-    /// pierden. Solo para dejar constancia de un mensaje que ya ha salido cuando los guardados que sí comparan chocan una y otra vez.
+    /// pierden, también la versión que renovó <see cref="Conversacion.AgregarMensaje"/>. Solo para dejar constancia de un mensaje que ya ha salido cuando los guardados que sí comparan chocan una y otra vez.
     /// </summary>
     void GuardarSoloLoAnadido(Conversacion conversacion);
 
@@ -131,8 +131,8 @@ public interface IConversacionRepository
 /// </summary>
 /// <param name="Absorbida">
 /// Se vinculó a otra conversación, que se quedó con sus mensajes, y desde entonces no le ha escrito nadie: lo que se enviara
-/// desde ella no se vería en la de destino. No sale de la versión ni del estado, porque vincular una conversación que ya
-/// estaba Cerrada no la modifica, y una Cerrada que no se vinculó no es una absorbida.
+/// desde ella no se vería en la de destino. No sale de la versión ni del estado: la versión cambia al vincularla, pero también
+/// con cualquier otra escritura, y una Cerrada que no se vinculó no es una absorbida.
 /// </param>
 public sealed record AnclaGuardadaConversacion(
     Guid? ClienteEmpresarialId, Guid? EmpresaId, Guid? ConexionIntegracionId, Guid Version,

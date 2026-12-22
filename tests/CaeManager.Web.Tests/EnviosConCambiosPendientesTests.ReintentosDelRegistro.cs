@@ -144,7 +144,7 @@ public partial class EnviosConCambiosPendientesTests
     }
 
     /// <summary>
-    /// Con un entrante de fecha futura, añadir el mensaje no cambia la fila de la conversación. Dos personas seguidas cambian su
+    /// Con un entrante de fecha futura, añadir el mensaje solo cambia la versión de la conversación. Dos personas seguidas cambian su
     /// Cliente empresarial mientras se busca de quién es la dirección, y de él depende la respuesta.
     /// </summary>
     [Fact]
@@ -287,7 +287,10 @@ public partial class EnviosConCambiosPendientesTests
         _trazas.Errores.Should().ContainSingle().Which.Should().Contain("Requiere reconciliación manual").And.Contain(_hiloId.ToString());
     }
 
-    /// <summary>Vincular una conversación que ya estaba Cerrada no la modifica, así que el registro acierta a la primera.</summary>
+    /// <summary>
+    /// Vincular una conversación que ya estaba Cerrada le quita los mensajes y renueva su versión: el primer guardado choca y el
+    /// siguiente registra el mensaje aceptado una sola vez.
+    /// </summary>
     [Theory]
     [InlineData(WhatsApp)]
     [InlineData(Migracion)]
@@ -310,7 +313,7 @@ public partial class EnviosConCambiosPendientesTests
 
         (await EnviarAceptadoAsync(Peticion(via), circuito)).EsExitoso.Should().BeTrue();
 
-        guardado.Intentos.Should().Be(1, "control del instrumento: el primer guardado no choca");
+        guardado.Intentos.Should().Be(2, "el primer guardado choca con la vinculación y el segundo lo registra");
         await using var lectura = CrearContexto(_tenant);
         (await SalientesAsync(lectura)).Should().Be(1);
         _trazas.Todas.Should().ContainSingle(t => t.Contains("se vinculó a otra") && t.Contains(_hiloId.ToString()));

@@ -180,6 +180,12 @@ public class Conversacion : EntidadBase
     /// <see cref="Canal"/> para no ocultar la decisión el día que un mensaje
     /// pueda viajar por un canal distinto al de creación del hilo.
     /// <paramref name="mensajeId"/> lo fija quien puede tener que repetir el guardado del mismo mensaje; sin él, se genera.
+    ///
+    /// <para>
+    /// Renueva siempre la versión. Los mensajes están en otra tabla y la fecha la pone el proveedor: uno atrasado, o con la
+    /// misma fecha que el último, no cambiaría ningún otro dato de la fila, y quien decidió con los mensajes que vio guardaría
+    /// sin enterarse de que hay otro. A cambio, dos que añadan un mensaje a la vez chocan siempre, también en la ingesta.
+    /// </para>
     /// </summary>
     public Mensaje AgregarMensaje(
         DireccionMensaje direccion, CanalConversacion canal, string remitente, string cuerpoHtml,
@@ -188,6 +194,7 @@ public class Conversacion : EntidadBase
         var fecha = fechaUtc ?? DateTime.UtcNow;
         var mensaje = new Mensaje(Id, direccion, canal, remitente, cuerpoHtml, fecha, mensajeExternoId, esAutomatico, mensajeId);
         _mensajes.Add(mensaje);
+        RenovarVersion();
 
         if (fecha > FechaUltimoMensajeUtc)
             FechaUltimoMensajeUtc = fecha;
@@ -199,20 +206,6 @@ public class Conversacion : EntidadBase
         if (!esAutomatico)
             ReabrirSiLlegaRespuesta(direccion, fecha);
 
-        return mensaje;
-    }
-
-    /// <summary>
-    /// <see cref="AgregarMensaje"/> para lo que solo puede salir si nadie ha escrito en esta Conversación desde que se leyó.
-    /// <see cref="AgregarMensaje"/> no toca la raíz cuando el último mensaje tiene una fecha posterior (la pone el proveedor
-    /// y puede venir del futuro): solo se insertaría el Mensaje, la versión no se compararía y una reasignación simultánea
-    /// pasaría inadvertida. Aquí se renueva siempre, así que el guardado choca con cualquier otra escritura.
-    /// </summary>
-    public Mensaje AgregarMensajeComparandoVersion(
-        DireccionMensaje direccion, CanalConversacion canal, string remitente, string cuerpoHtml)
-    {
-        var mensaje = AgregarMensaje(direccion, canal, remitente, cuerpoHtml);
-        RenovarVersion();
         return mensaje;
     }
 
@@ -379,16 +372,18 @@ public class Conversacion : EntidadBase
     /// en este flujo) no los crea (§ 14, hueco ya identificado), pero migrar la
     /// conversación a correo sí añade el del destinatario.
     ///
-    /// Los mensajes están en otra tabla. Si los que llegan son más antiguos que los de este hilo, su fila no cambia, y la de
-    /// <paramref name="origen"/> tampoco si ya estaba Cerrada. La versión de una fila que no cambia no se renueva: el registro
-    /// de una respuesta que el proveedor ya aceptó también la compara, y chocaría y tendría que repetirse. El llamador bloquea la
-    /// fila de <paramref name="origen"/> y lo relee antes, para no mover mensajes que ya se llevó otra vinculación, y pide
-    /// comparar las dos versiones (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>).
+    /// Renueva siempre las dos versiones, por lo mismo que <see cref="AgregarMensaje"/>: si los mensajes que llegan son más
+    /// antiguos que los de este hilo, o <paramref name="origen"/> ya estaba Cerrada, ningún otro dato de sus filas cambia, y
+    /// quien decidió con los mensajes que tenía cada una no se enteraría. El llamador bloquea la fila de
+    /// <paramref name="origen"/> y lo relee antes, para no dejarse mensajes ni mover los que ya se llevó otra vinculación.
     /// </summary>
     public void AbsorberMensajesDe(Conversacion origen)
     {
         if (origen.Id == Id)
             throw new InvalidOperationException("Una conversación no puede fusionarse consigo misma.");
+
+        RenovarVersion();
+        origen.RenovarVersion();
 
         foreach (var mensaje in origen._mensajes)
         {

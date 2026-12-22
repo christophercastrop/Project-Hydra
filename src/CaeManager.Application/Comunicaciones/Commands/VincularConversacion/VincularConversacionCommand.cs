@@ -102,9 +102,9 @@ public class VincularConversacionCommandHandler(
         if (!TransicionesEstadoConversacion.EsVivo(destino.Estado))
             return Result.Fallo(Error.Crear("Conversacion.DestinoNoDisponible", "La conversación de destino ya no está abierta."));
 
-        // Bloquea la fila del origen hasta confirmar y después lo relee. Vincular mensajes antiguos no renueva ninguna de las
-        // dos versiones, así que comparar la del origen no basta: la copia del circuito puede ser de esta versión y no tener
-        // los que otra persona le vinculó, o seguir teniendo los que ya se llevó, o se está llevando ahora, a otro hilo.
+        // Bloquea la fila del origen hasta confirmar y después lo relee. Comparar su versión no basta: el último intento de
+        // registrar un envío aceptado añade su mensaje sin escribir la fila (GuardarSoloLoAnadido), y la copia del circuito
+        // puede ser de esta versión y no tenerlo.
         repositorio.ExigirMismaVersionAlGuardar(origen);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);
