@@ -350,7 +350,6 @@ public class Conversacion : EntidadBase
         EmpresaId = null;
     }
 
-
     /// <summary>
     /// Fusiona los mensajes de <paramref name="origen"/> en este hilo —
     /// resultado de una vinculación confirmada por el gestor tras el
