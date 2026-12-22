@@ -88,7 +88,7 @@
                <div class="trabajador360-indicadores">
                 @if (PeorEstadoGlobal is { } peorEstado)
                 {
-                    <Badge Tono="EstadoDocumentoUi.TonoDocumental(peorEstado, _estadoTrabajador?.VencidoSinBloqueo ?? false)">@EstadoDocumentoUi.TextoDocumental(peorEstado)</Badge>
+                    <Badge Tono="EstadoDocumentoUi.TonoDocumental(peorEstado, _estadoTrabajador?.VencidoSinBloqueo ?? false)" data-viaja="estado">@EstadoDocumentoUi.TextoDocumental(peorEstado)</Badge>
                 }
                 @* El estado de arriba puede ser otro más grave (un vencido): lo obligatorio y sin documento se nombra aparte,
                    para que nadie lea la ficha como al día mientras falte un Tipo que un Centro marca «bloquea el acceso». *@
