@@ -22,6 +22,8 @@ using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -236,10 +238,11 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
     }
 
-    /// <summary>Como quien edita: abre el selector y pulsa una de las opciones que pinta.</summary>
+    /// <summary>Como quien edita: abre el selector, busca por el nombre y pulsa una de las opciones que pinta.</summary>
     private static async Task ElegirPlataformaAsync(IRenderedComponent<CentroWorkspacePanel> cut, string nombre)
     {
         await Control(cut, "Plataforma").FocusAsync(new FocusEventArgs());
+        await Control(cut, "Plataforma").InputAsync(new ChangeEventArgs { Value = nombre });
         await cut.FindAll("[role=option]").Single(o => o.TextContent.Trim() == nombre).ClickAsync(new MouseEventArgs());
     }
 
@@ -389,6 +392,76 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
             .Which.ProveedorPlataformaCaeId.Should().Be(reconocida.Id);
     }
 
+#pragma warning disable BL0006 // El manejador que ya tenía el navegador: bUnit no deja usar el de un pintado anterior.
+    private static EventCallback ManejadorDeCasilla(IRenderedComponent<CentroWorkspacePanel> cut, string atributo)
+    {
+        var contenido = new RenderTreeBuilder();
+        cut.FindComponents<DrawerFormulario>().Single(d => d.Instance.Titulo.EndsWith("acceso de gestión documental"))
+            .Instance.ChildContent!(contenido);
+        var marcos = contenido.GetFrames();
+        return (EventCallback)marcos.Array.Take(marcos.Count)
+            .SkipWhile(m => m.FrameType != RenderTreeFrameType.Attribute || m.AttributeName != atributo)
+            .First(m => m.FrameType == RenderTreeFrameType.Attribute && m.AttributeName == "onchange").AttributeValue;
+    }
+#pragma warning restore BL0006
+
+    /// <summary>Enviados antes de recibir el bloqueo, llegan cuando el guardado ya se rechazó: el siguiente no los lleva.</summary>
+    [Fact]
+    public async Task Un_cambio_que_llega_tras_el_rechazo_no_va_en_el_siguiente_guardado()
+    {
+        var respuesta = new TaskCompletionSource<Result>();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        mediador.RespuestaAlEditar = respuesta.Task;
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        var credenciales = ManejadorDeCasilla(cut, "data-cambiar-credenciales");
+        var quitar = ManejadorDeCasilla(cut, "data-quitar-direccion");
+        var elegir = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.ValorChanged;
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await cut.InvokeAsync(() => credenciales.InvokeAsync(new ChangeEventArgs { Value = true }));
+        await cut.InvokeAsync(() => quitar.InvokeAsync(new ChangeEventArgs { Value = true }));
+        await cut.InvokeAsync(() => elegir.InvokeAsync(Catalogo[0].Id.ToString()));
+        Control(cut, "Plataforma").GetAttribute("value").Should().Be("Portal");
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().HaveCount(2).And.Subject.Last();
+        comando.CambiarCredenciales.Should().BeFalse();
+        comando.CambiarUrlAcceso.Should().BeFalse();
+        comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
+
+        await ManejadorDeCasilla(cut, "data-cambiar-credenciales").InvokeAsync(new ChangeEventArgs { Value = true });
+        cut.WaitForAssertion(() => cut.Find(CasillaCredenciales).HasAttribute("checked").Should().BeTrue("la marca de ahora sí vale"));
+    }
+
+    /// <summary>El catálogo solo trae las activas: la puesta tiene que verse aunque no esté en él.</summary>
+    [Theory]
+    [InlineData(false, "Portal")]
+    [InlineData(true, "Reconocida")]
+    public async Task Elegir_a_mano_muestra_la_plataforma_puesta_aunque_no_este_en_el_catalogo(bool otraDireccion, string esperada)
+    {
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        mediador.RespuestaAlEditar = Task.FromResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
+        var reconocida = Candidata();
+        if (otraDireccion)
+        {
+            _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([Candidata("A"), reconocida]);
+            await EscribirDireccionAsync(cut, Otra);
+            _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([reconocida]);
+            await EscribirDireccionAsync(cut, Otra + "/2");
+        }
+
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        Control(cut, "Plataforma").GetAttribute("value").Should().Be(esperada);
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(otraDireccion ? reconocida.Id : _plataformaGuardada);
+        Control(cut, "Plataforma").GetAttribute("value").Should().Be(esperada, "tras el rechazo sigue a la vista la que se envió");
+    }
+
     [Theory]
     [InlineData(nameof(TipoCanalGestion.Plataforma))]
     [InlineData(nameof(TipoCanalGestion.Email))]
@@ -403,12 +476,21 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
 
         CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
-        var desplegable = Control(cut, "Tipo de canal").Id;
+        string?[] Desplegables() =>
+            [Control(cut, "Tipo de canal").Id, tipo == nameof(TipoCanalGestion.Plataforma) ? Control(cut, "Plataforma").Id : null];
+        var antes = Desplegables();
+        var cambiarTipo = cut.FindComponents<CampoSelect>().Single(s => s.Instance.Etiqueta == "Tipo de canal").Instance.ValorChanged;
+        var otroTipo = tipo == nameof(TipoCanalGestion.Email) ? nameof(TipoCanalGestion.Plataforma) : nameof(TipoCanalGestion.Email);
+        await cut.InvokeAsync(() => cambiarTipo.InvokeAsync(otroTipo));
 
         respuesta.SetResult(Result.Fallo<Guid>(Error.Crear("Canal.Prueba", "Rechazo")));
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        await cut.InvokeAsync(() => cambiarTipo.InvokeAsync(otroTipo));
 
-        Control(cut, "Tipo de canal").Id.Should().NotBe(desplegable, "creado de nuevo, muestra el tipo que se guardó");
+        var despues = Desplegables();
+        despues[0].Should().NotBe(antes[0], "creado de nuevo, muestra el tipo que se guardó");
+        if (antes[1] is not null)
+            despues[1].Should().NotBe(antes[1], "creado de nuevo, muestra la plataforma que se guardó");
         Control(cut, "Tipo de canal").GetAttribute("value").Should().Be(tipo);
     }
 

@@ -526,6 +526,11 @@ else
             Titulo="@(_canalIdEditando is null ? "Añadir acceso de gestión documental" : "Editar acceso de gestión documental")"
             Guardando="_guardandoCanal" MensajeError="@_mensajeErrorCanal" OnGuardar="GuardarCanalAsync" TextoGuardar="Guardar" TextoCancelar="Cancelar">
         <ChildContent>
+            @{
+                var claves = new ClavesDeHermanos();
+                // Lo capturan los controles de este pintado: un cambio enviado antes de un guardado no vale después de él.
+                var turno = TurnoCanal;
+            }
 
             <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Para qué sirve este acceso" Valor="@_etiquetaPropositoEdicion" ValorChanged="v => _etiquetaPropositoEdicion = v"
                         Placeholder="Gestión general" />
@@ -533,7 +538,7 @@ else
 
             @if (_canalIdEditando is null)
             {
-                <CampoSelect @key="@($"tipo-{_rechazosDeCanal}")" Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => _tipoCanalEdicion = v">
+                <CampoSelect @key="claves.De(("tipo", _rechazosDeCanal))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => ElegirTipoDeCanal(v, turno)">
                     <option value="@nameof(TipoCanalGestion.Plataforma)">Plataforma — portal externo con login</option>
                     <option value="@nameof(TipoCanalGestion.Email)">Correo — sin portal, se envía a un contacto</option>
                 </CampoSelect>
@@ -547,7 +552,7 @@ else
                 {
                     <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda360"]</p>
                     <label class="campo-checkbox">
-                        <input type="checkbox" data-quitar-direccion="" disabled="@CamposCanalBloqueados" @bind:get="_quitarDireccionGuardada" @bind:set="MarcarQuitarDireccion" /> @Textos["QuitarDireccionGuardada360"]
+                        <input type="checkbox" data-quitar-direccion="" disabled="@CamposCanalBloqueados" @bind:get="_quitarDireccionGuardada" @bind:set="v => MarcarQuitarDireccion(v, turno)" /> @Textos["QuitarDireccionGuardada360"]
                     </label>
                 }
                 <p class="texto-ayuda-campo">Identificamos la plataforma automáticamente a partir de esta URL — pega el link exacto que usa este centro, no un dominio genérico.</p>
@@ -569,15 +574,15 @@ else
                     {
                         <p class="workspace-nota-contextual">@_mensajeResolucionProveedor</p>
                     }
-                    <SelectorEntidad @key="@($"plataforma-{_rechazosDeCanal}")" Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
-                                      Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="ElegirProveedorAMano"
+                    <SelectorEntidad @key="claves.De(("plataforma", _rechazosDeCanal))" Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
+                                      Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="v => ElegirProveedorAMano(v, turno)"
                                       Opciones="_opcionesSelectorProveedor" />
                 }
 
                 @if (_canalIdEditando is not null)
                 {
                     <label class="campo-checkbox">
-                        <input type="checkbox" data-cambiar-credenciales="" disabled="@CamposCanalBloqueados" @bind:get="_cambiarCredencialesEdicion" @bind:set="MarcarCambiarCredenciales" /> Cambiar credenciales
+                        <input type="checkbox" data-cambiar-credenciales="" disabled="@CamposCanalBloqueados" @bind:get="_cambiarCredencialesEdicion" @bind:set="v => MarcarCambiarCredenciales(v, turno)" /> Cambiar credenciales
                     </label>
                 }
                 @if (_canalIdEditando is null || _cambiarCredencialesEdicion)
@@ -1329,6 +1334,10 @@ else
     /// reponen lo que el navegador ya pintó.
     /// </summary>
     private int _rechazosDeCanal;
+
+    /// <summary>El formulario abierto y sus guardados rechazados: identifica lo que tenía delante quien envió un cambio.</summary>
+    private (TaskCompletionSource Formulario, int Rechazos) TurnoCanal => (_formularioCanal, _rechazosDeCanal);
+
     private string? _mensajeErrorCanal;
     private bool _confirmarEliminarCanalVisible;
     private bool _eliminandoCanal;
@@ -2140,7 +2149,7 @@ else
                 _proveedorNombreDetectadoEdicion = candidatos[0].Nombre;
                 _mostrarSelectorManualProveedor = false;
                 // «¿No es correcta?» ofrece todo el catálogo, no las candidatas de la dirección anterior.
-                _opcionesSelectorProveedor = _catalogoProveedorOpciones;
+                _opcionesSelectorProveedor = CatalogoCon(_proveedorPlataformaCaeIdEdicion, candidatos[0].Nombre);
                 _mensajeResolucionProveedor = null;
             }
             else if (candidatos.Count > 1)
@@ -2207,22 +2216,42 @@ else
         }
     }
 
-    // El navegador puede enviar un cambio antes de recibir el bloqueo: marcada tarde, «Cambiar credenciales» las borraría.
-    private void MarcarCambiarCredenciales(bool marcada)
+    /// <summary>
+    /// El catálogo solo trae las plataformas activas: la que ya está puesta se añade si falta, para que el selector no
+    /// salga vacío conservando una que se va a guardar.
+    /// </summary>
+    private IReadOnlyList<OpcionBuscable> CatalogoCon(string id, string? nombre) =>
+        nombre is null || _catalogoProveedorOpciones.Any(o => o.Id == id)
+            ? _catalogoProveedorOpciones
+            : [.. _catalogoProveedorOpciones, new OpcionBuscable(id, nombre)];
+
+    /// <summary>
+    /// El navegador puede enviar un cambio antes de recibir el bloqueo, y puede llegar durante el guardado o cuando ya se
+    /// rechazó: marcada así, «Cambiar credenciales» las borraría.
+    /// </summary>
+    private bool LlegaTarde((TaskCompletionSource Formulario, int Rechazos) turno) => CamposCanalBloqueados || turno != TurnoCanal;
+
+    private void MarcarCambiarCredenciales(bool marcada, (TaskCompletionSource Formulario, int Rechazos) turno)
     {
-        if (!CamposCanalBloqueados)
+        if (!LlegaTarde(turno))
             _cambiarCredencialesEdicion = marcada;
     }
 
-    private void MarcarQuitarDireccion(bool marcada)
+    private void MarcarQuitarDireccion(bool marcada, (TaskCompletionSource Formulario, int Rechazos) turno)
     {
-        if (!CamposCanalBloqueados)
+        if (!LlegaTarde(turno))
             _quitarDireccionGuardada = marcada;
     }
 
-    private void ElegirProveedorAMano(string id)
+    private void ElegirTipoDeCanal(string tipo, (TaskCompletionSource Formulario, int Rechazos) turno)
     {
-        if (CamposCanalBloqueados)
+        if (!LlegaTarde(turno))
+            _tipoCanalEdicion = tipo;
+    }
+
+    private void ElegirProveedorAMano(string id, (TaskCompletionSource Formulario, int Rechazos) turno)
+    {
+        if (LlegaTarde(turno))
             return;
 
         NuevaDecisionDeProveedor();
@@ -2230,10 +2259,7 @@ else
         _urlDecidida = _urlAccesoEdicion;
         _proveedorPlataformaCaeIdEdicion = id;
         // Con todo el catálogo: las opciones de ahora pueden ser solo las candidatas de una dirección que luego se descarte.
-        // La elegida puede no estar en él: solo trae las plataformas activas.
-        _proveedorDePartida = (id, null, true, _catalogoProveedorOpciones.Any(o => o.Id == id)
-            ? _catalogoProveedorOpciones
-            : [.. _catalogoProveedorOpciones, .. _opcionesSelectorProveedor.Where(o => o.Id == id)]);
+        _proveedorDePartida = (id, null, true, CatalogoCon(id, _opcionesSelectorProveedor.FirstOrDefault(o => o.Id == id)?.Texto));
 
         if (_urlAccesoEdicion == _urlAccesoAlAbrir)
         {
@@ -2307,6 +2333,7 @@ else
         {
             _proveedorPlataformaCaeIdEdicion = proveedorId.ToString();
             _proveedorNombreDetectadoEdicion = canal.ProveedorPlataformaCaeNombre;
+            _opcionesSelectorProveedor = CatalogoCon(_proveedorPlataformaCaeIdEdicion, canal.ProveedorPlataformaCaeNombre);
             _mostrarSelectorManualProveedor = false;
             _mensajeResolucionProveedor = null;
         }
