@@ -44,6 +44,8 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
 
     private static void RenovarVersiones(DbContext context)
     {
+        var soloComparar = (context as CaeManagerDbContext)?.VersionesQueSoloSeComparan;
+
         // IVersionable y no EntidadBase: los catálogos globales de asignación
         // operativa llevan token pero no heredan de EntidadBase (no pertenecen a
         // un tenant). Enumerar por la clase base los habría dejado con la
@@ -59,9 +61,10 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
             var version = entrada.Property(nameof(IVersionable.Version));
             var antes = version.CurrentValue;
 
-            // Solo se pide comparar la versión, sin cambiar nada (IConversacionRepository.ExigirMismaVersionAlGuardar):
-            // renovarla haría chocar a quien la tenga cargada por un cambio que no existe.
-            if (version.IsModified && Equals(antes, version.OriginalValue) && entrada.Properties.Count(p => p.IsModified) == 1)
+            // Se pidió comparar la versión sin renovarla. Tiene que pedirse: marcar Version como modificada, sin más,
+            // la renueva (así lo usa CatalogoIncorporacionCartera para que choquen dos decisiones sobre la misma cartera).
+            if (soloComparar?.Contains(entrada.Entity) == true
+                && Equals(antes, version.OriginalValue) && entrada.Properties.Count(p => p.IsModified) == 1)
                 continue;
 
             var nueva = Guid.NewGuid();
@@ -77,5 +80,8 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
             if (entrada.Entity is IPropagaVersionDeEdicion raiz && antes is Guid provisional && !Equals(antes, version.OriginalValue))
                 raiz.SincronizarVersionDeEdicion(provisional);
         }
+
+        // Vale para un guardado, salga bien o mal.
+        soloComparar?.Clear();
     }
 }

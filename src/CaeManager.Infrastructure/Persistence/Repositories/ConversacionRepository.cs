@@ -48,8 +48,11 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
     /// Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE (<see cref="ConcurrenciaOptimistaInterceptor"/>
     /// no la renueva). Bloquea la fila hasta confirmar: el guardado simultáneo de otra persona espera y encuentra la misma versión.
     /// </summary>
-    public void ExigirMismaVersionAlGuardar(Conversacion conversacion) =>
+    public void ExigirMismaVersionAlGuardar(Conversacion conversacion)
+    {
         dbContext.Entry(conversacion).Property(c => c.Version).IsModified = true;
+        dbContext.VersionesQueSoloSeComparan.Add(conversacion);
+    }
 
     /// <summary>
     /// Desacopla el agregado cargado, para que la consulta siguiente lo materialice de nuevo: EF no reemplaza los valores

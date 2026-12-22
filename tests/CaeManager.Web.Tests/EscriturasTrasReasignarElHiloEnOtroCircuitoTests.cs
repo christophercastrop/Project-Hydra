@@ -299,6 +299,26 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             .Should().Be(1);
     }
 
+    /// <summary>
+    /// Comparar sin renovar vale para un guardado y hay que pedirlo. Marcar <c>Version</c> como modificada, sin más, la renueva:
+    /// de eso depende que choquen dos decisiones sobre la misma Asignación de Cartera.
+    /// </summary>
+    [Fact]
+    public async Task Marcar_la_Version_sin_pedir_solo_la_comparacion_la_renueva()
+    {
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var hilo = circuito.Conversaciones.Local.Single(c => c.Id == _conversacionId);
+        var inicial = hilo.Version;
+
+        new ConversacionRepository(circuito).ExigirMismaVersionAlGuardar(hilo);
+        (await circuito.SaveChangesAsync()).Should().Be(1, "control: compara la versión con un UPDATE");
+        hilo.Version.Should().Be(inicial);
+
+        circuito.Entry(hilo).Property(c => c.Version).IsModified = true;
+        await circuito.SaveChangesAsync();
+
+        hilo.Version.Should().NotBe(inicial);
+    }
     private IAlcanceDatosService CarteraDeDos =>
         Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, _otroClienteEmpresarialEnCartera });
 

@@ -848,6 +848,12 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    /// <summary>
+    /// Entidades cuya versión compara el próximo guardado sin renovarla, porque nada de ellas cambia. La petición la consume
+    /// <see cref="Interceptors.ConcurrenciaOptimistaInterceptor"/>; marcar <c>Version</c> como modificada, sin más, la renueva.
+    /// </summary>
+    internal HashSet<object> VersionesQueSoloSeComparan { get; } = new(ReferenceEqualityComparer.Instance);
+
     private HashSet<RegistroAuditoria> AuditoriasPendientesSinDetectarCambios()
     {
         // Sin DetectChanges: una auditoría solo entra por Add, que ya la deja en Added. El guardado detecta después.
