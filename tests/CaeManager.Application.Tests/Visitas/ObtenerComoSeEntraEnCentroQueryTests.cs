@@ -229,7 +229,8 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         Mensaje(destino, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
         UnaVisita(centro, 3, deLaVisita);
         _comunicaciones.ListaEventosConversacion.Add(
-            new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, Peticion.AddHours(2)));
+            // Posterior a la creación de la Visita: así es como ConversacionAbribleDeVisita sigue el vínculo.
+            new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow.AddMinutes(1)));
 
         var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
 
