@@ -4,7 +4,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentValidation;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones.Commands.ResolverRespuestaSugerida;
 
@@ -30,7 +29,7 @@ public class ResolverRespuestaSugeridaCommandValidator : AbstractValidator<Resol
 /// <summary>
 /// Una persona inserta, confirma o descarta la respuesta sugerida. Solo escribe el estado: ni edita el texto ni envía nada.
 /// Quién puede lo decide <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>; aquí va el alcance de la
-/// conversación dueña, con la misma respuesta que si la sugerencia no existiera.
+/// conversación dueña, con las anclas que tiene en la base y la misma respuesta que si la sugerencia no existiera.
 /// </summary>
 public class ResolverRespuestaSugeridaCommandHandler(
     IComunicacionesQueryContext comunicaciones,
@@ -48,8 +47,7 @@ public class ResolverRespuestaSugeridaCommandHandler(
         if (respuesta is null)
             return noEncontrada;
 
-        var conversacion = await comunicaciones.Conversaciones.FirstOrDefaultAsync(c => c.Id == respuesta.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
+        if (!await RepartoAdjuntos.ConversacionVisibleAsync(comunicaciones, alcanceDatos, respuesta.ConversacionId, cancellationToken))
             return noEncontrada;
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)

@@ -24,15 +24,24 @@ public record RespuestaSugeridaDto(
 /// un borrador dirigido a un tercero y <c>cae_app_soporte</c> no tiene concesión sobre la tabla. Se decide aquí, sin tocarla:
 /// mejor un null que un 500 por un 42501.
 /// </para>
+///
+/// <para>
+/// El acceso se decide con las anclas que el hilo tiene en la base, no con la conversación que el circuito ya rastree, y en la
+/// misma instantánea en la que se lee la sugerencia (<see cref="LecturaConVisibilidad"/>).
+/// </para>
 /// </summary>
 public class ObtenerRespuestaSugeridaQueryHandler(
     IComunicacionesQueryContext comunicaciones,
     IAlcanceDatosService alcanceDatos,
     IPoliticaNotaInterna politicaNotaInterna,
-    ISesionPrivilegiadaActual sesionPrivilegiadaActual)
+    ISesionPrivilegiadaActual sesionPrivilegiadaActual,
+    LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerRespuestaSugeridaQuery, RespuestaSugeridaDto?>
 {
-    public async Task<RespuestaSugeridaDto?> Handle(ObtenerRespuestaSugeridaQuery request, CancellationToken cancellationToken)
+    public Task<RespuestaSugeridaDto?> Handle(ObtenerRespuestaSugeridaQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request.ConversacionId, dentro), sinAcceso: null, cancellationToken);
+
+    private async Task<RespuestaSugeridaDto?> LeerAsync(Guid conversacionId, CancellationToken cancellationToken)
     {
         if (await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null)
             return null;
@@ -40,12 +49,11 @@ public class ObtenerRespuestaSugeridaQueryHandler(
         if (!await politicaNotaInterna.PuedeLeerAsync(cancellationToken))
             return null;
 
-        var conversacion = await comunicaciones.Conversaciones.FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
+        if (!await RepartoAdjuntos.ConversacionVisibleAsync(comunicaciones, alcanceDatos, conversacionId, cancellationToken))
             return null;
 
         return await comunicaciones.RespuestasSugeridas
-            .Where(r => r.ConversacionId == request.ConversacionId &&
+            .Where(r => r.ConversacionId == conversacionId &&
                         (r.Estado == EstadoRespuestaSugerida.Propuesta || r.Estado == EstadoRespuestaSugerida.SinRevisar))
             .Select(r => new RespuestaSugeridaDto(
                 r.Id, r.ConversacionId, r.MensajeOrigenId, r.Origen, r.MacroId, r.Texto, r.Estado, r.GeneradaPorUsuarioId, r.GeneradaEnUtc))
