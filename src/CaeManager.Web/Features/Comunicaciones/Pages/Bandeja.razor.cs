@@ -2639,18 +2639,23 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
-    private async Task AsignarClienteTriageAsync()
+    /// <param name="mostrado">El detalle que se veía al pulsar, que lo da la cabecera: <c>_detalle</c> puede ser ya otro sin pintar.</param>
+    private async Task AsignarClienteTriageAsync(ConversacionDetalleDto mostrado)
     {
-        if (_conversacionSeleccionadaId is null || !Guid.TryParse(_clienteTriageSeleccionado, out var clienteId)) return;
+        if (_conversacionSeleccionadaId != mostrado.Id || !Guid.TryParse(_clienteTriageSeleccionado, out var clienteId)) return;
 
         _asignandoCliente = true;
         var vigencia = CapturarVigencia();
         try
         {
-            var resultado = await Mediator.Send(new AsignarClienteConversacionCommand(_conversacionSeleccionadaId.Value, clienteId), _ciclo.Token);
+            var resultado = await Mediator.Send(new AsignarClienteConversacionCommand(mostrado.Id, clienteId, mostrado.Version), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
+                // Se enseña lo que cambió sin desmontar lo que se esté escribiendo. El Cliente empresarial elegido se conserva:
+                // volver a pulsar «Asignar» ya decide sobre el hilo recargado.
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto && MismaApertura(vigencia))
+                    await RevisarHiloAbiertoAsync();
                 return;
             }
 

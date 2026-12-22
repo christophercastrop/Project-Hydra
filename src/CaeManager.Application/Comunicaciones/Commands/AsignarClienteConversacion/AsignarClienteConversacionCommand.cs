@@ -8,9 +8,17 @@ using MediatR;
 
 namespace CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 
-/// <summary>Resuelve una conversación de la cola de triage (ver § 12.4) asignándole un Cliente real.</summary>
+/// <summary>
+/// Resuelve una conversación de la cola de triage (ver § 12.4) asignándole un Cliente empresarial.
+///
+/// Asignarlo enseña todos los mensajes del hilo a quien lo tiene en su Asignación de Cartera, así que la decisión vale para
+/// los que se vieron: <paramref name="VersionVista"/> es la <c>Version</c> del detalle que mostraba la pantalla y, si la
+/// conversación cambió después, se rechaza con el conflicto de concurrencia. No es autoridad: el acceso a la conversación y
+/// al Cliente empresarial se comprueba igual, y antes. Quien asigne sin una pantalla delante tiene que decir también sobre
+/// qué versión decide: no hay valor que se salte la comparación.
+/// </summary>
 [AreaDelEncargo("Comunicaciones")]
-public record AsignarClienteConversacionCommand(Guid ConversacionId, Guid ClienteId) : ICommand;
+public record AsignarClienteConversacionCommand(Guid ConversacionId, Guid ClienteId, Guid VersionVista) : ICommand;
 
 public class AsignarClienteConversacionCommandValidator : AbstractValidator<AsignarClienteConversacionCommand>
 {
@@ -18,6 +26,7 @@ public class AsignarClienteConversacionCommandValidator : AbstractValidator<Asig
     {
         RuleFor(c => c.ConversacionId).NotEmpty().WithMessage("La asignación debe indicar una conversación.");
         RuleFor(c => c.ClienteId).NotEmpty().WithMessage("Debes elegir un Cliente.");
+        RuleFor(c => c.VersionVista).NotEmpty().WithMessage("Falta la versión de la conversación que se asigna.");
     }
 }
 
@@ -40,6 +49,11 @@ public class AsignarClienteConversacionCommandHandler(
         if (carga.EsFallido)
             return Result.Fallo(carga.Error);
         var conversacion = carga.Valor;
+
+        // La carga compara lo guardado con la copia del circuito, no con lo que se veía. Entre esta comparación y el guardado
+        // responde el token. Sin ConcurrenciaOptimista.Verificar, que da por buena una versión vacía.
+        if (conversacion.Version != request.VersionVista)
+            return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
         conversacion.AsignarCliente(cliente.Id);
 

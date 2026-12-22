@@ -13,7 +13,7 @@ public class ResumenCierreConversacionTests : BunitContext
 
     private static ConversacionDetalleDto Detalle(EstadoConversacion estado = EstadoConversacion.Abierta) =>
         new(Guid.NewGuid(), Guid.NewGuid(), "Empresa de prueba", "Documentación", estado,
-            null, null, DateTime.UtcNow, [], [], [], []);
+            null, null, DateTime.UtcNow, [], [], [], [], Guid.NewGuid());
 
     [Theory]
     [InlineData(EstadoConversacion.Abierta, "Revisar el hilo")]

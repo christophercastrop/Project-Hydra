@@ -34,7 +34,7 @@ public class CabeceraConversacionTests : BunitContext
         CanalConversacion canal = CanalConversacion.Correo, PrioridadConversacion prioridad = PrioridadConversacion.Normal,
         long ticket = 0, bool informativa = false) =>
         new(Guid.NewGuid(), clienteId, razonSocial, "Rechazo del portal", estado, null, null, DateTime.UtcNow,
-            [], [], [], [], canal, null, null, null, informativa, null, prioridad, ticket);
+            [], [], [], [], Guid.NewGuid(), canal, null, null, null, informativa, null, prioridad, ticket);
 
     private IRenderedComponent<CabeceraConversacion> Render(
         ConversacionDetalleDto? detalle = null, bool conAcciones = true, Action<ComponentParameterCollectionBuilder<CabeceraConversacion>>? mas = null) =>
@@ -143,17 +143,18 @@ public class CabeceraConversacionTests : BunitContext
     }
 
     [Fact]
-    public async Task Asignar_Cliente_empresarial_se_habilita_con_una_eleccion_y_avisa_a_la_pagina()
+    public async Task Asignar_Cliente_empresarial_se_habilita_con_una_eleccion_y_entrega_a_la_pagina_el_detalle_pintado()
     {
-        var asignado = 0;
-        var cut = Render(Detalle(null, razonSocial: null), mas: ps => ps
+        List<ConversacionDetalleDto> entregados = [];
+        var pintado = Detalle(null, razonSocial: null);
+        var cut = Render(pintado, mas: ps => ps
             .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")])
             .Add(p => p.ClienteTriage, ClienteId.ToString())
-            .Add(p => p.OnAsignarCliente, Llamada(() => asignado++)));
+            .Add(p => p.OnAsignarCliente, EventCallback.Factory.Create<ConversacionDetalleDto>(this, entregados.Add)));
 
         await cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim() == "Asignar").ClickAsync(new());
 
-        asignado.Should().Be(1);
+        entregados.Should().ContainSingle().Which.Should().BeSameAs(pintado);
     }
 
     [Fact]

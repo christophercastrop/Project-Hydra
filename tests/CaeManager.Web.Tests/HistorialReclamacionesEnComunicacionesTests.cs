@@ -237,7 +237,7 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
             conversacion.Estado, null, null, conversacion.FechaUltimoMensajeUtc,
             [new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Saliente, CanalConversacion.Correo,
                 conversacion.RemitentePrincipal, "<p>Reclamación de documentos.</p>", conversacion.FechaUltimoMensajeUtc, [], null, [])],
-            [], [], []);
+            [], [], [], Guid.NewGuid());
 
     // ---------------------------------------------------------------- arnés
 

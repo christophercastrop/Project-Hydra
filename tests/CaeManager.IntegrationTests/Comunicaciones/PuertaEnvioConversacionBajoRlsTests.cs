@@ -544,7 +544,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         (await new AsignarClienteConversacionCommandHandler(
                 new ConversacionRepository(otra), new EmpresaRepository(otra), new ContactoWhatsAppRepository(otra),
                 new AlcanceDatosServiceFalso(), otra)
-            .Handle(new AsignarClienteConversacionCommand(conversacionId, _otroCliente), CancellationToken.None))
+            .Handle(new AsignarClienteConversacionCommand(conversacionId, _otroCliente, await VersionGuardadaAsync(conversacionId)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }
 

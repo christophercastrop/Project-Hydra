@@ -437,7 +437,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             conversacion.Estado, null, null, conversacion.FechaUltimoMensajeUtc,
             [new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo,
                 conversacion.RemitentePrincipal, "<p>Adjunto la documentación.</p>", conversacion.FechaUltimoMensajeUtc, [], null, [])],
-            [], [], []);
+            [], [], [], Guid.NewGuid());
 
     // ---------------------------------------------------------------- arnés
 
@@ -3386,7 +3386,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             (cut, _, _) =>
             {
                 FijarCampoPrivado(cut, "_clienteTriageSeleccionado", ClienteEbroId.ToString());
-                return InvocarPrivado(cut, "AsignarClienteTriageAsync");
+                return InvocarPrivado(cut, "AsignarClienteTriageAsync", cut.FindComponent<CabeceraConversacion>().Instance.Detalle);
             }, cambiaApertura);
 
         HayToast(this, "Conversación asignada al Cliente.").Should().BeTrue("el aviso de éxito sale con cualquier apertura");

@@ -68,7 +68,7 @@
                     }
                 </CampoSelect>
                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
-                       Deshabilitado="string.IsNullOrEmpty(ClienteTriage)" Cargando="AsignandoCliente" OnClick="OnAsignarCliente">
+                       Deshabilitado="string.IsNullOrEmpty(ClienteTriage)" Cargando="AsignandoCliente" OnClick="() => OnAsignarCliente.InvokeAsync(Detalle)">
                     Asignar
                 </Boton>
             }
@@ -122,7 +122,11 @@
     [Parameter] public string ClienteTriage { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ClienteTriageChanged { get; set; }
     [Parameter] public bool AsignandoCliente { get; set; }
-    [Parameter] public EventCallback OnAsignarCliente { get; set; }
+    /// <summary>
+    /// Entrega el detalle que esta cabecera tiene pintado. La página puede haber leído ya otro que todavía no se ve, y asignar vale solo
+    /// para lo que se veía al pulsar (<c>AsignarClienteConversacionCommand.VersionVista</c>).
+    /// </summary>
+    [Parameter] public EventCallback<ConversacionDetalleDto> OnAsignarCliente { get; set; }
 
     [Parameter] public IReadOnlyList<EjecutivoSelectorDto> Ejecutivos { get; set; } = [];
     [Parameter] public string EjecutivoSeleccionado { get; set; } = string.Empty;

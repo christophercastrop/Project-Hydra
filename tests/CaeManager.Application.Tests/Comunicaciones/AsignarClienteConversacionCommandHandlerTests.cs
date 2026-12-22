@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Empresas;
@@ -24,7 +25,7 @@ public class AsignarClienteConversacionCommandHandlerTests
         var handler = new AsignarClienteConversacionCommandHandler(conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
 
         var resultado = await handler.Handle(
-            new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id), CancellationToken.None);
+            new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         conversacion.ClienteId.Should().Be(cliente.Id);
@@ -47,7 +48,7 @@ public class AsignarClienteConversacionCommandHandlerTests
             conversacionRepositorio, clienteRepositorio, contactos, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(
-            new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id), CancellationToken.None);
+            new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         contactos.Contactos.Should().ContainSingle(c => c.Telefono == "+34600111222" && c.ClienteId == cliente.Id);
@@ -65,11 +66,47 @@ public class AsignarClienteConversacionCommandHandlerTests
         var handler = new AsignarClienteConversacionCommandHandler(conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
 
         var resultado = await handler.Handle(
-            new AsignarClienteConversacionCommand(conversacion.Id, Guid.NewGuid()), CancellationToken.None);
+            new AsignarClienteConversacionCommand(conversacion.Id, Guid.NewGuid(), conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Cliente.NoEncontrado");
         conversacion.ClienteId.Should().BeNull();
         unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_otra_version_de_la_que_se_vio_responde_conflicto_y_no_asigna(bool sinVersion)
+    {
+        var cliente = Empresa.CrearComoCliente("Cadena Industrial Iberia", "B12345674", false, null, null);
+        var clienteRepositorio = new EmpresaRepositorioFalso();
+        clienteRepositorio.Agregar(cliente);
+        var conversacion = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), null, Guid.NewGuid());
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        conversacionRepositorio.Agregar(conversacion);
+        var contactos = new ContactoWhatsAppRepositorioFalso();
+        var unitOfWork = new UnitOfWorkFalso();
+        var handler = new AsignarClienteConversacionCommandHandler(
+            conversacionRepositorio, clienteRepositorio, contactos, new AlcanceDatosServiceFalso(), unitOfWork);
+
+        var resultado = await handler.Handle(
+            new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, sinVersion ? Guid.Empty : Guid.NewGuid()), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        conversacion.ClienteId.Should().BeNull();
+        contactos.Contactos.Should().BeEmpty("el teléfono apuntado encamina también las conversaciones siguientes");
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public void Sin_la_version_que_se_vio_no_pasa_la_validacion()
+    {
+        var validador = new AsignarClienteConversacionCommandValidator();
+
+        validador.Validate(new AsignarClienteConversacionCommand(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty)).Errors
+            .Should().ContainSingle().Which.PropertyName.Should().Be(nameof(AsignarClienteConversacionCommand.VersionVista));
+        validador.Validate(new AsignarClienteConversacionCommand(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())).IsValid.Should().BeTrue();
     }
 }

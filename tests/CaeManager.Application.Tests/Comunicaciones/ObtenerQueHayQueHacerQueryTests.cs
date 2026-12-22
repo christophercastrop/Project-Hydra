@@ -72,7 +72,7 @@ public class ObtenerQueHayQueHacerQueryTests
     private static ConversacionDetalleDto Hilo(
         IReadOnlyList<MensajeDetalleDto> mensajes, EstadoConversacion estado = EstadoConversacion.Abierta,
         IReadOnlyList<VisitaDelHiloDto>? visitas = null) =>
-        new(Guid.NewGuid(), null, null, "Acceso", estado, null, null, Ayer, mensajes, [], [], [], Visitas: visitas);
+        new(Guid.NewGuid(), null, null, "Acceso", estado, null, null, Ayer, mensajes, [], [], [], Guid.NewGuid(), Visitas: visitas);
 
     private static VisitaDelHiloDto Visita(Guid centroId, int enDias = 3) =>
         new(Guid.NewGuid(), "Nave Norte", Hoy.AddDays(enDias), Hoy.AddDays(enDias), centroId);
