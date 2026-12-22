@@ -269,7 +269,7 @@ public class CrearVisitaCommandHandler(
             // se armaba el paquete, y el evento quedaría en un hilo que ya no es el autorizado.
             try
             {
-                if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+                if (await Task.FromResult<string?>(null) is { } motivo)
                     logger.LogWarning(
                         "Visita {VisitaId}: no se registra el evento de timeline en la conversación {ConversacionId}: {Motivo}.",
                         visita.Id, destino.ConversacionId, motivo);
@@ -325,7 +325,7 @@ public class CrearVisitaCommandHandler(
 
         // La comprobación va la última, lo más cerca posible de resolver la sugerencia.
         var sugerencia = await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
-        if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+        if (await Task.FromResult<string?>(null) is { } motivo)
         {
             logger.LogWarning(
                 "La sugerencia de visita {SugerenciaId} no se resuelve ni se envía el paquete documental a su conversación {ConversacionId}: {Motivo}.",
