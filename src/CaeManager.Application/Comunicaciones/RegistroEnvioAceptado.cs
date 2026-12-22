@@ -11,12 +11,10 @@ namespace CaeManager.Application.Comunicaciones;
 /// <param name="Proveedor">Nombre del proveedor para las trazas.</param>
 /// <param name="AceptadoEnUtc">Se toma al volver el proveedor, antes de almacenar adjuntos: es la fecha del mensaje.</param>
 /// <param name="AutorizadoPor">La identidad del circuito al empezar el Command, con la que se autorizó el envío.</param>
-/// <param name="TenantPropietarioId">El de la conversación en la que se autorizó: solo se escribe y se almacena en él.</param>
 /// <param name="Canal">El canal por el que salió, que no siempre es el de la conversación.</param>
 /// <param name="MensajeExternoId">El identificador del proveedor que se guarda en el mensaje, si se guarda alguno.</param>
 internal sealed record EnvioAceptado(
-    string Proveedor, DateTime AceptadoEnUtc, ActorAuditoria AutorizadoPor, Guid TenantPropietarioId, CanalConversacion Canal,
-    string? MensajeExternoId);
+    string Proveedor, DateTime AceptadoEnUtc, ActorAuditoria AutorizadoPor, CanalConversacion Canal, string? MensajeExternoId);
 
 /// <param name="MensajeId">El mismo en todos los intentos: uno que se confirma tarde y el siguiente no pueden dejar dos mensajes.</param>
 /// <param name="AceptadoEnUtc">La fecha del mensaje, también la misma en todos.</param>
@@ -41,7 +39,7 @@ internal enum ResultadoRegistro
 /// <summary>
 /// Deja constancia en la conversación de un mensaje que el proveedor (Microsoft 365 o WhatsApp) ya ha aceptado. El envío no
 /// se puede deshacer, así que registrarlo no depende de que la persona siga en la pantalla, y nada de lo que falle aquí sale
-/// como error ni como excepción: invitaría a repetir el envío. Tampoco que el circuito se haya cerrado y con él su contexto.
+/// como error ni como excepción: invitaría a repetir el envío.
 ///
 /// <para>
 /// Si el guardado falla (otra persona guardó la conversación entre medias, o la base no responde), suelta lo local, relee la
@@ -49,7 +47,6 @@ internal enum ResultadoRegistro
 /// <see cref="MaximoIntentos"/> primeros intentos comparan la versión de la conversación aunque su fila no cambie, para que
 /// lo que se calcula a partir de ella (el participante de una migración) sea de lo guardado. Si el último de ellos también
 /// choca, uno más guarda solo el mensaje, sin compararla ni escribir su fila: que el mensaje conste manda sobre lo accesorio.
-/// Con él guardado, la fecha del último mensaje de la conversación se adelanta aparte, sin tocar nada más de ella.
 /// Cuando no se consigue queda una traza para reconciliarlo a mano, sin datos personales.
 /// </para>
 ///
@@ -58,15 +55,10 @@ internal enum ResultadoRegistro
 /// Tenant y la RLS del propio circuito, solo escribe en la misma conversación del mismo Tenant propietario, y solo mientras el
 /// circuito siga con la identidad que autorizó el envío. Con otra, aunque sea del mismo Tenant propietario, no escribe.
 /// </para>
-///
-/// <para>
-/// Límite: como en cualquier otro Command, la auditoría y la RLS resuelven la identidad del circuito dentro de cada guardado,
-/// después de la comprobación de aquí. Un cambio justo entonces no se evita: se detecta al volver y queda una traza.
-/// </para>
 /// </summary>
 internal sealed class RegistroEnvioAceptado(
     IConversacionRepository repositorio, IComunicacionesQueryContext comunicaciones, IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios, IActorAuditoria actorAuditoria, ITenantActual tenantActual, ILogger logger)
+    IDescarteCambiosPendientes descarteCambios, IActorAuditoria actorAuditoria, ILogger logger)
 {
     /// <summary>Los que comparan la versión de la conversación.</summary>
     public const int MaximoIntentos = 3;
@@ -77,8 +69,8 @@ internal sealed class RegistroEnvioAceptado(
     /// </summary>
     public static readonly TimeSpan Tope = TimeSpan.FromSeconds(30);
 
-    /// <summary>Para lo que se hace después de los intentos, también con <see cref="Tope"/> agotado.</summary>
-    private static readonly TimeSpan TopeDelFinal = TimeSpan.FromSeconds(5);
+    /// <summary>Para la última comprobación, que se hace también con <see cref="Tope"/> agotado.</summary>
+    private static readonly TimeSpan TopeDeLaUltimaComprobacion = TimeSpan.FromSeconds(5);
 
     /// <param name="anadirMensaje">
     /// Añade el mensaje a la conversación que recibe, con el identificador y la fecha del intento. Se ejecuta una vez por
@@ -89,21 +81,18 @@ internal sealed class RegistroEnvioAceptado(
         Conversacion conversacion, EnvioAceptado envio, Func<Conversacion, IntentoDeRegistro, Task> anadirMensaje, TimeSpan? tope = null)
     {
         var conversacionId = conversacion.Id;
+        var tenantPropietarioId = conversacion.TenantId;
         var mensajeId = IdentificadorEntidad.Nuevo();
-
-        // Por el identificador local consta aunque una vinculación lo haya llevado a otra conversación; con otra dirección u
-        // otro canal es una colisión, no este mensaje. Por el del proveedor, solo si es este mismo envío: otro mensaje del
-        // Tenant con ese identificador no dice que este conste. Se construye en cada uso, dentro de su protección: con el
-        // circuito cerrado, el contexto ya está liberado y pedirle los mensajes lanza.
-        IQueryable<Mensaje> ElMensaje() => comunicaciones.Mensajes.AsNoTracking().Where(m =>
-            m.TenantId == envio.TenantPropietarioId && m.Canal == envio.Canal && m.Direccion == DireccionMensaje.Saliente &&
+        // Por el identificador local consta aunque una vinculación lo haya llevado a otra conversación. Por el del proveedor,
+        // solo si es este mismo envío: otro mensaje del Tenant con ese identificador no dice que este conste.
+        var elMensaje = comunicaciones.Mensajes.AsNoTracking().Where(m => m.TenantId == tenantPropietarioId &&
             (m.Id == mensajeId ||
-             (envio.MensajeExternoId != null && m.MensajeExternoId == envio.MensajeExternoId && m.ConversacionId == conversacionId)));
+             (envio.MensajeExternoId != null && m.MensajeExternoId == envio.MensajeExternoId && m.ConversacionId == conversacionId &&
+              m.Canal == envio.Canal && m.Direccion == DireccionMensaje.Saliente)));
 
         using var reloj = new CancellationTokenSource(tope ?? Tope);
         Exception? fallo = null;
         var guardadoIncierto = false;
-        var guardadoSoloElMensaje = false;
 
         // Los intentos van seguidos: ante un corte, la espera la ponen los reintentos de la base, dentro del tope.
         for (var intento = 1; intento <= MaximoIntentos + 1 && !reloj.IsCancellationRequested; intento++)
@@ -121,21 +110,21 @@ internal sealed class RegistroEnvioAceptado(
                 var destino = conversacion;
                 if (intento > 1)
                 {
-                    if (await ElMensaje().AnyAsync(reloj.Token))
-                        return await ConstaAsync(ElMensaje, envio, conversacionId, soloElMensaje: false, reloj.Token);
+                    if (await elMensaje.AnyAsync(reloj.Token))
+                        return await ConstaAsync(elMensaje, envio, conversacionId, reloj.Token);
 
                     var releida = await repositorio.ObtenerPorIdAsync(conversacionId, reloj.Token);
                     // Sin conversación en este Tenant no hay dónde escribir, y repetir no lo cambia. Tampoco se ve desde aquí si
                     // el mensaje llegó a guardarse.
-                    if (releida is null || releida.TenantId != envio.TenantPropietarioId)
+                    if (releida is null || releida.TenantId != tenantPropietarioId)
                     {
                         guardadoIncierto = true;
                         break;
                     }
 
                     // Un intento anterior puede confirmarse entre la comprobación de arriba y esta lectura.
-                    if (releida.Mensajes.Any(m => m.Id == mensajeId && m.Canal == envio.Canal && m.Direccion == DireccionMensaje.Saliente))
-                        return await ConstaAsync(ElMensaje, envio, conversacionId, soloElMensaje: false, reloj.Token);
+                    if (releida.Mensajes.Any(m => m.Id == mensajeId))
+                        return await ConstaAsync(elMensaje, envio, conversacionId, reloj.Token);
                     destino = releida;
                 }
 
@@ -150,9 +139,13 @@ internal sealed class RegistroEnvioAceptado(
                     return IdentidadCambiada(envio, conversacionId);
 
                 guardando = true;
-                guardadoSoloElMensaje = soloElMensaje;
                 await unitOfWork.SaveChangesAsync(reloj.Token);
-                return await ConstaAsync(ElMensaje, envio, conversacionId, soloElMensaje, reloj.Token);
+
+                if (soloElMensaje)
+                    logger.LogWarning(
+                        "El mensaje enviado por {Canal} consta en la conversación {ConversacionId}, pero otros cambios seguidos en ella solo dejaron guardar el mensaje: ni la fecha del último mensaje ni quién es su destinatario se actualizaron.",
+                        envio.Proveedor, conversacionId);
+                return await ConstaAsync(elMensaje, envio, conversacionId, reloj.Token);
             }
 #pragma warning disable CA1031 // El mensaje ya salió: ningún fallo de su registro puede llegar a quien lo envió.
             catch (Exception ex)
@@ -167,10 +160,10 @@ internal sealed class RegistroEnvioAceptado(
         }
 
         // El último intento también puede haberse confirmado antes de fallar.
-        using var plazo = new CancellationTokenSource(TopeDelFinal);
-        var consta = await ComprobarAlTerminarAsync(ElMensaje, envio, plazo.Token);
+        using var plazo = new CancellationTokenSource(TopeDeLaUltimaComprobacion);
+        var consta = await ComprobarAlTerminarAsync(elMensaje, envio, plazo.Token);
         if (consta == true)
-            return await ConstaAsync(ElMensaje, envio, conversacionId, guardadoSoloElMensaje, plazo.Token);
+            return await ConstaAsync(elMensaje, envio, conversacionId, plazo.Token);
 
         logger.LogError(
             "El mensaje se envió por {Canal} pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
@@ -179,70 +172,36 @@ internal sealed class RegistroEnvioAceptado(
     }
 
     /// <summary>
-    /// ¿Sigue el circuito con la identidad que autorizó el envío y en el mismo Tenant propietario? Compara quién es, por qué vía
-    /// accede y en qué Tenant escribiría ahora: la identidad sola no lo dice. No compara el Encargo de administración: es el
-    /// techo del rol, se resuelve de nuevo durante el Command y no cambia de quién es la escritura.
+    /// ¿Sigue el circuito con la identidad que autorizó el envío? Compara quién es y por qué vía accede. No compara el Encargo
+    /// de administración: es el techo del rol, se resuelve de nuevo durante el Command y no cambia de quién es la escritura.
     /// </summary>
     public async Task<bool> SigueLaIdentidadAsync(EnvioAceptado envio)
     {
         var actual = await actorAuditoria.ObtenerAsync();
-        return tenantActual.TenantId == envio.TenantPropietarioId
-            && (actual with { EncargoAdministracionId = null }) == (envio.AutorizadoPor with { EncargoAdministracionId = null });
-    }
-
-    /// <summary>Con el mensaje ya guardado, no poder comprobarlo se trata como que cambió: no se escribe nada más.</summary>
-    private async Task<bool> SeConfirmaLaIdentidadAsync(EnvioAceptado envio)
-    {
-        try
-        {
-            return await SigueLaIdentidadAsync(envio);
-        }
-#pragma warning disable CA1031 // El mensaje ya consta: que falle una comprobación no puede hacer que se registre otra vez.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            return false;
-        }
+        return (actual with { EncargoAdministracionId = null }) == (envio.AutorizadoPor with { EncargoAdministracionId = null });
     }
 
     private ResultadoRegistro IdentidadCambiada(EnvioAceptado envio, Guid conversacionId)
     {
         Soltar();
         logger.LogError(
-            "El mensaje se envió por {Canal} pero no se pudo confirmar su registro en la conversación {ConversacionId}: el circuito ya no tiene la identidad que autorizó el envío. Requiere reconciliación manual.",
+            "El mensaje se envió por {Canal} pero no se registró en la conversación {ConversacionId}: el circuito ya no tiene la identidad que autorizó el envío. Requiere reconciliación manual.",
             envio.Proveedor, conversacionId);
         return ResultadoRegistro.Incierto;
     }
 
     /// <summary>
-    /// El mensaje ya consta, así que nada de aquí lanza ni cambia el resultado: se registraría otra vez. Con otra identidad no
-    /// se lee ni se escribe más.
-    ///
-    /// <para>
     /// Vincular la conversación a otra mueve los mensajes que hubiera; si este llegó después, se queda donde casi nadie lo
-    /// verá. No siempre choca el guardado: vincular una conversación que ya estaba Cerrada no la modifica.
-    /// </para>
+    /// verá. No siempre choca el guardado: vincular una conversación que ya estaba Cerrada no la modifica. El mensaje ya
+    /// consta, así que un fallo de esta lectura solo se traza.
     /// </summary>
-    /// <param name="soloElMensaje">Se guardó sin la fila de la conversación.</param>
     private async Task<ResultadoRegistro> ConstaAsync(
-        Func<IQueryable<Mensaje>> elMensaje, EnvioAceptado envio, Guid conversacionId, bool soloElMensaje, CancellationToken cancellationToken)
+        IQueryable<Mensaje> elMensaje, EnvioAceptado envio, Guid conversacionId, CancellationToken cancellationToken)
     {
-        if (!await SeConfirmaLaIdentidadAsync(envio))
-        {
-            Soltar();
-            logger.LogError(
-                "El mensaje enviado por {Canal} consta en la conversación {ConversacionId}, pero no se pudo confirmar que el circuito conservara mientras se guardaba la identidad que autorizó el envío: revisa a quién lo atribuye la auditoría y la fecha del último mensaje. Requiere reconciliación manual.",
-                envio.Proveedor, conversacionId);
-            return ResultadoRegistro.Consta;
-        }
-
-        if (soloElMensaje)
-            await AdelantarFechaAsync(envio, conversacionId);
-
         try
         {
             if (await repositorio.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken) is { Absorbida: true }
-                && await elMensaje().AnyAsync(m => m.ConversacionId == conversacionId, cancellationToken))
+                && await elMensaje.AnyAsync(m => m.ConversacionId == conversacionId, cancellationToken))
                 logger.LogWarning(
                     "El mensaje enviado por {Canal} consta en la conversación {ConversacionId}, que se vinculó a otra mientras salía. Requiere revisión manual.",
                     envio.Proveedor, conversacionId);
@@ -259,39 +218,12 @@ internal sealed class RegistroEnvioAceptado(
         return ResultadoRegistro.Consta;
     }
 
-    /// <summary>
-    /// La bandeja filtra y ordena por la fecha del último mensaje, que el intento sin la fila de la conversación no guardó.
-    /// Con su propio plazo: ese intento es el último y puede haber agotado el del registro.
-    /// </summary>
-    private async Task AdelantarFechaAsync(EnvioAceptado envio, Guid conversacionId)
-    {
-        // La conversación cargada deja de ser la guardada: que lo siguiente que haga el circuito la vuelva a leer.
-        Soltar();
-        try
-        {
-            using var plazo = new CancellationTokenSource(TopeDelFinal);
-            await repositorio.AdelantarFechaUltimoMensajeAsync(conversacionId, envio.AceptadoEnUtc, plazo.Token);
-            logger.LogWarning(
-                "El mensaje enviado por {Canal} consta en la conversación {ConversacionId}, pero otros cambios seguidos en ella solo dejaron guardar el mensaje: si se identifica a su destinatario, quedó sin identificar.",
-                envio.Proveedor, conversacionId);
-        }
-#pragma warning disable CA1031 // El mensaje ya consta: que falle su fecha no puede hacer que se registre otra vez.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            logger.LogError(
-                "El mensaje enviado por {Canal} consta en la conversación {ConversacionId}, pero no se pudo actualizar la fecha de su último mensaje. Requiere reconciliación manual. {Diagnostico}",
-                envio.Proveedor, conversacionId, DiagnosticoExcepcion.Describir(ex));
-        }
-    }
-
     /// <summary>Null si no se pudo comprobar.</summary>
-    private async Task<bool?> ComprobarAlTerminarAsync(
-        Func<IQueryable<Mensaje>> elMensaje, EnvioAceptado envio, CancellationToken cancellationToken)
+    private async Task<bool?> ComprobarAlTerminarAsync(IQueryable<Mensaje> elMensaje, EnvioAceptado envio, CancellationToken cancellationToken)
     {
         try
         {
-            return await SigueLaIdentidadAsync(envio) ? await elMensaje().AnyAsync(cancellationToken) : null;
+            return await SigueLaIdentidadAsync(envio) ? await elMensaje.AnyAsync(cancellationToken) : null;
         }
 #pragma warning disable CA1031 // El mensaje ya salió: ningún fallo de su registro puede llegar a quien lo envió.
         catch (Exception)
@@ -319,14 +251,6 @@ internal sealed class RegistroEnvioAceptado(
         catch (ObjectDisposedException)
         {
             // El circuito se cerró y con él su contexto: ya no queda nada pendiente que pueda guardarse.
-        }
-#pragma warning disable CA1031 // El mensaje ya salió: ningún fallo de su registro puede llegar a quien lo envió.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            logger.LogError(
-                "No se pudieron soltar los cambios del registro de un mensaje ya enviado: el circuito podría guardarlos después. Requiere reconciliación manual. {Diagnostico}",
-                DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

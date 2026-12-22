@@ -63,8 +63,7 @@ public class ResponderConversacionWhatsAppCommandHandler(
     IRegistroExportacionService registroSalida,
     IDescarteCambiosPendientes descarteCambios,
     MemoriasDeAutorizacion memorias,
-    IActorAuditoria actorAuditoria,
-    ITenantActual tenantActual)
+    IActorAuditoria actorAuditoria)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
@@ -115,9 +114,8 @@ public class ResponderConversacionWhatsAppCommandHandler(
         if (envio.EsFallido)
             return Result.Fallo(envio.Error);
 
-        var aceptado = new EnvioAceptado(
-            "WhatsApp", DateTime.UtcNow, autorizadoPor, conversacion.TenantId, CanalConversacion.WhatsApp, envio.Valor);
-        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, logger)
+        var aceptado = new EnvioAceptado("WhatsApp", DateTime.UtcNow, autorizadoPor, CanalConversacion.WhatsApp, envio.Valor);
+        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, logger)
             .RegistrarAsync(conversacion, aceptado, (destino, intento) =>
             {
                 var mensaje = destino.AgregarMensaje(

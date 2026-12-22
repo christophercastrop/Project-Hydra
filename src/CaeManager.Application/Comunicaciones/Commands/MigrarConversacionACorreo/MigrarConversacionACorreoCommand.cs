@@ -68,17 +68,10 @@ public class MigrarConversacionACorreoCommandHandler(
     IRegistroExportacionService registroSalida,
     MemoriasDeAutorizacion memorias,
     IActorAuditoria actorAuditoria,
-    ITenantActual tenantActual,
     IDescarteCambiosPendientes descarteCambios,
     ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
-    /// <summary>
-    /// Para identificar al destinatario en cada intento de registro. Es accesorio: ni gastándolo en todos los intentos agota
-    /// <see cref="RegistroEnvioAceptado.Tope"/>, que es el de guardar el mensaje.
-    /// </summary>
-    private static readonly TimeSpan TopeDeLaIdentificacion = TimeSpan.FromSeconds(3);
-
     public async Task<Result> Handle(MigrarConversacionACorreoCommand request, CancellationToken cancellationToken)
     {
         // Antes de autorizar nada: el registro del envío exige que el circuito siga con esta identidad.
@@ -165,13 +158,12 @@ public class MigrarConversacionACorreoCommandHandler(
         if (envioResultado.EsFallido)
             return Result.Fallo(motivo ?? envioResultado.Error);
         var (remitente, mensajeExternoId) = (conexion.BuzonEmail, envioResultado.Valor.MensajeExternoId);
-        var aceptado = new EnvioAceptado(
-            "Graph", DateTime.UtcNow, autorizadoPor, conversacion.TenantId, CanalConversacion.Correo, mensajeExternoId);
+        var aceptado = new EnvioAceptado("Graph", DateTime.UtcNow, autorizadoPor, CanalConversacion.Correo, mensajeExternoId);
         // El correo ya salió: si el guardado falla después, este es el rastro de su origen.
         var traza = (ILogger?)logger ?? NullLogger.Instance;
         OrigenContenidoEnvio.TrazarEnvioAceptado(traza, "Microsoft 365", conversacion.Id, mensajeExternoId, sugerencia);
 
-        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, traza)
+        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, traza)
             .RegistrarAsync(conversacion, aceptado, async (destino, intento) =>
             {
                 // De quién es la dirección depende del Cliente empresarial de la conversación: sin comparar su versión al
@@ -194,9 +186,7 @@ public class MigrarConversacionACorreoCommandHandler(
     {
         try
         {
-            using var plazo = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            plazo.CancelAfter(TopeDeLaIdentificacion);
-            return await resolucionParticipante.ResolverAsync(email, conversacion.ClienteId, plazo.Token);
+            return await resolucionParticipante.ResolverAsync(email, conversacion.ClienteId, cancellationToken);
         }
 #pragma warning disable CA1031 // El mensaje ya salió: que falle la identificación no puede dejarlo sin registrar.
         catch (Exception ex)

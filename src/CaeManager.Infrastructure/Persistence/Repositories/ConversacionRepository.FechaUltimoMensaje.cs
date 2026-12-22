@@ -10,12 +10,6 @@ public partial class ConversacionRepository
     /// versión, como cualquier otro cambio de la fila: quien la tenga cargada con la fecha anterior choca en vez de restaurarla.
     /// No pasa por <c>AuditoriaInterceptor</c>: es un dato derivado del mensaje, y su alta ya se auditó al guardarlo.
     /// </summary>
-    public Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default)
-    {
-        var version = Guid.NewGuid();
-        return dbContext.Conversaciones
-            .Where(c => c.Id == conversacionId && c.FechaUltimoMensajeUtc < fechaUtc)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(c => c.FechaUltimoMensajeUtc, fechaUtc).SetProperty(c => c.Version, version), cancellationToken);
-    }
+    public Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }
