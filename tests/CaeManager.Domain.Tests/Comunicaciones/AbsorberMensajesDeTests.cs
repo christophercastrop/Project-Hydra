@@ -42,6 +42,24 @@ public class AbsorberMensajesDeTests
         destino.FechaUltimoMensajeEntranteUtc.Should().Be(fechaReciente);
     }
 
+    /// <summary>Con el origen ya Cerrado y un mensaje más antiguo que los del destino, ninguna de las dos cambia ningún otro dato.</summary>
+    [Fact]
+    public void AbsorberMensajesDe_renueva_la_version_de_las_dos_aunque_no_cambie_nada_mas_en_ellas()
+    {
+        var destino = new Conversacion("Consulta sobre visita", Guid.NewGuid());
+        destino.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@empresa.test", "Correo original");
+        var origen = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), destino.ClienteId, Guid.NewGuid());
+        origen.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111222", "Mensaje viejo", DateTime.UtcNow.AddDays(-5));
+        origen.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
+        var (versionDestino, versionOrigen) = (destino.Version, origen.Version);
+
+        destino.AbsorberMensajesDe(origen);
+
+        destino.Version.Should().NotBe(versionDestino);
+        origen.Version.Should().NotBe(versionOrigen);
+    }
+
     [Fact]
     public void AbsorberMensajesDe_rechaza_fusionar_una_conversacion_consigo_misma()
     {
