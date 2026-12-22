@@ -23,8 +23,7 @@ public record ObtenerGestionesQuery(
 
 public record GestionListaDto(
     Guid Id, Guid TrabajadorId, string TrabajadorNombre, Guid CentroId, string CentroNombre,
-    Guid TipoDocumentoId, string TipoDocumentoNombre, EstadoGestion Estado, DateTime CreadoEnUtc,
-    bool CentroSinGestionCae = false);
+    Guid TipoDocumentoId, string TipoDocumentoNombre, EstadoGestion Estado, DateTime CreadoEnUtc);
 
 public class ObtenerGestionesQueryHandler(
     IGestionesQueryContext gestionesContext, ITrabajadoresQueryContext trabajadoresContext,
@@ -115,8 +114,7 @@ public class ObtenerGestionesQueryHandler(
             .Select(x => new GestionListaDto(
                 x.gestion.Id, x.trabajador.Id, x.trabajador.Nombre + " " + x.trabajador.Apellidos,
                 x.centro.Id, x.centro.Nombre, x.tipoDocumento.Id, x.tipoDocumento.Nombre,
-                x.gestion.Estado, x.gestion.CreadoEnUtc,
-                x.centro.GestionCae == Domain.Centros.ModalidadGestionCae.SinGestionCae))
+                x.gestion.Estado, x.gestion.CreadoEnUtc))
             .ToListAsync(cancellationToken);
 
         return new ResultadoPaginado<GestionListaDto>(elementos, total, request.Pagina, request.TamanoPagina)

@@ -113,7 +113,7 @@ public record DocumentoCitadoDetalleDto(
     NivelConfianzaDocumentoCitado Nivel);
 
 /// <summary>Una Visita creada desde el hilo, sin cancelar y de un Centro visible para quien consulta.</summary>
-public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, Guid CentroId = default);
+public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, Guid CentroId);
 
 /// <param name="EstadoDesdeUtc">Desde cuándo está el hilo en <paramref name="Estado"/>: con él se dice desde cuándo se espera.</param>
 /// <param name="Visitas">Por fecha de entrada. Vacía para el Tenant solo Inbound (D6=a), al que no se le proyectan Visitas.</param>
@@ -251,7 +251,9 @@ public class ObtenerConversacionPorIdQueryHandler(
             .ToListAsync(cancellationToken);
 
         var sugerenciaGestionIds = sugerenciasGestionPendientes.Select(s => s.Id).ToList();
+        // Sin seguimiento: si el circuito ya tiene el ítem rastreado, EF devolvería su Resuelta anterior y no la de la base.
         var detalles = await comunicacionesContext.DetallesSugerenciaGestionCorreo
+            .AsNoTracking()
             .Where(d => sugerenciaGestionIds.Contains(d.SugerenciaGestionCorreoId))
             .ToListAsync(cancellationToken);
 

@@ -37,4 +37,11 @@ public interface IComunicacionesQueryContext
     /// </para>
     /// </summary>
     Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Como <see cref="EnInstantaneaDeLecturaAsync{T}"/>, pero sin aceptar una foto más débil: con una transacción ambiente por
+    /// debajo de REPEATABLE READ, o con un <c>TransactionScope</c>, falla cerrado con <see cref="InvalidOperationException"/>
+    /// sin leer nada. Es la que usa quien decide la visibilidad y lee después («Qué hay que hacer», GD-21).
+    /// </summary>
+    Task<T> EnInstantaneaDeLecturaEstrictaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default);
 }

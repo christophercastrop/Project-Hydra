@@ -56,7 +56,7 @@ public class IntencionConversacionTests
         resultado.EsFallido.Should().BeTrue();
         unidad.VecesGuardado.Should().Be(0);
         intenciones.Intencion.ConfirmadaPorPersona.Should().BeFalse();
-        (await new ObtenerIntencionConversacionQueryHandler(conversaciones, intenciones, alcance).Handle(new(conversacion.Id), default)).Should().BeNull();
+        (await new ObtenerIntencionConversacionQueryHandler(conversaciones, Con(intenciones.Intencion), alcance).Handle(new(conversacion.Id), default)).Should().BeNull();
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public class IntencionConversacionTests
         var intencion = new IntencionConversacion(conversacion.Id, Guid.NewGuid(), IntencionCae.CoordinacionAcceso,
             ConfianzaIntencion.Alta, TipoEntidadIntencion.Trabajador, Guid.NewGuid());
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [empresaId], trabajadorIdsVisibles: []);
-        var resultado = await new ObtenerIntencionConversacionQueryHandler(conversaciones, new RepositorioFalso(intencion), alcance)
+        var resultado = await new ObtenerIntencionConversacionQueryHandler(conversaciones, Con(intencion), alcance)
             .Handle(new(conversacion.Id), default);
         resultado.Should().NotBeNull();
         resultado!.IntencionActual.Should().Be(IntencionCae.CoordinacionAcceso);
@@ -91,6 +91,9 @@ public class IntencionConversacionTests
         unidad.VecesGuardado.Should().Be(1);
         intenciones.Intencion.CambiadaPorPersona.Should().BeTrue();
     }
+
+    private static ComunicacionesQueryContextFalso Con(IntencionConversacion intencion) =>
+        new() { ListaIntencionesConversacion = { intencion } };
 
     private sealed class RepositorioFalso(IntencionConversacion intencion) : IIntencionConversacionRepository
     {

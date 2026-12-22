@@ -6,6 +6,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion
 using CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
@@ -18,6 +19,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
@@ -39,16 +41,19 @@ public class ObtenerQueHayQueHacerQueryTests
     private readonly Emisor _emisor;
     private readonly GestionesEnMemoria _gestiones = new();
     private readonly Invalidador _invalidador;
+    private readonly SesionDePrueba _sesion;
 
     public ObtenerQueHayQueHacerQueryTests()
     {
         _emisor = new Emisor(_comunicaciones);
         _invalidador = new Invalidador(_comunicaciones);
+        _sesion = new SesionDePrueba(_comunicaciones);
     }
 
     private Task<IReadOnlyList<TareaPorHacerDto>?> Consultar(Guid? conversacionId = null, Guid? gestionId = null) =>
         new ObtenerQueHayQueHacerQueryHandler(
-                _emisor, _comunicaciones, _gestiones, new TenantFijo(), new SoloInboundFijo(false), _invalidador)
+                _emisor, _comunicaciones, _gestiones, new TenantFijo(), new SoloInboundFijo(false), _invalidador,
+                _sesion, _sesion)
             .Handle(new ObtenerQueHayQueHacerQuery(conversacionId, gestionId), CancellationToken.None);
 
     private async Task<IReadOnlyList<TareaPorHacerDto>> DelHilo(ConversacionDetalleDto hilo)
@@ -446,6 +451,8 @@ public class ObtenerQueHayQueHacerQueryTests
         servicios.AddTransient(typeof(IPipelineBehavior<,>), typeof(GuardaPorServicioBehavior<,>));
         servicios.AddSingleton<ICurrentUserService>(new UsuarioConPapel(papel));
         servicios.AddSingleton<IInvalidadorAlcance>(_invalidador);
+        servicios.AddSingleton<ISesionPrivilegiadaActual>(_sesion);
+        servicios.AddSingleton<ICoordenadaSesionPrivilegiada>(_sesion);
         servicios.AddSingleton<ITenantActual>(new TenantFijo());
         servicios.AddSingleton<ITenantSoloInbound>(new SoloInboundFijo(soloInbound));
         servicios.AddSingleton<ICriterioDeOutbound>(sp => new CriterioDeOutbound(sp));
@@ -493,6 +500,45 @@ public class ObtenerQueHayQueHacerQueryTests
         _emisor.Enviadas.Select(e => e.GetType()).Distinct().Should().HaveCount(5, "control: se componen las cinco consultas");
         _emisor.FueraDeInstantanea.Should().BeEmpty();
         _invalidador.DentroDeInstantanea.Should().Equal(true);
+        _sesion.Revalidaciones.Should().BeEmpty("sin Sesión Privilegiada seleccionada no hay nada que revalidar");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_una_Sesion_Privilegiada_seleccionada_solo_hay_lista_si_sigue_resolviendo(bool vigente)
+    {
+        _sesion.HaySeleccionada = true;
+        _sesion.Vigente = _ => vigente;
+        _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante)]);
+
+        var tareas = await Consultar(_emisor.Hilo.Id);
+
+        _sesion.Revalidaciones.Should().Equal([true], "se revalida una vez, dentro de la instantánea");
+        if (vigente)
+        {
+            tareas.Should().ContainSingle(t => t.Tipo == TipoTareaPorHacer.ContestarMensaje);
+        }
+        else
+        {
+            tareas.Should().BeNull();
+            _emisor.Enviadas.Should().BeEmpty("se cierra antes de componer nada");
+        }
+    }
+
+    [Fact]
+    public async Task Cada_intento_de_la_instantanea_revalida_la_Sesion_Privilegiada_y_descarta_la_cartera()
+    {
+        _comunicaciones.IntentosDeLaInstantaneaEstricta = 2;
+        _sesion.HaySeleccionada = true;
+        _sesion.Vigente = revalidacion => revalidacion == 1;
+        _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante)]);
+
+        var tareas = await Consultar(_emisor.Hilo.Id);
+
+        tareas.Should().BeNull("la sesión se revocó entre el primer intento y su repetición");
+        _sesion.Revalidaciones.Should().Equal(true, true);
+        _invalidador.DentroDeInstantanea.Should().Equal(true, true);
     }
 
     [Fact]
@@ -753,6 +799,30 @@ public class ObtenerQueHayQueHacerQueryTests
     {
         public List<bool> DentroDeInstantanea { get; } = [];
         public void Invalidar() => DentroDeInstantanea.Add(comunicaciones.DentroDeInstantanea);
+    }
+
+    /// <summary>Sin sesión seleccionada salvo que la prueba diga otra cosa. La memo falla: esta consulta no puede usarla.</summary>
+    private sealed class SesionDePrueba(ComunicacionesQueryContextFalso comunicaciones)
+        : ISesionPrivilegiadaActual, ICoordenadaSesionPrivilegiada
+    {
+        public bool HaySeleccionada { get; set; }
+
+        /// <summary>Si la sesión resuelve en la revalidación número n (la primera es la 1).</summary>
+        public Func<int, bool> Vigente { get; set; } = _ => true;
+
+        /// <summary>Una por revalidación: si se hizo dentro de la instantánea.</summary>
+        public List<bool> Revalidaciones { get; } = [];
+
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("La memo de la Sesión Privilegiada no decide esta lectura.");
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default)
+        {
+            Revalidaciones.Add(comunicaciones.DentroDeInstantanea);
+            return Task.FromResult<SesionPrivilegiadaActiva?>(Vigente(Revalidaciones.Count)
+                ? new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, null)
+                : null);
+        }
     }
 
     /// <summary>Sustituye las consultas de origen; con un handler real puesto, decide él.</summary>

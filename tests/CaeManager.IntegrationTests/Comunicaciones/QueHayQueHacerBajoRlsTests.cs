@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Comercial.LineaOutbound;
@@ -8,6 +9,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion
 using CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -16,9 +18,12 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -29,7 +34,9 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
+using SesionPrivilegiadaActual = CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual;
 
 namespace CaeManager.IntegrationTests.Comunicaciones;
 
@@ -44,7 +51,8 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 /// identificadores de los dos Tenants propietarios: lo ajeno solo lo excluyen RLS y los filtros de Tenant.
 ///
 /// Las dos pruebas de concurrencia escriben por otra conexión a mitad de la composición: nada de lo confirmado después de
-/// abrir la instantánea puede aparecer en la lista.
+/// abrir la instantánea puede aparecer en la lista. Y otras escriben antes de preguntar, sobre un contexto que ya había
+/// memoizado o rastreado el estado anterior: ahí decide lo que hay en la base.
 /// </summary>
 public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 {
@@ -173,13 +181,16 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task Completar_una_Gestion_entre_dos_paginas_no_hace_desaparecer_otra()
     {
+        var esperadas = new List<Guid> { _propio.GestionDelHiloId };
         using (AmbitoTenantExplicito.Establecer(_tenantSesion))
         {
             await using var siembra = ContextoPropietario();
             var origen = await siembra.Gestiones.SingleAsync(g => g.Id == _propio.GestionDelHiloId);
-            siembra.Gestiones.AddRange(Enumerable.Range(0, 100).Select(_ =>
-                new Gestion(origen.TrabajadorId, origen.CentroId, origen.TipoDocumentoId, _propio.MensajeId)));
+            var otras = Enumerable.Range(0, 100).Select(_ =>
+                new Gestion(origen.TrabajadorId, origen.CentroId, origen.TipoDocumentoId, _propio.MensajeId)).ToList();
+            siembra.Gestiones.AddRange(otras);
             await siembra.SaveChangesAsync();
+            esperadas.AddRange(otras.Select(g => g.Id));
         }
 
         var completada = false;
@@ -198,7 +209,186 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
             runtime, ConCartera(_propio), new(ConversacionId: _propio.ConversacionId), CompletarLaPrimeraAsync);
 
         completada.Should().BeTrue();
-        tareas!.Count(t => t.Tipo == TipoTareaPorHacer.CompletarGestion).Should().Be(101);
+        tareas!.Where(t => t.Tipo == TipoTareaPorHacer.CompletarGestion).Select(t => t.Fuente.Id)
+            .Should().BeEquivalentTo(esperadas, "cada Gestión sale una vez: ninguna se pierde ni se repite entre páginas");
+    }
+
+    [Fact]
+    public async Task Dentro_de_una_transaccion_READ_COMMITTED_falla_cerrado()
+    {
+        await using var runtime = ContextoRuntime();
+        await using var ambiente = await runtime.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        var preguntar = () => PreguntarAsync(runtime, ConCartera(_propio), new(ConversacionId: _propio.ConversacionId));
+
+        await preguntar.Should().ThrowAsync<InvalidOperationException>().WithMessage("*REPEATABLE READ*");
+    }
+
+    [Fact]
+    public async Task La_cartera_revocada_despues_de_memoizarla_ya_no_abre_el_hilo()
+    {
+        var gestorCae = Guid.NewGuid();
+        Guid carteraId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var ahora = DateTime.UtcNow;
+            var raiz = AsignacionOperacion.Raiz(_tenantSesion, ServicioCae.Outbound, ahora.AddDays(-2), ahora);
+            var cartera = AsignacionCartera.Interna(raiz, gestorCae, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora);
+            siembra.AsignacionesOperacion.Add(raiz);
+            siembra.AsignacionesCartera.Add(cartera);
+            await siembra.SaveChangesAsync();
+            carteraId = cartera.Id;
+        }
+        var usuario = new CurrentUserServiceFalso(gestorCae, "GestorCae", tenantOrigenId: _tenantSesion);
+        await using var runtime = ContextoRuntimeDe(usuario, new SinClienteActivo());
+        var alcance = new AlcanceDatosService(
+            runtime, usuario, new TenantActualDeLaPeticion(_tenantSesion), new SesionPrivilegiadaAusente());
+        var consulta = new ObtenerQueHayQueHacerQuery(ConversacionId: _propio.ConversacionId);
+        (await PreguntarAsync(runtime, alcance, consulta, invalidador: alcance))
+            .Should().NotBeNull("control: con la Asignación de Cartera vigente el hilo es visible");
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            (await otra.AsignacionesCartera.SingleAsync(c => c.Id == carteraId))
+                .Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        }
+
+        (await PreguntarAsync(runtime, alcance, consulta, invalidador: new SinMemoDeAlcance()))
+            .Should().NotBeNull("control: sin descartar la memo, el alcance sigue concediendo el hilo");
+        var invalidador = new InvalidadorObservado(runtime, alcance);
+        (await PreguntarAsync(runtime, alcance, consulta, invalidador: invalidador)).Should().BeNull();
+        invalidador.Aislamientos.Should().Equal([IsolationLevel.RepeatableRead], "se descarta dentro de la instantánea");
+    }
+
+    [Fact]
+    public async Task Una_Sesion_Privilegiada_vigente_lee_la_lista_del_Tenant_objetivo()
+    {
+        var (tecnico, _, sesionId) = await AbrirSesionPrivilegiadaAsync();
+        var seleccion = new SesionSeleccionada(_tenantSesion, sesionId);
+        await using var runtime = ContextoRuntimeDe(tecnico, seleccion);
+        var sesion = new SesionPrivilegiadaActual(runtime, seleccion, tecnico);
+        var alcance = new AlcanceDatosService(runtime, tecnico, new TenantActualDeLaPeticion(_tenantSesion), sesion);
+
+        var tareas = await PreguntarAsync(
+            runtime, alcance, new(ConversacionId: _propio.ConversacionId), invalidador: alcance, sesion: sesion);
+
+        tareas.Should().NotBeNull();
+        tareas!.Where(t => t.Tipo == TipoTareaPorHacer.CompletarGestion).Select(t => t.Fuente.Id)
+            .Should().Equal(_propio.GestionDelHiloId);
+        (await PreguntarAsync(runtime, alcance, new(ConversacionId: _ajeno.ConversacionId), invalidador: alcance, sesion: sesion))
+            .Should().BeNull("la sesión solo alcanza su Tenant objetivo");
+    }
+
+    [Fact]
+    public async Task Revocada_la_concesion_la_Sesion_Privilegiada_memoizada_ya_no_da_la_lista()
+    {
+        var (tecnico, concesionId, sesionId) = await AbrirSesionPrivilegiadaAsync();
+        var seleccion = new SesionSeleccionada(_tenantSesion, sesionId);
+        await using var runtime = ContextoRuntimeDe(tecnico, seleccion);
+        var sesion = new SesionPrivilegiadaActual(runtime, seleccion, tecnico);
+        var alcance = new AlcanceDatosService(runtime, tecnico, new TenantActualDeLaPeticion(_tenantSesion), sesion);
+        (await sesion.ObtenerAsync()).Should().NotBeNull("control: la sesión resuelve y queda memoizada");
+
+        await using (var otra = ContextoPropietario())
+        {
+            (await otra.ConcesionesPrivilegio.SingleAsync(c => c.Id == concesionId)).Revocar(DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        }
+
+        (await sesion.ObtenerAsync()).Should().NotBeNull("control: la memo todavía concede");
+        (await PreguntarAsync(
+            runtime, alcance, new(ConversacionId: _propio.ConversacionId), invalidador: alcance, sesion: sesion)).Should().BeNull();
+        (await PreguntarAsync(
+            runtime, alcance, new(GestionId: _propio.GestionDelHiloId), invalidador: alcance, sesion: sesion)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_propuesta_de_Gestion_ya_rastreada_y_resuelta_despues_no_vuelve_a_salir()
+    {
+        Guid detalleId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var sugerencia = new SugerenciaGestionCorreo(_propio.MensajeId, "Piden la formación de Elena Soto", 90);
+            detalleId = sugerencia.AgregarDetalle(_propio.TrabajadorId, null, 90, 40).Id;
+            siembra.SugerenciasGestionCorreo.Add(sugerencia);
+            await siembra.SaveChangesAsync();
+        }
+        await using var runtime = ContextoRuntime();
+        var rastreado = await runtime.DetallesSugerenciaGestionCorreo.SingleAsync(d => d.Id == detalleId);
+        var consulta = new ObtenerQueHayQueHacerQuery(ConversacionId: _propio.ConversacionId);
+        (await PreguntarAsync(runtime, ConCartera(_propio), consulta))
+            .Should().Contain(t => t.Tipo == TipoTareaPorHacer.RevisarGestionPropuesta, "control: está pendiente");
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            (await otra.DetallesSugerenciaGestionCorreo.SingleAsync(d => d.Id == detalleId)).Resolver(ResolucionSugerencia.Descartada);
+            await otra.SaveChangesAsync();
+        }
+
+        (await PreguntarAsync(runtime, ConCartera(_propio), consulta))
+            .Should().NotBeNull().And.NotContain(t => t.Tipo == TipoTareaPorHacer.RevisarGestionPropuesta);
+        rastreado.Resuelta.Should().BeFalse("control: el contexto conserva rastreado el valor anterior");
+    }
+
+    [Fact]
+    public async Task Una_intencion_ya_rastreada_y_confirmada_despues_decide_con_su_valor_de_la_base()
+    {
+        Guid conversacionId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var conversacion = new Conversacion("Entrada a Nave Norte", _propio.ClienteEmpresarialId);
+            siembra.Conversaciones.Add(conversacion);
+            await siembra.SaveChangesAsync();
+            var mensaje = new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo,
+                "obra@cliente.local", "<p>Queremos entrar</p>", DateTime.UtcNow.AddHours(-1));
+            siembra.Mensajes.Add(mensaje);
+            await siembra.SaveChangesAsync();
+            siembra.IntencionesConversacion.Add(new IntencionConversacion(
+                conversacion.Id, mensaje.Id, IntencionCae.CoordinacionAcceso, ConfianzaIntencion.Media));
+            await siembra.SaveChangesAsync();
+            conversacionId = conversacion.Id;
+        }
+        await using var runtime = ContextoRuntime();
+        var rastreada = await runtime.IntencionesConversacion.SingleAsync(i => i.ConversacionId == conversacionId);
+        var consulta = new ObtenerQueHayQueHacerQuery(ConversacionId: conversacionId);
+        (await PreguntarAsync(runtime, ConCartera(_propio), consulta))
+            .Should().NotBeNull().And.NotContain(t => t.Tipo == TipoTareaPorHacer.AnotarVisitaPedida, "control: sin confirmar y sin confianza alta");
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            (await otra.IntencionesConversacion.SingleAsync(i => i.ConversacionId == conversacionId))
+                .Confirmar(IntencionCae.CoordinacionAcceso);
+            await otra.SaveChangesAsync();
+        }
+
+        (await PreguntarAsync(runtime, ConCartera(_propio), consulta))
+            .Should().Contain(t => t.Tipo == TipoTareaPorHacer.AnotarVisitaPedida);
+        rastreada.ConfirmadaPorPersona.Should().BeFalse("control: el contexto conserva rastreado el valor anterior");
+    }
+
+    /// <summary>Una Sesión Privilegiada de lectura sobre el Tenant propietario de la sesión, abierta por un Actor de Plataforma.</summary>
+    private async Task<(CurrentUserServiceFalso Tecnico, Guid ConcesionId, Guid SesionId)> AbrirSesionPrivilegiadaAsync()
+    {
+        var tecnicoId = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var concesion = ConcesionPrivilegio.SobreTenants(
+            tecnicoId, CapacidadPrivilegio.SoporteLectura, [_tenantSesion],
+            vigenciaDesde: ahora.AddMinutes(-10), vigenciaHasta: ahora.AddHours(4),
+            concedidaPorUsuarioId: tecnicoId, motivoConcesion: "Incidencia de prueba");
+        var sesion = SesionPrivilegiada.Abrir(
+            concesion, _tenantSesion, "Reproducir la incidencia", ahora.AddMinutes(-1), TimeSpan.FromHours(1));
+        await using var propietario = ContextoPropietario();
+        propietario.ConcesionesPrivilegio.Add(concesion);
+        propietario.SesionesPrivilegiadas.Add(sesion);
+        await propietario.SaveChangesAsync();
+        return (new CurrentUserServiceFalso(tecnicoId, tenantOrigenId: Guid.NewGuid()), concesion.Id, sesion.Id);
     }
 
     private AlcanceDatosServiceFalso ConCartera(Bloque b) => new(
@@ -209,29 +399,36 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     private AlcanceDatosServiceFalso SinCartera(Bloque b) => new(
         clienteIds: [b.ClienteEmpresarialId, _ajeno.ClienteEmpresarialId], centroIds: [], trabajadorIds: []);
 
-    private static ObtenerGestionesQueryHandler Gestiones(CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance) =>
+    private static ObtenerGestionesQueryHandler Gestiones(CaeManagerDbContext contexto, IAlcanceDatosService alcance) =>
         new(contexto, contexto, contexto, contexto, alcance);
 
     private Task<IReadOnlyList<TareaPorHacerDto>?> PreguntarAsync(
-        CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, ObtenerQueHayQueHacerQuery consulta,
-        Func<Task>? trasCadaPaginaDeGestiones = null) =>
+        CaeManagerDbContext contexto, IAlcanceDatosService alcance, ObtenerQueHayQueHacerQuery consulta,
+        Func<Task>? trasCadaPaginaDeGestiones = null, IInvalidadorAlcance? invalidador = null,
+        SesionPrivilegiadaActual? sesion = null) =>
         new ObtenerQueHayQueHacerQueryHandler(
                 new EmisorSobrePostgres(contexto, alcance, trasCadaPaginaDeGestiones), contexto, contexto,
                 new TenantActualDeLaPeticion(_tenantSesion), new TenantSoloInboundService(contexto, TimeProvider.System),
-                new SinMemoDeAlcance())
+                invalidador ?? new SinMemoDeAlcance(),
+                sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
+                sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente())
             .Handle(consulta, CancellationToken.None);
 
-    private CaeManagerDbContext ContextoRuntime(params IInterceptor[] interceptores)
+    private CaeManagerDbContext ContextoRuntime(params IInterceptor[] interceptores) =>
+        ContextoRuntimeDe(
+            new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenantSesion), new SinClienteActivo(), interceptores);
+
+    private CaeManagerDbContext ContextoRuntimeDe(
+        ICurrentUserService usuario, IClienteActivoSeleccionado seleccion, params IInterceptor[] interceptores)
     {
         var tenantDeLaPeticion = new TenantActualDeLaPeticion(_tenantSesion);
-        var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenantSesion);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             // Con reintentos, como producción: la instantánea se abre dentro de la estrategia de ejecución.
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql => npgsql.EnableRetryOnFailure())
             .AddInterceptors(interceptores)
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenantDeLaPeticion),
-                new TenantRlsConnectionInterceptor(tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
+                new TenantRlsConnectionInterceptor(tenantDeLaPeticion, seleccion, usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantDeLaPeticion);
     }
@@ -288,7 +485,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 
     /// <summary>Las consultas de origen de verdad, sobre el mismo contexto y el mismo alcance.</summary>
     private sealed class EmisorSobrePostgres(
-        CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, Func<Task>? trasCadaPaginaDeGestiones) : ISender
+        CaeManagerDbContext contexto, IAlcanceDatosService alcance, Func<Task>? trasCadaPaginaDeGestiones) : ISender
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -304,7 +501,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
                 ObtenerDocumentacionVisitaQuery q => await new ObtenerDocumentacionVisitaQueryHandler(
                     contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance).Handle(q, cancellationToken),
                 ObtenerIntencionConversacionQuery q => await new ObtenerIntencionConversacionQueryHandler(
-                    new ConversacionRepository(contexto), new IntencionConversacionRepository(contexto), alcance)
+                    new ConversacionRepository(contexto), contexto, alcance)
                     .Handle(q, cancellationToken),
                 ObtenerCanalesGestionDeCentroQuery q => await new ObtenerCanalesGestionDeCentroQueryHandler(
                     contexto, contexto, alcance).Handle(q, cancellationToken),
@@ -329,6 +526,18 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     {
         public void Invalidar()
         {
+        }
+    }
+
+    /// <summary>Descarta la memo real y anota en qué transacción del contexto se hizo; null, fuera de ninguna.</summary>
+    private sealed class InvalidadorObservado(CaeManagerDbContext contexto, IInvalidadorAlcance real) : IInvalidadorAlcance
+    {
+        public List<IsolationLevel?> Aislamientos { get; } = [];
+
+        public void Invalidar()
+        {
+            Aislamientos.Add(contexto.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel);
+            real.Invalidar();
         }
     }
 
@@ -366,6 +575,13 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     private sealed class TenantActualDeLaPeticion(Guid tenantDeLaSesion) : ITenantActual
     {
         public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual ?? tenantDeLaSesion;
+    }
+
+    private sealed class SesionSeleccionada(Guid tenantObjetivoId, Guid sesionId) : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => tenantObjetivoId;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => sesionId;
     }
 
     private sealed class SinClienteActivo : IClienteActivoSeleccionado

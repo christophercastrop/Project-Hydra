@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
 
@@ -19,7 +20,7 @@ public record IntencionConversacionDto(IntencionCae IntencionActual, IntencionCa
 public record ObtenerIntencionConversacionQuery(Guid ConversacionId) : IRequest<IntencionConversacionDto?>;
 
 public class ObtenerIntencionConversacionQueryHandler(
-    IConversacionRepository conversaciones, IIntencionConversacionRepository intenciones, IAlcanceDatosService alcanceDatos)
+    IConversacionRepository conversaciones, IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerIntencionConversacionQuery, IntencionConversacionDto?>
 {
     public async Task<IntencionConversacionDto?> Handle(ObtenerIntencionConversacionQuery request, CancellationToken cancellationToken)
@@ -28,7 +29,11 @@ public class ObtenerIntencionConversacionQueryHandler(
         // ClienteId es deuda terminológica del ancla a la Empresa en posición de Cliente empresarial.
         if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId,
             conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken)) return null;
-        var intencion = await intenciones.ObtenerPorConversacionIdAsync(request.ConversacionId, cancellationToken);
+        // Sin seguimiento, y no por el repositorio de los Commands: si el circuito ya la tiene rastreada, EF devolvería la
+        // confirmación anterior y no la de la base.
+        var intencion = await comunicacionesContext.IntencionesConversacion
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.ConversacionId == request.ConversacionId, cancellationToken);
         if (intencion is null) return null;
         var entidadVisible = intencion.EntidadPropuestaId is { } entidadId && intencion.TipoEntidadPropuesta switch
         {
