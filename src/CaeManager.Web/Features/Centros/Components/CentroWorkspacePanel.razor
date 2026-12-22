@@ -1284,7 +1284,10 @@ else
     private bool _mostrarSelectorManualProveedor;
     private (string Id, string? Nombre, bool Selector, IReadOnlyList<OpcionBuscable> Opciones) _proveedorDePartida = (string.Empty, null, false, []);
     private bool _proveedorPuestoPorLaUrl;
-    private int _aperturaCanal;
+    /// <summary>Manda la última decisión: abrir el formulario, vaciar la dirección, elegir a mano o pedir otra identificación deja obsoletas las anteriores.</summary>
+    private int _decisionProveedor;
+    private Task _consultaProveedor = Task.CompletedTask;
+    private string _urlIdentificandose = string.Empty;
     private string? _mensajeResolucionProveedor;
     private IReadOnlyList<OpcionBuscable> _opcionesSelectorProveedor = [];
     private IReadOnlyList<OpcionBuscable> _catalogoProveedorOpciones = [];
@@ -2022,8 +2025,14 @@ else
     /// </summary>
     private async Task ResolverProveedorPorUrlAsync()
     {
+        // Salir otra vez del campo sin cambiar la dirección no es otra decisión.
+        if (_resolviendoProveedor && _urlAccesoEdicion == _urlIdentificandose)
+            return;
+
+        var decision = ++_decisionProveedor;
         if (string.IsNullOrWhiteSpace(_urlAccesoEdicion))
         {
+            _resolviendoProveedor = false;
             _mensajeResolucionProveedor = null;
             // Con la dirección oculta, el campo vacío conserva la guardada: su plataforma vuelve con ella, o la última elegida a mano.
             if (_urlAccesoOcultaEdicion && _proveedorPuestoPorLaUrl)
@@ -2034,14 +2043,16 @@ else
             return;
         }
 
-        var (url, apertura) = (_urlAccesoEdicion, _aperturaCanal);
+        var url = _urlIdentificandose = _urlAccesoEdicion;
         _resolviendoProveedor = true;
         try
         {
-            var candidatos = await ResolucionProveedor.ResolverPorUrlAsync(url);
+            var consulta = ConsultarTrasLaAnteriorAsync(_consultaProveedor);
+            _consultaProveedor = consulta;
+            var candidatos = await consulta;
 
-            // Llega tarde: se abrió otro formulario, o el campo ya dice otra cosa y al salir de él se vuelve a resolver.
-            if (apertura != _aperturaCanal || _urlAccesoEdicion != url)
+            // Llega tarde: hubo otra decisión, o el campo ya dice otra cosa y al salir de él se vuelve a resolver.
+            if (decision != _decisionProveedor || _urlAccesoEdicion != url)
                 return;
 
             _proveedorPuestoPorLaUrl = true;
@@ -2069,21 +2080,31 @@ else
         }
         finally
         {
-            if (apertura == _aperturaCanal)
+            if (decision == _decisionProveedor)
                 _resolviendoProveedor = false;
+        }
+
+        // De una en una: comparten el contexto de datos del circuito, que no admite dos consultas a la vez.
+        async Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> ConsultarTrasLaAnteriorAsync(Task anterior)
+        {
+            await anterior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            return decision == _decisionProveedor ? await ResolucionProveedor.ResolverPorUrlAsync(url) : [];
         }
     }
 
     private void ElegirProveedorAMano(string id)
     {
+        _decisionProveedor++;
+        _resolviendoProveedor = false;
         _proveedorPlataformaCaeIdEdicion = id;
-        _proveedorDePartida = (id, _proveedorNombreDetectadoEdicion, true, _opcionesSelectorProveedor);
+        // Con todo el catálogo: las opciones de ahora pueden ser solo las candidatas de una dirección que luego se descarte.
+        _proveedorDePartida = (id, null, true, _catalogoProveedorOpciones);
         _proveedorPuestoPorLaUrl = false;
     }
 
     private void AbrirNuevoCanal()
     {
-        _aperturaCanal++;
+        _decisionProveedor++;
         _resolviendoProveedor = false;
         _proveedorPuestoPorLaUrl = false;
         _canalIdEditando = null;
@@ -2112,7 +2133,7 @@ else
 
     private async Task AbrirEditarCanal(CanalGestionResumenDto canal)
     {
-        var apertura = ++_aperturaCanal;
+        _decisionProveedor++;
         _resolviendoProveedor = false;
         _canalIdEditando = canal.Id;
         _versionCanalEditando = canal.Version;
@@ -2129,6 +2150,7 @@ else
         _nombreContactoEdicion = canal.NombreContacto ?? string.Empty;
         _notasCanalEdicion = canal.Notas ?? string.Empty;
         _mensajeErrorCanal = null;
+        _opcionesSelectorProveedor = _catalogoProveedorOpciones;
 
         if (canal.ProveedorPlataformaCaeId is { } proveedorId)
         {
@@ -2144,7 +2166,6 @@ else
             // la URL ya guardada antes de pedir selección manual.
             _proveedorPlataformaCaeIdEdicion = string.Empty;
             _mostrarSelectorManualProveedor = true;
-            _opcionesSelectorProveedor = _catalogoProveedorOpciones;
             _mensajeResolucionProveedor = "Este acceso no tiene una plataforma resuelta — elígela de la lista.";
         }
 
@@ -2159,8 +2180,11 @@ else
         // durante la espera, y lo que se teclee mientras tanto sí es un cambio.
         if (canal.Tipo == TipoCanalGestion.Plataforma && canal.ProveedorPlataformaCaeId is null)
         {
-            await ResolverProveedorPorUrlAsync();
-            if (apertura != _aperturaCanal)
+            var identificacion = ResolverProveedorPorUrlAsync();
+            var decision = _decisionProveedor;
+            await identificacion;
+            // Hubo otra decisión de quien edita, o se abrió otro formulario: el valor de partida no lo pone esta identificación.
+            if (decision != _decisionProveedor)
                 return;
             alAbrir[IndiceProveedorEnValoresCanal] = _proveedorPlataformaCaeIdEdicion;
             _instantaneaCanal.Fijar(alAbrir);
