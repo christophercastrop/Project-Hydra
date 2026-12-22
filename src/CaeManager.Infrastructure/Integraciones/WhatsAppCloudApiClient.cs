@@ -256,7 +256,8 @@ public class WhatsAppCloudApiClient(
                     "Integraciones.WhatsApp.ErrorEnvio", "Meta no devolvió el identificador del mensaje enviado."))
                 : Result.Exito(wamid);
         }
-        catch (HttpRequestException ex)
+        // Con un tiempo agotado no se sabe si Meta aceptó el mensaje.
+        catch (Exception ex) when (ex is HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
@@ -376,7 +377,7 @@ public class WhatsAppCloudApiClient(
             return Result.Exito(new MediaDescargadoWhatsAppDto(
                 destino.ToArray(), tipoContenido ?? "application/octet-stream"));
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Fallo de red al descargar el adjunto {MediaId} de Meta. {Diagnostico}",
                 mediaId, DiagnosticoExcepcion.Describir(ex));
