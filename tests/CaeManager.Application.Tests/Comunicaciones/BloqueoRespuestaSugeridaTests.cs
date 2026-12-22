@@ -109,7 +109,7 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo) =>
         new MigrarConversacionACorreoCommandHandler(
                 _conversaciones, _comunicaciones, _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear())
+                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(), new DescarteCambiosPendientesFalso())
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, "ana@contrata.test", cuerpo), CancellationToken.None);
 
     private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo) =>

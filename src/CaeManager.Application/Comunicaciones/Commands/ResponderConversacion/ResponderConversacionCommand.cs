@@ -54,12 +54,12 @@ public class ResponderConversacionCommandValidator : AbstractValidator<Responder
 /// sembrados por <c>ComunicacionesDatosPruebaSeeder</c>, nunca producción).
 ///
 /// Envío real y registro local son dos pasos que no comparten transacción
-/// (auditoría módulo 6): si Graph acepta el envío y el SaveChangesAsync
-/// posterior falla, el mensaje YA salió de verdad hacia el cliente. Devolver
-/// un fallo aquí invitaría a reintentar — y un reintento volvería a
-/// enviarlo, esta vez sí duplicado. Por eso ese caso concreto se admite como
-/// éxito (con un diagnóstico sin datos personales en el log, para que se note y se
-/// reconcilie) en vez de arriesgar un envío real duplicado.
+/// (auditoría módulo 6): en cuanto Graph acepta el envío, el mensaje YA salió
+/// de verdad hacia el destinatario. Devolver un fallo a partir de ahí
+/// invitaría a reintentar — y un reintento volvería a enviarlo, esta vez sí
+/// duplicado. Por eso lo registra <see cref="RegistroEnvioAceptado"/>, que
+/// reintenta sobre la conversación releída y no devuelve error, y un adjunto
+/// que no se puede guardar se traza sin perder el mensaje.
 ///
 /// Quién puede y con qué datos lo decide <see cref="PuertaEnvioConversacion"/>
 /// con lo guardado, al empezar y otra vez justo antes de llamar a Graph.
@@ -104,9 +104,6 @@ public class ResponderConversacionCommandHandler(
             return Result.Fallo(origen.Error);
         var sugerencia = origen.Valor;
 
-        Mensaje mensajeCreado;
-        var huboEnvioReal = false;
-
         if (conversacion.ConexionIntegracionId is { } conexionId)
         {
             var envioResultado = await EnviarPorGraphAsync(
@@ -114,76 +111,111 @@ public class ResponderConversacionCommandHandler(
                 contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega, cancellationToken);
             if (envioResultado.EsFallido)
                 return Result.Fallo(envioResultado.Error);
-            mensajeCreado = envioResultado.Valor.Mensaje;
-            huboEnvioReal = true;
-            OrigenContenidoEnvio.TrazarEnvioAceptado(
-                logger, "Microsoft 365", conversacion.Id, envioResultado.Valor.MensajeExternoId, sugerencia);
+            var (remitente, mensajeExternoId) = envioResultado.Valor;
+            OrigenContenidoEnvio.TrazarEnvioAceptado(logger, "Microsoft 365", conversacion.Id, mensajeExternoId, sugerencia);
+            await RegistrarAceptadoAsync(conversacion, remitente, request, sugerencia);
+            return Result.Exito();
         }
-        else if (opcionesRemitente.Value.PermitirRemitenteSimulado)
-        {
-            mensajeCreado = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteSimuladoEmail, request.CuerpoHtml);
-        }
-        else
+
+        if (!opcionesRemitente.Value.PermitirRemitenteSimulado)
         {
             return Result.Fallo(Error.Crear(
                 "Conversacion.SinBuzonConectado",
                 "Esta conversación no tiene un buzón de correo conectado — conecta un buzón de Microsoft 365 antes de responder."));
         }
 
-        OrigenContenidoEnvio.RegistrarEn(mensajeCreado, sugerencia);
+        // Remitente simulado: no sale nada, así que un fallo se devuelve y se puede repetir. Los adjuntos se guardan igual
+        // que en un envío real: "qué se adjuntó en este hilo" no depende de que hubiera buzón conectado.
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteSimuladoEmail, request.CuerpoHtml);
+        OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
+        foreach (var adjunto in request.Adjuntos ?? [])
+            Adjuntar(mensaje, adjunto, await AlmacenarAsync(adjunto, cancellationToken));
 
-        // Los adjuntos se guardan en el propio storage independientemente de
-        // si hubo envío real por Graph — el registro de "qué se adjuntó en
-        // este hilo" no debe depender de que hubiera buzón conectado (mismo
-        // criterio "sin regresión para las demos" del resto del handler).
-        if (request.Adjuntos is { Count: > 0 })
-            await GuardarAdjuntosAsync(mensajeCreado, request.Adjuntos, cancellationToken);
-
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex) when (huboEnvioReal)
-        {
-            logger.LogError(
-                "El mensaje se envió por Graph pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
-                request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
-            descarteCambios.DescartarCambiosPendientes();
-            return Result.Exito();
-        }
-
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }
 
-    private async Task GuardarAdjuntosAsync(
-        Mensaje mensaje, IReadOnlyList<AdjuntoParaEnviarDto> adjuntos, CancellationToken cancellationToken)
+    private async Task<string> AlmacenarAsync(AdjuntoParaEnviarDto adjunto, CancellationToken cancellationToken)
     {
-        foreach (var adjunto in adjuntos)
+        using var flujo = new MemoryStream(adjunto.Contenido);
+        return await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
+    }
+
+    private static void Adjuntar(Mensaje mensaje, AdjuntoParaEnviarDto adjunto, string archivoUrl) =>
+        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
+
+    /// <summary>
+    /// Los archivos se almacenan una sola vez y cada intento de registro los vuelve a adjuntar. El que falla se traza por su
+    /// posición, porque su nombre puede llevar datos personales, y no impide que consten el mensaje ni los demás.
+    /// </summary>
+    private async Task RegistrarAceptadoAsync(
+        Conversacion conversacion, string remitente, ResponderConversacionCommand request, RespuestaSugerida? sugerencia)
+    {
+        var almacenados = new List<(int Posicion, AdjuntoParaEnviarDto Adjunto, string ArchivoUrl)>();
+        var recibidos = request.Adjuntos ?? [];
+        for (var i = 0; i < recibidos.Count; i++)
         {
-            using var flujo = new MemoryStream(adjunto.Contenido);
-            var archivoUrl = await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
-            mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
+            var (posicion, adjunto) = (i + 1, recibidos[i]);
+            await SinPerderElMensajeAsync(posicion, async () =>
+                almacenados.Add((posicion, adjunto, await AlmacenarAsync(adjunto, CancellationToken.None))));
+        }
+
+        // Sent Items no está en el recurso vigilado por la suscripción (solo
+        // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así
+        // que no necesita MensajeExternoId para idempotencia. El Id que da Graph
+        // (solo la respuesta con marca) va a la traza de origen.
+        await RegistroEnvioAceptado.RegistrarAsync(
+            repositorio, comunicaciones, unitOfWork, descarteCambios, logger, "Graph", conversacion, mensajeExternoId: null,
+            async (destino, aceptadoEnUtc) =>
+            {
+                var mensaje = destino.AgregarMensaje(
+                    DireccionMensaje.Saliente, destino.Canal, remitente, request.CuerpoHtml, aceptadoEnUtc);
+                OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
+                foreach (var (posicion, adjunto, archivoUrl) in almacenados)
+                    await SinPerderElMensajeAsync(posicion, () =>
+                    {
+                        Adjuntar(mensaje, adjunto, archivoUrl);
+                        return Task.CompletedTask;
+                    });
+                return mensaje;
+            });
+
+        async Task SinPerderElMensajeAsync(int posicion, Func<Task> guardar)
+        {
+            try
+            {
+                await guardar();
+            }
+#pragma warning disable CA1031 // El mensaje ya salió: que falle un adjunto no puede dejarlo sin registrar.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                logger.LogError(
+                    "El mensaje se envió por Graph pero su adjunto número {Posicion} no se pudo guardar en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
+                    posicion, request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
+            }
         }
     }
 
-    private async Task<Result<(Mensaje Mensaje, string? MensajeExternoId)>> EnviarPorGraphAsync(
+    /// <summary>Con el envío aceptado, la dirección del buzón por el que salió y el identificador de Graph, si lo da.</summary>
+    private async Task<Result<(string Remitente, string? MensajeExternoId)>> EnviarPorGraphAsync(
         Conversacion conversacion, Guid conexionId, string cuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos,
         PropuestaRecordatorioConversacion? recordatorio, bool contenidoIaRevisada, CancellationToken cancellationToken)
     {
         var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId, cancellationToken);
         if (conexion is null || conexion.Estado != EstadoConexionIntegracion.Habilitada)
-            return Result.Fallo<(Mensaje, string?)>(PuertaEnvioConversacion.BuzonNoDisponible);
+            return Result.Fallo<(string, string?)>(PuertaEnvioConversacion.BuzonNoDisponible);
 
         // Sin la identidad del buzón verificada no se sabe qué buzón responde hoy a su dirección: no sale nada.
         if (!conexion.OperativaVerificada(DateTime.UtcNow))
-            return Result.Fallo<(Mensaje, string?)>(ErroresBuzonSinVerificar.Crear());
+            return Result.Fallo<(string, string?)>(ErroresBuzonSinVerificar.Crear());
 
         // Solo entrantes de correo: el hilo puede tener también los de una conversación de WhatsApp que se vinculó a él, y su
         // identificador no es de Graph. Es la definición con la que se propone el recordatorio y se anuncia su «Para».
         // Desempate por Id con el orden de uuid de PostgreSQL: la vista de propuestas resuelve el «Para» en la base de datos.
         var ultimoMensajeEntrante = UltimoMensajeEntrante.Elegir(conversacion.Mensajes.AsQueryable().AQuienResponderia());
         if (ultimoMensajeEntrante is null)
-            return Result.Fallo<(Mensaje, string?)>(Error.Crear(
+            return Result.Fallo<(string, string?)>(Error.Crear(
                 "Conversacion.SinMensajeOrigen", "No hay ningún mensaje entrante al que responder en este hilo."));
 
         // Solo aquí: el remitente simulado de las demos no saca nada del sistema. El destinatario
@@ -193,7 +225,7 @@ public class ResponderConversacionCommandHandler(
 
         var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (accessTokenResultado.EsFallido)
-            return Result.Fallo<(Mensaje, string?)>(accessTokenResultado.Error);
+            return Result.Fallo<(string, string?)>(accessTokenResultado.Error);
 
         // Puerta justo antes de enviar: la conversación y el buzón se releen de la base, lo cargado antes puede estar obsoleto.
         Error? motivo = null;
@@ -207,7 +239,7 @@ public class ResponderConversacionCommandHandler(
         }
 
         if (!await PuedeSalirAsync(cancellationToken))
-            return Result.Fallo<(Mensaje, string?)>(motivo!);
+            return Result.Fallo<(string, string?)>(motivo!);
 
         // La respuesta con marca son varias llamadas a Graph: la misma puerta otra vez justo antes del envío.
         var envioResultado = await graphClient.EnviarRespuestaAsync(
@@ -215,13 +247,8 @@ public class ResponderConversacionCommandHandler(
             contenidoIaRevisada: contenidoIaRevisada,
             puertaAntesDeEnviar: PuedeSalirAsync);
         if (envioResultado.EsFallido)
-            return Result.Fallo<(Mensaje, string?)>(motivo ?? envioResultado.Error);
+            return Result.Fallo<(string, string?)>(motivo ?? envioResultado.Error);
 
-        // Sent Items no está en el recurso vigilado por la suscripción (solo
-        // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así
-        // que no necesita MensajeExternoId para idempotencia. El Id que da Graph
-        // (solo la respuesta con marca) va a la traza de origen.
-        return Result.Exito<(Mensaje, string?)>(
-            (conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, conexion.BuzonEmail, cuerpoHtml), envioResultado.Valor));
+        return Result.Exito<(string, string?)>((conexion.BuzonEmail, envioResultado.Valor));
     }
 }

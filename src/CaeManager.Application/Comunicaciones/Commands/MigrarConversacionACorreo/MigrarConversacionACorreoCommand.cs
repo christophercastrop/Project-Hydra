@@ -52,6 +52,8 @@ public class MigrarConversacionACorreoCommandValidator : AbstractValidator<Migra
 /// Quién puede, que la ventana de WhatsApp haya cerrado y el Cliente empresarial con el que se elige el buzón los decide
 /// <see cref="PuertaEnvioConversacion"/> con lo guardado, al empezar y otra vez justo antes de llamar a Graph. Esa segunda
 /// vez comprueba también que el buzón elegido siga siendo de ese Cliente empresarial o general, y no uno personal.
+/// En cuanto Graph acepta el correo lo registra <see cref="RegistroEnvioAceptado"/>, que no devuelve error: repetir la
+/// migración lo enviaría otra vez.
 /// </summary>
 public class MigrarConversacionACorreoCommandHandler(
     IConversacionRepository conversacionRepositorio,
@@ -65,6 +67,7 @@ public class MigrarConversacionACorreoCommandHandler(
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
     MemoriasDeAutorizacion memorias,
+    IDescarteCambiosPendientes descarteCambios,
     ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
@@ -151,18 +154,40 @@ public class MigrarConversacionACorreoCommandHandler(
         if (envioResultado.EsFallido)
             return Result.Fallo(motivo ?? envioResultado.Error);
         // El correo ya salió: si el guardado falla después, este es el rastro de su origen.
-        OrigenContenidoEnvio.TrazarEnvioAceptado(
-            (ILogger?)logger ?? NullLogger.Instance, "Microsoft 365", conversacion.Id, envioResultado.Valor.MensajeExternoId, sugerencia);
+        var traza = (ILogger?)logger ?? NullLogger.Instance;
+        var (remitente, mensajeExternoId) = (conexion.BuzonEmail, envioResultado.Valor.MensajeExternoId);
+        OrigenContenidoEnvio.TrazarEnvioAceptado(traza, "Microsoft 365", conversacion.Id, mensajeExternoId, sugerencia);
 
-        var mensaje = conversacion.AgregarMensaje(
-            DireccionMensaje.Saliente, CanalConversacion.Correo, conexion.BuzonEmail, request.CuerpoHtml,
-            mensajeExternoId: envioResultado.Valor.MensajeExternoId);
-        OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-        var (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(
-            request.EmailDestino, conversacion.ClienteId, cancellationToken);
-        conversacion.AgregarParticipante(request.EmailDestino, RolParticipante.Para, tipoOrigen, entidadRelacionadaId);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await RegistroEnvioAceptado.RegistrarAsync(
+            conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, traza, "Graph", conversacion, mensajeExternoId,
+            async (destino, aceptadoEnUtc) =>
+            {
+                var (tipoOrigen, entidadRelacionadaId) = await ResolverParticipanteAsync(request.EmailDestino, destino, traza);
+                var mensaje = destino.AgregarMensaje(
+                    DireccionMensaje.Saliente, CanalConversacion.Correo, remitente, request.CuerpoHtml, aceptadoEnUtc, mensajeExternoId);
+                OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
+                destino.AgregarParticipante(request.EmailDestino, RolParticipante.Para, tipoOrigen, entidadRelacionadaId);
+                return mensaje;
+            });
         return Result.Exito();
+    }
+
+    /// <summary>Con el correo ya fuera, no saber de quién es la dirección no impide registrarlo: el participante queda sin identificar.</summary>
+    private async Task<(TipoParticipanteOrigen TipoOrigen, Guid? EntidadRelacionadaId)> ResolverParticipanteAsync(
+        string email, Conversacion conversacion, ILogger traza)
+    {
+        try
+        {
+            return await resolucionParticipante.ResolverAsync(email, conversacion.ClienteId, CancellationToken.None);
+        }
+#pragma warning disable CA1031 // El mensaje ya salió: que falle la identificación no puede dejarlo sin registrar.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            traza.LogWarning(
+                "No se pudo identificar al destinatario del correo enviado en la conversación {ConversacionId}. {Diagnostico}",
+                conversacion.Id, DiagnosticoExcepcion.Describir(ex));
+            return (TipoParticipanteOrigen.Desconocido, null);
+        }
     }
 }

@@ -31,7 +31,7 @@ public class MigrarConversacionACorreoCommandHandlerTests
         var accesoGraph = new AccesoGraphService(credencialRepositorio, _graphClient);
         return new MigrarConversacionACorreoCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graphClient, accesoGraph,
-            new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, MemoriasDePrueba.Crear());
+            new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, MemoriasDePrueba.Crear(), new DescarteCambiosPendientesFalso());
     }
 
     private ConexionIntegracion AgregarBuzonHabilitado(Guid? clienteId = null)
@@ -199,7 +199,7 @@ public class MigrarConversacionACorreoCommandHandlerTests
         var handler = new MigrarConversacionACorreoCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), _graphClient),
-            new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, MemoriasDePrueba.Crear());
+            new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, MemoriasDePrueba.Crear(), new DescarteCambiosPendientesFalso());
 
         var resultado = await handler.Handle(
             new MigrarConversacionACorreoCommand(conversacion.Id, "contacto@tenant.com", "<p>Seguimos por aquí.</p>"),

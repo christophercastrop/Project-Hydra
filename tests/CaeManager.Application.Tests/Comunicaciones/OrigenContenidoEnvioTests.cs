@@ -137,7 +137,7 @@ public class OrigenContenidoEnvioTests
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo, Guid? respuestaSugeridaId = null) =>
         new MigrarConversacionACorreoCommandHandler(
                 _conversaciones, _comunicaciones, _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(),
+                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(), new DescarteCambiosPendientesFalso(),
                 new LoggerRecolector<MigrarConversacionACorreoCommandHandler>(_trazas))
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, Ana, cuerpo, respuestaSugeridaId), CancellationToken.None);
 
