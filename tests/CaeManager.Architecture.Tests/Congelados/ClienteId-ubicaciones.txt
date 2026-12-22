@@ -76,7 +76,6 @@ src/CaeManager.Application/Comunicaciones/Commands/EnviarMensajeNuevo/EnviarMens
 src/CaeManager.Application/Comunicaciones/Commands/MigrarConversacionACorreo/MigrarConversacionACorreoCommand.cs :: ClienteId = 5
 src/CaeManager.Application/Comunicaciones/Commands/PedirPrioridadValidacion/PedirPrioridadValidacionCommand.cs :: ClienteId = 5
 src/CaeManager.Application/Comunicaciones/Commands/VincularConversacion/VincularConversacionCommand.cs :: ClienteId = 2
-src/CaeManager.Application/Comunicaciones/Commands/VincularConversacion/VincularConversacionCommand.cs :: clienteId = 2
 src/CaeManager.Application/Comunicaciones/ConversacionesVisibles.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Deteccion/ClasificacionRuidoMensajeService.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Deteccion/ClasificacionRuidoMensajeService.cs :: clienteId = 7

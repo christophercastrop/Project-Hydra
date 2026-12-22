@@ -12,6 +12,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -192,7 +193,9 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
         var resultado = await EnviarAsync(new VincularConversacionCommand(_whatsAppId, otroDestino.Id), segundo, CarteraDeDos);
 
-        await DebeSerConflictoAsync(segundo, resultado, antes);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        await DebeQuedarSinEscribirAsync(segundo, antes);
     }
 
     [Fact]
@@ -279,30 +282,72 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     }
 
     /// <summary>
-    /// Otra persona responde: el proveedor ya aceptó el mensaje y falta registrarlo. Resolver el recordatorio entre medias no
-    /// cambia la conversación, así que ese registro no puede chocar.
+    /// Otra persona responde: el proveedor ya aceptó el mensaje y falta registrarlo. Un Command que entre medias no cambia la
+    /// fila de la conversación, porque escribe en otra tabla, no puede hacer que ese registro choque.
     /// </summary>
     [Theory]
     [InlineData(Descartar)]
     [InlineData(Restaurar)]
-    public async Task Resolver_el_recordatorio_no_impide_registrar_una_respuesta_que_ya_salio(string comando)
+    [InlineData(AsignarElMismoCliente)]
+    [InlineData(CorregirElContacto)]
+    [InlineData(VincularCerradaOrigen)]
+    [InlineData(VincularCerradaDestino)]
+    public async Task Un_Command_que_no_cambia_la_conversacion_no_impide_registrar_una_respuesta_que_ya_salio(string comando)
     {
         await using var circuito = await AbrirAsync(comando);
+        var id = ConversacionQueCambia(comando);
         await using var respuesta = CrearContexto(_tenant);
-        var hilo = await respuesta.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == _conversacionId);
+        var hilo = await respuesta.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == id);
 
         (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
 
-        hilo.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "buzon@ejemplo.es", "Recibido");
-        respuesta.ChangeTracker.Entries<Conversacion>().Single(e => e.Entity.Id == _conversacionId).State
+        hilo.AgregarMensaje(DireccionMensaje.Saliente, hilo.Canal, "respuesta@ejemplo.es", "Recibido", DateTime.UtcNow.AddHours(1));
+        respuesta.ChangeTracker.Entries<Conversacion>().Single(e => e.Entity.Id == id).State
             .Should().Be(EntityState.Modified, "control: registrar la respuesta compara la versión de la conversación");
         await respuesta.SaveChangesAsync();
 
         await using var comprobacion = CrearContexto(_tenant);
-        (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == _conversacionId && m.Direccion == DireccionMensaje.Saliente))
-            .Should().Be(1);
+        (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == id && m.Direccion == DireccionMensaje.Saliente)).Should().Be(1);
     }
 
+    /// <summary>Comparar la versión marca la fila de la conversación, pero no la cambia: la auditoría no dice que alguien la modificó.</summary>
+    [Theory]
+    [InlineData(Descartar)]
+    [InlineData(CorregirElContacto)]
+    [InlineData(VincularCerradaOrigen)]
+    public async Task Comparar_la_version_no_deja_una_modificacion_de_la_conversacion_en_la_auditoria(string comando)
+    {
+        await using var circuito = await AbrirAsync(comando, new AuditoriaInterceptor(Doble.De<IActorAuditoria>(ActorAuditoria.SinResolver)));
+
+        (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        var auditadas = await comprobacion.RegistrosAuditoria.IgnoreQueryFilters().Select(r => r.EntidadTipo).ToListAsync();
+        auditadas.Should().NotBeEmpty("control: lo que sí cambió se audita").And.NotContain(nameof(Conversacion));
+    }
+
+    /// <summary>
+    /// La prioridad ya está guardada y falla el guardado que confirma el aviso. Lo que quedó sin guardar no puede bloquear
+    /// los demás Commands del circuito.
+    /// </summary>
+    [Fact]
+    public async Task Si_falla_confirmar_el_aviso_de_prioridad_Critica_el_circuito_sigue_pudiendo_escribir()
+    {
+        var fallo = new FallaUnaVez(() => new InvalidOperationException("Fallo de la prueba"), intento: 2);
+        await using var circuito = await AbrirAsync(CambiarPrioridad, fallo);
+
+        (await EnviarAsync(new CambiarPrioridadConversacionCommand(_conversacionId, PrioridadConversacion.Critica), circuito, CarteraDeDos,
+            new AvisoQueLlega())).EsExitoso.Should().BeTrue();
+        fallo.Intentos.Should().Be(2, "control: el primer guardado escribe la prioridad y el segundo, el que confirma el aviso, falla");
+
+        (await EjecutarAsync(AsignarEjecutivo, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        var guardada = await comprobacion.Conversaciones.SingleAsync(c => c.Id == _conversacionId);
+        guardada.Prioridad.Should().Be(PrioridadConversacion.Critica);
+        guardada.AvisoCriticaPendienteId.Should().NotBeNull("el proceso de fondo lo reintenta");
+        guardada.EjecutivoAsignadoId.Should().NotBeNull();
+    }
     /// <summary>
     /// Comparar sin renovar vale para un guardado y hay que pedirlo. Marcar <c>Version</c> como modificada, sin más, la renueva:
     /// de eso depende que choquen dos decisiones sobre la misma Asignación de Cartera.
@@ -352,35 +397,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     }
 
     /// <summary>
-    /// Vincular mensajes antiguos, o repetir la vinculación de un origen ya vacío, no cambia la fila del destino: quien
-    /// respondió desde él y tiene el mensaje aceptado por el proveedor puede registrarlo.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Vincular_mensajes_antiguos_no_impide_registrar_una_respuesta_que_ya_salio(bool origenVacio)
-    {
-        await using var circuito = await AbrirAsync(VincularCerradaDestino);
-        if (origenVacio)
-            (await EjecutarAsync(VincularCerradaDestino, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
-        await using var respuesta = CrearContexto(_tenant);
-        var hilo = await respuesta.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == _conversacionId);
-
-        (await EjecutarAsync(VincularCerradaDestino, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
-
-        hilo.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "buzon@ejemplo.es", "Recibido");
-        respuesta.ChangeTracker.Entries<Conversacion>().Single(e => e.Entity.Id == _conversacionId).State
-            .Should().Be(EntityState.Modified, "control: registrar la respuesta compara la versión de la conversación");
-        await respuesta.SaveChangesAsync();
-
-        await using var comprobacion = CrearContexto(_tenant);
-        (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == _conversacionId && m.Direccion == DireccionMensaje.Saliente))
-            .Should().Be(1);
-    }
-
-    /// <summary>
-    /// El origen recibió antes mensajes antiguos de otra conversación, que no renuevan su versión. El circuito que lo tenía
-    /// cargado sin ellos se los lleva también al vincularlo.
+    /// El origen recibió antes mensajes antiguos de otra conversación, que no renuevan su versión. El circuito que tenía
+    /// cargadas las dos como estaban se los lleva también al vincularlo.
     /// </summary>
     [Fact]
     public async Task Vincular_un_origen_que_recibio_mensajes_antiguos_en_otro_circuito_los_traslada_todos()
@@ -395,7 +413,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             await siembra.SaveChangesAsync();
         }
 
-        (await circuito.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == _whatsAppId)).Mensajes.Should().ContainSingle();
+        foreach (var id in new[] { _whatsAppId, antigua.Id })
+            (await circuito.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == id)).Mensajes.Should().ContainSingle();
         await using (var otro = CrearContexto(_tenant))
             (await EnviarAsync(new VincularConversacionCommand(antigua.Id, _whatsAppId), otro, CarteraDeDos)).EsExitoso.Should().BeTrue();
 
@@ -435,7 +454,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         new ConversacionRepository(circuito).ExigirMismaVersionAlGuardar(hilo);
         (await circuito.SaveChangesAsync()).Should().Be(2, "control: la conversación y la acreditación que no se repite");
 
-        fallo.Fallos.Should().Be(1, "control: el primer intento falló");
+        fallo.Intentos.Should().Be(2, "control: el primer intento falló y el guardado se repitió");
         hilo.Version.Should().Be(inicial);
     }
 
@@ -459,12 +478,22 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         hilo.Version.Should().NotBe(inicial, "nadie ha pedido solo comparar en este guardado");
     }
 
-    private sealed class FallaUnaVez(Func<Exception> error) : SaveChangesInterceptor
+    private sealed class AvisoQueLlega : IContextoOperativoConversacionService
     {
-        public int Fallos { get; private set; }
+        public Task<OperacionDeConversacion?> ResolverAsync(
+            Guid propietarioTenantId, Guid? clienteEmpresarialId, Guid? empresaId, CancellationToken cancellationToken) =>
+            Task.FromResult<OperacionDeConversacion?>(new(Guid.NewGuid(), Guid.NewGuid()));
+
+        public Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class FallaUnaVez(Func<Exception> error, int intento = 1) : SaveChangesInterceptor
+    {
+        public int Intentos { get; private set; }
 
         public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
-            Fallos++ == 0 ? throw error() : result;
+            ++Intentos == intento ? throw error() : result;
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
@@ -479,7 +508,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     /// y su mensaje es más reciente. En los casos en que vincular no cambia ninguna fila, el de WhatsApp ya está Cerrado y su
     /// mensaje es anterior a la espera del de correo. El circuito devuelto los tiene cargados todos.
     /// </summary>
-    private async Task<CaeManagerDbContext> AbrirAsync(string comando)
+    private async Task<CaeManagerDbContext> AbrirAsync(string comando, params IInterceptor[] delante)
     {
         var ahora = DateTime.UtcNow;
         await using (var siembra = CrearContexto(_tenant))
@@ -505,7 +534,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             await siembra.SaveChangesAsync();
         }
 
-        var circuito = CrearContexto(_tenant);
+        var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, delante, []);
         (await circuito.Conversaciones.ToListAsync()).Should().HaveCount(2);
         await circuito.PropuestasRecordatorioConversacion.SingleAsync();
         return circuito;
@@ -539,7 +568,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             _ => throw new ArgumentOutOfRangeException(nameof(comando), comando, null)
         }, circuito, alcance);
 
-    private static async Task<Result> EnviarAsync(ICommand command, CaeManagerDbContext circuito, IAlcanceDatosService alcance)
+    private static async Task<Result> EnviarAsync(
+        ICommand command, CaeManagerDbContext circuito, IAlcanceDatosService alcance, IContextoOperativoConversacionService? contexto = null)
     {
         var servicios = new ServiceCollection();
         foreach (var registro in Aplicacion.Value)
@@ -551,7 +581,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton<IEventoConversacionRepository>(new EventoConversacionRepository(circuito));
         servicios.AddSingleton<IContactoWhatsAppRepository>(new ContactoWhatsAppRepository(circuito));
         servicios.AddSingleton(Doble.De<IDirectorioUsuariosService>());
-        servicios.AddSingleton(Doble.De<IContextoOperativoConversacionService>());
+        servicios.AddSingleton(contexto ?? Doble.De<IContextoOperativoConversacionService>());
         servicios.AddSingleton(alcance);
         servicios.AddSingleton(alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
         if (command is AsignarClienteConversacionCommand asignacion)
@@ -592,6 +622,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
         (await FotoAsync()).Should().Equal(antes);
     }
+
     /// <summary>Todo lo que estos Commands pueden escribir, leído de la base.</summary>
     private async Task<IReadOnlyList<string>> FotoAsync()
     {

@@ -22,7 +22,7 @@ public class CambiarPrioridadConversacionCommandValidator : AbstractValidator<Ca
 
 public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository repositorio,
     IAlcanceDatosService alcanceDatos, IContextoOperativoConversacionService contexto, IUnitOfWork unitOfWork,
-    ILogger<CambiarPrioridadConversacionCommandHandler> logger)
+    IDescarteCambiosPendientes descarteCambios, ILogger<CambiarPrioridadConversacionCommandHandler> logger)
     : IRequestHandler<CambiarPrioridadConversacionCommand, Result>
 {
     public async Task<Result> Handle(CambiarPrioridadConversacionCommand request, CancellationToken cancellationToken)
@@ -52,7 +52,10 @@ public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository 
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // La prioridad ya está guardada. El proceso de fondo reintenta el evento pendiente sin duplicar avisos.
+                // La prioridad ya está guardada. El proceso de fondo reintenta el evento pendiente sin duplicar avisos. Lo que
+                // no se guardó se descarta: es de este Command, porque al cargar no había nada pendiente, y dejarlo
+                // impediría cualquier otro cambio del circuito.
+                descarteCambios.DescartarCambiosPendientes();
                 logger.LogWarning(
                     "El aviso de prioridad Crítica {EventoId} queda pendiente de reintento. {Diagnostico}",
                     eventoId, DiagnosticoExcepcion.Describir(ex));

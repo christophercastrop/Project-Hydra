@@ -45,19 +45,20 @@ public class AsignarClienteConversacionCommandHandler(
 
         // Autoalimenta el catálogo teléfono→Cliente (leg 1 del enrutamiento
         // híbrido de WhatsApp): la siguiente conversación de este teléfono ya
-        // se enrutará directamente al gestor de cartera, sin triage.
+        // se enrutará directamente al gestor de cartera, sin triage. El contacto
+        // está en otra tabla, así que hay que pedir que se compare la versión del hilo.
         if (conversacion.Canal == CanalConversacion.WhatsApp && conversacion.TelefonoContacto is { } telefono)
         {
             var contacto = await contactoRepositorio.ObtenerPorTelefonoAsync(telefono, cancellationToken);
             if (contacto is null)
             {
                 contactoRepositorio.Agregar(new ContactoWhatsApp(telefono, cliente.Id));
-                conversacion.RegistrarCambioDeContactoWhatsApp();
+                conversacionRepositorio.ExigirMismaVersionAlGuardar(conversacion);
             }
             else if (contacto.ClienteId != cliente.Id)
             {
                 contacto.ReasignarCliente(cliente.Id);
-                conversacion.RegistrarCambioDeContactoWhatsApp();
+                conversacionRepositorio.ExigirMismaVersionAlGuardar(conversacion);
             }
         }
 

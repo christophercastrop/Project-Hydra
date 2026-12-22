@@ -40,8 +40,8 @@ public interface IConversacionRepository
 
     /// <summary>
     /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo
-    /// que se guarde esté en otra tabla. No renueva la <c>Version</c>, salvo que el guardado cambie también otro dato de su fila: quien la tenga cargada para registrar un mensaje que
-    /// ya ha salido no choca con este guardado.
+    /// que se guarde esté en otra tabla. No renueva la <c>Version</c>, salvo que el guardado cambie también otro dato de su
+    /// fila: quien la tenga cargada para registrar un mensaje que ya ha salido no choca con este guardado.
     /// </summary>
     void ExigirMismaVersionAlGuardar(Conversacion conversacion);
 

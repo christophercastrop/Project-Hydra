@@ -396,6 +396,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         // RegistrarAsignacion solo renueva la Version (para que asignar y eliminar choquen): no es un cambio del catálogo.
         [typeof(DelegacionEmpresa)] = [nameof(DelegacionEmpresa.Version)],
         [typeof(OficioEmpresa)] = [nameof(OficioEmpresa.Version)],
+        // ExigirMismaVersionAlGuardar marca la Version para compararla: la conversación no cambia, cambia otra tabla.
+        [typeof(Conversacion)] = [nameof(Conversacion.Version)],
     };
 
     /// <summary>
