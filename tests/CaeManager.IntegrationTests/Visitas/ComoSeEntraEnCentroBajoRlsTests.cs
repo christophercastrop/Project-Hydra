@@ -274,6 +274,28 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         ultima.Conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
     }
 
+    /// <summary>
+    /// De la misma sugerencia salió otra Visita, sin evento y ya eliminada: solo queda de ella el paquete que se adjuntó al crearla.
+    /// </summary>
+    [Fact]
+    public async Task Un_segundo_paquete_automatico_en_el_hilo_impide_atribuir()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo);
+        (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion!.AdjuntosEnviados.Should().NotBeNull("control: con uno se atribuye");
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            _propietario.Mensajes.Add(Envio(hilo, "paquete.zip", RemitentesSinEnvioReal.PaqueteAutomatico));
+            await _propietario.SaveChangesAsync();
+        }
+
+        var conversacion = (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion!;
+        conversacion.ConversacionId.Should().Be(hilo);
+        conversacion.AdjuntosEnviados.Should().BeNull();
+        conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
+    }
+
     [Fact]
     public async Task Una_Visita_eliminada_del_mismo_hilo_impide_atribuir_sus_envios_a_la_que_queda()
     {

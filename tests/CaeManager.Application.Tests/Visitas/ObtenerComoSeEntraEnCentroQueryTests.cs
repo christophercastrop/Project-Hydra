@@ -234,8 +234,11 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         resultado.UltimosHilos.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task De_la_ultima_Visita_salen_el_primer_entrante_y_solo_lo_que_salio_de_TALVEG_en_su_hilo()
+    /// <summary>El paquete automático usó antes otro buzón del mismo dominio reservado, y esos mensajes siguen guardados.</summary>
+    [Theory]
+    [InlineData(RemitentesSinEnvioReal.PaqueteAutomatico)]
+    [InlineData("anterior-automatico@sistema.local")]
+    public async Task De_la_ultima_Visita_salen_el_primer_entrante_y_solo_lo_que_salio_de_TALVEG_en_su_hilo(string buzonDelPaquete)
     {
         var centro = UnCentro();
         var otroHilo = new Conversacion("De otra cartera", Guid.NewGuid());
@@ -250,11 +253,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(2), "acuse.pdf", automatico: true);
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(3), "rebotado.pdf")
             .ActualizarEstadoEntrega(EstadoEntregaMensaje.Fallido);
-        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(4), "paquete.zip",
-            remitente: RemitentesSinEnvioReal.PaqueteAutomatico);
-        // El paquete automático usó antes otro buzón del mismo dominio reservado, y esos mensajes siguen guardados.
-        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(4), "paquete-antiguo.zip",
-            remitente: "anterior-automatico@sistema.local");
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(4), "paquete.zip", remitente: buzonDelPaquete);
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(5), "simulado.pdf", remitente: RemitentesSinEnvioReal.Simulado);
         var finDeLaVisita = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy().AddDays(-2));
         Mensaje(hilo, DireccionMensaje.Saliente, finDeLaVisita.AddMinutes(-1), "el-ultimo-dia.pdf");
@@ -345,15 +344,23 @@ public class ObtenerComoSeEntraEnCentroQueryTests
 
     public enum RastroDelHilo
     {
-        Completo, SinSuEvento, ConElEventoDeOtra, SinSugerencia, SoloUnaDescartada, SoloUnaPendiente, ConfirmadaAntesDeExistir,
-        ConOtraPendiente, ConOtraDescartada, ConOtraConfirmada
+        Completo, SinSuEvento, ConElEventoDeOtra, SoloElEventoDeOtra, SinSugerencia, SoloUnaDescartada, SoloUnaPendiente,
+        ConfirmadaAntesDeExistir, ConfirmadaEnElMismoInstante, ConOtraPendiente, ConOtraDescartada, ConOtraConfirmada,
+        ConSuPaqueteYElReenviadoAMano, ConDosPaquetesAutomaticos
     }
 
-    /// <summary>Solo se atribuye con la prueba entera: su evento y ninguno más, y una sola sugerencia, confirmada al crearla.</summary>
+    /// <summary>
+    /// Solo se atribuye con la prueba entera: su evento y ninguno más, una sola sugerencia, confirmada al crearla, y como mucho un
+    /// paquete automático. El que reenvía una persona sale del buzón conectado: no es de otra Visita, y sale como enviado.
+    /// </summary>
     [Theory]
     [InlineData(RastroDelHilo.Completo)]
+    [InlineData(RastroDelHilo.ConfirmadaEnElMismoInstante)]
+    [InlineData(RastroDelHilo.ConSuPaqueteYElReenviadoAMano)]
+    [InlineData(RastroDelHilo.ConDosPaquetesAutomaticos)]
     [InlineData(RastroDelHilo.SinSuEvento)]
     [InlineData(RastroDelHilo.ConElEventoDeOtra)]
+    [InlineData(RastroDelHilo.SoloElEventoDeOtra)]
     [InlineData(RastroDelHilo.SinSugerencia)]
     [InlineData(RastroDelHilo.SoloUnaDescartada)]
     [InlineData(RastroDelHilo.SoloUnaPendiente)]
@@ -374,9 +381,9 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         }
 
         var visita = UnaVisita(centro, 3, hilo, conRastro: false);
-        if (rastro is not RastroDelHilo.SinSuEvento)
+        if (rastro is not (RastroDelHilo.SinSuEvento or RastroDelHilo.SoloElEventoDeOtra))
             Evento(hilo, visita.Id);
-        if (rastro is RastroDelHilo.ConElEventoDeOtra)
+        if (rastro is RastroDelHilo.ConElEventoDeOtra or RastroDelHilo.SoloElEventoDeOtra)
             Evento(hilo, Guid.NewGuid());
         if (rastro is RastroDelHilo.SoloUnaDescartada)
             Sugerencia(entrante, ResolucionSugerencia.Descartada);
@@ -384,6 +391,18 @@ public class ObtenerComoSeEntraEnCentroQueryTests
             Sugerencia(entrante, null);
         else if (rastro is not (RastroDelHilo.SinSugerencia or RastroDelHilo.ConfirmadaAntesDeExistir))
             Sugerencia(entrante, ResolucionSugerencia.ConfirmadaConEdicion);
+        if (rastro is RastroDelHilo.ConfirmadaEnElMismoInstante)
+            typeof(SugerenciaVisitaCorreo).GetProperty(nameof(SugerenciaVisitaCorreo.ResueltaEnUtc))!
+                .SetValue(_comunicaciones.ListaSugerenciasVisitaCorreo.Single(), visita.CreadoEnUtc);
+        if (rastro is RastroDelHilo.ConSuPaqueteYElReenviadoAMano or RastroDelHilo.ConDosPaquetesAutomaticos)
+        {
+            Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(2), "paquete.zip",
+                remitente: RemitentesSinEnvioReal.PaqueteAutomatico);
+            Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(3), "otro-paquete.zip",
+                remitente: rastro is RastroDelHilo.ConDosPaquetesAutomaticos
+                    ? RemitentesSinEnvioReal.PaqueteAutomatico : "gestora@buzon.test");
+        }
+
         if (rastro is RastroDelHilo.ConOtraPendiente)
             Sugerencia(entrante, null);
         else if (rastro is RastroDelHilo.ConOtraDescartada)
@@ -393,7 +412,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
 
         var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
 
-        var atribuible = rastro is RastroDelHilo.Completo;
+        var atribuible = rastro is RastroDelHilo.Completo or RastroDelHilo.ConfirmadaEnElMismoInstante
         conversacion.ConversacionId.Should().Be(hilo.Id);
         (conversacion.AdjuntosEnviados is not null).Should().Be(atribuible);
         conversacion.PrimerEntranteDelHiloUtc.Should().Be(atribuible ? Peticion : (DateTime?)null);
