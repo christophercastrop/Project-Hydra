@@ -4,9 +4,12 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Comunicaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Integraciones;
@@ -22,18 +25,21 @@ public class AcuseAutomaticoBuzonServiceTests
     private readonly Microsoft365GraphClientFalso _graph = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly ConexionIntegracionRepositorioFalso _conexiones = new();
-    private readonly DescarteCambiosPendientesFalso _descarte = new();
+    private readonly DescarteCambiosPendientesFalso _descarte;
     private readonly RegistroDeAvisos<AcuseAutomaticoBuzonService> _log = new();
 
     public AcuseAutomaticoBuzonServiceTests()
     {
+        _descarte = new(_conversaciones);
+        _conexion.FijarAcuseAutomatico(true);
         _credenciales.Agregar(new CredencialIntegracion(_conexion.Id, "refresh"));
         _conexiones.Agregar(_conexion);
     }
 
     private AcuseAutomaticoBuzonService Servicio(RegistroExportacionFalso? registro = null, IUnitOfWork? unitOfWork = null) =>
-        new(_conversaciones, _conexiones, _graph, new AccesoGraphService(_credenciales, _graph), registro ?? new RegistroExportacionFalso(),
-            unitOfWork ?? _unitOfWork, _descarte, _log);
+        new(_conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _graph, new AccesoGraphService(_credenciales, _graph),
+            registro ?? new RegistroExportacionFalso(), unitOfWork ?? _unitOfWork, _descarte, new ActorAuditoriaFijoFalso(),
+            new TenantActualFijoFalso(), _log);
 
     private AcusePendiente Pendiente(string mensajeExternoId = "msg-1", string hilo = "hilo-1", string remitente = Destinatario)
     {
@@ -41,6 +47,8 @@ public class AcuseAutomaticoBuzonServiceTests
         conversacion.AsociarConexion(_conexion.Id, hilo);
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, remitente, "Cuerpo del correo", DateTime.UtcNow);
         _conversaciones.Agregar(conversacion);
+        // Lo leído es lo guardado: soltar los cambios pendientes quita lo que se añada después.
+        _ = _conversaciones.ObtenerActualPorIdAsync(conversacion.Id);
         return new AcusePendiente(_conexion, conversacion, mensajeExternoId, remitente);
     }
 
@@ -184,23 +192,96 @@ public class AcuseAutomaticoBuzonServiceTests
         _descarte.VecesDescartado.Should().Be(1);
     }
 
-    [Fact]
-    public async Task Un_guardado_fallido_tras_enviar_no_vuelve_a_la_ingesta_y_abandona_el_resto_del_lote()
+    /// <summary>
+    /// El registro del primero falla con su correo ya fuera: se repite el registro, no el envío, y el segundo sale igual. Que
+    /// el segundo quede guardado de verdad lo mide <c>AcusesDelLoteTrasUnChoqueTests</c>, con el contexto real.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_guardado_fallido_tras_enviar_se_reintenta_sin_reenviar_y_no_abandona_el_resto_del_lote(bool choqueDeVersion)
     {
-        var envio = () => Servicio(unitOfWork: new UnitOfWorkQueFallaAlSegundoGuardado()).EnviarAsync(
-            [Pendiente(), Pendiente("msg-2", "hilo-2", "otra@ejemplo.test")], CancellationToken.None);
+        AcusePendiente[] lote = [Pendiente(), Pendiente("msg-2", "hilo-2", "otra@ejemplo.test")];
+        Exception fallo = choqueDeVersion ? new DbUpdateConcurrencyException() : new InvalidOperationException("base no disponible");
+
+        var envio = () => Servicio(unitOfWork: new UnitOfWorkQueFallaAlSegundoGuardado(fallo)).EnviarAsync(lote, CancellationToken.None);
 
         await envio.Should().NotThrowAsync();
-        _graph.VecesEnviado.Should().Be(1);
+        _graph.VecesEnviado.Should().Be(2, "uno por hilo");
+        lote.Should().AllSatisfy(a => MensajeDelAcuse(a).EsAutomatico.Should().BeTrue());
         _descarte.VecesDescartado.Should().Be(1);
     }
 
-    private sealed class UnitOfWorkQueFallaAlSegundoGuardado : IUnitOfWork
+    private sealed class UnitOfWorkQueFallaAlSegundoGuardado(Exception? fallo = null) : IUnitOfWork
     {
         private int _guardados;
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-            ++_guardados == 2 ? throw new InvalidOperationException("base no disponible") : Task.FromResult(0);
+            ++_guardados == 2 ? throw fallo ?? new InvalidOperationException("base no disponible") : Task.FromResult(0);
+    }
+
+    public enum CambioDelSegundo
+    {
+        Eliminada,
+        DeOtroTenant,
+        LaRelecturaFalla
+    }
+
+    /// <summary>Lo que se carga antes del segundo acuse es lo que hay: si no sirve, ese no sale, deja traza y el tercero sigue.</summary>
+    [Theory]
+    [InlineData(CambioDelSegundo.Eliminada)]
+    [InlineData(CambioDelSegundo.DeOtroTenant)]
+    [InlineData(CambioDelSegundo.LaRelecturaFalla)]
+    public async Task Un_acuse_cuya_conversacion_no_se_puede_recargar_se_salta_con_traza_y_el_siguiente_sale(CambioDelSegundo cambio)
+    {
+        AcusePendiente[] lote = [Pendiente(), Pendiente("msg-2", "hilo-2", "otra@ejemplo.test"), Pendiente("msg-3", "hilo-3", "tercera@ejemplo.test")];
+        var segunda = lote[1].Conversacion;
+        _conversaciones.AlReleer = id =>
+        {
+            if (id != segunda.Id)
+                return;
+            if (cambio == CambioDelSegundo.LaRelecturaFalla)
+            {
+                // El acuse del primero ya está guardado: el descarte que sigue no se lo lleva.
+                _ = _conversaciones.ObtenerActualPorIdAsync(lote[0].Conversacion.Id);
+                throw new InvalidOperationException("base no disponible");
+            }
+
+            if (cambio == CambioDelSegundo.Eliminada)
+                _conversaciones.Conversaciones.Remove(segunda);
+            else
+                typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(segunda, Guid.NewGuid());
+        };
+
+        await Servicio().EnviarAsync(lote, CancellationToken.None);
+
+        _graph.VecesEnviado.Should().Be(2);
+        _graph.UltimoMensajeExternoIdRespondido.Should().Be("msg-3");
+        segunda.Mensajes.Should().ContainSingle("solo el recibido");
+        MensajeDelAcuse(lote[0]).Should().NotBeNull();
+        MensajeDelAcuse(lote[2]).Should().NotBeNull();
+        _log.Entradas.Should().ContainSingle(e => e.Nivel >= LogLevel.Warning).Which.Texto.Should().Contain(segunda.Id.ToString());
+    }
+
+    /// <summary>Las puertas de la ingesta que dependen de la conexión se vuelven a pasar con la que hay guardada.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_entre_dos_acuses_el_buzon_deja_de_enviarlos_o_desaparece_el_segundo_no_sale(bool desactivado)
+    {
+        _conexiones.AlLeerActual = _ =>
+        {
+            if (desactivado)
+                _conexion.FijarAcuseAutomatico(false);
+            else
+                _conexiones.Conexiones.Clear();
+        };
+
+        await Servicio().EnviarAsync([Pendiente(), Pendiente("msg-2", "hilo-2", "otra@ejemplo.test")], CancellationToken.None);
+
+        _graph.VecesEnviado.Should().Be(1);
+        _conversaciones.ReservasAcuse.Should().ContainSingle("el que no sale no gasta el intervalo de su remitente");
+        _log.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning);
     }
 
     [Fact]
