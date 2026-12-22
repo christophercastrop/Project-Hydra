@@ -1,10 +1,13 @@
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
@@ -21,6 +24,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using SesionPrivilegiadaActual = CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual;
 
@@ -212,6 +216,64 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         (dto is null).Should().Be(revocada);
     }
 
+    /// <summary>
+    /// Con el marco que <see cref="AmbitoInboundBehavior{TRequest,TResponse}"/> fija a esta petición, el
+    /// <see cref="CriterioDeOutbound"/> real y el Producto Contratado leído por la conexión de runtime.
+    /// </summary>
+    [Fact]
+    public async Task Cuando_el_Tenant_pasa_a_solo_Inbound_la_consulta_siguiente_ya_no_da_nada()
+    {
+        var usuario = new CurrentUserServiceFalso(
+            _gestor, Roles.GestorCae, tenantOrigenId: _tenantSesion, papel: PapelActivo.TenantDeOrigen);
+        await using var runtime = CrearRuntime(usuario);
+        await using var servicios = new ServiceCollection()
+            .AddSingleton<ITenantActual>(_tenantDeLaPeticion)
+            .AddSingleton<ITenantSoloInbound>(new TenantSoloInboundService(runtime, TimeProvider.System))
+            .BuildServiceProvider();
+        var criterio = new CriterioDeOutbound(servicios);
+        var alcance = new AlcanceDatosService(
+            runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente(), criterioDeOutbound: criterio);
+        Task<ComoSeEntraEnCentroDto?> PreguntarAsync() =>
+            new AmbitoInboundBehavior<ObtenerComoSeEntraEnCentroQuery, ComoSeEntraEnCentroDto?>().Handle(
+                new(_centroDeLaCartera),
+                _ => LeerConAsync(runtime, usuario, alcance, _centroDeLaCartera, memos: [criterio]), CancellationToken.None);
+        (await PreguntarAsync()).Should().NotBeNull("control: sin ninguna línea contratada conserva Outbound");
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().BeFalse();
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            var ahora = DateTime.UtcNow;
+            _propietario.ProductosContratados.Add(ProductoContratado.Contratar(
+                LineaProductoContratado.Inbound, "cus_SoloInbound", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
+                ahora.AddDays(-30), ahoraUtc: ahora, declaraSoloInbound: true));
+            await _propietario.SaveChangesAsync();
+        }
+
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().BeFalse("control: la memo sigue abierta");
+        (await PreguntarAsync()).Should().BeNull();
+    }
+
+    /// <summary>
+    /// Alguien descartó la sugerencia con el formulario abierto, la Visita se creó igual, su evento no llegó a escribirse y luego
+    /// se eliminó: en el hilo solo queda de ella la sugerencia descartada.
+    /// </summary>
+    [Fact]
+    public async Task Una_Visita_eliminada_sin_evento_y_de_una_sugerencia_descartada_tambien_impide_atribuir()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        var queda = await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo, diasAtras: 2);
+        (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion!.AdjuntosEnviados.Should().NotBeNull("control: sola se atribuye");
+
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo, eliminada: true, conEvento: false,
+            resolucion: ResolucionSugerencia.Descartada);
+
+        var ultima = (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!;
+        ultima.VisitaId.Should().Be(queda);
+        ultima.Conversacion!.ConversacionId.Should().Be(hilo);
+        ultima.Conversacion.AdjuntosEnviados.Should().BeNull();
+        ultima.Conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
+    }
+
     [Fact]
     public async Task Una_Visita_eliminada_del_mismo_hilo_impide_atribuir_sus_envios_a_la_que_queda()
     {
@@ -260,12 +322,12 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
 
     private Task<ComoSeEntraEnCentroDto?> LeerConAsync(
         CaeManagerDbContext runtime, ICurrentUserService usuario, AlcanceDatosService alcance, Guid centroId,
-        Func<Task>? trasResolverLaUltimaVisita = null, SesionPrivilegiadaActual? sesion = null) =>
+        Func<Task>? trasResolverLaUltimaVisita = null, SesionPrivilegiadaActual? sesion = null, IMemoPorContexto[]? memos = null) =>
         new ObtenerComoSeEntraEnCentroQueryHandler(
                 new MediadorDeLasLecturas(runtime, alcance, usuario, _tenantDeLaPeticion, trasResolverLaUltimaVisita),
                 runtime, runtime, runtime, alcance,
                 new LecturaConVisibilidad(
-                    runtime, alcance, [],
+                    runtime, alcance, memos ?? [],
                     sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
                     sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente()))
             .Handle(new ObtenerComoSeEntraEnCentroQuery(centroId), CancellationToken.None);
@@ -317,16 +379,30 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         return mensaje;
     }
 
-    private async Task<Guid> VisitaAsync(Guid tenantId, Guid centroId, Guid conversacionId, bool eliminada = false, int diasAtras = 1)
+    private async Task<Guid> VisitaAsync(
+        Guid tenantId, Guid centroId, Guid conversacionId, bool eliminada = false, int diasAtras = 1, bool conEvento = true,
+        ResolucionSugerencia resolucion = ResolucionSugerencia.Confirmada)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
         var hoy = DiaDeNegocio.Hoy();
         // Termina ayer o antes de ayer y la petición es de hace una semana: los envíos sembrados (hace tres días) caen dentro de la ventana.
         var visita = new Visita(centroId, hoy.AddDays(-diasAtras), hoy.AddDays(-diasAtras), null);
         visita.RegistrarOrigenSolicitud(conversacionId, DateTime.UtcNow.AddDays(-7));
-        // El evento es el que deja CrearVisitaCommand en el hilo. Eliminar la Visita no lo borra.
-        _propietario.EventosConversacion.Add(
-            new EventoConversacion(conversacionId, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
+        // La sugerencia resuelta y el evento son el rastro que deja CrearVisitaCommand en el hilo. Eliminar la Visita no lo borra.
+        // Un hilo de otro Tenant propietario no se ve desde este, y su Visita queda sin sugerencia.
+        var entrante = await _propietario.Mensajes
+            .Where(m => m.ConversacionId == conversacionId && m.Direccion == DireccionMensaje.Entrante)
+            .OrderBy(m => m.FechaUtc).Select(m => (Guid?)m.Id).FirstOrDefaultAsync();
+        if (entrante is { } mensajeId)
+        {
+            var sugerencia = new SugerenciaVisitaCorreo(mensajeId, null, null, null, "Piden una visita", 80, 0, 0);
+            sugerencia.Resolver(resolucion);
+            _propietario.SugerenciasVisitaCorreo.Add(sugerencia);
+        }
+
+        if (conEvento)
+            _propietario.EventosConversacion.Add(
+                new EventoConversacion(conversacionId, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
         if (eliminada)
             visita.MarcarComoEliminado(_gestor);
         _propietario.Visitas.Add(visita);

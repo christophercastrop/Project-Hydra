@@ -74,8 +74,9 @@ public record UltimaVisitaDeCentroDto(
 /// Ficheros de los mensajes salientes de ese hilo desde ese primer entrante y hasta el último día de la Visita (sin imágenes
 /// incrustadas, acuses automáticos, entregas fallidas ni mensajes que no salen de TALVEG,
 /// <see cref="RemitentesSinEnvioReal"/>). Vacía no significa que no se enviara nada: lo subido a una plataforma o enviado en
-/// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque del hilo nació más de una Visita (aunque la otra se
-/// eliminara), está vinculado a otro o no consta su primer entrante.
+/// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque no consta que el hilo sea solo de esta Visita (nació otra
+/// de él, aunque se eliminara; tuvo más de una sugerencia de visita, en cualquier estado; o falta el evento que la nombra),
+/// está vinculado a otro o no consta su primer entrante.
 /// </param>
 public record ConversacionDeVisitaDto(
     Guid ConversacionId, CanalConversacion? CanalDeOrigen, DateTime? PrimerEntranteDelHiloUtc,
@@ -147,7 +148,7 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
     {
         var visita = await visitasContext.Visitas
             .Where(v => v.Id == visitaId)
-            .Select(v => new { v.ConversacionOrigenId, v.FechaFin, v.Origen })
+            .Select(v => new { v.ConversacionOrigenId, v.FechaFin, v.Origen, v.CreadoEnUtc })
             .FirstAsync(cancellationToken);
         CanalConversacion? canal = visita.Origen switch
         {
@@ -162,7 +163,7 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
         if (await visitasContext.Visitas.AnyAsync(
                 v => v.Id != visitaId && v.ConversacionOrigenId != null && hilos.Contains(v.ConversacionOrigenId.Value),
                 cancellationToken)
-            || await NacioOtraVisitaAsync(visitaId, hilos, cancellationToken)
+            || !await ConstaQueElHiloEsSoloDeAsync(visitaId, visita.CreadoEnUtc, hilos, cancellationToken)
             || await comunicacionesContext.EventosConversacion.AnyAsync(
                 e => e.Tipo == TipoEventoConversacion.ConversacionVinculada
                      && (hilos.Contains(e.ConversacionId) || hilos.Contains(e.ReferenciaId)),
@@ -191,18 +192,34 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
     }
 
     /// <summary>
-    /// Si del hilo nació otra Visita aunque ya se eliminara. El filtro de borrado lógico la quita de <c>Visitas</c>, y aquí no se
-    /// levanta: se mira el rastro que deja en el hilo, que no se borra con ella y sigue bajo el filtro del Tenant propietario.
-    /// Son dos rastros porque ninguno basta solo: la sugerencia resuelta se guarda con la Visita, pero dos Visitas pueden salir
-    /// de la misma; el evento nombra a cada una, pero se escribe después, a mejor esfuerzo.
+    /// Si está probado que el hilo es solo de esta Visita. Falla cerrado: no busca indicios de otra, exige la prueba de esta. Una
+    /// Visita eliminada no está en <c>Visitas</c> (el filtro de borrado lógico no se levanta aquí) y el evento que la nombraría se
+    /// escribe después de crearla, a mejor esfuerzo; que no haya rastro de otra no prueba que no la hubiera. Hacen falta las dos:
+    /// <list type="bullet">
+    /// <item>el evento <see cref="TipoEventoConversacion.VisitaCreada"/> del hilo nombra a esta Visita y a ninguna otra;</item>
+    /// <item>el hilo tiene una sola sugerencia de visita, en cualquier estado, y la confirmó esta Visita al crearse. Una
+    /// descartada también cuenta: quien tuviera abierto el formulario pudo crear otra Visita con ella. Una confirmada antes de
+    /// que esta Visita existiera la confirmó otra.</item>
+    /// </list>
     /// </summary>
-    private async Task<bool> NacioOtraVisitaAsync(Guid visitaId, List<Guid> hilos, CancellationToken cancellationToken) =>
-        await comunicacionesContext.EventosConversacion.AnyAsync(
-            e => e.Tipo == TipoEventoConversacion.VisitaCreada && e.ReferenciaId != visitaId && hilos.Contains(e.ConversacionId),
-            cancellationToken)
-        || await (
+    private async Task<bool> ConstaQueElHiloEsSoloDeAsync(
+        Guid visitaId, DateTime visitaCreadaEnUtc, List<Guid> hilos, CancellationToken cancellationToken)
+    {
+        var nacidas = await comunicacionesContext.EventosConversacion
+            .Where(e => e.Tipo == TipoEventoConversacion.VisitaCreada && hilos.Contains(e.ConversacionId))
+            .Select(e => e.ReferenciaId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (nacidas.Count != 1 || nacidas[0] != visitaId)
+            return false;
+
+        var sugerencias = await (
             from s in comunicacionesContext.SugerenciasVisitaCorreo
             join m in comunicacionesContext.Mensajes on s.MensajeId equals m.Id
-            where s.Resuelta && s.Resolucion != ResolucionSugerencia.Descartada && hilos.Contains(m.ConversacionId)
-            select s.Id).CountAsync(cancellationToken) > 1;
+            where hilos.Contains(m.ConversacionId)
+            select new { s.Resolucion, s.ResueltaEnUtc }).ToListAsync(cancellationToken);
+        return sugerencias.Count == 1
+            && sugerencias[0].Resolucion is ResolucionSugerencia.Confirmada or ResolucionSugerencia.ConfirmadaConEdicion
+            && sugerencias[0].ResueltaEnUtc >= visitaCreadaEnUtc;
+    }
 }

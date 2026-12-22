@@ -25,7 +25,7 @@ namespace CaeManager.Application.Centros.Commands.EditarCanalGestion;
 /// silencio unas credenciales que el gestor no podía ver.
 ///
 /// <see cref="CambiarUrlAcceso"/> existe por lo mismo: la lectura no devuelve una dirección que pueda llevar credenciales
-/// (<c>CanalGestionResumenDto.UrlAccesoOculta</c>). Sin él se conserva la guardada y <see cref="UrlAcceso"/> no se usa; con él,
+/// (<c>CanalGestionResumenDto.UrlAccesoOculta</c>). Sin él se conserva la guardada y <see cref="UrlAcceso"/> no se usa ni se valida; con él,
 /// se cambia por <see cref="UrlAcceso"/>, o se vacía si es <c>null</c>.
 /// </summary>
 [AreaDelEncargo("Centros")]
@@ -58,10 +58,13 @@ public class EditarCanalGestionCommandValidator : AbstractValidator<EditarCanalG
             .NotEmpty().WithMessage("Describe para qué sirve este acceso (por ejemplo, «Gestión general»).")
             .MaximumLength(CanalGestionDocumental.LongitudMaximaEtiquetaProposito);
 
-        RuleFor(c => c.UrlAcceso).MaximumLength(CanalGestionDocumental.LongitudMaximaUrlAcceso);
+        // Sin CambiarUrlAcceso la dirección recibida no se usa: tampoco se valida. Con ella, una demasiado larga no llega a mirarse.
         RuleFor(c => c.UrlAcceso)
+            .Cascade(CascadeMode.Stop)
+            .MaximumLength(CanalGestionDocumental.LongitudMaximaUrlAcceso)
             .Must(url => !CredencialesEnUrl.Contiene(url))
-            .WithMessage(CredencialesEnUrl.MensajeDeRechazo);
+            .WithMessage(CredencialesEnUrl.MensajeDeRechazo)
+            .When(c => c.CambiarUrlAcceso);
         RuleFor(c => c.EmailsDestinatarios).MaximumLength(CanalGestionDocumental.LongitudMaximaEmailsDestinatarios);
         RuleFor(c => c.NombreContacto).MaximumLength(CanalGestionDocumental.LongitudMaximaNombreContacto);
         RuleFor(c => c.Notas).MaximumLength(CanalGestionDocumental.LongitudMaximaNotas);

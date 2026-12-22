@@ -1,4 +1,5 @@
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
@@ -21,6 +22,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Visitas;
@@ -57,8 +59,12 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         return centro;
     }
 
+    /// <summary>
+    /// Con hilo de origen deja el rastro de <c>CrearVisitaCommand</c>: el evento que la nombra y la sugerencia que confirmó, sobre
+    /// <paramref name="pedidaEn"/> o, por defecto, el primer mensaje del hilo.
+    /// </summary>
     private Visita UnaVisita(Centro centro, int diasAtras, Conversacion? origen = null,
-        OrigenVisita origenVisita = OrigenVisita.Plataforma, DateTime? peticion = null)
+        OrigenVisita origenVisita = OrigenVisita.Plataforma, DateTime? peticion = null, Mensaje? pedidaEn = null, bool conRastro = true)
     {
         var dia = DiaDeNegocio.Hoy().AddDays(-diasAtras);
         var visita = new Visita(centro.Id, dia, dia, null, origenVisita);
@@ -66,6 +72,12 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         {
             visita.RegistrarOrigenSolicitud(origen.Id, peticion ?? Peticion);
             Registrar(origen);
+            if (conRastro)
+            {
+                Evento(origen, visita.Id);
+                if ((pedidaEn ?? _comunicaciones.ListaMensajes.FirstOrDefault(m => m.ConversacionId == origen.Id)) is { } mensaje)
+                    Sugerencia(mensaje, ResolucionSugerencia.Confirmada);
+            }
         }
 
         _visitas.Lista.Add(visita);
@@ -92,9 +104,10 @@ public class ObtenerComoSeEntraEnCentroQueryTests
 
     private Task<ComoSeEntraEnCentroDto?> LeerAsync(
         Guid centroId, IReadOnlyList<Guid>? centrosVisibles = null, IReadOnlyList<Guid>? trabajadoresVisibles = null,
-        string rol = "GestorCae", bool comunicacionesAbiertas = true)
+        string rol = "GestorCae", bool comunicacionesAbiertas = true, IAlcanceDatosService? conAlcance = null,
+        IMemoPorContexto? otraMemo = null)
     {
-        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_enCartera],
+        var alcance = conAlcance ?? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_enCartera],
             trabajadorIdsVisibles: trabajadoresVisibles, centroIdsVisibles: centrosVisibles ?? [centroId]);
         var mediador = new MediadorDeLasLecturas(
             new ObtenerCanalesGestionDeCentroQueryHandler(_centros, _proveedores, alcance),
@@ -102,9 +115,10 @@ public class ObtenerComoSeEntraEnCentroQueryTests
                 _comunicaciones, _integraciones, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
                 new TenantActualFijo(Guid.NewGuid()), new Modulo(comunicacionesAbiertas), PoliticaNotaInternaPruebas.Con(rol)),
             () => _pasos.Add(("lectura", _comunicaciones.DentroDeInstantanea)));
+        var memo = new Memoria(() => _pasos.Add(("descarte de la memo", _comunicaciones.DentroDeInstantanea)));
         var pieza = new LecturaConVisibilidad(
             _comunicaciones, new Memoria(() => _pasos.Add(("descarte del alcance", _comunicaciones.DentroDeInstantanea))),
-            [new Memoria(() => _pasos.Add(("descarte de la memo", _comunicaciones.DentroDeInstantanea)))], _sesion, _sesion);
+            otraMemo is null ? [memo] : [memo, otraMemo], _sesion, _sesion);
 
         return new ObtenerComoSeEntraEnCentroQueryHandler(mediador, _centros, _visitas, _comunicaciones, alcance, pieza)
             .Handle(new(centroId), CancellationToken.None);
@@ -175,6 +189,34 @@ public class ObtenerComoSeEntraEnCentroQueryTests
 
         _pasos.Should().Contain(("lectura", true), "control: el primer intento sí leyó");
         _pasos.Count(p => p.Paso == "revalidacion").Should().Be(2);
+    }
+
+    /// <summary>
+    /// Con el marco que <see cref="AmbitoInboundBehavior{TRequest,TResponse}"/> fija a esta petición y el
+    /// <see cref="CriterioDeOutbound"/> real, cuya memo dura 60 segundos: el cierre se nota en la consulta siguiente.
+    /// </summary>
+    [Fact]
+    public async Task Cuando_el_Tenant_pasa_a_solo_Inbound_la_consulta_siguiente_ya_no_da_nada()
+    {
+        var centro = UnCentro();
+        UnaVisita(centro, 3, new Conversacion("Acceso", _enCartera));
+        var soloInbound = new SoloInboundVariable();
+        await using var servicios = new ServiceCollection()
+            .AddSingleton<ITenantActual>(new TenantActualFijo(Guid.NewGuid()))
+            .AddSingleton<ITenantSoloInbound>(soloInbound)
+            .BuildServiceProvider();
+        var criterio = new CriterioDeOutbound(servicios);
+        var alcance = new AlcanceConCriterioDeOutbound(criterio, _enCartera, centro.Id);
+        Task<ComoSeEntraEnCentroDto?> PreguntarAsync() =>
+            new AmbitoInboundBehavior<ObtenerComoSeEntraEnCentroQuery, ComoSeEntraEnCentroDto?>().Handle(
+                new(centro.Id), _ => LeerAsync(centro.Id, conAlcance: alcance, otraMemo: criterio), CancellationToken.None);
+        (await PreguntarAsync()).Should().NotBeNull("control: con Outbound abierto sí contesta");
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().BeFalse();
+
+        soloInbound.Valor = true;
+
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().BeFalse("control: la memo sigue abierta");
+        (await PreguntarAsync()).Should().BeNull();
     }
 
     [Fact]
@@ -278,42 +320,93 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         conversacion.AdjuntosEnviados.Should().BeNull();
     }
 
-    /// <summary>La eliminada no está en <c>Visitas</c> (filtro de borrado lógico): solo queda su rastro en el hilo.</summary>
+    /// <summary>
+    /// La Visita eliminada no está en <c>Visitas</c> (filtro de borrado lógico). Alguien descartó su sugerencia con el formulario
+    /// abierto, se creó igual con ese hilo y su evento no llegó a escribirse: solo queda la sugerencia descartada.
+    /// </summary>
+    [Fact]
+    public async Task Una_Visita_eliminada_que_nacio_de_una_sugerencia_descartada_y_sin_evento_impide_atribuir()
+    {
+        var centro = UnCentro();
+        var hilo = new Conversacion("Acceso", _enCartera);
+        var primera = Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "primera-peticion.pdf");
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "para-la-eliminada.pdf");
+        Sugerencia(primera, ResolucionSugerencia.Descartada);
+        var segunda = Mensaje(hilo, DireccionMensaje.Entrante, Peticion.AddDays(1), "segunda-peticion.pdf");
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddDays(1).AddHours(1), "para-la-que-queda.pdf");
+        UnaVisita(centro, 3, hilo, pedidaEn: segunda);
+
+        var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
+
+        conversacion.ConversacionId.Should().Be(hilo.Id, "el enlace al hilo no depende de la atribución");
+        conversacion.AdjuntosEnviados.Should().BeNull();
+        conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
+    }
+
+    public enum RastroDelHilo
+    {
+        Completo, SinSuEvento, ConElEventoDeOtra, SinSugerencia, SoloUnaDescartada, SoloUnaPendiente, ConfirmadaAntesDeExistir,
+        ConOtraPendiente, ConOtraDescartada, ConOtraConfirmada
+    }
+
+    /// <summary>Solo se atribuye con la prueba entera: su evento y ninguno más, y una sola sugerencia, confirmada al crearla.</summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task Con_una_Visita_eliminada_en_el_hilo_no_se_atribuye_ningun_envio(bool conSuEvento, bool conSuSugerencia)
+    [InlineData(RastroDelHilo.Completo)]
+    [InlineData(RastroDelHilo.SinSuEvento)]
+    [InlineData(RastroDelHilo.ConElEventoDeOtra)]
+    [InlineData(RastroDelHilo.SinSugerencia)]
+    [InlineData(RastroDelHilo.SoloUnaDescartada)]
+    [InlineData(RastroDelHilo.SoloUnaPendiente)]
+    [InlineData(RastroDelHilo.ConfirmadaAntesDeExistir)]
+    [InlineData(RastroDelHilo.ConOtraPendiente)]
+    [InlineData(RastroDelHilo.ConOtraDescartada)]
+    [InlineData(RastroDelHilo.ConOtraConfirmada)]
+    public async Task Sin_la_prueba_completa_de_que_el_hilo_es_solo_de_esta_Visita_no_se_atribuye_ningun_envio(RastroDelHilo rastro)
     {
         var centro = UnCentro();
         var hilo = new Conversacion("Acceso", _enCartera);
         var entrante = Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
-        var visita = UnaVisita(centro, 3, hilo);
-        // El rastro de la propia Visita y una sugerencia descartada no son otra Visita.
-        Evento(hilo, visita.Id);
-        Sugerencia(entrante, ResolucionSugerencia.Confirmada);
-        Sugerencia(entrante, ResolucionSugerencia.Descartada);
-        if (conSuEvento)
+        if (rastro is RastroDelHilo.ConfirmadaAntesDeExistir)
+        {
+            Sugerencia(entrante, ResolucionSugerencia.Confirmada);
+            await Task.Delay(20);
+        }
+
+        var visita = UnaVisita(centro, 3, hilo, conRastro: false);
+        if (rastro is not RastroDelHilo.SinSuEvento)
+            Evento(hilo, visita.Id);
+        if (rastro is RastroDelHilo.ConElEventoDeOtra)
             Evento(hilo, Guid.NewGuid());
-        if (conSuSugerencia)
+        if (rastro is RastroDelHilo.SoloUnaDescartada)
+            Sugerencia(entrante, ResolucionSugerencia.Descartada);
+        else if (rastro is RastroDelHilo.SoloUnaPendiente)
+            Sugerencia(entrante, null);
+        else if (rastro is not (RastroDelHilo.SinSugerencia or RastroDelHilo.ConfirmadaAntesDeExistir))
             Sugerencia(entrante, ResolucionSugerencia.ConfirmadaConEdicion);
-        var hayOtra = conSuEvento || conSuSugerencia;
+        if (rastro is RastroDelHilo.ConOtraPendiente)
+            Sugerencia(entrante, null);
+        else if (rastro is RastroDelHilo.ConOtraDescartada)
+            Sugerencia(entrante, ResolucionSugerencia.Descartada);
+        else if (rastro is RastroDelHilo.ConOtraConfirmada)
+            Sugerencia(entrante, ResolucionSugerencia.Confirmada);
 
         var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
 
+        var atribuible = rastro is RastroDelHilo.Completo;
         conversacion.ConversacionId.Should().Be(hilo.Id);
-        (conversacion.AdjuntosEnviados is null).Should().Be(hayOtra);
-        conversacion.PrimerEntranteDelHiloUtc.Should().Be(hayOtra ? (DateTime?)null : Peticion);
+        (conversacion.AdjuntosEnviados is not null).Should().Be(atribuible);
+        conversacion.PrimerEntranteDelHiloUtc.Should().Be(atribuible ? Peticion : (DateTime?)null);
     }
-
     private void Evento(Conversacion hilo, Guid visitaId) => _comunicaciones.ListaEventosConversacion.Add(
         new EventoConversacion(hilo.Id, TipoEventoConversacion.VisitaCreada, visitaId, DateTime.UtcNow));
 
-    private void Sugerencia(Mensaje mensaje, ResolucionSugerencia resolucion)
+    /// <param name="resolucion"><c>null</c>: sigue pendiente.</param>
+    private void Sugerencia(Mensaje mensaje, ResolucionSugerencia? resolucion)
     {
         var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, null, null, null, "Piden una visita", 80, 0, 0);
-        sugerencia.Resolver(resolucion);
+        if (resolucion is { } resuelta)
+            sugerencia.Resolver(resuelta);
         _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
     }
 
@@ -328,7 +421,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
         var ultima = UnaVisita(centro, 3, hilo);
-        var otra = UnaVisita(centro, diasDeLaOtra, hilo);
+        var otra = UnaVisita(centro, diasDeLaOtra, hilo, conRastro: false);
         if (cancelada)
             otra.Cancelar(DateTime.UtcNow, null);
 
@@ -349,9 +442,9 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         var deLaVisita = new Conversacion("Acceso", _enCartera);
         var otro = Registrar(new Conversacion("Otra conversación", _enCartera));
         var (destino, origen) = elDeLaVisitaFueElAbsorbido ? (otro, deLaVisita) : (deLaVisita, otro);
-        Mensaje(destino, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
+        var entrante = Mensaje(destino, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
         Mensaje(destino, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
-        UnaVisita(centro, 3, deLaVisita);
+        UnaVisita(centro, 3, deLaVisita, pedidaEn: entrante);
         _comunicaciones.ListaEventosConversacion.Add(
             // Posterior a la creación de la Visita: así es como ConversacionAbribleDeVisita sigue el vínculo.
             new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow.AddMinutes(1)));
@@ -541,6 +634,23 @@ public class ObtenerComoSeEntraEnCentroQueryTests
                 ? new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, null)
                 : null);
         }
+    }
+
+    private sealed class SoloInboundVariable : ITenantSoloInbound
+    {
+        public bool Valor { get; set; }
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(Valor);
+    }
+
+    /// <summary>Como <c>AlcanceDatosService</c>: dentro de una petición de Outbound cerrada al solo Inbound, ningún Centro.</summary>
+    private sealed class AlcanceConCriterioDeOutbound(ICriterioDeOutbound criterio, Guid clienteId, Guid centroId)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteId], centroIdsVisibles: [centroId]),
+            IAlcanceDatosService
+    {
+        public new async Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+            AmbitoPeticionOutbound.Activo && await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen, cancellationToken)
+                ? []
+                : await base.ObtenerCentroIdsVisiblesAsync(cancellationToken);
     }
 
     private sealed class Modulo(bool abierto) : IDisponibilidadComunicaciones
