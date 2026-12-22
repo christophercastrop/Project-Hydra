@@ -255,7 +255,7 @@
                            vista rápida (el panel del Context Workspace), igual que Enter sobre la fila enfocada; los
                            controles de dentro —casilla, desplegable, DNI copiable, icono 360— hacen lo suyo y no dejan
                            subir el clic. *@
-                        <div class="@(ClaseRejilla("tarjeta-fila-acordeon-cabecera") + " fila-pulsable")"
+                        <div class="@(ClaseRejilla("tarjeta-fila-acordeon-cabecera") + " fila-pulsable")" data-viaje="fila"
                              @onclick="() => AbrirVistaRapidaAsync(context.Id)">
                             @if (_seleccionMultiple)
                             {
@@ -277,7 +277,7 @@
                                debajo el DNI, sin prefijo, copiable con un clic, sin abrir la fila. *@
                             <span class="celda-identidad-trabajador">
                                 <span class="celda-trabajador">
-                                    <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida"
+                                    <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida" data-viaja="nombre"
                                             aria-label="@Textos["AbrirVistaRapidaDe", NombreCompleto(context)]"
                                             @onclick="() => AbrirVistaRapidaAsync(context.Id)" @onclick:stopPropagation="true"><TextoResaltado Texto="@context.Nombre" Termino="@_busqueda" />@(" ")<TextoResaltado Texto="@context.Apellidos" Termino="@_busqueda" /></button>
                                     @if (context.VoluntarioInactivo)
