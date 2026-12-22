@@ -91,8 +91,8 @@ public class PaqueteDocumentalVisitaService(
             del {paquete.FechaInicio:dd/MM/yyyy} al {paquete.FechaFin:dd/MM/yyyy} ({paquete.Documentos.Count} documento(s)).</p>
             """;
 
-        // Comparando la versión: si alguien reasigna la Conversación después de decidir, el guardado tiene que chocar.
-        var mensaje = conversacion.AgregarMensajeComparandoVersion(
+        // Añadirlo renueva la versión: si alguien reasigna o vincula la Conversación después de decidir, el guardado choca.
+        var mensaje = conversacion.AgregarMensaje(
             DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.PaqueteAutomatico, cuerpo);
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
 
@@ -153,8 +153,8 @@ public class PaqueteDocumentalVisitaService(
     /// <summary>
     /// La Conversación releída de la base, si todavía se le puede adjuntar el paquete que se armó para
     /// <paramref name="destino"/>. La versión no se compara aquí: que haya entrado otro correo no impide adjuntar. El ancla se
-    /// lee después que la Conversación porque vincular una ya cerrada no le cambia la versión y el guardado no lo detectaría;
-    /// la instancia releída se compara también, porque es la que se guarda.
+    /// lee después que la Conversación: lo que cambie entre las dos lecturas se rechaza aquí, y lo que cambie después lo
+    /// detecta el guardado. La instancia releída se compara también, porque es la que se guarda.
     /// </summary>
     private async Task<(Conversacion? Conversacion, string Rechazo)> ReleerSiSigueSiendoLaAutorizadaAsync(
         DestinoPaqueteVisita destino, CancellationToken cancellationToken)

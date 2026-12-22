@@ -318,7 +318,6 @@ src/CaeManager.Application/Subcontratas/Queries/ObtenerSubcontratasParaSelector/
 # Relación Empresarial vigente; no introduce una entidad ni cambia propiedad o autorización.
 src/CaeManager.Application/Subcontratas/Queries/ObtenerSubcontratas/ObtenerSubcontratasQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Subcontratas/Queries/ObtenerSupervisionSubcontrata/ObtenerSupervisionSubcontrataQuery.cs :: ClienteId = 3
-src/CaeManager.Application/Telemetria/Commands/RegistrarTramoGestion/RegistrarTramoGestionCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Tenants/Commands/AbrirAccesoSoporte/AbrirAccesoSoporteCommand.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/Commands/CerrarAccesoSoporte/CerrarAccesoSoporteCommand.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/Commands/CrearAsignacionOperadorDelegado/CrearAsignacionOperadorDelegadoCommand.cs :: TenantClienteId = 3

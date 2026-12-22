@@ -174,6 +174,8 @@ public class AlertaCriticaServiceTests
     }
 
     private readonly ComunicacionesQueryContextFalso _conversaciones = new();
+    private readonly ConversacionRepositorioFalso _guardadas = new();
+    private readonly DescarteCambiosPendientesFalso _descarte = new();
     private readonly IncidenciaRepositorioFalso _incidencias = new();
     private readonly UnitOfWorkFalso _unidad = new();
 
@@ -181,16 +183,17 @@ public class AlertaCriticaServiceTests
         new Tenant(_tenant), _conversaciones, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso());
 
     private ResolverAlertaCriticaCommandHandler Resolver(Guid persona) =>
-        new(_repositorio, Acceso(persona), Crear(), _incidencias, new AlcanceDatosServiceFalso(), _unidad);
+        new(_repositorio, Acceso(persona), Crear(), _incidencias, new AlcanceDatosServiceFalso(), _guardadas, _unidad, _descarte);
 
     private DeshacerDerivacionAlertaCriticaCommandHandler Deshacer(Guid persona) =>
-        new(_repositorio, Acceso(persona), _incidencias, new AlcanceDatosServiceFalso(), _avisos, _unidad);
+        new(_repositorio, Acceso(persona), _incidencias, new AlcanceDatosServiceFalso(), _avisos, _guardadas, _unidad, _descarte);
 
     /// <summary>Alerta Pendiente de una conversación nueva, confirmada y derivada por la Dirección CAE con una Incidencia registrada.</summary>
     private async Task<(Conversacion Conversacion, AlertaCriticaConversacion Alerta, Incidencia Incidencia)> DerivadaConIncidenciaAsync()
     {
         var conversacion = new Conversacion("Requerimiento");
         _conversaciones.ListaConversaciones.Add(conversacion);
+        _guardadas.Agregar(conversacion);
         await Crear().ProcesarAsync(conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
             "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow), default);
         var alerta = _repositorio.Alertas.Single();
@@ -250,7 +253,7 @@ public class AlertaCriticaServiceTests
         (await Deshacer(_direccion).Handle(new(Guid.NewGuid(), alerta.Id, incidencia.Id), default)).EsFallido.Should().BeTrue();
         // La Incidencia fuera del alcance de gestión de quien deshace tampoco se elimina.
         var sinCentro = new DeshacerDerivacionAlertaCriticaCommandHandler(_repositorio, Acceso(_direccion), _incidencias,
-            new AlcanceDatosServiceFalso(centroIdsParaGestion: []), _avisos, _unidad);
+            new AlcanceDatosServiceFalso(centroIdsParaGestion: []), _avisos, _guardadas, _unidad, _descarte);
         (await sinCentro.Handle(new(conversacion.Id, alerta.Id, incidencia.Id), default)).Error.Codigo.Should().Be("AlertaCritica.IncidenciaNoDisponible");
 
         alerta.Estado.Should().Be(EstadoAlertaCritica.ConfirmadaYDerivada);
@@ -262,6 +265,7 @@ public class AlertaCriticaServiceTests
     {
         var conversacion = new Conversacion("Requerimiento");
         _conversaciones.ListaConversaciones.Add(conversacion);
+        _guardadas.Agregar(conversacion);
         await Crear().ProcesarAsync(conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
             "empresa@example.test", "Denuncia", DateTime.UtcNow), default);
         var mostrada = _repositorio.Alertas.Single();

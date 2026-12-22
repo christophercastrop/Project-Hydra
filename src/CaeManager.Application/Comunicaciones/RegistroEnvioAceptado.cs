@@ -52,7 +52,7 @@ internal enum ResultadoRegistro
 /// <para>
 /// Si el guardado falla (otra persona guardó la conversación entre medias, o la base no responde), suelta lo local, relee la
 /// conversación y, si el mensaje no consta, lo vuelve a añadir sobre lo guardado con el mismo identificador. Los
-/// <see cref="MaximoIntentos"/> primeros intentos comparan la versión de la conversación aunque su fila no cambie, para que
+/// <see cref="MaximoIntentos"/> primeros intentos comparan la versión de la conversación, para que
 /// lo que se calcula a partir de ella (el participante de una migración) sea de lo guardado. Si el último de ellos también
 /// choca, uno más guarda solo el mensaje, sin compararla ni escribir su fila: que el mensaje conste manda sobre lo accesorio.
 /// Si el mensaje no salió de una conversación, sino que el proveedor lo agrupó en una, ese intento la bloquea antes de escribir
@@ -208,6 +208,10 @@ internal sealed class RegistroEnvioAceptado(
 
             var soloElMensaje = intento > MaximoIntentos && !esNueva;
             await anadirMensaje(destino.Conversacion, new IntentoDeRegistro(mensajeId, envio.AceptadoEnUtc, soloElMensaje, cancellationToken));
+            // Añadir el mensaje renueva la versión, y ese UPDATE chocaría como los anteriores: el último intento lo deshace y no
+            // escribe la fila. Bloqueando, la versión ya la renovó el bloqueo. Sin bloquear, si además la fecha guardada es
+            // posterior, nada delata este mensaje a quien tenga la conversación cargada; se acepta porque ya salió y tiene que
+            // constar.
             if (soloElMensaje)
                 repositorio.GuardarSoloLoAnadido(destino.Conversacion);
             else if (!esNueva && conversacionFija is null)
@@ -332,7 +336,7 @@ internal sealed class RegistroEnvioAceptado(
     ///
     /// <para>
     /// Vincular la conversación a otra mueve los mensajes que hubiera; si este llegó después, se queda donde casi nadie lo
-    /// verá. No siempre choca el guardado: vincular una conversación que ya estaba Cerrada no la modifica.
+    /// verá. Que el guardado choque no lo evita: el intento siguiente lo añade a esta misma conversación.
     /// </para>
     /// </summary>
     /// <param name="soloElMensaje">Se guardó sin la fila de la conversación.</param>

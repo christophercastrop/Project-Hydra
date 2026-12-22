@@ -38,8 +38,7 @@ public static class ReglaAcuseBuzon
     /// automático: la ingesta trata como externo a quien suplanta una Plataforma CAE, aunque escriba desde un noreply.
     /// </param>
     public static bool Procede(ConexionIntegracion conexion, MensajeGraphDto mensaje, bool dominioDePlataformaCae) =>
-        conexion.AcuseAutomaticoActivo
-        && conexion.GestorPropietarioId is null
+        LoEnviaElBuzon(conexion)
         && !dominioDePlataformaCae
         && !DeteccionCorreoAutomatico.NoAdmiteAcuse(mensaje)
         && DateTime.UtcNow - mensaje.FechaUtc <= AntiguedadMaxima
@@ -49,6 +48,10 @@ public static class ReglaAcuseBuzon
         // Prueba positiva, no ausencia de un fallo: sin ella, cualquiera dispararía acuses hacia una dirección ajena
         // escribiéndola de remitente, y el correo saldría con el dominio del buzón.
         && AutenticacionCorreoPlataforma.EsValida(mensaje);
+
+    /// <summary>La parte que depende solo del buzón, que puede cambiar entre decidir el acuse y enviarlo.</summary>
+    public static bool LoEnviaElBuzon(ConexionIntegracion conexion) =>
+        conexion.AcuseAutomaticoActivo && conexion.GestorPropietarioId is null;
 
     private static bool EsDireccionUtil(string remitente) =>
         MailAddress.TryCreate(remitente.Trim(), out var direccion) && direccion.Address == remitente.Trim();

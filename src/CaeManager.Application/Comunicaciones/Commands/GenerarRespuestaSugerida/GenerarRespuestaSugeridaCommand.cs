@@ -89,8 +89,10 @@ public class GenerarRespuestaSugeridaCommandHandler(
         if (conversacion.Estado is EstadoConversacion.Resuelta or EstadoConversacion.Cerrada)
             return Result.Fallo<Guid>(NoProcede);
 
-        // Copiados ahora: la instancia se relee al guardar. El texto se prepara para este Cliente empresarial, Empresa y canal.
+        // Copiados ahora: la instancia se relee al guardar. El texto se prepara para este Cliente empresarial, Empresa, canal y
+        // destinatario.
         var preparadaPara = (conversacion.Anclas(), conversacion.Canal);
+        var destinatario = DestinatarioDelCorreo(conversacion);
 
         // Antes de elegir el último: un mensaje que entre entre las dos lecturas hace que el recuento no cuadre al guardar.
         var mensajesAlEmpezar = await ContarMensajesAsync(conversacion.Id, cancellationToken);
@@ -138,8 +140,10 @@ public class GenerarRespuestaSugeridaCommandHandler(
                 if (!await SigueProcediendoAsync(conversacion.Id, mensajesAlEmpezar, ct))
                     return Result.Fallo(NoProcede);
                 // Reasignada a otro Cliente empresarial de la misma cartera, el acceso sigue, pero el texto es para el anterior.
-                // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado.
-                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara)
+                // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado, salvo que
+                // llegue de otra dirección: el correo responde al último entrante, automático o no, y saldría hacia ella.
+                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara
+                    || !string.Equals(DestinatarioDelCorreo(alGuardar.Valor), destinatario, StringComparison.OrdinalIgnoreCase))
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
                 if (await respuestas.ObtenerActivaPorConversacionAsync(conversacion.Id, ct) is { } anterior)
@@ -178,6 +182,12 @@ public class GenerarRespuestaSugeridaCommandHandler(
                 : Conflicto);
         }
     }
+
+    /// <summary>A quién iría la respuesta, con la misma regla que el envío; en WhatsApp es siempre el contacto del hilo.</summary>
+    private static string? DestinatarioDelCorreo(Conversacion conversacion) =>
+        conversacion.Canal == CanalConversacion.Correo
+            ? UltimoMensajeEntrante.Elegir(conversacion.Mensajes.AsQueryable().AQuienResponderia())?.Remitente
+            : null;
 
     // Proyecciones y no la entidad ya cargada: tienen que leer de la base lo que haya ahora. Se cuenta en vez de mirar el
     // último porque un mensaje nuevo puede empatar en fecha con el de origen. Sin candado a propósito: un mensaje que entra
