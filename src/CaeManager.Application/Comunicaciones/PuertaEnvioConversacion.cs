@@ -103,8 +103,8 @@ internal static class PuertaEnvioConversacion
     /// <summary>
     /// La misma decisión otra vez, justo antes de llamar al proveedor: todo lo de <see cref="AbrirAsync"/> con lo guardado y
     /// con la autorización recalculada, el recordatorio (si lo que sale es uno) sigue vigente y la conexión
-    /// <paramref name="conexionId"/>, por la que sale, sigue operativa. Lo único pendiente que admite es la credencial de esa
-    /// conexión: el propio envío la renueva sin guardarla al pedir el token, y se guarda con el mensaje.
+    /// <paramref name="conexionId"/>, por la que sale, sigue operativa. Tampoco aquí admite nada sin guardar: el envío guarda la
+    /// credencial que renueva al pedir el token (<see cref="AccesoGraphService.ObtenerAccessTokenVigenteYGuardarAsync"/>).
     /// </summary>
     public static async Task<Result> ComprobarAntesDeEnviarAsync(
         IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
@@ -128,8 +128,7 @@ internal static class PuertaEnvioConversacion
         if (recordatorio is not null && !recordatorio.SigueVigentePara(guardada.Estado, guardada.EstadoDesdeUtc))
             return Result.Fallo(AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica);
 
-        var momento = ComprobarCargadaYMomento(
-            conversaciones.HayCambiosPendientesSalvoCredencialDe(conexionId), guardada, conversacion, via);
+        var momento = ComprobarCargadaYMomento(conversaciones.HayCambiosPendientes(), guardada, conversacion, via);
         if (momento.EsFallido)
             return momento;
 

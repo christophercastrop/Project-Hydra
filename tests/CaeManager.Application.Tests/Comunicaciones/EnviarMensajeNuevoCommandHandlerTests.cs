@@ -18,14 +18,15 @@ public class EnviarMensajeNuevoCommandHandlerTests
 {
     private static (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
         ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
-        IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null)
+        IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null,
+        CredencialIntegracionRepositorioFalso? credenciales = null)
     {
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
         conexionRepositorio.Agregar(conexion);
         if (noOperativaEnBase)
             conexionRepositorio.NoOperativasEnBase.Add(conexion.Id);
         configurarRepositorio?.Invoke(conexionRepositorio);
-        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        var credencialRepositorio = credenciales ?? new CredencialIntegracionRepositorioFalso();
         credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
         var graphClient = new Microsoft365GraphClientFalso();
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
@@ -387,6 +388,41 @@ public class EnviarMensajeNuevoCommandHandlerTests
             new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
+        conversaciones.Conversaciones.Should().BeEmpty();
+    }
+
+    /// <summary>El refresh token anterior puede haber dejado de valer al renovarlo: no se pierde porque Graph rechace el envío.</summary>
+    [Fact]
+    public async Task Si_el_envio_por_Graph_falla_la_credencial_renovada_ya_esta_guardada()
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        var (handler, _, graphClient) = CrearHandler(conexion, credenciales: credenciales);
+        graphClient.FallaEnvio = true;
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        graphClient.VecesEnviado.Should().Be(1, "control del instrumento: el fallo es del envío");
+        credenciales.RenovacionesGuardadas.Should().Equal(graphClient.RefreshTokenDevuelto);
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_guardar_la_credencial_renovada_no_sale_nada()
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var credenciales = new CredencialIntegracionRepositorioFalso
+        {
+            ExcepcionAlGuardarRenovacion = new InvalidOperationException("Otro circuito la renovó antes.")
+        };
+        var (handler, conversaciones, graphClient) = CrearHandler(conexion, credenciales: credenciales);
+
+        var enviar = () => handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>();
+        graphClient.VecesEnviado.Should().Be(0);
         conversaciones.Conversaciones.Should().BeEmpty();
     }
 

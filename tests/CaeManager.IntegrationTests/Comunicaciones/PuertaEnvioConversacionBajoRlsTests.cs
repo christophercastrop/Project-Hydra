@@ -251,25 +251,32 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         (await VersionGuardadaAsync(id)).Should().NotBe(inicial, "control del instrumento: el interceptor sí la renueva al escribirla");
     }
 
-    /// <summary>Otra persona reasigna la conversación después de cargarla: lo que se guardaba en otra tabla tampoco entra.</summary>
+    /// <summary>
+    /// Otra persona reasigna la conversación cuando «Anotar» ya la ha cargado y aún no ha guardado: la nota, que va a otra tabla,
+    /// tampoco entra.
+    /// </summary>
     [Fact]
     public async Task Con_la_conversacion_guardada_por_otra_persona_la_comparacion_de_version_rechaza_el_guardado()
     {
         var id = await SembrarAsync(horasDesdeElEntrante: 1);
         await using var circuito = CrearRuntime();
-        var repositorio = new ConversacionRepository(circuito);
-        var cargada = (await repositorio.ObtenerActualPorIdAsync(id))!;
-        await ReasignarDesdeOtroContextoAsync(id);
-        var reasignada = await VersionGuardadaAsync(id);
+        Guid? reasignada = null;
+        var autor = new UsuarioConAviso(_tenant, async () =>
+        {
+            await ReasignarDesdeOtroContextoAsync(id);
+            reasignada = await VersionGuardadaAsync(id);
+        });
+        var handler = new CrearNotaInternaConversacionCommandHandler(
+            new ConversacionRepository(circuito), new NotaInternaConversacionRepository(circuito), AlcanceAcotado(),
+            autor, circuito, circuito);
 
-        new NotaInternaConversacionRepository(circuito).Agregar(
-            new NotaInternaConversacion(id, Guid.NewGuid(), "Llamar antes de las diez.", DateTime.UtcNow));
-        repositorio.ExigirMismaVersionAlGuardar(cargada);
-        var guardar = () => circuito.SaveChangesAsync();
+        var anotar = () => handler.Handle(
+            new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None);
 
-        await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        await anotar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        reasignada.Should().NotBeNull("control del instrumento: la reasignación cayó dentro del Command");
         (await NotasGuardadasAsync(id)).Should().Be(0);
-        (await VersionGuardadaAsync(id)).Should().Be(reasignada);
+        (await VersionGuardadaAsync(id)).Should().Be(reasignada!.Value);
     }
 
     /// <summary>
@@ -589,6 +596,17 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, _proteccion, _tenantDeLaPeticion);
+    }
+
+    /// <summary>«Anotar» pregunta quién es el autor con la conversación ya cargada y sin guardar: ahí ocurre lo de otra persona.</summary>
+    private sealed class UsuarioConAviso(Guid tenantOrigenId, Func<Task> alIdentificarlo)
+        : CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: tenantOrigenId), ICurrentUserService
+    {
+        public new async Task<Guid?> ObtenerUsuarioActualIdAsync()
+        {
+            await alIdentificarlo();
+            return await base.ObtenerUsuarioActualIdAsync();
+        }
     }
 
     private sealed class RegistroSalidaDePrueba(Func<Task>? alRegistrar = null) : IRegistroExportacionService

@@ -122,7 +122,7 @@ public class AccesoGraphServiceTests
         credencial.TieneAccessTokenVigente(DateTime.UtcNow).Should().BeTrue();
     }
 
-    /// <summary>Un Command guarda la renovación con el resto de su trabajo; una consulta, en el acto y solo si la hubo.</summary>
+    /// <summary>Quien no lo pide guarda la renovación con el resto de su trabajo; una consulta o un envío, en el acto y solo si la hubo.</summary>
     [Theory]
     [InlineData(false, false, 0)]
     [InlineData(true, false, 1)]

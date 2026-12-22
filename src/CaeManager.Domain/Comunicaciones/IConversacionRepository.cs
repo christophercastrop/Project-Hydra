@@ -33,13 +33,6 @@ public interface IConversacionRepository
     bool HayCambiosPendientes();
 
     /// <summary>
-    /// Como <see cref="HayCambiosPendientes"/>, para volver a preguntarlo a mitad de un envío: no cuenta la renovación de la
-    /// credencial de la conexión por la que sale, que el propio envío deja sin guardar al pedir el token. Cualquier otro cambio
-    /// de esa credencial sí cuenta, y la de otra conexión también.
-    /// </summary>
-    bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId);
-
-    /// <summary>
     /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo
     /// que se guarde esté en otra tabla. No renueva la <c>Version</c>, salvo que el guardado cambie también otro dato de su
     /// fila: quien la tenga cargada para registrar un mensaje que ya ha salido no choca con este guardado.

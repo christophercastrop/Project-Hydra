@@ -2,6 +2,11 @@ namespace CaeManager.Domain.Integraciones;
 
 public interface ICredencialIntegracionRepository
 {
+    /// <summary>
+    /// La credencial con lo que hay guardado y no con lo que el contexto —que en Blazor Server vive lo que el circuito— ya tenía
+    /// cargado: otro circuito o la ingesta pueden haberla renovado, y el refresh token de antes puede haber dejado de valer. Una
+    /// con cambios sin guardar en este contexto se devuelve tal cual. Null si no existe o el contexto no la ve.
+    /// </summary>
     Task<CredencialIntegracion?> ObtenerPorConexionAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default);
 
     void Agregar(CredencialIntegracion credencial);
