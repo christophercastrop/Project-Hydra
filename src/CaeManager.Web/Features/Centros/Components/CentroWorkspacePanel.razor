@@ -570,7 +570,7 @@ else
                         <p class="workspace-nota-contextual">@_mensajeResolucionProveedor</p>
                     }
                     <SelectorEntidad Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
-                                      Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="v => _proveedorPlataformaCaeIdEdicion = v"
+                                      Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="ElegirProveedorAMano"
                                       Opciones="_opcionesSelectorProveedor" />
                 }
 
@@ -1282,6 +1282,8 @@ else
     private string? _proveedorNombreDetectadoEdicion;
     private bool _resolviendoProveedor;
     private bool _mostrarSelectorManualProveedor;
+    private (string Id, string? Nombre, bool Selector, IReadOnlyList<OpcionBuscable> Opciones) _proveedorAlAbrir = (string.Empty, null, false, []);
+    private bool _proveedorPuestoPorLaUrl;
     private string? _mensajeResolucionProveedor;
     private IReadOnlyList<OpcionBuscable> _opcionesSelectorProveedor = [];
     private IReadOnlyList<OpcionBuscable> _catalogoProveedorOpciones = [];
@@ -2022,14 +2024,26 @@ else
         if (string.IsNullOrWhiteSpace(_urlAccesoEdicion))
         {
             _mensajeResolucionProveedor = null;
+            // Con la dirección oculta, el campo vacío conserva la guardada: su plataforma vuelve con ella, salvo que se eligiera a mano.
+            if (_urlAccesoOcultaEdicion && _proveedorPuestoPorLaUrl)
+            {
+                (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor) = _proveedorAlAbrir;
+                _proveedorPuestoPorLaUrl = false;
+            }
             return;
         }
 
+        var url = _urlAccesoEdicion;
         _resolviendoProveedor = true;
         try
         {
-            var candidatos = await ResolucionProveedor.ResolverPorUrlAsync(_urlAccesoEdicion);
+            var candidatos = await ResolucionProveedor.ResolverPorUrlAsync(url);
 
+            // Llega tarde: el campo ya dice otra cosa, y al salir de él se vuelve a resolver.
+            if (_urlAccesoEdicion != url)
+                return;
+
+            _proveedorPuestoPorLaUrl = true;
             if (candidatos.Count == 1)
             {
                 _proveedorPlataformaCaeIdEdicion = candidatos[0].Id.ToString();
@@ -2058,8 +2072,15 @@ else
         }
     }
 
+    private void ElegirProveedorAMano(string id)
+    {
+        _proveedorPlataformaCaeIdEdicion = id;
+        _proveedorPuestoPorLaUrl = false;
+    }
+
     private void AbrirNuevoCanal()
     {
+        _proveedorPuestoPorLaUrl = false;
         _canalIdEditando = null;
         _versionCanalEditando = default;
         _etiquetaPropositoEdicion = string.Empty;
@@ -2120,6 +2141,8 @@ else
             _mensajeResolucionProveedor = "Este acceso no tiene una plataforma resuelta — elígela de la lista.";
         }
 
+        _proveedorAlAbrir = (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor);
+        _proveedorPuestoPorLaUrl = false;
         _drawerCanalVisible = true;
         var alAbrir = ValoresCanal();
         _instantaneaCanal.Fijar(alAbrir);
