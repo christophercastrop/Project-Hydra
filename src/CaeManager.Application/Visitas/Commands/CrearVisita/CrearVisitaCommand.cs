@@ -344,7 +344,7 @@ public class CrearVisitaCommandHandler(
 
         // No la alcanzaba. La comprobación ha recalculado el alcance y ha cargado lo guardado: se mira si ahora sí.
         return await LeerDestinoAsync(id, cancellationToken) is { } actual && await AlcanzaAsync(actual, cancellationToken)
-            ? NoCrear()
+            ? SinSugerencia()
             : SinSugerencia();
 
         static Result<(SugerenciaVisitaCorreo?, DestinoPaqueteVisita?)> NoCrear() =>
