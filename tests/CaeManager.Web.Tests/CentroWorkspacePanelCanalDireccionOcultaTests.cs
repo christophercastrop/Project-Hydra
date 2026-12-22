@@ -39,6 +39,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
     private const string Otra = "https://otro.example.test/centro";
     private const string Aviso = "Se conserva si no escribes otra ni la quitas";
     private const string CasillaQuitar = "[data-quitar-direccion]";
+    private const string CasillaCredenciales = "[data-cambiar-credenciales]";
 
     private readonly Guid _plataformaGuardada = Guid.NewGuid();
     private static readonly ProveedorPlataformaCaeListaDto[] Catalogo = [new(Guid.NewGuid(), "CATALOGO", "Del catálogo", null, true, [])];
@@ -313,8 +314,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
         mediador.RespuestaAlEditar = respuesta.Task;
         _resolucion.PorUrl = identificacion.Task;
-        await cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Contains("Cambiar credenciales"))
-            .QuerySelector("input")!.ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find(CasillaCredenciales).ChangeAsync(new ChangeEventArgs { Value = true });
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
         var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
@@ -328,6 +328,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
         await EscribirDireccionAsync(cut, "");
         await Control(cut, "Notas").InputAsync(new ChangeEventArgs { Value = "Tarde" });
+        await cut.Find(CasillaCredenciales).ChangeAsync(new ChangeEventArgs { Value = false });
         if (!enviado)
             identificacion.SetResult([reconocida]);
         respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
@@ -337,9 +338,55 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         comando.UrlAcceso.Should().Be(Otra);
         comando.ProveedorPlataformaCaeId.Should().Be(reconocida.Id);
         comando.Notas.Should().BeNull();
+        comando.CambiarCredenciales.Should().BeTrue();
+        cut.Find(CasillaCredenciales).HasAttribute("checked").Should().BeTrue();
         CamposDelCanal(cut).Should().OnlyContain(c => !c.HasAttribute("disabled"));
         Control(cut, "URL de acceso").GetAttribute("value").Should().Be(Otra);
         _resolucion.Consultas.Should().ContainSingle();
+    }
+
+    /// <summary>El navegador puede enviar la marca antes de recibir el bloqueo: guardada, borraría credenciales o dirección.</summary>
+    [Fact]
+    public async Task Una_casilla_marcada_tras_pulsar_guardar_no_borra_nada()
+    {
+        var identificacion = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = identificacion.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        // Vaciar el campo deja en curso la consulta, y «Guardar» la espera.
+        await EscribirDireccionAsync(cut, "");
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty("barrera: el guardado espera");
+
+        await cut.Find(CasillaCredenciales).ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find(CasillaQuitar).ChangeAsync(new ChangeEventArgs { Value = true });
+        identificacion.SetResult([]);
+        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.CambiarCredenciales.Should().BeFalse();
+        comando.CambiarUrlAcceso.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Una_plataforma_elegida_tras_pulsar_guardar_no_se_guarda()
+    {
+        var identificacion = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        var elegir = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.ValorChanged;
+        _resolucion.PorUrl = identificacion.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        await cut.InvokeAsync(() => elegir.InvokeAsync(Catalogo[0].Id.ToString()));
+        var reconocida = Candidata();
+        identificacion.SetResult([reconocida]);
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(reconocida.Id);
     }
 
     [Theory]
@@ -356,9 +403,13 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
 
         CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
+        var desplegable = Control(cut, "Tipo de canal").Id;
 
-        respuesta.SetResult(Result.Exito(Guid.NewGuid()));
+        respuesta.SetResult(Result.Fallo<Guid>(Error.Crear("Canal.Prueba", "Rechazo")));
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Control(cut, "Tipo de canal").Id.Should().NotBe(desplegable, "creado de nuevo, muestra el tipo que se guardó");
+        Control(cut, "Tipo de canal").GetAttribute("value").Should().Be(tipo);
     }
 
     /// <summary>El segundo guardado espera a que acabe la consulta del formulario cerrado: comparten el contexto de datos.</summary>

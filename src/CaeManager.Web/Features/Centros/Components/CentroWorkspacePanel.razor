@@ -533,7 +533,7 @@ else
 
             @if (_canalIdEditando is null)
             {
-                <CampoSelect Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => _tipoCanalEdicion = v">
+                <CampoSelect @key="@($"tipo-{_rechazosDeCanal}")" Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => _tipoCanalEdicion = v">
                     <option value="@nameof(TipoCanalGestion.Plataforma)">Plataforma — portal externo con login</option>
                     <option value="@nameof(TipoCanalGestion.Email)">Correo — sin portal, se envía a un contacto</option>
                 </CampoSelect>
@@ -547,7 +547,7 @@ else
                 {
                     <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda360"]</p>
                     <label class="campo-checkbox">
-                        <input type="checkbox" data-quitar-direccion="" disabled="@CamposCanalBloqueados" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada360"]
+                        <input type="checkbox" data-quitar-direccion="" disabled="@CamposCanalBloqueados" @bind:get="_quitarDireccionGuardada" @bind:set="MarcarQuitarDireccion" /> @Textos["QuitarDireccionGuardada360"]
                     </label>
                 }
                 <p class="texto-ayuda-campo">Identificamos la plataforma automáticamente a partir de esta URL — pega el link exacto que usa este centro, no un dominio genérico.</p>
@@ -569,7 +569,7 @@ else
                     {
                         <p class="workspace-nota-contextual">@_mensajeResolucionProveedor</p>
                     }
-                    <SelectorEntidad Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
+                    <SelectorEntidad @key="@($"plataforma-{_rechazosDeCanal}")" Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
                                       Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="ElegirProveedorAMano"
                                       Opciones="_opcionesSelectorProveedor" />
                 }
@@ -577,7 +577,7 @@ else
                 @if (_canalIdEditando is not null)
                 {
                     <label class="campo-checkbox">
-                        <input type="checkbox" disabled="@CamposCanalBloqueados" @bind="_cambiarCredencialesEdicion" /> Cambiar credenciales
+                        <input type="checkbox" data-cambiar-credenciales="" disabled="@CamposCanalBloqueados" @bind:get="_cambiarCredencialesEdicion" @bind:set="MarcarCambiarCredenciales" /> Cambiar credenciales
                     </label>
                 }
                 @if (_canalIdEditando is null || _cambiarCredencialesEdicion)
@@ -1323,6 +1323,12 @@ else
     /// abierto después de cerrar uno que aún se envía no se bloquea.
     /// </summary>
     private bool CamposCanalBloqueados => _guardandoCanal && _formularioCanalGuardado == _formularioCanal;
+
+    /// <summary>
+    /// Vuelve a crear los desplegables tras un rechazo: descartan lo que se cambió mientras llegaba el bloqueo, pero no
+    /// reponen lo que el navegador ya pintó.
+    /// </summary>
+    private int _rechazosDeCanal;
     private string? _mensajeErrorCanal;
     private bool _confirmarEliminarCanalVisible;
     private bool _eliminandoCanal;
@@ -2201,6 +2207,19 @@ else
         }
     }
 
+    // El navegador puede enviar un cambio antes de recibir el bloqueo: marcada tarde, «Cambiar credenciales» las borraría.
+    private void MarcarCambiarCredenciales(bool marcada)
+    {
+        if (!CamposCanalBloqueados)
+            _cambiarCredencialesEdicion = marcada;
+    }
+
+    private void MarcarQuitarDireccion(bool marcada)
+    {
+        if (!CamposCanalBloqueados)
+            _quitarDireccionGuardada = marcada;
+    }
+
     private void ElegirProveedorAMano(string id)
     {
         if (CamposCanalBloqueados)
@@ -2422,6 +2441,8 @@ else
         finally
         {
             _guardandoCanal = false;
+            if (!cierre.IsCompleted)
+                _rechazosDeCanal++;
             envio.SetResult();
         }
 
