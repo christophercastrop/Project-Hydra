@@ -11,7 +11,9 @@ namespace CaeManager.Application.Integraciones;
 /// token como la caché del access token — Graph puede rotar el primero en
 /// cada canje. <see cref="ObtenerAccessTokenVigenteAsync(ConexionIntegracion, CancellationToken)"/> no guarda: el Command o
 /// el servicio de fondo que lo invoca decide cuándo confirmar, para que el refresh y el resto de su trabajo se guarden como
-/// una única transacción. Quien envía un mensaje y las consultas usan <see cref="ObtenerAccessTokenVigenteYGuardarAsync"/>.
+/// una única transacción. Una consulta no tiene esa transacción ni quien le restaure el contexto si falla
+/// (<c>RestauracionCambiosDeComandoBehavior</c> es solo de Commands), así que usa
+/// <see cref="ObtenerAccessTokenVigenteYGuardarAsync"/>.
 ///
 /// Cachear no es solo una optimización: cuantas menos veces se rota el
 /// refresh token, más pequeña es la ventana en la que dos operaciones
@@ -29,12 +31,9 @@ public class AccesoGraphService(ICredencialIntegracionRepository credencialRepos
         ObtenerAsync(conexion, guardarRenovacion: false, cancellationToken);
 
     /// <summary>
-    /// Para las consultas (<c>*Query</c>) y para los Commands que envían un mensaje: si renueva la credencial, la guarda antes de
-    /// devolver el token. Lo que pase después —que Graph falle o rechace el envío, que la persona cambie de carpeta y se
-    /// cancele— ya no puede perder la renovación ni dejarla sin guardar en el circuito, donde bloquearía sus notas y sus envíos
-    /// (<c>IConversacionRepository.HayCambiosPendientes</c>). En un envío, además, el choque con otra renovación simultánea salta
-    /// aquí, con el mensaje aún sin salir, y no al registrarlo. No sirve para una credencial recién añadida y sin guardar, ni
-    /// dentro de una transacción: guarda en un contexto aparte.
+    /// Para las consultas (<c>*Query</c>): si renueva la credencial, la guarda antes de devolver el token. Lo que pase después
+    /// —que Graph falle, que la persona cambie de carpeta y se cancele— ya no puede perder la renovación ni dejarla sin guardar
+    /// en el circuito, donde bloquearía sus notas y sus envíos (<c>IConversacionRepository.HayCambiosPendientes</c>).
     /// </summary>
     public Task<Result<string>> ObtenerAccessTokenVigenteYGuardarAsync(ConexionIntegracion conexion, CancellationToken cancellationToken) =>
         ObtenerAsync(conexion, guardarRenovacion: true, cancellationToken);
@@ -76,7 +75,10 @@ public class AccesoGraphService(ICredencialIntegracionRepository credencialRepos
         credencial.ActualizarRefreshToken(resultado.Valor.RefreshToken);
         credencial.ActualizarAccessTokenCacheado(resultado.Valor.AccessToken, resultado.Valor.AccessTokenExpiraUtc);
         if (guardarRenovacion)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             await credencialRepositorio.GuardarRenovacionAsync(credencial);
+        }
 
         return Result.Exito(resultado.Valor.AccessToken);
     }

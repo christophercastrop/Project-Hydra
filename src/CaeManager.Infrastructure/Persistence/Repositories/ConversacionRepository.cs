@@ -42,6 +42,30 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
 
     public bool HayCambiosPendientes() => dbContext.ChangeTracker.HasChanges();
 
+    public bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId) =>
+        dbContext.ChangeTracker.Entries().Any(e =>
+            e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+            && !(e.Entity is CredencialIntegracion credencial && credencial.ConexionIntegracionId == conexionIntegracionId
+                 && EsSoloLaRenovacion(e)));
+
+    /// <summary>
+    /// Lo que <c>AccesoGraphService</c> cambia al renovar, y nada más: siempre la caducidad del access token, y con ella los dos
+    /// tokens. Un refresh token cambiado sin caducidad nueva, u otra columna, no lo hizo una renovación.
+    /// </summary>
+    private static bool EsSoloLaRenovacion(EntityEntry credencial)
+    {
+        if (credencial.State != EntityState.Modified)
+            return false;
+
+        var cambiadas = credencial.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToHashSet();
+        return cambiadas.Contains(nameof(CredencialIntegracion.AccessTokenExpiraUtc))
+               && cambiadas.IsSubsetOf(
+               [
+                   nameof(CredencialIntegracion.RefreshToken), nameof(CredencialIntegracion.AccessToken),
+                   nameof(CredencialIntegracion.AccessTokenExpiraUtc),
+               ]);
+    }
+
     /// <summary>
     /// Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE (<see cref="ConcurrenciaOptimistaInterceptor"/>
     /// no la renueva). Bloquea la fila hasta confirmar: el guardado simultáneo de otra persona espera y encuentra la misma versión.
