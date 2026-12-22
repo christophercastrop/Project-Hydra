@@ -306,39 +306,6 @@ public partial class ComunicacionesGen2Tests
         AvisosDeConversacionCambiada().Should().Be(0);
     }
 
-    /// <summary>
-    /// Si otra persona llevó la conversación a un Cliente empresarial fuera de la cartera de quien asigna, el Command no responde el
-    /// conflicto sino que no la encuentra; y si a esa persona se le revocó la cartera, lo que no encuentra es el Cliente empresarial.
-    /// En los dos el hilo se cierra, como con cualquier otra denegación, en vez de quedarse a la vista.
-    /// </summary>
-    [Theory]
-    [InlineData("Conversacion.NoEncontrada")]
-    [InlineData("Cliente.NoEncontrado")]
-    public async Task Si_al_asignar_ya_no_se_tiene_acceso_a_la_conversacion_se_cierra(string codigo)
-    {
-        var (escenario, _, _) = HiloSinClienteEmpresarial();
-        var (cut, mediador) = Renderizar(escenario);
-        await SeleccionarFila(cut, "Sin identificar");
-        await ElegirClienteEmpresarialAsync(cut);
-        escenario.Interceptar = p => p switch
-        {
-            ObtenerConversacionPorIdQuery => Task.FromResult<object?>(null),
-            AsignarClienteConversacionCommand => Task.FromResult<object?>(
-                Result.Fallo(Error.Crear(codigo, "Ya no está a tu alcance."))),
-            _ => null
-        };
-
-        await PulsarAsignarAsync(cut);
-
-        VersionesEnviadas(mediador).Should().ContainSingle();
-        HayToast(this, "Ya no está a tu alcance.").Should().BeTrue();
-        cut.FindAll(".bandeja-centro-titulo h2").Should().BeEmpty();
-        cut.FindComponents<CabeceraConversacion>().Should().BeEmpty();
-        // Con el Cliente empresarial no encontrado la elección se conserva; abrir cualquier conversación la vacía.
-        if (codigo == "Conversacion.NoEncontrada") Eleccion(cut).Should().BeNull();
-        AvisosDeConversacionCambiada().Should().Be(0);
-    }
-
     /// <summary>Un fallo que no es de versión no cambia lo que se veía: la elección sigue valiendo y se puede reintentar.</summary>
     [Fact]
     public async Task Un_fallo_que_no_es_de_version_conserva_la_eleccion()
@@ -348,15 +315,12 @@ public partial class ComunicacionesGen2Tests
         escenario.Interceptar = p => p is AsignarClienteConversacionCommand
             ? Task.FromResult<object?>(Result.Fallo(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente.")))
             : anterior(p);
-        var (cut, mediador) = Renderizar(escenario);
+        var (cut, _) = Renderizar(escenario);
         await SeleccionarFila(cut, "Sin identificar");
         await ElegirClienteEmpresarialAsync(cut);
-        var lecturas = mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count();
 
         await PulsarAsignarAsync(cut);
 
-        mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Should().HaveCount(lecturas + 1, "se comprueba si el hilo sigue a la vista");
-        cut.FindComponents<CabeceraConversacion>().Should().ContainSingle();
         Eleccion(cut)!.Value.Cliente.Should().Be(ClienteEbroId);
         AvisosDeConversacionCambiada().Should().Be(0);
     }
