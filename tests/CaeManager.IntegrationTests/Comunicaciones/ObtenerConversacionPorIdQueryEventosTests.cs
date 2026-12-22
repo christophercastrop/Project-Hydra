@@ -87,7 +87,7 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
 
         detalle.EstadoDesdeUtc.Should().BeCloseTo(estadoDesdeUtc, TimeSpan.FromMilliseconds(1));
         VisitaDelHiloDto[] visitasEsperadas = centroVisible
-            ? [new(visitaId, "Centro Timeline", new DateOnly(2026, 8, 17), new DateOnly(2026, 8, 17))]
+            ? [new(visitaId, "Centro Timeline", new DateOnly(2026, 8, 17), new DateOnly(2026, 8, 17), centroId)]
             : [];
         detalle.Visitas.Should().Equal(visitasEsperadas);
 

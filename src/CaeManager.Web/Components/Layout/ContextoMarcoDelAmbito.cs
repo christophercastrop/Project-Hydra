@@ -52,9 +52,11 @@ namespace CaeManager.Web.Components.Layout;
 /// </para>
 ///
 /// Lo que devuelve no autoriza nada: decide qué se ofrece; los endpoints, los Commands y RLS deciden con el dato
-/// vigente (OWASP ASVS 4.0.3 V4.1.1).
+/// vigente (OWASP ASVS 4.0.3 V4.1.1). Por eso es una <see cref="IMemoDePresentacion"/>: una Query que descarta las memorias
+/// de permisos no la toca. Si lo hiciera, la siguiente petición del marco volvería a leerlo entero y el circuito perdería lo
+/// persistido en el prerenderizado.
 /// </summary>
-public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
+public sealed class ContextoMarcoDelAmbito : IMemoDePresentacion, IDisposable
 {
     /// <summary>Clave del estado persistido (pública para los tests: sin InternalsVisibleTo en CaeManager.Web).</summary>
     public const string ClavePersistencia = "layout-contexto-marco-v1";

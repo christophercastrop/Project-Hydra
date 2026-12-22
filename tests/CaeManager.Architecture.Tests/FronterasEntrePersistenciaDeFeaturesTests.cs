@@ -440,6 +440,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IIntegracionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IOperacionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "ITenantsQueryContext"),
+        // «Qué hay que hacer» (GD-21) lee el mensaje de origen de una Gestión que el listado de Gestiones ya ha dado por
+        // visible: el listado no lo proyecta, porque quien ve la Gestión puede no poder abrir su conversación. Solo lectura.
+        ("Comunicaciones.ObtenerQueHayQueHacerQueryHandler", "IGestionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "ICentrosQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "IClientesQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "IDocumentosQueryContext"),
@@ -1384,6 +1387,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Centro (o de una Subcontrata con Relación Empresarial vigente con ella) y visibles
         // (TrabajadoresAdmisiblesEnVisita): leen el Centro, los Trabajadores y las Relaciones.
         ("Visitas.CrearVisitaCommandHandler", "IEmpresasQueryContext"),
+        // «Cómo se entra aquí» (GD-2b): comprueba que el Centro existe en el ámbito y lee, en una sola instantánea, los
+        // mensajes y adjuntos del hilo abrible de la última Visita.
+        ("Visitas.ObtenerComoSeEntraEnCentroQueryHandler", "IComunicacionesQueryContext"),
+        ("Visitas.ObtenerComoSeEntraEnCentroQueryHandler", "ICentrosQueryContext"),
         // Vista previa de «Crear visita» (decisión de Chris, 2026-11-19): las mismas lecturas que CrearVisita para el Centro y
         // los Trabajadores admisibles; el plan lo calcula PlanAltaVisitaService.
         ("Visitas.ObtenerPlanAltaVisitaQueryHandler", "ICentrosQueryContext"),

@@ -445,7 +445,7 @@ else
                                                     <Badge Tono="TonoBadge.Advertencia">Sin resolver — edita el acceso</Badge>
                                                 }
                                             </CampoInfo>
-                                            <CampoInfo Etiqueta="URL de acceso" Valor="@canal.UrlAcceso" />
+                                            <CampoInfo Etiqueta="URL de acceso" Valor="@(canal.UrlAccesoOculta ? Textos["UrlAccesoOculta360"].Value : canal.UrlAcceso)" />
                                             <CampoInfo Etiqueta="Notas" Valor="@canal.Notas" />
                                             <CampoInfo Etiqueta="Credenciales">
                                                 <Badge Tono="@(canal.TieneCredenciales ? TonoBadge.Exito : TonoBadge.Neutro)">
@@ -542,6 +542,10 @@ else
             {
                 <CampoTexto Etiqueta="URL de acceso" Valor="@_urlAccesoEdicion" ValorChanged="v => _urlAccesoEdicion = v"
                             OnBlur="ResolverProveedorPorUrlAsync" Placeholder="https://portal-del-cliente.com/login" />
+                @if (_urlAccesoOcultaEdicion)
+                {
+                    <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda360"]</p>
+                }
                 <p class="texto-ayuda-campo">Identificamos la plataforma automáticamente a partir de esta URL — pega el link exacto que usa este centro, no un dominio genérico.</p>
 
                 @if (_resolviendoProveedor)
@@ -1267,6 +1271,8 @@ else
     private string _etiquetaPropositoEdicion = string.Empty;
     private string _tipoCanalEdicion = nameof(TipoCanalGestion.Plataforma);
     private string _urlAccesoEdicion = string.Empty;
+    private string _urlAccesoAlAbrir = string.Empty;
+    private bool _urlAccesoOcultaEdicion;
     private string _proveedorPlataformaCaeIdEdicion = string.Empty;
     private string? _proveedorNombreDetectadoEdicion;
     private bool _resolviendoProveedor;
@@ -2054,6 +2060,8 @@ else
         _etiquetaPropositoEdicion = string.Empty;
         _tipoCanalEdicion = nameof(TipoCanalGestion.Plataforma);
         _urlAccesoEdicion = string.Empty;
+        _urlAccesoAlAbrir = string.Empty;
+        _urlAccesoOcultaEdicion = false;
         _proveedorPlataformaCaeIdEdicion = string.Empty;
         _proveedorNombreDetectadoEdicion = null;
         _mostrarSelectorManualProveedor = false;
@@ -2077,6 +2085,8 @@ else
         _etiquetaPropositoEdicion = canal.EtiquetaProposito;
         _tipoCanalEdicion = canal.Tipo.ToString();
         _urlAccesoEdicion = canal.UrlAcceso ?? string.Empty;
+        _urlAccesoAlAbrir = _urlAccesoEdicion;
+        _urlAccesoOcultaEdicion = canal.UrlAccesoOculta;
         _cambiarCredencialesEdicion = false;
         _usuarioEdicion = string.Empty;
         _contrasenaEdicion = string.Empty;
@@ -2132,6 +2142,10 @@ else
 
             if (_canalIdEditando is { } id)
             {
+                // Una dirección oculta no está en el campo: dejarlo vacío la conserva, no la borra.
+                var cambiarUrlAcceso = _urlAccesoOcultaEdicion
+                    ? !string.IsNullOrWhiteSpace(_urlAccesoEdicion)
+                    : _urlAccesoEdicion != _urlAccesoAlAbrir;
                 resultado = await Mediator.Send(new EditarCanalGestionCommand(
                     id, _etiquetaPropositoEdicion,
                     proveedorPlataformaCaeId,
@@ -2141,7 +2155,7 @@ else
                     notas, _cambiarCredencialesEdicion,
                     string.IsNullOrWhiteSpace(_usuarioEdicion) ? null : _usuarioEdicion,
                     string.IsNullOrWhiteSpace(_contrasenaEdicion) ? null : _contrasenaEdicion,
-                    _versionCanalEditando));
+                    _versionCanalEditando, cambiarUrlAcceso));
             }
             else
             {
