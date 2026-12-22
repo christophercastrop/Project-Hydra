@@ -29,7 +29,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
     [
         "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion", "CambiosEstadoConversacion",
         "RespuestasSugeridas", "IntencionesConversacion", "PropuestasRecordatorioConversacion", "EventosConversacion", "ContactosWhatsApp",
-        "AcreditacionesDocumentoPlataforma"
+        "AcreditacionesDocumentoPlataforma", "RegistrosAuditoria"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.
