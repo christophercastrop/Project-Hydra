@@ -77,7 +77,7 @@ public static class ErroresEnviarMensajeNuevo
 
     public static readonly Error BuzonCambioAntesDeEnviar = Error.Crear(
         "Conversacion.BuzonCambioAntesDeEnviar",
-        "El buzón ha cambiado de Cliente empresarial y el mensaje no ha salido. Revisa desde qué buzón escribes y vuelve a enviarlo.");
+        "El buzón ha cambiado de Cliente y el mensaje no ha salido. Revisa desde qué buzón escribes y vuelve a enviarlo.");
 
     public static readonly Error HiloFueraDeLosHilosConEmpresa = Error.Crear(
         "Conversacion.HiloFueraDeLosHilosConEmpresa",

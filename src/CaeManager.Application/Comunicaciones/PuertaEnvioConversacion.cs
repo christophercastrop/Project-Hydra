@@ -57,11 +57,11 @@ internal static class PuertaEnvioConversacion
 
     public static readonly Error BuzonFueraDeCartera = Error.Crear(
         "Conversacion.BuzonFueraDeCartera",
-        "El buzón de esta conversación es de un Cliente empresarial que no tienes asignado, así que no puedes enviar desde él.");
+        "El buzón de esta conversación es de un Cliente que no tienes asignado, así que no puedes enviar desde él.");
 
     public static readonly Error LineaFueraDeCartera = Error.Crear(
         "ConversacionWhatsApp.LineaFueraDeCartera",
-        "La línea de WhatsApp de esta conversación es de un Cliente empresarial que no tienes asignado, así que no puedes enviar desde ella.");
+        "La línea de WhatsApp de esta conversación es de un Cliente que no tienes asignado, así que no puedes enviar desde ella.");
 
     public static readonly Error BuzonCambioAntesDeEnviar = Error.Crear(
         "Conversacion.BuzonCambioAntesDeEnviar",
