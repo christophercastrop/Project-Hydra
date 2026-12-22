@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
@@ -10,6 +12,11 @@ public partial class DocumentosPorValidar : IDisposable
     [Inject] private ColaEnCursoValidacion ColaEnCurso { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService Toast { get; set; } = default!;
+    [Inject] private ContextWorkspaceService Workspace { get; set; } = default!;
+    [Inject] private FilasPorValidarEnPantalla EnPantalla { get; set; } = default!;
+    [Inject] private ITenantActual Tenant { get; set; } = default!;
+
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     private static readonly AgrupacionCola[] Agrupaciones =
         [AgrupacionCola.Requerimiento, AgrupacionCola.EmpresaContratista, AgrupacionCola.Centro, AgrupacionCola.Entidad, AgrupacionCola.SinAgrupar];
@@ -22,11 +29,14 @@ public partial class DocumentosPorValidar : IDisposable
     private int _numeroPagina = 1;
     private int _tamanoPagina = 20;
     private CancellationTokenSource? _lecturaCola;
+    // Sube al retirarse la selección de Tenant, en el hilo que la retira.
+    private int _retiradas;
     private bool _cargando = true;
     private bool _desechada;
     private bool _noDisponible;
     private bool _error;
     private bool _hayBase;
+    private Task<AuthenticationState>? _identidadCargada;
 
     private string _busqueda = string.Empty;
     private string _req = string.Empty;
@@ -89,7 +99,14 @@ public partial class DocumentosPorValidar : IDisposable
 
     private string TextoFiltroLectura(ResultadoLectura resultado) => LogicaValidacionInbound.TextoLecturaGeneral(resultado, TextosValidacion);
 
-    private string TextoLectura(DocumentoPorValidar documento) => LogicaValidacionInbound.TextoLectura(documento, TextosValidacion);
+    private string ClaseFila(Guid id) => "dpv-fila fila-pulsable"
+        + (Workspace.FrameActual is { Tipo: EntidadWorkspace.DocumentoPorValidar } frame && frame.EntidadId == id ? " fila-enfocada" : "")
+        + (_marcados.Contains(id) ? " dpv-fila-marcada" : "");
+
+    private Task AbrirVistaRapidaAsync(Guid id) =>
+        Workspace.AbrirAsync(EntidadWorkspace.DocumentoPorValidar, id, TextosValidacion["VistaRapidaDocumento"].Value, "informacion");
+
+    private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
 
     private string TextoLoteValidado(int cantidad) => cantidad == 1
         ? TextosValidacion["UnDocumentoValidadoEnLote"]
@@ -115,19 +132,75 @@ public partial class DocumentosPorValidar : IDisposable
         new(LogicaValidacionInbound.Texto(TramoAntiguedad.MasDeTresDias, TextosValidacion), TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
     ];
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Workspace.OnCambio += AlCambiarVistaRapida;
+        if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+        _identidadCargada = EstadoAutenticacion;
+        return CargarAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_identidadCargada, EstadoAutenticacion)) return;
+        _identidadCargada = EstadoAutenticacion;
+        SoltarLoLeido();
+    }
+
+    // Llega en el hilo de quien retira la selección: la lectura en curso se invalida y la Vista rápida se queda sin filas aquí mismo,
+    // sin esperar al turno de la lista (una continuación ya encolada iría por delante).
+    private void AlRetirarSeleccion(Guid tenantId)
+    {
+        Interlocked.Increment(ref _retiradas);
+        EnPantalla.Vaciar();
+        _ = InvokeAsync(() =>
+        {
+            // Desechada entre medias: volver a publicar haría creer a la Vista rápida que la siguiente lista ya habló.
+            if (_desechada) return;
+            SoltarLoLeido();
+            StateHasChanged();
+        });
+    }
+
+    // Lo leído con otra identidad o con otra selección no se conserva ni se publica: queda a la vista «Reintentar».
+    private void SoltarLoLeido()
+    {
+        _lecturaCola?.Cancel();
+        _cargando = false;
+        _cola = null;
+        _error = true;
+        _marcados.Clear();
+        _confirmarLote = false;
+        _loteHecho = null;
+        EnPantalla.Vaciar();
+    }
+
+    private void PublicarEnPantalla()
+    {
+        if (_cola is null) EnPantalla.Vaciar();
+        else EnPantalla.Publicar(_cola.Documentos, _cola.Ids);
+    }
 
     private async Task CargarAsync()
     {
         if (_desechada) return;
         _lecturaCola?.Cancel();
         using var lectura = _lecturaCola = new CancellationTokenSource();
+        var retiradas = _retiradas;
         _cargando = true;
         _error = false;
         try
         {
             var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, Filtros, _agrupar), lectura.Token);
+            // Cancelada: otra lectura, un cambio de filtro o el desecho ya mandan sobre la pantalla.
             if (lectura.IsCancellationRequested) return;
+            if (retiradas != _retiradas)
+            {
+                // Se suelta aquí y no solo en el turno encolado: entre medias no puede pintarse «ni cargando, ni cola, ni error».
+                SoltarLoLeido();
+                return;
+            }
+
             _noDisponible = !respuesta.Disponible;
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
             _error = respuesta.Disponible && respuesta.Valor is null;
@@ -135,13 +208,22 @@ public partial class DocumentosPorValidar : IDisposable
             _hayBase = _cola is { Requerimientos.Count: > 0 };
             _numeroPagina = _cola?.Numero ?? 1;
             PodarMarcas();
+            PublicarEnPantalla();
         }
         catch (Exception)
         {
             if (!lectura.IsCancellationRequested)
             {
-                _cola = null;
-                _error = true;
+                if (retiradas != _retiradas)
+                {
+                    SoltarLoLeido();
+                }
+                else
+                {
+                    _cola = null;
+                    _error = true;
+                    PublicarEnPantalla();
+                }
             }
         }
         finally
@@ -178,6 +260,7 @@ public partial class DocumentosPorValidar : IDisposable
         {
             _cola = LogicaValidacionInbound.Paginar(_cola, new(1, _tamanoPagina, Filtros, _agrupar), _cola.Ahora);
             PodarMarcas();
+            PublicarEnPantalla();
         }
         return Task.CompletedTask;
     }
@@ -185,7 +268,10 @@ public partial class DocumentosPorValidar : IDisposable
     public void Dispose()
     {
         _desechada = true;
+        Workspace.OnCambio -= AlCambiarVistaRapida;
+        if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
         _lecturaCola?.Cancel();
+        EnPantalla.Retirar();
     }
 
     private Task LimpiarFiltros() => Cambiar(() =>

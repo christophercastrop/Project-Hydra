@@ -2,6 +2,7 @@ using System.Globalization;
 using Bunit;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
@@ -32,6 +33,9 @@ public class ValidacionInboundTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
         Services.AddScoped<ColaEnCursoValidacion>();
+        Services.AddScoped<FilasPorValidarEnPantalla>();
+        Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
+        Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<TimeProvider>(_reloj);
     }
 
@@ -94,7 +98,7 @@ public class ValidacionInboundTests : BunitContext
         foreach (var rotulo in new[] { "Documentos por validar", "Requerimiento", "Entidad", "Empresa contratista", "Centro", "Lectura con IA", "Agrupar por", "Sin agrupar", "Titular", "Subido" })
             cut.Markup.Should().Contain(rotulo);
         cut.Markup.Should().Contain("Por requerimiento, después por Empresa contratista y por orden de subida");
-        cut.Markup.Should().Contain("✓ Todo correcto").And.Contain("✕ 2 datos con error").And.Contain("! 1 sin detectar");
+        cut.FindAll("td.col-estado").Select(c => c.TextContent.Trim()).Should().BeEquivalentTo("Todo correcto", "2 datos con error", "1 sin detectar");
         cut.Markup.Should().Contain("Los 2 Centros");
         cut.Markup.Should().Contain("2 documentos").And.Contain("1 documento");
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(3, "uno en la cabecera y uno por grupo");
@@ -202,7 +206,7 @@ public class ValidacionInboundTests : BunitContext
 
             cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
             cut.Find(".dpv-grupo-cabecera strong").TextContent.Should().Be("Treballadors");
-            cut.Markup.Should().Contain("! 1 sense detectar").And.Contain("✕ 2 dades amb error");
+            cut.Markup.Should().Contain("1 sense detectar").And.Contain("2 dades amb error");
             LogicaValidacionInbound.Agrupar([una, dos], AgrupacionCola.Entidad).Single().Titulo.Should().Be("Trabajadores");
         }
         finally

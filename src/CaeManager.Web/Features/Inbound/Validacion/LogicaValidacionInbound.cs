@@ -1,5 +1,6 @@
 using System.Globalization;
 using CaeManager.Domain.Common;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using Microsoft.Extensions.Localization;
 
@@ -168,7 +169,7 @@ public static class LogicaValidacionInbound
         _ => textos["NoDetectado"]
     };
 
-    /// <summary>La lectura de una fila de la cola: «✓ Todo correcto», «✕ 2 datos con error» o «! 1 sin detectar».</summary>
+    /// <summary>La lectura de una fila de la cola: «Todo correcto», «2 datos con error» o «1 sin detectar».</summary>
     public static string TextoLectura(DocumentoPorValidar documento, IStringLocalizer<TextosValidacionInbound> textos) => documento.Lectura switch
     {
         ResultadoLectura.Correcto => textos["LecturaCorrecta"],
@@ -178,6 +179,15 @@ public static class LogicaValidacionInbound
         _ when documento.DatosAfectados == 0 => textos["SinLecturaIa"],
         _ when documento.DatosAfectados == 1 => textos["LecturaUnoSinDetectar"],
         _ => textos["LecturaSinDetectar", documento.DatosAfectados]
+    };
+
+    /// <summary>Tono de la lectura en la cola. Sin lectura con IA es neutro: no es un fallo del documento.</summary>
+    public static TonoBadge TonoLectura(DocumentoPorValidar documento) => documento.Lectura switch
+    {
+        ResultadoLectura.Correcto => TonoBadge.Exito,
+        ResultadoLectura.ConError => TonoBadge.Peligro,
+        _ when documento.DatosAfectados == 0 => TonoBadge.Neutro,
+        _ => TonoBadge.Advertencia
     };
 
     public static string ClaseResultado(ResultadoLectura resultado) => resultado switch

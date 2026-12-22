@@ -1,0 +1,44 @@
+@using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Centros.Recursos
+@using CaeManager.Web.Features.Comunicaciones
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosCentros> Textos
+@inject IStringLocalizer<TextosEstadosConversacion> TextosEstados
+
+@* GD-23b. El límite se dice siempre: un hilo que nadie ligó al Centro no aparece, y sin la frase «no hay conversaciones» se
+   leería como «nunca se habló». De los hilos que la persona no puede abrir no se dice ni cuántos son. *@
+<p class="texto-vacio-seccion">@Textos["ConversacionesAlcance360"]</p>
+@if (Conversaciones.Count == 0)
+{
+    <EstadoVacio Titulo="@Textos["ConversacionesVacio360"]" />
+}
+else
+{
+    <ListaLateral>
+        @foreach (var conversacion in Conversaciones)
+        {
+            <ElementoListaLateral @key="conversacion.Id">
+                <Etiqueta>
+                    <a href="@($"/comunicaciones?conversacion={conversacion.Id}")">@conversacion.Asunto</a>
+                </Etiqueta>
+                <ChildContent>
+                    <span>@Textos["ConversacionUltimoMensaje360", conversacion.NumeroTicket, conversacion.FechaUltimoMensajeUtc.EnHoraPeninsular().ToString("dd/MM/yyyy")]</span>
+                    <Badge Tono="EstadoConversacionPresentacion.Tono(conversacion.Estado)" Tamano="TamanoBadge.Pequeno">@EstadoConversacionPresentacion.Etiqueta(TextosEstados, conversacion.Estado)</Badge>
+                </ChildContent>
+            </ElementoListaLateral>
+        }
+    </ListaLateral>
+    @if (Conversaciones.Count == ObtenerConversacionesDeCentroQuery.Maximo)
+    {
+        <p>@Textos["ConversacionesRecortadas360", Conversaciones.Count]</p>
+    }
+}
+
+@code {
+    /// <summary>Lo que devolvió la consulta; llega sin tipo porque Centro 360 no conoce a este módulo.</summary>
+    [Parameter, EditorRequired] public object Datos { get; set; } = null!;
+
+    private IReadOnlyList<ConversacionDeCentroDto> Conversaciones => (IReadOnlyList<ConversacionDeCentroDto>)Datos;
+}

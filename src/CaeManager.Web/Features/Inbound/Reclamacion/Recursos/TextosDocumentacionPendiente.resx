@@ -102,8 +102,11 @@
   <data name="EstadoPendienteDeSubir" xml:space="preserve">
     <value>Sin nueva documentación validada</value>
   </data>
-  <data name="EstadoRechazado" xml:space="preserve">
-    <value>Rechazado hasta validar una nueva aportación</value>
+  <data name="CausaRechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="CausaRechazadoMotivo" xml:space="preserve">
+    <value>Hasta validar una nueva aportación</value>
   </data>
   <data name="CausaSinDocumento" xml:space="preserve">
     <value>Sin documento validado</value>
@@ -120,17 +123,14 @@
   <data name="CausaSinAcreditar" xml:space="preserve">
     <value>Sin acreditar</value>
   </data>
-  <data name="ToleranciaEl" xml:space="preserve">
-    <value>Vencido el {0}, en tolerancia</value>
+  <data name="EnTolerancia" xml:space="preserve">
+    <value>En tolerancia</value>
   </data>
-  <data name="VenceEl" xml:space="preserve">
-    <value>Vence el {0}</value>
+  <data name="VenceEnDias" xml:space="preserve">
+    <value>Vence en {0} días</value>
   </data>
-  <data name="EnDias" xml:space="preserve">
-    <value>En {0} días</value>
-  </data>
-  <data name="EnUnDia" xml:space="preserve">
-    <value>Mañana</value>
+  <data name="VenceManana" xml:space="preserve">
+    <value>Vence mañana</value>
   </data>
   <data name="VenceHoy" xml:space="preserve">
     <value>Vence hoy</value>

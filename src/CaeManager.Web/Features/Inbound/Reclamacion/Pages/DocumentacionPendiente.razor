@@ -125,10 +125,8 @@
                                                         <li>
                                                             <span class="dpe-requisito">@p.Requisito</span>
                                                             <span class="inbound-secundario">@Sujeto(p.Sujeto, p.Trabajador)</span>
-                                                            @if (CausaDe(p) is { } causa)
-                                                            {
-                                                                <Badge Tono="@(p.EnTolerancia ? TonoBadge.Advertencia : TonoBadge.Peligro)" Tamano="TamanoBadge.Pequeno">@causa</Badge>
-                                                            }
+                                                            @{ var (causa, motivoCausa) = CausaDe(p); }
+                                                            <EstadoFila Tono="@(p.EnTolerancia ? TonoBadge.Advertencia : TonoBadge.Peligro)" Texto="@causa" Motivo="@motivoCausa" />
                                                         </li>
                                                     }
                                                 </ul>
@@ -142,7 +140,8 @@
                                                         <li>
                                                             <span class="dpe-requisito">@a.Requisito</span>
                                                             <span class="inbound-secundario">@Sujeto(a.Sujeto, a.Trabajador)</span>
-                                                            <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@CuandoVence(a)</Badge>
+                                                            @{ var (cuando, fechaVence) = CuandoVence(a); }
+                                                            <EstadoFila Tono="TonoBadge.Neutro" Texto="@cuando" Motivo="@fechaVence" />
                                                         </li>
                                                     }
                                                 </ul>

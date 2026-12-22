@@ -83,6 +83,10 @@ public partial class Centro360Gen2Tests : BunitContext
         public Dictionary<Guid, List<VisitaResumenDto>> Visitas { get; } = [];
         public Dictionary<Guid, List<CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.VisitaAnteriorDeCentroDto>> VisitasAnteriores { get; } = [];
         public Dictionary<Guid, List<CanalGestionResumenDto>> Canales { get; } = [];
+
+        /// <summary>Sin entrada para el Centro, la consulta responde null: quien mira no tiene la lectura.</summary>
+        public Dictionary<Guid, List<CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro.ConversacionDeCentroDto>> Conversaciones { get; } = [];
+        public bool FallarConversaciones { get; set; }
         public bool FallarCanales { get; set; }
         /// <summary>Credencial por (Centro, Canal): responde solo al par exacto, como la consulta real.</summary>
         public Dictionary<(Guid CentroId, Guid CanalId), CredencialCanalGestionDto> Credenciales { get; } = [];
@@ -141,6 +145,10 @@ public partial class Centro360Gen2Tests : BunitContext
                 c => (IReadOnlyList<VisitaResumenDto>)(Visitas.GetValueOrDefault(c) ?? [])),
             CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro.ObtenerVisitasAnterioresDeCentroQuery q =>
                 VisitasAnteriores.GetValueOrDefault(q.CentroId) ?? [],
+            CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro.ObtenerConversacionesDeCentroQuery when FallarConversaciones =>
+                throw new InvalidOperationException("Fallo simulado de las conversaciones."),
+            CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro.ObtenerConversacionesDeCentroQuery q =>
+                Conversaciones.GetValueOrDefault(q.CentroId),
             ObtenerCanalesGestionDeCentroQuery when FallarCanales => throw new InvalidOperationException("Fallo simulado de los canales."),
             ObtenerCanalesGestionDeCentroQuery q => Canales.GetValueOrDefault(q.CentroId) ?? [],
             ObtenerCredencialCanalGestionQuery q => Credenciales.GetValueOrDefault((q.CentroId, q.CanalId)),
@@ -235,6 +243,7 @@ public partial class Centro360Gen2Tests : BunitContext
     private MediatorFalso Registrar(MediatorFalso mediador)
     {
         Services.AddScoped<IMediator>(_ => mediador);
+        CaeManager.Web.Features.Comunicaciones.ComunicacionesServicios.Registrar(Services);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddLocalization();
@@ -1557,7 +1566,8 @@ public partial class Centro360Gen2Tests : BunitContext
                 nameof(ObtenerAsignacionesDocumentacionPorCentroQuery),
                 nameof(ObtenerTrabajadoresVisitaSinAsignacionQuery),
                 // La Empresa empleadora de cada fila (Centro 360 del 20-10).
-                nameof(ObtenerTrabajadoresAsignadosDeCentroQuery), nameof(ObtenerDocumentacionVehiculosDeCentroQuery)
+                nameof(ObtenerTrabajadoresAsignadosDeCentroQuery), nameof(ObtenerDocumentacionVehiculosDeCentroQuery),
+                nameof(CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro.ObtenerConversacionesDeCentroQuery)
             ],
             "el recorrido tiene que haber pasado por todas las consultas que lanza la pantalla, o la comprobación no las mira");
         consultas.Should().OnlyContain(t => t.Token.CanBeCanceled && !t.Token.IsCancellationRequested);
@@ -1566,6 +1576,122 @@ public partial class Centro360Gen2Tests : BunitContext
 
         consultas.Should().OnlyContain(t => t.Token.IsCancellationRequested,
             "retirada la página no queda ninguna consulta suya viva");
+    }
+
+    [Fact]
+    public void La_pestana_Conversaciones_solo_se_ofrece_a_quien_tiene_la_lectura_y_un_enlace_a_ella_sin_lectura_cae_en_Trabajadores()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/centros/{id}?pestana=conversaciones");
+        var cut = Renderizar(id);
+
+        cut.FindAll("[role=tab]").Select(t => t.TextContent.Trim()).Should().NotContain("Conversaciones");
+        cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Contain("Trabajadores");
+    }
+
+    /// <summary>Sin esta línea de arranque la pestaña desaparece para todos, sin error ni registro.</summary>
+    [Fact]
+    public void El_arranque_registra_la_pestana_Conversaciones_de_Centro_360()
+    {
+        var carpeta = new DirectoryInfo(AppContext.BaseDirectory);
+        while (carpeta is not null && !File.Exists(Path.Combine(carpeta.FullName, "CaeManager.slnx")) && !File.Exists(Path.Combine(carpeta.FullName, "CaeManager.sln")))
+            carpeta = carpeta.Parent;
+
+        File.ReadAllText(Path.Combine(carpeta!.FullName, "src", "CaeManager.Web", "Program.cs"))
+            .Should().Contain("ComunicacionesServicios.Registrar(builder.Services);");
+    }
+
+    [Fact]
+    public void Volver_atras_a_Conversaciones_sin_la_lectura_no_deja_la_ficha_en_blanco()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        var navegador = Services.GetRequiredService<NavigationManager>();
+        navegador.NavigateTo($"/centros/{id}?pestana=conversaciones");
+        var cut = Renderizar(id);
+
+        navegador.NavigateTo($"/centros/{id}?pestana=ficha");
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Ficha"));
+        navegador.NavigateTo($"/centros/{id}?pestana=conversaciones");
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Trabajadores"));
+    }
+
+    [Fact]
+    public void La_pestana_Conversaciones_enlaza_cada_hilo_y_dice_su_limite()
+    {
+        var id = Guid.NewGuid();
+        var conversacion = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        mediador.Conversaciones[id] =
+        [
+            new(conversacion, 41, "Acceso del lunes", CaeManager.Domain.Comunicaciones.EstadoConversacion.Abierta,
+                CaeManager.Domain.Comunicaciones.CanalConversacion.Correo, new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc))
+        ];
+
+        var cut = Renderizar(id);
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+
+        var enlace = cut.Find($"a[href='/comunicaciones?conversacion={conversacion}']");
+        enlace.TextContent.Should().Be("Acceso del lunes");
+        cut.Markup.Should().Contain("01/12/2026").And.Contain("Una conversación sin vincular no aparece aquí.");
+    }
+
+    [Fact]
+    public void Sin_hilos_vinculados_la_pestana_lo_dice_con_su_limite()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        mediador.Conversaciones[id] = [];
+
+        var cut = Renderizar(id);
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+
+        cut.Markup.Should().Contain("Sin conversaciones vinculadas").And.Contain("Una conversación sin vincular no aparece aquí.");
+    }
+
+    [Fact]
+    public async Task Si_la_carga_de_conversaciones_falla_la_pestana_lo_dice_y_Reintentar_las_trae()
+    {
+        var id = Guid.NewGuid();
+        Task? retenida = null;
+        var mediador = Registrar(new MediatorFalso
+        {
+            FallarConversaciones = true,
+            Retener = p => p is CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionesDeCentro.ObtenerConversacionesDeCentroQuery ? retenida : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = true };
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        mediador.Conversaciones[id] = [];
+
+        var cut = Renderizar(id);
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Trim() == "Conversaciones").Click();
+        cut.Markup.Should().Contain("No se pudieron cargar las conversaciones");
+
+        mediador.FallarConversaciones = false;
+        var respuesta = new TaskCompletionSource();
+        retenida = respuesta.Task;
+        var reintento = cut.FindAll(".estado-vacio").Single(e => e.TextContent.Contains("No se pudieron cargar las conversaciones"))
+            .QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        // Con la consulta en vuelo la pestaña activa sigue en la barra.
+        cut.FindAll("[role=tab][aria-selected=true]").Should().ContainSingle().Which.TextContent.Should().Contain("Conversaciones");
+        respuesta.SetResult();
+        await reintento;
+
+        cut.Markup.Should().Contain("Sin conversaciones vinculadas").And.NotContain("No se pudieron cargar las conversaciones");
     }
 
     /// <summary>

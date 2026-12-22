@@ -85,7 +85,7 @@
     <value>Sin lectura con IA: compáralo tú con el documento.</value>
   </data>
   <data name="SinLecturaIa" xml:space="preserve">
-    <value>! Sin lectura con IA</value>
+    <value>Sin lectura con IA</value>
   </data>
   <data name="SinPaginasConDescarga" xml:space="preserve">
     <value>El documento no se puede mostrar. Descárgalo para revisarlo.</value>
@@ -640,19 +640,19 @@
     <value>Sin detectar</value>
   </data>
   <data name="LecturaCorrecta" xml:space="preserve">
-    <value>✓ Todo correcto</value>
+    <value>Todo correcto</value>
   </data>
   <data name="LecturaUnError" xml:space="preserve">
-    <value>✕ 1 dato con error</value>
+    <value>1 dato con error</value>
   </data>
   <data name="LecturaVariosErrores" xml:space="preserve">
-    <value>✕ {0} datos con error</value>
+    <value>{0} datos con error</value>
   </data>
   <data name="LecturaUnoSinDetectar" xml:space="preserve">
-    <value>! 1 sin detectar</value>
+    <value>1 sin detectar</value>
   </data>
   <data name="LecturaSinDetectar" xml:space="preserve">
-    <value>! {0} sin detectar</value>
+    <value>{0} sin detectar</value>
   </data>
   <data name="AnadirAlLote" xml:space="preserve">
     <value>Añadir al lote</value>
@@ -707,5 +707,23 @@
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Deshacer ({0} s)</value>
+  </data>
+  <data name="VistaRapida" xml:space="preserve">
+    <value>Vista rápida</value>
+  </data>
+  <data name="VistaRapidaAria" xml:space="preserve">
+    <value>Vista rápida: {0}, {1}</value>
+  </data>
+  <data name="VistaRapidaDocumento" xml:space="preserve">
+    <value>Documento por validar</value>
+  </data>
+  <data name="VistaRapidaRevisar" xml:space="preserve">
+    <value>Revisar documento</value>
+  </data>
+  <data name="VistaRapidaFueraDeLaLista" xml:space="preserve">
+    <value>Este documento ya no está en la lista que ves.</value>
+  </data>
+  <data name="VistaRapidaSinLista" xml:space="preserve">
+    <value>Abre «Documentos por validar» para ver este documento.</value>
   </data>
 </root>
