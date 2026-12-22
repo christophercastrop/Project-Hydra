@@ -2102,12 +2102,9 @@ else
                 (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor) = _proveedorDePartida;
                 _proveedorPuestoPorLaUrl = false;
             }
-            // Un acceso puede no tener dirección, pero sí necesita plataforma: sin ella, el selector queda siempre a la vista.
-            if (_proveedorPlataformaCaeIdEdicion.Length == 0)
-            {
-                _mostrarSelectorManualProveedor = true;
+            // Las de partida pueden ser solo las candidatas de la dirección que se acaba de vaciar.
+            if (vacia && _proveedorPlataformaCaeIdEdicion.Length == 0)
                 _opcionesSelectorProveedor = _catalogoProveedorOpciones;
-            }
             return true;
         }
 
@@ -2228,7 +2225,8 @@ else
         _centroDelAltaDeCanal = EntidadId;
         _proveedorPuestoPorLaUrl = false;
         _partidaSinIdentificar = false;
-        _proveedorDePartida = _proveedorDeLaDireccionInicial = (string.Empty, null, false, _catalogoProveedorOpciones);
+        // Un acceso puede no tener dirección, pero sí necesita plataforma: sin ella, el selector queda a la vista.
+        _proveedorDePartida = _proveedorDeLaDireccionInicial = (string.Empty, null, true, _catalogoProveedorOpciones);
         _canalIdEditando = null;
         _versionCanalEditando = default;
         _etiquetaPropositoEdicion = string.Empty;
@@ -2240,7 +2238,7 @@ else
         _quitarDireccionGuardada = false;
         _proveedorPlataformaCaeIdEdicion = string.Empty;
         _proveedorNombreDetectadoEdicion = null;
-        _mostrarSelectorManualProveedor = false;
+        _mostrarSelectorManualProveedor = true;
         _mensajeResolucionProveedor = null;
         _opcionesSelectorProveedor = _catalogoProveedorOpciones;
         _cambiarCredencialesEdicion = false;
