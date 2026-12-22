@@ -1045,5 +1045,6 @@
   <data name="UrlAccesoOculta360" xml:space="preserve"><value>Guardada, pero no se muestra porque puede incluir un usuario o una contraseña</value></data>
   <data name="UrlAccesoOcultaAyuda360" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas.</value></data>
   <data name="QuitarDireccionGuardada360" xml:space="preserve"><value>Quitar la dirección guardada</value></data>
+  <data name="PlataformaNoIdentificadaPorFallo360" xml:space="preserve"><value>No pudimos identificar esta plataforma. Elígela de la lista.</value></data>
   <data name="ErrorDireccionRechazada360" xml:space="preserve"><value>La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.</value></data>
 </root>
