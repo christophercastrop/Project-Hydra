@@ -6,30 +6,46 @@ using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Integraciones.Queries.ComprobarAccesoBuzon;
+using CaeManager.Application.Integraciones.Queries.ObtenerEstructuraBuzon;
+using CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
 namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Enviar un mensaje no guarda lo que el circuito tuviera pendiente en otra cosa: se rechaza antes de llamar al proveedor. Lo
 /// que el propio envío deja pendiente (la credencial del buzón, renovada al pedir el token) no lo detiene, y un mensaje que el
-/// proveedor ya aceptó se registra. Por MediatR y con el <see cref="CaeManagerDbContext"/> real; solo el proveedor es un doble.
+/// proveedor ya aceptó se registra. Una consulta del buzón que renueva la credencial tampoco deja nada pendiente que bloquee lo
+/// que venga después en el mismo circuito, termine como termine. Por MediatR y con el <see cref="CaeManagerDbContext"/> real; solo el proveedor es un doble.
 /// </summary>
 public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
 {
     private const string Correo = "Responder por correo";
+    private const string CorreoDeVega = "Responder por correo con un texto de Vega";
     private const string WhatsApp = "Responder por WhatsApp";
     private const string Migracion = "Migrar a correo";
     private const string Recordatorio = "Aprobar el recordatorio";
     private const string Texto = "Buenos días: revisamos la documentación recibida y os contestamos esta misma semana.";
     private const string RefrescoInicial = "refresco-inicial";
+
+    private const string Carpetas = "Carpetas del buzón";
+    private const string MensajesDeCarpeta = "Mensajes de una carpeta";
+    private const string ComprobarAcceso = "Comprobar acceso";
+
+    private const string Termina = "termina";
+    private const string SeCancela = "se cancela";
+    private const string GraphLanza = "Graph lanza";
+    private const string GraphFalla = "Graph responde con un fallo";
 
     private readonly IMicrosoft365GraphClient _graph = DispatchProxy.Create<IMicrosoft365GraphClient, Proveedor>();
     private readonly IWhatsAppCloudApiClient _meta = DispatchProxy.Create<IWhatsAppCloudApiClient, Proveedor>();
@@ -38,8 +54,17 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
     private Guid _buzonId;
     private Guid _otroBuzonId;
     private Guid _propuestaId;
+    private Guid _respuestaDeVegaId;
 
-    public static TheoryData<string> Vias => new([Correo, WhatsApp, Migracion, Recordatorio]);
+    /// <summary>
+    /// <see cref="Correo"/> y <see cref="Recordatorio"/> salen con la respuesta directa de Graph; <see cref="CorreoDeVega"/> y
+    /// <see cref="Migracion"/>, con un borrador que se envía después y vuelve a pasar la puerta.
+    /// </summary>
+    public static TheoryData<string> Vias => new([Correo, CorreoDeVega, WhatsApp, Migracion, Recordatorio]);
+
+    public static TheoryData<string, string> ConsultasQueNoTerminan => Combinar(SeCancela, GraphLanza, GraphFalla);
+
+    public static TheoryData<string, string> ConsultasYFinales => Combinar(Termina, SeCancela, GraphLanza, GraphFalla);
 
     /// <summary>El token del buzón está caducado en todas las pruebas: cada envío por correo renueva la credencial antes de salir.</summary>
     [Theory]
@@ -102,8 +127,127 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
     }
 
     /// <summary>
+    /// La misma credencial por la que sale el mensaje, pero sin renovar: el token seguía vigente y lo que aparece es otro
+    /// refresh token. No es la renovación que hace el envío, así que cuenta como cambio ajeno.
+    /// </summary>
+    [Fact]
+    public async Task Un_cambio_de_la_credencial_del_envio_que_no_es_su_renovacion_tambien_es_ajeno()
+    {
+        await using var circuito = await AbrirAsync(Correo);
+        var credencial = await circuito.CredencialesIntegracion.SingleAsync(c => c.ConexionIntegracionId == _buzonId);
+        credencial.ActualizarAccessTokenCacheado("token-vigente", DateTime.UtcNow.AddHours(1));
+        await circuito.SaveChangesAsync();
+
+        var resultado = await EnviarAsync(Correo, circuito, () => credencial.ActualizarRefreshToken("de-otra-operacion"));
+
+        await NadaHaSalidoAsync(Correo, resultado);
+        ProveedorDe(Correo).Renovaciones.Should().Be(0, "control del instrumento: el token seguía vigente");
+        (await RefrescoGuardadoAsync()).Should().Be(RefrescoInicial);
+    }
+
+    /// <summary>Lo ajeno aparece mientras Graph crea el borrador: lo ve la puerta que el cliente de Graph pasa antes de enviarlo.</summary>
+    [Theory]
+    [InlineData(CorreoDeVega)]
+    [InlineData(Migracion)]
+    public async Task Con_un_cambio_ajeno_que_aparece_al_crear_el_borrador_no_se_envia(string via)
+    {
+        await using var circuito = await AbrirAsync(via);
+        ProveedorDe(via).AlCrearElBorrador = () => circuito.Conversaciones.Local.Single(c => c.Id == _otroHiloId).Asignar(Guid.NewGuid());
+
+        var resultado = await EnviarAsync(via, circuito);
+
+        await NadaHaSalidoAsync(via, resultado);
+        ProveedorDe(via).Borradores.Should().Be(1, "control del instrumento: la primera comprobación lo dejó pasar");
+    }
+
+    [Theory]
+    [InlineData(Correo, 0)]
+    [InlineData(Recordatorio, 0)]
+    [InlineData(CorreoDeVega, 1)]
+    [InlineData(Migracion, 1)]
+    public async Task Control_solo_el_borrador_vuelve_a_pasar_la_puerta(string via, int borradores)
+    {
+        await using var circuito = await AbrirAsync(via);
+
+        (await EnviarAsync(via, circuito)).EsExitoso.Should().BeTrue();
+
+        ProveedorDe(via).Borradores.Should().Be(borradores);
+    }
+
+    /// <summary>
+    /// La persona cambia de carpeta o Graph se agota cuando la credencial ya se ha renovado: queda guardada, porque el refresh
+    /// token anterior puede haber dejado de valer, y no queda pendiente en el circuito, donde bloquearía la nota y el envío.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ConsultasQueNoTerminan))]
+    public async Task Una_consulta_del_buzon_que_no_termina_guarda_la_credencial_renovada_y_no_bloquea_el_circuito(string consulta, string final)
+    {
+        await using var circuito = await AbrirAsync(Correo);
+
+        await ConsultarAsync(consulta, final, circuito);
+
+        circuito.ChangeTracker.HasChanges().Should().BeFalse();
+        (await RefrescoGuardadoAsync()).Should().Be(Proveedor.RefrescoNuevo);
+        (await EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(
+            new CrearNotaInternaConversacionCommand(_hiloId, "Llamar antes de las diez."), circuito, Cartera)).EsExitoso.Should().BeTrue();
+        (await EnviarAsync(Correo, circuito)).EsExitoso.Should().BeTrue();
+        ProveedorDe(Correo).Renovaciones.Should().Be(1, "el envío usa el token que guardó la consulta");
+        await using var lectura = CrearContexto(_tenant);
+        (await SalientesAsync(lectura)).Should().Be(1);
+        (await lectura.NotasInternasConversacion.CountAsync(n => n.ConversacionId == _hiloId)).Should().Be(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(ConsultasYFinales))]
+    public async Task Una_consulta_del_buzon_no_guarda_ni_pierde_otros_cambios_pendientes_del_circuito(string consulta, string final)
+    {
+        await using var circuito = await AbrirAsync(Correo);
+        var ajena = circuito.Conversaciones.Local.Single(c => c.Id == _otroHiloId);
+        var ejecutivo = Guid.NewGuid();
+        ajena.Asignar(ejecutivo);
+
+        await ConsultarAsync(consulta, final, circuito);
+
+        (await RefrescoGuardadoAsync()).Should().Be(Proveedor.RefrescoNuevo);
+        ajena.EjecutivoAsignadoId.Should().Be(ejecutivo);
+        circuito.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).Select(e => e.Entity).Should().Equal(ajena);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.Id == _otroHiloId)).EjecutivoAsignadoId.Should().BeNull();
+    }
+
+    /// <summary>Otro circuito guarda su renovación mientras este renueva: la suya choca, no pisa la guardada y no queda pendiente.</summary>
+    [Theory]
+    [InlineData(Carpetas)]
+    [InlineData(MensajesDeCarpeta)]
+    [InlineData(ComprobarAcceso)]
+    public async Task Si_no_se_puede_guardar_la_renovacion_se_suelta_solo_la_credencial(string consulta)
+    {
+        await using var circuito = await AbrirAsync(Correo);
+        var ajena = circuito.Conversaciones.Local.Single(c => c.Id == _otroHiloId);
+        ajena.Asignar(Guid.NewGuid());
+        ProveedorDe(Correo).AlRenovar = async () =>
+        {
+            await using var otro = CrearContexto(_tenant);
+            var credencial = await otro.CredencialesIntegracion.SingleAsync(c => c.ConexionIntegracionId == _buzonId);
+            credencial.ActualizarRefreshToken("de-otro-circuito");
+            credencial.ActualizarAccessTokenCacheado("token-de-otro-circuito", DateTime.UtcNow.AddHours(1));
+            await otro.SaveChangesAsync();
+        };
+
+        var resultado = await ConsultarAsync(consulta, Termina, circuito);
+
+        resultado!.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        (await RefrescoGuardadoAsync()).Should().Be("de-otro-circuito");
+        circuito.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).Select(e => e.Entity).Should().Equal(ajena);
+
+        await circuito.Entry(ajena).ReloadAsync();
+        (await EnviarAsync(Correo, circuito)).EsExitoso.Should().BeTrue();
+        ProveedorDe(Correo).Renovaciones.Should().Be(1, "el envío usa el token que guardó el otro circuito");
+    }
+
+    /// <summary>
     /// Con el mensaje ya aceptado y sin registrar, otra persona añade una nota a la misma conversación. Ni esa nota ni, antes,
-    /// la aprobación del recordatorio renuevan la versión, así que el registro no choca.
+    /// la aprobación del recordatorio renuevan la versión, así que el registro no choca. El registro sí la renueva: compara.
     /// </summary>
     [Theory]
     [MemberData(nameof(Vias))]
@@ -123,6 +267,7 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
         (await EnviarAsync(via, circuito)).EsExitoso.Should().BeTrue();
 
         alAceptar.Should().Be(inicial, "comparar la versión no la renueva");
+        (await VersionAsync()).Should().NotBe(inicial, "registrar el mensaje sí escribe la conversación");
         await using var lectura = CrearContexto(_tenant);
         (await SalientesAsync(lectura)).Should().Be(1);
         (await lectura.NotasInternasConversacion.CountAsync(n => n.ConversacionId == _hiloId)).Should().Be(1);
@@ -167,6 +312,68 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
         return (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).Version;
     }
 
+    private async Task<string> RefrescoGuardadoAsync()
+    {
+        await using var lectura = CrearContexto(_tenant);
+        return (await lectura.CredencialesIntegracion.SingleAsync(c => c.ConexionIntegracionId == _buzonId)).RefreshToken;
+    }
+
+    private static TheoryData<string, string> Combinar(params string[] finales)
+    {
+        var casos = new TheoryData<string, string>();
+        foreach (var consulta in new[] { Carpetas, MensajesDeCarpeta, ComprobarAcceso })
+            foreach (var final in finales)
+                casos.Add(consulta, final);
+        return casos;
+    }
+
+    /// <summary>La consulta renueva la credencial y Graph responde según <paramref name="final"/>. Null si no llegó a devolver nada.</summary>
+    private async Task<Result?> ConsultarAsync(string consulta, string final, CaeManagerDbContext circuito)
+    {
+        using var corte = new CancellationTokenSource();
+        ProveedorDe(Correo).AlLeerElBuzon = () =>
+        {
+            if (final == SeCancela)
+            {
+                corte.Cancel();
+                corte.Token.ThrowIfCancellationRequested();
+            }
+
+            return final switch
+            {
+                GraphLanza => throw new HttpRequestException("Graph no responde."),
+                GraphFalla => Error.Crear("Proveedor.Fallo", "Graph respondió con un error."),
+                _ => null
+            };
+        };
+        IBaseRequest peticion = consulta switch
+        {
+            Carpetas => new ObtenerEstructuraBuzonQuery(_buzonId),
+            MensajesDeCarpeta => new ObtenerMensajesCarpetaQuery(_buzonId, "carpeta-1"),
+            ComprobarAcceso => new ComprobarAccesoBuzonQuery(_buzonId),
+            _ => throw new ArgumentOutOfRangeException(nameof(consulta), consulta, null)
+        };
+        var consultar = () => EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarPeticionAsync(
+            peticion, circuito, Cartera, ademas: servicios =>
+            {
+                servicios.AddSingleton(_graph);
+                // «Comprobar acceso» es solo del Administrador.
+                servicios.AddSingleton(Doble.De<ICurrentUserService>("Administrador"));
+            }, cancellationToken: corte.Token);
+
+        switch (final)
+        {
+            case SeCancela:
+                await consultar.Should().ThrowAsync<OperationCanceledException>("la cancelación llega tal cual a quien la pidió");
+                return null;
+            case GraphLanza:
+                await consultar.Should().ThrowAsync<HttpRequestException>("el fallo original no se tapa");
+                return null;
+            default:
+                return await consultar();
+        }
+    }
+
     private Proveedor ProveedorDe(string via) => via == WhatsApp ? (Proveedor)(object)_meta : (Proveedor)(object)_graph;
 
     /// <summary>El hilo por el que se envía, otro del mismo Cliente empresarial y dos buzones, cargados en el circuito devuelto.</summary>
@@ -200,8 +407,17 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
             {
                 var hilo = await siembra.Conversaciones.SingleAsync(c => c.Id == _conversacionId);
                 hilo.AsociarConexion(buzon.Id, "hilo-1");
-                hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", ahora.AddMinutes(1), "msg-1");
+                hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", ahora.AddMinutes(-1), "msg-1");
                 _hiloId = hilo.Id;
+                if (via == CorreoDeVega)
+                {
+                    var deVega = RespuestaSugerida.DeVega(hilo.Id, Guid.NewGuid(), Texto, Guid.NewGuid(), ahora);
+                    deVega.Insertar().EsExitoso.Should().BeTrue();
+                    deVega.Confirmar(Guid.NewGuid(), ahora).EsExitoso.Should().BeTrue();
+                    _respuestaDeVegaId = deVega.Id;
+                    siembra.Add(deVega);
+                }
+
                 if (via == Recordatorio)
                 {
                     hilo.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-20)).EsExitoso.Should().BeTrue();
@@ -232,6 +448,7 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
         EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(via switch
         {
             Correo => new ResponderConversacionCommand(_hiloId, Texto),
+            CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, RespuestaSugeridaId: _respuestaDeVegaId),
             WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto),
             Migracion => new MigrarConversacionACorreoCommand(_hiloId, "contacto@ejemplo.es", Texto),
             Recordatorio => new AprobarRecordatorioConversacionCommand(_hiloId, _propuestaId, Texto),
@@ -258,8 +475,9 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
     }
 
     /// <summary>
-    /// Microsoft 365 o Meta. Como el cliente real de Graph, vuelve a pasar la puerta del Command justo antes de aceptar;
-    /// <see cref="AlAceptar"/> ocurre con el mensaje ya fuera y sin registrar.
+    /// Microsoft 365 o Meta. Como el cliente real de Graph, la respuesta directa sale en una sola llamada, sin puerta ni
+    /// identificador; la que lleva la marca de contenido de Vega y el mensaje nuevo son un borrador, y la puerta del Command
+    /// se vuelve a pasar entre crearlo y enviarlo. <see cref="AlAceptar"/> ocurre con el mensaje ya fuera y sin registrar.
     /// </summary>
     public class Proveedor : DispatchProxy
     {
@@ -269,27 +487,64 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
 
         public bool RechazaElSiguiente { get; set; }
 
+        public int Borradores { get; private set; }
+
+        public int Renovaciones { get; private set; }
+
         public Func<Task>? AlAceptar { get; set; }
+
+        public Action? AlCrearElBorrador { get; set; }
+
+        /// <summary>Con el token ya canjeado en Microsoft y antes de que TALVEG lo reciba.</summary>
+        public Func<Task>? AlRenovar { get; set; }
+
+        /// <summary>Lo que pasa al leer el buzón: lanza, o devuelve el error de Graph; null si responde bien.</summary>
+        public Func<Error?>? AlLeerElBuzon { get; set; }
 
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
             var puerta = argumentos!.OfType<Func<CancellationToken, Task<bool>>>().SingleOrDefault();
             return metodo!.Name switch
             {
-                nameof(IMicrosoft365GraphClient.RefrescarTokensAsync) =>
-                    Task.FromResult(Result.Exito(new TokensGraphDto("token", RefrescoNuevo, DateTime.UtcNow.AddHours(1)))),
-                nameof(IMicrosoft365GraphClient.EnviarRespuestaAsync) => AceptarAsync<string?>("enviado-1", puerta),
+                nameof(IMicrosoft365GraphClient.RefrescarTokensAsync) => RenovarAsync(),
+                nameof(IMicrosoft365GraphClient.ListarCarpetasAsync) => LeerAsync<IReadOnlyList<CarpetaGraphDto>>([]),
+                nameof(IMicrosoft365GraphClient.ListarMensajesAsync) => LeerAsync<IReadOnlyList<MensajeResumenGraphDto>>([]),
+                nameof(IMicrosoft365GraphClient.ObtenerIdentidadBuzonAsync) => LeerAsync("identidad-cae@ejemplo.es"),
+                nameof(IMicrosoft365GraphClient.EnviarRespuestaAsync) => argumentos!.OfType<bool>().Single()
+                    ? EnviarBorradorAsync<string?>("borrador-1", puerta!)
+                    : AceptarAsync<string?>(null),
                 nameof(IMicrosoft365GraphClient.EnviarNuevoMensajeAsync) =>
-                    AceptarAsync(new MensajeEnviadoGraphDto("enviado-1", "hilo-nuevo"), puerta),
-                nameof(IWhatsAppCloudApiClient.EnviarTextoAsync) => AceptarAsync("wamid.enviado", puerta),
+                    EnviarBorradorAsync(new MensajeEnviadoGraphDto("borrador-1", "hilo-nuevo"), puerta!),
+                nameof(IWhatsAppCloudApiClient.EnviarTextoAsync) => AceptarAsync("wamid.enviado"),
                 _ => throw new NotSupportedException($"El proveedor de prueba no responde a {metodo.Name}.")
             };
         }
 
-        private async Task<Result<T>> AceptarAsync<T>(T respuesta, Func<CancellationToken, Task<bool>>? puerta)
+        private async Task<Result<TokensGraphDto>> RenovarAsync()
         {
-            if (puerta is not null && !await puerta(CancellationToken.None))
-                return Result.Fallo<T>(Error.Crear("Proveedor.NoEnviado", "La puerta no dejó salir el mensaje."));
+            Renovaciones++;
+            if (AlRenovar is not null)
+                await AlRenovar();
+            return Result.Exito(new TokensGraphDto("token", RefrescoNuevo, DateTime.UtcNow.AddHours(1)));
+        }
+
+        private async Task<Result<T>> LeerAsync<T>(T respuesta)
+        {
+            await Task.Yield();
+            return AlLeerElBuzon?.Invoke() is { } error ? Result.Fallo<T>(error) : Result.Exito(respuesta);
+        }
+
+        private async Task<Result<T>> EnviarBorradorAsync<T>(T respuesta, Func<CancellationToken, Task<bool>> puerta)
+        {
+            Borradores++;
+            AlCrearElBorrador?.Invoke();
+            return await puerta(CancellationToken.None)
+                ? await AceptarAsync(respuesta)
+                : Result.Fallo<T>(Error.Crear("Proveedor.NoEnviado", "La puerta no dejó salir el mensaje."));
+        }
+
+        private async Task<Result<T>> AceptarAsync<T>(T respuesta)
+        {
             if (RechazaElSiguiente)
             {
                 RechazaElSiguiente = false;

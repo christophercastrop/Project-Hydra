@@ -42,7 +42,7 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
         var handler = new ObtenerEstructuraBuzonQueryHandler(
             conexionRepositorio, accesoGraph, graphClient,
-            new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(conexionIntegracionVisible: false));
 
         var resultado = await handler.Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
 
@@ -58,7 +58,7 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
         var handler = new ObtenerMensajesCarpetaQueryHandler(
             conexionRepositorio, accesoGraph, graphClient,
-            new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(conexionIntegracionVisible: false));
 
         var resultado = await handler.Handle(new ObtenerMensajesCarpetaQuery(conexion.Id, "carpeta-1"), CancellationToken.None);
 
@@ -74,7 +74,7 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
         var handler = new ObtenerEstructuraBuzonQueryHandler(
             conexionRepositorio, accesoGraph, graphClient,
-            new AlcanceDatosServiceFalso(conexionIntegracionVisible: true), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(conexionIntegracionVisible: true));
 
         var resultado = await handler.Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
 
@@ -89,7 +89,7 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
         var handler = new ObtenerMensajesCarpetaQueryHandler(
             conexionRepositorio, accesoGraph, graphClient,
-            new AlcanceDatosServiceFalso(conexionIntegracionVisible: true), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(conexionIntegracionVisible: true));
 
         var resultado = await handler.Handle(new ObtenerMensajesCarpetaQuery(conexion.Id, "carpeta-1"), CancellationToken.None);
 
@@ -110,10 +110,10 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
 
         var estructura = await new ObtenerEstructuraBuzonQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
         var mensajes = await new ObtenerMensajesCarpetaQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerMensajesCarpetaQuery(conexion.Id, "carpeta-1"), CancellationToken.None);
 
         estructura.EsExitoso.Should().BeTrue();
@@ -134,10 +134,10 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var accesoGraph = new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient);
 
         var estructura = await new ObtenerEstructuraBuzonQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
         var mensajes = await new ObtenerMensajesCarpetaQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerMensajesCarpetaQuery(conexion.Id, "carpeta-1"), CancellationToken.None);
 
         estructura.EsFallido.Should().BeTrue();
@@ -158,7 +158,7 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         var graphClient = new Microsoft365GraphClientFalso();
         var accesoGraph = new AccesoGraphService(credencialRepositorio, graphClient);
         var handler = new ObtenerEstructuraBuzonQueryHandler(
-            conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+            conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
 
@@ -186,10 +186,10 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         conexionRepositorio.NoOperativasEnBase.Add(conexion.Id);
 
         var estructura = await new ObtenerEstructuraBuzonQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
         var mensajes = await new ObtenerMensajesCarpetaQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerMensajesCarpetaQuery(conexion.Id, "carpeta-1"), CancellationToken.None);
 
         estructura.Error.Codigo.Should().Be(ErroresBuzonSinVerificar.Codigo);
@@ -216,7 +216,7 @@ public class ObtenerEstructuraBuzonYMensajesCarpetaQueryHandlerTests
         };
 
         var estructura = await new ObtenerEstructuraBuzonQueryHandler(
-                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso())
+                conexionRepositorio, accesoGraph, graphClient, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEstructuraBuzonQuery(conexion.Id), CancellationToken.None);
 
         estructura.EsFallido.Should().BeTrue();

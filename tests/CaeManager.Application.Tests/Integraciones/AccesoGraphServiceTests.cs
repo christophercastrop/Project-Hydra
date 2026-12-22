@@ -122,6 +122,29 @@ public class AccesoGraphServiceTests
         credencial.TieneAccessTokenVigente(DateTime.UtcNow).Should().BeTrue();
     }
 
+    /// <summary>Un Command guarda la renovación con el resto de su trabajo; una consulta, en el acto y solo si la hubo.</summary>
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 1)]
+    [InlineData(true, true, 0)]
+    public async Task Solo_guarda_la_renovacion_quien_lo_pide_y_solo_si_la_hubo(bool guardar, bool tokenVigente, int guardadas)
+    {
+        var conexion = new ConexionIntegracion("cae@tenant.com", "Buzón CAE");
+        var credencial = new CredencialIntegracion(conexion.Id, "refresh-token");
+        if (tokenVigente)
+            credencial.ActualizarAccessTokenCacheado("access-token-cacheado", DateTime.UtcNow.AddMinutes(30));
+        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        credencialRepositorio.Agregar(credencial);
+        var servicio = new AccesoGraphService(credencialRepositorio, new Microsoft365GraphClientFalso());
+
+        var resultado = guardar
+            ? await servicio.ObtenerAccessTokenVigenteYGuardarAsync(conexion, CancellationToken.None)
+            : await servicio.ObtenerAccessTokenVigenteAsync(conexion, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        credencialRepositorio.RenovacionesGuardadas.Should().HaveCount(guardadas);
+    }
+
     [Fact]
     public async Task Sin_credencial_devuelve_fallo()
     {

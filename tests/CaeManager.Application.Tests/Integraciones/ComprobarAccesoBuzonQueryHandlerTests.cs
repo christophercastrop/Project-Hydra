@@ -1,4 +1,3 @@
-using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Commands.ReactivarConexion;
 using CaeManager.Application.Integraciones.Queries.ComprobarAccesoBuzon;
@@ -23,8 +22,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
         public ConexionIntegracionRepositorioFalso Repositorio { get; } = new();
         public IntegracionesQueryContextFalso QueryContext { get; } = new();
         public Microsoft365GraphClientFalso Graph { get; } = new() { IdentidadBuzonPropio = "inbox-x" };
-        public UnitOfWorkFalso UnitOfWork { get; } = new();
-        public DescarteContado Descarte { get; } = new();
+        public CredencialIntegracionRepositorioFalso Credenciales { get; } = new() { CredencialParaCualquierConexion = true };
 
         public ConexionIntegracion Agregar(ConexionIntegracion conexion)
         {
@@ -35,15 +33,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
 
         public ComprobarAccesoBuzonQueryHandler Handler(string? rol = "Administrador", AlcanceDatosServiceFalso? alcance = null) =>
             new(Repositorio, QueryContext, alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid(), rol),
-                new AccesoGraphService(new CredencialIntegracionRepositorioFalso { CredencialParaCualquierConexion = true }, Graph),
-                Graph, UnitOfWork, Descarte);
-    }
-
-    private sealed class DescarteContado : IDescarteCambiosPendientes
-    {
-        public int Veces { get; private set; }
-
-        public void DescartarCambiosPendientes() => Veces++;
+                new AccesoGraphService(Credenciales, Graph), Graph);
     }
 
     private static ConexionIntegracion Personal(string identidad = "inbox-x")
@@ -82,7 +72,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
         entorno.Graph.VecesRefrescado.Should().Be(0);
         entorno.Graph.DirectoriosConTokenDeAplicacion.Should().BeEmpty();
         entorno.Graph.TokensDeIdentidad.Should().BeEmpty();
-        entorno.UnitOfWork.VecesGuardado.Should().Be(0);
+        entorno.Credenciales.RenovacionesGuardadas.Should().BeEmpty();
     }
 
     [Fact]
@@ -138,24 +128,25 @@ public class ComprobarAccesoBuzonQueryHandlerTests
             "una fila desconectada no ofrece «Reconectar»: se vuelve a dar de alta");
         entorno.Graph.VecesRefrescado.Should().Be(0);
         entorno.Graph.TokensDeIdentidad.Should().BeEmpty();
-        entorno.UnitOfWork.VecesGuardado.Should().Be(0);
+        entorno.Credenciales.RenovacionesGuardadas.Should().BeEmpty();
     }
 
+    /// <summary>Que la credencial no quede rastreada lo mide <c>EnviosConCambiosPendientesTests</c>, con el contexto real.</summary>
     [Fact]
-    public async Task Si_no_se_puede_guardar_el_token_rotado_se_descarta_y_no_queda_rastreado()
+    public async Task Si_no_se_puede_guardar_el_token_rotado_el_fallo_sube_y_no_se_abre_el_buzon()
     {
         var entorno = new Entorno();
         var conexion = entorno.Agregar(Personal());
-        entorno.UnitOfWork.ExcepcionAlGuardar = new InvalidOperationException("conflicto simulado");
+        entorno.Credenciales.ExcepcionAlGuardarRenovacion = new InvalidOperationException("conflicto simulado");
 
         var comprobar = () => entorno.Handler().Handle(new ComprobarAccesoBuzonQuery(conexion.Id), CancellationToken.None);
 
         await comprobar.Should().ThrowAsync<InvalidOperationException>();
-        entorno.Descarte.Veces.Should().Be(1);
+        entorno.Graph.TokensDeIdentidad.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Si_la_llamada_a_Microsoft_se_corta_tras_refrescar_la_credencial_rotada_se_descarta()
+    public async Task Si_la_llamada_a_Microsoft_se_corta_tras_refrescar_la_credencial_rotada_ya_esta_guardada()
     {
         var entorno = new Entorno();
         var conexion = entorno.Agregar(Personal());
@@ -165,8 +156,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
 
         await comprobar.Should().ThrowAsync<OperationCanceledException>();
         entorno.Graph.VecesRefrescado.Should().Be(1);
-        entorno.Descarte.Veces.Should().Be(1);
-        entorno.UnitOfWork.VecesGuardado.Should().Be(0);
+        entorno.Credenciales.RenovacionesGuardadas.Should().Equal(entorno.Graph.RefreshTokenDevuelto);
     }
 
     [Fact]
@@ -180,7 +170,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
         resultado.Valor.Should().Be(ResultadoComprobacionAccesoBuzon.Ok);
         entorno.Graph.BuzonesUsados.Should().ContainSingle().Which.Should().Be(new BuzonGraph("cae@operador.test", false));
         entorno.Graph.VecesRefrescado.Should().Be(1, "sin access token cacheado, se refresca");
-        entorno.UnitOfWork.VecesGuardado.Should().Be(1, "el refresh token rotado se persiste, como en ObtenerEstructuraBuzonQuery");
+        entorno.Credenciales.RenovacionesGuardadas.Should().ContainSingle("el refresh token rotado se persiste, como en ObtenerEstructuraBuzonQuery");
         conexion.Estado.Should().Be(EstadoConexionIntegracion.Habilitada);
     }
 
@@ -196,7 +186,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
         entorno.Graph.DirectoriosConTokenDeAplicacion.Should().Equal(Directorio);
         entorno.Graph.TokensDeIdentidad.Should().Equal("token-aplicacion-falso");
         entorno.Graph.VecesRefrescado.Should().Be(0, "un compartido nunca cae en el token de una persona");
-        entorno.UnitOfWork.VecesGuardado.Should().Be(0);
+        entorno.Credenciales.RenovacionesGuardadas.Should().BeEmpty();
     }
 
     /// <summary>
@@ -218,7 +208,7 @@ public class ComprobarAccesoBuzonQueryHandlerTests
         resultado.Valor.Should().Be(ResultadoComprobacionAccesoBuzon.SinAcceso);
         conexion.Estado.Should().Be(EstadoConexionIntegracion.Habilitada);
         conexion.UltimoError.Should().BeNull();
-        entorno.UnitOfWork.VecesGuardado.Should().Be(0);
+        entorno.Credenciales.RenovacionesGuardadas.Should().BeEmpty();
     }
 
     /// <summary>Un fallo que no dice nada del acceso (429, 5xx, red) no se presenta como «sin acceso»: se pide repetir.</summary>

@@ -626,7 +626,14 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
     internal static async Task<Result> EnviarAsync(
         ICommandBase command, CaeManagerDbContext circuito, IAlcanceDatosService alcance,
-        IContextoOperativoConversacionService? contexto = null, Action<IServiceCollection>? ademas = null)
+        IContextoOperativoConversacionService? contexto = null, Action<IServiceCollection>? ademas = null) =>
+        await EnviarPeticionAsync(command, circuito, alcance, contexto, ademas);
+
+    /// <summary>Como <see cref="EnviarAsync"/>, también para una consulta que devuelva un <see cref="Result"/>.</summary>
+    internal static async Task<Result> EnviarPeticionAsync(
+        IBaseRequest peticion, CaeManagerDbContext circuito, IAlcanceDatosService alcance,
+        IContextoOperativoConversacionService? contexto = null, Action<IServiceCollection>? ademas = null,
+        CancellationToken cancellationToken = default)
     {
         var servicios = new ServiceCollection();
         foreach (var registro in Aplicacion.Value)
@@ -645,7 +652,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton<ICurrentUserService, GestorCae>();
         AgregarEnvio(servicios, circuito);
         ademas?.Invoke(servicios);
-        if (command is AsignarClienteConversacionCommand asignacion)
+        if (peticion is AsignarClienteConversacionCommand asignacion)
         {
             var empresa = Empresa.CrearComoCliente("Cliente de prueba", "B12345674", false, null, null);
             typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(empresa, asignacion.ClienteId);
@@ -654,7 +661,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
         await using var proveedor = servicios.BuildServiceProvider();
         await using var ambito = proveedor.CreateAsyncScope();
-        return (Result)(await ambito.ServiceProvider.GetRequiredService<ISender>().Send((object)command))!;
+        return (Result)(await ambito.ServiceProvider.GetRequiredService<ISender>().Send((object)peticion, cancellationToken))!;
     }
 
     /// <summary>

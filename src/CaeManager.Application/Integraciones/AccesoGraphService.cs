@@ -9,9 +9,11 @@ namespace CaeManager.Application.Integraciones;
 /// (auditoría módulo 6); solo si hace falta, refresca contra Graph a partir
 /// del refresh token guardado y actualiza (sin guardar) tanto el refresh
 /// token como la caché del access token — Graph puede rotar el primero en
-/// cada canje. No llama a <c>SaveChangesAsync</c>: el Command que invoca
-/// esto decide cuándo confirmar, para que el refresh y el resto de su
-/// trabajo se guarden como una única transacción.
+/// cada canje. <see cref="ObtenerAccessTokenVigenteAsync(ConexionIntegracion, CancellationToken)"/> no guarda: el Command o
+/// el servicio de fondo que lo invoca decide cuándo confirmar, para que el refresh y el resto de su trabajo se guarden como
+/// una única transacción. Una consulta no tiene esa transacción ni quien le restaure el contexto si falla
+/// (<c>RestauracionCambiosDeComandoBehavior</c> es solo de Commands), así que usa
+/// <see cref="ObtenerAccessTokenVigenteYGuardarAsync"/>.
 ///
 /// Cachear no es solo una optimización: cuantas menos veces se rota el
 /// refresh token, más pequeña es la ventana en la que dos operaciones
@@ -19,16 +21,28 @@ namespace CaeManager.Application.Integraciones;
 /// refresco (ver <see cref="CredencialIntegracion.Version"/>).
 ///
 /// Un buzón compartido (<see cref="ConexionIntegracion.EsBuzonCompartido"/>) no tiene credencial: se abre
-/// con el token de aplicación de su directorio. Por eso la única entrada pública recibe la conexión: es la
+/// con el token de aplicación de su directorio. Por eso las entradas públicas reciben la conexión: es la
 /// que decide entre credencial delegada y token de aplicación, y un compartido nunca cae en el token de una
 /// persona.
 /// </summary>
 public class AccesoGraphService(ICredencialIntegracionRepository credencialRepositorio, IMicrosoft365GraphClient graphClient)
 {
-    public async Task<Result<string>> ObtenerAccessTokenVigenteAsync(ConexionIntegracion conexion, CancellationToken cancellationToken)
+    public Task<Result<string>> ObtenerAccessTokenVigenteAsync(ConexionIntegracion conexion, CancellationToken cancellationToken) =>
+        ObtenerAsync(conexion, guardarRenovacion: false, cancellationToken);
+
+    /// <summary>
+    /// Para las consultas (<c>*Query</c>): si renueva la credencial, la guarda antes de devolver el token. Lo que pase después
+    /// —que Graph falle, que la persona cambie de carpeta y se cancele— ya no puede perder la renovación ni dejarla sin guardar
+    /// en el circuito, donde bloquearía sus notas y sus envíos (<c>IConversacionRepository.HayCambiosPendientes</c>).
+    /// </summary>
+    public Task<Result<string>> ObtenerAccessTokenVigenteYGuardarAsync(ConexionIntegracion conexion, CancellationToken cancellationToken) =>
+        ObtenerAsync(conexion, guardarRenovacion: true, cancellationToken);
+
+    private async Task<Result<string>> ObtenerAsync(
+        ConexionIntegracion conexion, bool guardarRenovacion, CancellationToken cancellationToken)
     {
         if (!conexion.EsBuzonCompartido)
-            return await ObtenerAccessTokenVigenteAsync(conexion.Id, cancellationToken);
+            return await ObtenerDelegadoAsync(conexion.Id, guardarRenovacion, cancellationToken);
 
         if (conexion.DirectorioEntraId is not { } directorio)
             return Result.Fallo<string>(Error.Crear(
@@ -43,7 +57,8 @@ public class AccesoGraphService(ICredencialIntegracionRepository credencialRepos
     /// pedir un token sin pasar la conexión, y un llamador que volviese al Id dejaría de compilar en vez de
     /// abrir un compartido con una credencial delegada o dejarlo sin ingesta en silencio.
     /// </summary>
-    private async Task<Result<string>> ObtenerAccessTokenVigenteAsync(Guid conexionIntegracionId, CancellationToken cancellationToken)
+    private async Task<Result<string>> ObtenerDelegadoAsync(
+        Guid conexionIntegracionId, bool guardarRenovacion, CancellationToken cancellationToken)
     {
         var credencial = await credencialRepositorio.ObtenerPorConexionAsync(conexionIntegracionId, cancellationToken);
         if (credencial is null)
@@ -59,6 +74,9 @@ public class AccesoGraphService(ICredencialIntegracionRepository credencialRepos
 
         credencial.ActualizarRefreshToken(resultado.Valor.RefreshToken);
         credencial.ActualizarAccessTokenCacheado(resultado.Valor.AccessToken, resultado.Valor.AccessTokenExpiraUtc);
+        if (guardarRenovacion)
+            await credencialRepositorio.GuardarRenovacionAsync(credencial);
+
         return Result.Exito(resultado.Valor.AccessToken);
     }
 }

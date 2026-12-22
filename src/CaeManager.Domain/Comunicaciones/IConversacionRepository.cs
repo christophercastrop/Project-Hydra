@@ -33,8 +33,9 @@ public interface IConversacionRepository
     bool HayCambiosPendientes();
 
     /// <summary>
-    /// Como <see cref="HayCambiosPendientes"/>, para volver a preguntarlo a mitad de un envío: no cuenta la credencial de la
-    /// conexión por la que sale, que el propio envío deja renovada y sin guardar al pedir el token. La de otra conexión sí.
+    /// Como <see cref="HayCambiosPendientes"/>, para volver a preguntarlo a mitad de un envío: no cuenta la renovación de la
+    /// credencial de la conexión por la que sale, que el propio envío deja sin guardar al pedir el token. Cualquier otro cambio
+    /// de esa credencial sí cuenta, y la de otra conexión también.
     /// </summary>
     bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId);
 

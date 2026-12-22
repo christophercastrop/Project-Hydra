@@ -810,10 +810,13 @@ public partial class CaeManagerDbContext(
 
     internal Guid? TenantPropietarioId => tenantActual.TenantId;
 
-    // La reserva usa el mismo Tenant, filtros e interceptores. Solo la transacción que ya bloqueó la asignación
-    // puede prestar su conexión de lectura a X-2.
+    // Otro contexto con el mismo Tenant, filtros e interceptores (RLS, sellado, auditoría, concurrencia), pero con su propio
+    // rastreo: lo que guarda no arrastra lo pendiente de este.
     private readonly DbContextOptions<CaeManagerDbContext> _opciones = options;
-    internal CaeManagerDbContext CrearLecturaDeSubida() => new(_opciones, dataProtectionProvider, tenantActual);
+    internal CaeManagerDbContext CrearContextoAparte() => new(_opciones, dataProtectionProvider, tenantActual);
+
+    // Solo la transacción que ya bloqueó la asignación puede prestar su conexión de lectura a X-2.
+    internal CaeManagerDbContext CrearLecturaDeSubida() => CrearContextoAparte();
     internal (Guid TransaccionId, CaeManagerDbContext Lectura)? AsignacionBloqueada { get; set; }
     internal CaeManagerDbContext? LecturaDeSubida =>
         AsignacionBloqueada is { } reserva && Database.CurrentTransaction?.TransactionId == reserva.TransaccionId

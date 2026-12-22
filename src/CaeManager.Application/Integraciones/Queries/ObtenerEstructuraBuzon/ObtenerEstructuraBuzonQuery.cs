@@ -12,10 +12,9 @@ namespace CaeManager.Application.Integraciones.Queries.ObtenerEstructuraBuzon;
 /// que tenga el buzón" no se resuelve con lo que ya llegó por webhook
 /// (Inbox únicamente, desde que se conectó el buzón): pide navegar el
 /// buzón real completo. No es un Command a propósito (no muta ningún
-/// agregado de dominio), pero sí llama a <see cref="IUnitOfWork.SaveChangesAsync"/>
-/// al final — <see cref="AccesoGraphService"/> puede rotar el refresh token
-/// guardado sin persistirlo por sí solo (ver su propio comentario); sin este
-/// guardado, cada consulta de solo lectura dejaría la credencial cada vez
+/// agregado de dominio), pero sí guarda la credencial cuando Graph la renueva,
+/// y solo eso (<see cref="AccesoGraphService.ObtenerAccessTokenVigenteYGuardarAsync"/>):
+/// sin ese guardado, cada consulta de solo lectura dejaría la credencial cada vez
 /// más desactualizada hasta que Graph rechazara el refresh token viejo.
 /// </summary>
 [AreaDelEncargo("Integraciones")]
@@ -23,7 +22,7 @@ public record ObtenerEstructuraBuzonQuery(Guid ConexionIntegracionId) : IRequest
 
 public class ObtenerEstructuraBuzonQueryHandler(
     IConexionIntegracionRepository conexionRepositorio, AccesoGraphService accesoGraph, IMicrosoft365GraphClient graphClient,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerEstructuraBuzonQuery, Result<IReadOnlyList<CarpetaGraphDto>>>
 {
     public async Task<Result<IReadOnlyList<CarpetaGraphDto>>> Handle(
@@ -49,25 +48,18 @@ public class ObtenerEstructuraBuzonQueryHandler(
         if (!conexion.OperativaVerificada(DateTime.UtcNow))
             return Result.Fallo<IReadOnlyList<CarpetaGraphDto>>(ErroresBuzonSinVerificar.Crear());
 
-        var tokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
+        var tokenResultado = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (tokenResultado.EsFallido)
             return Result.Fallo<IReadOnlyList<CarpetaGraphDto>>(tokenResultado.Error);
 
         // Pedir el token puede tardar (y rotar el refresh token): se relee la conexión de la base justo antes de llamar a
         // Graph, y otra vez antes de cada petición de carpetas hijas. Si otra operación la desconectó o la pasó a ConError
-        // entre medias, no se muestra el buzón. El token rotado se guarda igual.
+        // entre medias, no se muestra el buzón. El token rotado ya está guardado.
         if (!await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, cancellationToken))
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Fallo<IReadOnlyList<CarpetaGraphDto>>(ErroresBuzonSinVerificar.Crear());
-        }
 
-        var carpetasResultado = await graphClient.ListarCarpetasAsync(
+        return await graphClient.ListarCarpetasAsync(
             tokenResultado.Valor, BuzonGraph.De(conexion),
             ct => conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct), cancellationToken);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return carpetasResultado;
     }
 }
