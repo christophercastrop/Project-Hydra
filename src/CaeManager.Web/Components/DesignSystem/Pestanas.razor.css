@@ -113,8 +113,41 @@
     font: 500 11px/14px var(--font-family);
 }
 
-.pestanas-panel {
+.pestanas-panel,
+.pestanas-eco ::deep .pestanas-panel-eco {
     padding-top: var(--space-4);
+}
+
+.pestanas-panel {
+    order: 1; /* detrás del hueco del fundido, que en el DOM va después */
     flex: 1;
     min-height: 0;
+}
+
+/*
+   Fundido entre pestañas (DDL-084): hueco sin alto entre la lista y el panel; la copia del panel que sale cuelga
+   de él, superpuesta al que entra, sin recibir el puntero. La llena y la vacía js/pestanas-fundido.js.
+*/
+.pestanas-eco {
+    position: relative;
+    height: 0;
+    pointer-events: none;
+}
+
+.pestanas-eco > .pestanas-panel-eco {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    box-sizing: border-box;
+    overflow: clip;
+}
+
+/* La copia es una foto: sus animaciones de entrada no vuelven a empezar al insertarla. */
+.pestanas-eco ::deep *,
+.pestanas-eco ::deep *::before,
+.pestanas-eco ::deep *::after {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    transition: none !important;
 }

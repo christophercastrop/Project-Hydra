@@ -12,8 +12,11 @@
     Lleva la clase compartida velo-cumplimiento (base.css): con anillo de
     cumplimiento, la tarjeta toma un degradado suave de su color; sin anillo
     —o con el anillo sin universo— queda en la superficie lisa.
+
+    data-viaje y data-viaja son las marcas de «de la fila a la ficha» (wwwroot/js/viaje-ficha.js): sin una fila
+    marcada en el listado de origen no hacen nada.
 *@
-<header class="cabecera-identidad velo-cumplimiento" data-pieza="cabecera-identidad">
+<header class="cabecera-identidad velo-cumplimiento" data-pieza="cabecera-identidad" data-viaje="ficha">
     @if (Anillo is not null)
     {
         <div class="cabecera-identidad-anillo">@Anillo</div>
@@ -27,12 +30,12 @@
 
         @if (JuntoAlTitulo is null)
         {
-            <h1 class="cabecera-identidad-titulo" title="@Titulo">@Titulo</h1>
+            <h1 class="cabecera-identidad-titulo" data-viaja="nombre" title="@Titulo">@Titulo</h1>
         }
         else
         {
             <div class="cabecera-identidad-titular">
-                <h1 class="cabecera-identidad-titulo" title="@Titulo">@Titulo</h1>
+                <h1 class="cabecera-identidad-titulo" data-viaja="nombre" title="@Titulo">@Titulo</h1>
                 @JuntoAlTitulo
             </div>
         }
