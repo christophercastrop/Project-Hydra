@@ -26,8 +26,8 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 ///
 /// Repetir la vinculación, con doble clic o desde otro circuito que aún tenga cargado
 /// el origen con sus mensajes, no escribe nada: el origen se relee y ya no los tiene.
-/// Límite: si el origen ya estaba Cerrado y dos vinculaciones a destinos distintos se
-/// guardan a la vez, sus mensajes quedan en la última, sin perderse.
+/// Dos vinculaciones simultáneas del mismo origen van de una en una: la primera
+/// bloquea su fila hasta confirmar, y la segunda lo relee cuando ya no tiene mensajes.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record VincularConversacionCommand(Guid ConversacionOrigenId, Guid ConversacionDestinoId) : ICommand;
@@ -46,26 +46,30 @@ public class VincularConversacionCommandValidator : AbstractValidator<VincularCo
 
 public class VincularConversacionCommandHandler(
     IConversacionRepository repositorio, IEventoConversacionRepository eventoRepositorio,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos, ITransaccionDeComando transaccion, IUnitOfWork unitOfWork)
     : IRequestHandler<VincularConversacionCommand, Result>
 {
     public async Task<Result> Handle(VincularConversacionCommand request, CancellationToken cancellationToken)
     {
-        var cargaOrigen = await alcanceDatos.CargarParaModificarAsync(
+        // Antes de la transacción, que vacía el contexto si falla: los cambios sin guardar del circuito se perderían.
+        var carga = await CargarOrigenAsync(request, cancellationToken);
+        return carga.EsFallido
+            ? Result.Fallo(carga.Error)
+            : await transaccion.EjecutarAsync(ct => VincularAsync(request, ct), cancellationToken);
+    }
+
+    private Task<Result<Conversacion>> CargarOrigenAsync(VincularConversacionCommand request, CancellationToken cancellationToken) =>
+        alcanceDatos.CargarParaModificarAsync(
             repositorio, request.ConversacionOrigenId,
             Error.Crear("Conversacion.NoEncontrada", "No encontramos la conversación de origen."), cancellationToken);
+
+    // La transacción puede repetirse entera, así que todo se lee aquí dentro.
+    private async Task<Result> VincularAsync(VincularConversacionCommand request, CancellationToken cancellationToken)
+    {
+        var cargaOrigen = await CargarOrigenAsync(request, cancellationToken);
         if (cargaOrigen.EsFallido)
             return Result.Fallo(cargaOrigen.Error);
-
-        // Vincular mensajes antiguos no renueva la versión de ninguna de las dos: la copia del circuito puede ser de esta
-        // versión y no tener los que otra persona le vinculó, o seguir teniendo los que ya se llevó a otro hilo.
-        var origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);
-        if (origen is null || origen.Version != cargaOrigen.Valor.Version)
-            return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
-        if (origen.Mensajes.Count == 0
-            && await repositorio.ObtenerAnclaGuardadaAsync(origen.Id, cancellationToken) is { Absorbida: true })
-            return Result.Fallo(Error.Crear(
-                "Conversacion.OrigenYaVinculado", "Esta conversación ya se vinculó a otra y sus mensajes están allí."));
+        var origen = cargaOrigen.Valor;
 
         // Solo WhatsApp origina esta vinculación en la práctica (§ 13.2): un
         // hilo de correo ya llega asociado a su Cliente desde el enrutamiento
@@ -97,6 +101,19 @@ public class VincularConversacionCommandHandler(
 
         if (!TransicionesEstadoConversacion.EsVivo(destino.Estado))
             return Result.Fallo(Error.Crear("Conversacion.DestinoNoDisponible", "La conversación de destino ya no está abierta."));
+
+        // Bloquea la fila del origen hasta confirmar y después lo relee. Vincular mensajes antiguos no renueva ninguna de las
+        // dos versiones, así que comparar la del origen no basta: la copia del circuito puede ser de esta versión y no tener
+        // los que otra persona le vinculó, o seguir teniendo los que ya se llevó, o se está llevando ahora, a otro hilo.
+        repositorio.ExigirMismaVersionAlGuardar(origen);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);
+        if (origen is null)
+            return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
+        if (origen.Mensajes.Count == 0
+            && await repositorio.ObtenerAnclaGuardadaAsync(origen.Id, cancellationToken) is { Absorbida: true })
+            return Result.Fallo(Error.Crear(
+                "Conversacion.OrigenYaVinculado", "Esta conversación ya se vinculó a otra y sus mensajes están allí."));
 
         // El origen puede estar ya Cerrada (el motor solo propone destinos vivos, pero el origen lo elige quien llama):
         // cerrarla otra vez no es una transición, así que solo se cierra si hace falta.

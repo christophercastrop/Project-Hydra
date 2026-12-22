@@ -42,6 +42,7 @@ public class GenerarRespuestaSugeridaCommandValidator : AbstractValidator<Genera
 /// </summary>
 public class GenerarRespuestaSugeridaCommandHandler(
     IComunicacionesQueryContext comunicaciones,
+    IConversacionRepository conversaciones,
     IRespuestaSugeridaRepository respuestas,
     RellenoMacroRespuesta relleno,
     IRedaccionRespuestaIa redaccion,
@@ -75,11 +76,12 @@ public class GenerarRespuestaSugeridaCommandHandler(
 
     public async Task<Result<Guid>> Handle(GenerarRespuestaSugeridaCommand request, CancellationToken cancellationToken)
     {
-        // Sin rastreo: el circuito puede tener el hilo cargado con las anclas de antes, y el alcance se decide con las de la base.
-        var conversacion = await comunicaciones.Conversaciones.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
-            return Result.Fallo<Guid>(NoEncontrada);
+        // El circuito puede tener el hilo cargado con las anclas de antes, y el alcance se decide con las de la base. Los
+        // cambios sin guardar se rechazan ya aquí: la transacción de abajo vacía el contexto si falla y los perdería.
+        var alEmpezar = await alcanceDatos.CargarActualAsync(conversaciones, request.ConversacionId, NoEncontrada, cancellationToken);
+        if (alEmpezar.EsFallido)
+            return Result.Fallo<Guid>(alEmpezar.Error);
+        var conversacion = alEmpezar.Valor;
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
             return Result.Fallo<Guid>(Error.Crear("Sugerencia.SinAutor", "No pudimos identificar quién pide la sugerencia."));
@@ -125,9 +127,11 @@ public class GenerarRespuestaSugeridaCommandHandler(
             var guardado = await transaccion.EjecutarAsync(async ct =>
             {
                 // Vega tarda: lo que se comprobó arriba puede haber cambiado mientras redactaba. El acceso también: la
-                // transacción descarta en cada intento el alcance memoizado, así que se decide con la cartera de ahora.
-                if (!await RepartoAdjuntos.ConversacionVisibleAsync(comunicaciones, alcanceDatos, conversacion.Id, ct))
-                    return Result.Fallo(NoEncontrada);
+                // transacción descarta en cada intento el alcance memoizado, así que se decide con la cartera de ahora. De aquí
+                // al guardado, un cambio de la conversación lo frena su versión.
+                var alGuardar = await alcanceDatos.CargarActualAsync(conversaciones, conversacion.Id, NoEncontrada, ct);
+                if (alGuardar.EsFallido)
+                    return Result.Fallo(alGuardar.Error);
                 if (!await SigueProcediendoAsync(conversacion.Id, mensajesAlEmpezar, ct))
                     return Result.Fallo(NoProcede);
 
@@ -147,6 +151,7 @@ public class GenerarRespuestaSugeridaCommandHandler(
                     ? RespuestaSugerida.DesdeMacro(conversacion.Id, ultimoMensaje.Id, macro, texto.Valor, autorId, ahora)
                     : RespuestaSugerida.DeVega(conversacion.Id, ultimoMensaje.Id, texto.Valor, autorId, ahora);
                 respuestas.Agregar(nueva);
+                conversaciones.ExigirMismaVersionAlGuardar(alGuardar.Valor);
                 await unitOfWork.SaveChangesAsync(ct);
 
                 id = nueva.Id;
@@ -157,9 +162,12 @@ public class GenerarRespuestaSugeridaCommandHandler(
         }
         catch (DbUpdateException excepcion) when (EsConflictoConOtraGeneracion(excepcion))
         {
-            // El índice único parcial impide dos activas, y el token de versión, sustituir una que ya cambió.
+            // El índice único parcial impide dos activas, y el token de versión, sustituir una que ya cambió. Si la que cambió
+            // es la conversación, nadie ha generado otra: se dice lo que ha pasado.
             descarteCambios.DescartarCambiosPendientes();
-            return Result.Fallo<Guid>(Conflicto);
+            return Result.Fallo<Guid>(excepcion.Entries.Any(e => e.Entity is Conversacion)
+                ? ConcurrenciaOptimista.Conflicto("esta conversación")
+                : Conflicto);
         }
     }
 

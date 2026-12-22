@@ -87,6 +87,28 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         (await comprobacion.RespuestasSugeridas.SingleAsync(r => r.Id == resultado.Valor)).Estado.Should().Be(EstadoRespuestaSugerida.Propuesta);
     }
 
+    /// <summary>La carrera que queda entre decidir otra vez el acceso y guardar: la frena la versión de la conversación.</summary>
+    [Fact]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_guarda_la_respuesta()
+    {
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var reasignada = false;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (reasignada)
+                return;
+            reasignada = true;
+            ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid()).GetAwaiter().GetResult();
+        };
+
+        var resultado = await GenerarAsync(circuito, Cartera, new InvalidadorAlcanceInerte(),
+            alRedactar: () => Task.CompletedTask, new TransaccionSinBaseDeDatos());
+
+        reasignada.Should().BeTrue("control: el cambio ajeno ocurre al guardar");
+        await DebeQuedarSoloLaAnteriorAsync(resultado, ConcurrenciaOptimista.CodigoConflicto);
+        (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
+    }
+
     /// <summary>
     /// Por qué no basta el token <c>Version</c>: frena el UPDATE de una entidad de antes de la reasignación, pero si el
     /// Command no cambia nada en esa fila no hay UPDATE, no se compara y el guardado termina bien.
@@ -106,17 +128,18 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     }
 
     private static Task<Result<Guid>> GenerarAsync(
-        CaeManagerDbContext circuito, IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, Func<Task> alRedactar) =>
+        CaeManagerDbContext circuito, IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, Func<Task> alRedactar,
+        ITransaccionDeComando? transaccion = null) =>
         new GenerarRespuestaSugeridaCommandHandler(
-                circuito, new RespuestaSugeridaRepository(circuito), null!, new Redaccion(alRedactar),
+                circuito, new ConversacionRepository(circuito), new RespuestaSugeridaRepository(circuito), null!, new Redaccion(alRedactar),
                 Doble.De<IInstruccionTratamientoIaService>(), new TenantActualAmbiental { TenantId = Guid.NewGuid() }, alcance,
-                Doble.De<ICurrentUserService>(Guid.NewGuid()), new TransaccionDeComando(circuito, invalidador), circuito, circuito)
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), transaccion ?? new TransaccionDeComando(circuito, invalidador), circuito, circuito)
             .Handle(new(circuito.Conversaciones.Local.Single().Id), CancellationToken.None);
 
-    private async Task DebeQuedarSoloLaAnteriorAsync(Result<Guid> resultado)
+    private async Task DebeQuedarSoloLaAnteriorAsync(Result<Guid> resultado, string codigo = "Conversacion.NoEncontrada")
     {
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+        resultado.Error.Codigo.Should().Be(codigo);
         await using var comprobacion = CrearContexto(_tenant);
         var guardada = await comprobacion.RespuestasSugeridas.SingleAsync();
         guardada.Id.Should().Be(_sugerencia.Id);

@@ -209,6 +209,43 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         await DebeQuedarSinEscribirAsync(segundo, antes);
     }
 
+    /// <summary>
+    /// Igual, pero el otro circuito termina cuando este ya había leído el origen con sus mensajes: su versión no cambia, así
+    /// que lo decide la lectura que sigue al bloqueo.
+    /// </summary>
+    [Fact]
+    public async Task Un_origen_Cerrado_que_otro_circuito_vincula_tras_leerlo_no_se_lleva_los_mensajes_a_otro_hilo()
+    {
+        await using var circuito = await AbrirAsync(VincularCerradaOrigen);
+        var otroDestino = new Conversacion("Otro hilo", _clienteEmpresarialEnCartera);
+        await using (var siembra = CrearContexto(_tenant))
+        {
+            siembra.Add(otroDestino);
+            await siembra.SaveChangesAsync();
+        }
+
+        IReadOnlyList<string>? antes = null;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (antes is not null)
+                return;
+            using var otro = CrearContexto(_tenant);
+            EnviarAsync(new VincularConversacionCommand(_whatsAppId, otroDestino.Id), otro, CarteraDeDos).GetAwaiter().GetResult()
+                .EsExitoso.Should().BeTrue();
+            antes = FotoAsync().GetAwaiter().GetResult();
+        };
+
+        var resultado = await EjecutarAsync(VincularCerradaOrigen, circuito, CarteraDeDos);
+
+        antes.Should().NotBeNull("control: el otro circuito vincula después de que este lea el origen");
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        await DebeQuedarSinEscribirAsync(circuito, antes!);
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == otroDestino.Id)).Should().Be(1);
+        (await comprobacion.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada)).Should().Be(1);
+    }
+
     [Fact]
     public async Task Repetir_el_Cliente_empresarial_que_la_conversacion_y_el_telefono_ya_tienen_no_escribe()
     {
@@ -639,6 +676,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         foreach (var registro in Aplicacion.Value)
             ((IServiceCollection)servicios).Add(registro);
         servicios.AddSingleton<IUnitOfWork>(circuito);
+        servicios.AddSingleton<ITransaccionDeComando>(new TransaccionQueVaciaElContexto(circuito));
         servicios.AddSingleton<IDescarteCambiosPendientes>(circuito);
         servicios.AddSingleton<IConversacionRepository>(new ConversacionRepository(circuito));
         servicios.AddSingleton<IPropuestaRecordatorioConversacionRepository>(new PropuestaRecordatorioConversacionRepository(circuito));
@@ -685,6 +723,30 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton(Doble.De<IWhatsAppCloudApiClient>());
         servicios.AddSingleton(Doble.De<ICriterioDeOutbound>(false));
         servicios.AddSingleton<AccesoGraphService>();
+    }
+
+    /// <summary>
+    /// Como la real si la operación falla, pero sin transacción: SQLite no deja que otro circuito escriba durante ella por la
+    /// misma conexión. Que dos se esperen lo mide <c>VincularConversacionCommandTests</c> con PostgreSQL.
+    /// </summary>
+    private sealed class TransaccionQueVaciaElContexto(CaeManagerDbContext circuito) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var terminada = false;
+            try
+            {
+                var resultado = await operacion(cancellationToken);
+                terminada = resultado.EsExitoso;
+                return resultado;
+            }
+            finally
+            {
+                if (!terminada)
+                    circuito.ChangeTracker.Clear();
+            }
+        }
     }
 
     private sealed class GestorCae : ICurrentUserService

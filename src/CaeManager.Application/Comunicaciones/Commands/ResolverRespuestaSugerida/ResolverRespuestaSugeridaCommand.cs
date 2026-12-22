@@ -29,10 +29,11 @@ public class ResolverRespuestaSugeridaCommandValidator : AbstractValidator<Resol
 /// <summary>
 /// Una persona inserta, confirma o descarta la respuesta sugerida. Solo escribe el estado: ni edita el texto ni envía nada.
 /// Quién puede lo decide <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>; aquí va el alcance de la
-/// conversación dueña, con las anclas que tiene en la base y la misma respuesta que si la sugerencia no existiera.
+/// conversación dueña, con las anclas que tiene en la base y la misma respuesta que si la sugerencia no existiera. Si la
+/// conversación cambia antes de guardar, es un conflicto: quien resuelve puede haber perdido el acceso.
 /// </summary>
 public class ResolverRespuestaSugeridaCommandHandler(
-    IComunicacionesQueryContext comunicaciones,
+    IConversacionRepository conversaciones,
     IRespuestaSugeridaRepository respuestas,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
@@ -41,14 +42,15 @@ public class ResolverRespuestaSugeridaCommandHandler(
 {
     public async Task<Result> Handle(ResolverRespuestaSugeridaCommand request, CancellationToken cancellationToken)
     {
-        var noEncontrada = Result.Fallo(Error.Crear("Sugerencia.NoEncontrada", "No encontramos esta respuesta sugerida."));
+        var noEncontrada = Error.Crear("Sugerencia.NoEncontrada", "No encontramos esta respuesta sugerida.");
 
         var respuesta = await respuestas.ObtenerPorIdAsync(request.RespuestaSugeridaId, cancellationToken);
         if (respuesta is null)
-            return noEncontrada;
+            return Result.Fallo(noEncontrada);
 
-        if (!await RepartoAdjuntos.ConversacionVisibleAsync(comunicaciones, alcanceDatos, respuesta.ConversacionId, cancellationToken))
-            return noEncontrada;
+        var carga = await alcanceDatos.CargarActualAsync(conversaciones, respuesta.ConversacionId, noEncontrada, cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
             return Result.Fallo(Error.Crear("Sugerencia.SinAutor", "No pudimos identificar quién resuelve la sugerencia."));
@@ -62,6 +64,7 @@ public class ResolverRespuestaSugeridaCommandHandler(
         };
         if (resultado.EsFallido)
             return resultado;
+        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();

@@ -2,14 +2,17 @@ using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Comunicaciones;
@@ -78,11 +81,7 @@ public class VincularConversacionCommandTests : IAsyncLifetime
         // 2. Confirmar la propuesta funde de verdad los dos hilos.
         await using (var escritura = CrearContexto())
         {
-            var handlerCommand = new VincularConversacionCommandHandler(
-                new ConversacionRepository(escritura), new EventoConversacionRepository(escritura), _alcanceDatos, escritura);
-
-            var resultado = await handlerCommand.Handle(
-                new VincularConversacionCommand(conversacionWhatsAppId, conversacionCorreoId), CancellationToken.None);
+            var resultado = await VincularAsync(escritura, conversacionWhatsAppId, conversacionCorreoId);
 
             resultado.EsExitoso.Should().BeTrue();
         }
@@ -104,12 +103,92 @@ public class VincularConversacionCommandTests : IAsyncLifetime
         }
     }
 
-    private CaeManagerDbContext CrearContexto()
+    /// <summary>
+    /// El origen ya está Cerrado, así que ninguna de las dos cambia su fila y comparar la versión no las enfrenta. La segunda
+    /// carga el origen con sus mensajes, espera a que la primera confirme y no puede llevárselos a otro hilo.
+    /// </summary>
+    [Fact]
+    public async Task Dos_vinculaciones_simultaneas_del_mismo_origen_dejan_los_mensajes_en_un_solo_destino()
+    {
+        var clienteEmpresarial = Empresa.CrearComoCliente("Cliente Simultáneo S.L.", "B10380194", false, null, null);
+        var primerDestino = new Conversacion("Primer hilo", clienteEmpresarial.Id);
+        var segundoDestino = new Conversacion("Segundo hilo", clienteEmpresarial.Id);
+        var origen = Conversacion.CrearWhatsApp("+34600111333", Guid.NewGuid(), clienteEmpresarial.Id, null);
+        origen.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111333", "Hola", DateTime.UtcNow.AddDays(-30));
+        origen.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
+        await using (var siembra = CrearContexto())
+        {
+            siembra.Add(clienteEmpresarial);
+            await siembra.SaveChangesAsync();
+            siembra.AddRange(primerDestino, segundoDestino, origen);
+            await siembra.SaveChangesAsync();
+        }
+
+        var limite = TimeSpan.FromSeconds(30);
+        var origenBloqueado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // El segundo guardado de la primera es el que traslada los mensajes: el primero ya bloqueó el origen.
+        await using var primera = CrearContexto(new AntesDelGuardado(2, async () =>
+        {
+            origenBloqueado.SetResult();
+            await EsperarAQuienEspereUnBloqueoAsync(limite);
+        }));
+        await using var segunda = CrearContexto();
+
+        var vinculacionPrimera = VincularAsync(primera, origen.Id, primerDestino.Id);
+        await Task.WhenAny(origenBloqueado.Task, vinculacionPrimera).WaitAsync(limite);
+        origenBloqueado.Task.IsCompletedSuccessfully.Should().BeTrue("control: la primera llega a trasladar los mensajes");
+        var vinculacionSegunda = VincularAsync(segunda, origen.Id, segundoDestino.Id);
+
+        (await vinculacionPrimera).EsExitoso.Should().BeTrue();
+        var resultado = await vinculacionSegunda;
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        await using var verificacion = CrearContexto();
+        (await verificacion.Mensajes.SingleAsync()).ConversacionId.Should().Be(primerDestino.Id);
+        (await verificacion.EventosConversacion.SingleAsync()).ConversacionId.Should().Be(primerDestino.Id);
+    }
+
+    private Task<Result> VincularAsync(CaeManagerDbContext contexto, Guid origenId, Guid destinoId) =>
+        new VincularConversacionCommandHandler(
+                new ConversacionRepository(contexto), new EventoConversacionRepository(contexto), _alcanceDatos,
+                new TransaccionDeComando(contexto), contexto)
+            .Handle(new VincularConversacionCommand(origenId, destinoId), CancellationToken.None);
+
+    /// <summary>La base es solo de esta prueba: quien espera un bloqueo en ella es la otra vinculación.</summary>
+    private async Task EsperarAQuienEspereUnBloqueoAsync(TimeSpan limite)
+    {
+        await using var observador = CrearContexto();
+        var hasta = DateTime.UtcNow + limite;
+        while (await observador.Database
+            .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            .SingleAsync() == 0)
+        {
+            if (DateTime.UtcNow > hasta)
+                throw new TimeoutException("La segunda vinculación no esperó a la primera.");
+            await Task.Delay(50);
+        }
+    }
+
+    private sealed class AntesDelGuardado(int cual, Func<Task> accion) : SaveChangesInterceptor
+    {
+        private int _guardados;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (++_guardados == cual)
+                await accion();
+            return result;
+        }
+    }
+
+    private CaeManagerDbContext CrearContexto(params IInterceptor[] ademas)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
+            .AddInterceptors([new TenantSelladoInterceptor(tenantActual), new ConcurrenciaOptimistaInterceptor(), .. ademas])
             .Options;
 
         return new CaeManagerDbContext(options, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), tenantActual);

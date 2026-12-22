@@ -280,7 +280,7 @@ public class BloqueoRespuestaSugeridaPorBuzonConCarteraTests : IAsyncLifetime
         }
 
         (await ObtenerAsync(circuito, alcance, _clienteDeLaCartera)).Should().BeNull();
-        (await new ResolverRespuestaSugeridaCommandHandler(circuito, new RespuestaSugeridaRepository(circuito), alcance, UsuarioGestor(), circuito)
+        (await new ResolverRespuestaSugeridaCommandHandler(new ConversacionRepository(circuito), new RespuestaSugeridaRepository(circuito), alcance, UsuarioGestor(), circuito)
                 .Handle(new(sugerencia!.Id, AccionRespuestaSugerida.Descartar), CancellationToken.None))
             .Error.Codigo.Should().Be("Sugerencia.NoEncontrada");
     }

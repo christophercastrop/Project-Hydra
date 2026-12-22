@@ -50,7 +50,7 @@ public class IntencionConversacionTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: cartera, conexionIntegracionVisible: buzon);
         var unidad = new UnitOfWorkFalso();
         var resultado = await new ConfirmarIntencionConversacionCommandHandler(
-                Con(conversacion, intenciones.Intencion), intenciones, alcance, unidad)
+                ConversacionesCon(conversacion), intenciones, alcance, unidad)
             .Handle(new(conversacion.Id, IntencionCae.UrgenciaAcceso), default);
         resultado.EsFallido.Should().BeTrue();
         unidad.VecesGuardado.Should().Be(0);
@@ -108,12 +108,21 @@ public class IntencionConversacionTests
         var conversacion = new Conversacion("Acceso", Guid.NewGuid());
         var intenciones = new RepositorioFalso(new IntencionConversacion(conversacion.Id, Guid.NewGuid(), IntencionCae.Otras, ConfianzaIntencion.Baja));
         var unidad = new UnitOfWorkFalso();
+        var conversaciones = ConversacionesCon(conversacion);
         var resultado = await new ConfirmarIntencionConversacionCommandHandler(
-                Con(conversacion, intenciones.Intencion), intenciones, new AlcanceDatosServiceFalso(), unidad)
+                conversaciones, intenciones, new AlcanceDatosServiceFalso(), unidad)
             .Handle(new(conversacion.Id, IntencionCae.DocumentacionMensual), default);
         resultado.EsExitoso.Should().BeTrue();
         unidad.VecesGuardado.Should().Be(1);
         intenciones.Intencion.CambiadaPorPersona.Should().BeTrue();
+        conversaciones.ConVersionExigida.Should().Equal(conversacion.Id);
+    }
+
+    private static ConversacionRepositorioFalso ConversacionesCon(Conversacion conversacion)
+    {
+        var conversaciones = new ConversacionRepositorioFalso();
+        conversaciones.Agregar(conversacion);
+        return conversaciones;
     }
 
     private static ComunicacionesQueryContextFalso Con(Conversacion conversacion, IntencionConversacion intencion) =>

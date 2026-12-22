@@ -173,7 +173,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
 
         await using (var otra = CrearRuntime())
             (await new VincularConversacionCommandHandler(
-                    new ConversacionRepository(otra), new EventoConversacionRepository(otra), new AlcanceDatosServiceFalso(), otra)
+                    new ConversacionRepository(otra), new EventoConversacionRepository(otra), new AlcanceDatosServiceFalso(),
+                    new TransaccionDeComando(otra), otra)
                 .Handle(new VincularConversacionCommand(origen, destino), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         var actual = (await repositorio.ObtenerActualPorIdAsync(destino))!;
@@ -332,7 +333,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using (var otra = CrearRuntime())
         {
             (await new VincularConversacionCommandHandler(
-                    new ConversacionRepository(otra), new EventoConversacionRepository(otra), new AlcanceDatosServiceFalso(), otra)
+                    new ConversacionRepository(otra), new EventoConversacionRepository(otra), new AlcanceDatosServiceFalso(),
+                    new TransaccionDeComando(otra), otra)
                 .Handle(new VincularConversacionCommand(origen, destino), CancellationToken.None)).EsExitoso.Should().BeTrue();
             (await new ConversacionRepository(otra).ObtenerPorIdAsync(cerrada))!
                 .CambiarEstado(EstadoConversacion.Cerrada, DateTime.UtcNow).EsExitoso.Should().BeTrue();

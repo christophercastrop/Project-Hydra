@@ -25,7 +25,7 @@ public class VincularConversacionCommandHandlerTests
         var eventoRepositorio = new EventoConversacionRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
-            conversacionRepositorio, eventoRepositorio, new AlcanceDatosServiceFalso(), unitOfWork);
+            conversacionRepositorio, eventoRepositorio, new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None);
@@ -36,7 +36,7 @@ public class VincularConversacionCommandHandlerTests
         origen.Estado.Should().Be(EstadoConversacion.Cerrada);
         eventoRepositorio.Eventos.Should().ContainSingle(e =>
             e.ConversacionId == destino.Id && e.Tipo == TipoEventoConversacion.ConversacionVinculada && e.ReferenciaId == origen.Id);
-        unitOfWork.VecesGuardado.Should().Be(1);
+        unitOfWork.VecesGuardado.Should().Be(2, "primero se bloquea el origen y después se guarda la vinculación");
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class VincularConversacionCommandHandlerTests
 
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
-            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
+            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origenCorreo.Id, destino.Id), CancellationToken.None);
@@ -75,7 +75,7 @@ public class VincularConversacionCommandHandlerTests
 
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
-            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
+            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origen.Id, destinoDeOtroCliente.Id), CancellationToken.None);
@@ -107,7 +107,7 @@ public class VincularConversacionCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
             conversacionRepositorio, new EventoConversacionRepositorioFalso(),
-            new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [conexionAjenaId]), unitOfWork);
+            new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [conexionAjenaId]), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None);
@@ -134,14 +134,14 @@ public class VincularConversacionCommandHandlerTests
 
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
-            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
+            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         origen.Estado.Should().Be(EstadoConversacion.Cerrada);
-        unitOfWork.VecesGuardado.Should().Be(1);
+        unitOfWork.VecesGuardado.Should().Be(2, "primero se bloquea el origen y después se guarda la vinculación");
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public class VincularConversacionCommandHandlerTests
 
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
-            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
+            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None);
@@ -180,16 +180,16 @@ public class VincularConversacionCommandHandlerTests
         var destino = new Conversacion("Consulta por correo", clienteEmpresarialId);
         conversacionRepositorio.Agregar(destino);
         var eventos = new EventoConversacionRepositorioFalso();
-        var unitOfWork = new UnitOfWorkFalso();
+        var transaccion = new TransaccionDeComandoFalsa();
 
         var resultado = await new VincularConversacionCommandHandler(
-            conversacionRepositorio, eventos, new AlcanceDatosServiceFalso(), unitOfWork)
+            conversacionRepositorio, eventos, new AlcanceDatosServiceFalso(), transaccion, new UnitOfWorkFalso())
             .Handle(new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
         eventos.Eventos.Should().BeEmpty();
-        unitOfWork.VecesGuardado.Should().Be(0);
+        transaccion.Deshechas.Should().Be(1, "el guardado que bloquea el origen no se confirma");
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class VincularConversacionCommandHandlerTests
 
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new VincularConversacionCommandHandler(
-            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork);
+            conversacionRepositorio, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new VincularConversacionCommand(origen.Id, destinoCerrado.Id), CancellationToken.None);

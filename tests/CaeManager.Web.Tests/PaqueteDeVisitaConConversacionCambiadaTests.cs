@@ -84,6 +84,9 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     /// <summary>Lo que hace otra persona con el evento ya autorizado y todavía sin escribir.</summary>
     private Func<Task>? _alPublicar;
 
+    /// <summary>Lo que hace otra persona nada más decidirse, con la Visita ya guardada, que el evento procede.</summary>
+    private Func<Task>? _trasDecidirElEvento;
+
     public PaqueteDeVisitaConConversacionCambiadaTests()
     {
         _conversacion = new Conversacion("Solicitud de visita", _clienteEmpresarial.Id);
@@ -618,6 +621,22 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         _avisos.Should().ContainSingle().Which.Should().Contain("evento de Visita creada").And.NotContain("Demo").And.NotContain("@");
     }
 
+    /// <summary>La versión que viaja con el evento se lee antes de decidir: leída después, sería ya la de la reasignación.</summary>
+    [Fact]
+    public async Task Reasignada_nada_mas_decidir_que_el_evento_procede_no_se_registra()
+    {
+        _trasDecidirElEvento = () => ReasignarAsync(_otroClienteVisible);
+        await using var circuito = CrearContexto();
+
+        await CrearVisitaAsync(circuito);
+
+        _pendienteAlPublicar.Should().ContainSingle("control: el evento llegó a publicarse");
+        await using var contexto = CrearContexto();
+        (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
+        (await contexto.Conversaciones.SingleAsync(c => c.Id == _conversacion.Id)).ClienteId
+            .Should().Be(_otroClienteVisible.Id, "control: se reasignó");
+    }
+
     [Fact]
     public async Task Un_correo_que_entra_tras_adjuntar_el_paquete_no_deja_la_Conversacion_sin_el_evento()
     {
@@ -678,7 +697,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         var gestora = new Gestora(_gestora, _tenant);
 
         var resultado = await new DescartarSugerenciaVisitaCorreoCommandHandler(
-                new SugerenciaVisitaCorreoRepository(circuito), circuito, Alcance(circuito, gestora), gestora, circuito)
+                new SugerenciaVisitaCorreoRepository(circuito), circuito, new ConversacionRepository(circuito),
+                Alcance(circuito, gestora), gestora, circuito)
             .Handle(new DescartarSugerenciaVisitaCorreoCommand(_sugerencia.Id), default);
 
         resultado.EsExitoso.Should().Be(!pierdeElAlcance);
@@ -686,6 +706,32 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             resultado.Error.Codigo.Should().Be("SugerenciaVisitaCorreo.NoEncontrada", "responde como si no existiera");
         await using var contexto = CrearContexto();
         (await contexto.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().Be(!pierdeElAlcance);
+    }
+
+    /// <summary>La carrera entre decidir el acceso y guardar en otra tabla: la frena la versión de la Conversación.</summary>
+    [Fact]
+    public async Task Descartar_la_sugerencia_de_una_Conversacion_reasignada_en_el_propio_guardado_no_se_guarda()
+    {
+        await using var circuito = CrearContexto();
+        var gestora = new Gestora(_gestora, _tenant);
+        var reasignada = false;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (reasignada)
+                return;
+            reasignada = true;
+            ReasignarAsync(_clienteFueraDeCartera).GetAwaiter().GetResult();
+        };
+
+        var descartar = () => new DescartarSugerenciaVisitaCorreoCommandHandler(
+                new SugerenciaVisitaCorreoRepository(circuito), circuito, new ConversacionRepository(circuito),
+                Alcance(circuito, gestora), gestora, circuito)
+            .Handle(new DescartarSugerenciaVisitaCorreoCommand(_sugerencia.Id), default);
+
+        await descartar.Should().ThrowAsync<DbUpdateConcurrencyException>("ConcurrenciaBehavior la convierte en el conflicto de siempre");
+        reasignada.Should().BeTrue("control: el cambio ajeno ocurre al guardar");
+        await using var contexto = CrearContexto();
+        (await contexto.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().BeFalse();
     }
 
     private Task AplicarAsync(Cambio cambio) => cambio switch
@@ -758,7 +804,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             circuito, circuito, circuito, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
         var handler = new CrearVisitaCommandHandler(
             new VisitaRepository(circuito), new VisitaTrabajadorRepository(circuito), circuito, circuito, circuito,
-            new SugerenciasConGancho(new SugerenciaVisitaCorreoRepository(circuito), alCargarLaSugerencia), circuito, paquete, Doble.De<IEvaluadorExpedienteVisitaService>(),
+            new SugerenciasConGancho(new SugerenciaVisitaCorreoRepository(circuito), alCargarLaSugerencia), circuito,
+            new PaqueteConGancho(paquete, _trasDecidirElEvento), Doble.De<IEvaluadorExpedienteVisitaService>(),
             gestora, new PublicadorDelTimeline(circuito, _avisos, _pendienteAlPublicar, _alPublicar), circuito,
             new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance,
             altaConAsignaciones: new AltaDeVisitaConAsignaciones(
@@ -1001,6 +1048,29 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         }
 
         public void Agregar(SugerenciaVisitaCorreo sugerencia) => real.Agregar(sugerencia);
+    }
+
+    /// <summary>El servicio real; la acción ocurre tras la decisión que sigue a adjuntar el paquete, que es la del evento.</summary>
+    private sealed class PaqueteConGancho(IPaqueteDocumentalVisitaService real, Func<Task>? trasDecidirElEvento) : IPaqueteDocumentalVisitaService
+    {
+        private bool _enviado;
+
+        public async Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
+        {
+            await real.GenerarYEnviarAsync(visitaId, destino, cancellationToken);
+            _enviado = true;
+        }
+
+        public async Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
+        {
+            var motivo = await real.MotivoParaNoUsarDestinoAsync(destino, cancellationToken);
+            if (_enviado && trasDecidirElEvento is not null)
+                await trasDecidirElEvento();
+            return motivo;
+        }
+
+        public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
+            real.ConstruirAsync(visitaId, cancellationToken);
     }
 
     private sealed class AlmacenamientoEnMemoria : IFileStorageService

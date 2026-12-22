@@ -20,7 +20,8 @@ public record DescartarSugerenciaVisitaCorreoCommand(Guid Id) : ICommand;
 
 public class DescartarSugerenciaVisitaCorreoCommandHandler(
     ISugerenciaVisitaCorreoRepository repositorio, IComunicacionesQueryContext comunicacionesContext,
-    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
+    IConversacionRepository conversaciones, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
+    IUnitOfWork unitOfWork)
     : IRequestHandler<DescartarSugerenciaVisitaCorreoCommand, Result>
 {
     private static readonly Error NoEncontrada =
@@ -35,16 +36,21 @@ public class DescartarSugerenciaVisitaCorreoCommandHandler(
             select (Guid?)m.ConversacionId)
             .FirstOrDefaultAsync(cancellationToken);
 
-        // Con las anclas guardadas: la Conversación que el circuito ya tenga cargada puede ser de antes de una reasignación.
-        if (conversacionId is not { } id
-            || !await RepartoAdjuntos.ConversacionVisibleAsync(comunicacionesContext, alcanceDatos, id, cancellationToken))
+        if (conversacionId is not { } id)
             return Result.Fallo(NoEncontrada);
+
+        // Con las anclas guardadas: la Conversación que el circuito ya tenga cargada puede ser de antes de una reasignación. Si
+        // cambia de aquí al guardado, quien descarta puede haber perdido el acceso: por eso se compara su versión.
+        var carga = await alcanceDatos.CargarActualAsync(conversaciones, id, NoEncontrada, cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
 
         var sugerencia = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (sugerencia is null)
             return Result.Fallo(NoEncontrada);
 
         sugerencia.Resolver(ResolucionSugerencia.Descartada, await currentUserService.ObtenerUsuarioActualIdAsync());
+        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito();

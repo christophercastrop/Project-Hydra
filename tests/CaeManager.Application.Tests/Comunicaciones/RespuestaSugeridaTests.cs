@@ -33,6 +33,7 @@ public class RespuestaSugeridaTests
     private readonly Guid _usuarioId = Guid.NewGuid();
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
+    private readonly ConversacionRepositorioFalso _conversaciones = new();
     private readonly RespuestasFalsas _respuestas;
     private readonly RedaccionFalsa _redaccion = new();
     private readonly InstruccionTratamientoFalsa _instruccion = new();
@@ -56,14 +57,14 @@ public class RespuestaSugeridaTests
                 new AsignacionesQueryContextFalso(), centros, empresas, alcance),
             alcance);
         return new GenerarRespuestaSugeridaCommandHandler(
-            _comunicaciones, _respuestas, relleno, _redaccion, _instruccion,
+            _comunicaciones, _conversaciones, _respuestas, relleno, _redaccion, _instruccion,
             new TenantActualFijo(sinTenant ? null : tenantId ?? _tenantId), alcance,
             new CurrentUserServiceFalso(sinUsuario ? null : usuarioId ?? _usuarioId),
             _transaccion, _unidad, _descarte);
     }
 
     private ResolverRespuestaSugeridaCommandHandler Resolver(AlcanceDatosServiceFalso? alcance = null, bool sinUsuario = false) => new(
-        _comunicaciones, _respuestas, alcance ?? new AlcanceDatosServiceFalso(),
+        _conversaciones, _respuestas, alcance ?? new AlcanceDatosServiceFalso(),
         new CurrentUserServiceFalso(sinUsuario ? null : _usuarioId), _unidad);
 
     private ObtenerRespuestaSugeridaQueryHandler Obtener(
@@ -88,6 +89,7 @@ public class RespuestaSugeridaTests
             ? Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), anclada ? clienteId ?? Guid.NewGuid() : null, Guid.NewGuid())
             : new Conversacion("Documentación", anclada ? clienteId ?? Guid.NewGuid() : null);
         _comunicaciones.ListaConversaciones.Add(conversacion);
+        _conversaciones.Agregar(conversacion);
         Entrante(conversacion);
         return conversacion;
     }
@@ -548,6 +550,7 @@ public class RespuestaSugeridaTests
     {
         var conversacion = new Conversacion("Fuera de oficina", Guid.NewGuid());
         _comunicaciones.ListaConversaciones.Add(conversacion);
+        _conversaciones.Agregar(conversacion);
         Entrante(conversacion, esAutomatico: true);
 
         var resultado = await Generar().Handle(new(conversacion.Id), CancellationToken.None);
@@ -787,6 +790,7 @@ public class RespuestaSugeridaTests
                      && d.ImplementationType != typeof(InvalidacionAlcanceBehavior<,>)).ToList())
             servicios.Remove(otro);
         servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
+        servicios.AddSingleton<IConversacionRepository>(_conversaciones);
         servicios.AddSingleton<IRespuestaSugeridaRepository>(_respuestas);
         servicios.AddSingleton<IAlcanceDatosService>(alcance);
         servicios.AddSingleton<IInvalidadorAlcance>(alcance);

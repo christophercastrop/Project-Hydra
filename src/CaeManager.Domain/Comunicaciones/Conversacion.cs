@@ -379,8 +379,8 @@ public class Conversacion : EntidadBase
     ///
     /// Los mensajes están en otra tabla. Si los que llegan son más antiguos que los de este hilo, su fila no cambia, y la de
     /// <paramref name="origen"/> tampoco si ya estaba Cerrada. No se renueva ninguna de las dos versiones, porque haría chocar
-    /// el registro de una respuesta que el proveedor ya aceptó. El llamador relee <paramref name="origen"/> antes, para no
-    /// mover mensajes que ya se llevó otra vinculación, y pide comparar las dos versiones
+    /// el registro de una respuesta que el proveedor ya aceptó. El llamador bloquea la fila de <paramref name="origen"/> y lo
+    /// relee antes, para no mover mensajes que ya se llevó otra vinculación, y pide comparar las dos versiones
     /// (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>).
     /// </summary>
     public void AbsorberMensajesDe(Conversacion origen)

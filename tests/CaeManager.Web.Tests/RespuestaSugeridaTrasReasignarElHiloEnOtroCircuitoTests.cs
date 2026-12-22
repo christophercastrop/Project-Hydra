@@ -76,9 +76,7 @@ public class RespuestaSugeridaTrasReasignarElHiloEnOtroCircuitoTests : HiloReasi
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
         await ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid());
 
-        var resultado = await new ResolverRespuestaSugeridaCommandHandler(
-                circuito, new RespuestaSugeridaRepository(circuito), Cartera, Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito)
-            .Handle(new(_sugerencia.Id, accion), CancellationToken.None);
+        var resultado = await ResolverAsync(circuito, accion);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Sugerencia.NoEncontrada");
@@ -94,7 +92,7 @@ public class RespuestaSugeridaTrasReasignarElHiloEnOtroCircuitoTests : HiloReasi
 
         // El alcance es lo primero que se decide: con el usuario sin identificar, pasar de ahí daría «Sugerencia.SinAutor».
         var resultado = await new GenerarRespuestaSugeridaCommandHandler(
-                circuito, new RespuestaSugeridaRepository(circuito), null!, null!, null!, null!, Cartera,
+                circuito, new ConversacionRepository(circuito), new RespuestaSugeridaRepository(circuito), null!, null!, null!, null!, Cartera,
                 Doble.De<ICurrentUserService>(), null!, circuito, circuito)
             .Handle(new(_conversacionId), CancellationToken.None);
 
@@ -129,6 +127,43 @@ public class RespuestaSugeridaTrasReasignarElHiloEnOtroCircuitoTests : HiloReasi
         await using var comprobacion = CrearContexto(_tenant);
         (await comprobacion.IntencionesConversacion.SingleAsync()).IntencionActual.Should().Be(IntencionCae.UrgenciaAcceso);
     }
+
+    /// <summary>La carrera entre decidir el acceso y guardar en otra tabla: la frena la versión de la conversación.</summary>
+    [Theory]
+    [InlineData(AccionRespuestaSugerida.Insertar)]
+    [InlineData(AccionRespuestaSugerida.Confirmar)]
+    [InlineData(AccionRespuestaSugerida.Descartar)]
+    [InlineData(null)]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_escribe(AccionRespuestaSugerida? accion)
+    {
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var reasignada = false;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (reasignada)
+                return;
+            reasignada = true;
+            ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid()).GetAwaiter().GetResult();
+        };
+
+        // Sin accion, confirma la intención. ConcurrenciaBehavior convierte la excepción en el conflicto de siempre.
+        var guardar = async () => accion is { } a
+            ? await ResolverAsync(circuito, a)
+            : await Crear<ConfirmarIntencionConversacionCommandHandler>(circuito)
+                .Handle(new(_conversacionId, IntencionCae.UrgenciaAcceso), CancellationToken.None);
+
+        await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        reasignada.Should().BeTrue("control: el cambio ajeno ocurre al guardar");
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.RespuestasSugeridas.SingleAsync()).Estado.Should().Be(EstadoRespuestaSugerida.Propuesta);
+        (await comprobacion.IntencionesConversacion.SingleAsync()).ConfirmadaPorPersona.Should().BeFalse();
+    }
+
+    private Task<Result> ResolverAsync(CaeManagerDbContext circuito, AccionRespuestaSugerida accion) =>
+        new ResolverRespuestaSugeridaCommandHandler(
+                new ConversacionRepository(circuito), new RespuestaSugeridaRepository(circuito), Cartera,
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito)
+            .Handle(new(_sugerencia.Id, accion), CancellationToken.None);
 
     private Task<RespuestaSugeridaDto?> ObtenerAsync(CaeManagerDbContext circuito) =>
         Crear<ObtenerRespuestaSugeridaQueryHandler>(circuito).Handle(new(_conversacionId), CancellationToken.None);
