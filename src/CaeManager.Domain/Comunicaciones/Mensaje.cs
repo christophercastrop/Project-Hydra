@@ -85,12 +85,10 @@ public class Mensaje : EntidadConTenant
 
     public Mensaje(
         Guid conversacionId, DireccionMensaje direccion, CanalConversacion canal, string remitente, string cuerpoHtml,
-        DateTime fechaUtc, string? mensajeExternoId = null, bool esAutomatico = false, Guid? mensajeId = null)
+        DateTime fechaUtc, string? mensajeExternoId = null, bool esAutomatico = false)
     {
         if (conversacionId == Guid.Empty)
             throw new ArgumentException("El mensaje debe pertenecer a una conversación.", nameof(conversacionId));
-        if (mensajeId == Guid.Empty)
-            throw new ArgumentException("El identificador del mensaje no puede estar vacío.", nameof(mensajeId));
         if (string.IsNullOrWhiteSpace(remitente))
             throw new ArgumentException("El mensaje debe tener un remitente.", nameof(remitente));
         if (string.IsNullOrWhiteSpace(cuerpoHtml))
@@ -98,8 +96,6 @@ public class Mensaje : EntidadConTenant
         if (mensajeExternoId is not null && mensajeExternoId.Length > LongitudMaximaMensajeExternoId)
             throw new ArgumentException($"El Id externo no puede superar {LongitudMaximaMensajeExternoId} caracteres.", nameof(mensajeExternoId));
 
-        if (mensajeId is { } id)
-            Id = id;
         ConversacionId = conversacionId;
         Direccion = direccion;
         Canal = canal;

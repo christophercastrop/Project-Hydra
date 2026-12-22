@@ -67,16 +67,12 @@ public class MigrarConversacionACorreoCommandHandler(
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
     MemoriasDeAutorizacion memorias,
-    IActorAuditoria actorAuditoria,
     IDescarteCambiosPendientes descarteCambios,
     ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
     public async Task<Result> Handle(MigrarConversacionACorreoCommand request, CancellationToken cancellationToken)
     {
-        // Antes de autorizar nada: el registro del envío exige que el circuito siga con esta identidad.
-        var autorizadoPor = await actorAuditoria.ObtenerAsync();
-
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
             conversacionRepositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.MigracionACorreo,
             cancellationToken);
@@ -157,36 +153,32 @@ public class MigrarConversacionACorreoCommandHandler(
             contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega);
         if (envioResultado.EsFallido)
             return Result.Fallo(motivo ?? envioResultado.Error);
-        var (remitente, mensajeExternoId) = (conexion.BuzonEmail, envioResultado.Valor.MensajeExternoId);
-        var aceptado = new EnvioAceptado("Graph", DateTime.UtcNow, autorizadoPor, CanalConversacion.Correo, mensajeExternoId);
         // El correo ya salió: si el guardado falla después, este es el rastro de su origen.
         var traza = (ILogger?)logger ?? NullLogger.Instance;
+        var (remitente, mensajeExternoId) = (conexion.BuzonEmail, envioResultado.Valor.MensajeExternoId);
         OrigenContenidoEnvio.TrazarEnvioAceptado(traza, "Microsoft 365", conversacion.Id, mensajeExternoId, sugerencia);
 
-        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, traza)
-            .RegistrarAsync(conversacion, aceptado, async (destino, intento) =>
+        await RegistroEnvioAceptado.RegistrarAsync(
+            conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, traza, "Graph", conversacion, mensajeExternoId,
+            async (destino, aceptadoEnUtc) =>
             {
-                // De quién es la dirección depende del Cliente empresarial de la conversación: sin comparar su versión al
-                // guardar puede haber cambiado, y el participante queda sin identificar.
-                var (tipoOrigen, entidadRelacionadaId) = intento.SoloElMensaje
-                    ? (TipoParticipanteOrigen.Desconocido, null)
-                    : await ResolverParticipanteAsync(request.EmailDestino, destino, traza, intento.Tope);
+                var (tipoOrigen, entidadRelacionadaId) = await ResolverParticipanteAsync(request.EmailDestino, destino, traza);
                 var mensaje = destino.AgregarMensaje(
-                    DireccionMensaje.Saliente, aceptado.Canal, remitente, request.CuerpoHtml, intento.AceptadoEnUtc, mensajeExternoId,
-                    mensajeId: intento.MensajeId);
+                    DireccionMensaje.Saliente, CanalConversacion.Correo, remitente, request.CuerpoHtml, aceptadoEnUtc, mensajeExternoId);
                 OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
                 destino.AgregarParticipante(request.EmailDestino, RolParticipante.Para, tipoOrigen, entidadRelacionadaId);
+                return mensaje;
             });
         return Result.Exito();
     }
 
     /// <summary>Con el correo ya fuera, no saber de quién es la dirección no impide registrarlo: el participante queda sin identificar.</summary>
     private async Task<(TipoParticipanteOrigen TipoOrigen, Guid? EntidadRelacionadaId)> ResolverParticipanteAsync(
-        string email, Conversacion conversacion, ILogger traza, CancellationToken cancellationToken)
+        string email, Conversacion conversacion, ILogger traza)
     {
         try
         {
-            return await resolucionParticipante.ResolverAsync(email, conversacion.ClienteId, cancellationToken);
+            return await resolucionParticipante.ResolverAsync(email, conversacion.ClienteId, CancellationToken.None);
         }
 #pragma warning disable CA1031 // El mensaje ya salió: que falle la identificación no puede dejarlo sin registrar.
         catch (Exception ex)

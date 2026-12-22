@@ -59,9 +59,7 @@ public class ResponderConversacionCommandValidator : AbstractValidator<Responder
 /// invitaría a reintentar — y un reintento volvería a enviarlo, esta vez sí
 /// duplicado. Por eso lo registra <see cref="RegistroEnvioAceptado"/>, que
 /// reintenta sobre la conversación releída y no devuelve error, y un adjunto
-/// que no se puede guardar se traza sin perder el mensaje. Los archivos ya
-/// almacenados solo se borran si se confirma que ningún mensaje los referencia;
-/// ante la duda se conservan y la traza dice cuántos son.
+/// que no se puede guardar se traza sin perder el mensaje.
 ///
 /// Quién puede y con qué datos lo decide <see cref="PuertaEnvioConversacion"/>
 /// con lo guardado, al empezar y otra vez justo antes de llamar a Graph.
@@ -79,20 +77,13 @@ public class ResponderConversacionCommandHandler(
     ILogger<ResponderConversacionCommandHandler> logger,
     IRegistroExportacionService registroSalida,
     IDescarteCambiosPendientes descarteCambios,
-    MemoriasDeAutorizacion memorias,
-    IActorAuditoria actorAuditoria)
+    MemoriasDeAutorizacion memorias)
     : IRequestHandler<ResponderConversacionCommand, Result>
 {
     private const string RemitenteSimuladoEmail = "equipo-cae@buzon-simulado.local";
 
-    /// <summary>Para almacenar todos los adjuntos de un mensaje ya enviado: un almacén que no responde no puede impedir registrarlo.</summary>
-    private static readonly TimeSpan TopeDelAlmacen = TimeSpan.FromSeconds(15);
-
     public async Task<Result> Handle(ResponderConversacionCommand request, CancellationToken cancellationToken)
     {
-        // Antes de autorizar nada: el registro del envío exige que el circuito siga con esta identidad.
-        var autorizadoPor = await actorAuditoria.ObtenerAsync();
-
         // Ver AsignarEjecutivoConversacionCommandHandler (hallazgo N-3): sin
         // esto se podía responder en el hilo de otro gestor.
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
@@ -120,14 +111,9 @@ public class ResponderConversacionCommandHandler(
                 contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega, cancellationToken);
             if (envioResultado.EsFallido)
                 return Result.Fallo(envioResultado.Error);
-            // Sent Items no está en el recurso vigilado por la suscripción (solo
-            // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así
-            // que no necesita MensajeExternoId para idempotencia. El Id que da Graph
-            // (solo la respuesta con marca) va a la traza de origen.
-            var aceptado = new EnvioAceptado("Graph", DateTime.UtcNow, autorizadoPor, conversacion.Canal, MensajeExternoId: null);
             var (remitente, mensajeExternoId) = envioResultado.Valor;
             OrigenContenidoEnvio.TrazarEnvioAceptado(logger, "Microsoft 365", conversacion.Id, mensajeExternoId, sugerencia);
-            await RegistrarAceptadoAsync(conversacion, aceptado, remitente, request, sugerencia);
+            await RegistrarAceptadoAsync(conversacion, remitente, request, sugerencia);
             return Result.Exito();
         }
 
@@ -142,8 +128,6 @@ public class ResponderConversacionCommandHandler(
         // que en un envío real: "qué se adjuntó en este hilo" no depende de que hubiera buzón conectado.
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteSimuladoEmail, request.CuerpoHtml);
         OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-        foreach (var adjunto in request.Adjuntos ?? [])
-            ExigirAdjuntable(adjunto);
         foreach (var adjunto in request.Adjuntos ?? [])
             Adjuntar(mensaje, adjunto, await AlmacenarAsync(adjunto, cancellationToken));
 
@@ -161,76 +145,46 @@ public class ResponderConversacionCommandHandler(
         mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
 
     /// <summary>
-    /// Lanza si el adjunto no se podría asociar a un mensaje, por sus metadatos o por la referencia que dio el almacén. Las
-    /// reglas son las de <see cref="AdjuntoMensaje"/>; antes de almacenarlo no hay referencia que comprobar.
-    /// </summary>
-    private static void ExigirAdjuntable(AdjuntoParaEnviarDto adjunto, string archivoUrl = "sin-almacenar") =>
-        _ = new AdjuntoMensaje(Guid.NewGuid(), adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
-
-    /// <summary>
     /// Los archivos se almacenan una sola vez y cada intento de registro los vuelve a adjuntar. El que falla se traza por su
     /// posición, porque su nombre puede llevar datos personales, y no impide que consten el mensaje ni los demás.
     /// </summary>
     private async Task RegistrarAceptadoAsync(
-        Conversacion conversacion, EnvioAceptado aceptado, string remitente, ResponderConversacionCommand request, RespuestaSugerida? sugerencia)
+        Conversacion conversacion, string remitente, ResponderConversacionCommand request, RespuestaSugerida? sugerencia)
     {
-        var registro = new RegistroEnvioAceptado(repositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, logger);
-        var almacenados = await AlmacenarAdjuntosAsync(registro, aceptado, request);
-
-        var resultado = await registro.RegistrarAsync(conversacion, aceptado, (destino, intento) =>
-        {
-            var mensaje = destino.AgregarMensaje(
-                DireccionMensaje.Saliente, aceptado.Canal, remitente, request.CuerpoHtml, intento.AceptadoEnUtc, mensajeId: intento.MensajeId);
-            OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-            foreach (var (adjunto, archivoUrl) in almacenados)
-                Adjuntar(mensaje, adjunto, archivoUrl);
-            return Task.CompletedTask;
-        });
-
-        if (almacenados.Count == 0 || resultado == ResultadoRegistro.Consta)
-            return;
-        if (resultado == ResultadoRegistro.NoConsta)
-            await EliminarSinReferenciaAsync(request.ConversacionId, [.. almacenados.Select(a => a.ArchivoUrl)]);
-        else
-            logger.LogError(
-                "No se sabe si el mensaje enviado por Graph consta en la conversación {ConversacionId}: se conservan sus {Archivos} archivos almacenados, que pueden no tener referencia. Requiere reconciliación manual.",
-                request.ConversacionId, almacenados.Count);
-    }
-
-    private async Task<List<(AdjuntoParaEnviarDto Adjunto, string ArchivoUrl)>> AlmacenarAdjuntosAsync(
-        RegistroEnvioAceptado registro, EnvioAceptado aceptado, ResponderConversacionCommand request)
-    {
-        var almacenados = new List<(AdjuntoParaEnviarDto, string)>();
+        var almacenados = new List<(int Posicion, AdjuntoParaEnviarDto Adjunto, string ArchivoUrl)>();
         var recibidos = request.Adjuntos ?? [];
-        using var tope = new CancellationTokenSource(TopeDelAlmacen);
         for (var i = 0; i < recibidos.Count; i++)
+        {
+            var (posicion, adjunto) = (i + 1, recibidos[i]);
+            await SinPerderElMensajeAsync(posicion, async () =>
+                almacenados.Add((posicion, adjunto, await AlmacenarAsync(adjunto, CancellationToken.None))));
+        }
+
+        // Sent Items no está en el recurso vigilado por la suscripción (solo
+        // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así
+        // que no necesita MensajeExternoId para idempotencia. El Id que da Graph
+        // (solo la respuesta con marca) va a la traza de origen.
+        await RegistroEnvioAceptado.RegistrarAsync(
+            repositorio, comunicaciones, unitOfWork, descarteCambios, logger, "Graph", conversacion, mensajeExternoId: null,
+            async (destino, aceptadoEnUtc) =>
+            {
+                var mensaje = destino.AgregarMensaje(
+                    DireccionMensaje.Saliente, destino.Canal, remitente, request.CuerpoHtml, aceptadoEnUtc);
+                OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
+                foreach (var (posicion, adjunto, archivoUrl) in almacenados)
+                    await SinPerderElMensajeAsync(posicion, () =>
+                    {
+                        Adjuntar(mensaje, adjunto, archivoUrl);
+                        return Task.CompletedTask;
+                    });
+                return mensaje;
+            });
+
+        async Task SinPerderElMensajeAsync(int posicion, Func<Task> guardar)
         {
             try
             {
-                // El almacén guarda en el Tenant del circuito: con otra identidad podría no ser el de la conversación.
-                if (!await registro.SigueLaIdentidadAsync(aceptado))
-                {
-                    logger.LogError(
-                        "El mensaje se envió por Graph pero {Adjuntos} de sus adjuntos no se almacenaron para la conversación {ConversacionId}: el circuito ya no tiene la identidad que autorizó el envío. Requiere reconciliación manual.",
-                        recibidos.Count - i, request.ConversacionId);
-                    break;
-                }
-
-                ExigirAdjuntable(recibidos[i]);
-                var archivoUrl = await AlmacenarAsync(recibidos[i], tope.Token);
-                try
-                {
-                    ExigirAdjuntable(recibidos[i], archivoUrl);
-                }
-                catch (ArgumentException)
-                {
-                    // Sin referencia no hay con qué borrarlo.
-                    if (!string.IsNullOrWhiteSpace(archivoUrl))
-                        await EliminarSinReferenciaAsync(request.ConversacionId, [archivoUrl]);
-                    throw;
-                }
-
-                almacenados.Add((recibidos[i], archivoUrl));
+                await guardar();
             }
 #pragma warning disable CA1031 // El mensaje ya salió: que falle un adjunto no puede dejarlo sin registrar.
             catch (Exception ex)
@@ -238,41 +192,9 @@ public class ResponderConversacionCommandHandler(
             {
                 logger.LogError(
                     "El mensaje se envió por Graph pero su adjunto número {Posicion} no se pudo guardar en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
-                    i + 1, request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
+                    posicion, request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
             }
         }
-
-        return almacenados;
-    }
-
-    /// <summary>
-    /// Solo con la falta de referencia confirmada. El borrado no afecta al resultado del envío: lo que no se pueda borrar queda
-    /// en la traza, con cuántos son y sin sus nombres (mismo criterio que la ingesta de correo con sus archivos huérfanos).
-    /// </summary>
-    private async Task EliminarSinReferenciaAsync(Guid conversacionId, IReadOnlyList<string> archivos)
-    {
-        using var tope = new CancellationTokenSource(TopeDelAlmacen);
-        var sinBorrar = 0;
-        Exception? fallo = null;
-        foreach (var archivoUrl in archivos)
-        {
-            try
-            {
-                await almacenamiento.EliminarAsync(archivoUrl, tope.Token);
-            }
-#pragma warning disable CA1031 // El mensaje ya salió: limpiar un archivo no puede devolver un error que invite a repetirlo.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                sinBorrar++;
-                fallo = ex;
-            }
-        }
-
-        if (fallo is not null)
-            logger.LogError(
-                "No se pudieron borrar {Archivos} archivos sin referencia de un mensaje enviado por Graph en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
-                sinBorrar, conversacionId, DiagnosticoExcepcion.Describir(fallo));
     }
 
     /// <summary>Con el envío aceptado, la dirección del buzón por el que salió y el identificador de Graph, si lo da.</summary>
