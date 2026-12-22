@@ -32,12 +32,14 @@ namespace CaeManager.Application.Clientes.Commands.GuardarPlataformaCaeCliente;
 /// </para>
 ///
 /// <para>
-/// La lectura no devuelve una dirección que pueda llevar credenciales, así que <c>UrlPortal</c> vacío sobre una guardada así
-/// la conserva: solo se cambia escribiendo otra.
+/// La dirección, como en <c>EditarCanalGestionCommand</c>: la lectura no devuelve una que pueda llevar credenciales, así que una
+/// edición solo la toca con <c>CambiarUrlPortal</c>; sin él se conserva la guardada, y con él y <c>UrlPortal</c> vacío se borra.
+/// En un alta se guarda siempre la recibida. Una dirección con credenciales se rechaza (<c>CredencialesEnUrl</c>).
 /// </para>
 /// </summary>
 [AreaDelEncargo("Clientes")]
-public record GuardarPlataformaCaeClienteCommand(Guid ClienteEmpresarialId, string Nombre, string? UrlPortal, string? CodigoCliente, Guid? Version = null) : ICommand
+public record GuardarPlataformaCaeClienteCommand(Guid ClienteEmpresarialId, string Nombre, string? UrlPortal, string? CodigoCliente, Guid? Version = null,
+    bool CambiarUrlPortal = false) : ICommand
 {
     /// <summary>Otra persona registró la plataforma a la vez (índice único): la caja vuelve a leer lo guardado.</summary>
     public const string CodigoConflicto = "PlataformaCae.Conflicto";
@@ -52,7 +54,11 @@ public class GuardarPlataformaCaeClienteCommandValidator : AbstractValidator<Gua
         RuleFor(c => c.Version).NotEqual(Guid.Empty).When(c => c.Version.HasValue);
         RuleFor(c => c.Nombre).NotEmpty().WithMessage("Indica la plataforma.")
             .MaximumLength(PlataformaCaeClienteEmpresarial.LongitudMaximaNombre);
-        RuleFor(c => c.UrlPortal).MaximumLength(PlataformaCaeClienteEmpresarial.LongitudMaximaUrlPortal)
+        // Primero la longitud: así la comprobación de credenciales nunca recorre un texto sin límite.
+        RuleFor(c => c.UrlPortal)
+            .Cascade(CascadeMode.Stop)
+            .MaximumLength(PlataformaCaeClienteEmpresarial.LongitudMaximaUrlPortal)
+            .Must(url => !CredencialesEnUrl.Contiene(url)).WithMessage(CredencialesEnUrl.MensajeDeRechazo)
             .Must(url => string.IsNullOrWhiteSpace(url) || PlataformaCaeClienteEmpresarial.EsUrlDePortalValida(url.Trim()))
             .WithMessage("La dirección del portal debe empezar por https:// o http://.");
         RuleFor(c => c.CodigoCliente).MaximumLength(PlataformaCaeClienteEmpresarial.LongitudMaximaCodigoCliente);
@@ -102,8 +108,7 @@ public class GuardarPlataformaCaeClienteCommandHandler(
                     "La plataforma ya está registrada. Vuelve a abrirla para ver los cambios y aplica los tuyos de nuevo."));
             if (ConcurrenciaOptimista.Verificar(plataforma, request.Version.Value, "esta plataforma CAE") is { } conflicto)
                 return Result.Fallo(conflicto);
-            var urlPortal = string.IsNullOrWhiteSpace(request.UrlPortal) && CredencialesEnUrl.Contiene(plataforma.UrlPortal)
-                ? plataforma.UrlPortal : request.UrlPortal;
+            var urlPortal = request.CambiarUrlPortal ? request.UrlPortal : plataforma.UrlPortal;
             plataforma.Actualizar(request.Nombre, urlPortal, request.CodigoCliente);
         }
 

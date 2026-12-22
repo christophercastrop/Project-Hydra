@@ -128,7 +128,7 @@ public class PlataformaCaeClienteTests
         (await e.GuardarPlataforma(e.EnCartera()).Handle(
             new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Nalanda", "https://a.example", "A"), default)).EsExitoso.Should().BeTrue();
         (await e.GuardarPlataforma(e.EnCartera()).Handle(
-            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", null, null, e.Contexto.ListaPlataformasCae.Single().Version), default)).EsExitoso.Should().BeTrue();
+            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", null, null, e.Contexto.ListaPlataformasCae.Single().Version, CambiarUrlPortal: true), default)).EsExitoso.Should().BeTrue();
 
         var plataforma = e.Contexto.ListaPlataformasCae.Should().ContainSingle().Subject;
         plataforma.ClienteEmpresarialId.Should().Be(e.Cliente.Id);
@@ -231,6 +231,18 @@ public class PlataformaCaeClienteTests
             new GuardarPlataformaCaeClienteCommand(Guid.NewGuid(), "Nalanda", url, null));
 
         validacion.IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(UrlConCredenciales)]
+    [InlineData("https://portal.example/acceso?password=clave-ficticia")]
+    public void El_validador_rechaza_una_direccion_con_credenciales_y_dice_por_que(string url)
+    {
+        var validacion = new GuardarPlataformaCaeClienteCommandValidator().Validate(
+            new GuardarPlataformaCaeClienteCommand(Guid.NewGuid(), "Nalanda", url, null));
+
+        validacion.Errors.Should().ContainSingle().Which.ErrorMessage
+            .Should().Be(CaeManager.Application.Centros.CredencialesEnUrl.MensajeDeRechazo);
     }
 
     // ── Guardar el acceso de una Empresa ──
@@ -492,7 +504,7 @@ public class PlataformaCaeClienteTests
     }
 
     [Fact]
-    public async Task Guardar_plataforma_con_la_direccion_vacia_conserva_la_oculta_y_escribir_otra_la_sustituye()
+    public async Task Guardar_plataforma_solo_toca_la_direccion_si_se_pide_cambiarla()
     {
         var e = new Escenario();
         var plataforma = new PlataformaCaeClienteEmpresarial(e.Cliente.Id, "Nalanda", UrlConCredenciales, "CLI-01");
@@ -505,9 +517,19 @@ public class PlataformaCaeClienteTests
         plataforma.Nombre.Should().Be("Dokify");
 
         (await e.GuardarPlataforma(e.EnCartera()).Handle(
-            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", "https://nueva.example", "CLI-02", plataforma.Version), default))
+            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", null, "CLI-02", plataforma.Version, CambiarUrlPortal: true), default))
+            .EsExitoso.Should().BeTrue();
+        plataforma.UrlPortal.Should().BeNull("la oculta se vacía a propósito");
+
+        (await e.GuardarPlataforma(e.EnCartera()).Handle(
+            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", "https://nueva.example", "CLI-02", plataforma.Version, CambiarUrlPortal: true), default))
             .EsExitoso.Should().BeTrue();
         plataforma.UrlPortal.Should().Be("https://nueva.example");
+
+        (await e.GuardarPlataforma(e.EnCartera()).Handle(
+            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Nalanda", null, "CLI-02", plataforma.Version), default))
+            .EsExitoso.Should().BeTrue();
+        plataforma.UrlPortal.Should().Be("https://nueva.example", "sin pedirlo tampoco se borra una limpia");
     }
 
     [Theory]

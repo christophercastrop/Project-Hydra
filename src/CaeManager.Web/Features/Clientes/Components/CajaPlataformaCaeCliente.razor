@@ -157,6 +157,9 @@
     @if (_plataforma is { UrlPortalOculto: true })
     {
         <p class="texto-ayuda-campo">@Textos["PlataformaCaePortalOcultoAyuda"]</p>
+        <label class="campo-checkbox">
+            <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["PlataformaCaeQuitarDireccion"]
+        </label>
     }
     <CampoTexto Etiqueta="@Textos["PlataformaCaeCodigoCliente"]" Valor="@_bCodigo" ValorChanged="v => { _bCodigo = v; _errorModal = null; }"
                 Placeholder="@Textos["PlataformaCaeCampoCodigoPlaceholder"]" />

@@ -181,7 +181,10 @@ else
                     </div>
                     @if (_urlAccesoOculta)
                     {
-                        <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda"]</p>
+                        <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["UrlAccesoOcultaAyuda"]</p>
+                        <label class="campo-checkbox">
+                            <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada"]
+                        </label>
                     }
                     <div class="campo-con-boton">
                         <CampoTexto Etiqueta="@Textos["RotuloCampoEmpresa"]" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
@@ -267,7 +270,7 @@ else
                                         <div class="celda-info-subcontrata-360 celda-info-subcontrata-360-ancha">
                                             <span>@Textos["RotuloUrl"]</span>
                                             <div class="valor-con-copia-subcontrata-360">
-                                                <strong>@(_credencial.UrlAccesoOculta ? Textos["UrlAccesoOculta"].Value : string.IsNullOrWhiteSpace(_credencial.UrlAcceso) ? "—" : _credencial.UrlAcceso)</strong>
+                                                <strong>@(string.IsNullOrWhiteSpace(_credencial.UrlAcceso) ? "—" : _credencial.UrlAcceso)</strong>
                                                 @if (!string.IsNullOrWhiteSpace(_credencial.UrlAcceso))
                                                 {
                                                     <BotonCopiar Valor="@_credencial.UrlAcceso" Etiqueta="@Textos["CopiarLaUrl"]" />
@@ -743,8 +746,13 @@ else
     private Dictionary<string, string> _erroresInformacion = new();
 
     private string _credencialUrl = string.Empty;
-    /// <summary>Hay una dirección guardada que la lectura no devuelve; dejar el campo vacío la conserva.</summary>
+    /// <summary>La dirección con la que se abrió la edición: solo si el campo difiere de ella se pide cambiarla.</summary>
+    private string _credencialUrlCargada = string.Empty;
+    /// <summary>Hay una dirección guardada que la precarga no devuelve; se conserva si no se escribe otra ni se marca quitarla.</summary>
     private bool _urlAccesoOculta;
+    private bool _quitarDireccionGuardada;
+
+    private bool CambiaLaDireccion => _credencialUrl != _credencialUrlCargada || (_urlAccesoOculta && _quitarDireccionGuardada);
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -795,7 +803,7 @@ else
     private object?[] ValoresInformacion() => [_razonSocialInfo, _cifInfo, _clienteIdsInfo, _empresaIdsInfo];
 
     private object?[] ValoresCredenciales() =>
-        [_credencialUrl, _credencialCampoEmpresa, _credencialUsuario, _credencialContrasena, _credencialNotas];
+        [_credencialUrl, _quitarDireccionGuardada, _credencialCampoEmpresa, _credencialUsuario, _credencialContrasena, _credencialNotas];
 
     // La evidencia cuenta por su nombre: se lee a memoria y solo se sube al registrar, así que
     // descartar no deja ningún archivo en el almacenamiento.
@@ -1373,7 +1381,9 @@ else
             _erroresInformacion = new Dictionary<string, string>();
 
             _credencialUrl = credencial?.UrlAcceso ?? string.Empty;
+            _credencialUrlCargada = _credencialUrl;
             _urlAccesoOculta = credencial?.UrlAccesoOculta ?? false;
+            _quitarDireccionGuardada = false;
             _credencialCampoEmpresa = credencial?.CampoEmpresa ?? string.Empty;
             _credencialUsuario = credencial?.Usuario ?? string.Empty;
             _credencialContrasena = string.Empty;
@@ -1757,14 +1767,16 @@ else
 
         try
         {
-            var urlAcceso = string.IsNullOrWhiteSpace(_credencialUrl) ? null : _credencialUrl;
+            var urlEscrita = _credencialUrl;
+            var cambiarUrlAcceso = CambiaLaDireccion;
+            var urlAcceso = string.IsNullOrWhiteSpace(urlEscrita) ? null : urlEscrita;
             var campoEmpresa = string.IsNullOrWhiteSpace(_credencialCampoEmpresa) ? null : _credencialCampoEmpresa;
             var usuario = string.IsNullOrWhiteSpace(_credencialUsuario) ? null : _credencialUsuario;
             var contrasena = string.IsNullOrWhiteSpace(_credencialContrasena) ? null : _credencialContrasena;
             var notas = string.IsNullOrWhiteSpace(_credencialNotas) ? null : _credencialNotas;
 
             var resultado = await Mediator.Send(
-                new GuardarCredencialAccesoSubcontrataCommand(detalle.Id, urlAcceso, campoEmpresa, usuario, contrasena, notas));
+                new GuardarCredencialAccesoSubcontrataCommand(detalle.Id, urlAcceso, campoEmpresa, usuario, contrasena, notas, cambiarUrlAcceso));
             if (generacion != _generacion) return;
 
             if (resultado.EsFallido)
@@ -1774,7 +1786,9 @@ else
             }
 
             ToastService.Mostrar(Textos["ToastCredencialesGuardadas"], TonoToast.Exito);
-            if (urlAcceso is not null) _urlAccesoOculta = false;
+            _credencialUrlCargada = urlEscrita;
+            if (cambiarUrlAcceso) _urlAccesoOculta = false;
+            _quitarDireccionGuardada = false;
             if (generacion == _generacion)
                 _instantaneaCredenciales.Fijar(ValoresCredenciales());
             // La tarjeta de lectura tenía la versión anterior: se suelta.
@@ -1785,6 +1799,12 @@ else
         {
             if (generacion == _generacion)
                 await IrAConfigurarSegundoFactorSinAvisoAsync();
+        }
+        // Lo que el validador rechaza se arregla aquí mismo: se dice el motivo, no «intenta nuevamente».
+        catch (ValidationException ex)
+        {
+            if (generacion == _generacion)
+                _mensajeErrorCredenciales = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
         }
         catch (Exception)
         {

@@ -50,6 +50,12 @@
                     <ItemMenuAccion Href="@portal" NuevaPestana="true">@TextosPlataformaAcreditacion.Texto("AbrirPortal")</ItemMenuAccion>
                 </AuthorizeView>
             }
+            else if (ReglasAccionesAcreditacion.AvisaDePortalOculto(Estado, PortalOculto))
+            {
+                <AuthorizeView Roles="@ReglasAccionesAcreditacion.RolesQueAbrenPortal" Context="autorizacionPortalOculto">
+                    <p class="texto-ayuda-campo menu-acreditacion-portal-oculto" role="none" data-portal-oculto="">@TextosPlataformaAcreditacion.Texto("PortalOculto")</p>
+                </AuthorizeView>
+            }
         </MenuAcciones>
     </span>
 </SoloConEscritura>
@@ -68,6 +74,9 @@
     /// consulta) tal como está guardada; se normaliza y se valida aquí. Sin ella, no hay «Abrir portal».
     /// </summary>
     [Parameter] public string? UrlPortal { get; set; }
+
+    /// <summary>El canal tiene una dirección guardada que la consulta no devuelve (<c>UrlAccesoOculta</c>): el menú lo dice.</summary>
+    [Parameter] public bool PortalOculto { get; set; }
 
     /// <summary>
     /// Ofrece «Gestionar acreditación…». El panel enlaza con la ficha 360 de una Empresa o de un Trabajador: para el resto de

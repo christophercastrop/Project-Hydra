@@ -287,7 +287,8 @@ public class ObtenerAcreditacionesDelDocumentoQueryTests
 
         var resultado = await e.LeerAsync();
 
-        resultado!.Acreditaciones.Should().ContainSingle().Which.UrlAccesoCanal.Should().BeNull();
+        resultado!.Acreditaciones.Should().ContainSingle()
+            .Which.Should().Match<AcreditacionDelDocumentoDto>(a => a.UrlAccesoCanal == null && a.UrlAccesoOculta);
     }
 
     [Fact]

@@ -55,6 +55,9 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         public bool GuardadoEnConflicto { get; set; }
         public bool ConflictoDeVersion { get; set; }
 
+        /// <summary>El validador rechaza la dirección escrita (ValidationBehavior lanza, no devuelve un Result).</summary>
+        public bool DireccionRechazada { get; set; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -62,6 +65,8 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
             Enviadas.Add(request);
             object? respuesta = request switch
             {
+                GuardarPlataformaCaeClienteCommand when DireccionRechazada => throw new FluentValidation.ValidationException(
+                    [new FluentValidation.Results.ValidationFailure("UrlPortal", CaeManager.Application.Centros.CredencialesEnUrl.MensajeDeRechazo)]),
                 GuardarPlataformaCaeClienteCommand when ConflictoDeVersion =>
                     Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona modificó esta plataforma CAE mientras lo editabas.")),
                 GuardarPlataformaCaeClienteCommand => GuardadoEnConflicto
@@ -151,6 +156,45 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
 
         mediador.Enviadas.Should().HaveCount(consultas);
         _avisosDeCarga.Should().Be(2, "la página espera el aviso aunque no haya nada nuevo que leer");
+    }
+
+    private static MediatorFalso ConDireccionOculta() => new()
+    {
+        Plataforma = new(true, "Nalanda", null, "CLI-01") { Version = Guid.NewGuid(), UrlPortalOculto = true }
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_la_direccion_oculta_dice_el_motivo_y_solo_la_vacia_si_se_marca_quitarla(bool quitar)
+    {
+        var mediador = ConDireccionOculta();
+        var cut = Montar(mediador);
+        cut.Find("[data-portal-oculto]").TextContent.Should()
+            .Be("Hay una dirección del portal guardada que no mostramos porque puede incluir un usuario o una contraseña.");
+        cut.Find("[data-editar-plataforma]").Click();
+        cut.Find("input").Input("Dokify");
+        if (quitar) cut.Find("[data-quitar-direccion]").Change(true);
+
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle()
+            .Which.Should().Match<GuardarPlataformaCaeClienteCommand>(c => c.Nombre == "Dokify" && c.UrlPortal == null && c.CambiarUrlPortal == quitar), Plazo);
+    }
+
+    [Fact]
+    public async Task Si_el_servidor_rechaza_la_direccion_el_formulario_sigue_abierto_y_dice_el_motivo()
+    {
+        var mediador = new MediatorFalso { DireccionRechazada = true };
+        var cut = Montar(mediador);
+        cut.Find("[data-editar-plataforma]").Click();
+        cut.Find("input[type=url]").Input("https://usuario-ficticio:clave-ficticia@portal.example");
+
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain(CaeManager.Application.Centros.CredencialesEnUrl.MensajeDeRechazo), Plazo);
+        cut.Find("input[type=url]").Should().NotBeNull("el formulario no se cierra");
+        mediador.Enviadas.OfType<GuardarPlataformaCaeClienteCommand>().Should().ContainSingle().Which.CambiarUrlPortal.Should().BeTrue();
     }
 
     [Fact]

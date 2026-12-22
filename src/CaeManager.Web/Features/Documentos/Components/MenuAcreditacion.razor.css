@@ -9,3 +9,11 @@
     border: 0;
     border-top: 1px solid var(--color-border);
 }
+
+/* Aviso en el sitio de «Abrir portal»: parte líneas dentro del ancho del panel en vez de ensancharlo. */
+.menu-acreditacion-portal-oculto {
+    max-width: 260px;
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    white-space: normal;
+}

@@ -385,10 +385,27 @@ public class ObtenerDocumentosAgrupadosPorVinculoTests
 
         var resultado = await e.Handler().Handle(Agrupado(AgrupacionDocumentos.PlataformaCae), default);
 
-        Resumen(resultado, ctaima.Id.ToString()).UrlPortal.Should().BeNull();
-        Resumen(resultado, nalanda.Id.ToString()).UrlPortal.Should().BeNull("ocultar una de dos direcciones no deja la otra como única");
+        Resumen(resultado, ctaima.Id.ToString()).Should().Match<ResumenDeGrupoDocumental>(r => r.UrlPortal == null && r.UrlPortalOculto);
+        Resumen(resultado, nalanda.Id.ToString()).Should().Match<ResumenDeGrupoDocumental>(r => r.UrlPortal == null && !r.UrlPortalOculto,
+            "ocultar una de dos direcciones no deja la otra como única, y con dos no hay portal del grupo que echar en falta");
+        resultado.Elementos.Where(x => x.Id == uno.Id).Select(x => x.Grupo!.Acreditacion!.UrlAccesoOculta).Should().BeEquivalentTo([true, false]);
         resultado.Elementos.Where(x => x.Id == uno.Id).Select(x => x.Grupo!.Acreditacion!.UrlAccesoCanal)
             .Should().BeEquivalentTo(new string?[] { null, "https://nalanda.example.com/a" });
+    }
+
+    [Fact]
+    public async Task Quien_no_gestiona_el_Centro_no_sabe_que_hay_una_direccion_oculta()
+    {
+        var e = new Escenario();
+        var centro = e.ConCentro(e.ConEmpresa("Cliente empresarial"), "Solo visible");
+        var ctaima = e.ConPlataforma("Ctaima");
+        e.Acreditar(e.ConDocumento(), centro, ctaima, "https://usuario-ficticio:clave-ficticia@ctaima.example.com");
+
+        var resultado = await e.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [e.Contratista.Id],
+            centroIdsVisibles: [centro.Id], centroIdsParaGestion: [])).Handle(Agrupado(AgrupacionDocumentos.PlataformaCae), default);
+
+        Resumen(resultado, ctaima.Id.ToString()).Should().Match<ResumenDeGrupoDocumental>(r => r.Total == 1 && !r.UrlPortalOculto);
+        resultado.Elementos.Should().ContainSingle().Which.Grupo!.Acreditacion!.UrlAccesoOculta.Should().BeFalse();
     }
 
     [Fact]

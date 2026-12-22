@@ -707,6 +707,8 @@
   <data name="ToastRecuentosNoCargados" xml:space="preserve">
     <value>No pudimos cargar algunos recuentos de esta ficha. Lo que ves puede estar incompleto; recarga la página.</value>
   </data>
-  <data name="PlataformaCaePortalOculto" xml:space="preserve"><value>Dirección del portal guardada, pero no se muestra</value></data>
-  <data name="PlataformaCaePortalOcultoAyuda" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra.</value></data>
+  <data name="PlataformaCaePortalOculto" xml:space="preserve"><value>Hay una dirección del portal guardada que no mostramos porque puede incluir un usuario o una contraseña.</value></data>
+  <data name="PlataformaCaePortalOcultoAyuda" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas.</value></data>
+  <data name="PlataformaCaeQuitarDireccion" xml:space="preserve"><value>Quitar la dirección guardada</value></data>
+  <data name="PlataformaCaeRevisaDatos" xml:space="preserve"><value>Revisa los datos de la plataforma.</value></data>
 </root>

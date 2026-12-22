@@ -424,6 +424,9 @@
   <data name="TarjetaCarpeta" xml:space="preserve">
     <value>Carpeta de documentación</value>
   </data>
+  <data name="CarpetaDireccionOculta" xml:space="preserve">
+    <value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña.</value>
+  </data>
   <data name="AbrirCarpeta" xml:space="preserve">
     <value>Abrir</value>
   </data>

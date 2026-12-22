@@ -108,6 +108,7 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
             .Should().ContainSingle().Subject;
 
         fila.UrlAccesoCanal.Should().BeNull();
+        fila.UrlAccesoOculta.Should().BeTrue("la pantalla dice por qué no ofrece «Abrir portal»");
     }
 
     private sealed class Escenario

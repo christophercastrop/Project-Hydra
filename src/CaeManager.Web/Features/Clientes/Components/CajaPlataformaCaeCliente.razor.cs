@@ -7,6 +7,7 @@ using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Services;
+using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 
@@ -61,6 +62,10 @@ public partial class CajaPlataformaCaeCliente : IDisposable
     private string? _errorModal;
     private string _bNombre = string.Empty;
     private string _bUrl = string.Empty;
+    /// <summary>La dirección con la que se abrió el formulario: solo si el campo difiere de ella se pide cambiarla.</summary>
+    private string _bUrlCargada = string.Empty;
+    /// <summary>Vacía la dirección guardada que la lectura no devuelve (<c>UrlPortalOculto</c>).</summary>
+    private bool _quitarDireccionGuardada;
     private string _bCodigo = string.Empty;
     private Guid? _versionPlataforma;
     private AccesoPlataformaCaeDto? _accesoEnEdicion;
@@ -70,6 +75,7 @@ public partial class CajaPlataformaCaeCliente : IDisposable
     private bool HayCambiosPlataforma =>
         _bNombre != (_plataforma?.Nombre ?? string.Empty)
         || _bUrl != (_plataforma?.UrlPortal ?? string.Empty)
+        || _quitarDireccionGuardada
         || _bCodigo != (_plataforma?.CodigoCliente ?? string.Empty);
 
     private bool HayCambiosAcceso =>
@@ -252,7 +258,8 @@ public partial class CajaPlataformaCaeCliente : IDisposable
     private void AbrirModalPlataforma()
     {
         _bNombre = _plataforma?.Nombre ?? string.Empty;
-        _bUrl = _plataforma?.UrlPortal ?? string.Empty;
+        _bUrl = _bUrlCargada = _plataforma?.UrlPortal ?? string.Empty;
+        _quitarDireccionGuardada = false;
         _bCodigo = _plataforma?.CodigoCliente ?? string.Empty;
         _versionPlataforma = _plataforma?.Version;
         _errorModal = null;
@@ -267,7 +274,8 @@ public partial class CajaPlataformaCaeCliente : IDisposable
         try
         {
             var resultado = await Mediator.Send(
-                new GuardarPlataformaCaeClienteCommand(ClienteEmpresarialId, _bNombre, NuloSiVacio(_bUrl), NuloSiVacio(_bCodigo), _versionPlataforma), _ciclo.Token);
+                new GuardarPlataformaCaeClienteCommand(ClienteEmpresarialId, _bNombre, NuloSiVacio(_bUrl), NuloSiVacio(_bCodigo), _versionPlataforma,
+                    CambiarUrlPortal: _bUrl != _bUrlCargada || _quitarDireccionGuardada), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
@@ -285,6 +293,11 @@ public partial class CajaPlataformaCaeCliente : IDisposable
             _modalPlataformaVisible = false;
             ToastService.Mostrar(Textos["PlataformaCaeGuardada"], TonoToast.Exito);
             await CargarAsync();
+        }
+        // Lo que el validador rechaza se arregla en el formulario: se dice el motivo y no se cierra.
+        catch (ValidationException ex)
+        {
+            _errorModal = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["PlataformaCaeRevisaDatos"];
         }
         finally
         {

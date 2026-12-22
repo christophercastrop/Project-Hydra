@@ -80,20 +80,22 @@ public class ObtenerCredencialAccesoEmpresaSinContrasenaQueryTests
         resultado.UrlAccesoOculta.Should().BeTrue();
     }
 
+    /// <summary>La lectura con doble factor y registro es donde se puede ver: ocultarla también ahí dejaría la dirección perdida.</summary>
     [Fact]
-    public async Task La_lectura_completa_tampoco_devuelve_una_direccion_con_credenciales_incrustadas()
+    public async Task La_lectura_completa_devuelve_la_direccion_guardada_y_deja_registrado_el_acceso()
     {
         var empresaId = Guid.NewGuid();
         var contexto = new EmpresasQueryContextFalso();
         contexto.ListaCredencialesAccesoEmpresa.Add(new CredencialAccesoEmpresa(
             empresaId, "https://usuario-ficticio:clave-ficticia@portal.example", "campo", "usuario", "secreta", "notas"));
+        var registro = new RegistroAccesoDatoSensibleFalso();
         var handler = new ObtenerCredencialAccesoEmpresaQueryHandler(
-            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [empresaId]), new RegistroAccesoDatoSensibleFalso());
+            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [empresaId]), registro);
 
         var resultado = await handler.Handle(new ObtenerCredencialAccesoEmpresaQuery(empresaId), CancellationToken.None);
 
-        resultado!.UrlAcceso.Should().BeNull();
-        resultado.UrlAccesoOculta.Should().BeTrue();
+        resultado!.UrlAcceso.Should().Be("https://usuario-ficticio:clave-ficticia@portal.example");
+        registro.Registrados.Should().ContainSingle();
     }
 
     private sealed class EmpresasQueryContextQueExplota : IEmpresasQueryContext

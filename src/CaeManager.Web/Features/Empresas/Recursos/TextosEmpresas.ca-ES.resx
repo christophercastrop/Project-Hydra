@@ -340,6 +340,9 @@
   <data name="TarjetaCarpeta" xml:space="preserve">
     <value>Carpeta de documentació</value>
   </data>
+  <data name="CarpetaDireccionOculta" xml:space="preserve">
+    <value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya.</value>
+  </data>
   <data name="AbrirCarpeta" xml:space="preserve">
     <value>Obrir</value>
   </data>
