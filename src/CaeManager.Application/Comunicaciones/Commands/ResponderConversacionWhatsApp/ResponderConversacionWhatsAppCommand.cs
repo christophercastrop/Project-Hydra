@@ -42,10 +42,10 @@ public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<R
 /// para casar los statuses (delivered/read/failed) posteriores.
 ///
 /// Envío real y registro local no comparten transacción (auditoría módulo
-/// 6): si Meta acepta el envío y el SaveChangesAsync posterior falla,
-/// devolver un fallo invitaría a reintentar — y un reintento reenviaría el
-/// texto de verdad, duplicado. Ese caso concreto se admite como éxito (con
-/// un diagnóstico sin datos personales en el log) en vez de arriesgarlo.
+/// 6): en cuanto Meta acepta el envío, devolver un fallo invitaría a
+/// reintentar — y un reintento reenviaría el texto de verdad, duplicado. Por
+/// eso lo registra <see cref="RegistroEnvioAceptado"/>, que reintenta sobre
+/// la conversación releída y no devuelve error.
 ///
 /// Quién puede, el canal, la ventana y el teléfono los decide
 /// <see cref="PuertaEnvioConversacion"/> con lo guardado, al empezar y otra
@@ -62,11 +62,16 @@ public class ResponderConversacionWhatsAppCommandHandler(
     ILogger<ResponderConversacionWhatsAppCommandHandler> logger,
     IRegistroExportacionService registroSalida,
     IDescarteCambiosPendientes descarteCambios,
-    MemoriasDeAutorizacion memorias)
+    MemoriasDeAutorizacion memorias,
+    IActorAuditoria actorAuditoria,
+    ITenantActual tenantActual)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
     {
+        // Antes de autorizar nada: el registro del envío exige que el circuito siga con esta identidad.
+        var autorizadoPor = await actorAuditoria.ObtenerAsync();
+
         // Mismo guard N-3 que el resto de handlers de Comunicaciones: sin
         // esto se podía responder en el hilo de otro gestor.
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
@@ -110,22 +115,18 @@ public class ResponderConversacionWhatsAppCommandHandler(
         if (envio.EsFallido)
             return Result.Fallo(envio.Error);
 
-        var mensaje = conversacion.AgregarMensaje(
-            DireccionMensaje.Saliente, conversacion.Canal, linea.NumeroTelefono, request.Texto, mensajeExternoId: envio.Valor);
-        mensaje.ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
-        OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(
-                "El mensaje se envió por WhatsApp pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
-                request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
-            descarteCambios.DescartarCambiosPendientes();
-        }
+        var aceptado = new EnvioAceptado(
+            "WhatsApp", DateTime.UtcNow, autorizadoPor, conversacion.TenantId, CanalConversacion.WhatsApp, envio.Valor);
+        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, logger)
+            .RegistrarAsync(conversacion, aceptado, (destino, intento) =>
+            {
+                var mensaje = destino.AgregarMensaje(
+                    DireccionMensaje.Saliente, aceptado.Canal, linea.NumeroTelefono, request.Texto, intento.AceptadoEnUtc, envio.Valor,
+                    mensajeId: intento.MensajeId);
+                mensaje.ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
+                OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
+                return Task.CompletedTask;
+            });
 
         return Result.Exito();
     }

@@ -268,6 +268,7 @@ public class DetectorEstadoMaterializadoTests
             "ParametroSistemaRepository.cs", // solo GeneracionPoliticaExtension (#2294), que no es entrada del cálculo; los umbrales ámbar y rojo, que sí lo son, siguen por SaveChanges
             "ConfirmacionAsignacionesDemoSeeder.cs", // siembra: el estado de AsignacionesTrabajadorContratoAcceso, que no es entrada del cálculo (lista de arriba)
             "CaeManagerDbContext.PurgaPerfilesTrabajador.cs", // purga de Retención: borra los PerfilesTrabajador del lote anonimizado (IN-43a2); el perfil no es entrada del cálculo (lista de arriba)
+            "ConversacionRepository.FechaUltimoMensaje.cs", // solo la fecha del último mensaje de una Conversacion y su versión, si la guardada es anterior; no es entrada del cálculo (lista de arriba)
             "ProductoContratadoRepository.cs", // baja de la línea Inbound (ProductosContratados, plano comercial): el rol elevado no lee la fila entera; no es entrada del cálculo
         };
 

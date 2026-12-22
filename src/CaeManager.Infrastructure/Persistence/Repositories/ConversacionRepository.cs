@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace CaeManager.Infrastructure.Persistence.Repositories;
 
-public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversacionRepository, IMensajesExternosIngeridos
+public partial class ConversacionRepository(CaeManagerDbContext dbContext) : IConversacionRepository, IMensajesExternosIngeridos
 {
     public Task<Conversacion?> ObtenerUltimaCerradaPorHiloExternoAsync(
         Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default) =>
@@ -61,6 +61,18 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
     {
         dbContext.Entry(conversacion).Property(c => c.Version).IsModified = true;
         dbContext.VersionesQueSoloSeComparan.Add(conversacion);
+    }
+
+    public void GuardarSoloLoAnadido(Conversacion conversacion)
+    {
+        dbContext.VersionesQueSoloSeComparan.Remove(conversacion);
+        // Antes de deshacer: detecta los hijos nuevos y lo que añadirlos haya cambiado en la raíz.
+        dbContext.ChangeTracker.DetectChanges();
+        foreach (var propiedad in dbContext.Entry(conversacion).Properties.Where(p => p.IsModified).ToList())
+        {
+            propiedad.CurrentValue = propiedad.OriginalValue;
+            propiedad.IsModified = false;
+        }
     }
 
     /// <summary>

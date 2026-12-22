@@ -48,6 +48,21 @@ public interface IConversacionRepository
     void ExigirMismaVersionAlGuardar(Conversacion conversacion);
 
     /// <summary>
+    /// El guardado siguiente inserta lo que se haya añadido a la conversación (sus mensajes) y no escribe su fila ni compara su
+    /// versión: lo que otra persona haya guardado en ella se conserva, y los cambios de esta copia en sus propios datos se
+    /// pierden. Solo para dejar constancia de un mensaje que ya ha salido cuando los guardados que sí comparan chocan una y otra vez.
+    /// </summary>
+    void GuardarSoloLoAnadido(Conversacion conversacion);
+
+    /// <summary>
+    /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado. De la
+    /// conversación solo cambia eso y su <c>Version</c>: quien la tenga cargada choca al guardarla. Si la guardada no es
+    /// anterior, o la conversación no se ve desde este contexto, no cambia nada y no avisa. Completa
+    /// <see cref="GuardarSoloLoAnadido"/>, que no escribe su fila.
+    /// </summary>
+    Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que
     /// se suma un mensaje entrante nuevo, o null si es el primero del hilo o el anterior está cerrado.
     /// Acotado por <paramref name="conexionIntegracionId"/> (auditoría módulo

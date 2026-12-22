@@ -21,8 +21,8 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// Command no lleva la <c>Version</c> que se vio en pantalla. Entre esa
 /// comprobación y el guardado, el token frena cualquier cambio ajeno en una de las
 /// dos: su versión se compara aunque su fila no cambie. Sin otro cambio en la fila no
-/// se renueva, para no impedir que se registre una respuesta que el proveedor ya
-/// aceptó desde cualquiera de las dos.
+/// se renueva: el registro de una respuesta que el proveedor ya aceptó también la
+/// compara, y chocaría y tendría que repetirse sin que nada de la fila hubiera cambiado.
 ///
 /// Repetir la vinculación, con doble clic o desde otro circuito que aún tenga cargado
 /// el origen con sus mensajes, no escribe nada: el origen se relee y ya no los tiene.
