@@ -1282,8 +1282,9 @@ else
     private string? _proveedorNombreDetectadoEdicion;
     private bool _resolviendoProveedor;
     private bool _mostrarSelectorManualProveedor;
-    private (string Id, string? Nombre, bool Selector, IReadOnlyList<OpcionBuscable> Opciones) _proveedorAlAbrir = (string.Empty, null, false, []);
+    private (string Id, string? Nombre, bool Selector, IReadOnlyList<OpcionBuscable> Opciones) _proveedorDePartida = (string.Empty, null, false, []);
     private bool _proveedorPuestoPorLaUrl;
+    private int _aperturaCanal;
     private string? _mensajeResolucionProveedor;
     private IReadOnlyList<OpcionBuscable> _opcionesSelectorProveedor = [];
     private IReadOnlyList<OpcionBuscable> _catalogoProveedorOpciones = [];
@@ -2024,23 +2025,23 @@ else
         if (string.IsNullOrWhiteSpace(_urlAccesoEdicion))
         {
             _mensajeResolucionProveedor = null;
-            // Con la dirección oculta, el campo vacío conserva la guardada: su plataforma vuelve con ella, salvo que se eligiera a mano.
+            // Con la dirección oculta, el campo vacío conserva la guardada: su plataforma vuelve con ella, o la última elegida a mano.
             if (_urlAccesoOcultaEdicion && _proveedorPuestoPorLaUrl)
             {
-                (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor) = _proveedorAlAbrir;
+                (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor) = _proveedorDePartida;
                 _proveedorPuestoPorLaUrl = false;
             }
             return;
         }
 
-        var url = _urlAccesoEdicion;
+        var (url, apertura) = (_urlAccesoEdicion, _aperturaCanal);
         _resolviendoProveedor = true;
         try
         {
             var candidatos = await ResolucionProveedor.ResolverPorUrlAsync(url);
 
-            // Llega tarde: el campo ya dice otra cosa, y al salir de él se vuelve a resolver.
-            if (_urlAccesoEdicion != url)
+            // Llega tarde: se abrió otro formulario, o el campo ya dice otra cosa y al salir de él se vuelve a resolver.
+            if (apertura != _aperturaCanal || _urlAccesoEdicion != url)
                 return;
 
             _proveedorPuestoPorLaUrl = true;
@@ -2068,18 +2069,22 @@ else
         }
         finally
         {
-            _resolviendoProveedor = false;
+            if (apertura == _aperturaCanal)
+                _resolviendoProveedor = false;
         }
     }
 
     private void ElegirProveedorAMano(string id)
     {
         _proveedorPlataformaCaeIdEdicion = id;
+        _proveedorDePartida = (id, _proveedorNombreDetectadoEdicion, true, _opcionesSelectorProveedor);
         _proveedorPuestoPorLaUrl = false;
     }
 
     private void AbrirNuevoCanal()
     {
+        _aperturaCanal++;
+        _resolviendoProveedor = false;
         _proveedorPuestoPorLaUrl = false;
         _canalIdEditando = null;
         _versionCanalEditando = default;
@@ -2107,6 +2112,8 @@ else
 
     private async Task AbrirEditarCanal(CanalGestionResumenDto canal)
     {
+        var apertura = ++_aperturaCanal;
+        _resolviendoProveedor = false;
         _canalIdEditando = canal.Id;
         _versionCanalEditando = canal.Version;
         _etiquetaPropositoEdicion = canal.EtiquetaProposito;
@@ -2141,7 +2148,7 @@ else
             _mensajeResolucionProveedor = "Este acceso no tiene una plataforma resuelta — elígela de la lista.";
         }
 
-        _proveedorAlAbrir = (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor);
+        _proveedorDePartida = (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor);
         _proveedorPuestoPorLaUrl = false;
         _drawerCanalVisible = true;
         var alAbrir = ValoresCanal();
@@ -2153,6 +2160,8 @@ else
         if (canal.Tipo == TipoCanalGestion.Plataforma && canal.ProveedorPlataformaCaeId is null)
         {
             await ResolverProveedorPorUrlAsync();
+            if (apertura != _aperturaCanal)
+                return;
             alAbrir[IndiceProveedorEnValoresCanal] = _proveedorPlataformaCaeIdEdicion;
             _instantaneaCanal.Fijar(alAbrir);
         }
