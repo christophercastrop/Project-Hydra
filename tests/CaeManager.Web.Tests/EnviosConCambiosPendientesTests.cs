@@ -12,10 +12,12 @@ using CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
@@ -28,7 +30,7 @@ namespace CaeManager.Web.Tests;
 /// un mensaje que el proveedor ya aceptó se registra. Una consulta del buzón que la renueva tampoco deja nada pendiente que bloquee lo
 /// que venga después en el mismo circuito, termine como termine. Por MediatR y con el <see cref="CaeManagerDbContext"/> real; solo el proveedor es un doble.
 /// </summary>
-public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
+public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
 {
     private const string Correo = "Responder por correo";
     private const string CorreoDeVega = "Responder por correo con un texto de Vega";
@@ -501,7 +503,7 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
     private Proveedor ProveedorDe(string via) => via == WhatsApp ? (Proveedor)(object)_meta : (Proveedor)(object)_graph;
 
     /// <summary>El hilo por el que se envía, otro del mismo Cliente empresarial y dos buzones, cargados en el circuito devuelto.</summary>
-    private async Task<CaeManagerDbContext> AbrirAsync(string via)
+    private async Task<CaeManagerDbContext> AbrirAsync(string via, params IInterceptor[] delante)
     {
         var ahora = DateTime.UtcNow;
         await using (var siembra = CrearContexto(_tenant))
@@ -554,7 +556,7 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
             await siembra.SaveChangesAsync();
         }
 
-        var circuito = CrearContexto(_tenant);
+        var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, delante, []);
         await circuito.Conversaciones.LoadAsync();
         return circuito;
     }
@@ -567,17 +569,19 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
         return buzon;
     }
 
+    private ICommandBase Peticion(string via) => via switch
+    {
+        Correo => new ResponderConversacionCommand(_hiloId, Texto),
+        CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, RespuestaSugeridaId: _respuestaDeVegaId),
+        WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto),
+        Migracion => new MigrarConversacionACorreoCommand(_hiloId, "contacto@ejemplo.es", Texto),
+        Recordatorio => new AprobarRecordatorioConversacionCommand(_hiloId, _propuestaId, Texto),
+        _ => throw new ArgumentOutOfRangeException(nameof(via), via, null)
+    };
+
     /// <param name="trasRegistrarLaSalida">Se ejecuta entre la apertura de la puerta y la comprobación pegada al envío.</param>
     private Task<Result> EnviarAsync(string via, CaeManagerDbContext circuito, Action? trasRegistrarLaSalida = null) =>
-        EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(via switch
-        {
-            Correo => new ResponderConversacionCommand(_hiloId, Texto),
-            CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, RespuestaSugeridaId: _respuestaDeVegaId),
-            WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto),
-            Migracion => new MigrarConversacionACorreoCommand(_hiloId, "contacto@ejemplo.es", Texto),
-            Recordatorio => new AprobarRecordatorioConversacionCommand(_hiloId, _propuestaId, Texto),
-            _ => throw new ArgumentOutOfRangeException(nameof(via), via, null)
-        }, circuito, Cartera, ademas: servicios =>
+        EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(Peticion(via), circuito, Cartera, ademas: servicios =>
         {
             servicios.AddSingleton(_graph);
             servicios.AddSingleton(_meta);
