@@ -73,8 +73,13 @@ public class RegistroEnvioReclamacionRegistroSinDatosPersonalesTests
 
         resultado.Error.Codigo.Should().Be("Reclamacion.RegistroFallido");
         registro.DebeEstarLimpioDeDatosPersonales(DireccionPersonal, "Violación de la clave", "Causa con");
-        registro.Entradas.Where(e => e.Nivel == LogLevel.Error).Should().HaveCount(3, "el apunte se intenta tres veces")
-            .And.OnlyContain(e => e.Contenido.Contains(nameof(InvalidOperationException)));
+        var errores = registro.Entradas.Where(e => e.Nivel == LogLevel.Error).Select(e => e.Contenido).ToList();
+        errores.Should().OnlyContain(e => e.Contains(nameof(InvalidOperationException)));
+        errores.Should().SatisfyRespectively(
+            primero => primero.Should().Contain("intento 1 de 3"),
+            segundo => segundo.Should().Contain("intento 2 de 3"),
+            tercero => tercero.Should().Contain("intento 3 de 3"),
+            final => final.Should().Contain("la comprobación final").And.NotContain("intento "));
     }
 
     private static RegistroEnvioReclamacionService Construir(

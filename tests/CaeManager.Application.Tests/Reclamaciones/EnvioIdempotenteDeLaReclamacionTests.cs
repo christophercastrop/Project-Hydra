@@ -228,6 +228,35 @@ public class EnvioIdempotenteDeLaReclamacionTests
     }
 
     /// <summary>
+    /// A un destinatario no le llegó y la reclamación que lo diría no se confirma: el mensaje es lo único que lo nombra, tanto si no
+    /// se puede comprobar si quedó registrada como si ya no queda ventana para repetirla.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_confirmar_la_reclamacion_el_mensaje_nombra_a_quien_no_le_llego(bool sinPoderComprobar)
+    {
+        var entorno = Construir();
+        entorno.Correo.QueFallan.Add(Prl);
+        entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 entrega a Contacto, 3 reclamación
+        entorno.Base.AlFallarElGuardado = () =>
+        {
+            if (sinPoderComprobar)
+                entorno.Base.FallaAlLeerElRegistro = _ => true;
+            else
+                entorno.Base.Envejecer(RegistroEnvioReclamacionService.VentanaDeReintento - TimeSpan.FromHours(1));
+        };
+
+        var resultado = await Enviar(entorno, [Contacto, Prl]);
+
+        if (sinPoderComprobar)
+            NoSabeSiQuedoRegistrada(resultado, invita: true);
+        else
+            PideQueNoSeRepita(resultado);
+        resultado.Error.Mensaje.Should().EndWith($"No la hemos enviado a {Prl}.").And.NotContain(Contacto);
+    }
+
+    /// <summary>
     /// Fallan todos los intentos de apuntar lo que salió, pero el último se confirmó y lo que se perdió fue su respuesta: consta,
     /// y la reclamación se registra.
     /// </summary>
