@@ -21,8 +21,8 @@ internal sealed record EnvioAceptado(
 /// <param name="MensajeId">El mismo en todos los intentos: uno que se confirma tarde y el siguiente no pueden dejar dos mensajes.</param>
 /// <param name="AceptadoEnUtc">La fecha del mensaje, también la misma en todos.</param>
 /// <param name="SoloElMensaje">
-/// Último recurso tras varios choques seguidos: se guarda sin comparar la versión, así que no puede guardarse nada que
-/// dependa del resto de la conversación.
+/// Último recurso cuando el último intento que compara la versión choca: se guarda sin compararla, así que no puede guardarse
+/// nada que dependa del resto de la conversación.
 /// </param>
 /// <param name="Tope">El plazo del registro, no el de la pantalla.</param>
 internal sealed record IntentoDeRegistro(Guid MensajeId, DateTime AceptadoEnUtc, bool SoloElMensaje, CancellationToken Tope);
@@ -55,13 +55,15 @@ internal enum ResultadoRegistro
 ///
 /// <para>
 /// No vuelve a pasar <see cref="PuertaEnvioConversacion"/>: el envío ya se autorizó. Tampoco amplía nada: lee con el filtro de
-/// Tenant y la RLS del propio circuito, solo escribe en la misma conversación del mismo Tenant propietario, y solo mientras el
-/// circuito siga con la identidad que autorizó el envío. Con otra, aunque sea del mismo Tenant propietario, no escribe.
+/// Tenant y la RLS del propio circuito y solo escribe en la misma conversación del mismo Tenant propietario. Justo antes de cada
+/// guardado comprueba que el circuito siga con la identidad que autorizó el envío: con otra, aunque sea del mismo Tenant
+/// propietario, no lo empieza.
 /// </para>
 ///
 /// <para>
 /// Límite: como en cualquier otro Command, la auditoría y la RLS resuelven la identidad del circuito dentro de cada guardado,
-/// después de la comprobación de aquí. Un cambio justo entonces no se evita: se detecta al volver y queda una traza.
+/// después de la comprobación de aquí. Un cambio justo entonces no se evita, y ese guardado puede hacerse con la otra
+/// identidad. Se vuelve a comparar al terminar y, si sigue siendo otra, queda una traza.
 /// </para>
 /// </summary>
 internal sealed class RegistroEnvioAceptado(
@@ -108,6 +110,7 @@ internal sealed class RegistroEnvioAceptado(
         // Los intentos van seguidos: ante un corte, la espera la ponen los reintentos de la base, dentro del tope.
         for (var intento = 1; intento <= MaximoIntentos + 1 && !reloj.IsCancellationRequested; intento++)
         {
+            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa.
             var soloElMensaje = intento > MaximoIntentos;
             if (soloElMensaje && fallo is not DbUpdateConcurrencyException)
                 break;

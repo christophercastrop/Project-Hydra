@@ -55,8 +55,10 @@ public interface IConversacionRepository
     void GuardarSoloLoAnadido(Conversacion conversacion);
 
     /// <summary>
-    /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado; no toca nada
-    /// más de la conversación. Completa <see cref="GuardarSoloLoAnadido"/>, que no escribe su fila.
+    /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado. De la
+    /// conversación solo cambia eso y su <c>Version</c>: quien la tenga cargada choca al guardarla. Si la guardada no es
+    /// anterior, o la conversación no se ve desde este contexto, no cambia nada y no avisa. Completa
+    /// <see cref="GuardarSoloLoAnadido"/>, que no escribe su fila.
     /// </summary>
     Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default);
 
