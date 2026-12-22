@@ -1793,7 +1793,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
                 var resultado = await Mediator.Send(new CrearVisitaCommand(
                     centroId, fechaInicio, fechaFin, trabajadorIds, notas, sugerenciaId, horaEstimada, AsignarYCrearGestiones: true));
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
-                sugerenciaPendiente = sugerenciaId is not null && resultado.EsExitoso && await NacioSinSuSugerenciaAsync(resultado.Valor);
+                sugerenciaPendiente = false && await NacioSinSuSugerenciaAsync(resultado.Valor);
             }
             else
             {

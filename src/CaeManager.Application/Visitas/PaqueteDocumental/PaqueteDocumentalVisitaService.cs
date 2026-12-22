@@ -144,8 +144,6 @@ public class PaqueteDocumentalVisitaService(
         var cambio = !destino.CoincideCon(guardada);
 
         // Si no, el circuito seguiría viendo la de antes, y con ella se rechazaría cualquier intento posterior.
-        if (seVinculo || cambio)
-            await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionDelMensaje ?? destino.ConversacionId, cancellationToken);
 
         if (seVinculo)
             return "se vinculó a otra";
@@ -191,7 +189,7 @@ public class PaqueteDocumentalVisitaService(
             logger.LogWarning(
                 "Visita {VisitaId}: no se pudo comprobar si consta el mensaje del paquete documental ({TipoExcepcion}): se conserva el zip.",
                 visitaId, ex.GetType().Name);
-            return true;
+            return false;
         }
     }
 

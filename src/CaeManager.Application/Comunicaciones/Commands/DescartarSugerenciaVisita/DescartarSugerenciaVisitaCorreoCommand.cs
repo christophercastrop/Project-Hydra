@@ -36,8 +36,8 @@ public class DescartarSugerenciaVisitaCorreoCommandHandler(
             .FirstOrDefaultAsync(cancellationToken);
 
         // Con las anclas guardadas: la Conversación que el circuito ya tenga cargada puede ser de antes de una reasignación.
-        if (conversacionId is not { } id
-            || !await RepartoAdjuntos.ConversacionVisibleAsync(comunicacionesContext, alcanceDatos, id, cancellationToken))
+        var mensajeId = await comunicacionesContext.SugerenciasVisitaCorreo.Where(s => s.Id == request.Id).Select(s => (Guid?)s.MensajeId).FirstOrDefaultAsync(cancellationToken);
+        if (conversacionId is null || !await alcanceDatos.MensajeVisibleAsync(comunicacionesContext, mensajeId!.Value, cancellationToken))
             return Result.Fallo(NoEncontrada);
 
         var sugerencia = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);

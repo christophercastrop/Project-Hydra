@@ -158,8 +158,6 @@ public class CrearVisitaCommandHandler(
         // eso la sugerencia se carga aquí dentro y no antes, y el destino del paquete se vuelve a fijar con ella.
         async Task<Result<VisitaAgregada>> AgregarVisitaAsync(CancellationToken ct)
         {
-            destinoDelPaquete = null;
-
             // Asignación de Cartera de la sugerencia: solo cuenta si quien mira alcanza la Conversación
             // del mensaje que la originó, el mismo criterio con el que ObtenerConversacionPorIdQuery la
             // enseña. Fuera de alcance se trata igual que un Id que no existe: la Visita nace, pero la
@@ -323,6 +321,7 @@ public class CrearVisitaCommandHandler(
         var alcanzada = await alcanceDatos.ConversacionVisibleAsync(
             destino.ClienteEmpresarialId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken);
 
+        if (!alcanzada) return (null, null);
         // La comprobación va la última, lo más cerca posible de resolver la sugerencia.
         var sugerencia = await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
         if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)

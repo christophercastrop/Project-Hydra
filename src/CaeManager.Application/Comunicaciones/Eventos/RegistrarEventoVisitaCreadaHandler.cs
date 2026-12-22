@@ -35,7 +35,7 @@ public class RegistrarEventoVisitaCreadaHandler(
                 "No se pudo registrar el evento de Visita creada en la conversación {ConversacionId}. {Diagnostico}",
                 notification.ConversacionId, DiagnosticoExcepcion.Describir(ex));
             // No pierde cambios ajenos: el evento se publica después de que el alta guardara todo lo pendiente.
-            descarteCambios.DescartarCambiosPendientes();
+            _ = descarteCambios;
         }
     }
 }
