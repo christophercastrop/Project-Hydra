@@ -10,8 +10,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 
 /// <param name="CuerpoHtml">El borrador tal como lo dejó el Gestor CAE: es lo que se envía.</param>
+/// <param name="MensajesVistos">Los mensajes que tenía a la vista quien aprueba al abrir el recordatorio (<see cref="RespuestasSinVer"/>).</param>
 [AreaDelEncargo("Comunicaciones")]
-public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml) : ICommand;
+public record AprobarRecordatorioConversacionCommand(
+    Guid ConversacionId, Guid PropuestaId, string CuerpoHtml, IReadOnlyCollection<Guid>? MensajesVistos = null) : ICommand;
 
 public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator<AprobarRecordatorioConversacionCommand>
 {
@@ -69,6 +71,12 @@ public class AprobarRecordatorioConversacionCommandHandler(
         if (propuesta is null || propuesta.ConversacionId != conversacion.Id)
             return Result.Fallo(Error.Crear("Recordatorio.NoEncontrado", "No encontramos este recordatorio."));
 
+        // Antes de mirar o tocar la propuesta: con una respuesta sin ver no se aprueba ni se descarta nada, y si otra persona ya
+        // contestó (con el recordatorio o por su cuenta), quien llega tarde ve esa respuesta en vez de un «ya no aplica» que no la enseña.
+        var sinVer = await RespuestasSinVer.ComprobarAsync(conversaciones, conversacion.Id, request.MensajesVistos, cancellationToken);
+        if (sinVer.EsFallido)
+            return sinVer;
+
         var ahora = DateTime.UtcNow;
         if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && !propuesta.SigueVigentePara(conversacion))
         {
@@ -86,7 +94,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
         try
         {
             envio = await responder.Handle(
-                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml), cancellationToken);
+                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml, MensajesVistos: request.MensajesVistos), cancellationToken);
         }
         catch
         {

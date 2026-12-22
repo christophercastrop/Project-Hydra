@@ -1,4 +1,5 @@
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
+using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
@@ -56,6 +57,52 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         saliente.MensajeExternoId.Should().StartWith("wamid.enviado-");
         saliente.EstadoEntrega.Should().Be(EstadoEntregaMensaje.Enviado);
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_ya_contesto_no_llama_a_meta_hasta_que_se_relee_el_hilo()
+    {
+        var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
+        Guid[] vistosAntes = [.. conversacion.Mensajes.Select(m => m.Id)];
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.WhatsApp, "+34686543364", "La primera");
+
+        var sinVerla = await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", MensajesVistos: vistosAntes), CancellationToken.None);
+
+        sinVerla.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _whatsApp.EnviosRealizados.Should().BeEmpty();
+
+        (await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(conversacion.Id, "La segunda", MensajesVistos: [.. conversacion.Mensajes.Select(m => m.Id)]), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        _whatsApp.EnviosRealizados.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Ana y Bea tienen abierto el mismo hilo de WhatsApp. Ana lo vincula con otro y contesta allí; Bea, que sigue viendo el
+    /// de origen, pulsa Enviar. El origen se ha quedado sin mensajes: contar respuestas no basta para saber que ya se contestó.
+    /// </summary>
+    [Fact]
+    public async Task Si_otra_persona_vinculo_el_hilo_no_sale_nada_desde_la_pantalla_abierta_del_origen()
+    {
+        var clienteId = Guid.NewGuid();
+        var origen = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
+        origen.AsignarCliente(clienteId);
+        var destino = new Conversacion("Consulta por correo", clienteId);
+        _conversaciones.Agregar(destino);
+        Guid[] vistosPorBea = [.. origen.Mensajes.Select(m => m.Id)];
+
+        (await new VincularConversacionCommandHandler(
+                _conversaciones, new EventoConversacionRepositorioFalso(), new AlcanceDatosServiceFalso(), _unitOfWork)
+            .Handle(new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        destino.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "ana@ejemplo.test", "La de Ana");
+
+        var resultado = await CrearHandler().Handle(
+            new ResponderConversacionWhatsAppCommand(origen.Id, "La de Bea", MensajesVistos: vistosPorBea), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue("el contacto ya tiene la respuesta de Ana");
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _whatsApp.EnviosRealizados.Should().BeEmpty();
     }
 
     [Fact]

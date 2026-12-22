@@ -18,6 +18,18 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     public Task<Conversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Conversaciones.FirstOrDefault(c => c.Id == id));
 
+    /// <summary>
+    /// Lo que hay en la base cuando ya no coincide con el agregado cargado: el contexto del circuito conserva los mensajes que
+    /// otra persona movió. Sin fijarlo, son los del agregado.
+    /// </summary>
+    public Dictionary<Guid, IReadOnlyList<MensajeGuardado>> MensajesEnLaBase { get; } = [];
+
+    public Task<IReadOnlyList<MensajeGuardado>> ObtenerMensajesGuardadosAsync(Guid conversacionId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(MensajesEnLaBase.TryGetValue(conversacionId, out var guardados)
+            ? guardados
+            : Conversaciones.Where(c => c.Id == conversacionId).SelectMany(c => c.Mensajes)
+                .Select(m => new MensajeGuardado(m.Id, m.Direccion, m.EsAutomatico)).ToList());
+
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 

@@ -14,6 +14,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using FluentAssertions;
 using MediatR;
@@ -1297,6 +1298,24 @@ public class RepartoAdjuntosPanelTests : BunitContext
     }
 
     // ---------- Asignar por lote ----------
+
+    [Fact]
+    public void Lo_escrito_en_una_fila_sigue_ahi_cuando_el_panel_se_vuelve_a_montar()
+    {
+        Preparar(Roles.GestorCae, Adj("dni.pdf", trabajador: Marta, tipo: TipoDniTrabajador));
+        var ediciones = new Dictionary<Guid, EdicionAdjunto>();
+        IRenderedComponent<RepartoAdjuntosPanel> Montar() => Render<RepartoAdjuntosPanel>(p => p
+            .Add(x => x.ConversacionId, Conversacion)
+            .Add(x => x.Recarga, new object())
+            .Add(x => x.Ediciones, ediciones));
+        var antes = Montar();
+        antes.WaitForAssertion(() => antes.FindAll(".adjb").Should().HaveCount(1));
+        EscribirEmision(antes, "dni.pdf", "2026-10-01");
+
+        var despues = Montar();
+
+        despues.WaitForAssertion(() => despues.Find("input[aria-label='Fecha de emisión de dni.pdf']").GetAttribute("value").Should().Be("2026-10-01"));
+    }
 
     [Fact]
     public void Una_fila_con_destino_y_tipo_pero_sin_fecha_de_emision_no_esta_lista_y_se_explica()

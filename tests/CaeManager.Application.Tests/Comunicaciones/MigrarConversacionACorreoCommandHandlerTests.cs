@@ -70,6 +70,39 @@ public class MigrarConversacionACorreoCommandHandlerTests
     }
 
     [Fact]
+    public async Task Si_otra_persona_ya_contesto_no_migra_hasta_que_se_relee_el_hilo()
+    {
+        var conversacion = CrearConversacionWhatsAppConVentanaCerrada();
+        Guid[] vistosAntes = [.. conversacion.Mensajes.Select(m => m.Id)];
+        conversacion.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "cae@cliente.com", "<p>La primera.</p>");
+        AgregarBuzonHabilitado();
+
+        var sinVerla = await CrearHandler().Handle(
+            new MigrarConversacionACorreoCommand(conversacion.Id, "cliente@ejemplo.com", "<p>La segunda.</p>", MensajesVistos: vistosAntes), CancellationToken.None);
+
+        sinVerla.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _graphClient.VecesEnviado.Should().Be(0);
+
+        (await CrearHandler().Handle(
+            new MigrarConversacionACorreoCommand(conversacion.Id, "cliente@ejemplo.com", "<p>La segunda.</p>", MensajesVistos: [.. conversacion.Mensajes.Select(m => m.Id)]), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        _graphClient.VecesEnviado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_quedo_sin_los_mensajes_mostrados_no_migra()
+    {
+        var conversacion = CrearConversacionWhatsAppConVentanaCerrada();
+        AgregarBuzonHabilitado();
+
+        var resultado = await CrearHandler().Handle(
+            new MigrarConversacionACorreoCommand(conversacion.Id, "cliente@ejemplo.com", "<p>Hola</p>", MensajesVistos: [Guid.NewGuid()]), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(CaeManager.Application.Comunicaciones.RespuestasSinVer.Codigo);
+        _graphClient.VecesEnviado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task La_migracion_deja_una_fila_de_salida_con_el_destinatario_enmascarado()
     {
         var conversacion = CrearConversacionWhatsAppConVentanaCerrada();

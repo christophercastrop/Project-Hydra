@@ -120,6 +120,12 @@ public class IngestaWebhookWhatsAppServiceTests
         var saliente = conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente);
         saliente.MensajeExternoId.Should().StartWith("wamid.enviado-");
         saliente.EstadoEntrega.Should().Be(EstadoEntregaMensaje.Enviado);
+        saliente.EsAutomatico.Should().BeTrue("no lo escribió nadie");
+        (await CaeManager.Application.Comunicaciones.RespuestasSinVer.ComprobarAsync(
+            _conversaciones, conversacion.Id, mensajesVistos: [], CancellationToken.None)).EsExitoso.Should()
+            .BeTrue("quien abrió el hilo antes de que saliera el auto-mensaje puede contestar");
+        CaeManager.Application.Comunicaciones.PlazosConversacionService.PrimerEntranteSinRespuesta(conversacion.Mensajes).Should()
+            .NotBeNull("el auto-mensaje no responde al contacto: el plazo sigue corriendo");
     }
 
     [Fact]

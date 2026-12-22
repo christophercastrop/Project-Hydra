@@ -252,7 +252,8 @@ public class IngestaWebhookWhatsAppService(
         }
 
         var mensajeAuto = conversacion.AgregarMensaje(
-            DireccionMensaje.Saliente, conversacion.Canal, linea.NumeroTelefono, autoMensaje, mensajeExternoId: envio.Valor);
+            DireccionMensaje.Saliente, conversacion.Canal, linea.NumeroTelefono, autoMensaje, mensajeExternoId: envio.Valor,
+            esAutomatico: true);
         mensajeAuto.ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
 
         try

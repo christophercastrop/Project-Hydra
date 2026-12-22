@@ -21,11 +21,11 @@
         <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["EtiquetaNotaInterna"]</Badge>
         <span class="composer-nota-interna-aviso">@Textos["AvisoSoloEquipo"]</span>
     </div>
-    <CampoTextarea Etiqueta="@Textos["EtiquetaCampoNota"]" Valor="@_texto" ValorChanged="CambiarTextoAsync" Filas="2"
+    <CampoTextarea Etiqueta="@Textos["EtiquetaCampoNota"]" Valor="@Borrador.Texto" ValorChanged="CambiarTextoAsync" Filas="2"
                    Placeholder="@Textos["PlaceholderNota"]" />
     <div class="composer-acciones">
-        <Boton Variante="VarianteBoton.Secundario" Cargando="_guardando"
-               Deshabilitado="@(string.IsNullOrWhiteSpace(_texto) || _texto.Trim().Length > NotaInternaConversacion.LongitudMaximaTexto)"
+        <Boton Variante="VarianteBoton.Secundario" Cargando="Borrador.Guardando"
+               Deshabilitado="@(!Borrador.TieneTexto || Borrador.Texto.Trim().Length > NotaInternaConversacion.LongitudMaximaTexto)"
                OnClick="GuardarAsync">
             @Textos["BotonGuardarNota"]
         </Boton>
@@ -34,6 +34,9 @@
 
 @code {
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
+
+    /// <summary>Lo escrito, de la página que lo monta: sobrevive a que este redactor se desmonte.</summary>
+    [Parameter, EditorRequired] public BorradorNotaInterna Borrador { get; set; } = default!;
 
     /// <summary>La página recarga las notas del timeline al recibirlo.</summary>
     [Parameter] public EventCallback OnNotaCreada { get; set; }
@@ -44,40 +47,38 @@
     /// </summary>
     [Parameter] public EventCallback OnTextoCambiado { get; set; }
 
-    private string _texto = string.Empty;
-    private bool _guardando;
-
     /// <summary>
     /// P1-E2b: si hay una nota escrita y sin guardar. No lleva aviso propio: lo consulta la
     /// página que monta el composer y lo combina en su único AvisoCambiosSinGuardar (dos
     /// avisos en la misma página preguntarían dos veces).
     /// </summary>
-    public bool TieneTextoSinGuardar => !string.IsNullOrWhiteSpace(_texto);
-
-    /// <summary>Lo llama esa página al confirmar la salida descartando.</summary>
-    public void Descartar() => _texto = string.Empty;
+    public bool TieneTextoSinGuardar => Borrador.TieneTexto;
 
     private Task CambiarTextoAsync(string texto)
     {
-        _texto = texto;
+        Borrador.Texto = texto;
         return OnTextoCambiado.InvokeAsync();
     }
 
     private async Task GuardarAsync()
     {
-        if (_guardando || string.IsNullOrWhiteSpace(_texto)) return;
+        // El de esta apertura: si durante el guardado se abre otra conversación, no se toca el suyo.
+        var borrador = Borrador;
+        if (borrador.Guardando || !borrador.TieneTexto) return;
 
-        _guardando = true;
+        var texto = borrador.Texto;
+        borrador.Guardando = true;
         try
         {
-            var resultado = await Mediator.Send(new CrearNotaInternaConversacionCommand(ConversacionId, _texto));
+            var resultado = await Mediator.Send(new CrearNotaInternaConversacionCommand(ConversacionId, texto));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
                 return;
             }
 
-            _texto = string.Empty;
+            // Se vacía lo que se guardó, no lo que se haya escrito mientras tanto.
+            if (borrador.Texto == texto) borrador.Texto = string.Empty;
             ToastService.Mostrar(Textos["ToastNotaGuardada"], TonoToast.Exito);
             await OnNotaCreada.InvokeAsync();
         }
@@ -92,7 +93,9 @@
         }
         finally
         {
-            _guardando = false;
+            borrador.Guardando = false;
+            // Repinta la página: el redactor que hay ahora puede no ser este.
+            await OnTextoCambiado.InvokeAsync();
         }
     }
 }

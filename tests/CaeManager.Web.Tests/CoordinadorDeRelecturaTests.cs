@@ -508,7 +508,8 @@ public class CoordinadorDeRelecturaTests : BunitContext
         Con(@"\.Suscribir\(").Should().Equal("CacheEstadoCircuito.cs", "SuscripcionMensajesDelTenantActual.cs");
         Con(@"\bCambioRecibido\s*\+=").Should().Equal("RepintadoPorCambioDeEstado.cs");
         Con(@"\.AnotarAviso\(").Should().Equal(
-            "Bandeja.razor.cs", "CampanaAvisos.razor", "RepintadoPorCambioDeEstado.cs", "SuscripcionMensajesDelTenantActual.cs");
+            "Bandeja.razor.cs", "CampanaAvisos.razor", "PresenciaEnHilo.razor", "RepintadoPorCambioDeEstado.cs",
+            "SuscripcionMensajesDelTenantActual.cs");
     }
 
     private static string SinComentarios(string texto) =>

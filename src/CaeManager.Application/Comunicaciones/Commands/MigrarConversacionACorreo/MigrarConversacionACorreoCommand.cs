@@ -32,8 +32,10 @@ namespace CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorr
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 /// <param name="RespuestaSugeridaId">La sugerencia de Vega que insertó el redactor, si la hay; la valida el servidor (issue #2007).</param>
+/// <param name="MensajesVistos">Los mensajes que tenía a la vista quien responde (<see cref="RespuestasSinVer"/>).</param>
 public record MigrarConversacionACorreoCommand(
-    Guid ConversacionId, string EmailDestino, string CuerpoHtml, Guid? RespuestaSugeridaId = null) : ICommand;
+    Guid ConversacionId, string EmailDestino, string CuerpoHtml, Guid? RespuestaSugeridaId = null,
+    IReadOnlyCollection<Guid>? MensajesVistos = null) : ICommand;
 
 public class MigrarConversacionACorreoCommandValidator : AbstractValidator<MigrarConversacionACorreoCommand>
 {
@@ -75,6 +77,10 @@ public class MigrarConversacionACorreoCommandHandler(
         if (conversacion.VentanaServicioAbierta(DateTime.UtcNow))
             return Result.Fallo(Error.Crear(
                 "Conversacion.VentanaAbierta", "La ventana de WhatsApp sigue abierta — responde por ese canal."));
+
+        var sinVer = await RespuestasSinVer.ComprobarAsync(conversacionRepositorio, conversacion.Id, request.MensajesVistos, cancellationToken);
+        if (sinVer.EsFallido)
+            return sinVer;
 
         var bloqueo = await comunicaciones.ComprobarEnvioAsync(conversacion.Id, request.CuerpoHtml, cancellationToken);
         if (bloqueo.EsFallido)

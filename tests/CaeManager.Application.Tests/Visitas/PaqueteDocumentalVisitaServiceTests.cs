@@ -895,6 +895,17 @@ public class PaqueteDocumentalVisitaServiceTests
         _conversacion.Mensajes.Should().ContainSingle().Which.CuerpoHtml
             .Should().Contain($"<strong>{codificado}</strong>").And.NotContain("<script>");
     }
+
+    [Fact]
+    public async Task El_paquete_sale_solo_y_no_cuenta_como_respuesta_de_una_persona()
+    {
+        DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "documento");
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().ContainSingle().Which.EsAutomatico.Should().BeTrue();
+    }
+
     private Task GenerarAsync() => CrearServicio().GenerarYEnviarAsync(_visita.Id, _conversacion.Id);
 
     /// <summary>Nombre de entrada → contenido del archivo original, para saber QUÉ copia viajó.</summary>

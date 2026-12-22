@@ -204,10 +204,12 @@ else if (_errorCarga is not null)
     /// <summary>Se rechazó, descartó, reabrió o asignó algo: la página relee el hilo (sus eventos y sus Documentos).</summary>
     [Parameter] public EventCallback OnCambiado { get; set; }
 
+    /// <summary>Lo escrito a medias, por adjunto. Es de la página, con una instancia por apertura: releer el hilo desmonta este panel y no lo pierde.</summary>
+    [Parameter] public Dictionary<Guid, EdicionAdjunto> Ediciones { get; set; } = [];
+
     private sealed record GrupoUi(string Titulo, IReadOnlyList<FilaReparto> Filas, bool Plegable = false, bool Abierto = true, bool Conmuta = false);
 
     private List<FilaReparto> _filas = [];
-    private readonly Dictionary<Guid, EdicionAdjunto> _ediciones = [];
     private IReadOnlyList<TrabajadorSelectorDto> _trabajadores = [];
     private IReadOnlyList<EmpresaSelectorDto> _empresas = [];
     private IReadOnlyList<TipoDocumentoListaDto> _tipos = [];
@@ -258,7 +260,6 @@ else if (_errorCarga is not null)
     private void Reiniciar()
     {
         _filas = [];
-        _ediciones.Clear();
         _selectoresCargados = false;
         _duenosVegaReleidos.Clear();
         _selectorFallo = false;
@@ -377,8 +378,8 @@ else if (_errorCarga is not null)
 
     private EdicionAdjunto EdicionDe(Guid adjuntoId)
     {
-        if (!_ediciones.TryGetValue(adjuntoId, out var edicion))
-            _ediciones[adjuntoId] = edicion = new EdicionAdjunto();
+        if (!Ediciones.TryGetValue(adjuntoId, out var edicion))
+            Ediciones[adjuntoId] = edicion = new EdicionAdjunto();
         return edicion;
     }
 

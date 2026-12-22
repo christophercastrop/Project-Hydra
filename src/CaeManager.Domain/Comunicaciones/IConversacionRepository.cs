@@ -1,5 +1,8 @@
 namespace CaeManager.Domain.Comunicaciones;
 
+/// <summary>Lo que hace falta de un mensaje para saber si quien responde lo ha visto.</summary>
+public sealed record MensajeGuardado(Guid Id, DireccionMensaje Direccion, bool EsAutomatico);
+
 public interface IConversacionRepository
 {
     Task<Conversacion?> ObtenerUltimaCerradaPorHiloExternoAsync(
@@ -7,6 +10,12 @@ public interface IConversacionRepository
 
     /// <summary>Incluye Mensajes y Participantes — es lo que necesita la pantalla de detalle/respuesta.</summary>
     Task<Conversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Los mensajes que tiene ahora la conversación en la base. <see cref="ObtenerPorIdAsync"/> no sirve para saberlo: si el
+    /// contexto ya la rastreaba, conserva los que otra persona movió a otra conversación.
+    /// </summary>
+    Task<IReadOnlyList<MensajeGuardado>> ObtenerMensajesGuardadosAsync(Guid conversacionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que

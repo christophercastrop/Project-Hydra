@@ -9,6 +9,7 @@
     propuesta es de la conversación, no de un vencimiento); el asunto no se edita porque el recordatorio es una respuesta del
     hilo; y «Centros» no se pinta porque la conversación no lo sabe.
 *@
+@using CaeManager.Application.Comunicaciones
 @using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion
@@ -39,7 +40,7 @@
     @* Solo con propuesta: sin ella no hay nada que revisar, ni un aviso de navegación más en la página. *@
     <DrawerFormulario Visible="_abierto" VisibleChanged="v => _abierto = v" Titulo="@Textos["Titulo"]"
                       Subtitulo="@Textos["Subtitulo", FormatearPropuestaEn(_propuesta.PropuestaEnUtc)]"
-                      Ancho="AnchoDrawer.Ancho" HayCambios="() => _abierto && _borrador != _borradorInicial"
+                      Ancho="AnchoDrawer.Ancho" HayCambios="() => HayCambios"
                       Guardando="_enviando" MensajeError="@_mensajeError" OnGuardar="AprobarAsync"
                       MotivoGuardarDeshabilitado="@MotivoAprobarDeshabilitado"
                       TextoGuardar="@Textos["BotonAprobarYEnviar"]" TextoGuardando="@Textos["BotonEnviando"]" TextoCancelar="@Textos["BotonCancelar"]">
@@ -73,6 +74,25 @@
     [Parameter] public EstadoConversacion Estado { get; set; }
     [Parameter] public DateTime FechaUltimoMensajeUtc { get; set; }
 
+    /// <summary>
+    /// Los mensajes de una conversación que ya se ven en pantalla. Se piden al abrir el cajón, que tapa el hilo: lo que llegue
+    /// después no se ha visto, y si es una respuesta, al aprobar no se envía.
+    /// </summary>
+    [Parameter] public Func<Guid, IReadOnlyCollection<Guid>>? MensajesPintados { get; set; }
+
+    /// <summary>El cajón está abierto con el texto cambiado: la página lo cuenta como respuesta a medias ante las demás personas.</summary>
+    [Parameter] public bool Editando { get; set; }
+    [Parameter] public EventCallback<bool> EditandoChanged { get; set; }
+
+    /// <summary>
+    /// No se envió porque otra persona ya contestó: la página relee el hilo. Releerlo vuelve a montar esta fila, así que el texto
+    /// editado se lo queda la página y vuelve por <see cref="BorradorConservado"/>.
+    /// </summary>
+    [Parameter] public EventCallback<Borrador> OnYaContestada { get; set; }
+    [Parameter] public Borrador? BorradorConservado { get; set; }
+
+    public sealed record Borrador(Guid PropuestaId, string Texto);
+
     /// <summary>La página recarga el hilo al recibirlo: el recordatorio ya es un mensaje enviado.</summary>
     [Parameter] public EventCallback OnEnviado { get; set; }
 
@@ -86,11 +106,13 @@
     private string _borrador = string.Empty;
     private string _borradorInicial = string.Empty;
     private bool _abierto;
+    private IReadOnlyCollection<Guid>? _vistosAlAbrir;
     private bool _enviando;
     private bool _descartando;
     private string? _mensajeError;
     private bool _desechado;
     private bool _ocupado => _enviando || _descartando;
+    private bool HayCambios => _abierto && _borrador != _borradorInicial;
     private (Guid, EstadoConversacion, DateTime)? _cargadoPara;
 
     private string Detalle(RecordatorioPropuestoDto propuesta) => string.IsNullOrWhiteSpace(propuesta.Destinatario)
@@ -137,13 +159,18 @@
         // se dice, para que el texto editado no desaparezca sin explicación.
         if (!cambioDeHilo && _abierto && propuesta is null)
             ToastService.Mostrar(Textos["ToastYaNoPropuesto"], TonoToast.Info);
-        AplicarPropuesta(propuesta);
+        AplicarPropuesta(propuesta, BorradorConservado is { } conservado && conservado.PropuestaId == propuesta?.PropuestaId ? conservado.Texto : null);
     }
 
     private void AplicarPropuesta(RecordatorioPropuestoDto? propuesta, string? borrador = null)
     {
         if (propuesta?.PropuestaId != _propuesta?.PropuestaId)
-            FijarBorrador(propuesta is null ? string.Empty : borrador ?? string.Format(Textos["BorradorPorDefecto"], Asunto));
+        {
+            var porDefecto = propuesta is null ? string.Empty : string.Format(Textos["BorradorPorDefecto"], Asunto);
+            FijarBorrador(porDefecto);
+            // Un texto conservado es una edición de quien lo escribió: cerrar el cajón con él pregunta antes de perderlo.
+            if (propuesta is not null && borrador is not null) _borrador = borrador;
+        }
         _propuesta = propuesta;
         if (propuesta is null) _abierto = false;
     }
@@ -154,9 +181,15 @@
         _borradorInicial = texto;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (HayCambios != Editando) await EditandoChanged.InvokeAsync(HayCambios);
+    }
+
     private void Abrir()
     {
         _mensajeError = null;
+        _vistosAlAbrir = MensajesPintados?.Invoke(ConversacionId);
         _abierto = true;
     }
 
@@ -169,12 +202,22 @@
         // El aviso a la página es el de cuando se aprobó: la página lo pinta con su apertura y, si mientras se envía se pinta otro
         // (otra conversación abierta), recargaría la que no era (revisión Codex r7 de la #2167, MEDIO 3).
         var alEnviar = OnEnviado;
+        var alYaContestada = OnYaContestada;
+        var borrador = new Borrador(_propuesta.PropuestaId, _borrador);
         _enviando = true;
         _mensajeError = null;
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador));
+                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador, _vistosAlAbrir));
+            if (resultado.EsFallido && resultado.Error.Codigo == RespuestasSinVer.Codigo)
+            {
+                // La página relee el hilo para enseñar esa respuesta: el recordatorio sigue propuesto, por si aún hace falta.
+                ToastService.MostrarError(resultado.Error);
+                await alYaContestada.InvokeAsync(borrador);
+                return;
+            }
+
             if (resultado.EsFallido)
             {
                 await RecargarAsync();

@@ -13,7 +13,9 @@ namespace CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWh
 /// <summary>Texto libre — WhatsApp no lleva HTML; el composer del chat envía texto plano.</summary>
 [AreaDelEncargo("Comunicaciones")]
 /// <param name="RespuestaSugeridaId">La sugerencia de Vega que insertó el redactor, si la hay; la valida el servidor (issue #2007).</param>
-public record ResponderConversacionWhatsAppCommand(Guid ConversacionId, string Texto, Guid? RespuestaSugeridaId = null) : ICommand;
+/// <param name="MensajesVistos">Los mensajes que tenía a la vista quien responde (<see cref="RespuestasSinVer"/>).</param>
+public record ResponderConversacionWhatsAppCommand(
+    Guid ConversacionId, string Texto, Guid? RespuestaSugeridaId = null, IReadOnlyCollection<Guid>? MensajesVistos = null) : ICommand;
 
 public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<ResponderConversacionWhatsAppCommand>
 {
@@ -89,6 +91,10 @@ public class ResponderConversacionWhatsAppCommandHandler(
         if (linea is null)
             return Result.Fallo(Error.Crear(
                 "ConversacionWhatsApp.LineaNoDisponible", "La línea de WhatsApp de esta conversación no está disponible."));
+
+        var sinVer = await RespuestasSinVer.ComprobarAsync(conversacionRepositorio, conversacion.Id, request.MensajesVistos, cancellationToken);
+        if (sinVer.EsFallido)
+            return sinVer;
 
         var bloqueo = await comunicaciones.ComprobarEnvioAsync(conversacion.Id, request.Texto, cancellationToken);
         if (bloqueo.EsFallido)

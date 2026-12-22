@@ -23,6 +23,13 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
             .Include(c => c.Participantes)
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<MensajeGuardado>> ObtenerMensajesGuardadosAsync(
+        Guid conversacionId, CancellationToken cancellationToken = default) =>
+        await dbContext.Mensajes
+            .Where(m => m.ConversacionId == conversacionId)
+            .Select(m => new MensajeGuardado(m.Id, m.Direccion, m.EsAutomatico))
+            .ToListAsync(cancellationToken);
+
     public Task<Conversacion?> ObtenerPorHiloExternoAsync(
         Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default) =>
         dbContext.Conversaciones
