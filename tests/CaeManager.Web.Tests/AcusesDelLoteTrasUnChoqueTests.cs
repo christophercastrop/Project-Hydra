@@ -1,5 +1,6 @@
 using System.Reflection;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -72,9 +73,12 @@ public class AcusesDelLoteTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     }
 
     private AcuseAutomaticoBuzonService Servicio(CaeManagerDbContext circuito) => new(
-        new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), _graph,
+        new ConversacionRepository(circuito), new ConexionIntegracionRepository(circuito), _graph,
         new AccesoGraphService(new CredencialIntegracionRepository(circuito), _graph), new SinRegistroDeSalida(), circuito, circuito,
-        new SinActor(), new TenantActualAmbiental { TenantId = _tenant }, NullLogger<AcuseAutomaticoBuzonService>.Instance);
+        new SinActor(),
+        new RegistroAcuseEnviado(new ConversacionRepository(circuito), circuito, circuito, circuito, new SinActor(),
+            new TenantActualAmbiental { TenantId = _tenant }, NullLogger<RegistroAcuseEnviado>.Instance),
+        NullLogger<AcuseAutomaticoBuzonService>.Instance);
 
     /// <summary>Como los deja la ingesta: todo rastreado en el mismo contexto que envía.</summary>
     private async Task<AcusePendiente[]> CargarLoteAsync(CaeManagerDbContext circuito, Guid conexionId, Guid otroHiloId)

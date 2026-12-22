@@ -19,7 +19,7 @@ namespace CaeManager.Application.Integraciones;
 /// </para>
 ///
 /// <para>
-/// El acuse que ya salió lo registra <see cref="RegistroEnvioAceptado"/>, que ante un choque relee la conversación y repite
+/// El acuse que ya salió lo registra <see cref="RegistroAcuseEnviado"/>, que ante un choque relee la conversación y repite
 /// el registro, nunca el envío. Tanto ese registro como un fallo de aquí pueden soltar todo el contexto, y con él las
 /// conversaciones y conexiones de los acuses siguientes: uno suyo saldría sin quedar registrado. Por eso desde el segundo
 /// cada acuse vuelve a cargar las suyas, en el mismo Tenant propietario. El que no se puede recargar no sale.
@@ -32,7 +32,6 @@ namespace CaeManager.Application.Integraciones;
 /// </summary>
 public class AcuseAutomaticoBuzonService(
     IConversacionRepository conversacionRepositorio,
-    IComunicacionesQueryContext comunicaciones,
     IConexionIntegracionRepository conexionRepositorio,
     IMicrosoft365GraphClient graphClient,
     AccesoGraphService accesoGraph,
@@ -40,7 +39,7 @@ public class AcuseAutomaticoBuzonService(
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
     IActorAuditoria actorAuditoria,
-    ITenantActual tenantActual,
+    RegistroAcuseEnviado registroAcuse,
     ILogger<AcuseAutomaticoBuzonService> logger)
 {
     /// <summary>
@@ -168,19 +167,7 @@ public class AcuseAutomaticoBuzonService(
             return;
         }
 
-        // El correo ya salió: el registro no atiende al token de parada, no lanza y deja su propia traza si no lo consigue.
-        var aceptado = new EnvioAceptado(
-            "Graph", DateTime.UtcNow, autorizadoPor, conversacion.TenantId, conversacion.Canal, MensajeExternoId: null);
-        var remitente = conexion.BuzonEmail;
-        await new RegistroEnvioAceptado(
-                conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, tenantActual, logger)
-            .RegistrarAsync(conversacion, aceptado, (destino, intento) =>
-            {
-                // Automático: no cuenta como respuesta de una persona ni para el plazo ni para la respuesta sugerida.
-                destino.AgregarMensaje(
-                    DireccionMensaje.Saliente, aceptado.Canal, remitente, PlantillaAcuseBuzon.CuerpoHtml, intento.AceptadoEnUtc,
-                    esAutomatico: true, mensajeId: intento.MensajeId);
-                return Task.CompletedTask;
-            });
+        // El correo ya salió: el registro no atiende al token de parada.
+        await registroAcuse.RegistrarAsync(conversacion, conexion.BuzonEmail, PlantillaAcuseBuzon.CuerpoHtml, autorizadoPor);
     }
 }

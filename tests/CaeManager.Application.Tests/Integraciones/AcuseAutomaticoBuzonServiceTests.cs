@@ -10,6 +10,7 @@ using CaeManager.Domain.Integraciones;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Integraciones;
@@ -37,9 +38,10 @@ public class AcuseAutomaticoBuzonServiceTests
     }
 
     private AcuseAutomaticoBuzonService Servicio(RegistroExportacionFalso? registro = null, IUnitOfWork? unitOfWork = null) =>
-        new(_conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _graph, new AccesoGraphService(_credenciales, _graph),
-            registro ?? new RegistroExportacionFalso(), unitOfWork ?? _unitOfWork, _descarte, new ActorAuditoriaFijoFalso(),
-            new TenantActualFijoFalso(), _log);
+        new(_conversaciones, _conexiones, _graph, new AccesoGraphService(_credenciales, _graph), registro ?? new RegistroExportacionFalso(),
+            unitOfWork ?? _unitOfWork, _descarte, new ActorAuditoriaFijoFalso(),
+            new RegistroAcuseEnviado(_conversaciones, new ComunicacionesQueryContextFalso(), unitOfWork ?? _unitOfWork, _descarte,
+                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), NullLogger<RegistroAcuseEnviado>.Instance), _log);
 
     private AcusePendiente Pendiente(string mensajeExternoId = "msg-1", string hilo = "hilo-1", string remitente = Destinatario)
     {

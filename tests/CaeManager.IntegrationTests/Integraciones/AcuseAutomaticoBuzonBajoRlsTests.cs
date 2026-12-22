@@ -267,9 +267,12 @@ public class AcuseAutomaticoBuzonBajoRlsTests : IAsyncLifetime
             new ActorFijo(ActorAuditoria.SinResolver),
             new RegistroAccesoDatoSensibleRepository(runtime, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
         var servicio = new AcuseAutomaticoBuzonService(
-            repositorio, runtime, new ConexionIntegracionRepository(runtime), _graph,
+            repositorio, new ConexionIntegracionRepository(runtime), _graph,
             new AccesoGraphService(new CredencialIntegracionRepository(runtime), _graph), registro, runtime,
-            new DescarteSinDescartar(), new ActorFijo(ActorAuditoria.SinResolver), tenant, NullLogger<AcuseAutomaticoBuzonService>.Instance);
+            new DescarteSinDescartar(), new ActorFijo(ActorAuditoria.SinResolver),
+            new RegistroAcuseEnviado(repositorio, runtime, runtime, new DescarteSinDescartar(), new ActorFijo(ActorAuditoria.SinResolver),
+                tenant, NullLogger<RegistroAcuseEnviado>.Instance),
+            NullLogger<AcuseAutomaticoBuzonService>.Instance);
 
         await servicio.EnviarAsync([pendiente], CancellationToken.None);
     }
