@@ -85,7 +85,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         resultado.EsFallido.Should().BeFalse();
         publicador.Publicados.Should().ContainSingle()
             .Which.Should().BeOfType<VisitaCreadaEvent>()
-            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor));
+            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor, conversacion.Version));
         await using var lectura = CrearContexto();
         (await lectura.Visitas.SingleAsync(v => v.Id == resultado.Valor)).Origen.Should().Be(OrigenVisita.Correo,
             "una Visita creada desde una sugerencia de correo conserva su origen");
@@ -136,7 +136,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
         resultado.EsFallido.Should().BeFalse();
         publicador.Publicados.Should().ContainSingle()
             .Which.Should().BeOfType<VisitaCreadaEvent>()
-            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor));
+            .Which.Should().BeEquivalentTo(new VisitaCreadaEvent(conversacion.Id, resultado.Valor, conversacion.Version));
         await using var lectura = CrearContexto();
         (await lectura.Visitas.SingleAsync(v => v.Id == resultado.Valor)).Origen.Should().Be(OrigenVisita.WhatsApp,
             "el origen sale del canal del mensaje de la sugerencia, no de que exista una");

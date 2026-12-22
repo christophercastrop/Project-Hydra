@@ -59,7 +59,9 @@ public interface IPaqueteDocumentalVisitaService
     /// Visita y conserva el Cliente empresarial, la Empresa y la conexión autorizados, aunque alcance también los nuevos.
     /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar. Antes de resolver
     /// la sugerencia, un motivo impide crear la Visita, salvo que quien la crea no alcance la Conversación ni antes ni después:
-    /// entonces la Visita nace sin sugerencia. Con la Visita ya guardada, solo impide que se escriba en la Conversación.
+    /// entonces la Visita nace sin sugerencia. Con la Visita ya guardada, solo impide que se escriba en la Conversación. Lo que
+    /// cambie después de esta respuesta lo detecta quien escribe, comparando la versión al guardar
+    /// (<c>VisitaCreadaEvent.VersionConversacion</c>), con los mismos límites que <see cref="GenerarYEnviarAsync"/>.
     ///
     /// <para>
     /// Si lo guardado difiere de <paramref name="destino"/>, deja cargada en el contexto la Conversación que hoy tiene el mensaje

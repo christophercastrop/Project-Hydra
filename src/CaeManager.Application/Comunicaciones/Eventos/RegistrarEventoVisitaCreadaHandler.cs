@@ -14,9 +14,16 @@ namespace CaeManager.Application.Comunicaciones.Eventos;
 /// para el paquete documental automático. El evento que no se pudo guardar no
 /// queda pendiente: otro guardado del circuito lo escribiría sin volver a
 /// comprobar la Conversación.
+///
+/// <para>
+/// Solo se escribe sobre la versión de la Conversación con la que se autorizó publicarlo
+/// (<see cref="VisitaCreadaEvent.VersionConversacion"/>): se compara al releerla y otra vez al guardar, sin renovarla. Si
+/// otra persona la guardó mientras tanto, quizá para reasignarla, el evento no se escribe y consta en el log; no se
+/// reintenta, así que un correo que entre justo entonces también deja la Conversación sin esta entrada.
+/// </para>
 /// </summary>
 public class RegistrarEventoVisitaCreadaHandler(
-    IEventoConversacionRepository repositorio, IUnitOfWork unitOfWork, ILogger<RegistrarEventoVisitaCreadaHandler> logger,
+    IConversacionRepository conversaciones, IEventoConversacionRepository repositorio, IUnitOfWork unitOfWork, ILogger<RegistrarEventoVisitaCreadaHandler> logger,
     IDescarteCambiosPendientes descarteCambios)
     : INotificationHandler<VisitaCreadaEvent>
 {
@@ -24,9 +31,19 @@ public class RegistrarEventoVisitaCreadaHandler(
     {
         try
         {
+            var conversacion = await conversaciones.ObtenerActualPorIdAsync(notification.ConversacionId, cancellationToken);
+            if (conversacion?.Version != notification.VersionConversacion)
+            {
+                logger.LogWarning(
+                    "No se registra el evento de Visita creada en la conversación {ConversacionId}: cambió después de autorizarlo.",
+                    notification.ConversacionId);
+                return;
+            }
+
             var evento = new EventoConversacion(
                 notification.ConversacionId, TipoEventoConversacion.VisitaCreada, notification.VisitaId, DateTime.UtcNow);
             repositorio.Agregar(evento);
+            conversaciones.ExigirMismaVersionAlGuardar(conversacion);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (Exception ex)

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Eventos;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -30,13 +31,16 @@ public class RegistroEventosConversacionSinDatosPersonalesTests
     [Fact]
     public async Task Un_fallo_al_registrar_Visita_creada_conserva_solo_el_diagnostico_y_la_conversacion()
     {
-        var conversacionId = Guid.NewGuid();
+        var conversacion = new Conversacion("Solicitud de visita");
+        var conversacionId = conversacion.Id;
+        var conversaciones = new ConversacionRepositorioFalso();
+        conversaciones.Conversaciones.Add(conversacion);
         var registro = new RegistroQueCapturaTodo<RegistrarEventoVisitaCreadaHandler>();
         var descarte = new DescarteCambiosPendientesFalso();
         var handler = new RegistrarEventoVisitaCreadaHandler(
-            new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro, descarte);
+            conversaciones, new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro, descarte);
 
-        await handler.Handle(new(conversacionId, Guid.NewGuid()), CancellationToken.None);
+        await handler.Handle(new(conversacionId, Guid.NewGuid(), conversacion.Version), CancellationToken.None);
 
         descarte.VecesDescartado.Should().Be(1, "el evento que no se guardó no puede quedar pendiente en el contexto");
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);

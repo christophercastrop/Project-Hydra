@@ -42,9 +42,16 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
 
     public bool HayCambiosPendientes() => dbContext.ChangeTracker.HasChanges();
 
-    public bool TieneCambiosPendientes(Guid id) =>
-        EntradasPorConversacion(dbContext.ChangeTracker.Entries().ToList())
-            .Any(e => e.ConversacionId == id && e.Entrada.State != EntityState.Unchanged);
+    public bool TieneCambiosPendientes(Guid id)
+    {
+        var entradas = dbContext.ChangeTracker.Entries().ToList();
+        if (EntradasPorConversacion(entradas).Any(e => e.ConversacionId == id && e.Entrada.State != EntityState.Unchanged))
+            return true;
+
+        // Un Adjunto se puede cargar sin su Mensaje (AdjuntoMensajeRepository), y entonces no se sabe de qué conversación es.
+        var mensajes = entradas.Select(e => e.Entity).OfType<Mensaje>().Select(m => m.Id).ToHashSet();
+        return entradas.Any(e => e.State != EntityState.Unchanged && e.Entity is AdjuntoMensaje a && !mensajes.Contains(a.MensajeId));
+    }
 
     /// <summary>
     /// Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE (<see cref="ConcurrenciaOptimistaInterceptor"/>

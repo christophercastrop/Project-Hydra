@@ -16,4 +16,10 @@ namespace CaeManager.Application.Visitas.Eventos;
 /// scoped que ya resolvió el tenant de la petición — el sellado de
 /// <c>EventoConversacion</c> lo hace el interceptor de tenant, no este evento.
 /// </summary>
-public sealed record VisitaCreadaEvent(Guid ConversacionId, Guid VisitaId) : INotification;
+/// <param name="ConversacionId">La Conversación que se autorizó.</param>
+/// <param name="VisitaId">La Visita, ya guardada.</param>
+/// <param name="VersionConversacion">
+/// La versión guardada de la Conversación, leída antes de comprobar que sigue siendo la autorizada. Quien escriba en ella por
+/// este evento tiene que compararla al guardar: con otra, lo comprobado ya no vale.
+/// </param>
+public sealed record VisitaCreadaEvent(Guid ConversacionId, Guid VisitaId, Guid VersionConversacion) : INotification;

@@ -36,6 +36,7 @@ public interface IConversacionRepository
     /// Si este contexto tiene algo sin guardar en esa conversación: la raíz, un Mensaje, un Adjunto, un Participante o un
     /// cambio de estado. Más estrecha que <see cref="HayCambiosPendientes"/>, para quien solo decide si lo cargado de una
     /// conversación es lo guardado y puede tener pendiente trabajo propio de otra entidad, como al dar de alta una Visita.
+    /// Un Adjunto con cambios cargado sin su Mensaje cuenta para cualquier conversación, porque no se sabe de cuál es.
     /// </summary>
     bool TieneCambiosPendientes(Guid id);
 

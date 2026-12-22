@@ -279,15 +279,21 @@ public class CrearVisitaCommandHandler(
             // § 6.5): un evento sobre una Visita que todavía no existe en la
             // base de datos rompería al suscriptor que escribe el timeline.
             // Se vuelve a decidir aquí: la Conversación pudo reasignarse o vincularse a otra mientras se guardaba la Visita o
-            // se armaba el paquete, y el evento quedaría en un hilo que ya no es el autorizado.
+            // se armaba el paquete, y el evento quedaría en un hilo que ya no es el autorizado. La versión se lee antes de
+            // decidir y viaja con el evento: si la reasignan después de decidir, quien lo escribe lo detecta al guardar.
             try
             {
-                if (await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken) is { } motivo)
+                var version = await comunicacionesContext.Conversaciones
+                    .Where(c => c.Id == destino.ConversacionId)
+                    .Select(c => (Guid?)c.Version)
+                    .FirstOrDefaultAsync(cancellationToken);
+                var motivo = await paqueteDocumental.MotivoParaNoUsarDestinoAsync(destino, cancellationToken);
+                if (version is not { } autorizada || motivo is not null)
                     logger.LogWarning(
                         "Visita {VisitaId}: no se registra el evento de timeline en la conversación {ConversacionId}: {Motivo}.",
-                        visita.Id, destino.ConversacionId, motivo);
+                        visita.Id, destino.ConversacionId, motivo ?? "no existe");
                 else
-                    await publisher.Publish(new VisitaCreadaEvent(destino.ConversacionId, visita.Id), cancellationToken);
+                    await publisher.Publish(new VisitaCreadaEvent(destino.ConversacionId, visita.Id, autorizada), cancellationToken);
             }
             catch (Exception ex)
             {

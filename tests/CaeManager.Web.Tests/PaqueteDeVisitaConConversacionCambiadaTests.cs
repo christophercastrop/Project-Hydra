@@ -81,6 +81,9 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     /// <summary>Por cada evento publicado, si el contexto del circuito tenía entonces algo sin guardar.</summary>
     private readonly List<bool> _pendienteAlPublicar = [];
 
+    /// <summary>Lo que hace otra persona con el evento ya autorizado y todavía sin escribir.</summary>
+    private Func<Task>? _alPublicar;
+
     public PaqueteDeVisitaConConversacionCambiadaTests()
     {
         _conversacion = new Conversacion("Solicitud de visita", _clienteEmpresarial.Id);
@@ -592,6 +595,77 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Reasignada_despues_de_autorizar_el_evento_no_se_registra(bool enElPropioGuardado, bool aOtroVisible)
+    {
+        Task Reasignar() => ReasignarAsync(aOtroVisible ? _otroClienteVisible : _clienteFueraDeCartera);
+        if (!enElPropioGuardado)
+            _alPublicar = Reasignar;
+        await using var circuito = enElPropioGuardado
+            ? CrearContexto(new AntesDeGuardar<EventoConversacion>(Reasignar))
+            : CrearContexto();
+
+        await CrearVisitaAsync(circuito);
+        await circuito.SaveChangesAsync();
+
+        _pendienteAlPublicar.Should().ContainSingle("control: el evento llegó a publicarse");
+        await using var contexto = CrearContexto();
+        (await contexto.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.VisitaCreada)).Should().Be(0);
+        (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(1, "control: el paquete salió antes de reasignarla");
+        _avisos.Should().ContainSingle().Which.Should().Contain("evento de Visita creada").And.NotContain("Demo").And.NotContain("@");
+    }
+
+    [Fact]
+    public async Task Un_correo_que_entra_tras_adjuntar_el_paquete_no_deja_la_Conversacion_sin_el_evento()
+    {
+        await using var circuito = CrearContexto(new TrasGuardar<Mensaje>(EntraOtroCorreoAsync));
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarPaqueteAdjuntoAsync(entrantes: 2);
+    }
+
+    [Fact]
+    public async Task Con_un_Adjunto_cambiado_y_cargado_sin_su_Mensaje_no_se_crea_nada()
+    {
+        var adjuntoId = await AnadirHijosAsync();
+        await using var circuito = CrearContexto();
+        var adjunto = (await new AdjuntoMensajeRepository(circuito).ObtenerPorIdAsync(adjuntoId))!;
+        adjunto.Descartar(_gestora, DateTime.UtcNow);
+
+        var resultado = await IntentarAsync(circuito);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Visita.ConversacionCambiada");
+        circuito.Entry(adjunto).State.Should().Be(EntityState.Modified, "lo pendiente no se pierde");
+        await using var contexto = CrearContexto();
+        (await contexto.Visitas.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(typeof(Mensaje))]
+    [InlineData(typeof(AdjuntoMensaje))]
+    [InlineData(typeof(ParticipanteConversacion))]
+    [InlineData(typeof(CambioEstadoConversacion))]
+    public async Task Un_solo_hijo_con_cambios_cuenta_como_pendiente_de_su_Conversacion_y_no_de_otra(Type tipo)
+    {
+        await AnadirHijosAsync();
+        await using var circuito = CrearContexto();
+        var repositorio = new ConversacionRepository(circuito);
+        await repositorio.ObtenerPorIdAsync(_conversacion.Id);
+        await circuito.Set<CambioEstadoConversacion>().Where(c => c.ConversacionId == _conversacion.Id).LoadAsync();
+        repositorio.TieneCambiosPendientes(_conversacion.Id).Should().BeFalse("control: recién cargada");
+
+        circuito.ChangeTracker.Entries().First(e => e.Entity.GetType() == tipo).State = EntityState.Modified;
+
+        repositorio.TieneCambiosPendientes(_conversacion.Id).Should().BeTrue();
+        repositorio.TieneCambiosPendientes(_conversacionDeDestino.Id).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Descartar_la_sugerencia_se_decide_con_la_Conversacion_guardada_y_no_con_la_del_circuito(bool pierdeElAlcance)
@@ -685,7 +759,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         var handler = new CrearVisitaCommandHandler(
             new VisitaRepository(circuito), new VisitaTrabajadorRepository(circuito), circuito, circuito, circuito,
             new SugerenciasConGancho(new SugerenciaVisitaCorreoRepository(circuito), alCargarLaSugerencia), circuito, paquete, Doble.De<IEvaluadorExpedienteVisitaService>(),
-            gestora, new PublicadorDelTimeline(circuito, _avisos, _pendienteAlPublicar), circuito,
+            gestora, new PublicadorDelTimeline(circuito, _avisos, _pendienteAlPublicar, _alPublicar), circuito,
             new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance,
             altaConAsignaciones: new AltaDeVisitaConAsignaciones(
                 Doble.De<IPlanAltaVisitaService>(PlanConUnaAsignacionYUnaGestion()),
@@ -809,6 +883,20 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto();
         return (await new ConversacionRepository(contexto).ObtenerPorIdAsync(_conversacion.Id))!;
+    }
+
+    /// <summary>Deja en la Conversación un Adjunto, un Participante y un cambio de estado guardados. Devuelve el Adjunto.</summary>
+    private async Task<Guid> AnadirHijosAsync()
+    {
+        var adjuntoId = Guid.Empty;
+        await CambiarConversacionAsync(c =>
+        {
+            adjuntoId = c.Mensajes.Single().AgregarAdjunto("formacion.pdf", "application/pdf", 10, "clave/entrante").Id;
+            c.AgregarParticipante("coordinacion@ejemplo.test", RolParticipante.Para, TipoParticipanteOrigen.Desconocido);
+            c.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
+            c.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue();
+        });
+        return adjuntoId;
     }
 
     private Task EntraOtroCorreoAsync() => EntraOtroCorreoAsync(DateTime.UtcNow);
@@ -981,13 +1069,16 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     }
 
     /// <summary>Entrega el evento al manejador real, que lo escribe en el timeline con el contexto del circuito.</summary>
-    private sealed class PublicadorDelTimeline(CaeManagerDbContext circuito, List<string> avisos, List<bool> pendiente) : IPublisher
+    private sealed class PublicadorDelTimeline(
+        CaeManagerDbContext circuito, List<string> avisos, List<bool> pendiente, Func<Task>? alPublicar) : IPublisher
     {
-        public Task Publish(object notification, CancellationToken cancellationToken = default)
+        public async Task Publish(object notification, CancellationToken cancellationToken = default)
         {
             pendiente.Add(circuito.ChangeTracker.HasChanges());
-            return new RegistrarEventoVisitaCreadaHandler(
-                new EventoConversacionRepository(circuito), circuito, new RegistroDeAvisos<RegistrarEventoVisitaCreadaHandler>(avisos), circuito)
+            if (alPublicar is not null)
+                await alPublicar();
+            await new RegistrarEventoVisitaCreadaHandler(
+                new ConversacionRepository(circuito), new EventoConversacionRepository(circuito), circuito, new RegistroDeAvisos<RegistrarEventoVisitaCreadaHandler>(avisos), circuito)
                 .Handle((VisitaCreadaEvent)notification, cancellationToken);
         }
 

@@ -38,15 +38,22 @@ public class IdentificadoresUuidV7EnPostgresTests : IAsyncLifetime
     [Fact]
     public async Task Una_entidad_guardada_tiene_en_PostgreSQL_un_Id_v7_con_su_hora_de_creacion_y_en_orden_temporal()
     {
-        var conversacionId = Guid.NewGuid();
+        var conversacion = new Conversacion("Solicitud de visita");
+        var conversacionId = conversacion.Id;
+        await using (var siembra = CrearContexto())
+        {
+            siembra.Conversaciones.Add(conversacion);
+            await siembra.SaveChangesAsync();
+        }
+
         var antes = DateTimeOffset.UtcNow;
 
         for (var i = 0; i < 3; i++)
         {
             await using var contexto = CrearContexto();
             var handler = new RegistrarEventoVisitaCreadaHandler(
-                new EventoConversacionRepository(contexto), contexto, NullLogger<RegistrarEventoVisitaCreadaHandler>.Instance, contexto);
-            await handler.Handle(new VisitaCreadaEvent(conversacionId, Guid.NewGuid()), CancellationToken.None);
+                new ConversacionRepository(contexto), new EventoConversacionRepository(contexto), contexto, NullLogger<RegistrarEventoVisitaCreadaHandler>.Instance, contexto);
+            await handler.Handle(new VisitaCreadaEvent(conversacionId, Guid.NewGuid(), conversacion.Version), CancellationToken.None);
             // Milisegundos distintos: dentro del mismo milisegundo v7 no fija orden.
             await Task.Delay(5);
         }
