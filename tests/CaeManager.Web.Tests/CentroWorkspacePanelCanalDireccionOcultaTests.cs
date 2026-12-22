@@ -104,12 +104,16 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         public Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> PorUrl { get; set; } =
             Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([]);
 
-        public int Consultas { get; private set; }
+        /// <summary>El token de cada consulta, en orden.</summary>
+        public List<CancellationToken> Consultas { get; } = [];
+
+        /// <summary>Como la base de datos, la consulta acaba al cancelarla. Sin tocarlo, la respuesta llega tarde aunque ya no se espere.</summary>
+        public bool AtiendeLaCancelacion { get; set; }
 
         public Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> ResolverPorUrlAsync(string url, CancellationToken cancellationToken = default)
         {
-            Consultas++;
-            return PorUrl;
+            Consultas.Add(cancellationToken);
+            return AtiendeLaCancelacion ? PorUrl.WaitAsync(cancellationToken) : PorUrl;
         }
 
         public Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> ResolverPorDominioCorreoAsync(string email, CancellationToken cancellationToken = default) =>
@@ -317,12 +321,15 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var respuesta = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
         await EscribirDireccionAsync(cut, Otra);
-        var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
+        // La elección que salió del navegador antes de que el aviso sustituyera al selector.
+        var elegir = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.ValorChanged;
         _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
         var primera = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
         var segunda = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
-        _resolucion.Consultas.Should().Be(2, "la primera dirección y una sola de la segunda espera");
-        await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(elegida.ToString()));
+        _resolucion.Consultas.Should().HaveCount(2, "una por dirección");
+        _resolucion.Consultas[1].IsCancellationRequested.Should().BeFalse("salir otra vez sin cambiarla no pide otra identificación");
+        await cut.InvokeAsync(() => elegir.InvokeAsync(elegida.ToString()));
 
         respuesta.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
         await Task.WhenAll(primera, segunda);
@@ -344,7 +351,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var primerBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
         var segundoBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
-        _resolucion.Consultas.Should().Be(1, "la segunda espera a que acabe la primera");
+        _resolucion.Consultas.Should().ContainSingle("la segunda espera a que acabe la primera");
 
         _resolucion.PorUrl = segunda.Task;
         primera.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Primera", true)]);
@@ -354,6 +361,90 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         segunda.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Segunda", true)]);
         await segundoBlur;
         TextoDe(cut).Should().NotContain("Identificando la plataforma").And.Contain("Plataforma: Segunda");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_identificacion_sustituida_que_falla_o_no_acaba_no_estorba_a_la_siguiente(bool falla)
+    {
+        var primera = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        var (cut, _) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.AtiendeLaCancelacion = !falla;
+        _resolucion.PorUrl = primera.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var primerBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
+        var segundoBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
+            [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Segunda", true)]);
+
+        if (falla)
+            primera.SetException(new InvalidOperationException("Falla la que ya no se espera."));
+        await Task.WhenAll(primerBlur, segundoBlur).WaitAsync(TimeSpan.FromSeconds(10));
+
+        TextoDe(cut).Should().Contain("Plataforma: Segunda").And.NotContain("Identificando la plataforma");
+    }
+
+    [Fact]
+    public async Task Al_cerrar_el_panel_se_cancela_la_identificacion_y_no_empieza_la_que_esperaba()
+    {
+        var primera = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        var (cut, _) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = primera.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var primerBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
+        var segundoBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+
+        await cut.InvokeAsync(cut.Instance.Dispose);
+        primera.SetResult([]);
+        await Task.WhenAll(primerBlur, segundoBlur);
+
+        _resolucion.Consultas.Should().ContainSingle().Which.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Salir_del_campo_sin_cambiar_la_direccion_conserva_la_plataforma(bool elegidaAMano)
+    {
+        var esperada = _plataformaGuardada;
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        if (elegidaAMano)
+        {
+            esperada = Guid.NewGuid();
+            await EscribirDireccionAsync(cut, Otra);
+            var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
+            await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(esperada.ToString()));
+        }
+
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
+            [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
+        await Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(esperada);
+    }
+
+    /// <summary>La respuesta se descartó porque el campo decía otra cosa; volver a escribir la misma dirección la pide de nuevo.</summary>
+    [Fact]
+    public async Task Volver_a_la_direccion_cuya_respuesta_se_descarto_la_identifica_de_nuevo()
+    {
+        var primera = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        var (cut, _) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = primera.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var primerBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
+        primera.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
+        await primerBlur;
+        TextoDe(cut).Should().NotContain("Plataforma: Reconocida", "barrera: la respuesta era de otra dirección");
+
+        await EscribirDireccionAsync(cut, Otra);
+
+        TextoDe(cut).Should().Contain("Plataforma: Reconocida");
     }
 
     [Fact]
@@ -376,15 +467,19 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
     [Fact]
     public async Task Reabrir_mientras_se_identifica_no_apaga_el_aviso_ni_cuenta_como_cambio()
     {
-        var respuesta = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
-        _resolucion.PorUrl = respuesta.Task;
+        var anterior = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        var vigente = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        _resolucion.PorUrl = anterior.Task;
         var (cut, _) = Pintar(Guardada, oculta: false, conPlataforma: false);
         var primera = Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
         var segunda = Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
-        TextoDe(cut).Should().Contain("Identificando la plataforma");
+        _resolucion.PorUrl = vigente.Task;
+        anterior.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "De la apertura anterior", true)]);
+        await primera;
+        TextoDe(cut).Should().Contain("Identificando la plataforma").And.NotContain("De la apertura anterior");
 
-        respuesta.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
-        await Task.WhenAll(primera, segunda);
+        vigente.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
+        await segunda;
 
         TextoDe(cut).Should().Contain("Plataforma: Reconocida").And.NotContain("Identificando la plataforma");
         cut.FindComponents<DrawerFormulario>().Single(d => d.Instance.Titulo == "Editar acceso de gestión documental")

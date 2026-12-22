@@ -542,7 +542,7 @@ else
             @if (_tipoCanalEdicion == nameof(TipoCanalGestion.Plataforma))
             {
                 <CampoTexto Etiqueta="URL de acceso" Valor="@_urlAccesoEdicion" ValorChanged="v => _urlAccesoEdicion = v"
-                            OnBlur="ResolverProveedorPorUrlAsync" Placeholder="https://portal-del-cliente.com/login" />
+                            OnBlur="AlSalirDeLaDireccionAsync" Placeholder="https://portal-del-cliente.com/login" />
                 @if (_urlAccesoOcultaEdicion)
                 {
                     <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda360"]</p>
@@ -1284,10 +1284,11 @@ else
     private bool _mostrarSelectorManualProveedor;
     private (string Id, string? Nombre, bool Selector, IReadOnlyList<OpcionBuscable> Opciones) _proveedorDePartida = (string.Empty, null, false, []);
     private bool _proveedorPuestoPorLaUrl;
-    /// <summary>Manda la última decisión: abrir el formulario, vaciar la dirección, elegir a mano o pedir otra identificación deja obsoletas las anteriores.</summary>
-    private int _decisionProveedor;
+    /// <summary>Manda la última decisión: abrir el formulario, cambiar la dirección, elegir a mano o cerrar el panel cancela la identificación anterior.</summary>
+    private CancellationTokenSource _decisionProveedor = new();
     private Task _consultaProveedor = Task.CompletedTask;
-    private string _urlIdentificandose = string.Empty;
+    /// <summary>La dirección con la que se abrió el formulario o la última que se identificó; null si aquella identificación no llegó a aplicarse.</summary>
+    private string? _urlDecidida;
     private string? _mensajeResolucionProveedor;
     private IReadOnlyList<OpcionBuscable> _opcionesSelectorProveedor = [];
     private IReadOnlyList<OpcionBuscable> _catalogoProveedorOpciones = [];
@@ -1402,7 +1403,11 @@ else
 
     protected override void OnInitialized() => WorkspaceService.OnEdicionSolicitada += AlSolicitarEdicion;
 
-    public void Dispose() => WorkspaceService.OnEdicionSolicitada -= AlSolicitarEdicion;
+    public void Dispose()
+    {
+        WorkspaceService.OnEdicionSolicitada -= AlSolicitarEdicion;
+        _ = _decisionProveedor.CancelAsync();
+    }
 
     private void AlSolicitarEdicion() => InvokeAsync(async () =>
     {
@@ -2017,6 +2022,18 @@ else
         }
     }
 
+    /// <summary>Salir del campo sin cambiar la dirección no es otra decisión: la plataforma guardada o elegida a mano se queda.</summary>
+    private Task AlSalirDeLaDireccionAsync() =>
+        _urlAccesoEdicion == _urlDecidida ? Task.CompletedTask : ResolverProveedorPorUrlAsync();
+
+    private CancellationToken NuevaDecisionDeProveedor()
+    {
+        _ = _decisionProveedor.CancelAsync();
+        _decisionProveedor = new CancellationTokenSource();
+        _resolviendoProveedor = false;
+        return _decisionProveedor.Token;
+    }
+
     /// <summary>
     /// Resuelve la plataforma a partir de la URL (Lote 2-B, Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md
     /// § Parte 2 (a)) — 1 candidato se auto-selecciona, 0 o varios muestran el
@@ -2025,14 +2042,11 @@ else
     /// </summary>
     private async Task ResolverProveedorPorUrlAsync()
     {
-        // Salir otra vez del campo sin cambiar la dirección no es otra decisión.
-        if (_resolviendoProveedor && _urlAccesoEdicion == _urlIdentificandose)
-            return;
-
-        var decision = ++_decisionProveedor;
-        if (string.IsNullOrWhiteSpace(_urlAccesoEdicion))
+        var decision = NuevaDecisionDeProveedor();
+        var url = _urlAccesoEdicion;
+        _urlDecidida = url;
+        if (string.IsNullOrWhiteSpace(url))
         {
-            _resolviendoProveedor = false;
             _mensajeResolucionProveedor = null;
             // Con la dirección oculta, el campo vacío conserva la guardada: su plataforma vuelve con ella, o la última elegida a mano.
             if (_urlAccesoOcultaEdicion && _proveedorPuestoPorLaUrl)
@@ -2043,7 +2057,6 @@ else
             return;
         }
 
-        var url = _urlIdentificandose = _urlAccesoEdicion;
         _resolviendoProveedor = true;
         try
         {
@@ -2051,9 +2064,15 @@ else
             _consultaProveedor = consulta;
             var candidatos = await consulta;
 
-            // Llega tarde: hubo otra decisión, o el campo ya dice otra cosa y al salir de él se vuelve a resolver.
-            if (decision != _decisionProveedor || _urlAccesoEdicion != url)
+            if (decision.IsCancellationRequested)
                 return;
+
+            // El campo ya dice otra cosa: al salir de él se vuelve a resolver, aunque para entonces haya vuelto a esta dirección.
+            if (_urlAccesoEdicion != url)
+            {
+                _urlDecidida = null;
+                return;
+            }
 
             _proveedorPuestoPorLaUrl = true;
             if (candidatos.Count == 1)
@@ -2078,9 +2097,13 @@ else
                 _mensajeResolucionProveedor = "No identificamos automáticamente esta plataforma — elígela de la lista.";
             }
         }
+        catch (Exception) when (decision.IsCancellationRequested)
+        {
+            // Cancelada, o falló cuando ya nadie esperaba su respuesta.
+        }
         finally
         {
-            if (decision == _decisionProveedor)
+            if (!decision.IsCancellationRequested)
                 _resolviendoProveedor = false;
         }
 
@@ -2088,14 +2111,14 @@ else
         async Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> ConsultarTrasLaAnteriorAsync(Task anterior)
         {
             await anterior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
-            return decision == _decisionProveedor ? await ResolucionProveedor.ResolverPorUrlAsync(url) : [];
+            decision.ThrowIfCancellationRequested();
+            return await ResolucionProveedor.ResolverPorUrlAsync(url, decision);
         }
     }
 
     private void ElegirProveedorAMano(string id)
     {
-        _decisionProveedor++;
-        _resolviendoProveedor = false;
+        NuevaDecisionDeProveedor();
         _proveedorPlataformaCaeIdEdicion = id;
         // Con todo el catálogo: las opciones de ahora pueden ser solo las candidatas de una dirección que luego se descarte.
         // La elegida puede no estar en él: solo trae las plataformas activas.
@@ -2106,8 +2129,7 @@ else
 
     private void AbrirNuevoCanal()
     {
-        _decisionProveedor++;
-        _resolviendoProveedor = false;
+        NuevaDecisionDeProveedor();
         _proveedorPuestoPorLaUrl = false;
         _canalIdEditando = null;
         _versionCanalEditando = default;
@@ -2115,6 +2137,7 @@ else
         _tipoCanalEdicion = nameof(TipoCanalGestion.Plataforma);
         _urlAccesoEdicion = string.Empty;
         _urlAccesoAlAbrir = string.Empty;
+        _urlDecidida = string.Empty;
         _urlAccesoOcultaEdicion = false;
         _quitarDireccionGuardada = false;
         _proveedorPlataformaCaeIdEdicion = string.Empty;
@@ -2135,14 +2158,14 @@ else
 
     private async Task AbrirEditarCanal(CanalGestionResumenDto canal)
     {
-        _decisionProveedor++;
-        _resolviendoProveedor = false;
+        NuevaDecisionDeProveedor();
         _canalIdEditando = canal.Id;
         _versionCanalEditando = canal.Version;
         _etiquetaPropositoEdicion = canal.EtiquetaProposito;
         _tipoCanalEdicion = canal.Tipo.ToString();
         _urlAccesoEdicion = canal.UrlAcceso ?? string.Empty;
         _urlAccesoAlAbrir = _urlAccesoEdicion;
+        _urlDecidida = _urlAccesoEdicion;
         _urlAccesoOcultaEdicion = canal.UrlAccesoOculta;
         _quitarDireccionGuardada = false;
         _cambiarCredencialesEdicion = false;
@@ -2183,10 +2206,10 @@ else
         if (canal.Tipo == TipoCanalGestion.Plataforma && canal.ProveedorPlataformaCaeId is null)
         {
             var identificacion = ResolverProveedorPorUrlAsync();
-            var decision = _decisionProveedor;
+            var decision = _decisionProveedor.Token;
             await identificacion;
             // Hubo otra decisión de quien edita, o se abrió otro formulario: el valor de partida no lo pone esta identificación.
-            if (decision != _decisionProveedor)
+            if (decision.IsCancellationRequested)
                 return;
             alAbrir[IndiceProveedorEnValoresCanal] = _proveedorPlataformaCaeIdEdicion;
             _instantaneaCanal.Fijar(alAbrir);
