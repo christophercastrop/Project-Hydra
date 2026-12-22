@@ -75,7 +75,8 @@ public record UltimaVisitaDeCentroDto(
 /// incrustadas, acuses automáticos, entregas fallidas ni mensajes que no salen de TALVEG,
 /// <see cref="RemitentesSinEnvioReal"/>). Vacía no significa que no se enviara nada: lo subido a una plataforma o enviado en
 /// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque no consta que el hilo sea solo de esta Visita (nació otra
-/// de él, aunque se eliminara; tuvo más de una sugerencia de visita, en cualquier estado; o falta el evento que la nombra),
+/// de él, aunque se eliminara; tuvo más de una sugerencia de visita, en cualquier estado, o más de un paquete automático; o falta
+/// el evento que la nombra),
 /// está vinculado a otro o no consta su primer entrante.
 /// </param>
 public record ConversacionDeVisitaDto(
@@ -194,12 +195,16 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
     /// <summary>
     /// Si está probado que el hilo es solo de esta Visita. Falla cerrado: no busca indicios de otra, exige la prueba de esta. Una
     /// Visita eliminada no está en <c>Visitas</c> (el filtro de borrado lógico no se levanta aquí) y el evento que la nombraría se
-    /// escribe después de crearla, a mejor esfuerzo; que no haya rastro de otra no prueba que no la hubiera. Hacen falta las dos:
+    /// escribe después de crearla, a mejor esfuerzo; que no haya rastro de otra no prueba que no la hubiera. Hacen falta las tres:
     /// <list type="bullet">
     /// <item>el evento <see cref="TipoEventoConversacion.VisitaCreada"/> del hilo nombra a esta Visita y a ninguna otra;</item>
     /// <item>el hilo tiene una sola sugerencia de visita, en cualquier estado, y la confirmó esta Visita al crearse. Una
     /// descartada también cuenta: quien tuviera abierto el formulario pudo crear otra Visita con ella. Una confirmada antes de
-    /// que esta Visita existiera la confirmó otra.</item>
+    /// que esta Visita existiera la confirmó otra;</item>
+    /// <item>el hilo no tiene más de un paquete documental automático. Se adjunta uno, y una sola vez, al crear cada Visita: el
+    /// segundo es de otra, aunque saliera de la misma sugerencia. El paquete que envía una persona sale del buzón conectado y no
+    /// cuenta. Lo que no se detecta es otra Visita posterior, de la misma sugerencia, sin evento y ya eliminada, cuando a una de
+    /// las dos no se le generó paquete.</item>
     /// </list>
     /// </summary>
     private async Task<bool> ConstaQueElHiloEsSoloDeAsync(
@@ -218,8 +223,14 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
             join m in comunicacionesContext.Mensajes on s.MensajeId equals m.Id
             where hilos.Contains(m.ConversacionId)
             select new { s.Resolucion, s.ResueltaEnUtc }).ToListAsync(cancellationToken);
-        return sugerencias.Count == 1
-            && sugerencias[0].Resolucion is ResolucionSugerencia.Confirmada or ResolucionSugerencia.ConfirmadaConEdicion
-            && sugerencias[0].ResueltaEnUtc >= visitaCreadaEnUtc;
+        if (sugerencias.Count != 1
+            || sugerencias[0].Resolucion is not (ResolucionSugerencia.Confirmada or ResolucionSugerencia.ConfirmadaConEdicion)
+            || !(sugerencias[0].ResueltaEnUtc >= visitaCreadaEnUtc))
+            return false;
+
+        return await comunicacionesContext.Mensajes.CountAsync(
+            m => hilos.Contains(m.ConversacionId) && m.Direccion == DireccionMensaje.Saliente
+                && m.Remitente.EndsWith(RemitentesSinEnvioReal.DominioReservado),
+            cancellationToken) <= 1;
     }
 }

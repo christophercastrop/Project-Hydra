@@ -130,19 +130,19 @@ public class PropuestaRecordatoriosConversacionHostedService(
             await dbContext.SaveChangesAsync(stoppingToken);
 
         // Dos días laborables nunca son menos de dos naturales: el filtro grueso va en SQL y el fino, con el calendario.
-        // Con buzón conectado, el envío sale por /reply sobre el último entrante del hilo (ResponderConversacionCommand):
-        // un hilo que abrió el propio Gestor CAE y nadie ha contestado aún no tiene a qué responder, y proponer allí
-        // un recordatorio que no se puede enviar dejaría una tarjeta imposible de aprobar.
+        // Con buzón conectado, el envío sale por /reply sobre el último entrante de correo del hilo
+        // (ResponderConversacionCommand): un hilo que abrió el propio Gestor CAE y nadie ha contestado aún por correo no
+        // tiene a qué responder, aunque se le haya vinculado una conversación de WhatsApp, y proponer allí un recordatorio
+        // dejaría una tarjeta imposible de aprobar. La definición es la del envío: RecordatoriosPropuestosPendientes.
         var limiteGrueso = ahoraUtc.AddDays(-PropuestaRecordatorioConversacion.DiasLaborablesDeEspera);
         var candidatas = await dbContext.Conversaciones
             .AsNoTracking()
             .Where(c => c.Estado == EstadoConversacion.EsperandoRespuestaExterna
                         && c.Canal == CanalConversacion.Correo
                         && c.EstadoDesdeUtc <= limiteGrueso
-                        && (c.ConexionIntegracionId == null
-                            || c.Mensajes.Any(m => m.Direccion == DireccionMensaje.Entrante && m.MensajeExternoId != null))
                         && !dbContext.PropuestasRecordatorioConversacion.Any(
                             p => p.ConversacionId == c.Id && p.EsperaDesdeUtc == c.EstadoDesdeUtc))
+            .ConAQuienResponder(dbContext.Mensajes)
             .ToListAsync(stoppingToken);
 
         var propuestas = 0;

@@ -15,19 +15,80 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public List<Conversacion> Conversaciones { get; } = [];
 
+    /// <summary>
+    /// Lo que el circuito ya tenía rastreado cuando otra persona guardó cambios: como EF, <see cref="ObtenerPorIdAsync"/>
+    /// devuelve esta instancia aunque la «base» (<see cref="Conversaciones"/>) tenga otra con el mismo Id.
+    /// </summary>
+    private readonly Dictionary<Guid, Conversacion> _rastreadas = [];
+
+    /// <summary>
+    /// Deja <paramref name="rastreada"/> como la instancia desfasada del circuito y <paramref name="guardada"/> como lo que
+    /// hay en la base, con el mismo Id. Sin llamarlo, lo rastreado y lo guardado son la misma instancia.
+    /// </summary>
+    public void DejarDesfasada(Conversacion rastreada, Conversacion guardada)
+    {
+        typeof(CaeManager.Domain.Common.Entity).GetProperty(nameof(CaeManager.Domain.Common.Entity.Id))!.SetValue(guardada, rastreada.Id);
+        Conversaciones.RemoveAll(c => c.Id == rastreada.Id);
+        Conversaciones.Add(guardada);
+        _rastreadas[rastreada.Id] = rastreada;
+    }
+
     public Task<Conversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Conversaciones.FirstOrDefault(c => c.Id == id));
+        Task.FromResult(_rastreadas.TryGetValue(id, out var rastreada)
+            ? rastreada
+            : Conversaciones.FirstOrDefault(c => c.Id == id));
+
+    /// <summary>
+    /// Conversaciones con cambios del circuito sin guardar: como el repositorio real, <see cref="ObtenerActualPorIdAsync"/>
+    /// no las relee y devuelve la instancia rastreada.
+    /// </summary>
+    public HashSet<Guid> ConCambiosPendientes { get; } = [];
+
+    /// <summary>Se invoca antes de cada relectura por Id: permite que otra persona cambie la «base» entre buscar el hilo y releerlo.</summary>
+    public Action<Guid>? AlReleer { get; set; }
+
+    public Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        AlReleer?.Invoke(id);
+        if (!ConCambiosPendientes.Contains(id))
+            _rastreadas.Remove(id);
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
+
+    /// <summary>Se invoca en cada lectura del ancla guardada, con su número (1 = al abrir la puerta): permite cambiar la «base» entre medias.</summary>
+    public Action<int>? AlLeerAncla { get; set; }
+
+    public int VecesLeidaAncla { get; private set; }
+
+    public Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        VecesLeidaAncla++;
+        AlLeerAncla?.Invoke(VecesLeidaAncla);
+        return Task.FromResult(Conversaciones.Where(c => c.Id == id)
+            .Select(c => new AnclaGuardadaConversacion(
+                c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version, c.Estado, c.EstadoDesdeUtc, Absorbidas.Contains(c.Id)))
+            .FirstOrDefault());
+    }
+
+    /// <summary>Conversaciones que en la «base» ya se vincularon a otra.</summary>
+    public HashSet<Guid> Absorbidas { get; } = [];
+
+    public bool TieneCambiosPendientes(Guid id) => ConCambiosPendientes.Contains(id);
 
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 
     private readonly HashSet<Guid> _sinConfirmar = [];
 
+    /// <summary>Como EF: la fila se busca en la «base», pero si el circuito ya la tenía rastreada devuelve esa instancia.</summary>
     public Task<Conversacion?> ObtenerPorHiloExternoAsync(
-        Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Conversaciones.FirstOrDefault(
+        Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default)
+    {
+        var guardada = Conversaciones.FirstOrDefault(
             c => c.ConexionIntegracionId == conexionIntegracionId && c.HiloExternoId == hiloExternoId
-                 && c.Estado != EstadoConversacion.Cerrada && !_sinConfirmar.Contains(c.Id)));
+                 && c.Estado != EstadoConversacion.Cerrada && !_sinConfirmar.Contains(c.Id));
+        return Task.FromResult(guardada is not null && _rastreadas.TryGetValue(guardada.Id, out var rastreada) ? rastreada : guardada);
+    }
 
     /// <summary>Como la tabla real, confirmada al momento: sobrevive a un guardado fallido de la unidad de trabajo.</summary>
     public Dictionary<(Guid ConexionId, string Remitente), DateTime> ReservasAcuse { get; } = [];

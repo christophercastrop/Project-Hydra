@@ -18,7 +18,14 @@ namespace CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 [AreaDelEncargo("Comunicaciones")]
 public record ResponderConversacionCommand(
     Guid ConversacionId, string CuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto>? Adjuntos = null, Guid? RespuestaSugeridaId = null)
-    : ICommand;
+    : ICommand
+{
+    /// <summary>
+    /// El recordatorio que se está enviando, si lo que sale es uno: solo lo pone <c>AprobarRecordatorioConversacionCommandHandler</c>,
+    /// que llama al handler directamente. La puerta vuelve a comprobar su vigencia justo antes de enviar.
+    /// </summary>
+    internal PropuestaRecordatorioConversacion? Recordatorio { get; init; }
+}
 
 public class ResponderConversacionCommandValidator : AbstractValidator<ResponderConversacionCommand>
 {
@@ -53,6 +60,9 @@ public class ResponderConversacionCommandValidator : AbstractValidator<Responder
 /// enviarlo, esta vez sí duplicado. Por eso ese caso concreto se admite como
 /// éxito (con un diagnóstico sin datos personales en el log, para que se note y se
 /// reconcilie) en vez de arriesgar un envío real duplicado.
+///
+/// Quién puede y con qué datos lo decide <see cref="PuertaEnvioConversacion"/>
+/// con lo guardado, al empezar y otra vez justo antes de llamar a Graph.
 /// </summary>
 public class ResponderConversacionCommandHandler(
     IConversacionRepository repositorio,
@@ -66,16 +76,19 @@ public class ResponderConversacionCommandHandler(
     IUnitOfWork unitOfWork,
     ILogger<ResponderConversacionCommandHandler> logger,
     IRegistroExportacionService registroSalida,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    MemoriasDeAutorizacion memorias)
     : IRequestHandler<ResponderConversacionCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await repositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
         // Ver AsignarEjecutivoConversacionCommandHandler (hallazgo N-3): sin
         // esto se podía responder en el hilo de otro gestor.
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        var puerta = await PuertaEnvioConversacion.AbrirAsync(
+            repositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
+        if (puerta.EsFallido)
+            return Result.Fallo(puerta.Error);
+        var conversacion = puerta.Valor;
 
         var bloqueo = await comunicaciones.ComprobarEnvioAsync(conversacion.Id, request.CuerpoHtml, cancellationToken);
         if (bloqueo.EsFallido)
@@ -95,7 +108,7 @@ public class ResponderConversacionCommandHandler(
         if (conversacion.ConexionIntegracionId is { } conexionId)
         {
             var envioResultado = await EnviarPorGraphAsync(
-                conversacion, conexionId, request.CuerpoHtml, request.Adjuntos,
+                conversacion, conexionId, request.CuerpoHtml, request.Adjuntos, request.Recordatorio,
                 contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega, cancellationToken);
             if (envioResultado.EsFallido)
                 return Result.Fallo(envioResultado.Error);
@@ -153,20 +166,20 @@ public class ResponderConversacionCommandHandler(
 
     private async Task<Result<(Mensaje Mensaje, string? MensajeExternoId)>> EnviarPorGraphAsync(
         Conversacion conversacion, Guid conexionId, string cuerpoHtml, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos,
-        bool contenidoIaRevisada, CancellationToken cancellationToken)
+        PropuestaRecordatorioConversacion? recordatorio, bool contenidoIaRevisada, CancellationToken cancellationToken)
     {
-        var conexion = await conexionRepositorio.ObtenerPorIdAsync(conexionId, cancellationToken);
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId, cancellationToken);
         if (conexion is null || conexion.Estado != EstadoConexionIntegracion.Habilitada)
-            return Result.Fallo<(Mensaje, string?)>(Error.Crear(
-                "Conversacion.ConexionNoDisponible", "El buzón conectado a esta conversación no está disponible."));
+            return Result.Fallo<(Mensaje, string?)>(PuertaEnvioConversacion.BuzonNoDisponible);
 
         // Sin la identidad del buzón verificada no se sabe qué buzón responde hoy a su dirección: no sale nada.
         if (!conexion.OperativaVerificada(DateTime.UtcNow))
             return Result.Fallo<(Mensaje, string?)>(ErroresBuzonSinVerificar.Crear());
 
+        // Solo entrantes de correo: el hilo puede tener también los de una conversación de WhatsApp que se vinculó a él, y su
+        // identificador no es de Graph. Es la definición con la que se propone el recordatorio y se anuncia su «Para».
         // Desempate por Id con el orden de uuid de PostgreSQL: la vista de propuestas resuelve el «Para» en la base de datos.
-        var ultimoMensajeEntrante = UltimoMensajeEntrante.Elegir(conversacion.Mensajes
-            .Where(m => m.Direccion == DireccionMensaje.Entrante && m.MensajeExternoId is not null));
+        var ultimoMensajeEntrante = UltimoMensajeEntrante.Elegir(conversacion.Mensajes.AsQueryable().AQuienResponderia());
         if (ultimoMensajeEntrante is null)
             return Result.Fallo<(Mensaje, string?)>(Error.Crear(
                 "Conversacion.SinMensajeOrigen", "No hay ningún mensaje entrante al que responder en este hilo."));
@@ -180,17 +193,27 @@ public class ResponderConversacionCommandHandler(
         if (accessTokenResultado.EsFallido)
             return Result.Fallo<(Mensaje, string?)>(accessTokenResultado.Error);
 
-        // Puerta justo antes de enviar: se relee de la base, la instancia cargada antes puede estar obsoleta.
-        if (!await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, cancellationToken))
-            return Result.Fallo<(Mensaje, string?)>(ErroresBuzonSinVerificar.Crear());
+        // Puerta justo antes de enviar: la conversación y el buzón se releen de la base, lo cargado antes puede estar obsoleto.
+        Error? motivo = null;
+        async Task<bool> PuedeSalirAsync(CancellationToken ct)
+        {
+            var comprobacion = await PuertaEnvioConversacion.ComprobarAntesDeEnviarAsync(
+                repositorio, conexionRepositorio, alcanceDatos, memorias, conversacion, conexion.Id,
+                ViaEnvioConversacion.Correo, recordatorio, ct);
+            motivo = comprobacion.EsFallido ? comprobacion.Error : null;
+            return comprobacion.EsExitoso;
+        }
+
+        if (!await PuedeSalirAsync(cancellationToken))
+            return Result.Fallo<(Mensaje, string?)>(motivo!);
 
         // La respuesta con marca son varias llamadas a Graph: la misma puerta otra vez justo antes del envío.
         var envioResultado = await graphClient.EnviarRespuestaAsync(
             accessTokenResultado.Valor, BuzonGraph.De(conexion), ultimoMensajeEntrante.MensajeExternoId!, cuerpoHtml, adjuntos, cancellationToken,
             contenidoIaRevisada: contenidoIaRevisada,
-            puertaAntesDeEnviar: ct => conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct));
+            puertaAntesDeEnviar: PuedeSalirAsync);
         if (envioResultado.EsFallido)
-            return Result.Fallo<(Mensaje, string?)>(envioResultado.Error);
+            return Result.Fallo<(Mensaje, string?)>(motivo ?? envioResultado.Error);
 
         // Sent Items no está en el recurso vigilado por la suscripción (solo
         // Inbox) — un mensaje Saliente propio nunca vuelve por webhook, así

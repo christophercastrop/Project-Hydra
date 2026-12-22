@@ -211,7 +211,7 @@ public class ObtenerConversacionesQueryHandler(
         if (request.SoloConRecordatorioPropuesto)
         {
             var conPropuesta = comunicacionesContext.PropuestasRecordatorioConversacion
-                .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones)
+                .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones, comunicacionesContext.Mensajes)
                 .Select(p => p.ConversacionId);
             consulta = consulta.Where(c => conPropuesta.Contains(c.Id));
         }
@@ -564,7 +564,7 @@ public class ObtenerConversacionesQueryHandler(
     }
 
     /// <summary>
-    /// A quién saldría el recordatorio de cada conversación de la página: el remitente del último mensaje entrante con id externo, el mismo
+    /// A quién saldría el recordatorio de cada conversación de la página: el remitente del último mensaje entrante de correo con id externo, el mismo
     /// filtro y el mismo orden que el «Para» de la fila del hilo (<see cref="RecordatoriosPropuestosPendientes.AQuienResponderia"/>). Una sola
     /// lectura por los Ids de la página ya paginada, resuelta en la base de datos: una subconsulta escalar por conversación con
     /// <c>ORDER BY ... LIMIT 1</c>, así que viaja un remitente por conversación y no todos sus entrantes. Sin entrante, la conversación no

@@ -5,6 +5,7 @@
     RequisitoDocumental, retirado), Trabajadores, Vehículos, Plataforma,
     Historial.
 *@
+@using CaeManager.Application.Centros
 @using CaeManager.Application.Centros.Queries.ObtenerCentroPorId
 @using CaeManager.Application.Centros.Commands.EditarCentro
 @using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro
@@ -545,6 +546,9 @@ else
                 @if (_urlAccesoOcultaEdicion)
                 {
                     <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda360"]</p>
+                    <label class="campo-checkbox">
+                        <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada360"]
+                    </label>
                 }
                 <p class="texto-ayuda-campo">Identificamos la plataforma automáticamente a partir de esta URL — pega el link exacto que usa este centro, no un dominio genérico.</p>
 
@@ -1273,6 +1277,7 @@ else
     private string _urlAccesoEdicion = string.Empty;
     private string _urlAccesoAlAbrir = string.Empty;
     private bool _urlAccesoOcultaEdicion;
+    private bool _quitarDireccionGuardada;
     private string _proveedorPlataformaCaeIdEdicion = string.Empty;
     private string? _proveedorNombreDetectadoEdicion;
     private bool _resolviendoProveedor;
@@ -1341,7 +1346,7 @@ else
 
     private object?[] ValoresCanal() =>
         [_etiquetaPropositoEdicion, _tipoCanalEdicion, _urlAccesoEdicion, _proveedorPlataformaCaeIdEdicion, _cambiarCredencialesEdicion,
-         _usuarioEdicion, _contrasenaEdicion, _emailsDestinatariosEdicion, _nombreContactoEdicion, _notasCanalEdicion];
+         _usuarioEdicion, _contrasenaEdicion, _emailsDestinatariosEdicion, _nombreContactoEdicion, _notasCanalEdicion, _quitarDireccionGuardada];
 
     private object?[] ValoresPrioridad() => [_destinatarioPrioridad, _asuntoPrioridad, _cuerpoPrioridad];
 
@@ -2062,6 +2067,7 @@ else
         _urlAccesoEdicion = string.Empty;
         _urlAccesoAlAbrir = string.Empty;
         _urlAccesoOcultaEdicion = false;
+        _quitarDireccionGuardada = false;
         _proveedorPlataformaCaeIdEdicion = string.Empty;
         _proveedorNombreDetectadoEdicion = null;
         _mostrarSelectorManualProveedor = false;
@@ -2087,6 +2093,7 @@ else
         _urlAccesoEdicion = canal.UrlAcceso ?? string.Empty;
         _urlAccesoAlAbrir = _urlAccesoEdicion;
         _urlAccesoOcultaEdicion = canal.UrlAccesoOculta;
+        _quitarDireccionGuardada = false;
         _cambiarCredencialesEdicion = false;
         _usuarioEdicion = string.Empty;
         _contrasenaEdicion = string.Empty;
@@ -2142,9 +2149,9 @@ else
 
             if (_canalIdEditando is { } id)
             {
-                // Una dirección oculta no está en el campo: dejarlo vacío la conserva, no la borra.
+                // Una dirección oculta no está en el campo: dejarlo vacío la conserva; se quita con su casilla.
                 var cambiarUrlAcceso = _urlAccesoOcultaEdicion
-                    ? !string.IsNullOrWhiteSpace(_urlAccesoEdicion)
+                    ? _quitarDireccionGuardada || !string.IsNullOrWhiteSpace(_urlAccesoEdicion)
                     : _urlAccesoEdicion != _urlAccesoAlAbrir;
                 resultado = await Mediator.Send(new EditarCanalGestionCommand(
                     id, _etiquetaPropositoEdicion,
@@ -2187,8 +2194,9 @@ else
         }
         catch (ValidationException ex)
         {
-            _mensajeErrorCanal = ex.Errors.FirstOrDefault()?.ErrorMessage
+            var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage
                 ?? "No pudimos guardar el acceso. Revisa los datos introducidos.";
+            _mensajeErrorCanal = mensaje == CredencialesEnUrl.MensajeDeRechazo ? Textos["ErrorDireccionRechazada360"].Value : mensaje;
         }
         // P1-I2: guardar un usuario o una contraseña del acceso exige 2FA activo.
         catch (SegundoFactorRequeridoParaCredencialesException)

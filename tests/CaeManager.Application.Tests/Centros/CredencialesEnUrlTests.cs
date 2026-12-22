@@ -42,15 +42,16 @@ public class CredencialesEnUrlTests
     [InlineData("https://portal.test/?PIN=1234")]
     [InlineData("https://portal.test/a;user_name=marta")]
     [InlineData("https://portal.test/?pw=")]
-    [InlineData("https://portal.test/?passcode=1234")]
-    [InlineData("https://portal.test/?usu=marta")]
-    [InlineData("https://portal.test/?txtPass=")]
-    [InlineData("https://portal.test/?txtpass=abc")]
-    [InlineData("https://portal.test/?login[pass]=")]
     [InlineData("https://portal.test/?login%5Bpw%5D=abc")]
+    [InlineData("https://portal.test/?contrase%F1a=abc")]
+    [InlineData("https://portal.test/inicio;jsessionid=abc")]
     [InlineData("https://portal.test/?a=1,password=x")]
     [InlineData("https://portal.test/?a=1,pin=1234")]
     [InlineData("https://portal.test/?q=password=x")]
+    [InlineData("https://portal.test/?q=x+password=y")]
+    [InlineData("https://portal.test/?a=1+usuario=marta")]
+    [InlineData("https://portal.test/?a=valor+usuario=marta")]
+    [InlineData("https://portal.test/?ctl00%24MainContent%24txtUsuario=marta")]
     public void Una_direccion_que_puede_llevar_credenciales_se_oculta_entera(string url)
     {
         CredencialesEnUrl.Contiene(url).Should().BeTrue();
@@ -62,8 +63,7 @@ public class CredencialesEnUrlTests
     [InlineData("https://plataforma.test:8443/x?centro=1#inicio")]
     [InlineData("https://usuarios.plataforma.test/login/clave?opinion=1&shopping=2")]
     [InlineData("https://plataforma.test/100%/x?ruta=%2Fa%20b")]
-    [InlineData("https://plataforma.test/?compass=norte&bypass=1&map_compass=2&mapCompass=3")]
-    [InlineData("https://plataforma.test/?passenger=2&usuarial")]
+    [InlineData("https://plataforma.test/?orden=clave,pagina=2")]
     [InlineData("https://plataforma.test/?firma=abcPw==")]
     [InlineData("plataforma.test")]
     [InlineData("")]
@@ -72,6 +72,77 @@ public class CredencialesEnUrlTests
     {
         CredencialesEnUrl.Contiene(url).Should().BeFalse();
         CredencialesEnUrl.Visible(url).Should().Be(url);
+    }
+
+    /// <summary>
+    /// Nombres de parámetro que se detectan y nombres corrientes que no. Los de la segunda columna llevan dentro, casi todos, un
+    /// trozo de los de la primera. Los dos últimos detectados son ambiguos y se ocultan a propósito.
+    /// </summary>
+    [Theory]
+    [InlineData("password", "userLanguage")]
+    [InlineData("passwd", "secretaria")]
+    [InlineData("pwd", "byPass")]
+    [InlineData("pswd", "bypass")]
+    [InlineData("psw", "compass")]
+    [InlineData("pw", "mapCompass")]
+    [InlineData("pass1", "idioma")]
+    [InlineData("txtPass", "centro")]
+    [InlineData("txtpass", "empresa")]
+    [InlineData("txtPIN", "expediente")]
+    [InlineData("login[pass]", "keyword")]
+    [InlineData("login[pin]", "author")]
+    [InlineData("txtPin", "passport")]
+    [InlineData("passcode", "passenger")]
+    [InlineData("passphrase", "tokenizer")]
+    [InlineData("contraseña", "pinar")]
+    [InlineData("contrasenya", "opinion")]
+    [InlineData("Clave_Acceso", "shopping")]
+    [InlineData("clau", "clausula")]
+    [InlineData("access_token", "secretario")]
+    [InlineData("accesstoken", "userId2Language")]
+    [InlineData("clientsecret", "usuarios")]
+    [InlineData("x-api-key", "loginUrl")]
+    [InlineData("session id", "sessionLanguage")]
+    [InlineData("userpassword", "usuariosActivos")]
+    [InlineData("credencial", "acreditacion")]
+    [InlineData("credential", "autor")]
+    [InlineData("txtUsr", "authority")]
+    [InlineData("usu", "trabajador")]
+    [InlineData("uid", "provincia")]
+    [InlineData("login", "formulario")]
+    [InlineData("username", "nombreCentro")]
+    [InlineData("nombreUsuario", "nombre")]
+    [InlineData("loginForm[username]", "idCentro")]
+    [InlineData("mypassword", "user_language")]
+    [InlineData("oldpassword", "userType")]
+    [InlineData("confirmpassword", "tipoUsuario")]
+    [InlineData("usuariopassword", "ordenar+por+usuario")]
+    [InlineData("passwordusuario", "ordenar%20por%20usuario")]
+    [InlineData("userpasswd", "filtro[usuario]")]
+    [InlineData("miclave", "enclave")]
+    [InlineData("clavesecreta", "autoclave")]
+    [InlineData("nuevaclave", "conclave")]
+    [InlineData("cftoken", "tokenizado")]
+    [InlineData("j_username", "jornada")]
+    [InlineData("ctl00$txtUsuario", "ctl00$ddlCentro")]
+    [InlineData("ctl00$MainContent$txtUsuario", "ctl00$MainContent$ddlTipoUsuario")]
+    [InlineData("user+name", "nombre+centro")]
+    [InlineData("tokenid", "contraste")]
+    [InlineData("accesstokenid", "valor+usuario")]
+    [InlineData("claveEmpresa", "clavel")]
+    [InlineData("pinCentro", "pintura")]
+    public void Los_nombres_de_credencial_se_distinguen_de_los_corrientes(string deCredencial, string corriente)
+    {
+        CredencialesEnUrl.Contiene($"https://portal.test/?{deCredencial}=x").Should().BeTrue(deCredencial);
+        CredencialesEnUrl.Contiene($"https://portal.test/?{corriente}=x").Should().BeFalse(corriente);
+    }
+
+    /// <summary>Un texto que <c>Normalize</c> no admite no puede hacer fallar la validación.</summary>
+    [Fact]
+    public void Un_nombre_con_caracteres_no_validos_no_impide_mirarlo()
+    {
+        CredencialesEnUrl.Contiene("https://portal.test/?\ud800password\uffff=x").Should().BeTrue();
+        CredencialesEnUrl.Contiene("https://portal.test/?\ud800centro\uffff=x").Should().BeFalse();
     }
 
     /// <summary>Cada «25» es una vuelta más de descodificación. Pasado el tope no se sabe qué hay debajo, y se oculta.</summary>
