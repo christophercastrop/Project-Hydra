@@ -52,8 +52,8 @@ public class ObtenerQueHayQueHacerQueryTests
 
     private Task<IReadOnlyList<TareaPorHacerDto>?> Consultar(Guid? conversacionId = null, Guid? gestionId = null) =>
         new ObtenerQueHayQueHacerQueryHandler(
-                _emisor, _comunicaciones, _gestiones, new TenantFijo(), new SoloInboundFijo(false), _invalidador,
-                _sesion, _sesion)
+                _emisor, _comunicaciones, _gestiones, new TenantFijo(), new SoloInboundFijo(false),
+                new LecturaConVisibilidad(_comunicaciones, _invalidador, [], _sesion, _sesion))
             .Handle(new ObtenerQueHayQueHacerQuery(conversacionId, gestionId), CancellationToken.None);
 
     private async Task<IReadOnlyList<TareaPorHacerDto>> DelHilo(ConversacionDetalleDto hilo)
@@ -458,6 +458,7 @@ public class ObtenerQueHayQueHacerQueryTests
         servicios.AddSingleton<ICriterioDeOutbound>(sp => new CriterioDeOutbound(sp));
         servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
         servicios.AddSingleton<IGestionesQueryContext>(_gestiones);
+        servicios.AddSingleton<LecturaConVisibilidad>();
         // Las consultas de origen contestan como si el hilo y la Gestión fueran visibles: el cierre es de GD-21.
         servicios.AddSingleton<IRequestHandler<ObtenerConversacionPorIdQuery, ConversacionDetalleDto?>>(new Origen(_emisor));
         servicios.AddSingleton<IRequestHandler<ObtenerGestionesQuery, ResultadoPaginado<GestionListaDto>>>(new Origen(_emisor));
@@ -499,7 +500,7 @@ public class ObtenerQueHayQueHacerQueryTests
         _comunicaciones.InstantaneasAbiertas.Should().Be(1);
         _emisor.Enviadas.Select(e => e.GetType()).Distinct().Should().HaveCount(5, "control: se componen las cinco consultas");
         _emisor.FueraDeInstantanea.Should().BeEmpty();
-        _invalidador.DentroDeInstantanea.Should().Equal(true);
+        _invalidador.DentroDeInstantanea.Should().Equal([true, true], "se descarta al entrar y al salir, dentro de ella");
         _sesion.Revalidaciones.Should().BeEmpty("sin Sesión Privilegiada seleccionada no hay nada que revalidar");
     }
 
@@ -538,7 +539,7 @@ public class ObtenerQueHayQueHacerQueryTests
 
         tareas.Should().BeNull("la sesión se revocó entre el primer intento y su repetición");
         _sesion.Revalidaciones.Should().Equal(true, true);
-        _invalidador.DentroDeInstantanea.Should().Equal(true, true);
+        _invalidador.DentroDeInstantanea.Should().Equal([true, true, true, true], "al entrar y al salir de cada intento");
     }
 
     [Fact]

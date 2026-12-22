@@ -3,6 +3,7 @@ using System.Data.Common;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
@@ -11,7 +12,9 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
@@ -35,6 +38,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using SesionPrivilegiadaActual = CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual;
 
@@ -52,7 +56,8 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 ///
 /// Las dos pruebas de concurrencia escriben por otra conexión a mitad de la composición: nada de lo confirmado después de
 /// abrir la instantánea puede aparecer en la lista. Y otras escriben antes de preguntar, sobre un contexto que ya había
-/// memoizado o rastreado el estado anterior: ahí decide lo que hay en la base.
+/// memoizado o rastreado el estado anterior: ahí decide lo que hay en la base. Las de <see cref="LecturaConVisibilidad"/>
+/// comprueban además que lo memoizado dentro de la instantánea no queda para la consulta siguiente del mismo ámbito.
 /// </summary>
 public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 {
@@ -227,19 +232,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task La_cartera_revocada_despues_de_memoizarla_ya_no_abre_el_hilo()
     {
-        var gestorCae = Guid.NewGuid();
-        Guid carteraId;
-        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
-        {
-            await using var siembra = ContextoPropietario();
-            var ahora = DateTime.UtcNow;
-            var raiz = AsignacionOperacion.Raiz(_tenantSesion, ServicioCae.Outbound, ahora.AddDays(-2), ahora);
-            var cartera = AsignacionCartera.Interna(raiz, gestorCae, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora);
-            siembra.AsignacionesOperacion.Add(raiz);
-            siembra.AsignacionesCartera.Add(cartera);
-            await siembra.SaveChangesAsync();
-            carteraId = cartera.Id;
-        }
+        var (gestorCae, carteraId) = await SembrarCarteraUniversalAsync();
         var usuario = new CurrentUserServiceFalso(gestorCae, "GestorCae", tenantOrigenId: _tenantSesion);
         await using var runtime = ContextoRuntimeDe(usuario, new SinClienteActivo());
         var alcance = new AlcanceDatosService(
@@ -248,19 +241,89 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         (await PreguntarAsync(runtime, alcance, consulta, invalidador: alcance))
             .Should().NotBeNull("control: con la Asignación de Cartera vigente el hilo es visible");
 
-        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
-        {
-            await using var otra = ContextoPropietario();
-            (await otra.AsignacionesCartera.SingleAsync(c => c.Id == carteraId))
-                .Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
-            await otra.SaveChangesAsync();
-        }
+        await RevocarCarteraAsync(carteraId);
 
         (await PreguntarAsync(runtime, alcance, consulta, invalidador: new SinMemoDeAlcance()))
             .Should().NotBeNull("control: sin descartar la memo, el alcance sigue concediendo el hilo");
         var invalidador = new InvalidadorObservado(runtime, alcance);
         (await PreguntarAsync(runtime, alcance, consulta, invalidador: invalidador)).Should().BeNull();
-        invalidador.Aislamientos.Should().Equal([IsolationLevel.RepeatableRead], "se descarta dentro de la instantánea");
+        invalidador.Aislamientos.Should().Equal(
+            [IsolationLevel.RepeatableRead, IsolationLevel.RepeatableRead], "se descarta al entrar y al salir, dentro de la instantánea");
+    }
+
+    /// <summary>
+    /// La Asignación de Cartera se revoca por otra conexión con la lista a medias. La lista en curso es de la foto anterior;
+    /// la apertura del hilo que viene después, en el mismo ámbito y sin pasar por la pieza, ya no puede usarla. Sin el
+    /// descarte (<paramref name="descarta"/> falso) la memo calculada dentro de la instantánea sigue concediendo el hilo.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_cartera_revocada_durante_la_lista_no_queda_memoizada_para_la_consulta_siguiente(bool descarta)
+    {
+        var (gestorCae, carteraId) = await SembrarCarteraUniversalAsync();
+        var usuario = new CurrentUserServiceFalso(gestorCae, "GestorCae", tenantOrigenId: _tenantSesion);
+        await using var runtime = ContextoRuntimeDe(usuario, new SinClienteActivo());
+        var alcance = new AlcanceDatosService(
+            runtime, usuario, new TenantActualDeLaPeticion(_tenantSesion), new SesionPrivilegiadaAusente());
+        var revocada = false;
+        async Task RevocarUnaVezAsync()
+        {
+            if (revocada) return;
+            revocada = true;
+            await RevocarCarteraAsync(carteraId);
+        }
+
+        var tareas = await PreguntarAsync(
+            runtime, alcance, new(ConversacionId: _propio.ConversacionId), RevocarUnaVezAsync,
+            invalidador: descarta ? alcance : new SinMemoDeAlcance());
+        var hiloDespues = await new EmisorSobrePostgres(runtime, alcance, null)
+            .Send(new ObtenerConversacionPorIdQuery(_propio.ConversacionId));
+
+        revocada.Should().BeTrue("control: la revocación se confirmó con la lista a medias");
+        tareas.Should().NotBeNull("la lista en curso es de la instantánea abierta antes de revocar");
+        if (descarta)
+            hiloDespues.Should().BeNull("lo calculado dentro de la instantánea no decide la consulta siguiente");
+        else
+            hiloDespues.Should().NotBeNull("control: sin descartar al salir, la memo de la instantánea sigue concediendo el hilo");
+    }
+
+    /// <summary>
+    /// El criterio de Outbound tiene su propia memo, que <see cref="IInvalidadorAlcance"/> no toca. El Tenant propietario pasa a
+    /// solo Inbound por otra conexión, antes de la lectura o con ella a medias: antes, la lectura ya lo ve cerrado; a medias, la
+    /// lectura sigue en su foto. En los dos casos la consulta siguiente del mismo ámbito lo ve cerrado.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_criterio_de_Outbound_que_cambia_en_otra_conexion_no_se_decide_con_una_memo(bool antesDeLeer)
+    {
+        await using var runtime = ContextoRuntime();
+        await using var servicios = new ServiceCollection()
+            .AddSingleton<ITenantActual>(new TenantActualDeLaPeticion(_tenantSesion))
+            .AddSingleton<ITenantSoloInbound>(new TenantSoloInboundService(runtime, TimeProvider.System))
+            .BuildServiceProvider();
+        var criterio = new CriterioDeOutbound(servicios);
+        Task<bool> CierraAsync(CancellationToken ct = default) =>
+            criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen, ct);
+        (await CierraAsync()).Should().BeFalse("control: sin Producto Contratado que lo declare, no es solo Inbound");
+        if (antesDeLeer)
+        {
+            await ContratarSoloInboundAsync();
+            (await CierraAsync()).Should().BeFalse("control: la memo sigue contestando lo anterior");
+        }
+        var pieza = new LecturaConVisibilidad(
+            runtime, new SinMemoDeAlcance(), [criterio], new SesionPrivilegiadaAusente(), new CoordenadaSesionPrivilegiadaAusente());
+
+        var dentro = await pieza.EjecutarAsync(async ct =>
+        {
+            var cierra = await CierraAsync(ct);
+            if (!antesDeLeer) await ContratarSoloInboundAsync();
+            return cierra;
+        }, sinAcceso: true, CancellationToken.None);
+
+        dentro.Should().Be(antesDeLeer);
+        (await CierraAsync()).Should().BeTrue("la consulta siguiente del mismo ámbito lee la base");
     }
 
     [Fact]
@@ -373,6 +436,42 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         rastreada.ConfirmadaPorPersona.Should().BeFalse("control: el contexto conserva rastreado el valor anterior");
     }
 
+    /// <summary>Un Gestor CAE del propio Tenant con una Asignación de Cartera vigente sobre todo él.</summary>
+    private async Task<(Guid GestorCaeId, Guid CarteraId)> SembrarCarteraUniversalAsync()
+    {
+        var gestorCae = Guid.NewGuid();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var siembra = ContextoPropietario();
+        var ahora = DateTime.UtcNow;
+        var raiz = AsignacionOperacion.Raiz(_tenantSesion, ServicioCae.Outbound, ahora.AddDays(-2), ahora);
+        var cartera = AsignacionCartera.Interna(raiz, gestorCae, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora);
+        siembra.AsignacionesOperacion.Add(raiz);
+        siembra.AsignacionesCartera.Add(cartera);
+        await siembra.SaveChangesAsync();
+        return (gestorCae, cartera.Id);
+    }
+
+    /// <summary>Por otra conexión, ya confirmado al volver.</summary>
+    private async Task RevocarCarteraAsync(Guid carteraId)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var otra = ContextoPropietario();
+        (await otra.AsignacionesCartera.SingleAsync(c => c.Id == carteraId)).Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+        await otra.SaveChangesAsync();
+    }
+
+    /// <summary>Por otra conexión, ya confirmado al volver: la línea Inbound vigente con la declaración «solo Inbound».</summary>
+    private async Task ContratarSoloInboundAsync()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var otra = ContextoPropietario();
+        var ahora = DateTime.UtcNow;
+        otra.ProductosContratados.Add(ProductoContratado.Contratar(
+            LineaProductoContratado.Inbound, "cus_GD21soloInbound", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
+            ahora.AddDays(-30), ahoraUtc: ahora, declaraSoloInbound: true));
+        await otra.SaveChangesAsync();
+    }
+
     /// <summary>Una Sesión Privilegiada de lectura sobre el Tenant propietario de la sesión, abierta por un Actor de Plataforma.</summary>
     private async Task<(CurrentUserServiceFalso Tecnico, Guid ConcesionId, Guid SesionId)> AbrirSesionPrivilegiadaAsync()
     {
@@ -409,9 +508,10 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         new ObtenerQueHayQueHacerQueryHandler(
                 new EmisorSobrePostgres(contexto, alcance, trasCadaPaginaDeGestiones), contexto, contexto,
                 new TenantActualDeLaPeticion(_tenantSesion), new TenantSoloInboundService(contexto, TimeProvider.System),
-                invalidador ?? new SinMemoDeAlcance(),
-                sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
-                sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente())
+                new LecturaConVisibilidad(
+                    contexto, invalidador ?? new SinMemoDeAlcance(), [],
+                    sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
+                    sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente()))
             .Handle(consulta, CancellationToken.None);
 
     private CaeManagerDbContext ContextoRuntime(params IInterceptor[] interceptores) =>

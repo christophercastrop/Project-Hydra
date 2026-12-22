@@ -5,7 +5,6 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
-using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Domain.Centros;
@@ -31,16 +30,10 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
 ///
 /// <para>
 /// Toda la composición, desde la Gestión pedida hasta la última página de Gestiones, va dentro de una sola instantánea de
-/// lectura (<see cref="IComunicacionesQueryContext.EnInstantaneaDeLecturaEstrictaAsync{T}"/>): la visibilidad comprobada y lo
-/// que se lee después son del mismo momento, y dentro de una transacción ambiente más débil falla cerrado. Las consultas
-/// compuestas leen por el mismo DbContext de la petición y ninguna abre transacción propia ni escribe (la instantánea es de
-/// solo lectura). La estrategia de reintentos repite la composición entera, así que no guarda nada de un intento para el
-/// siguiente.
-/// </para>
-///
-/// <para>
-/// Una Sesión Privilegiada concede la lectura del Tenant objetivo, así que cada intento la revalida contra la base antes de
-/// componer. Con una seleccionada que ya no resuelve (cerrada, vencida o con la concesión revocada) devuelve <c>null</c>.
+/// lectura, por <see cref="LecturaConVisibilidad"/>: la visibilidad comprobada y lo que se lee después son del mismo momento,
+/// con las memorias de permisos descartadas y la Sesión Privilegiada revalidada en cada intento, y dentro de una transacción
+/// ambiente más débil falla cerrado. Las consultas compuestas leen por el mismo DbContext de la petición y ninguna abre
+/// transacción propia ni escribe. Con una Sesión Privilegiada seleccionada que ya no resuelve devuelve <c>null</c>.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
@@ -88,21 +81,13 @@ public record TareaPorHacerDto(
 
 public class ObtenerQueHayQueHacerQueryHandler(
     ISender sender, IComunicacionesQueryContext comunicacionesContext, IGestionesQueryContext gestionesContext,
-    ITenantActual tenantActual, ITenantSoloInbound tenantSoloInbound, IInvalidadorAlcance invalidadorAlcance,
-    ISesionPrivilegiadaActual sesionPrivilegiada, ICoordenadaSesionPrivilegiada coordenadaSesion)
+    ITenantActual tenantActual, ITenantSoloInbound tenantSoloInbound, LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerQueHayQueHacerQuery, IReadOnlyList<TareaPorHacerDto>?>
 {
     private const int GestionesPorPagina = 100;
 
     public Task<IReadOnlyList<TareaPorHacerDto>?> Handle(ObtenerQueHayQueHacerQuery request, CancellationToken cancellationToken) =>
-        comunicacionesContext.EnInstantaneaDeLecturaEstrictaAsync(async dentro =>
-        {
-            // La cartera memoizada antes de abrir la instantánea sería una lectura de otro momento.
-            invalidadorAlcance.Invalidar();
-            // Y la Sesión Privilegiada tiene su propia memo, que Invalidar() no toca: revalidar la deja fresca para el alcance.
-            if (coordenadaSesion.HaySeleccionada && await sesionPrivilegiada.RevalidarAsync(dentro) is null) return null;
-            return await ComponerAsync(request, dentro);
-        }, cancellationToken);
+        lecturaConVisibilidad.EjecutarAsync(dentro => ComponerAsync(request, dentro), sinAcceso: null, cancellationToken);
 
     private async Task<IReadOnlyList<TareaPorHacerDto>?> ComponerAsync(
         ObtenerQueHayQueHacerQuery request, CancellationToken cancellationToken)
