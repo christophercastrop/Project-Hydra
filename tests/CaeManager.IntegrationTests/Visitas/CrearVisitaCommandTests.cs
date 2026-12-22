@@ -307,7 +307,7 @@ public class CrearVisitaCommandTests : IAsyncLifetime
 
     private class PaqueteDocumentalDeMentira : IPaqueteDocumentalVisitaService
     {
-        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default) =>
+        public Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>

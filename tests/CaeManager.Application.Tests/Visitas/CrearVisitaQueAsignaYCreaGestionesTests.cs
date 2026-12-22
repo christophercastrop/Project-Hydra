@@ -73,6 +73,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
     private readonly SugerenciaVisitaCorreoRepositorioFalso _sugerencias = new();
+    private readonly List<DestinoPaqueteVisita> _destinosDelPaquete = [];
 
     private PlanFalso Plan(bool sinSolapadas = false) => new(_asignaciones, _trabajadores.ListaTrabajadores, _tipoFormacion, sinSolapadas);
 
@@ -88,7 +89,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
         return new CrearVisitaCommandHandler(
             _visitas, _visitaTrabajadores, _centros, _trabajadores, _empresas, _sugerencias,
-            _comunicaciones, new PaqueteQueNoEnvia(fallarDespuesDeGuardar),
+            _comunicaciones, new PaqueteQueNoEnvia(_destinosDelPaquete, fallarDespuesDeGuardar),
             fallarDespuesDeGuardar ? new RegistroM9Visitas.EvaluadorQueFalla() : new EvaluadorQueNoSella(),
             new CurrentUserServiceFalso(Guid.NewGuid()),
             fallarDespuesDeGuardar ? new PublicadorQueFalla() : new PublisherFalso(), _unitOfWork,
@@ -366,6 +367,35 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         _gestiones.Gestiones.Should().HaveCount(2).And.OnlyContain(g => g.MensajeOrigenId == mensajeId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_destino_del_paquete_es_el_que_autorizo_el_intento_que_se_confirmo(bool confirmoElPrimero)
+    {
+        // Entre los dos intentos, otra persona reasigna la Conversación a otro Cliente empresarial que quien crea la Visita
+        // también alcanza. Si el primero no se confirmó, el segundo autoriza de nuevo y el destino es el suyo.
+        var otroCliente = Guid.NewGuid();
+        var (conversacion, _, sugerencia) = SembrarSugerencia();
+        _serializacion.AntesDeReintentarTrasConfirmar = () =>
+        {
+            conversacion.AsignarCliente(otroCliente);
+            if (confirmoElPrimero) return;
+            _visitas.Visitas.Clear();
+            _visitaTrabajadores.Agregadas.Clear();
+            _gestiones.Gestiones.Clear();
+        };
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera, otroCliente], centroIdsVisibles: [_centro.Id]);
+
+        var resultado = await Handler(alcance: alcance).Handle(
+            Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        _unitOfWork.VecesGuardado.Should().Be(confirmoElPrimero ? 1 : 2, "control: el segundo intento solo escribe si el primero no se confirmó");
+        _destinosDelPaquete.Should().Equal(new DestinoPaqueteVisita(
+            conversacion.Id, confirmoElPrimero ? _clienteDeMiCartera : otroCliente, EmpresaId: null, ConexionIntegracionId: null));
+    }
+
     [Fact]
     public async Task Los_tres_fallos_posteriores_al_alta_se_registran_con_el_id_de_visita()
     {
@@ -543,10 +573,13 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         public void Invalidar() { }
     }
 
-    private sealed class PaqueteQueNoEnvia(bool fallar = false) : IPaqueteDocumentalVisitaService
+    private sealed class PaqueteQueNoEnvia(List<DestinoPaqueteVisita> destinos, bool fallar = false) : IPaqueteDocumentalVisitaService
     {
-        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default) =>
-            fallar ? throw new InvalidOperationException(RegistroM9Visitas.Correo) : Task.CompletedTask;
+        public Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
+        {
+            destinos.Add(destino);
+            return fallar ? throw new InvalidOperationException(RegistroM9Visitas.Correo) : Task.CompletedTask;
+        }
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);

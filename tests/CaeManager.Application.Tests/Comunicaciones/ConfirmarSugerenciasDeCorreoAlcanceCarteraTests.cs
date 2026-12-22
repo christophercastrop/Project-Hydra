@@ -66,7 +66,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
     }
 
     private EscenarioVisita PrepararVisita(
-        Guid clienteDeLaConversacion, IAlcanceDatosService? alcance = null, IActorAuditoria? actor = null)
+        Guid clienteDeLaConversacion, IAlcanceDatosService? alcance = null, IActorAuditoria? actor = null, Guid? conexionIntegracionId = null)
     {
         var centro = new Centro(_clienteDeMiCartera, Guid.NewGuid(), "Planta norte");
         // S-B-1: Ana es de la Empresa del Centro; Bruno, de otra Empresa del mismo Tenant; Carla, de una
@@ -82,7 +82,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         var empresas = new EmpresasQueryContextFalso();
         empresas.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(subcontrataId, centro.EmpresaId, DateTime.UtcNow));
 
-        var mensaje = SembrarMensajeEnConversacionDe(clienteDeLaConversacion);
+        var mensaje = SembrarMensajeEnConversacionDe(clienteDeLaConversacion, conexionIntegracionId);
         var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, centro.Id, Hoy, null, "Pide visita", 90, 90, 90);
         _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
         var sugerencias = new SugerenciaVisitaCorreoRepositorioFalso();
@@ -187,7 +187,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         e.Sugerencia.Resuelta.Should().BeFalse();
         e.Visitas.Visitas.Single().ConversacionOrigenId.Should().BeNull();
         e.Visitas.Visitas.Single().Origen.Should().Be(OrigenVisita.Manual, "una sugerencia fuera de alcance no cuenta la Visita como «desde correo»");
-        e.Paquetes.Conversaciones.Should().BeEmpty("no se envía el paquete documental a un hilo de otra cartera");
+        e.Paquetes.Destinos.Should().BeEmpty("no se envía el paquete documental a un hilo de otra cartera");
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         var conversacionId = _comunicaciones.ListaConversaciones.Single().Id;
         e.Visitas.Visitas.Single().ConversacionOrigenId.Should().Be(conversacionId);
         e.Visitas.Visitas.Single().Origen.Should().Be(OrigenVisita.Correo);
-        e.Paquetes.Conversaciones.Should().Equal(conversacionId);
+        e.Paquetes.Destinos.Select(d => d.ConversacionId).Should().Equal(conversacionId);
     }
 
     [Fact]
@@ -214,7 +214,20 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
 
         resultado.EsExitoso.Should().BeTrue();
         e.Sugerencia.Resolucion.Should().Be(ResolucionSugerencia.Confirmada);
-        e.Paquetes.Conversaciones.Should().ContainSingle();
+        e.Paquetes.Destinos.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CrearVisita_entrega_al_paquete_el_destino_completo_que_autorizo()
+    {
+        // Con solo el Id de la Conversación, el servicio no puede saber si la reasignaron después de autorizarla.
+        var conexion = Guid.NewGuid();
+        var e = PrepararVisita(_clienteDeMiCartera, conexionIntegracionId: conexion);
+
+        (await e.Handler.Handle(CrearVisitaDesde(e), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        e.Paquetes.Destinos.Should().Equal(new DestinoPaqueteVisita(
+            _comunicaciones.ListaConversaciones.Single().Id, _clienteDeMiCartera, EmpresaId: null, conexion));
     }
 
     // ---- CrearGestionesParaTrabajadorCommand (DetalleSugerenciaGestionCorreoId y MensajeOrigenId)
@@ -386,11 +399,11 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
 
     private sealed class PaqueteQueAnota : IPaqueteDocumentalVisitaService
     {
-        public List<Guid> Conversaciones { get; } = [];
+        public List<DestinoPaqueteVisita> Destinos { get; } = [];
 
-        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default)
+        public Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
         {
-            Conversaciones.Add(conversacionId);
+            Destinos.Add(destino);
             return Task.CompletedTask;
         }
 

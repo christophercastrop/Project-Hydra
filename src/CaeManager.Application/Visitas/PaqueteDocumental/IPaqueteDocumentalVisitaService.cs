@@ -27,21 +27,29 @@ public interface IPaqueteDocumentalVisitaService
     /// falla en cerrado: sin constancia, el paquete no sale.
     ///
     /// <para>
-    /// Se autoriza dos veces, siempre con lo guardado en la base y con el alcance recalculado: antes de armar el zip y justo
-    /// antes de adjuntarlo. La conversación tiene que existir, no haberse vinculado a otra y estar al alcance de quien crea la
-    /// Visita; la segunda vez, además, conservar el Cliente empresarial, la Empresa y la conexión con los que se armó. Si no,
-    /// no se adjunta, no se sigue a la conversación de destino, se elimina el zip y queda un aviso en el log. Que mientras
-    /// tanto entrara otro correo no impide adjuntar.
+    /// Se decide antes de armar el zip y otra vez justo antes de cada intento de adjuntarlo, siempre con lo guardado en la
+    /// base y con el alcance recalculado. La conversación tiene que existir, no haberse vinculado a otra, estar al alcance de
+    /// quien crea la Visita y conservar el Cliente empresarial, la Empresa y la conexión de <paramref name="destino"/>, aunque
+    /// quien crea la Visita alcance también los nuevos. Si no, no se arma o no se adjunta, no se sigue a la conversación a la
+    /// que se vinculó, se elimina el zip si ya existía y queda un aviso en el log. Que mientras tanto entrara otro correo no
+    /// impide adjuntar.
     /// </para>
     ///
     /// <para>
     /// Guarda aquí, y no quien llama, para poder eliminar el zip si el guardado falla. Un choque con otra escritura en ese
-    /// guardado se detecta por la versión: se vuelve a autorizar y se reintenta una vez. Si choca de nuevo sale como
-    /// excepción, y quien llama decide que no deshaga la Visita. Lo que no cambia la versión de la conversación (que se cierre
-    /// la Asignación de Cartera, o que se vincule una ya cerrada) no se detecta entre la última decisión y el guardado.
+    /// guardado se detecta por la versión, que se compara siempre, sea cual sea la fecha del último mensaje
+    /// (<c>Conversacion.AgregarMensajeComparandoVersion</c>): se vuelve a decidir y se reintenta una vez. Si choca de nuevo sale
+    /// como excepción, y quien llama decide que no deshaga la Visita. Lo que no cambia la versión de la conversación (que se
+    /// cierre la Asignación de Cartera, o que se vincule una ya cerrada) no se detecta entre la última decisión y el guardado.
     /// </para>
     /// </summary>
-    Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default);
+    /// <param name="visitaId">La Visita, ya guardada.</param>
+    /// <param name="destino">
+    /// El destino que quien llama autorizó al crear la Visita, tomado de la misma lectura con la que lo autorizó. Leerlo de
+    /// nuevo para llamar aquí anularía la comparación: una reasignación hecha entre medias pasaría por autorizada.
+    /// </param>
+    /// <param name="cancellationToken">El de la petición.</param>
+    Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Construye el zip con la misma selección que <see cref="GenerarYEnviarAsync"/>

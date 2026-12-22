@@ -38,17 +38,17 @@ public class PaqueteDocumentalVisitaService(
     // escribió ninguna persona, y el hilo debe dejarlo claro.
     private const string RemitenteAutomaticoEmail = "talveg-automatico@sistema.local";
 
+    private const string CambioDeDestino = "cambió de Cliente empresarial, de Empresa o de conexión desde que se autorizó";
 
     private record TrabajadorNombreDto(string Nombre, string Apellidos);
 
     /// <inheritdoc/>
-    public async Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default)
+    public async Task GenerarYEnviarAsync(Guid visitaId, DestinoPaqueteVisita destino, CancellationToken cancellationToken = default)
     {
         // Antes de armar nada: armar el paquete registra accesos a documentos sensibles.
-        var (autorizada, rechazo) = await DecidirConLoGuardadoAsync(conversacionId, cancellationToken);
-        if (autorizada is null)
+        if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
         {
-            AvisarSinAdjuntar(visitaId, conversacionId, rechazo);
+            AvisarSinAdjuntar(visitaId, destino.ConversacionId, rechazo);
             return;
         }
 
@@ -59,8 +59,8 @@ public class PaqueteDocumentalVisitaService(
         var archivoUrlZip = await almacenamiento.GuardarAsync(flujoZip, paquete.NombreArchivo, cancellationToken);
 
         // Un correo que entra en el propio guardado choca con él: se vuelve a leer, a decidir y a guardar, una sola vez.
-        if (!await AdjuntarAsync(visitaId, conversacionId, autorizada, paquete, archivoUrlZip, reintentarSiChoca: true, cancellationToken))
-            await AdjuntarAsync(visitaId, conversacionId, autorizada, paquete, archivoUrlZip, reintentarSiChoca: false, cancellationToken);
+        if (!await AdjuntarAsync(visitaId, destino, paquete, archivoUrlZip, reintentarSiChoca: true, cancellationToken))
+            await AdjuntarAsync(visitaId, destino, paquete, archivoUrlZip, reintentarSiChoca: false, cancellationToken);
     }
 
     /// <summary>
@@ -68,14 +68,14 @@ public class PaqueteDocumentalVisitaService(
     /// el guardado chocó con otra escritura, no consta y <paramref name="reintentarSiChoca"/>: el zip se conserva para el reintento.
     /// </summary>
     private async Task<bool> AdjuntarAsync(
-        Guid visitaId, Guid conversacionId, AnclaGuardadaConversacion autorizada, PaqueteDocumentalZip paquete,
-        string archivoUrlZip, bool reintentarSiChoca, CancellationToken cancellationToken)
+        Guid visitaId, DestinoPaqueteVisita destino, PaqueteDocumentalZip paquete, string archivoUrlZip,
+        bool reintentarSiChoca, CancellationToken cancellationToken)
     {
         Conversacion? conversacion;
         string rechazo;
         try
         {
-            (conversacion, rechazo) = await ReleerSiSigueSiendoLaAutorizadaAsync(conversacionId, autorizada, cancellationToken);
+            (conversacion, rechazo) = await ReleerSiSigueSiendoLaAutorizadaAsync(destino, cancellationToken);
         }
         catch
         {
@@ -85,7 +85,7 @@ public class PaqueteDocumentalVisitaService(
 
         if (conversacion is null)
         {
-            AvisarSinAdjuntar(visitaId, conversacionId, rechazo);
+            AvisarSinAdjuntar(visitaId, destino.ConversacionId, rechazo);
             await EliminarZipAsync(visitaId, archivoUrlZip);
             return true;
         }
@@ -96,7 +96,9 @@ public class PaqueteDocumentalVisitaService(
             del {paquete.FechaInicio:dd/MM/yyyy} al {paquete.FechaFin:dd/MM/yyyy} ({paquete.Documentos.Count} documento(s)).</p>
             """;
 
-        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteAutomaticoEmail, cuerpo);
+        // Comparando la versión: si alguien reasigna la Conversación después de decidir, el guardado tiene que chocar.
+        var mensaje = conversacion.AgregarMensajeComparandoVersion(
+            DireccionMensaje.Saliente, conversacion.Canal, RemitenteAutomaticoEmail, cuerpo);
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
 
         try
@@ -119,52 +121,46 @@ public class PaqueteDocumentalVisitaService(
 
     /// <summary>
     /// ¿Se le puede adjuntar el paquete a esta Conversación? Se decide con lo guardado en la base y con el alcance
-    /// recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra y la alcanza quien crea la
-    /// Visita. Con cambios sin guardar no se decide: lo cargado no sería lo guardado. Devuelve el ancla, o el motivo.
+    /// recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la Visita y
+    /// conserva el Cliente empresarial, la Empresa y la conexión que se autorizaron, aunque alcance también los nuevos. Con
+    /// cambios sin guardar no se decide: lo cargado no sería lo guardado. Devuelve el motivo para no adjuntar, o null.
     /// </summary>
-    private async Task<(AnclaGuardadaConversacion? Ancla, string Rechazo)> DecidirConLoGuardadoAsync(
-        Guid conversacionId, CancellationToken cancellationToken)
+    private async Task<string?> MotivoParaNoAdjuntarAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken)
     {
-        if (conversacionRepositorio.TieneCambiosPendientes(conversacionId))
-            return (null, "tiene cambios sin guardar");
+        if (conversacionRepositorio.TieneCambiosPendientes(destino.ConversacionId))
+            return "tiene cambios sin guardar";
 
         memorias.Descartar();
         using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
 
-        var guardada = await conversacionRepositorio.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
+        var guardada = await conversacionRepositorio.ObtenerAnclaGuardadaAsync(destino.ConversacionId, cancellationToken);
         if (guardada is null)
-            return (null, "no existe");
+            return "no existe";
         if (guardada.Absorbida)
-            return (null, "se vinculó a otra");
-        return await alcanceDatos.ConversacionVisibleAsync(
-            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
-            ? (guardada, string.Empty)
-            : (null, "está fuera del alcance de quien crea la Visita");
+            return "se vinculó a otra";
+        if (!await alcanceDatos.ConversacionVisibleAsync(
+                guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken))
+            return "está fuera del alcance de quien crea la Visita";
+        return destino.CoincideCon(guardada) ? null : CambioDeDestino;
     }
 
     /// <summary>
     /// La Conversación releída de la base, si todavía se le puede adjuntar el paquete que se armó para
-    /// <paramref name="autorizada"/>. El Cliente empresarial, la Empresa y la conexión tienen que ser los mismos, aunque quien
-    /// crea la Visita alcance también los nuevos: el paquete se armó para los primeros. La versión no se compara: que haya
-    /// entrado otro correo no impide adjuntar. El ancla se lee después que la Conversación porque vincular una ya cerrada no
-    /// le cambia la versión y el guardado no lo detectaría.
+    /// <paramref name="destino"/>. La versión no se compara aquí: que haya entrado otro correo no impide adjuntar. El ancla se
+    /// lee después que la Conversación porque vincular una ya cerrada no le cambia la versión y el guardado no lo detectaría;
+    /// la instancia releída se compara también, porque es la que se guarda.
     /// </summary>
     private async Task<(Conversacion? Conversacion, string Rechazo)> ReleerSiSigueSiendoLaAutorizadaAsync(
-        Guid conversacionId, AnclaGuardadaConversacion autorizada, CancellationToken cancellationToken)
+        DestinoPaqueteVisita destino, CancellationToken cancellationToken)
     {
-        var conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
+        var conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(destino.ConversacionId, cancellationToken);
         if (conversacion is null)
             return (null, "no existe");
 
-        var (guardada, rechazo) = await DecidirConLoGuardadoAsync(conversacionId, cancellationToken);
-        if (guardada is null)
+        if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
             return (null, rechazo);
 
-        var destino = (autorizada.ClienteEmpresarialId, autorizada.EmpresaId, autorizada.ConexionIntegracionId);
-        return destino == (guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId)
-               && destino == (conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId)
-            ? (conversacion, string.Empty)
-            : (null, "cambió de Cliente empresarial, de Empresa o de conexión mientras se armaba");
+        return DestinoPaqueteVisita.De(conversacion) == destino ? (conversacion, string.Empty) : (null, CambioDeDestino);
     }
 
     private void AvisarSinAdjuntar(Guid visitaId, Guid conversacionId, string motivo) =>

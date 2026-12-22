@@ -970,11 +970,35 @@ public class PaqueteDocumentalVisitaServiceTests
             tieneAccesoTotal: false, clienteIdsVisibles: [ClienteEmpresarial], empresaIdsVisibles: [empresaId], empresaIdsParaGestion: [empresaId]));
         _conversaciones.AlReleer = _ => deEmpresa.AsignarCliente(ClienteEmpresarial);
 
-        await GenerarAsync();
+        await GenerarAsync(DestinoPaqueteVisita.De(deEmpresa));
 
         ComprobarQueNoSeAdjunto("cambió de Cliente empresarial");
         deEmpresa.Mensajes.Should().BeEmpty();
         _registro.Registrados.Should().ContainSingle("control: con la Empresa se autorizó y se armó");
+    }
+
+    public enum ParteDelDestino { ClienteEmpresarial, Empresa, Conexion }
+
+    [Theory]
+    [InlineData(ParteDelDestino.ClienteEmpresarial)]
+    [InlineData(ParteDelDestino.Empresa)]
+    [InlineData(ParteDelDestino.Conexion)]
+    public async Task Si_lo_guardado_no_es_el_destino_autorizado_ni_se_arma_aunque_sea_visible(ParteDelDestino cambiada)
+    {
+        // Lo guardado lo alcanza quien crea la Visita, pero no es a quien se autorizó enviar el paquete.
+        SembrarDocumento();
+        var guardado = DestinoPaqueteVisita.De(_conversacion);
+        var autorizado = cambiada switch
+        {
+            ParteDelDestino.ClienteEmpresarial => guardado with { ClienteEmpresarialId = Guid.NewGuid() },
+            ParteDelDestino.Empresa => guardado with { EmpresaId = Guid.NewGuid() },
+            _ => guardado with { ConexionIntegracionId = Guid.NewGuid() },
+        };
+
+        await GenerarAsync(autorizado);
+
+        ComprobarQueNoSeAdjunto("desde que se autorizó");
+        _registro.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
     }
 
     [Fact]
@@ -1004,6 +1028,21 @@ public class PaqueteDocumentalVisitaServiceTests
 
         _almacenamiento.ArchivosGuardados.Should().Be(archivos);
         _descarte.Veces.Should().Be(1, "el mensaje no puede quedar pendiente para otro guardado del circuito");
+    }
+
+    [Fact]
+    public async Task Si_el_guardado_choca_pero_su_mensaje_ya_consta_no_se_reintenta_y_se_conserva_el_zip()
+    {
+        // Un choque se reintenta, salvo que el Mensaje conste: el segundo intento lo enviaría dos veces.
+        SembrarDocumento();
+        _unitOfWork.ExcepcionAlGuardar = new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException();
+        _descarte.AlDescartar = () => _comunicaciones.ListaMensajes.AddRange(_conversacion.Mensajes);
+
+        await ((Func<Task>)GenerarAsync).Should().ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException>();
+
+        _unitOfWork.TokensDeGuardado.Should().ContainSingle("un solo intento de guardar");
+        _almacenamiento.ArchivosGuardados.Should().Be(2, "el documento de origen y el zip que ese mensaje necesita");
+        _descarte.Veces.Should().Be(1);
     }
 
     [Fact]
@@ -1081,7 +1120,9 @@ public class PaqueteDocumentalVisitaServiceTests
         _conversacion.Mensajes.Should().ContainSingle().Which.CuerpoHtml
             .Should().Contain($"<strong>{codificado}</strong>").And.NotContain("<script>");
     }
-    private Task GenerarAsync() => CrearServicio().GenerarYEnviarAsync(_visita.Id, _conversacion.Id);
+    private Task GenerarAsync() => GenerarAsync(DestinoPaqueteVisita.De(_conversacion));
+
+    private Task GenerarAsync(DestinoPaqueteVisita destino) => CrearServicio().GenerarYEnviarAsync(_visita.Id, destino);
 
     /// <summary>Nombre de entrada → contenido del archivo original, para saber QUÉ copia viajó.</summary>
     private Dictionary<string, string> LeerZip()
