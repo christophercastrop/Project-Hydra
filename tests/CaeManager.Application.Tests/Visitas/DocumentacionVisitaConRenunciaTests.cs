@@ -108,6 +108,19 @@ public class DocumentacionVisitaConRenunciaTests
     }
 
     [Fact]
+    public async Task Con_varios_documentos_que_vencen_antes_manda_el_que_mas_dura()
+    {
+        foreach (var vence in new[] { 1, 2 })
+            _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(
+                _trabajador.Id, _tipo.Id, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(vence))));
+
+        var items = await DocumentosDelTrabajador();
+
+        items.Should().HaveCount(2).And.OnlyContain(i =>
+            i.Cobertura == CoberturaDeVisita.VenceAntes && i.VencimientoEnElCentro == Hoy.AddDays(2));
+    }
+
+    [Fact]
     public async Task Sin_fecha_confirmada_la_cobertura_no_se_sabe_salvo_que_otro_documento_cubra()
     {
         _documentos.ListaDocumentos.Add(Domain.Documentos.Documento.DeTrabajador(_trabajador.Id, _tipo.Id, Hoy, VigenciaDocumento.SinConfirmar));

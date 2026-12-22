@@ -36,11 +36,19 @@ public class ObtenerQueHayQueHacerQueryTests
     private static readonly DateTime Ayer = DateTime.UtcNow.AddDays(-1);
 
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
-    private readonly Emisor _emisor = new();
+    private readonly Emisor _emisor;
     private readonly GestionesEnMemoria _gestiones = new();
+    private readonly Invalidador _invalidador;
+
+    public ObtenerQueHayQueHacerQueryTests()
+    {
+        _emisor = new Emisor(_comunicaciones);
+        _invalidador = new Invalidador(_comunicaciones);
+    }
 
     private Task<IReadOnlyList<TareaPorHacerDto>?> Consultar(Guid? conversacionId = null, Guid? gestionId = null) =>
-        new ObtenerQueHayQueHacerQueryHandler(_emisor, _comunicaciones, _gestiones)
+        new ObtenerQueHayQueHacerQueryHandler(
+                _emisor, _comunicaciones, _gestiones, new TenantFijo(), new SoloInboundFijo(false), _invalidador)
             .Handle(new ObtenerQueHayQueHacerQuery(conversacionId, gestionId), CancellationToken.None);
 
     private async Task<IReadOnlyList<TareaPorHacerDto>> DelHilo(ConversacionDetalleDto hilo)
@@ -77,6 +85,10 @@ public class ObtenerQueHayQueHacerQueryTests
 
     private static CanalGestionResumenDto CanalCorreo() => new(
         Guid.NewGuid(), TipoCanalGestion.Email, "Acceso", true, null, null, null, "acceso@ejemplo.test", "Marta",
+        null, false, Guid.NewGuid());
+
+    private static CanalGestionResumenDto CanalPlataforma(string? plataforma, bool principal) => new(
+        Guid.NewGuid(), TipoCanalGestion.Plataforma, "Gestión general", principal, Guid.NewGuid(), plataforma, null, null, null,
         null, false, Guid.NewGuid());
 
     [Fact]
@@ -264,7 +276,8 @@ public class ObtenerQueHayQueHacerQueryTests
         var tareas = await DelHilo(Hilo([
             Mensaje(DireccionMensaje.Entrante, visita: completa, gestiones: [item]),
             Mensaje(DireccionMensaje.Entrante, 1, visita: sinCentro, gestiones: [item with { Id = Guid.NewGuid() }]),
-            Mensaje(DireccionMensaje.Entrante, 2, gestiones: [item with { TrabajadorId = Guid.NewGuid() }], soloRepeticiones: true)],
+            Mensaje(DireccionMensaje.Entrante, 2,
+                gestiones: [item with { TrabajadorId = Guid.NewGuid(), EsRepeticionSinConfirmar = true }], soloRepeticiones: true)],
             EstadoConversacion.Resuelta));
 
         tareas.Select(t => t.Tipo).Should().Equal(
@@ -310,9 +323,11 @@ public class ObtenerQueHayQueHacerQueryTests
 
         (await Consultar(gestionId: gestion.Id)).Should().BeNull();
 
-        // Competidora visible: preguntar por la de fuera de cartera no puede apoyarse en que se vea otra.
-        var deOtroCentro = new Gestion(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), mensajeOrigenId: null);
-        _gestiones.Lista.Add(deOtroCentro);
+        // Competidora visible: preguntar por la de fuera de cartera no puede apoyarse en que se vea otra. Sus entidades
+        // existen, así que solo la cartera de Centros la puede excluir.
+        var deOtroCentro = mundo.CrearDeOtroCentro();
+        _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: null);
+        (await Consultar(gestionId: deOtroCentro.Id)).Should().NotBeNull("control: con acceso a los dos Centros, se abre");
         _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: [mundo.Centro.Id]);
 
         (await Consultar(gestionId: gestion.Id)).Should().NotBeNull("control: esta sí está en cartera");
@@ -332,7 +347,7 @@ public class ObtenerQueHayQueHacerQueryTests
         var tareas = await Consultar(gestionId: gestion.Id);
 
         tareas!.Select(t => t.Tipo).Should().Equal(
-            TipoTareaPorHacer.AveriguarAccesoAlCentro, TipoTareaPorHacer.CompletarGestion);
+            [TipoTareaPorHacer.CompletarGestion], "sin Visita, el Centro sin canal no da una tarea de averiguar el acceso");
         tareas.Should().OnlyContain(t => t.Fuente.Origen == OrigenTareaPorHacer.Gestion && t.Fuente.Id == gestion.Id);
 
         gestion.Completar(DateTime.UtcNow);
@@ -359,7 +374,7 @@ public class ObtenerQueHayQueHacerQueryTests
 
         desdeGestion.Should().BeEquivalentTo(desdeHilo, o => o.WithStrictOrdering());
         desdeGestion!.Select(t => t.Tipo).Should().Equal(
-            TipoTareaPorHacer.ContestarMensaje, TipoTareaPorHacer.AveriguarAccesoAlCentro, TipoTareaPorHacer.CompletarGestion);
+            TipoTareaPorHacer.ContestarMensaje, TipoTareaPorHacer.CompletarGestion);
         desdeGestion!.Where(t => t.Tipo == TipoTareaPorHacer.CompletarGestion).Should().ContainSingle()
             .Which.Fuente.Id.Should().Be(gestion.Id);
     }
@@ -414,9 +429,11 @@ public class ObtenerQueHayQueHacerQueryTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Por_el_pipeline_el_Tenant_solo_Inbound_no_tiene_lista(bool soloInbound)
+    [InlineData(false, PapelActivo.TenantDeOrigen)]
+    [InlineData(true, PapelActivo.TenantDeOrigen)]
+    [InlineData(false, PapelActivo.SinPapel)]
+    [InlineData(true, PapelActivo.SinPapel)]
+    public async Task Por_el_pipeline_el_Tenant_solo_Inbound_no_tiene_lista(bool soloInbound, PapelActivo papel)
     {
         var (conversacion, mensaje) = SembrarConversacion(empresaId: Guid.NewGuid());
         var mundo = new MundoGestiones(_gestiones);
@@ -427,7 +444,8 @@ public class ObtenerQueHayQueHacerQueryTests
         var servicios = new ServiceCollection();
         servicios.AddMediatR(c => c.RegisterServicesFromAssemblyContaining<ObtenerQueHayQueHacerQuery>());
         servicios.AddTransient(typeof(IPipelineBehavior<,>), typeof(GuardaPorServicioBehavior<,>));
-        servicios.AddSingleton<ICurrentUserService>(new UsuarioDelTenantDeOrigen());
+        servicios.AddSingleton<ICurrentUserService>(new UsuarioConPapel(papel));
+        servicios.AddSingleton<IInvalidadorAlcance>(_invalidador);
         servicios.AddSingleton<ITenantActual>(new TenantFijo());
         servicios.AddSingleton<ITenantSoloInbound>(new SoloInboundFijo(soloInbound));
         servicios.AddSingleton<ICriterioDeOutbound>(sp => new CriterioDeOutbound(sp));
@@ -457,6 +475,164 @@ public class ObtenerQueHayQueHacerQueryTests
         }
     }
 
+    [Fact]
+    public async Task Toda_la_composicion_va_en_una_sola_instantanea_con_la_cartera_descartada_dentro()
+    {
+        var (conversacion, mensaje) = SembrarConversacion(empresaId: Guid.NewGuid());
+        var mundo = new MundoGestiones(_gestiones);
+        var gestion = mundo.Crear(mensaje.Id);
+        _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: null);
+        _emisor.Intencion = IntencionDeEntrar();
+        _emisor.Documentacion = _ => Documentacion(Guid.NewGuid(), (Guid.NewGuid(), CoberturaDeVisita.Falta));
+        _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante) with { Id = mensaje.Id }],
+            visitas: [Visita(mundo.Centro.Id)]) with { Id = conversacion.Id };
+
+        await Consultar(gestionId: gestion.Id);
+
+        _comunicaciones.InstantaneasAbiertas.Should().Be(1);
+        _emisor.Enviadas.Select(e => e.GetType()).Distinct().Should().HaveCount(5, "control: se componen las cinco consultas");
+        _emisor.FueraDeInstantanea.Should().BeEmpty();
+        _invalidador.DentroDeInstantanea.Should().Equal(true);
+    }
+
+    [Fact]
+    public async Task En_un_mensaje_mixto_lo_ya_reclamado_no_se_vuelve_a_pedir()
+    {
+        var (trabajador, tipo) = (Guid.NewGuid(), Guid.NewGuid());
+        var repetida = new SugerenciaGestionDetalleDto(
+            Guid.NewGuid(), trabajador, null, tipo, null, "", 90, 90, 90, EsRepeticionSinConfirmar: true);
+        var nueva = repetida with { Id = Guid.NewGuid(), TipoDocumentoId = Guid.NewGuid(), EsRepeticionSinConfirmar = false };
+        // La misma pareja, sin ser repetición en un mensaje posterior: se descarta antes de fundir, así que sale esta.
+        var confirmada = repetida with { Id = Guid.NewGuid(), EsRepeticionSinConfirmar = false };
+        var posterior = Mensaje(DireccionMensaje.Entrante, 1, gestiones: [confirmada]);
+
+        var tareas = await DelHilo(Hilo(
+            [Mensaje(DireccionMensaje.Entrante, gestiones: [repetida, nueva]), posterior], EstadoConversacion.Resuelta));
+
+        tareas.Select(t => (t.TipoDocumentoId, t.Fuente.Id == posterior.Id)).Should().Equal(
+            (nueva.TipoDocumentoId, false), (tipo, true));
+    }
+
+    [Fact]
+    public async Task La_repeticion_no_se_ofrece_aunque_lo_nuevo_del_mensaje_quede_fuera_de_cartera()
+    {
+        var (conversacion, mensaje) = SembrarConversacion(empresaId: Guid.NewGuid());
+        var (propio, ajeno) = (Guid.NewGuid(), Guid.NewGuid());
+        var sugerencia = new SugerenciaGestionCorreo(mensaje.Id, "Piden dos documentos", 90);
+        var repetido = new DetalleSugerenciaGestionCorreo(sugerencia.Id, propio, Guid.NewGuid(), 90, 90);
+        var nuevo = new DetalleSugerenciaGestionCorreo(sugerencia.Id, ajeno, Guid.NewGuid(), 90, 90);
+        _comunicaciones.ListaSugerenciasGestionCorreo.Add(sugerencia);
+        _comunicaciones.ListaDetallesSugerenciaGestionCorreo.AddRange([repetido, nuevo]);
+        _comunicaciones.ListaClasificacionesRuidoDetalleGestion.Add(new ClasificacionRuidoDetalleGestion(repetido.Id, Guid.NewGuid()));
+        Task<IReadOnlyList<TareaPorHacerDto>?> Propuestas(params Guid[] trabajadores)
+        {
+            _emisor.DetalleReal = DetalleReal([conversacion.EmpresaId!.Value], trabajadores);
+            return Consultar(conversacion.Id);
+        }
+
+        (await Propuestas(propio, ajeno))!.Where(t => t.Tipo == TipoTareaPorHacer.RevisarGestionPropuesta)
+            .Select(t => t.TrabajadorId).Should().Equal(ajeno);
+        (await Propuestas(propio))!.Should().NotContain(t => t.Tipo == TipoTareaPorHacer.RevisarGestionPropuesta);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_la_misma_fecha_el_ultimo_mensaje_lo_decide_el_Id_y_no_el_orden_de_lectura(bool respuestaConElMayorId)
+    {
+        var empresaId = Guid.NewGuid();
+        var (conversacion, entrante) = SembrarConversacion(empresaId);
+        var saliente = new Mensaje(
+            conversacion.Id, DireccionMensaje.Saliente, CanalConversacion.Correo, "cae@ejemplo.test", "<p>Voy</p>", Ayer);
+        var (menor, mayor) = (Guid.Parse("00000000-0000-0000-0000-000000000001"), Guid.Parse("f0000000-0000-0000-0000-000000000000"));
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.Id))!.SetValue(entrante, respuestaConElMayorId ? menor : mayor);
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.Id))!.SetValue(saliente, respuestaConElMayorId ? mayor : menor);
+        _emisor.DetalleReal = DetalleReal([empresaId]);
+
+        foreach (var orden in new[] { new[] { entrante, saliente }, [saliente, entrante] })
+        {
+            _comunicaciones.ListaMensajes.Clear();
+            _comunicaciones.ListaMensajes.AddRange(orden);
+
+            (await Consultar(conversacion.Id))!.Any(t => t.Tipo == TipoTareaPorHacer.ContestarMensaje)
+                .Should().Be(!respuestaConElMayorId);
+        }
+    }
+
+    [Fact]
+    public async Task El_destino_es_el_del_canal_principal_y_nunca_la_etiqueta_de_proposito()
+    {
+        var hilo = Hilo([], visitas: [Visita(Guid.NewGuid())]);
+        _emisor.Documentacion = _ => Documentacion(Guid.NewGuid(), (Guid.NewGuid(), CoberturaDeVisita.Falta));
+
+        _emisor.Canales = [CanalPlataforma(plataforma: null, principal: true)];
+        var sinResolver = await DelHilo(hilo);
+        _emisor.Canales = [CanalCorreo() with { EsPrincipal = false }];
+        var soloSecundario = await DelHilo(hilo);
+        _emisor.Canales = [CanalCorreo() with { EsPrincipal = false }, CanalPlataforma("Plataforma Demo", principal: true)];
+        var conPrincipal = await DelHilo(hilo);
+
+        foreach (var tareas in new[] { sinResolver, soloSecundario })
+        {
+            tareas.Select(t => t.Tipo).Should().Equal(
+                TipoTareaPorHacer.AveriguarAccesoAlCentro, TipoTareaPorHacer.PedirDocumento);
+            tareas.Should().OnlyContain(t => t.Acceso == null);
+        }
+        conPrincipal.Should().ContainSingle().Which.Acceso!.Destino.Should().Be("Plataforma Demo");
+    }
+
+    [Fact]
+    public async Task Sin_Visita_en_curso_o_futura_una_Gestion_no_pide_averiguar_como_se_entra()
+    {
+        var (conversacion, mensaje) = SembrarConversacion(empresaId: Guid.NewGuid());
+        var mundo = new MundoGestiones(_gestiones);
+        mundo.Crear(mensaje.Id);
+        _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: null);
+        _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante) with { Id = mensaje.Id }],
+            EstadoConversacion.Resuelta, [Visita(mundo.Centro.Id, -5)]) with { Id = conversacion.Id };
+
+        var tareas = await Consultar(conversacion.Id);
+
+        tareas!.Select(t => t.Tipo).Should().Equal(TipoTareaPorHacer.CompletarGestion);
+    }
+
+    [Theory]
+    [InlineData(EstadoConversacion.Resuelta)]
+    [InlineData(EstadoConversacion.Cerrada)]
+    public async Task En_un_hilo_terminado_no_se_pide_anotar_la_Visita(EstadoConversacion estado)
+    {
+        _emisor.Intencion = IntencionDeEntrar();
+
+        (await DelHilo(Hilo([Mensaje(DireccionMensaje.Entrante)], estado))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_un_Trabajador_que_ya_no_se_lee_hay_que_averiguar_quien_entra()
+    {
+        _emisor.Documentacion = _ => Documentacion(Guid.NewGuid()) with { TrabajadoresNoEncontrados = 1 };
+        _emisor.Canales = [CanalCorreo()];
+
+        (await DelHilo(Hilo([], visitas: [Visita(Guid.NewGuid())])))
+            .Select(t => t.Tipo).Should().Equal(TipoTareaPorHacer.AveriguarQuienEntra);
+    }
+
+    [Fact]
+    public async Task Los_requisitos_de_la_Empresa_gestionada_tambien_son_tareas_sin_Trabajador()
+    {
+        var tipo = Guid.NewGuid();
+        _emisor.Documentacion = _ => Documentacion(Guid.NewGuid()) with
+        {
+            Empresa = new SeccionDocumentacionDto(EstadoDocumento.Faltante, [Documento(tipo, CoberturaDeVisita.Falta, null)])
+        };
+        _emisor.Canales = [CanalCorreo()];
+
+        var tareas = await DelHilo(Hilo([], visitas: [Visita(Guid.NewGuid())]));
+
+        var tarea = tareas.Should().ContainSingle().Subject;
+        (tarea.Tipo, tarea.TipoDocumentoId, tarea.TrabajadorId, tarea.TrabajadorNombre)
+            .Should().Be((TipoTareaPorHacer.PedirDocumento, tipo, (Guid?)null, (string?)null));
+    }
+
     private (Conversacion, Mensaje) SembrarConversacion(Guid empresaId)
     {
         var conversacion = new Conversacion("Acceso", empresaId: empresaId);
@@ -467,10 +643,12 @@ public class ObtenerQueHayQueHacerQueryTests
         return (conversacion, mensaje);
     }
 
-    private ObtenerConversacionPorIdQueryHandler DetalleReal(IReadOnlyList<Guid> empresaIdsParaGestion)
+    private ObtenerConversacionPorIdQueryHandler DetalleReal(
+        IReadOnlyList<Guid> empresaIdsParaGestion, IReadOnlyList<Guid>? trabajadorIds = null)
     {
         var alcance = new AlcanceDatosServiceFalso(
-            tieneAccesoTotal: false, clienteIdsVisibles: [], centroIdsVisibles: [], empresaIdsParaGestion: empresaIdsParaGestion);
+            tieneAccesoTotal: false, clienteIdsVisibles: [], centroIdsVisibles: [], empresaIdsParaGestion: empresaIdsParaGestion,
+            trabajadorIdsVisibles: trabajadorIds ?? []);
         return new ObtenerConversacionPorIdQueryHandler(
             new CentrosQueryContextFalso(), _comunicaciones, new TrabajadoresQueryContextFalso(),
             new TiposDocumentoQueryContextFalso(), new SinVisitas(),
@@ -487,6 +665,14 @@ public class ObtenerQueHayQueHacerQueryTests
             orden: 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
 
         public Centro Centro { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "Nave Norte");
+        private readonly Centro _otroCentro = new(Guid.NewGuid(), Guid.NewGuid(), "Nave Sur");
+
+        public Gestion CrearDeOtroCentro()
+        {
+            var gestion = new Gestion(_trabajador.Id, _otroCentro.Id, _tipo.Id, mensajeOrigenId: null);
+            almacen.Lista.Add(gestion);
+            return gestion;
+        }
 
         public Gestion Crear(Guid? mensajeOrigenId = null, DateTime? creadaEnUtc = null)
         {
@@ -500,7 +686,7 @@ public class ObtenerQueHayQueHacerQueryTests
         public ObtenerGestionesQueryHandler Handler(IReadOnlyList<Guid>? centroIdsVisibles) => new(
             almacen,
             new TrabajadoresQueryContextFalso { ListaTrabajadores = { _trabajador } },
-            new CentrosQueryContextFalso { ListaCentros = { Centro } },
+            new CentrosQueryContextFalso { ListaCentros = { Centro, _otroCentro } },
             new TiposDocumentoQueryContextFalso { ListaTiposDocumento = { _tipo } },
             new AlcanceDatosServiceFalso(tieneAccesoTotal: centroIdsVisibles is null, centroIdsVisibles: centroIdsVisibles));
     }
@@ -529,14 +715,15 @@ public class ObtenerQueHayQueHacerQueryTests
             emisor.Send(request, cancellationToken);
     }
 
-    private sealed class UsuarioDelTenantDeOrigen : ICurrentUserService
+    /// <summary><see cref="PapelActivo.SinPapel"/> es el de una Sesión Privilegiada.</summary>
+    private sealed class UsuarioConPapel(PapelActivo papel) : ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(false);
-        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.TenantDeOrigen);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
     private sealed class TenantFijo : ITenantActual
@@ -562,9 +749,16 @@ public class ObtenerQueHayQueHacerQueryTests
         public string Sanear(string? html) => html ?? string.Empty;
     }
 
-    /// <summary>Sustituye las consultas de origen; con un handler real puesto, decide él.</summary>
-    private sealed class Emisor : ISender
+    private sealed class Invalidador(ComunicacionesQueryContextFalso comunicaciones) : IInvalidadorAlcance
     {
+        public List<bool> DentroDeInstantanea { get; } = [];
+        public void Invalidar() => DentroDeInstantanea.Add(comunicaciones.DentroDeInstantanea);
+    }
+
+    /// <summary>Sustituye las consultas de origen; con un handler real puesto, decide él.</summary>
+    private sealed class Emisor(ComunicacionesQueryContextFalso comunicaciones) : ISender
+    {
+        public List<object> FueraDeInstantanea { get; } = [];
         public ConversacionDetalleDto? Hilo { get; set; }
         public ObtenerConversacionPorIdQueryHandler? DetalleReal { get; set; }
         public ObtenerGestionesQueryHandler? GestionesReales { get; set; }
@@ -577,6 +771,7 @@ public class ObtenerQueHayQueHacerQueryTests
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
+            if (!comunicaciones.DentroDeInstantanea) FueraDeInstantanea.Add(request);
             object? respuesta = request switch
             {
                 ObtenerConversacionPorIdQuery q => DetalleReal is null

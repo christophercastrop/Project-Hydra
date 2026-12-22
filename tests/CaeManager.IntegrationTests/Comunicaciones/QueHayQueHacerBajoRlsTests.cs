@@ -1,4 +1,6 @@
+using System.Data.Common;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
@@ -26,6 +28,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Comunicaciones;
@@ -37,7 +40,11 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 ///
 /// Dos Tenants propietarios con los mismos datos. En cada uno, además de la Gestión nacida del mensaje, hay una manual del
 /// mismo Centro y otra nacida de otro hilo: sin el filtro, la lista las traería. El Gestor CAE sin Asignación de Cartera
-/// sobre el Centro abre el hilo, pero no ve sus Gestiones ni su documentación.
+/// sobre el Centro abre el hilo, pero no ve sus Gestiones ni su documentación. La Asignación de Cartera incluye los
+/// identificadores de los dos Tenants propietarios: lo ajeno solo lo excluyen RLS y los filtros de Tenant.
+///
+/// Las dos pruebas de concurrencia escriben por otra conexión a mitad de la composición: nada de lo confirmado después de
+/// abrir la instantánea puede aparecer en la lista.
 /// </summary>
 public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 {
@@ -46,14 +53,19 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     private Bloque _propio = null!;
     private Bloque _ajeno = null!;
 
-    public async Task InitializeAsync()
+    private CaeManagerDbContext ContextoPropietario()
     {
         var tenantPorAmbito = new TenantActualPorAmbito();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .AddInterceptors(new TenantSelladoInterceptor(tenantPorAmbito))
             .Options;
-        await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantPorAmbito);
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantPorAmbito);
+    }
+
+    public async Task InitializeAsync()
+    {
+        await using var propietario = ContextoPropietario();
         await propietario.Database.MigrateAsync();
 
         var tenantSesion = new Tenant("Tenant propietario de la sesión");
@@ -130,27 +142,93 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         (await PreguntarAsync(runtime, alcance, new(GestionId: _propio.GestionDelHiloId))).Should().BeNull();
     }
 
-    private static AlcanceDatosServiceFalso ConCartera(Bloque b) => new(
-        clienteIds: [b.ClienteEmpresarialId], centroIds: [b.CentroId], trabajadorIds: [b.TrabajadorId]);
+    [Fact]
+    public async Task Un_hilo_reasignado_entre_la_comprobacion_y_los_mensajes_no_enseña_lo_que_llega_despues()
+    {
+        var alLeerMensajes = new AlLeerPorPrimeraVez("FROM \"Mensajes\"", async () =>
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+            await using var propietario = ContextoPropietario();
+            var otroCliente = Empresa.CrearComoCliente("Cliente fuera de cartera S.L.", "B12345674", false, null, null);
+            propietario.Empresas.Add(otroCliente);
+            await propietario.SaveChangesAsync();
+            var conversacion = await propietario.Conversaciones.SingleAsync(c => c.Id == _propio.ConversacionId);
+            conversacion.AsignarCliente(otroCliente.Id);
+            propietario.Mensajes.Add(new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo,
+                "obra@otro.local", "<p>Posterior a la reasignación</p>", DateTime.UtcNow));
+            await propietario.SaveChangesAsync();
+        });
+        await using var runtime = ContextoRuntime(alLeerMensajes);
+
+        var tareas = await PreguntarAsync(runtime, ConCartera(_propio), new(ConversacionId: _propio.ConversacionId));
+
+        alLeerMensajes.Ejecutado.Should().BeTrue("control: la reasignación ocurre a mitad de la composición");
+        tareas!.Single(t => t.Tipo == TipoTareaPorHacer.ContestarMensaje).Fuente.Id.Should().Be(_propio.MensajeId);
+        alLeerMensajes.Transacciones.Should().ContainSingle("todas las consultas compuestas leen en la misma transacción")
+            .Which.Should().NotBeNull();
+        (await PreguntarAsync(runtime, ConCartera(_propio), new(ConversacionId: _propio.ConversacionId)))
+            .Should().BeNull("control: fuera de la instantánea el hilo ya no está en la cartera");
+    }
+
+    [Fact]
+    public async Task Completar_una_Gestion_entre_dos_paginas_no_hace_desaparecer_otra()
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var origen = await siembra.Gestiones.SingleAsync(g => g.Id == _propio.GestionDelHiloId);
+            siembra.Gestiones.AddRange(Enumerable.Range(0, 100).Select(_ =>
+                new Gestion(origen.TrabajadorId, origen.CentroId, origen.TipoDocumentoId, _propio.MensajeId)));
+            await siembra.SaveChangesAsync();
+        }
+
+        var completada = false;
+        async Task CompletarLaPrimeraAsync()
+        {
+            if (completada) return;
+            completada = true;
+            using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+            await using var otra = ContextoPropietario();
+            (await otra.Gestiones.SingleAsync(g => g.Id == _propio.GestionDelHiloId)).Completar(DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        }
+        await using var runtime = ContextoRuntime();
+
+        var tareas = await PreguntarAsync(
+            runtime, ConCartera(_propio), new(ConversacionId: _propio.ConversacionId), CompletarLaPrimeraAsync);
+
+        completada.Should().BeTrue();
+        tareas!.Count(t => t.Tipo == TipoTareaPorHacer.CompletarGestion).Should().Be(101);
+    }
+
+    private AlcanceDatosServiceFalso ConCartera(Bloque b) => new(
+        clienteIds: [b.ClienteEmpresarialId, _ajeno.ClienteEmpresarialId], centroIds: [b.CentroId, _ajeno.CentroId],
+        trabajadorIds: [b.TrabajadorId, _ajeno.TrabajadorId]);
 
     /// <summary>Ve la conversación por su Empresa en posición de Cliente empresarial, pero no el Centro.</summary>
-    private static AlcanceDatosServiceFalso SinCartera(Bloque b) => new(
-        clienteIds: [b.ClienteEmpresarialId], centroIds: [], trabajadorIds: []);
+    private AlcanceDatosServiceFalso SinCartera(Bloque b) => new(
+        clienteIds: [b.ClienteEmpresarialId, _ajeno.ClienteEmpresarialId], centroIds: [], trabajadorIds: []);
 
     private static ObtenerGestionesQueryHandler Gestiones(CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance) =>
         new(contexto, contexto, contexto, contexto, alcance);
 
-    private static Task<IReadOnlyList<TareaPorHacerDto>?> PreguntarAsync(
-        CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, ObtenerQueHayQueHacerQuery consulta) =>
-        new ObtenerQueHayQueHacerQueryHandler(new EmisorSobrePostgres(contexto, alcance), contexto, contexto)
+    private Task<IReadOnlyList<TareaPorHacerDto>?> PreguntarAsync(
+        CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, ObtenerQueHayQueHacerQuery consulta,
+        Func<Task>? trasCadaPaginaDeGestiones = null) =>
+        new ObtenerQueHayQueHacerQueryHandler(
+                new EmisorSobrePostgres(contexto, alcance, trasCadaPaginaDeGestiones), contexto, contexto,
+                new TenantActualDeLaPeticion(_tenantSesion), new TenantSoloInboundService(contexto, TimeProvider.System),
+                new SinMemoDeAlcance())
             .Handle(consulta, CancellationToken.None);
 
-    private CaeManagerDbContext ContextoRuntime()
+    private CaeManagerDbContext ContextoRuntime(params IInterceptor[] interceptores)
     {
         var tenantDeLaPeticion = new TenantActualDeLaPeticion(_tenantSesion);
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenantSesion);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            // Con reintentos, como producción: la instantánea se abre dentro de la estrategia de ejecución.
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql => npgsql.EnableRetryOnFailure())
+            .AddInterceptors(interceptores)
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenantDeLaPeticion),
                 new TenantRlsConnectionInterceptor(tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
@@ -209,7 +287,8 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
         Guid GestionDelHiloId, Guid GestionManualId, Guid GestionDeOtroHiloId);
 
     /// <summary>Las consultas de origen de verdad, sobre el mismo contexto y el mismo alcance.</summary>
-    private sealed class EmisorSobrePostgres(CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance) : ISender
+    private sealed class EmisorSobrePostgres(
+        CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, Func<Task>? trasCadaPaginaDeGestiones) : ISender
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -231,6 +310,9 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
                     contexto, contexto, alcance).Handle(q, cancellationToken),
                 _ => throw new NotSupportedException(request.GetType().Name)
             };
+            // El listado de una sola fila es la apertura de la Gestión pedida, no una página de las del hilo.
+            if (request is ObtenerGestionesQuery { GestionId: null } && trasCadaPaginaDeGestiones is not null)
+                await trasCadaPaginaDeGestiones();
             return (TResponse)respuesta!;
         }
 
@@ -241,6 +323,38 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
             throw new NotSupportedException();
         public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class SinMemoDeAlcance : IInvalidadorAlcance
+    {
+        public void Invalidar()
+        {
+        }
+    }
+
+    /// <summary>Ejecuta la acción justo antes de la primera lectura que contiene el texto, y anota en qué transacción va cada una.</summary>
+    private sealed class AlLeerPorPrimeraVez(string texto, Func<Task> accion) : DbCommandInterceptor
+    {
+        private readonly List<DbTransaction?> _transacciones = [];
+
+        public bool Ejecutado { get; private set; }
+
+        /// <summary>Las transacciones distintas en las que han ido las lecturas hasta el momento de preguntar.</summary>
+        public IReadOnlyList<DbTransaction?> Transacciones => _transacciones.Distinct().ToList();
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            _transacciones.Add(command.Transaction);
+            if (!Ejecutado && command.CommandText.Contains(texto, StringComparison.Ordinal))
+            {
+                Ejecutado = true;
+                await accion();
+            }
+
+            return result;
+        }
     }
 
     private sealed class TenantActualPorAmbito : ITenantActual
