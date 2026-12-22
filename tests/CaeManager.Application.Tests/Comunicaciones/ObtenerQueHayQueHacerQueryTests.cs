@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
