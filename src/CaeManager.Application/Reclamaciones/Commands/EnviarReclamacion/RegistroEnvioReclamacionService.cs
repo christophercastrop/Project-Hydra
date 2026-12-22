@@ -529,8 +529,7 @@ public class RegistroEnvioReclamacionService(
             return Result.Fallo(Error.Crear(
                 CodigoRegistroFallido,
                 "El correo de la reclamación ya ha salido, al menos a una parte de los destinatarios, pero no pudimos guardarla. " +
-                "Vuelve a enviarla en unos minutos, antes de que pase una hora, para que quede registrada; puede que a alguno le llegue dos veces." +
-                NoEnviadaA(sinEntregar)));
+                "Vuelve a enviarla en unos minutos, antes de que pase una hora, para que quede registrada; puede que a alguno le llegue dos veces."));
         }
 
         return SalioSinRegistrar(sinEntregar: sinEntregar);
@@ -544,15 +543,15 @@ public class RegistroEnvioReclamacionService(
     /// otra reclamación y otro correo: no se invita a hacerlo, y se pide actualizar la página porque el historial que ya
     /// estaba en pantalla es anterior al envío y no la enseña.
     /// </summary>
-    /// <param name="sinEntregar">Por SMTP, a quién no le ha llegado. Va antes de pedir que se actualice la página: con ella se pierde el aviso.</param>
+    /// <param name="sinEntregar">Por SMTP, a quién no le ha llegado.</param>
     private static Result SalioSinPoderComprobar(EnvioReclamacion envio, IReadOnlyList<string> sinEntregar) =>
         Result.Fallo(Error.Crear(
             CodigoRegistroFallido,
-            "El correo de la reclamación ya ha salido, pero no hemos podido comprobar si quedó registrada." +
-            NoEnviadaA(sinEntregar) +
+            "El correo de la reclamación ya ha salido, pero no hemos podido comprobar si quedó registrada. " +
             (QuedaMargenParaRepetir(envio)
-                ? " Actualiza la página y búscala en el historial de reclamaciones; mientras no lo hayas comprobado, no la repitas, porque podría llegar dos veces."
-                : " Actualiza la página y búscala en el historial de reclamaciones, pero no la repitas aunque no aparezca, porque podría llegar dos veces.")));
+                ? "Actualiza la página y búscala en el historial de reclamaciones; mientras no lo hayas comprobado, no la repitas, porque podría llegar dos veces."
+                : "Actualiza la página y búscala en el historial de reclamaciones, pero no la repitas aunque no aparezca, porque podría llegar dos veces.") +
+            NoEnviadaA(sinEntregar)));
 
     private static string NoEnviadaA(IReadOnlyList<string>? sinEntregar) =>
         sinEntregar is { Count: > 0 } ? $" No la hemos enviado a {string.Join(", ", sinEntregar)}." : string.Empty;
