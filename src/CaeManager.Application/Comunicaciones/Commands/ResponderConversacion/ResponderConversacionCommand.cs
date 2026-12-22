@@ -189,7 +189,7 @@ public class ResponderConversacionCommandHandler(
         await registroSalida.RegistrarSalidaAsync(
             OrigenSalidaComunicacion.Respuesta, conexion.Id, [ultimoMensajeEntrante.Remitente], copia: null, adjuntos, cancellationToken);
 
-        var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
+        var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteYGuardarAsync(conexion, cancellationToken);
         if (accessTokenResultado.EsFallido)
             return Result.Fallo<(Mensaje, string?)>(accessTokenResultado.Error);
 

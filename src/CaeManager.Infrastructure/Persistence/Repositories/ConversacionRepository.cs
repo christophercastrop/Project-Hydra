@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -39,9 +40,17 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
                 && !dbContext.Mensajes.Any(m => m.ConversacionId == c.Id && m.Direccion == DireccionMensaje.Entrante)))
             .FirstOrDefaultAsync(cancellationToken);
 
-    public bool TieneCambiosPendientes(Guid id) =>
-        EntradasPorConversacion(dbContext.ChangeTracker.Entries().ToList())
-            .Any(e => e.ConversacionId == id && e.Entrada.State != EntityState.Unchanged);
+    public bool HayCambiosPendientes() => dbContext.ChangeTracker.HasChanges();
+
+    /// <summary>
+    /// Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE (<see cref="ConcurrenciaOptimistaInterceptor"/>
+    /// no la renueva). Bloquea la fila hasta confirmar: el guardado simultáneo de otra persona espera y encuentra la misma versión.
+    /// </summary>
+    public void ExigirMismaVersionAlGuardar(Conversacion conversacion)
+    {
+        dbContext.Entry(conversacion).Property(c => c.Version).IsModified = true;
+        dbContext.VersionesQueSoloSeComparan.Add(conversacion);
+    }
 
     /// <summary>
     /// Desacopla el agregado cargado, para que la consulta siguiente lo materialice de nuevo: EF no reemplaza los valores

@@ -15,16 +15,19 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// (§ 13.1). Nunca lo dispara nada automático: el gestor confirma siempre,
 /// desde la propuesta que le enseña ObtenerConversacionPorIdQuery.
 ///
-/// Sin <c>Version</c>/ConcurrenciaOptimista a propósito: ningún otro Command
-/// de Conversacion la usa hoy (CambiarEstadoConversacionCommand,
-/// AsignarClienteConversacionCommand, AsignarEjecutivoConversacionCommand) —
-/// añadirla solo aquí habría sido inconsistente con sus hermanos directos, y
-/// generalizarla a los cuatro es un refactor propio, fuera de alcance de
-/// esta pieza (CLAUDE.md — "no mezcles refactors independientes"). El riesgo
-/// de doble clic es bajo: <see cref="Conversacion.AbsorberMensajesDe"/> mueve
-/// la colección de Mensajes de origen, así que una segunda llamada no tiene
-/// nada que mover — solo re-cierra una conversación ya cerrada y registra un
-/// evento de vinculación duplicado en el timeline, nunca pérdida de datos.
+/// Como en el resto de Commands que modifican una conversación, el acceso a las
+/// dos se decide con lo guardado y ninguna puede ser una copia antigua del
+/// circuito (<c>AlcanceDeMensajesDeConversacion.CargarParaModificarAsync</c>). El
+/// Command no lleva la <c>Version</c> que se vio en pantalla. Entre esa
+/// comprobación y el guardado, el token frena cualquier cambio ajeno en una de las
+/// dos: su versión se compara aunque su fila no cambie. Sin otro cambio en la fila no
+/// se renueva, para no impedir que se registre una respuesta que el proveedor ya
+/// aceptó desde cualquiera de las dos.
+///
+/// Repetir la vinculación, con doble clic o desde otro circuito que aún tenga cargado
+/// el origen con sus mensajes, no escribe nada: el origen se relee y ya no los tiene.
+/// Límite: si el origen ya estaba Cerrado y dos vinculaciones a destinos distintos se
+/// guardan a la vez, sus mensajes quedan en la última, sin perderse.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record VincularConversacionCommand(Guid ConversacionOrigenId, Guid ConversacionDestinoId) : ICommand;
@@ -48,9 +51,21 @@ public class VincularConversacionCommandHandler(
 {
     public async Task<Result> Handle(VincularConversacionCommand request, CancellationToken cancellationToken)
     {
-        var origen = await repositorio.ObtenerPorIdAsync(request.ConversacionOrigenId, cancellationToken);
-        if (origen is null || !await alcanceDatos.ConversacionVisibleAsync(origen.ClienteId, origen.EmpresaId, origen.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos la conversación de origen."));
+        var cargaOrigen = await alcanceDatos.CargarParaModificarAsync(
+            repositorio, request.ConversacionOrigenId,
+            Error.Crear("Conversacion.NoEncontrada", "No encontramos la conversación de origen."), cancellationToken);
+        if (cargaOrigen.EsFallido)
+            return Result.Fallo(cargaOrigen.Error);
+
+        // Vincular mensajes antiguos no renueva la versión de ninguna de las dos: la copia del circuito puede ser de esta
+        // versión y no tener los que otra persona le vinculó, o seguir teniendo los que ya se llevó a otro hilo.
+        var origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);
+        if (origen is null || origen.Version != cargaOrigen.Valor.Version)
+            return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
+        if (origen.Mensajes.Count == 0
+            && await repositorio.ObtenerAnclaGuardadaAsync(origen.Id, cancellationToken) is { Absorbida: true })
+            return Result.Fallo(Error.Crear(
+                "Conversacion.OrigenYaVinculado", "Esta conversación ya se vinculó a otra y sus mensajes están allí."));
 
         // Solo WhatsApp origina esta vinculación en la práctica (§ 13.2): un
         // hilo de correo ya llega asociado a su Cliente desde el enrutamiento
@@ -58,20 +73,27 @@ public class VincularConversacionCommandHandler(
         if (origen.Canal != CanalConversacion.WhatsApp)
             return Result.Fallo(Error.Crear("Conversacion.CanalInvalido", "Solo una conversación de WhatsApp puede vincularse a otra."));
 
-        if (origen.ClienteId is not { } clienteId)
+        if (origen.ClienteId is not { } clienteEmpresarialId)
             return Result.Fallo(Error.Crear("Conversacion.SinCliente", "La conversación de origen todavía no tiene un Cliente asignado."));
 
-        var destino = await repositorio.ObtenerPorIdAsync(request.ConversacionDestinoId, cancellationToken);
         // Mismo Cliente exigido en el servidor, no solo confiado del motor de
         // coincidencia: el candidato que propuso la UI pudo quedar desfasado
         // entre la lectura y la confirmación. Y alcance propio del destino
         // (auditoría módulo 6): compartir Cliente no basta si el destino
         // cuelga de un buzón personal de otro gestor.
-        if (destino is null || destino.ClienteId != clienteId ||
-            !await alcanceDatos.ConversacionVisibleAsync(destino.ClienteId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken))
-        {
-            return Result.Fallo(Error.Crear("Conversacion.DestinoNoEncontrado", "No encontramos la conversación de destino."));
-        }
+        // Va antes que la carga: su conflicto o sus cambios sin guardar dirían que ese destino existe.
+        var destinoNoEncontrado = Error.Crear("Conversacion.DestinoNoEncontrado", "No encontramos la conversación de destino.");
+        var destinoGuardado = await alcanceDatos.ObtenerAnclaVisibleAsync(repositorio, request.ConversacionDestinoId, cancellationToken);
+        if (destinoGuardado?.ClienteEmpresarialId != clienteEmpresarialId)
+            return Result.Fallo(destinoNoEncontrado);
+
+        var cargaDestino = await alcanceDatos.CargarParaModificarAsync(
+            repositorio, request.ConversacionDestinoId, destinoNoEncontrado, cancellationToken);
+        if (cargaDestino.EsFallido)
+            return Result.Fallo(cargaDestino.Error);
+        var destino = cargaDestino.Valor;
+        if (destino.ClienteId != clienteEmpresarialId)
+            return Result.Fallo(destinoNoEncontrado);
 
         if (!TransicionesEstadoConversacion.EsVivo(destino.Estado))
             return Result.Fallo(Error.Crear("Conversacion.DestinoNoDisponible", "La conversación de destino ya no está abierta."));
@@ -86,6 +108,8 @@ public class VincularConversacionCommandHandler(
         }
 
         destino.AbsorberMensajesDe(origen);
+        repositorio.ExigirMismaVersionAlGuardar(origen);
+        repositorio.ExigirMismaVersionAlGuardar(destino);
 
         eventoRepositorio.Agregar(new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow));
 

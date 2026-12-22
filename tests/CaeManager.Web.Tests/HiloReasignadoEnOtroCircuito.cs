@@ -28,11 +28,16 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
     private static readonly string[] Tablas =
     [
         "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion", "CambiosEstadoConversacion",
-        "RespuestasSugeridas", "IntencionesConversacion"
+        "RespuestasSugeridas", "IntencionesConversacion", "PropuestasRecordatorioConversacion", "EventosConversacion", "ContactosWhatsApp",
+        "AcreditacionesDocumentoPlataforma", "RegistrosAuditoria", "NotasInternasConversacion", "ConexionesIntegracion",
+        "CredencialesIntegracion", "LineasWhatsApp", "MiembrosPoolLinea"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.
     private readonly SqliteConnection _conexion = new("Data Source=:memory:;Foreign Keys=False");
+
+    // Una para todos los circuitos: lo que uno cifra (la credencial de un buzón) lo lee otro.
+    private readonly EphemeralDataProtectionProvider _proteccion = new();
     protected readonly Guid _tenant = Guid.NewGuid();
     protected readonly Guid _clienteEmpresarialEnCartera = Guid.NewGuid();
     protected readonly Guid _conversacionId;
@@ -116,10 +121,15 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
 
     protected CaeManagerDbContext CrearContexto(Guid tenantId) => CrearContexto(new TenantActualAmbiental { TenantId = tenantId });
 
-    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant) => new(
+    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant) => CrearContexto(tenant, [], []);
+
+    /// <summary>Con interceptores propios de la prueba delante y detrás de los del guardado.</summary>
+    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant, IInterceptor[] delante, IInterceptor[] detras) => new(
         new DbContextOptionsBuilder<CaeManagerDbContext>().UseSqlite(_conexion)
-            .AddInterceptors(new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor(), new SoloLecturaSinServidor()).Options,
-        new EphemeralDataProtectionProvider(), tenant);
+            .AddInterceptors(
+                [.. delante, new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor(), new SoloLecturaSinServidor(), .. detras])
+            .Options,
+        _proteccion, tenant);
 
     /// <summary>La instantánea se declara de solo lectura con una orden que SQLite no tiene; la transacción sí se abre.</summary>
     private sealed class SoloLecturaSinServidor : DbCommandInterceptor

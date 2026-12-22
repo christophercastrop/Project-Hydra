@@ -314,7 +314,7 @@ public class AcuseAutomaticoBuzonBajoRlsTests : IAsyncLifetime
 
         ObtenerMensajesCarpetaQueryHandler HandlerDeLectura(CaeManagerDbContext db, ITenantActual tenant, ICurrentUserService actor) =>
             new(new ConexionIntegracionRepository(db), new AccesoGraphService(new CredencialIntegracionRepository(db), graph),
-                graph, new AlcanceDatosService(db, actor, tenant, new SesionPrivilegiadaAusente()), db);
+                graph, new AlcanceDatosService(db, actor, tenant, new SesionPrivilegiadaAusente()));
 
         var usuarioAjenoId = Guid.NewGuid();
         var actorAjeno = new CurrentUserServiceFalso(usuarioAjenoId, Roles.Administrador, tenantOrigenId: _tenantAjeno);

@@ -272,8 +272,8 @@ public static class ConcurrenciaContexto
     /// la ronda 5, hallazgo 1). El filtro solo puede leer propiedades escalares: se evalúa sobre la instancia rastreada,
     /// sin cargar navegaciones. Desacoplar no saca la instancia de la colección de un principal rastreado, y el siguiente
     /// DetectChanges la volvería a adjuntar: para un <typeparamref name="T"/> con navegación de colección inversa, usa
-    /// <see cref="RecargarColeccionAsync"/> desde el principal. Hoy ninguno de los llamadores la tiene
-    /// (<c>Asignacion</c>, <c>TipoDocumento</c> y <c>TipoDocumentoCentro</c>).
+    /// <see cref="RecargarColeccionAsync"/> desde el principal. No la tienen <c>Asignacion</c>, <c>TipoDocumento</c>,
+    /// <c>TipoDocumentoCentro</c> ni <c>ContactoWhatsApp</c>; compruébalo antes de añadir otro llamador.
     /// </para>
     /// </summary>
     public static async Task<List<T>> ListarActualesAsync<T>(

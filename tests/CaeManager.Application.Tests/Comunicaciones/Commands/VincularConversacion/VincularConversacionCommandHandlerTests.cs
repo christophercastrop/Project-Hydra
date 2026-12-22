@@ -169,6 +169,30 @@ public class VincularConversacionCommandHandlerTests
     }
 
     [Fact]
+    public async Task Un_origen_que_ya_se_vinculo_a_otra_no_repite_la_vinculacion()
+    {
+        var clienteEmpresarialId = Guid.NewGuid();
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        var origen = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), clienteEmpresarialId, Guid.NewGuid());
+        origen.CambiarEstado(EstadoConversacion.Cerrada);
+        conversacionRepositorio.Agregar(origen);
+        conversacionRepositorio.Absorbidas.Add(origen.Id);
+        var destino = new Conversacion("Consulta por correo", clienteEmpresarialId);
+        conversacionRepositorio.Agregar(destino);
+        var eventos = new EventoConversacionRepositorioFalso();
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var resultado = await new VincularConversacionCommandHandler(
+            conversacionRepositorio, eventos, new AlcanceDatosServiceFalso(), unitOfWork)
+            .Handle(new VincularConversacionCommand(origen.Id, destino.Id), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        eventos.Eventos.Should().BeEmpty();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Rechaza_un_destino_ya_cerrado()
     {
         var clienteId = Guid.NewGuid();

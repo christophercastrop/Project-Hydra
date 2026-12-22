@@ -128,15 +128,15 @@ public class PropuestaRecordatorioConversacion : EntidadBase
     /// <summary>
     /// Deshace un descarte (el «Deshacer» del aviso de descartado, maqueta Flujos 13): la propuesta vuelve a Pendiente, la
     /// misma, no una nueva. Solo si la conversación sigue en la misma espera: el Sistema solo descarta propuestas de una espera
-    /// que ya terminó, y esas no se restauran porque el recordatorio ya no toca.
+    /// que ya terminó, y esas no se restauran porque el recordatorio ya no toca. Recibe el estado guardado de la
+    /// conversación, y no la entidad, que en el circuito puede ser anterior; que la propuesta sea de esa conversación lo
+    /// comprueba quien llama.
     /// </summary>
-    public Result Restaurar(Conversacion conversacion)
+    public Result Restaurar(EstadoConversacion estadoConversacion, DateTime estadoDesdeUtc)
     {
-        ArgumentNullException.ThrowIfNull(conversacion);
-
         if (Estado != EstadoPropuestaRecordatorio.Descartada)
             return Result.Fallo(ErrorNoDescartada);
-        if (!SigueVigentePara(conversacion))
+        if (!SigueVigentePara(estadoConversacion, estadoDesdeUtc))
             return Result.Fallo(ErrorEsperaTerminada);
 
         Estado = EstadoPropuestaRecordatorio.Pendiente;

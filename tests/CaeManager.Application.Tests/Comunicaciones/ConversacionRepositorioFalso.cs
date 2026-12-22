@@ -73,7 +73,12 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     /// <summary>Conversaciones que en la «base» ya se vincularon a otra.</summary>
     public HashSet<Guid> Absorbidas { get; } = [];
 
-    public bool TieneCambiosPendientes(Guid id) => ConCambiosPendientes.Contains(id);
+    public bool HayCambiosPendientes() => ConCambiosPendientes.Count > 0;
+
+    /// <summary>Conversaciones cuya versión se pidió comparar al guardar.</summary>
+    public List<Guid> ConVersionExigida { get; } = [];
+
+    public void ExigirMismaVersionAlGuardar(Conversacion conversacion) => ConVersionExigida.Add(conversacion.Id);
 
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }

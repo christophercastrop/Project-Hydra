@@ -22,4 +22,18 @@ public class CredencialIntegracionRepositorioFalso : ICredencialIntegracionRepos
     }
 
     public void Agregar(CredencialIntegracion credencial) => Credenciales.Add(credencial);
+
+    /// <summary>El refresh token de cada renovación guardada en el acto.</summary>
+    public List<string> RenovacionesGuardadas { get; } = [];
+
+    public Exception? ExcepcionAlGuardarRenovacion { get; set; }
+
+    public Task GuardarRenovacionAsync(CredencialIntegracion renovada)
+    {
+        if (ExcepcionAlGuardarRenovacion is { } excepcion)
+            return Task.FromException(excepcion);
+
+        RenovacionesGuardadas.Add(renovada.RefreshToken);
+        return Task.CompletedTask;
+    }
 }

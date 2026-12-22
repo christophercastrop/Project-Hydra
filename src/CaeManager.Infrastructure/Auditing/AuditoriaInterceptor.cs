@@ -3,6 +3,7 @@ using System.Text.Json;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.ApiKeys;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
@@ -503,6 +504,7 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         // el mismo patrón que la vía de arriba (Domain no referencia
         // Application), y por eso los números de los dos espejos coinciden.
         var tipoActor = (TipoActorAuditoria)actor.ResolverTipoActor();
+        var soloComparar = (context as Persistence.CaeManagerDbContext)?.VersionesQueSoloSeComparan;
 
         foreach (var entrada in context.ChangeTracker.Entries())
         {
@@ -613,6 +615,12 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             // aunque el campo silenciado esté entre sus propiedades.
             if (entrada.State == EntityState.Modified && silenciosas is not null
                 && propiedades.All(p => silenciosas.Contains(p.Metadata.Name)))
+                continue;
+
+            // Se pidió comparar la versión y nada más cambia: la entidad queda igual, lo que cambia está en otra tabla.
+            // Si además cambió otra propiedad, la fila se genera entera.
+            if (entrada.State == EntityState.Modified && soloComparar?.Contains(entrada.Entity) == true
+                && propiedades.All(p => p.Metadata.Name == nameof(IVersionable.Version)))
                 continue;
 
             string? datosAntes = entrada.State != EntityState.Added

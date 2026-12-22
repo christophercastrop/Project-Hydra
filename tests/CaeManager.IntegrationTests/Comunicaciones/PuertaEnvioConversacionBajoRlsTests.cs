@@ -2,6 +2,7 @@ using System.Reflection;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
+using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
@@ -220,6 +221,106 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         _whatsApp.Envios.Should().BeEmpty();
         await using var propietario = CrearPropietario();
         (await propietario.Conversaciones.IgnoreQueryFilters().SingleAsync(c => c.Id == id)).EjecutivoAsignadoId.Should().BeNull();
+    }
+    /// <summary>
+    /// Anotar compara la versión de la conversación sin renovarla: quien la tenía cargada para registrar un mensaje que ya
+    /// salió guarda después sin chocar.
+    /// </summary>
+    [Fact]
+    public async Task Anotar_compara_la_version_sin_renovarla_y_no_choca_con_quien_la_tenia_cargada()
+    {
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        var inicial = await VersionGuardadaAsync(id);
+        await using var circuito = CrearRuntime();
+        var cargada = (await new ConversacionRepository(circuito).ObtenerPorIdAsync(id))!;
+
+        await using (var otra = CrearRuntime())
+        {
+            (await new CrearNotaInternaConversacionCommandHandler(
+                    new ConversacionRepository(otra), new NotaInternaConversacionRepository(otra), AlcanceAcotado(),
+                    new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant), otra, otra)
+                .Handle(new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        (await VersionGuardadaAsync(id)).Should().Be(inicial);
+        (await NotasGuardadasAsync(id)).Should().Be(1);
+
+        cargada.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.WhatsApp, "+34600000001", "Hola");
+        await circuito.SaveChangesAsync();
+        (await VersionGuardadaAsync(id)).Should().NotBe(inicial, "control del instrumento: el interceptor sí la renueva al escribirla");
+    }
+
+    /// <summary>
+    /// Otra persona reasigna la conversación cuando «Anotar» ya la ha cargado y aún no ha guardado: la nota, que va a otra tabla,
+    /// tampoco entra.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_conversacion_guardada_por_otra_persona_la_comparacion_de_version_rechaza_el_guardado()
+    {
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        await using var circuito = CrearRuntime();
+        Guid? reasignada = null;
+        var autor = new UsuarioConAviso(_tenant, async () =>
+        {
+            await ReasignarDesdeOtroContextoAsync(id);
+            reasignada = await VersionGuardadaAsync(id);
+        });
+        var handler = new CrearNotaInternaConversacionCommandHandler(
+            new ConversacionRepository(circuito), new NotaInternaConversacionRepository(circuito), AlcanceAcotado(),
+            autor, circuito, circuito);
+
+        var anotar = () => handler.Handle(
+            new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None);
+
+        await anotar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        reasignada.Should().NotBeNull("control del instrumento: la reasignación cayó dentro del Command");
+        (await NotasGuardadasAsync(id)).Should().Be(0);
+        (await VersionGuardadaAsync(id)).Should().Be(reasignada!.Value);
+    }
+
+    /// <summary>
+    /// La renovación de la credencial de un buzón se guarda en un contexto aparte, con la misma sesión RLS y el mismo token de
+    /// concurrencia: no arrastra lo pendiente del circuito, y una segunda renovación que partía de la anterior choca.
+    /// </summary>
+    [Fact]
+    public async Task La_renovacion_de_la_credencial_se_guarda_sola_y_choca_con_otra_simultanea()
+    {
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        Guid buzonId;
+        await using (var propietario = CrearPropietario())
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+            var buzon = new ConexionIntegracion("cae@ejemplo.es", "Buzón CAE");
+            propietario.ConexionesIntegracion.Add(buzon);
+            propietario.CredencialesIntegracion.Add(new CredencialIntegracion(buzon.Id, "refresco-inicial"));
+            await propietario.SaveChangesAsync();
+            buzonId = buzon.Id;
+        }
+
+        await using var circuito = CrearRuntime();
+        await using var simultaneo = CrearRuntime();
+        var conversacion = (await new ConversacionRepository(circuito).ObtenerPorIdAsync(id))!;
+        conversacion.Asignar(Guid.NewGuid());
+        var credenciales = new CredencialIntegracionRepository(circuito);
+        var credencial = (await credenciales.ObtenerPorConexionAsync(buzonId))!;
+        var credencialesSimultaneas = new CredencialIntegracionRepository(simultaneo);
+        var laMisma = (await credencialesSimultaneas.ObtenerPorConexionAsync(buzonId))!;
+
+        credencial.ActualizarRefreshToken("refresco-nuevo");
+        credencial.ActualizarAccessTokenCacheado("token-nuevo", DateTime.UtcNow.AddHours(1));
+        await credenciales.GuardarRenovacionAsync(credencial);
+        laMisma.ActualizarRefreshToken("refresco-simultaneo");
+        laMisma.ActualizarAccessTokenCacheado("token-simultaneo", DateTime.UtcNow.AddHours(1));
+        var guardarLaSegunda = () => credencialesSimultaneas.GuardarRenovacionAsync(laMisma);
+
+        await guardarLaSegunda.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        simultaneo.ChangeTracker.HasChanges().Should().BeFalse();
+        circuito.Entry(conversacion).State.Should().Be(EntityState.Modified);
+        var releida = (await credenciales.ObtenerPorConexionAsync(buzonId))!;
+        (releida.RefreshToken, releida.AccessToken).Should().Be(("refresco-nuevo", "token-nuevo"));
+        await using var lectura = CrearPropietario();
+        (await lectura.Conversaciones.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == id)).EjecutivoAsignadoId.Should().BeNull();
     }
 
     [Fact]
@@ -457,6 +558,17 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         return conversacion.Id;
     }
 
+    private async Task<Guid> VersionGuardadaAsync(Guid conversacionId)
+    {
+        await using var propietario = CrearPropietario();
+        return (await propietario.Conversaciones.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == conversacionId)).Version;
+    }
+
+    private async Task<int> NotasGuardadasAsync(Guid conversacionId)
+    {
+        await using var propietario = CrearPropietario();
+        return await propietario.NotasInternasConversacion.IgnoreQueryFilters().CountAsync(n => n.ConversacionId == conversacionId);
+    }
     private async Task<int> MensajesGuardadosAsync(Guid conversacionId)
     {
         await using var propietario = CrearPropietario();
@@ -484,6 +596,17 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, _proteccion, _tenantDeLaPeticion);
+    }
+
+    /// <summary>«Anotar» pregunta quién es el autor con la conversación ya cargada y sin guardar: ahí ocurre lo de otra persona.</summary>
+    private sealed class UsuarioConAviso(Guid tenantOrigenId, Func<Task> alIdentificarlo)
+        : CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: tenantOrigenId), ICurrentUserService
+    {
+        public new async Task<Guid?> ObtenerUsuarioActualIdAsync()
+        {
+            await alIdentificarlo();
+            return await base.ObtenerUsuarioActualIdAsync();
+        }
     }
 
     private sealed class RegistroSalidaDePrueba(Func<Task>? alRegistrar = null) : IRegistroExportacionService
