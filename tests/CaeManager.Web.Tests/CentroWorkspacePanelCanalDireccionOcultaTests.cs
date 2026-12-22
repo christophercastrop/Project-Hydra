@@ -255,7 +255,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
     [InlineData(true)]
     public async Task Descartar_la_direccion_escrita_respeta_la_plataforma_elegida_a_mano(bool otraDespues)
     {
-        var elegida = Guid.NewGuid();
+        var elegida = Catalogo[0].Id;
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
         await EscribirDireccionAsync(cut, Otra);
         var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
@@ -317,7 +317,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
     [Fact]
     public async Task Una_identificacion_pendiente_no_pisa_la_plataforma_elegida_a_mano()
     {
-        var elegida = Guid.NewGuid();
+        var elegida = Catalogo[0].Id;
         var respuesta = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
         await EscribirDireccionAsync(cut, Otra);
@@ -375,9 +375,10 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
         var primerBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
-        var segundoBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        // Antes de salir: al cancelar la primera, la segunda puede consultar enseguida desde otro hilo.
         _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
             [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Segunda", true)]);
+        var segundoBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
 
         if (falla)
             primera.SetException(new InvalidOperationException("Falla la que ya no se espera."));
@@ -386,8 +387,53 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         TextoDe(cut).Should().Contain("Plataforma: Segunda").And.NotContain("Identificando la plataforma");
     }
 
+    /// <summary>Falla mientras se escribe otra dirección, antes de salir del campo; o falla la que sí se espera.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_identificacion_que_falla_no_tumba_el_panel_y_se_puede_repetir(bool escribiendoOtra)
+    {
+        var consulta = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        var (cut, _) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = consulta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var blur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        if (escribiendoOtra)
+            await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
+
+        consulta.SetException(new InvalidOperationException("Falla la identificación."));
+        await blur;
+
+        TextoDe(cut).Should().NotContain("Identificando la plataforma");
+        TextoDe(cut).Contains("No pudimos identificar esta plataforma").Should().Be(!escribiendoOtra);
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
+            [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
+        await EscribirDireccionAsync(cut, Otra);
+        TextoDe(cut).Should().Contain("Plataforma: Reconocida");
+    }
+
     [Fact]
-    public async Task Al_cerrar_el_panel_se_cancela_la_identificacion_y_no_empieza_la_que_esperaba()
+    public async Task Tras_fallar_la_identificacion_salir_del_campo_conserva_la_plataforma_elegida_a_mano()
+    {
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = Task.FromException<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(new InvalidOperationException("Falla la identificación."));
+        await EscribirDireccionAsync(cut, Otra);
+        var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
+        await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(Catalogo[0].Id.ToString()));
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
+            [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
+
+        await Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(Catalogo[0].Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_cerrar_el_panel_o_el_formulario_no_empieza_la_identificacion_que_esperaba(bool soloElFormulario)
     {
         var primera = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
         var (cut, _) = await AbrirEdicionAsync(null, oculta: true);
@@ -397,11 +443,15 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
         var segundoBlur = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
 
-        await cut.InvokeAsync(cut.Instance.Dispose);
+        if (soloElFormulario)
+            await cut.InvokeAsync(() => cut.FindComponents<DrawerFormulario>()
+                .Single(d => d.Instance.Titulo == "Editar acceso de gestión documental").Instance.VisibleChanged.InvokeAsync(false));
+        else
+            await cut.InvokeAsync(cut.Instance.Dispose);
         primera.SetResult([]);
         await Task.WhenAll(primerBlur, segundoBlur);
 
-        _resolucion.Consultas.Should().ContainSingle().Which.IsCancellationRequested.Should().BeTrue();
+        _resolucion.Consultas.Should().ContainSingle("la segunda esperaba a la primera y ya no hace falta");
     }
 
     [Theory]
@@ -413,7 +463,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
         if (elegidaAMano)
         {
-            esperada = Guid.NewGuid();
+            esperada = Catalogo[0].Id;
             await EscribirDireccionAsync(cut, Otra);
             var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
             await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(esperada.ToString()));
