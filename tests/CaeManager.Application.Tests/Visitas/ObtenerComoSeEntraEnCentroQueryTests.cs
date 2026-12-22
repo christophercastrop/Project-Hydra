@@ -1,5 +1,5 @@
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
-using CaeManager.Application.Centros.Queries.ObtenerComoSeEntraEnCentro;
+using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -19,7 +19,7 @@ using FluentAssertions;
 using MediatR;
 using Xunit;
 
-namespace CaeManager.Application.Tests.Centros;
+namespace CaeManager.Application.Tests.Visitas;
 
 /// <summary>
 /// «Cómo se entra aquí» (GD-2b). Las dos lecturas de Centro 360 que compone se ejecutan de verdad, así que el alcance se

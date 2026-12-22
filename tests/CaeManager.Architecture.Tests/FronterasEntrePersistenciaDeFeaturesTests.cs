@@ -247,8 +247,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Centros.EstablecerDocumentacionRequeridaCentroCommandHandler", "ITiposDocumentoQueryContext"),
         ("Centros.ObtenerCanalesGestionDeCentroQueryHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Centros.ObtenerCentroPorIdQueryHandler", "IClientesQueryContext"),
-        ("Centros.ObtenerComoSeEntraEnCentroQueryHandler", "IComunicacionesQueryContext"),
-        ("Centros.ObtenerComoSeEntraEnCentroQueryHandler", "IVisitasQueryContext"),
         ("Centros.ObtenerCentroPorIdQueryHandler", "IEmpresasQueryContext"),
         ("Centros.ObtenerCentrosParaSelectorQueryHandler", "IClientesQueryContext"),
         ("Centros.ObtenerCentrosParaSelectorQueryHandler", "IEmpresasQueryContext"),
@@ -1384,6 +1382,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Visitas.CrearVisitaCommandHandler", "IEmpresasQueryContext"),
         // Vista previa de «Crear visita» (decisión de Chris, 2026-11-19): las mismas lecturas que CrearVisita para el Centro y
         // los Trabajadores admisibles; el plan lo calcula PlanAltaVisitaService.
+        ("Visitas.ObtenerComoSeEntraEnCentroQueryHandler", "IComunicacionesQueryContext"),
+        ("Visitas.ObtenerComoSeEntraEnCentroQueryHandler", "ICentrosQueryContext"),
         ("Visitas.ObtenerPlanAltaVisitaQueryHandler", "ICentrosQueryContext"),
         ("Visitas.ObtenerPlanAltaVisitaQueryHandler", "IEmpresasQueryContext"),
         ("Visitas.ObtenerPlanAltaVisitaQueryHandler", "ITrabajadoresQueryContext"),

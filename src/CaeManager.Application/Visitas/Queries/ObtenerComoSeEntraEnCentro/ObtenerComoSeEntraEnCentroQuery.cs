@@ -2,13 +2,12 @@ using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Tenants.Encargo;
-using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
-namespace CaeManager.Application.Centros.Queries.ObtenerComoSeEntraEnCentro;
+namespace CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 
 /// <summary>
 /// «Cómo se entra aquí» (GD-2b): lo que ya consta sobre cómo se gestionó el acceso a un Centro. Solo lectura y solo dentro del
@@ -25,7 +24,7 @@ namespace CaeManager.Application.Centros.Queries.ObtenerComoSeEntraEnCentro;
 /// Devuelve <c>null</c> si el Centro no existe en el ámbito o está fuera del alcance de quien consulta.
 /// </para>
 /// </summary>
-[AreaDelEncargo("Centros")]
+[AreaDelEncargo("Visitas")]
 public record ObtenerComoSeEntraEnCentroQuery(Guid CentroId) : IRequest<ComoSeEntraEnCentroDto?>
 {
     public const int MaximoHilos = 3;
