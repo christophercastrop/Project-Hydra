@@ -268,11 +268,16 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         var resultado = await Enviar(entorno, [Contacto, Prl]);
 
+        resultado.Error.Mensaje.Should().NotContain(Contacto);
         if (sinPoderComprobar)
+        {
             NoSabeSiQuedoRegistrada(resultado, sinMargen: false);
-        else
-            PideQueNoSeRepita(resultado);
-        resultado.Error.Mensaje.Should().EndWith($"No la hemos enviado a {Prl}.").And.NotContain(Contacto);
+            resultado.Error.Mensaje.Should().Contain($"No la hemos enviado a {Prl}. Actualiza la página", "al actualizarla se pierde el aviso");
+            return;
+        }
+
+        PideQueNoSeRepita(resultado);
+        resultado.Error.Mensaje.Should().EndWith($"No la hemos enviado a {Prl}.");
     }
 
     /// <summary>
@@ -476,7 +481,11 @@ public class EnvioIdempotenteDeLaReclamacionTests
         entorno.Correo.QueFallan.Add(Prl);
         entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 entrega a Contacto, 3 reclamación (parcial)
 
-        await Enviar(entorno, [Contacto, Prl]);
+        var primero = await Enviar(entorno, [Contacto, Prl]);
+
+        primero.Error.Mensaje.Should().Contain("Vuelve a enviarla en unos minutos, antes de que pase una hora")
+            .And.EndWith($"No la hemos enviado a {Prl}.", "si nadie la repite, nada más dice que no la recibió").And.NotContain(Contacto);
+
         entorno.Correo.QueFallan.Clear();
         var reintento = await Enviar(entorno, [Contacto, Prl]);
 

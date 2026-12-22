@@ -212,15 +212,15 @@ public class ReclamacionesTabTests : BunitContext
     /// Un fallo de entrega por SMTP llega como <c>Result</c> fallido: el Gestor
     /// CAE lo ve en un aviso de error y nunca como «Reclamación enviada».
     /// Si la entrega fue parcial, la parte entregada ya está en el historial
-    /// —<c>RegistroEnvioReclamacionService.CodigoEnvioParcial</c>—, así que el
-    /// historial se recarga aunque el resultado sea un fallo.
+    /// —<c>RegistroEnvioReclamacionService.CodigoEnvioParcial</c>—, y si falló el
+    /// registro puede estarlo sin que se sepa —<c>CodigoRegistroFallido</c>—, así
+    /// que el historial se recarga aunque el resultado sea un fallo.
     /// </summary>
     [Theory]
     [InlineData("Reclamacion.EnvioFallido", 1)]
     [InlineData(RegistroEnvioReclamacionService.CodigoEnvioParcial, 2)]
-    // El correo salió pero no se guardó: el historial no cambió, así que no se recarga; el aviso pide reenviarla.
-    [InlineData(RegistroEnvioReclamacionService.CodigoRegistroFallido, 1)]
-    public async Task Un_fallo_de_entrega_del_correo_se_muestra_como_error_y_el_envio_parcial_recarga_el_historial(
+    [InlineData(RegistroEnvioReclamacionService.CodigoRegistroFallido, 2)]
+    public async Task Un_fallo_de_entrega_del_correo_se_muestra_como_error_y_si_algo_salio_se_recarga_el_historial(
         string codigo, int cargasDeHistorialEsperadas)
     {
         var reclamacion = ReclamacionEnviada("Refrielectric SL");
@@ -237,6 +237,85 @@ public class ReclamacionesTabTests : BunitContext
             t => t.Tono == TonoToast.Error && t.Mensaje.Contains("prl@refrielectric.example"));
         mediador.Enviadas.OfType<ObtenerReclamacionesEnviadasQuery>().Should().HaveCount(cargasDeHistorialEsperadas);
     }
+
+    /// <summary>
+    /// La reclamación quedó guardada, pero se perdió la respuesta y no se pudo comprobar: con la lista anterior al envío en
+    /// pantalla parecería que no consta y se mandaría otra vez. Se vuelve a pedir desde la primera página, que es donde sale la más
+    /// reciente, se envíe desde el historial o desde «+ Nueva reclamación», y el aviso sigue a la vista aunque esa carga falle.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Si_no_se_sabe_si_quedo_registrada_el_historial_se_recarga_y_el_aviso_no_se_pierde(bool desdeComponer, bool fallaLaRecarga)
+    {
+        var enviada = false;
+        var lote = LoteConTodoPreseleccionado("Arcos SPA");
+        var mediador = new MediadorControlado
+        {
+            Lotes = _ => [lote],
+            Historial = q => enviada && fallaLaRecarga
+                ? throw new InvalidOperationException("fallo de prueba")
+                : new ResultadoPaginado<ReclamacionEnviadaDto>(
+                    [ReclamacionEnviada(enviada && q.Pagina == 1 ? "Recién registrada SL" : "Anterior SL")], 40, q.Pagina, q.TamanoPagina),
+            AlEnviar = _ =>
+            {
+                enviada = true;
+                return FalloDeRegistro();
+            }
+        };
+        var (cut, _) = Renderizar(mediador);
+        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+        mediador.Enviadas.OfType<ObtenerReclamacionesEnviadasQuery>().Last().Pagina.Should().Be(2, "control: se envía con otra página a la vista");
+
+        if (desdeComponer)
+        {
+            await AbrirComponerAsync(cut);
+            await BotonPorTexto(cut, $"Enviar reclamación ({lote.Documentos.Count})").ClickAsync(new MouseEventArgs());
+            await BotonPorTexto(cut, "Confirmar y enviar").ClickAsync(new MouseEventArgs());
+            mediador.Enviadas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().HaveCount(2, "el lote dice cuándo se reclamó por última vez");
+            await BotonPorTexto(cut, "Enviadas").ClickAsync(new MouseEventArgs());
+        }
+        else
+        {
+            await BotonPorTexto(cut, "Reclamar de nuevo").ClickAsync(new MouseEventArgs());
+            await BotonPorTexto(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+        }
+
+        if (fallaLaRecarga)
+            cut.Find(".estado-vacio h3").TextContent.Should().Be("No se ha podido cargar el historial.");
+        else
+            cut.Markup.Should().Contain("Recién registrada SL").And.NotContain("Anterior SL");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Should().Match<ToastMensaje>(
+            t => t.Tono == TonoToast.Error && t.Mensaje == "No hemos podido comprobar si quedó registrada.");
+        mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle();
+    }
+
+    /// <summary>Son dos cargas seguidas: la segunda no puede leer el token de una pestaña que se retiró durante la primera.</summary>
+    [Fact]
+    public async Task Retirar_la_pestana_mientras_se_recarga_el_historial_tras_enviar_no_lanza_ni_pide_los_lotes()
+    {
+        var lote = LoteConTodoPreseleccionado("Arcos SPA");
+        var retenida = new TaskCompletionSource<object?>();
+        var mediador = new MediadorControlado { Lotes = _ => [lote], AlEnviar = _ => FalloDeRegistro() };
+        var (cut, _) = Renderizar(mediador);
+        await AbrirComponerAsync(cut);
+        mediador.Interceptar = p => p is ObtenerReclamacionesEnviadasQuery ? retenida.Task : null;
+        await BotonPorTexto(cut, $"Enviar reclamación ({lote.Documentos.Count})").ClickAsync(new MouseEventArgs());
+        var envio = BotonPorTexto(cut, "Confirmar y enviar").ClickAsync(new MouseEventArgs());
+        envio.IsCompleted.Should().BeFalse("control: la recarga del historial sigue en vuelo");
+
+        await cut.InvokeAsync(cut.Instance.Dispose);
+        await cut.InvokeAsync(() => retenida.SetResult(new ResultadoPaginado<ReclamacionEnviadaDto>([], 0, 1, 20)));
+
+        var terminar = () => envio;
+        await terminar.Should().NotThrowAsync();
+        mediador.Enviadas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().ContainSingle();
+    }
+
+    private static Result<EnvioReclamacionResultado> FalloDeRegistro() => Result.Fallo<EnvioReclamacionResultado>(Error.Crear(
+        RegistroEnvioReclamacionService.CodigoRegistroFallido, "No hemos podido comprobar si quedó registrada."));
 
     // ------------------------------------------------- contrato 1: concurrencia (historial)
 
