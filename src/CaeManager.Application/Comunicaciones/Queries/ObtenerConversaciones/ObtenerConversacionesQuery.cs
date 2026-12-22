@@ -281,48 +281,15 @@ public class ObtenerConversacionesQueryHandler(
                 centrosCoincidentes = centrosCoincidentes.Where(centro => centroIdsVisibles.Contains(centro.Id));
             var centroIds = centrosCoincidentes.Select(centro => centro.Id);
 
-            // Una subconsulta por vínculo con las Conversaciones que liga a esos Centros. No dependen de la fila de la
-            // lista, así que Postgres las resuelve una vez (hashed subplan) en vez de una por conversación.
-            // Vínculo 1: un Centro es participante del hilo (el Centro de la visita en copia).
-            var porParticipante = comunicacionesContext.ParticipantesConversacion
-                .Where(p => p.TipoOrigen == TipoParticipanteOrigen.Centro
-                    && p.EntidadRelacionadaId != null && centroIds.Contains(p.EntidadRelacionadaId.Value))
-                .Select(p => p.ConversacionId);
-            // Vínculo 2: la intención del hilo propone un Centro y una persona confirmó la propuesta sin cambiarla
-            // (ConfirmadaPorPersona y la intención actual sigue siendo la propuesta, es decir, !CambiadaPorPersona;
-            // esa propiedad no está mapeada, así que la comparación se escribe aquí). La propuesta que nadie confirmó y
-            // la que la persona confirmó cambiándola no ligan: si corrigió la intención, el Centro propuesto con ella
-            // tampoco queda respaldado. Confirmar no confirma por separado el Centro: una propuesta aceptada tal cual
-            // con un Centro mal leído sí liga.
-            var porIntencion = comunicacionesContext.IntencionesConversacion
-                .Where(i => i.ConfirmadaPorPersona && i.IntencionActual == i.IntencionPropuesta
-                    && i.TipoEntidadPropuesta == TipoEntidadIntencion.Centro
-                    && i.EntidadPropuestaId != null && centroIds.Contains(i.EntidadPropuestaId.Value))
-                .Select(i => i.ConversacionId);
-            // Vínculo 3: una Gestión nacida de un mensaje del hilo, en el Centro de esa Gestión.
-            var porGestion = gestionesContext.Gestiones
-                .Where(g => g.MensajeOrigenId != null && centroIds.Contains(g.CentroId))
-                .Join(comunicacionesContext.Mensajes, g => g.MensajeOrigenId!.Value, m => m.Id, (g, m) => m.ConversacionId);
-            // Vínculo 4: una sugerencia de visita aceptada tal cual (Confirmada: el Centro propuesto es el de la Visita
-            // creada). La pendiente, la descartada y la aceptada con edición no ligan: o el Centro es solo una
-            // propuesta de la IA, o el Gestor pudo cambiarlo y esta fila no guarda cuál.
-            var porSugerencia = comunicacionesContext.SugerenciasVisitaCorreo
-                .Where(s => s.Resuelta && s.Resolucion == ResolucionSugerencia.Confirmada
-                    && s.CentroId != null && centroIds.Contains(s.CentroId.Value))
-                .Join(comunicacionesContext.Mensajes, s => s.MensajeId, m => m.Id, (s, m) => m.ConversacionId);
-            // Vínculo 5: la Visita creada desde el hilo (evento VisitaCreada), en el Centro real de la Visita, también
-            // si el Gestor corrigió el Centro propuesto al crearla. Una Visita eliminada deja de ligar por este vínculo (el 4 sigue ligando).
-            var porVisita = comunicacionesContext.EventosConversacion
-                .Where(e => e.Tipo == TipoEventoConversacion.VisitaCreada)
-                .Join(visitasContext.Visitas.Where(v => centroIds.Contains(v.CentroId)), e => e.ReferenciaId, v => v.Id,
-                    (e, v) => e.ConversacionId);
+            // Subconsulta que no depende de la fila de la lista, así que Postgres la resuelve una vez (hashed subplan) en vez de una
+            // por conversación. Los vínculos, en ConversacionesLigadasACentros.
+            var ligadasACentro = ConversacionesLigadasACentros.Ids(comunicacionesContext, gestionesContext, visitasContext, centroIds);
 
             consulta = consulta.Where(c =>
                 c.Asunto.ToUpper().Contains(busqueda) ||
                 (c.Etiquetas != null && c.Etiquetas.ToUpper().Contains(busqueda)) ||
                 comunicacionesContext.Mensajes.Any(m => m.ConversacionId == c.Id && m.CuerpoHtml.ToUpper().Contains(busqueda)) ||
-                porParticipante.Contains(c.Id) || porIntencion.Contains(c.Id) || porGestion.Contains(c.Id) ||
-                porSugerencia.Contains(c.Id) || porVisita.Contains(c.Id));
+                ligadasACentro.Contains(c.Id));
         }
 
         if (request.Intencion is { } intencion)

@@ -3,12 +3,13 @@
 @using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using CaeManager.Web.Recursos
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
-@using System.Globalization
 @inject ISubidaDocumentoTenantTec Subida
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
 @inject ILogger<SubirDocumento> Registro
 
 @* «Subir documento» del Tenant TEC, en un drawer sobre la lista de requerimientos. La subida guarda el documento desde la demo
@@ -203,14 +204,9 @@
             }
 
             <div class="sub-campos">
-                <label>
-                    <span>@Textos["SbEmision"]</span>
-                    <input type="date" class="campo-input" value="@_emision?.ToString(FormatoFecha, CultureInfo.InvariantCulture)" @onchange="CambiarEmision" />
-                </label>
-                <label>
-                    <span>@Textos["SbVencimiento"]</span>
-                    <input type="date" class="campo-input" @bind="_vencimiento" />
-                </label>
+                @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
+                <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" />
+                <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" />
             </div>
 
             <section>
@@ -238,7 +234,6 @@
 </DrawerFormulario>
 
 @code {
-    private const string FormatoFecha = "yyyy-MM-dd";
     private const long TamanoMaximo = LimitesArchivoSubido.TamanoMaximoBytes;
     private static readonly string[] Extensiones = [".pdf", ".docx", ".jpg", ".jpeg", ".png"];
 
@@ -268,6 +263,8 @@
 
     private DateOnly? _emision;
     private DateOnly? _vencimiento;
+    private bool _emisionNoValida;
+    private bool _vencimientoNoValida;
     private string _comentarios = string.Empty;
     private bool _subiendo;
     private string? _error;
@@ -341,6 +338,8 @@
         _filaParaEnfocar = null;
         _emision = null;
         _vencimiento = null;
+        _emisionNoValida = false;
+        _vencimientoNoValida = false;
         _comentarios = string.Empty;
         _error = null;
         _respuesta = null;
@@ -364,11 +363,6 @@
             }
         }
     }
-
-    // Con @bind, un valor que no se puede convertir (el campo admite el año 10000) dejaría puesta la fecha anterior.
-    private void CambiarEmision(ChangeEventArgs e) =>
-        _emision = DateOnly.TryParseExact(e.Value as string, FormatoFecha, CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha)
-            ? fecha : null;
 
     private bool HayCambios() => _respuesta is null && (_archivos.Count != 0 || _emision is not null || _vencimiento is not null || _comentarios.Length > 0);
 
@@ -465,7 +459,12 @@
             lista.Add(("error", "✕", Textos["SbCheckEmisionMal"]));
         }
 
-        if (_vencimiento is { } vencimiento)
+        // El vencimiento es opcional: sin este bloqueo, una fecha a medias se enviaría como «sin vencimiento» con el texto aún a la vista.
+        if (_vencimientoNoValida)
+        {
+            lista.Add(("error", "✕", Comunes["CampoFechaCorregirAntes"]));
+        }
+        else if (_vencimiento is { } vencimiento)
         {
             lista.Add(vencimiento < CaeManager.Domain.Common.DiaDeNegocio.Hoy()
                 ? ("error", "✕", Textos["SbCheckFechaMal"])

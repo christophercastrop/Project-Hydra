@@ -21,6 +21,7 @@
 @using CaeManager.Web.Features.Centros.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentros> Textos
+@inject IEnumerable<PestanaConversacionesDeCentro> PestanasHablado
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_detalle?.Nombre ?? "Centro") — @Marca.Nombre</PageTitle>
@@ -177,6 +178,20 @@
                         {
                             @* Solo el equipo, como la nota interna: al rol Cliente esta pestaña le sigue enseñando lo mismo que antes. *@
                             <CentroVisitasAnteriores CentroId="_detalle.Id" />
+                        }
+                    }
+                    @if (_pestana == PestanaConversaciones)
+                    {
+                        @if (_conversaciones is not null)
+                        {
+                            <DynamicComponent Type="PestanaHablado!.Componente"
+                                              Parameters="@(new Dictionary<string, object> { ["Datos"] = _conversaciones })" />
+                        }
+                        else if (_errorConversaciones)
+                        {
+                            <EstadoVacio Titulo="@Textos["ConversacionesError360"]">
+                                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarConversacionesAsync">@Textos["ReintentarCentro360"]</Boton></Accion>
+                            </EstadoVacio>
                         }
                     }
                     @if (_pestana is PestanaDocumentacionCentro or PestanaRequisitos)

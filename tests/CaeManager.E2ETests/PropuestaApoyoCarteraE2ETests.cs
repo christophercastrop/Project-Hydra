@@ -15,7 +15,7 @@ namespace CaeManager.E2ETests;
 /// <b>Lo que solo esta capa prueba:</b> que la campana enseña la propuesta con otro Tenant activo
 /// en la sesión real (cookie de Tenant, circuito, RLS de producción), y que la cartera recién
 /// emitida autoriza de verdad el cambio de Tenant y la lectura de sus datos; y que, cerrada esa
-/// cartera por «Desasignarme», la sesión real deja de ofrecer el Tenant y de leer sus datos. Las
+/// cartera por «Desasignarme», la sesión real sale de ese Tenant y deja de ofrecerlo. Las
 /// reglas (quién propone, quién acepta, quién termina un apoyo, carreras) están en
 /// Application.Tests e IntegrationTests.
 /// </para>
@@ -129,6 +129,8 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
         var miApoyo = pagina.Locator("[data-mi-apoyo]").Filter(new() { Has = desasignarme });
         await Expect(miApoyo).ToBeVisibleAsync(EsperaEnFrio);
         await Expect(miApoyo).ToContainTextAsync("Apoyo, a propuesta de", new() { Timeout = 30_000 });
+        // Marca en este documento: solo desaparece cuando la página se vuelve a pedir entera (véase más abajo).
+        await pagina.EvaluateAsync("() => { window.__antesDeLaRetirada = true; }");
         await desasignarme.ClickAsync();
 
         var confirmacion = pagina.GetByRole(AriaRole.Dialog, new() { Name = $"¿Desasignarte de {TenantPropuesto}?", Exact = true });
@@ -160,19 +162,31 @@ public class PropuestaApoyoCarteraE2ETests(WebAppFixtureGestorCaeCarteraMultiTen
             WHERE u."Email" = @e AND d."TenantClienteId"::text = @t
             """, ("e", EmailGestorDeApoyo), ("t", tenantPropuesto)));
 
-        // En la petición siguiente la sesión ya no está en ese Tenant, no lo ofrece y no lee sus datos.
+        // El circuito de B sigue con ese Tenant seleccionado. En su siguiente revalidación (cada 2 s en este fixture) ve que
+        // la cartera se cerró, retira la selección y AccesoRetirado vuelve a pedir la página entera (forceLoad). Navegar
+        // mientras tanto compite con esa recarga y Playwright aborta una de las dos (net::ERR_ABORTED, #794). Se espera
+        // a lo observable: la marca de arriba solo desaparece cuando el documento nuevo sustituye al anterior, y el
+        // nuevo avisa de que el acceso ya no está vigente. No se mira aquí el selector de Tenant: la recarga llega con
+        // la cookie todavía puesta pero sin rol efectivo, la autorización de la página la deniega y /acceso-denegado,
+        // donde la revalidación retira la selección y avisa, se pinta sin selector.
+        await pagina.WaitForFunctionAsync("() => window.__antesDeLaRetirada === undefined", null, new() { Timeout = 30_000 });
+        await Ayudas.EsperarCargaAsync(pagina, LoadState.NetworkIdle);
+        await Expect(pagina.Locator(".aviso-fin-de-acceso")).ToContainTextAsync("Tu acceso a la organización que tenías seleccionada ya no está vigente.", new() { Timeout = 30_000 });
+
+        // En la petición siguiente la sesión ya no está en ese Tenant ni lo ofrece. La recarga ya retiró
+        // la selección, y en la cartera de B queda un solo Tenant beneficiario: esa petición lo activa por defecto
+        // (TenantBeneficiarioPorDefectoMiddleware), que es donde estaba al iniciar sesión.
+        // Control positivo: ve al Trabajador de ese Tenant. Sin esto, las ausencias de abajo pasarían también con la
+        // página sin pintar o con la sesión fuera de todo Tenant.
+        await Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/trabajadores?q={TrabajadorDelTenantActivo}");
+        await Expect(FilaDeTrabajador(pagina, TrabajadorDelTenantActivo)).ToHaveCountAsync(1, new() { Timeout = 30_000 });
+        // Con un solo Tenant en la cartera el selector no se pinta (ClientesAutorizados.SelectorVisible). Si el Tenant
+        // propuesto siguiera entre los autorizados serían dos y el selector estaría, como antes de desasignarse.
+        await Expect(Ayudas.DisparadorSelectorTenant(pagina)).ToHaveCountAsync(0);
         await Ayudas.NavegarYEsperarAsync(pagina, $"{fixture.BaseUrl}/trabajadores?q={TrabajadorDelTenantPropuesto}");
-        await Expect(Ayudas.DisparadorSelectorTenant(pagina)).Not.ToHaveAttributeAsync("data-tenant-id", tenantPropuesto, new() { Timeout = 30_000 });
-        // Control positivo: sin su acceso a ese Tenant, la sesión vuelve a su organización principal y Trabajadores no
-        // pinta lista alguna, sino el estado «Selecciona una empresa de tu cartera» (4a): la página llegó a pintarse y
-        // no ofrece datos. Sin esto, la ausencia de la fila pasaría también con la página sin pintar.
-        await Expect(pagina.GetByRole(AriaRole.Heading, new() { Name = "Selecciona una empresa de tu cartera" })).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Expect(pagina.Locator(".estado-vacio")).ToBeVisibleAsync(EsperaEnFrio);
         await Expect(FilaDeTrabajador(pagina, TrabajadorDelTenantPropuesto)).ToHaveCountAsync(0);
-        await Ayudas.AbrirSelectorTenantAsync(pagina);
-        // Control positivo de la lista: sigue teniendo opciones (si estuviera vacía, la ausencia no diría nada).
-        await Expect(Ayudas.OpcionesSelectorTenant(pagina)).Not.ToHaveCountAsync(0, new() { Timeout = 30_000 });
-        await Expect(opcionDelTenant).ToHaveCountAsync(0);
-        await Ayudas.CerrarSelectorTenantAsync(pagina);
+        await Expect(Ayudas.DisparadorSelectorTenant(pagina)).ToHaveCountAsync(0);
     }
 
     /// <summary>La fila de la lista de Trabajadores que nombra a ese Trabajador: su botón de nombre, uno por fila.</summary>
