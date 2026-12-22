@@ -488,24 +488,27 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         _avisos.Should().ContainSingle().Which.Should().Contain("evento de timeline").And.Contain(nameof(OperationCanceledException));
     }
 
-    [Fact]
-    public async Task Cargada_cuando_no_la_alcanzaba_la_Visita_nace_sin_sugerencia_y_la_comprobacion_deja_cargado_lo_guardado()
+    [Theory]
+    [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial", false)]
+    [InlineData(Cambio.ReasignadaAOtroVisible, "cambió de Cliente empresarial", true)]
+    [InlineData(Cambio.Vinculada, "se vinculó a otra", false)]
+    [InlineData(Cambio.Vinculada, "se vinculó a otra", true)]
+    public async Task Cargada_cuando_no_la_alcanzaba_y_guardada_a_su_alcance_no_se_crea_nada_y_el_segundo_intento_crea_una_sola_Visita_y_la_resuelve(
+        Cambio cambio, string motivo, bool asignando)
     {
-        // Con lo cargado no la alcanzaba: es el caso de siempre, sin sugerencia y sin fallo, aunque ya sea de un Cliente
-        // empresarial que sí alcanza. Otro intento la resuelve porque la comprobación dejó cargado lo guardado.
+        // Crear la Visita sin la sugerencia la dejaría pendiente a su alcance, y confirmarla otra vez crearía la segunda.
         await ReasignarAsync(_clienteFueraDeCartera);
         await using var circuito = CrearContexto();
         await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
-        await ReasignarAsync(_otroClienteVisible);
+        await AplicarAsync(cambio);
 
-        await CrearVisitaAsync(circuito);
+        var primero = await IntentarAsync(circuito, asignando: asignando);
+        await ComprobarNadaCreadoAsync(circuito, primero, motivo);
 
-        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial", sugerenciaResuelta: false);
-        _avisos.Clear();
+        var visitaId = await CrearVisitaAsync(circuito, asignando: asignando);
 
-        var segunda = await CrearVisitaAsync(circuito, visitas: 2);
-
-        await ComprobarResueltaEnAsync(_conversacion.Id, segunda);
+        await ComprobarResueltaEnAsync(cambio == Cambio.Vinculada ? _conversacionDeDestino.Id : _conversacion.Id, visitaId);
+        await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
     }
 
     [Fact]
@@ -627,9 +630,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         new(circuito, gestora, new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
 
     /// <summary>El alta que se espera que cree la Visita. Ver <see cref="IntentarAsync"/>.</summary>
-    /// <param name="visitas">Cuántas tiene que haber al terminar.</param>
     private async Task<Guid> CrearVisitaAsync(
-        CaeManagerDbContext circuito, bool asignando = false, Func<Task>? trasDeshacerElPrimerIntento = null, int visitas = 1,
+        CaeManagerDbContext circuito, bool asignando = false, Func<Task>? trasDeshacerElPrimerIntento = null,
         CancellationToken cancellationToken = default)
     {
         var resultado = await IntentarAsync(
@@ -637,7 +639,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
         await using var comprobacion = CrearContexto();
-        (await comprobacion.Visitas.CountAsync()).Should().Be(visitas, "una por petición");
+        (await comprobacion.Visitas.CountAsync()).Should().Be(1, "una por petición");
         return resultado.Valor;
     }
 
