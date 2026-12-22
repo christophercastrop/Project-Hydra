@@ -112,15 +112,19 @@ public static partial class ValidadorSolicitudDemo
         [6] = "Otra",
     };
 
+    // Ninguno de los dos patrones lleva matchTimeout: mide tiempo de reloj, así que con el
+    // equipo saturado vence con una dirección de doce caracteres, y CorreoValido también
+    // se usa al arrancar. El coste ya está acotado: la longitud se comprueba antes.
+
     // Misma forma que mailOk() de contacto.js, más estricta en servidor: sin
     // espacios ni controles, y comprobada después con MailAddress.
     // \z y no $: en .NET, $ también casa antes de un \n final.
-    [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]{2,}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]{2,}\z", RegexOptions.CultureInvariant)]
     private static partial Regex PatronCorreo();
 
     // Cifras con los separadores habituales (espacio, punto, guion, barra y
     // paréntesis) y un + inicial. Una extensión («ext. 2») no cabe: va a «Otra».
-    [GeneratedRegex(@"^\+?[0-9 ()./-]{6,30}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    [GeneratedRegex(@"^\+?[0-9 ()./-]{6,30}\z", RegexOptions.CultureInvariant)]
     private static partial Regex PatronTelefono();
 
     public static string TextoTramo(int perfil, int tramo) =>

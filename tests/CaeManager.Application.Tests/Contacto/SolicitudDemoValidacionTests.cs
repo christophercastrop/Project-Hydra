@@ -1,4 +1,6 @@
 using System.Net;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Contacto;
 using FluentAssertions;
 
@@ -280,6 +282,31 @@ public class SolicitudDemoValidacionTests
         cuerpo.Should().NotContain("<script>").And.NotContain("<img");
         cuerpo.Should().Contain(WebUtility.HtmlEncode("<script>alert(1)</script>"));
         cuerpo.Should().Contain(WebUtility.HtmlEncode(peticion.Otra));
+    }
+
+    /// <summary>
+    /// Un <c>matchTimeout</c> mide tiempo de reloj: con el equipo saturado vencía con una
+    /// dirección de doce caracteres y tumbaba la petición o el arranque.
+    /// </summary>
+    [Theory]
+    [InlineData("PatronCorreo")]
+    [InlineData("PatronTelefono")]
+    public void Los_patrones_no_dependen_del_reloj(string metodo)
+    {
+        var patron = (Regex)typeof(ValidadorSolicitudDemo)
+            .GetMethod(metodo, BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, null)!;
+
+        patron.MatchTimeout.Should().Be(Regex.InfiniteMatchTimeout);
+    }
+
+    [Fact]
+    public void Un_correo_que_supera_la_longitud_maxima_se_rechaza()
+    {
+        var alLimite = new string('a', ValidadorSolicitudDemo.CorreoMaximo - "@empresa.es".Length) + "@empresa.es";
+
+        ValidadorSolicitudDemo.CorreoValido(alLimite).Should().BeTrue();
+        ValidadorSolicitudDemo.CorreoValido("a" + alLimite).Should().BeFalse("la longitud es lo que acota el coste del patrón");
     }
 
     [Fact]
