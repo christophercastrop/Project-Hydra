@@ -2102,6 +2102,12 @@ else
                 (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor) = _proveedorDePartida;
                 _proveedorPuestoPorLaUrl = false;
             }
+            // Un acceso puede no tener dirección, pero sí necesita plataforma: sin ella, el selector queda siempre a la vista.
+            if (_proveedorPlataformaCaeIdEdicion.Length == 0)
+            {
+                _mostrarSelectorManualProveedor = true;
+                _opcionesSelectorProveedor = _catalogoProveedorOpciones;
+            }
             return true;
         }
 

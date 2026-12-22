@@ -364,11 +364,15 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
         DrawerDeEdicion(cut).Guardando.Should().BeFalse();
+        // Vaciar el campo acaba al momento: solo queda en curso la consulta del formulario cerrado.
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var descartada = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await EscribirDireccionAsync(cut, "");
 
         var segundo = cut.InvokeAsync(() => DrawerDeEdicion(cut).OnGuardar.InvokeAsync());
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty("la consulta anterior sigue en curso");
         respuesta.SetResult([Candidata()]);
-        await segundo.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(segundo, descartada).WaitAsync(TimeSpan.FromSeconds(10));
 
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
             .Which.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada, "lo identificado era del formulario cerrado");
@@ -412,6 +416,25 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         DrawerDeEdicion(cut).MensajeError.Should().BeNull();
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
             .Which.Mensaje.Should().StartWith("No se guardó el acceso.");
+    }
+
+    /// <summary>El alta admite un acceso sin dirección, pero no sin plataforma.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task En_el_alta_vaciar_la_direccion_deja_elegir_la_plataforma(int candidatas)
+    {
+        var (cut, mediador) = Pintar(null, oculta: true);
+        await Boton(cut, "Añadir acceso").ClickAsync(new MouseEventArgs());
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(candidatas == 0 ? [] : [Candidata()]);
+        await EscribirDireccionAsync(cut, Otra);
+        await EscribirDireccionAsync(cut, "");
+
+        await ElegirPlataformaAsync(cut, "Del catálogo");
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(Catalogo[0].Id);
     }
 
     [Fact]
