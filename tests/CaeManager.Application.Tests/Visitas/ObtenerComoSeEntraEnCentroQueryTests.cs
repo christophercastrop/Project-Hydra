@@ -413,10 +413,14 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
 
         var atribuible = rastro is RastroDelHilo.Completo or RastroDelHilo.ConfirmadaEnElMismoInstante
+            or RastroDelHilo.ConSuPaqueteYElReenviadoAMano;
         conversacion.ConversacionId.Should().Be(hilo.Id);
         (conversacion.AdjuntosEnviados is not null).Should().Be(atribuible);
         conversacion.PrimerEntranteDelHiloUtc.Should().Be(atribuible ? Peticion : (DateTime?)null);
+        if (rastro is RastroDelHilo.ConSuPaqueteYElReenviadoAMano)
+            conversacion.AdjuntosEnviados!.Select(a => a.NombreArchivo).Should().Equal("tc2.pdf", "otro-paquete.zip");
     }
+
     private void Evento(Conversacion hilo, Guid visitaId) => _comunicaciones.ListaEventosConversacion.Add(
         new EventoConversacion(hilo.Id, TipoEventoConversacion.VisitaCreada, visitaId, DateTime.UtcNow));
 

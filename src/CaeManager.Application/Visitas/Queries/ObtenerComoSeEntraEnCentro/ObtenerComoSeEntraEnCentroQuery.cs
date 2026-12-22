@@ -76,6 +76,7 @@ public record UltimaVisitaDeCentroDto(
 /// <see cref="RemitentesSinEnvioReal"/>). Vacía no significa que no se enviara nada: lo subido a una plataforma o enviado en
 /// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque no consta que el hilo sea solo de esta Visita (nació otra
 /// de él, aunque se eliminara; tuvo más de una sugerencia de visita, en cualquier estado, o más de un paquete automático; o falta
+/// el evento que la nombra),
 /// está vinculado a otro o no consta su primer entrante.
 /// </param>
 public record ConversacionDeVisitaDto(

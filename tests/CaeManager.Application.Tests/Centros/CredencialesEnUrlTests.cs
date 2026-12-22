@@ -44,9 +44,13 @@ public class CredencialesEnUrlTests
     [InlineData("https://portal.test/?pw=")]
     [InlineData("https://portal.test/?login%5Bpw%5D=abc")]
     [InlineData("https://portal.test/?contrase%F1a=abc")]
-    [InlineData("https://portal.test/inicio;jsessionid=abc")]    [InlineData("https://portal.test/?a=1,password=x")]
+    [InlineData("https://portal.test/inicio;jsessionid=abc")]
+    [InlineData("https://portal.test/?a=1,password=x")]
     [InlineData("https://portal.test/?a=1,pin=1234")]
     [InlineData("https://portal.test/?q=password=x")]
+    [InlineData("https://portal.test/?q=x+password=y")]
+    [InlineData("https://portal.test/?a=1+usuario=marta")]
+    [InlineData("https://portal.test/?ctl00%24MainContent%24txtUsuario=marta")]
     public void Una_direccion_que_puede_llevar_credenciales_se_oculta_entera(string url)
     {
         CredencialesEnUrl.Contiene(url).Should().BeTrue();
@@ -70,8 +74,8 @@ public class CredencialesEnUrlTests
     }
 
     /// <summary>
-    /// Nombres de parámetro que se detectan y nombres corrientes que no. Se comparan palabras enteras: los de la segunda columna
-    /// llevan dentro, casi todos, un trozo de los de la primera. Los dos últimos detectados son ambiguos y se ocultan a propósito.
+    /// Nombres de parámetro que se detectan y nombres corrientes que no. Los de la segunda columna llevan dentro, casi todos, un
+    /// trozo de los de la primera. Los dos últimos detectados son ambiguos y se ocultan a propósito.
     /// </summary>
     [Theory]
     [InlineData("password", "userLanguage")]
@@ -108,9 +112,23 @@ public class CredencialesEnUrlTests
     [InlineData("username", "nombreCentro")]
     [InlineData("nombreUsuario", "nombre")]
     [InlineData("loginForm[username]", "idCentro")]
+    [InlineData("mypassword", "user_language")]
+    [InlineData("oldpassword", "userType")]
+    [InlineData("confirmpassword", "tipoUsuario")]
+    [InlineData("usuariopassword", "ordenar+por+usuario")]
+    [InlineData("passwordusuario", "ordenar%20por%20usuario")]
+    [InlineData("userpasswd", "filtro[usuario]")]
+    [InlineData("miclave", "enclave")]
+    [InlineData("clavesecreta", "autoclave")]
+    [InlineData("nuevaclave", "conclave")]
+    [InlineData("cftoken", "tokenizado")]
+    [InlineData("j_username", "jornada")]
+    [InlineData("ctl00$txtUsuario", "ctl00$ddlCentro")]
+    [InlineData("ctl00$MainContent$txtUsuario", "ctl00$MainContent$ddlTipoUsuario")]
+    [InlineData("user+name", "nombre+centro")]
     [InlineData("claveEmpresa", "clavel")]
     [InlineData("pinCentro", "pintura")]
-    public void El_nombre_de_un_parametro_se_compara_por_palabras_enteras(string deCredencial, string corriente)
+    public void Los_nombres_de_credencial_se_distinguen_de_los_corrientes(string deCredencial, string corriente)
     {
         CredencialesEnUrl.Contiene($"https://portal.test/?{deCredencial}=x").Should().BeTrue(deCredencial);
         CredencialesEnUrl.Contiene($"https://portal.test/?{corriente}=x").Should().BeFalse(corriente);
