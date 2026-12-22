@@ -2,6 +2,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using System.Net;
 using CaeManager.Application.Centros;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Empresas;
@@ -25,6 +26,11 @@ public class PaqueteDocumentalVisitaService(
     IConversacionRepository conversacionRepositorio,
     IFileStorageService almacenamiento,
     IRegistroAccesoDocumentoSensibleService registroAcceso,
+    IAlcanceDatosService alcanceDatos,
+    MemoriasDeAutorizacion memorias,
+    IComunicacionesQueryContext comunicacionesContext,
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios,
     ILogger<PaqueteDocumentalVisitaService> logger) : IPaqueteDocumentalVisitaService
 {
     // Remitente distinto del de ResponderConversacionCommand
@@ -35,10 +41,16 @@ public class PaqueteDocumentalVisitaService(
 
     private record TrabajadorNombreDto(string Nombre, string Apellidos);
 
+    /// <inheritdoc/>
     public async Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default)
     {
-        // Sin conversación no se arma nada: armar el paquete registra accesos a documentos sensibles.
-        if (await conversacionRepositorio.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken) is null) return;
+        // Antes de armar nada: armar el paquete registra accesos a documentos sensibles.
+        var (autorizada, rechazo) = await DecidirConLoGuardadoAsync(conversacionId, cancellationToken);
+        if (autorizada is null)
+        {
+            AvisarSinAdjuntar(visitaId, conversacionId, rechazo);
+            return;
+        }
 
         var paquete = await ConstruirAsync(visitaId, cancellationToken);
         if (paquete is null) return;
@@ -46,15 +58,21 @@ public class PaqueteDocumentalVisitaService(
         using var flujoZip = new MemoryStream(paquete.Contenido);
         var archivoUrlZip = await almacenamiento.GuardarAsync(flujoZip, paquete.NombreArchivo, cancellationToken);
 
-        // Se carga aquí, con el zip ya guardado, y releída de la base: el circuito (y el propio alta, al comprobar el alcance
-        // de la sugerencia) ya la rastreaba, y EF devolvería esa instancia con su versión de entonces. Si entre tanto entró
-        // otro correo, guardar el mensaje chocaría y la Visita se quedaría sin paquete.
-        var conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
+        Conversacion? conversacion;
+        try
+        {
+            (conversacion, rechazo) = await ReleerSiSigueSiendoLaAutorizadaAsync(conversacionId, autorizada, cancellationToken);
+        }
+        catch
+        {
+            await EliminarZipAsync(visitaId, archivoUrlZip);
+            throw;
+        }
+
         if (conversacion is null)
         {
-            logger.LogWarning(
-                "Visita {VisitaId}: la conversación {ConversacionId} dejó de existir mientras se armaba el paquete documental; no se adjunta.",
-                visitaId, conversacionId);
+            AvisarSinAdjuntar(visitaId, conversacionId, rechazo);
+            await EliminarZipAsync(visitaId, archivoUrlZip);
             return;
         }
 
@@ -66,8 +84,108 @@ public class PaqueteDocumentalVisitaService(
 
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteAutomaticoEmail, cuerpo);
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
+
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            // El Mensaje no puede quedar pendiente: otro guardado del circuito lo escribiría sin volver a decidir, y con el
+            // zip ya eliminado.
+            descarteCambios.DescartarCambiosPendientes();
+            await EliminarZipSiElMensajeNoConstaAsync(visitaId, mensaje.Id, archivoUrlZip);
+            throw;
+        }
     }
 
+    /// <summary>
+    /// ¿Se le puede adjuntar el paquete a esta Conversación? Se decide con lo guardado en la base y con el alcance
+    /// recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra y la alcanza quien crea la
+    /// Visita. Con cambios sin guardar no se decide: lo cargado no sería lo guardado. Devuelve el ancla, o el motivo.
+    /// </summary>
+    private async Task<(AnclaGuardadaConversacion? Ancla, string Rechazo)> DecidirConLoGuardadoAsync(
+        Guid conversacionId, CancellationToken cancellationToken)
+    {
+        if (conversacionRepositorio.TieneCambiosPendientes(conversacionId))
+            return (null, "tiene cambios sin guardar");
+
+        memorias.Descartar();
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
+
+        var guardada = await conversacionRepositorio.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
+        if (guardada is null)
+            return (null, "no existe");
+        if (guardada.Absorbida)
+            return (null, "se vinculó a otra");
+        return await alcanceDatos.ConversacionVisibleAsync(
+            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
+            ? (guardada, string.Empty)
+            : (null, "está fuera del alcance de quien crea la Visita");
+    }
+
+    /// <summary>
+    /// La Conversación releída de la base, si todavía se le puede adjuntar el paquete que se armó para
+    /// <paramref name="autorizada"/>. El Cliente empresarial, la Empresa y la conexión tienen que ser los mismos, aunque quien
+    /// crea la Visita alcance también los nuevos: el paquete se armó para los primeros. La versión no se compara: que haya
+    /// entrado otro correo no impide adjuntar. El ancla se lee después que la Conversación porque vincular una ya cerrada no
+    /// le cambia la versión y el guardado no lo detectaría.
+    /// </summary>
+    private async Task<(Conversacion? Conversacion, string Rechazo)> ReleerSiSigueSiendoLaAutorizadaAsync(
+        Guid conversacionId, AnclaGuardadaConversacion autorizada, CancellationToken cancellationToken)
+    {
+        var conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
+        if (conversacion is null)
+            return (null, "no existe");
+
+        var (guardada, rechazo) = await DecidirConLoGuardadoAsync(conversacionId, cancellationToken);
+        if (guardada is null)
+            return (null, rechazo);
+
+        var destino = (autorizada.ClienteEmpresarialId, autorizada.EmpresaId, autorizada.ConexionIntegracionId);
+        return destino == (guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId)
+               && destino == (conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId)
+            ? (conversacion, string.Empty)
+            : (null, "cambió de Cliente empresarial, de Empresa o de conexión mientras se armaba");
+    }
+
+    private void AvisarSinAdjuntar(Guid visitaId, Guid conversacionId, string motivo) =>
+        logger.LogWarning(
+            "Visita {VisitaId}: el paquete documental no se adjunta a la conversación {ConversacionId}: {Motivo}.",
+            visitaId, conversacionId, motivo);
+
+    /// <summary>Un guardado que falló pudo confirmarse igualmente: el zip solo se elimina si su Mensaje no consta en la base.</summary>
+    private async Task EliminarZipSiElMensajeNoConstaAsync(Guid visitaId, Guid mensajeId, string archivoUrlZip)
+    {
+        try
+        {
+            if (await comunicacionesContext.Mensajes.AnyAsync(m => m.Id == mensajeId, CancellationToken.None)) return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                "Visita {VisitaId}: no se pudo comprobar si consta el mensaje del paquete documental ({TipoExcepcion}): se conserva el zip.",
+                visitaId, ex.GetType().Name);
+            return;
+        }
+
+        await EliminarZipAsync(visitaId, archivoUrlZip);
+    }
+
+    /// <summary>Best-effort y sin el token de la petición: si falla, el zip queda huérfano y consta, sin tapar el motivo real.</summary>
+    private async Task EliminarZipAsync(Guid visitaId, string archivoUrlZip)
+    {
+        try
+        {
+            await almacenamiento.EliminarAsync(archivoUrlZip, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                "Visita {VisitaId}: no se pudo eliminar el zip del paquete documental que no se adjuntó ({TipoExcepcion}).",
+                visitaId, ex.GetType().Name);
+        }
+    }
     /// <inheritdoc/>
     public async Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default)
     {

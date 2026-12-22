@@ -1,5 +1,6 @@
 using System.Text;
 using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
 using CaeManager.Application.Visitas.PaqueteDocumental;
@@ -9,7 +10,9 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -22,7 +25,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
@@ -31,8 +33,14 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// Crear una Visita desde una Conversación deja en ella el paquete documental aunque la Conversación haya cambiado en la
 /// base después de que el circuito la cargara: el contexto de datos vive lo que el circuito y EF no refresca lo que ya
-/// rastrea. Usa el Command, el servicio y el repositorio reales sobre dos contextos con la misma base, con el interceptor
-/// que renueva la versión; por eso vive aquí, donde está el <see cref="CaeManagerDbContext"/> real.
+/// rastrea. Pero solo si, con lo guardado, sigue siendo la Conversación que se autorizó y la alcanza quien crea la Visita: el
+/// paquete puede llevar aptitudes médicas y no puede acabar en el hilo de otro Cliente empresarial.
+///
+/// <para>
+/// Usa el Command, el servicio, el repositorio y el alcance reales sobre dos contextos con la misma base, con el interceptor
+/// que renueva la versión; por eso vive aquí, donde está el <see cref="CaeManagerDbContext"/> real. Quien crea la Visita es
+/// una Gestora CAE con dos operaciones acotadas cada una a un Cliente empresarial; hay un tercero que no alcanza.
+/// </para>
 /// </summary>
 public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 {
@@ -40,7 +48,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     [
         "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "Documentos", "Visitas",
         "VisitasTrabajadores", "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion",
-        "CambiosEstadoConversacion", "EventosConversacion", "SugerenciasVisitaCorreo"
+        "CambiosEstadoConversacion", "EventosConversacion", "SugerenciasVisitaCorreo", "Asignaciones",
+        "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que usa el alta.
@@ -49,14 +58,22 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     private readonly Empresa _empresa = new("Contratista Demo SL", "B12345674");
     private readonly Centro _centro;
     private readonly Trabajador _trabajador;
-    private readonly Conversacion _conversacion = new("Solicitud de visita");
+    private readonly Guid _gestora = Guid.NewGuid();
+    private readonly Empresa _clienteEmpresarial = Empresa.CrearComoCliente("Titular Demo SL", "B00000018", false, null, null);
+    private readonly Empresa _otroClienteVisible = Empresa.CrearComoCliente("Otro Titular Demo SL", "B00000026", false, null, null);
+    private readonly Empresa _clienteFueraDeCartera = Empresa.CrearComoCliente("Titular Ajeno Demo SL", "B00000034", false, null, null);
+    private readonly Conversacion _conversacion;
+    private readonly Conversacion _conversacionDeDestino;
     private readonly SugerenciaVisitaCorreo _sugerencia;
     private readonly AlmacenamientoEnMemoria _almacenamiento = new();
-    private readonly RegistroDeAvisos _avisos = new();
+    private readonly RegistroDeAccesos _accesos = new();
+    private readonly List<string> _avisos = [];
 
     public PaqueteDeVisitaConConversacionCambiadaTests()
     {
-        _centro = new Centro(Guid.NewGuid(), _empresa.Id, "Nave Norte");
+        _conversacion = new Conversacion("Solicitud de visita", _clienteEmpresarial.Id);
+        _conversacionDeDestino = new Conversacion("Hilo de destino", _clienteEmpresarial.Id);
+        _centro = new Centro(_clienteEmpresarial.Id, _empresa.Id, "Nave Norte");
         _trabajador = Trabajador.DeEmpresa(_empresa.Id, "Ana", "Prueba", "12345678Z");
         var solicitud = _conversacion.AgregarMensaje(
             DireccionMensaje.Entrante, _conversacion.Canal, "coordinacion@ejemplo.test", "<p>Solicitud</p>", DateTime.UtcNow.AddHours(-2));
@@ -84,13 +101,23 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         }
 
         var tipo = new TipoDocumento("Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador);
+        contexto.AddRange(Cartera(_clienteEmpresarial).Concat(Cartera(_otroClienteVisible)));
         contexto.AddRange(
-            _empresa, _centro, _trabajador, tipo, _conversacion, _sugerencia,
+            _clienteEmpresarial, _otroClienteVisible, _clienteFueraDeCartera, _conversacionDeDestino, _empresa, _centro, _trabajador, tipo, _conversacion, _sugerencia,
             Documento.DeTrabajador(_trabajador.Id, tipo.Id, Hoy.AddMonths(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)), "formacion.pdf"));
         await contexto.SaveChangesAsync();
     }
 
     public async Task DisposeAsync() => await _conexion.DisposeAsync();
+
+    /// <summary>La cartera es siempre el Tenant entero: a un solo Cliente empresarial la acota la operación.</summary>
+    private object[] Cartera(Empresa clienteEmpresarial)
+    {
+        var ahora = DateTime.UtcNow.AddMinutes(-1);
+        var operacion = AsignacionOperacion.Interna(
+            _tenant, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteEmpresarial.Id), ahora, null, ahora);
+        return [operacion, AsignacionCartera.Interna(operacion, _gestora, AmbitoAsignacion.Universal, ahora, null, ahora)];
+    }
 
     [Fact]
     public async Task Sin_cambios_de_nadie_el_paquete_queda_en_la_Conversacion()
@@ -134,21 +161,104 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 
         await CrearVisitaAsync(circuito);
 
-        _avisos.Mensajes.Should().ContainSingle().Which.Should().Contain(nameof(DbUpdateConcurrencyException));
-        var guardada = await LeerConversacionAsync();
-        guardada.Mensajes.Should().HaveCount(2).And.OnlyContain(m => m.Direccion == DireccionMensaje.Entrante);
+        await ComprobarSinPaqueteAsync(nameof(DbUpdateConcurrencyException));
+        (await LeerConversacionAsync()).Mensajes.Should().HaveCount(2, "el correo que guardó el otro se conserva");
+    }
+
+    [Fact]
+    public async Task Una_reasignacion_en_el_propio_guardado_no_deja_el_paquete_en_el_hilo_de_otro_Cliente_empresarial()
+    {
+        await using var circuito = CrearContexto(new AntesDeGuardarElPaquete(() => ReasignarAsync(_clienteFueraDeCartera)));
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync(nameof(DbUpdateConcurrencyException));
+    }
+
+    [Fact]
+    public async Task Reasignada_antes_del_alta_con_la_Conversacion_desfasada_en_el_circuito_ni_se_arma_el_paquete()
+    {
+        // El alta la ve todavía como estaba al cargarla y resuelve la sugerencia; el paquete se decide con lo guardado.
+        await using var circuito = CrearContexto();
+        await new ConversacionRepository(circuito).ObtenerPorIdAsync(_conversacion.Id);
+        await ReasignarAsync(_clienteFueraDeCartera);
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("fuera del alcance");
+        _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
+        _almacenamiento.ZipsGuardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Reasignada_mientras_se_arma_a_un_Cliente_empresarial_que_no_alcanza_no_se_adjunta()
+    {
+        await using var circuito = CrearContexto();
+        _almacenamiento.AlAbrir = () => ReasignarAsync(_clienteFueraDeCartera);
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("fuera del alcance");
+    }
+
+    [Fact]
+    public async Task Reasignada_mientras_se_arma_a_otro_Cliente_empresarial_que_tambien_alcanza_no_se_adjunta()
+    {
+        // El paquete se armó para el primero: alcanzar los dos no basta.
+        await using var circuito = CrearContexto();
+        _almacenamiento.AlAbrir = () => ReasignarAsync(_otroClienteVisible);
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Absorbida_mientras_se_arma_no_se_adjunta_ni_en_ella_ni_en_la_de_destino(bool yaCerrada)
+    {
+        // Vincular una que ya estaba cerrada no cambia su fila: la versión no lo delata.
+        await using var circuito = CrearContexto();
+        if (yaCerrada)
+            await CambiarConversacionAsync(c => c.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue());
+        _almacenamiento.AlAbrir = VincularALaDeDestinoAsync;
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("se vinculó a otra");
+    }
+
+    [Fact]
+    public async Task Si_quien_crea_la_Visita_pierde_el_acceso_mientras_se_arma_no_se_adjunta()
+    {
+        await using var circuito = CrearContexto();
+        _almacenamiento.AlAbrir = async () =>
+        {
+            await using var otro = CrearContexto();
+            foreach (var cartera in await otro.AsignacionesCartera.ToListAsync())
+                cartera.Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+            await otro.SaveChangesAsync();
+        };
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("fuera del alcance");
     }
 
     private async Task CrearVisitaAsync(CaeManagerDbContext circuito)
     {
-        var alcance = Doble.De<IAlcanceDatosService>();
+        var gestora = new Gestora(_gestora, _tenant);
+        var alcance = new AlcanceDatosService(
+            circuito, gestora, new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
         var paquete = new PaqueteDocumentalVisitaService(
             circuito, circuito, circuito, circuito, circuito, circuito, new ConversacionRepository(circuito),
-            _almacenamiento, new RegistroDeAccesosNulo(), NullLogger<PaqueteDocumentalVisitaService>.Instance);
+            _almacenamiento, _accesos, alcance, new MemoriasDeAutorizacion(alcance, [], gestora, new CriterioConOutbound()),
+            circuito, circuito, circuito, new RegistroDeAvisos<PaqueteDocumentalVisitaService>(_avisos));
         var handler = new CrearVisitaCommandHandler(
             new VisitaRepository(circuito), new VisitaTrabajadorRepository(circuito), circuito, circuito, circuito,
             new SugerenciaVisitaCorreoRepository(circuito), circuito, paquete, Doble.De<IEvaluadorExpedienteVisitaService>(),
-            Doble.De<ICurrentUserService>(), new PublicadorNulo(), circuito, _avisos, alcance);
+            gestora, new PublicadorNulo(), circuito, new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance);
 
         var resultado = await handler.Handle(
             new CrearVisitaCommand(_centro.Id, Hoy.AddDays(1), Hoy.AddDays(2), [_trabajador.Id], null, _sugerencia.Id), default);
@@ -162,10 +272,23 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     {
         var guardada = await LeerConversacionAsync();
         using var _ = new AssertionScope();
-        _avisos.Mensajes.Should().BeEmpty();
+        _avisos.Should().BeEmpty();
+        _almacenamiento.Zips.Should().ContainSingle();
+        _accesos.Registrados.Should().ContainSingle("control: armar el paquete sí registra el acceso");
         guardada.Mensajes.Count(m => m.Direccion == DireccionMensaje.Entrante).Should().Be(entrantes, "lo que guardó el otro se conserva");
-        guardada.Mensajes.Where(m => m.Direccion == DireccionMensaje.Saliente).SelectMany(m => m.Adjuntos)
-            .Should().ContainSingle("la Visita nace con su paquete documental").Which.TipoContenido.Should().Be("application/zip");
+        guardada.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Saliente, "el paquete sale una sola vez")
+            .Which.Adjuntos.Should().ContainSingle("la Visita nace con su paquete documental").Which.TipoContenido.Should().Be("application/zip");
+    }
+
+    private async Task ComprobarSinPaqueteAsync(string motivo)
+    {
+        await using var contexto = CrearContexto();
+        using var _ = new AssertionScope();
+        (await contexto.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(0, "no sale en ninguna Conversación");
+        (await contexto.Set<AdjuntoMensaje>().CountAsync()).Should().Be(0);
+        _almacenamiento.Zips.Should().BeEmpty("un zip que no se adjunta no queda huérfano en el almacén");
+        _avisos.Should().ContainSingle().Which.Should().Contain(motivo)
+            .And.NotContain("@").And.NotContain("Demo").And.NotContain("clave/", "el aviso no lleva datos personales ni la clave del fichero");
     }
 
     private async Task<Conversacion> LeerConversacionAsync()
@@ -174,12 +297,31 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         return (await new ConversacionRepository(contexto).ObtenerPorIdAsync(_conversacion.Id))!;
     }
 
-    private async Task EntraOtroCorreoAsync()
+    private Task EntraOtroCorreoAsync() => CambiarConversacionAsync(c =>
+        c.AgregarMensaje(DireccionMensaje.Entrante, c.Canal, "coordinacion@ejemplo.test", "<p>Otro</p>"));
+
+    private Task ReasignarAsync(Empresa clienteEmpresarial) => CambiarConversacionAsync(c => c.AsignarCliente(clienteEmpresarial.Id));
+
+    /// <summary>Otra persona, o la ingesta, guarda un cambio en la Conversación desde su propio contexto.</summary>
+    private async Task CambiarConversacionAsync(Action<Conversacion> cambio)
     {
-        await using var ingesta = CrearContexto();
-        var conversacion = (await new ConversacionRepository(ingesta).ObtenerPorIdAsync(_conversacion.Id))!;
-        conversacion.AgregarMensaje(DireccionMensaje.Entrante, conversacion.Canal, "coordinacion@ejemplo.test", "<p>Otro</p>");
-        await ingesta.SaveChangesAsync();
+        await using var otro = CrearContexto();
+        cambio((await new ConversacionRepository(otro).ObtenerPorIdAsync(_conversacion.Id))!);
+        await otro.SaveChangesAsync();
+    }
+
+    /// <summary>Lo que guarda <c>VincularConversacionCommand</c>, que solo admite WhatsApp como origen.</summary>
+    private async Task VincularALaDeDestinoAsync()
+    {
+        await using var otro = CrearContexto();
+        var repositorio = new ConversacionRepository(otro);
+        var origen = (await repositorio.ObtenerPorIdAsync(_conversacion.Id))!;
+        var destino = (await repositorio.ObtenerPorIdAsync(_conversacionDeDestino.Id))!;
+        if (origen.Estado != EstadoConversacion.Cerrada)
+            origen.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
+        destino.AbsorberMensajesDe(origen);
+        otro.Add(new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow));
+        await otro.SaveChangesAsync();
     }
 
     private CaeManagerDbContext CrearContexto(params IInterceptor[] ademas)
@@ -212,8 +354,17 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     {
         public Func<Task>? AlAbrir { get; set; }
 
-        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
-            Task.FromResult($"clave/{nombreArchivoOriginal}");
+        /// <summary>Lo único que guarda el alta es el zip del paquete.</summary>
+        public HashSet<string> Zips { get; } = [];
+
+        public int ZipsGuardados { get; private set; }
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        {
+            var clave = $"clave/{++ZipsGuardados}-{nombreArchivoOriginal}";
+            Zips.Add(clave);
+            return Task.FromResult(clave);
+        }
 
         public async Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
         {
@@ -222,17 +373,46 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             return new MemoryStream(Encoding.UTF8.GetBytes("contenido"));
         }
 
-        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Zips.Remove(identificador);
+            return Task.CompletedTask;
+        }
     }
 
-    private sealed class RegistroDeAccesosNulo : IRegistroAccesoDocumentoSensibleService
+    /// <summary>Anota cada documento del que se pide registrar el acceso; si es sensible lo decide el servicio real.</summary>
+    private sealed class RegistroDeAccesos : IRegistroAccesoDocumentoSensibleService
     {
+        public List<Guid> Registrados { get; } = [];
+
         public Task RegistrarSiSensibleAsync(
-            Guid documentoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            Guid documentoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default)
+        {
+            Registrados.Add(documentoId);
+            return Task.CompletedTask;
+        }
 
         public Task RegistrarSiSensibleAsync(
             Guid recursoId, Guid tipoDocumentoId, TipoAccesoDocumentoSensible tipoAcceso, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+            RegistrarSiSensibleAsync(recursoId, tipoAcceso, cancellationToken);
+    }
+
+    /// <summary>Gestora CAE en su Tenant de origen: solo alcanza lo que le da su Asignación de Cartera.</summary>
+    private sealed class Gestora(Guid id, Guid tenant) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(id);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(tenant);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.TenantDeOrigen);
+    }
+
+    private sealed class CriterioConOutbound : ICriterioDeOutbound
+    {
+        public Task<bool> AdmiteOutboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(true);
+
+        public Task<bool> CierraPorSoloInboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
     private sealed class PublicadorNulo : IPublisher
@@ -243,10 +423,8 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             where TNotification : INotification => Task.CompletedTask;
     }
 
-    private sealed class RegistroDeAvisos : ILogger<CrearVisitaCommandHandler>
+    private sealed class RegistroDeAvisos<T>(List<string> avisos) : ILogger<T>
     {
-        public List<string> Mensajes { get; } = [];
-
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -254,7 +432,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (logLevel >= LogLevel.Warning)
-                Mensajes.Add(formatter(state, exception));
+                avisos.Add(formatter(state, exception));
         }
     }
 }

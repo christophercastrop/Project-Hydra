@@ -45,6 +45,7 @@ namespace CaeManager.Application.Tests.Visitas;
 public class PaqueteDocumentalVisitaServiceTests
 {
     private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
+    private static readonly Guid ClienteEmpresarial = Guid.NewGuid();
 
     private readonly VisitasQueryContextFalso _visitas = new();
     private readonly CentrosQueryContextFalso _centros = new();
@@ -56,11 +57,20 @@ public class PaqueteDocumentalVisitaServiceTests
     private readonly FileStorageServiceFalso _almacenamiento = new();
     private readonly LoggerCaptura _logger = new();
     private readonly RegistroAccesoQueAnota _registro = new();
+    private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly DescarteConGancho _descarte = new();
+    private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
+
+    /// <summary>Quien crea la Visita solo alcanza el Cliente empresarial de la conversación.</summary>
+    private readonly AlcanceMemoizadoFalso _alcance = new(
+        new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ClienteEmpresarial]));
+
+    private bool _tenantSoloInbound;
 
     private readonly Empresa _empresa = new("Contratista Demo SL", "B12345674");
     private readonly Centro _centro;
     private readonly Visita _visita;
-    private readonly Conversacion _conversacion = new("Solicitud de visita");
+    private readonly Conversacion _conversacion = new("Solicitud de visita", ClienteEmpresarial);
     private readonly TipoDocumento _reconocimiento = NuevoTipo("Reconocimiento médico", AmbitoAplicacion.Trabajador);
     private readonly TipoDocumento _epi = NuevoTipo("Entrega de EPI", AmbitoAplicacion.Trabajador);
     private readonly TipoDocumento _formacion = NuevoTipo("Formación 60h", AmbitoAplicacion.Trabajador);
@@ -878,11 +888,164 @@ public class PaqueteDocumentalVisitaServiceTests
         await GenerarAsync();
 
         _conversacion.Mensajes.Should().BeEmpty();
-        _logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Mensaje.Should().Contain(_conversacion.Id.ToString());
+        ComprobarQueNoSeAdjunto("no existe");
+    }
+
+    [Fact]
+    public async Task El_paquete_se_adjunta_en_un_unico_mensaje_saliente_y_se_guarda_una_vez()
+    {
+        SembrarDocumento();
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().ContainSingle().Which.Direccion.Should().Be(DireccionMensaje.Saliente);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+        _almacenamiento.ArchivosGuardados.Should().Be(2, "el documento de origen y el zip");
+        _logger.Entradas.Should().BeEmpty();
+    }
+
+    public enum RechazoPrevio { FueraDeAlcance, Absorbida, ConCambiosPendientes, TenantSoloInbound }
+
+    [Theory]
+    [InlineData(RechazoPrevio.FueraDeAlcance, "fuera del alcance")]
+    [InlineData(RechazoPrevio.Absorbida, "se vinculó a otra")]
+    [InlineData(RechazoPrevio.ConCambiosPendientes, "cambios sin guardar")]
+    [InlineData(RechazoPrevio.TenantSoloInbound, "fuera del alcance")]
+    public async Task Si_se_rechaza_antes_de_armar_no_se_registra_ningun_acceso_ni_se_guarda_el_zip(RechazoPrevio caso, string motivo)
+    {
+        SembrarDocumento();
+        Aplicar(caso);
+
+        await GenerarAsync();
+
+        ComprobarQueNoSeAdjunto(motivo);
+        _registro.Registrados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(RechazoPrevio.FueraDeAlcance, "fuera del alcance")]
+    [InlineData(RechazoPrevio.Absorbida, "se vinculó a otra")]
+    [InlineData(RechazoPrevio.ConCambiosPendientes, "cambios sin guardar")]
+    [InlineData(RechazoPrevio.TenantSoloInbound, "fuera del alcance")]
+    public async Task Si_deja_de_poderse_mientras_se_arma_no_se_adjunta_y_se_elimina_el_zip(RechazoPrevio caso, string motivo)
+    {
+        SembrarDocumento();
+        _conversaciones.AlReleer = _ => Aplicar(caso);
+
+        await GenerarAsync();
+
+        ComprobarQueNoSeAdjunto(motivo);
+        _registro.Registrados.Should().ContainSingle("control: el paquete sí se armó");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Si_cambia_la_conexion_no_se_adjunta_aunque_siga_siendo_visible(int cambiaAlLeerElAncla)
+    {
+        // En la segunda lectura del ancla la conversación ya se había releído: lo releído tampoco vale.
+        SembrarDocumento();
+        _conversacion.AsociarConexion(Guid.NewGuid(), "hilo-1");
+        var movida = new Conversacion("Solicitud de visita", ClienteEmpresarial);
+        movida.AsociarConexion(Guid.NewGuid(), "hilo-2");
+        if (cambiaAlLeerElAncla == 1)
+            _conversaciones.AlReleer = _ => _conversaciones.DejarDesfasada(_conversacion, movida);
+        else
+            _conversaciones.AlLeerAncla = n => { if (n == 2) _conversaciones.DejarDesfasada(_conversacion, movida); };
+
+        await GenerarAsync();
+
+        ComprobarQueNoSeAdjunto("de conexión");
+        movida.Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_cambia_de_la_Empresa_a_un_Cliente_empresarial_visible_no_se_adjunta()
+    {
+        SembrarDocumento();
+        var empresaId = Guid.NewGuid();
+        var deEmpresa = new Conversacion("Solicitud de visita", empresaId: empresaId);
+        _conversaciones.DejarDesfasada(_conversacion, deEmpresa);
+        _alcance.Sustituir(new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [ClienteEmpresarial], empresaIdsVisibles: [empresaId], empresaIdsParaGestion: [empresaId]));
+        _conversaciones.AlReleer = _ => deEmpresa.AsignarCliente(ClienteEmpresarial);
+
+        await GenerarAsync();
+
+        ComprobarQueNoSeAdjunto("cambió de Cliente empresarial");
+        deEmpresa.Mensajes.Should().BeEmpty();
+        _registro.Registrados.Should().ContainSingle("control: con la Empresa se autorizó y se armó");
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_volver_a_decidir_se_elimina_el_zip_y_sale_el_error()
+    {
+        SembrarDocumento();
+        _conversaciones.AlReleer = _ => throw new TimeoutException();
+
+        await ((Func<Task>)GenerarAsync).Should().ThrowAsync<TimeoutException>();
+
+        _almacenamiento.ArchivosGuardados.Should().Be(1);
+        _unitOfWork.TokensDeGuardado.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task Si_falla_el_guardado_el_zip_solo_se_elimina_cuando_su_mensaje_no_consta(bool consta, int archivos)
+    {
+        // Un guardado puede confirmarse en la base y aun así fallar para quien lo pidió.
+        SembrarDocumento();
+        _unitOfWork.ExcepcionAlGuardar = new TimeoutException();
+        if (consta)
+            _descarte.AlDescartar = () => _comunicaciones.ListaMensajes.AddRange(_conversacion.Mensajes);
+
+        await ((Func<Task>)GenerarAsync).Should().ThrowAsync<TimeoutException>();
+
+        _almacenamiento.ArchivosGuardados.Should().Be(archivos);
+        _descarte.Veces.Should().Be(1, "el mensaje no puede quedar pendiente para otro guardado del circuito");
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_eliminar_el_zip_queda_avisado_sin_su_clave_y_no_rompe_nada()
+    {
+        SembrarDocumento();
+        _almacenamiento.ExcepcionAlEliminar = new IOException("clave-del-zip");
+        _conversaciones.AlReleer = _ => _alcance.Revocar();
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().BeEmpty();
+        _logger.Entradas.Should().HaveCount(2).And.OnlyContain(e => e.Nivel == LogLevel.Warning && !e.Mensaje.Contains("clave-del-zip"));
+        _logger.Entradas[1].Mensaje.Should().Contain(nameof(IOException));
+    }
+
+    private void SembrarDocumento() => DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "documento");
+
+    private void Aplicar(RechazoPrevio caso)
+    {
+        switch (caso)
+        {
+            case RechazoPrevio.FueraDeAlcance: _alcance.Revocar(); break;
+            case RechazoPrevio.Absorbida: _conversaciones.Absorbidas.Add(_conversacion.Id); break;
+            case RechazoPrevio.ConCambiosPendientes: _conversaciones.ConCambiosPendientes.Add(_conversacion.Id); break;
+            case RechazoPrevio.TenantSoloInbound: _tenantSoloInbound = true; break;
+        }
+    }
+
+    private void ComprobarQueNoSeAdjunto(string motivo)
+    {
+        _conversacion.Mensajes.Should().BeEmpty();
+        _almacenamiento.ArchivosGuardados.Should().Be(1, "solo queda el documento de origen, no el zip");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Mensaje
+            .Should().Contain(_conversacion.Id.ToString()).And.Contain(motivo);
     }
 
     private PaqueteDocumentalVisitaService CrearServicio() =>
-        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro, _logger);
+        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro,
+            _alcance, MemoriasDePrueba.Crear(_alcance, cierraPorSoloInbound: () => _tenantSoloInbound), _comunicaciones, _unitOfWork,
+            _descarte, _logger);
 
     private Task<PaqueteDocumentalZip?> ConstruirAsync() => CrearServicio().ConstruirAsync(_visita.Id);
 
@@ -961,6 +1124,18 @@ public class PaqueteDocumentalVisitaServiceTests
 
         public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(ListaVisitas.AsQueryable());
         public IQueryable<VisitaTrabajador> VisitasTrabajadores => new TestAsyncQueryable<VisitaTrabajador>(ListaVisitasTrabajadores.AsQueryable());
+    }
+
+    private sealed class DescarteConGancho : IDescarteCambiosPendientes
+    {
+        public int Veces { get; private set; }
+        public Action? AlDescartar { get; set; }
+
+        public void DescartarCambiosPendientes()
+        {
+            Veces++;
+            AlDescartar?.Invoke();
+        }
     }
 
     private sealed class LoggerCaptura : ILogger<PaqueteDocumentalVisitaService>
