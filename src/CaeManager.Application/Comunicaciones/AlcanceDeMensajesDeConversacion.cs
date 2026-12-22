@@ -1,7 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones;
 
@@ -13,27 +12,6 @@ namespace CaeManager.Application.Comunicaciones;
 /// </summary>
 public static class AlcanceDeMensajesDeConversacion
 {
-    /// <summary>
-    /// ¿Alcanza quien mira la Conversación del mensaje <paramref name="mensajeId"/>? Falla cerrado: un mensaje que no
-    /// existe, o cuya Conversación no se encuentra, responde false. El criterio de la Conversación es
-    /// <see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> (cartera del ancla y buzón personal).
-    /// </summary>
-    public static async Task<bool> MensajeVisibleAsync(
-        this IAlcanceDatosService alcance, IComunicacionesQueryContext comunicaciones, Guid mensajeId,
-        CancellationToken cancellationToken = default)
-    {
-        // Las anclas proyectadas, no la entidad: la que el circuito ya rastree puede ser de antes de una reasignación.
-        var ancla = await (
-            from mensaje in comunicaciones.Mensajes
-            where mensaje.Id == mensajeId
-            join c in RepartoAdjuntos.Anclas(comunicaciones) on mensaje.ConversacionId equals c.Id
-            select c)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return ancla is not null && await alcance.ConversacionVisibleAsync(
-            ancla.ClienteEmpresarialId, ancla.EmpresaId, ancla.ConexionIntegracionId, cancellationToken);
-    }
-
     /// <summary>
     /// Lo guardado de la conversación si quien mira la alcanza <b>con lo guardado</b>; <c>null</c> si no existe o no la
     /// alcanza, sin distinguirlo. No usa la instancia que el circuito tenga cargada, que puede ser de antes de una

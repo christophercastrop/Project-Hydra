@@ -6,8 +6,11 @@ using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuido
 using CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaGestion;
 using CaeManager.Application.Comunicaciones.Commands.GenerarRespuestaSugerida;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Gestiones.Commands.CrearGestionesParaTrabajador;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -103,16 +106,50 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         await DebeQuedarSoloLaAnteriorAsync(resultado, ConcurrenciaOptimista.Conflicto("esta conversación").Codigo);
     }
 
-    /// <summary>De aquí cuelga crear Gestiones desde un correo.</summary>
+    /// <summary>Reasignado antes de empezar, la Gestión nace sin origen y el ítem no se toca, como con un Id que no existe.</summary>
     [Fact]
-    public async Task El_mensaje_del_hilo_reasignado_fuera_de_la_cartera_deja_de_ser_visible()
+    public async Task Las_Gestiones_nacen_sin_origen_si_el_hilo_ya_salio_de_la_cartera()
     {
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
-        (await Cartera.MensajeVisibleAsync(circuito, _mensajeEntranteId)).Should().BeTrue("control: el hilo está en la cartera");
-
+        var crear = await PrepararGestionesAsync(circuito);
         await ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid());
 
-        (await Cartera.MensajeVisibleAsync(circuito, _mensajeEntranteId)).Should().BeFalse();
+        (await crear()).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Gestiones.SingleAsync()).MensajeOrigenId.Should().BeNull();
+        (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_crean_las_Gestiones()
+    {
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var crear = await PrepararGestionesAsync(circuito);
+
+        await DebeFrenarloLaVersionAsync(circuito, crear);
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Gestiones.AnyAsync()).Should().BeFalse();
+        (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeFalse();
+    }
+
+    /// <summary>Crear las Gestiones de un ítem sugerido en el hilo, con su Trabajador y su Centro dentro de la cartera.</summary>
+    private async Task<Func<Task<Result<ResultadoCrearGestionesDto>>>> PrepararGestionesAsync(CaeManagerDbContext circuito)
+    {
+        var (trabajadorId, centroId) = (Guid.NewGuid(), Guid.NewGuid());
+        var tipo = new TipoDocumento("Formación en altura", 12, false, 1, AmbitoAplicacion.Trabajador);
+        var sugerencia = new SugerenciaGestionCorreo(_mensajeEntranteId, "Resumen", 90);
+        var detalle = sugerencia.AgregarDetalle(trabajadorId, tipo.Id, 90, 90);
+        await SembrarAsync(sugerencia);
+        await SembrarAsync(new Asignacion(trabajadorId, centroId, new DateOnly(2026, 1, 1)));
+        var cartera = Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, trabajadorId, centroId });
+
+        return () => new CrearGestionesParaTrabajadorCommandHandler(
+                circuito, Doble.De<ITipoDocumentoRepository>(tipo), new GestionRepository(circuito),
+                new DetalleSugerenciaGestionCorreoRepository(circuito), circuito, new ConversacionRepository(circuito), cartera,
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito, circuito)
+            .Handle(new(trabajadorId, tipo.Id, detalle.Id, _mensajeEntranteId), CancellationToken.None);
     }
 
     [Fact]

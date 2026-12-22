@@ -252,13 +252,15 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         var detalles = new DetallesFalsos();
         detalles.Lista.Add(detalle);
 
+        var guardadas = new ConversacionRepositorioFalso();
+        _comunicaciones.ListaConversaciones.ForEach(guardadas.Agregar);
         var gestiones = new GestionRepositorioFalso();
         var handler = new CrearGestionesParaTrabajadorCommandHandler(
-            asignaciones, tipos, gestiones, detalles, _comunicaciones,
+            asignaciones, tipos, gestiones, detalles, _comunicaciones, guardadas,
             alcance ?? new AlcanceDatosServiceFalso(
                 tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], trabajadorIdsVisibles: [trabajadorId], centroIdsVisibles: [centroId],
                 conexionesIntegracionAjenas: [_conexionDeOtroGestor], triajeVisible: triajeVisible),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new UnitOfWorkFalso());
+            new CurrentUserServiceFalso(Guid.NewGuid()), new UnitOfWorkFalso(), new Clientes.DescarteCambiosPendientesFalso());
 
         return (handler, gestiones, new CrearGestionesParaTrabajadorCommand(trabajadorId, tipo.Id, detalle.Id, mensaje.Id), detalle);
     }
