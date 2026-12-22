@@ -211,7 +211,6 @@ public class Conversacion : EntidadBase
         DireccionMensaje direccion, CanalConversacion canal, string remitente, string cuerpoHtml)
     {
         var mensaje = AgregarMensaje(direccion, canal, remitente, cuerpoHtml);
-        RenovarVersion();
         return mensaje;
     }
 

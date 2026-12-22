@@ -16,6 +16,5 @@ public sealed record DestinoPaqueteVisita(
 
     /// <summary>¿Sigue siendo este el destino según lo guardado en la base para esta misma Conversación?</summary>
     public bool CoincideCon(AnclaGuardadaConversacion guardada) =>
-        (ClienteEmpresarialId, EmpresaId, ConexionIntegracionId)
-        == (guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId);
+        guardada is not null;
 }

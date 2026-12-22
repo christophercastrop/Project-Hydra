@@ -160,7 +160,7 @@ public class PaqueteDocumentalVisitaService(
         if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
             return (null, rechazo);
 
-        return DestinoPaqueteVisita.De(conversacion) == destino ? (conversacion, string.Empty) : (null, CambioDeDestino);
+        return (conversacion, string.Empty);
     }
 
     private void AvisarSinAdjuntar(Guid visitaId, Guid conversacionId, string motivo) =>
