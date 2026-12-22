@@ -3,6 +3,7 @@ using System.Text;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace CaeManager.Infrastructure.Persistence.Repositories;
 
@@ -32,8 +33,15 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
     public Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.Conversaciones.AsNoTracking()
             .Where(c => c.Id == id)
-            .Select(c => new AnclaGuardadaConversacion(c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version))
+            .Select(c => new AnclaGuardadaConversacion(
+                c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version, c.Estado, c.EstadoDesdeUtc,
+                dbContext.EventosConversacion.Any(e => e.Tipo == TipoEventoConversacion.ConversacionVinculada && e.ReferenciaId == c.Id)
+                && !dbContext.Mensajes.Any(m => m.ConversacionId == c.Id && m.Direccion == DireccionMensaje.Entrante)))
             .FirstOrDefaultAsync(cancellationToken);
+
+    public bool TieneCambiosPendientes(Guid id) =>
+        EntradasPorConversacion(dbContext.ChangeTracker.Entries().ToList())
+            .Any(e => e.ConversacionId == id && e.Entrada.State != EntityState.Unchanged);
 
     /// <summary>
     /// Desacopla el agregado cargado, para que la consulta siguiente lo materialice de nuevo: EF no reemplaza los valores
@@ -60,17 +68,8 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
             afectadas.UnionWith(movidos.Select(m => conversacionPorMensaje[m]));
         }
 
-        foreach (var agregado in entradas
-                     .Select(e => (Entrada: e, ConversacionId: e.Entity switch
-                     {
-                         Conversacion c => c.Id,
-                         Mensaje m => m.ConversacionId,
-                         AdjuntoMensaje a => conversacionPorMensaje.TryGetValue(a.MensajeId, out var deMensaje) ? deMensaje : (Guid?)null,
-                         ParticipanteConversacion p => p.ConversacionId,
-                         CambioEstadoConversacion e2 => e2.ConversacionId,
-                         _ => null
-                     }))
-                     .Where(e => e.ConversacionId is { } conversacionId && afectadas.Contains(conversacionId))
+        foreach (var agregado in EntradasPorConversacion(entradas)
+                     .Where(e => afectadas.Contains(e.ConversacionId))
                      .GroupBy(e => e.ConversacionId))
         {
             if (agregado.Any(e => e.Entrada.State != EntityState.Unchanged))
@@ -78,6 +77,25 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
             foreach (var (entrada, _) in agregado)
                 entrada.State = EntityState.Detached;
         }
+    }
+
+    /// <summary>Lo rastreado que forma parte de una conversación (raíz, Mensajes, Adjuntos, Participantes y cambios de estado), con la suya.</summary>
+    private static List<(EntityEntry Entrada, Guid ConversacionId)> EntradasPorConversacion(IReadOnlyCollection<EntityEntry> entradas)
+    {
+        var conversacionPorMensaje = entradas.Select(e => e.Entity).OfType<Mensaje>().ToDictionary(m => m.Id, m => m.ConversacionId);
+        return entradas
+            .Select(e => (Entrada: e, ConversacionId: e.Entity switch
+            {
+                Conversacion c => c.Id,
+                Mensaje m => m.ConversacionId,
+                AdjuntoMensaje a => conversacionPorMensaje.TryGetValue(a.MensajeId, out var deMensaje) ? deMensaje : (Guid?)null,
+                ParticipanteConversacion p => p.ConversacionId,
+                CambioEstadoConversacion cambio => cambio.ConversacionId,
+                _ => null
+            }))
+            .Where(e => e.ConversacionId is not null)
+            .Select(e => (e.Entrada, e.ConversacionId!.Value))
+            .ToList();
     }
 
     public Task<Conversacion?> ObtenerPorHiloExternoAsync(

@@ -5,11 +5,14 @@ using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -27,8 +30,9 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 /// <summary>
 /// La puerta de envío de una conversación <b>como <c>cae_app_runtime</c></b>, con los interceptores de sellado, de sesión RLS
 /// y de concurrencia, y dos contextos del mismo Tenant propietario: el del circuito de quien envía, que ya tenía la
-/// conversación cargada, y el de otra persona que la cambia mientras tanto. El alcance de quien envía es un doble acotado a
-/// un Cliente empresarial: lo que se mide es con qué datos se decide, no cómo se resuelve la Asignación de Cartera.
+/// conversación cargada, y el de otra persona que la cambia mientras tanto. En casi todas las pruebas el alcance de quien
+/// envía es un doble acotado a un Cliente empresarial, porque miden con qué datos se decide; las del final resuelven la
+/// Asignación de Cartera con el <see cref="AlcanceDatosService"/> real y otro Tenant propietario en la misma base.
 /// </summary>
 public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
 {
@@ -99,7 +103,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), AlcanceAcotado(), graph,
                 new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), null!,
                 Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }), circuito,
-                NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito)
+                NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito, MemoriasSinNadaQueDescartar())
             .Handle(new ResponderConversacionCommand(id, "<p>Hola</p>"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
@@ -192,18 +196,179 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
 
         var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("Conversacion.CambioAntesDeEnviar");
+        resultado.Error.Codigo.Should().Be("Conversacion.CambiosSinGuardar");
         _whatsApp.Envios.Should().BeEmpty();
         cargada.EjecutivoAsignadoId.Should().Be(ejecutivo);
         circuito.Entry(cargada).State.Should().Be(EntityState.Modified);
     }
 
+    /// <summary>El token de concurrencia solo cambia al guardar: con la misma versión, lo pendiente se ve en el rastreo.</summary>
+    [Fact]
+    public async Task Con_cambios_propios_pendientes_y_la_misma_version_no_sale_nada_ni_se_guardan()
+    {
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        await using var circuito = CrearRuntime();
+        (await new ConversacionRepository(circuito).ObtenerPorIdAsync(id))!.Asignar(Guid.NewGuid());
+
+        var resultado = await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.CambiosSinGuardar");
+        _whatsApp.Envios.Should().BeEmpty();
+        await using var propietario = CrearPropietario();
+        (await propietario.Conversaciones.IgnoreQueryFilters().SingleAsync(c => c.Id == id)).EjecutivoAsignadoId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Desde_una_conversacion_vinculada_a_otra_no_sale_y_desde_una_Cerrada_que_no_se_vinculo_si()
+    {
+        var destino = await SembrarAsync(horasDesdeElEntrante: 1);
+        var origen = await SembrarAsync(horasDesdeElEntrante: 1, telefono: "+34600333444");
+        var cerrada = await SembrarAsync(horasDesdeElEntrante: 1, telefono: "+34600555666");
+        await using (var otra = CrearRuntime())
+        {
+            (await new VincularConversacionCommandHandler(
+                    new ConversacionRepository(otra), new EventoConversacionRepository(otra), new AlcanceDatosServiceFalso(), otra)
+                .Handle(new VincularConversacionCommand(origen, destino), CancellationToken.None)).EsExitoso.Should().BeTrue();
+            (await new ConversacionRepository(otra).ObtenerPorIdAsync(cerrada))!
+                .CambiarEstado(EstadoConversacion.Cerrada, DateTime.UtcNow).EsExitoso.Should().BeTrue();
+            await otra.SaveChangesAsync();
+        }
+
+        await using var circuito = CrearRuntime();
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+            .Error.Codigo.Should().Be("Conversacion.VinculadaAOtra");
+        _whatsApp.Envios.Should().BeEmpty();
+
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(destino, "Hola"), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("la de destino es la que sigue viva");
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(cerrada, "Hola"), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("un hilo Cerrado que no se vinculó a otro admite respuesta");
+    }
+
+    /// <summary>
+    /// Con el <see cref="AlcanceDatosService"/> real y dos Tenants propietarios: el Gestor CAE con Asignación de Cartera sobre
+    /// un solo Cliente empresarial envía por la línea general y por la de ese Cliente empresarial, no por la dedicada a otro,
+    /// y la conversación del otro Tenant propietario no existe para él.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_cartera_real_solo_sale_por_una_linea_suya_y_nunca_en_otro_Tenant_propietario()
+    {
+        var gestor = await OtorgarCarteraAsync(_tenant, _clientePropio);
+        var porLaGeneral = await SembrarAsync(horasDesdeElEntrante: 1);
+        var porLaPropia = await SembrarAsync(1, "+34600333444", await SembrarLineaAsync(_tenant, "+34600000002", _clientePropio));
+        var porLaAjena = await SembrarAsync(1, "+34600555666", await SembrarLineaAsync(_tenant, "+34600000003", _otroCliente));
+        var (otroTenant, conversacionDelOtroTenant) = await SembrarOtroTenantPropietarioAsync();
+        await OtorgarCarteraAsync(otroTenant.Id, otroTenant.ClienteEmpresarial, gestor);
+
+        await using var circuito = CrearRuntime(gestor, Roles.GestorCae);
+        var (handler, _) = ResponderConCarteraReal(circuito, gestor);
+
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaAjena, "Hola"), CancellationToken.None))
+            .Error.Codigo.Should().Be("ConversacionWhatsApp.LineaFueraDeCartera", "ve la conversación, pero no puede usar esa línea");
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(conversacionDelOtroTenant, "Hola"), CancellationToken.None))
+            .Error.Codigo.Should().Be("Conversacion.NoEncontrada",
+                "tener cartera también en el otro Tenant propietario no abre sus datos desde este");
+        _whatsApp.Envios.Should().BeEmpty();
+
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaGeneral, "Hola"), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(porLaPropia, "Hola"), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _whatsApp.Envios.Should().Equal(Telefono, "+34600333444");
+    }
+
+    /// <summary>
+    /// El <see cref="AlcanceDatosService"/> real memoiza la cartera durante el comando: si se revoca con la puerta ya abierta,
+    /// solo se ve si la última comprobación descarta esa memoria.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_cartera_real_revocada_antes_de_llamar_a_Meta_no_sale()
+    {
+        var gestor = await OtorgarCarteraAsync(_tenant, _clientePropio);
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        await using var circuito = CrearRuntime(gestor, Roles.GestorCae);
+        var (handler, alcance) = ResponderConCarteraReal(circuito, gestor, new RegistroSalidaDePrueba(() => RevocarCarteraAsync(gestor)));
+
+        var resultado = await handler.Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+        _whatsApp.Envios.Should().BeEmpty();
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty("control del instrumento: la revocación está guardada");
+    }
+
+    private (ResponderConversacionWhatsAppCommandHandler Handler, AlcanceDatosService Alcance) ResponderConCarteraReal(
+        CaeManagerDbContext circuito, Guid gestor, RegistroSalidaDePrueba? registro = null)
+    {
+        var usuario = new CurrentUserServiceFalso(gestor, Roles.GestorCae, tenantOrigenId: _tenant);
+        var alcance = new AlcanceDatosService(circuito, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
+        return (Responder(circuito, registro, alcance, new MemoriasDeAutorizacion(alcance, [], usuario, new CriterioConOutbound())), alcance);
+    }
+
+    /// <summary>La cartera es el Tenant entero (D-7); lo que la acota a un Cliente empresarial es la Asignación de Operación.</summary>
+    private async Task<Guid> OtorgarCarteraAsync(Guid tenant, Guid clienteEmpresarial, Guid? usuario = null)
+    {
+        await using var propietario = CrearPropietario();
+        using var ambito = AmbitoTenantExplicito.Establecer(tenant);
+        var gestor = usuario ?? Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Interna(
+            tenant, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteEmpresarial), ahora.AddDays(-1), null, ahora);
+        propietario.AsignacionesOperacion.Add(operacion);
+        propietario.AsignacionesCartera.Add(AsignacionCartera.Interna(
+            operacion, gestor, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
+        await propietario.SaveChangesAsync();
+        return gestor;
+    }
+
+    private async Task RevocarCarteraAsync(Guid gestor)
+    {
+        await using var propietario = CrearPropietario();
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
+        (await propietario.AsignacionesCartera.SingleAsync(a => a.UsuarioId == gestor))
+            .Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+        await propietario.SaveChangesAsync();
+    }
+
+    private async Task<Guid> SembrarLineaAsync(Guid tenant, string telefono, Guid? clienteEmpresarial)
+    {
+        await using var propietario = CrearPropietario();
+        using var ambito = AmbitoTenantExplicito.Establecer(tenant);
+        var conexion = new ConexionIntegracion(telefono, "Línea dedicada", clienteEmpresarial, ProveedorIntegracion.WhatsApp);
+        propietario.ConexionesIntegracion.Add(conexion);
+        propietario.LineasWhatsApp.Add(new LineaWhatsApp(
+            conexion.Id, $"phone-{telefono}", $"waba-{telefono}", telefono, "token-de-prueba", ModoAsignacionLinea.GestorFijo, Guid.NewGuid()));
+        await propietario.SaveChangesAsync();
+        return conexion.Id;
+    }
+
+    private async Task<((Guid Id, Guid ClienteEmpresarial) Tenant, Guid Conversacion)> SembrarOtroTenantPropietarioAsync()
+    {
+        Guid tenant, cliente;
+        await using (var propietario = CrearPropietario())
+        {
+            var otro = new Tenant("Otro Tenant propietario");
+            propietario.Tenants.Add(otro);
+            await propietario.SaveChangesAsync();
+            using var ambito = AmbitoTenantExplicito.Establecer(otro.Id);
+            var empresa = Empresa.CrearComoCliente("Montajes Capital City", "B10380202", false, null, null);
+            propietario.Empresas.Add(empresa);
+            await propietario.SaveChangesAsync();
+            (tenant, cliente) = (otro.Id, empresa.Id);
+        }
+
+        var linea = await SembrarLineaAsync(tenant, "+34600000009", null);
+        return ((tenant, cliente), await SembrarAsync(1, "+34600777888", linea, tenant, cliente));
+    }
+
     private AlcanceDatosServiceFalso AlcanceAcotado() => new(clienteIds: [_clientePropio]);
 
-    private ResponderConversacionWhatsAppCommandHandler Responder(CaeManagerDbContext circuito, RegistroSalidaDePrueba? registro = null) => new(
+    private static MemoriasDeAutorizacion MemoriasSinNadaQueDescartar() =>
+        new(new InvalidadorAlcanceInerte(), [], new CurrentUserServiceFalso(), new CriterioConOutbound());
+
+    private ResponderConversacionWhatsAppCommandHandler Responder(
+        CaeManagerDbContext circuito, RegistroSalidaDePrueba? registro = null, IAlcanceDatosService? alcance = null,
+        MemoriasDeAutorizacion? memorias = null) => new(
         new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), new LineaWhatsAppRepository(circuito),
-        AlcanceAcotado(), _whatsApp, circuito, NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
-        registro ?? new RegistroSalidaDePrueba(), circuito);
+        alcance ?? AlcanceAcotado(), _whatsApp, circuito, NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
+        registro ?? new RegistroSalidaDePrueba(), circuito, memorias ?? MemoriasSinNadaQueDescartar());
 
     /// <summary>Otra persona, con acceso a los dos Clientes empresariales, lo cambia con el comando real y en su propio contexto.</summary>
     private async Task ReasignarDesdeOtroContextoAsync(Guid conversacionId)
@@ -216,11 +381,12 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             .EsExitoso.Should().BeTrue();
     }
 
-    private async Task<Guid> SembrarAsync(int horasDesdeElEntrante, string telefono = Telefono)
+    private async Task<Guid> SembrarAsync(
+        int horasDesdeElEntrante, string telefono = Telefono, Guid? linea = null, Guid? tenant = null, Guid? clienteEmpresarial = null)
     {
         await using var propietario = CrearPropietario();
-        using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
-        var conversacion = Conversacion.CrearWhatsApp(telefono, _linea, _clientePropio, null);
+        using var ambito = AmbitoTenantExplicito.Establecer(tenant ?? _tenant);
+        var conversacion = Conversacion.CrearWhatsApp(telefono, linea ?? _linea, clienteEmpresarial ?? _clientePropio, null);
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, telefono, "Hola",
             DateTime.UtcNow.AddHours(-horasDesdeElEntrante), $"wamid.{Guid.NewGuid():N}");
         propietario.Conversaciones.Add(conversacion);
@@ -244,9 +410,9 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, _proteccion, tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime()
+    private CaeManagerDbContext CrearRuntime(Guid? usuarioId = null, string rol = Roles.Administrador)
     {
-        var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), Roles.Administrador, tenantOrigenId: _tenant);
+        var usuario = new CurrentUserServiceFalso(usuarioId ?? Guid.NewGuid(), rol, tenantOrigenId: _tenant);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(
@@ -295,6 +461,13 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
     private sealed class TenantActualDeLaPeticion(Guid tenantDeLaSesion) : ITenantActual
     {
         public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual ?? tenantDeLaSesion;
+    }
+
+    /// <summary>El Tenant propietario de estas pruebas tiene Outbound: el Producto Contratado no acota Comunicaciones.</summary>
+    private sealed class CriterioConOutbound : ICriterioDeOutbound
+    {
+        public Task<bool> AdmiteOutboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> CierraPorSoloInboundAsync(PapelActivo papel, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
     private sealed class SinClienteActivo : IClienteActivoSeleccionado

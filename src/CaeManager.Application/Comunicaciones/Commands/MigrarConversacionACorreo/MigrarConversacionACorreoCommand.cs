@@ -50,7 +50,8 @@ public class MigrarConversacionACorreoCommandValidator : AbstractValidator<Migra
 
 /// <summary>
 /// Quién puede, que la ventana de WhatsApp haya cerrado y el Cliente empresarial con el que se elige el buzón los decide
-/// <see cref="PuertaEnvioConversacion"/> con lo guardado, al empezar y otra vez justo antes de llamar a Graph.
+/// <see cref="PuertaEnvioConversacion"/> con lo guardado, al empezar y otra vez justo antes de llamar a Graph. Esa segunda
+/// vez comprueba también que el buzón elegido siga siendo de ese Cliente empresarial o general, y no uno personal.
 /// </summary>
 public class MigrarConversacionACorreoCommandHandler(
     IConversacionRepository conversacionRepositorio,
@@ -63,14 +64,15 @@ public class MigrarConversacionACorreoCommandHandler(
     IResolucionParticipanteConversacionService resolucionParticipante,
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
-    ILogger<MigrarConversacionACorreoCommandHandler>? logger = null,
-    IInvalidadorAlcance? invalidadorAlcance = null)
+    MemoriasDeAutorizacion memorias,
+    ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
     public async Task<Result> Handle(MigrarConversacionACorreoCommand request, CancellationToken cancellationToken)
     {
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
-            conversacionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.MigracionACorreo, cancellationToken);
+            conversacionRepositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.MigracionACorreo,
+            cancellationToken);
         if (puerta.EsFallido)
             return Result.Fallo(puerta.Error);
         var conversacion = puerta.Valor;
@@ -132,8 +134,8 @@ public class MigrarConversacionACorreoCommandHandler(
         async Task<bool> PuedeSalirAsync(CancellationToken ct)
         {
             var comprobacion = await PuertaEnvioConversacion.ComprobarAntesDeEnviarAsync(
-                conversacionRepositorio, conexionRepositorio, alcanceDatos, invalidadorAlcance, conversacion, conexion.Id,
-                ViaEnvioConversacion.MigracionACorreo, ct);
+                conversacionRepositorio, conexionRepositorio, alcanceDatos, memorias, conversacion, conexion.Id,
+                ViaEnvioConversacion.MigracionACorreo, recordatorio: null, ct);
             motivo = comprobacion.EsFallido ? comprobacion.Error : null;
             return comprobacion.EsExitoso;
         }

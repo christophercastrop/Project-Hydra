@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -26,6 +27,12 @@ internal enum ViaEnvioConversacion
 /// había perdido el acceso porque otra persona cambió el Cliente empresarial del hilo.
 ///
 /// <para>
+/// Exige las dos cosas que exige un mensaje nuevo: ver la conversación y poder enviar por el buzón o la línea de salida. Son
+/// distintas: al cambiar el Cliente empresarial de un hilo, su buzón sigue siendo el que era. Una conexión general, sin
+/// Cliente empresarial, la usa cualquiera que vea la conversación.
+/// </para>
+///
+/// <para>
 /// <see cref="AbrirAsync"/> va lo primero, antes de guardar o de preparar nada; <see cref="ComprobarAntesDeEnviarAsync"/>,
 /// pegada a la llamada al proveedor. La llamada externa no comparte transacción con la base: un cambio que se guarde entre
 /// la última comprobación y la aceptación del proveedor no se ve. Los envíos sin persona (acuse automático del buzón y
@@ -40,53 +47,89 @@ internal static class PuertaEnvioConversacion
         "Conversacion.CambioAntesDeEnviar",
         "La conversación ha cambiado y el mensaje no ha salido. Revísala y vuelve a enviarlo.");
 
+    public static readonly Error CambiosSinGuardar = Error.Crear(
+        "Conversacion.CambiosSinGuardar",
+        "Esta conversación tiene cambios sin guardar y el mensaje no ha salido. Recarga la página y vuelve a enviarlo.");
+
+    public static readonly Error VinculadaAOtra = Error.Crear(
+        "Conversacion.VinculadaAOtra",
+        "Esta conversación se vinculó a otra y sus mensajes están allí. Responde desde la otra conversación.");
+
+    public static readonly Error BuzonFueraDeCartera = Error.Crear(
+        "Conversacion.BuzonFueraDeCartera",
+        "El buzón de esta conversación es de un Cliente empresarial que no tienes asignado, así que no puedes enviar desde él.");
+
+    public static readonly Error LineaFueraDeCartera = Error.Crear(
+        "ConversacionWhatsApp.LineaFueraDeCartera",
+        "La línea de WhatsApp de esta conversación es de un Cliente empresarial que no tienes asignado, así que no puedes enviar desde ella.");
+
+    public static readonly Error BuzonCambioAntesDeEnviar = Error.Crear(
+        "Conversacion.BuzonCambioAntesDeEnviar",
+        "El buzón elegido ha dejado de corresponder a esta conversación y el mensaje no ha salido. Vuelve a enviarlo.");
+
+    public static readonly Error BuzonNoDisponible = Error.Crear(
+        "Conversacion.ConexionNoDisponible", "El buzón conectado a esta conversación no está disponible.");
+
     /// <summary>
-    /// En este orden: existe y es visible con lo guardado (un único error, para no revelar que existe), la conversación
-    /// cargada es la guardada, canal y ventana. Devuelve la conversación con la que se decide el resto del envío.
+    /// En este orden: existe y es visible con lo guardado (un único error, para no revelar que existe), no se vinculó a
+    /// otra, el buzón o la línea de salida está en la cartera, la conversación cargada es la guardada y no tiene nada
+    /// pendiente, canal y ventana. Devuelve la conversación con la que se decide el resto del envío. Al migrar a correo la
+    /// salida no es la conexión de la conversación: el buzón elegido se comprueba antes de enviar.
     /// </summary>
     public static async Task<Result<Conversacion>> AbrirAsync(
-        IConversacionRepository conversaciones, IAlcanceDatosService alcanceDatos, Guid conversacionId, ViaEnvioConversacion via,
-        CancellationToken cancellationToken)
+        IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
+        Guid conversacionId, ViaEnvioConversacion via, CancellationToken cancellationToken)
     {
         var guardada = await VisibleConLoGuardadoAsync(conversaciones, alcanceDatos, conversacionId, cancellationToken);
         if (guardada is null)
             return Result.Fallo<Conversacion>(NoEncontrada);
+        if (guardada.Absorbida)
+            return Result.Fallo<Conversacion>(VinculadaAOtra);
+        if (via != ViaEnvioConversacion.MigracionACorreo && guardada.ConexionIntegracionId is { } conexionId)
+        {
+            var salida = await ComprobarSalidaAsync(conexiones, alcanceDatos, guardada, conexionId, via, cancellationToken);
+            if (salida.EsFallido)
+                return Result.Fallo<Conversacion>(salida.Error);
+        }
 
         var conversacion = await conversaciones.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
         if (conversacion is null)
             return Result.Fallo<Conversacion>(NoEncontrada);
 
-        // Solo difiere si el circuito tiene cambios sin guardar en esta conversación (no se releen, para no perderlos) o si
-        // alguien la guardó entre las dos lecturas. Enviar entonces dejaría el mensaje fuera y su registro chocaría con el
-        // token de concurrencia.
-        if (conversacion.Version != guardada.Version)
-            return Result.Fallo<Conversacion>(CambioAntesDeEnviar);
-
-        var canalYVentana = ComprobarCanalYVentana(conversacion, via);
-        return canalYVentana.EsFallido ? Result.Fallo<Conversacion>(canalYVentana.Error) : Result.Exito(conversacion);
+        var momento = ComprobarCargadaYMomento(conversaciones, guardada, conversacion, via);
+        return momento.EsFallido ? Result.Fallo<Conversacion>(momento.Error) : Result.Exito(conversacion);
     }
 
     /// <summary>
-    /// La misma decisión otra vez, justo antes de llamar al proveedor: sigue visible con lo guardado y con el alcance
-    /// recalculado, nadie ha cambiado la conversación desde que se abrió, la ventana no ha vencido y la conexión por la que
-    /// sale sigue operativa.
+    /// La misma decisión otra vez, justo antes de llamar al proveedor: todo lo de <see cref="AbrirAsync"/> con lo guardado y
+    /// con la autorización recalculada, el recordatorio (si lo que sale es uno) sigue vigente y la conexión
+    /// <paramref name="conexionId"/>, por la que sale, sigue operativa.
     /// </summary>
     public static async Task<Result> ComprobarAntesDeEnviarAsync(
         IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
-        IInvalidadorAlcance? invalidadorAlcance, Conversacion conversacion, Guid conexionId, ViaEnvioConversacion via,
-        CancellationToken cancellationToken)
+        MemoriasDeAutorizacion memorias, Conversacion conversacion, Guid conexionId, ViaEnvioConversacion via,
+        PropuestaRecordatorioConversacion? recordatorio, CancellationToken cancellationToken)
     {
-        // El alcance se memoiza durante el comando: sin esto se repetiría la respuesta de la primera comprobación.
-        invalidadorAlcance?.Invalidar();
+        // El alcance y el Producto Contratado se memoizan durante el comando: sin esto se repetiría la primera respuesta.
+        memorias.Descartar();
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
+
         var guardada = await VisibleConLoGuardadoAsync(conversaciones, alcanceDatos, conversacion.Id, cancellationToken);
         if (guardada is null)
             return Result.Fallo(NoEncontrada);
-        if (conversacion.Version != guardada.Version)
-            return Result.Fallo(CambioAntesDeEnviar);
+        if (guardada.Absorbida)
+            return Result.Fallo(VinculadaAOtra);
+        var salida = await ComprobarSalidaAsync(conexiones, alcanceDatos, guardada, conexionId, via, cancellationToken);
+        if (salida.EsFallido)
+            return salida;
 
-        var canalYVentana = ComprobarCanalYVentana(conversacion, via);
-        if (canalYVentana.EsFallido)
-            return canalYVentana;
+        // Antes que la versión: si la otra parte ya contestó, el motivo es ese y el recordatorio se descarta, no se reintenta.
+        if (recordatorio is not null && !recordatorio.SigueVigentePara(guardada.Estado, guardada.EstadoDesdeUtc))
+            return Result.Fallo(AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica);
+
+        var momento = ComprobarCargadaYMomento(conversaciones, guardada, conversacion, via);
+        if (momento.EsFallido)
+            return momento;
 
         if (await conexiones.SigueOperativaVerificadaAsync(conexionId, DateTime.UtcNow, cancellationToken))
             return Result.Exito();
@@ -101,21 +144,49 @@ internal static class PuertaEnvioConversacion
     {
         var guardada = await conversaciones.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
         return guardada is not null && await alcanceDatos.ConversacionVisibleAsync(
-            guardada.ClienteId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
+            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
             ? guardada
             : null;
     }
 
-    private static Result ComprobarCanalYVentana(Conversacion conversacion, ViaEnvioConversacion via)
+    /// <summary>
+    /// El buzón o la línea de salida está en la cartera de quien envía. Al migrar a correo, además, el buzón que se eligió
+    /// sigue siendo del Cliente empresarial de la conversación o general, y no es el personal de nadie.
+    /// </summary>
+    private static async Task<Result> ComprobarSalidaAsync(
+        IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos, AnclaGuardadaConversacion conversacion,
+        Guid conexionId, ViaEnvioConversacion via, CancellationToken cancellationToken)
     {
+        var conexion = await conexiones.ObtenerAnclaGuardadaAsync(conexionId, cancellationToken);
+        if (conexion is null)
+            return Result.Fallo(via == ViaEnvioConversacion.WhatsApp ? LineaNoDisponible : BuzonNoDisponible);
+
+        if (via == ViaEnvioConversacion.MigracionACorreo
+            && (conexion.GestorPropietarioId is not null
+                || (conexion.ClienteEmpresarialId is not null && conexion.ClienteEmpresarialId != conversacion.ClienteEmpresarialId)))
+            return Result.Fallo(BuzonCambioAntesDeEnviar);
+
+        // Si es el buzón personal de otra persona, la conversación tampoco es visible y no se llega aquí.
+        if (await alcanceDatos.ClienteOpcionalVisibleAsync(conexion.ClienteEmpresarialId, cancellationToken))
+            return Result.Exito();
+        return Result.Fallo(via == ViaEnvioConversacion.WhatsApp ? LineaFueraDeCartera : BuzonFueraDeCartera);
+    }
+
+    private static Result ComprobarCargadaYMomento(
+        IConversacionRepository conversaciones, AnclaGuardadaConversacion guardada, Conversacion conversacion, ViaEnvioConversacion via)
+    {
+        // Lo pendiente del circuito no se relee, para no perderlo, y tampoco se envía con ello: el guardado que registra el
+        // mensaje, o el que aprueba el recordatorio, lo volcaría sin que nadie lo hubiera decidido.
+        if (conversaciones.TieneCambiosPendientes(conversacion.Id))
+            return Result.Fallo(CambiosSinGuardar);
+
+        // Alguien la guardó después de cargarla: el mensaje se habría decidido sin verlo y su registro chocaría con el token
+        // de concurrencia.
+        if (conversacion.Version != guardada.Version)
+            return Result.Fallo(CambioAntesDeEnviar);
+
         var canal = ComprobarCanal(conversacion, via);
-        if (canal.EsFallido)
-            return canal;
-
-        // Lo que haya que comprobar de la conversación antes de dar por bueno el momento del envío va aquí: el canal ya es
-        // el correcto y la ventana aún no se ha mirado.
-
-        return ComprobarVentana(conversacion, via);
+        return canal.EsFallido ? canal : ComprobarVentana(conversacion, via);
     }
 
     /// <summary>La respuesta por correo no comprueba el canal aquí: quien no tiene buzón conectado lo decide su handler.</summary>

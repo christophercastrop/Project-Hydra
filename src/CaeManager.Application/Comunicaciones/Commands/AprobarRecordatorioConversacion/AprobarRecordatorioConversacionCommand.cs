@@ -3,6 +3,7 @@ using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Integraciones;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -44,11 +45,13 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// <b>Como mucho un envío.</b> La propuesta se marca Aprobada y se guarda <i>antes</i> de enviar: si otra persona la
 /// aprueba a la vez, su guardado choca con el token de concurrencia y no envía nada. Si el envío falla, la propuesta vuelve
 /// a Pendiente para poder reintentarlo. Si la conversación ya salió de la espera (llegó la respuesta, cambió el estado),
-/// la propuesta se descarta y no se envía.
+/// la propuesta se descarta y no se envía: también si salió después de aprobarla, porque el envío vuelve a comprobar la
+/// vigencia justo antes de llamar a Graph.
 /// </para>
 /// </summary>
 public class AprobarRecordatorioConversacionCommandHandler(
     IConversacionRepository conversaciones,
+    IConexionIntegracionRepository conexiones,
     IPropuestaRecordatorioConversacionRepository propuestas,
     IAlcanceDatosService alcanceDatos,
     IRequestHandler<ResponderConversacionCommand, Result> responder,
@@ -62,7 +65,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
     public async Task<Result> Handle(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
     {
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
-            conversaciones, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
+            conversaciones, conexiones, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
         if (puerta.EsFallido)
             return Result.Fallo(puerta.Error);
         var conversacion = puerta.Valor;
@@ -88,16 +91,16 @@ public class AprobarRecordatorioConversacionCommandHandler(
         try
         {
             envio = await responder.Handle(
-                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml), cancellationToken);
+                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml) { Recordatorio = propuesta }, cancellationToken);
         }
         catch
         {
-            await LiberarAsync(propuesta.Id);
+            await LiberarAsync(propuesta.Id, yaNoAplica: false);
             throw;
         }
 
         if (envio.EsFallido)
-            await LiberarAsync(propuesta.Id);
+            await LiberarAsync(propuesta.Id, yaNoAplica: envio.Error.Codigo == ErrorYaNoAplica.Codigo);
 
         return envio;
     }
@@ -120,15 +123,18 @@ public class AprobarRecordatorioConversacionCommandHandler(
     }
 
     /// <summary>
-    /// El envío no salió: se sueltan los cambios a medias del envío y la propuesta vuelve a Pendiente. Sin el token del
+    /// El envío no salió: se sueltan los cambios a medias del envío y la propuesta vuelve a Pendiente, o queda Descartada si
+    /// la espera terminó mientras se enviaba (volver a ofrecerla no tendría sentido). Sin el token del
     /// comando a propósito: si el Gestor CAE cerró la pantalla, la propuesta no puede quedarse Aprobada sin correo enviado.
     /// </summary>
-    private async Task LiberarAsync(Guid propuestaId)
+    private async Task LiberarAsync(Guid propuestaId, bool yaNoAplica)
     {
         descarteCambios.DescartarCambiosPendientes();
         var recargada = await propuestas.ObtenerPorIdAsync(propuestaId, CancellationToken.None);
         if (recargada is null) return;
         recargada.LiberarTrasEnvioFallido();
+        if (yaNoAplica)
+            recargada.Descartar(DateTime.UtcNow);
         await GuardarAsync(CancellationToken.None);
     }
 }

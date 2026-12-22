@@ -82,7 +82,7 @@ public class BloqueoRespuestaSugeridaTests
                 _conversaciones, _comunicaciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, NullLogger<ResponderConversacionCommandHandler>.Instance,
-                _registro, new DescarteCambiosPendientesFalso())
+                _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
             .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo), CancellationToken.None);
 
     private Conversacion HiloDeWhatsApp(DateTime ultimoEntranteUtc, out ConexionIntegracion linea)
@@ -102,18 +102,18 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result> ResponderPorWhatsApp(Conversacion conversacion, string texto) =>
         new ResponderConversacionWhatsAppCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, _unidad,
-                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso())
+                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
             .Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, texto), CancellationToken.None);
 
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo) =>
         new MigrarConversacionACorreoCommandHandler(
                 _conversaciones, _comunicaciones, _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
+                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear())
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, "ana@contrata.test", cuerpo), CancellationToken.None);
 
     private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo) =>
         new EnviarMensajeNuevoCommandHandler(
-                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), _graph,
+                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, ["ana@contrata.test"], "Documentación", cuerpo), CancellationToken.None);
@@ -939,7 +939,7 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result<Guid>> EnviarNuevoA(
         ConexionIntegracion conexion, string cuerpo, IReadOnlyList<string> destinatarios, IReadOnlyList<string>? copia = null) =>
         new EnviarMensajeNuevoCommandHandler(
-                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), _graph,
+                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, destinatarios, "Documentación", cuerpo, Copia: copia), CancellationToken.None);

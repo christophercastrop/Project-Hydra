@@ -62,7 +62,7 @@ public class ResponderConversacionWhatsAppCommandHandler(
     ILogger<ResponderConversacionWhatsAppCommandHandler> logger,
     IRegistroExportacionService registroSalida,
     IDescarteCambiosPendientes descarteCambios,
-    IInvalidadorAlcance? invalidadorAlcance = null)
+    MemoriasDeAutorizacion memorias)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
@@ -70,7 +70,8 @@ public class ResponderConversacionWhatsAppCommandHandler(
         // Mismo guard N-3 que el resto de handlers de Comunicaciones: sin
         // esto se podía responder en el hilo de otro gestor.
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
-            conversacionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.WhatsApp, cancellationToken);
+            conversacionRepositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.WhatsApp,
+            cancellationToken);
         if (puerta.EsFallido)
             return Result.Fallo(puerta.Error);
         var conversacion = puerta.Valor;
@@ -99,8 +100,8 @@ public class ResponderConversacionWhatsAppCommandHandler(
             OrigenSalidaComunicacion.RespuestaWhatsApp, conexion.Id, [telefono], copia: null, adjuntos: null, cancellationToken);
 
         var sigueAbierta = await PuertaEnvioConversacion.ComprobarAntesDeEnviarAsync(
-            conversacionRepositorio, conexionRepositorio, alcanceDatos, invalidadorAlcance, conversacion, conexion.Id,
-            ViaEnvioConversacion.WhatsApp, cancellationToken);
+            conversacionRepositorio, conexionRepositorio, alcanceDatos, memorias, conversacion, conexion.Id,
+            ViaEnvioConversacion.WhatsApp, recordatorio: null, cancellationToken);
         if (sigueAbierta.EsFallido)
             return sigueAbierta;
 

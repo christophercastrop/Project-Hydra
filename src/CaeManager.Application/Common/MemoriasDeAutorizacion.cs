@@ -1,0 +1,34 @@
+namespace CaeManager.Application.Common;
+
+/// <summary>
+/// Para volver a autorizar dentro de un Command, justo antes de un efecto que no se deshace (un mensaje que sale hacia el
+/// proveedor): descarta todo lo que el ámbito tiene memoizado sobre quién ve qué, para que la comprobación siguiente lea la
+/// base y no repita la respuesta de la primera.
+///
+/// <para>
+/// Descarta lo mismo que <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> hace una vez, antes del handler: el
+/// alcance (<see cref="IInvalidadorAlcance"/>) y todas las memorias por contexto (<see cref="IMemoPorContexto"/>), entre
+/// ellas la de <see cref="CriterioDeOutbound"/>. <see cref="AmbitoComunicacionesSoloInbound"/> no es una memoria sino el
+/// marco que <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/> fija para todo el Command:
+/// <see cref="VolverAAcotarComunicacionesAsync"/> lo recalcula, y solo puede estrecharlo.
+/// </para>
+/// </summary>
+public sealed class MemoriasDeAutorizacion(
+    IInvalidadorAlcance invalidador, IEnumerable<IMemoPorContexto> memos, ICurrentUserService usuarioActual,
+    ICriterioDeOutbound criterioDeOutbound)
+{
+    public void Descartar()
+    {
+        invalidador.Invalidar();
+        foreach (var memo in memos) memo.Invalidar();
+    }
+
+    /// <summary>
+    /// ¿Hay que acotar Comunicaciones a los hilos con Empresa contratista, según lo guardado ahora? Sí si el marco ya la
+    /// acotaba (nunca se abre a mitad de un Command) o si el Tenant activo ha pasado a ser solo Inbound desde que empezó.
+    /// Quien llama fija el resultado con <see cref="AmbitoComunicacionesSoloInbound.Fijar"/> alrededor de su comprobación.
+    /// </summary>
+    public async Task<bool> VolverAAcotarComunicacionesAsync(CancellationToken cancellationToken) =>
+        AmbitoComunicacionesSoloInbound.Activo
+        || await criterioDeOutbound.CierraPorSoloInboundAsync(await usuarioActual.ObtenerPapelActivoAsync(), cancellationToken);
+}

@@ -18,10 +18,17 @@ public interface IConversacionRepository
     Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Lo guardado que decide quién ve la conversación, y su versión, leído de la base sin pasar por las instancias
-    /// cargadas. Null si no existe o el contexto no la ve.
+    /// Lo guardado que decide quién ve la conversación y si todavía se puede enviar desde ella, y su versión, leído de la
+    /// base sin pasar por las instancias cargadas. Null si no existe o el contexto no la ve.
     /// </summary>
     Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Si este contexto tiene algo sin guardar en la conversación: la raíz, un Mensaje, un Adjunto, un Participante o un
+    /// cambio de estado. Quien va a guardar por otro motivo (aprobar un recordatorio) o a enviar lo pregunta antes: el
+    /// guardado siguiente lo volcaría sin que nadie lo hubiera decidido, y la versión no lo delata porque solo cambia al guardar.
+    /// </summary>
+    bool TieneCambiosPendientes(Guid id);
 
     /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que
@@ -86,5 +93,15 @@ public interface IConversacionRepository
     void Agregar(Conversacion conversacion);
 }
 
-/// <summary>El ancla de una conversación (Cliente empresarial o Empresa contraparte), su conexión y su versión, tal como están guardados.</summary>
-public sealed record AnclaGuardadaConversacion(Guid? ClienteId, Guid? EmpresaId, Guid? ConexionIntegracionId, Guid Version);
+/// <summary>
+/// El ancla de una conversación (Cliente empresarial o Empresa contraparte), su conexión, su versión y su estado, tal como
+/// están guardados.
+/// </summary>
+/// <param name="Absorbida">
+/// Se vinculó a otra conversación, que se quedó con sus mensajes, y desde entonces no le ha escrito nadie: lo que se enviara
+/// desde ella no se vería en la de destino. No sale de la versión ni del estado, porque vincular una conversación que ya
+/// estaba Cerrada no la modifica, y una Cerrada que no se vinculó no es una absorbida.
+/// </param>
+public sealed record AnclaGuardadaConversacion(
+    Guid? ClienteEmpresarialId, Guid? EmpresaId, Guid? ConexionIntegracionId, Guid Version,
+    EstadoConversacion Estado, DateTime EstadoDesdeUtc, bool Absorbida);

@@ -28,9 +28,10 @@ public static class RecordatoriosPropuestosPendientes
                                                          && c.EstadoDesdeUtc == p.EsperaDesdeUtc));
 
     /// <summary>
-    /// Los mensajes a los que responde el recordatorio al aprobarse: los entrantes con id externo, el mismo filtro que el envío
-    /// (<c>ResponderConversacionCommandHandler</c>). El último de ellos da el «Para» que ve el Gestor CAE.
+    /// Los mensajes a los que responde el recordatorio al aprobarse: los entrantes de correo con id externo, el mismo filtro que
+    /// el envío (<c>ResponderConversacionCommandHandler</c>). El último de ellos da el «Para» que ve el Gestor CAE. Un hilo de
+    /// correo al que se vinculó uno de WhatsApp tiene también entrantes de WhatsApp, y a esos no se responde por correo.
     /// </summary>
     public static IQueryable<Mensaje> AQuienResponderia(this IQueryable<Mensaje> mensajes) =>
-        mensajes.Where(m => m.Direccion == DireccionMensaje.Entrante && m.MensajeExternoId != null);
+        mensajes.Where(m => m.Direccion == DireccionMensaje.Entrante && m.Canal == CanalConversacion.Correo && m.MensajeExternoId != null);
 }

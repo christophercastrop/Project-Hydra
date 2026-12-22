@@ -60,20 +60,30 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     {
         AlLeerAncla?.Invoke(++VecesLeidaAncla);
         return Task.FromResult(Conversaciones.Where(c => c.Id == id)
-            .Select(c => new AnclaGuardadaConversacion(c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version))
+            .Select(c => new AnclaGuardadaConversacion(
+                c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version, c.Estado, c.EstadoDesdeUtc, Absorbidas.Contains(c.Id)))
             .FirstOrDefault());
     }
+
+    /// <summary>Conversaciones que en la «base» ya se vincularon a otra.</summary>
+    public HashSet<Guid> Absorbidas { get; } = [];
+
+    public bool TieneCambiosPendientes(Guid id) => ConCambiosPendientes.Contains(id);
 
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 
     private readonly HashSet<Guid> _sinConfirmar = [];
 
+    /// <summary>Como EF: la fila se busca en la «base», pero si el circuito ya la tenía rastreada devuelve esa instancia.</summary>
     public Task<Conversacion?> ObtenerPorHiloExternoAsync(
-        Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Conversaciones.FirstOrDefault(
+        Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default)
+    {
+        var guardada = Conversaciones.FirstOrDefault(
             c => c.ConexionIntegracionId == conexionIntegracionId && c.HiloExternoId == hiloExternoId
-                 && c.Estado != EstadoConversacion.Cerrada && !_sinConfirmar.Contains(c.Id)));
+                 && c.Estado != EstadoConversacion.Cerrada && !_sinConfirmar.Contains(c.Id));
+        return Task.FromResult(guardada is not null && _rastreadas.TryGetValue(guardada.Id, out var rastreada) ? rastreada : guardada);
+    }
 
     /// <summary>Como la tabla real, confirmada al momento: sobrevive a un guardado fallido de la unidad de trabajo.</summary>
     public Dictionary<(Guid ConexionId, string Remitente), DateTime> ReservasAcuse { get; } = [];

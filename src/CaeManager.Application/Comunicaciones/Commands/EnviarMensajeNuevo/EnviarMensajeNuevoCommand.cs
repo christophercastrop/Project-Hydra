@@ -65,12 +65,19 @@ public class EnviarMensajeNuevoCommandValidator : AbstractValidator<EnviarMensaj
     }
 }
 
-/// <summary>Fallos de «Redactar» propios del Tenant solo Inbound con el papel de Tenant de origen (D6=a).</summary>
+/// <summary>
+/// Fallos propios de «Redactar»: el buzón que cambia antes de enviar y los del Tenant solo Inbound con el papel de Tenant de
+/// origen (D6=a).
+/// </summary>
 public static class ErroresEnviarMensajeNuevo
 {
     public static readonly Error SinEmpresaContratista = Error.Crear(
         "Conversacion.SinEmpresaContratista",
         "Tu organización tiene contratado Valida y no Acredita: un mensaje nuevo va a una empresa contratista. Elige la empresa a la que escribes.");
+
+    public static readonly Error BuzonCambioAntesDeEnviar = Error.Crear(
+        "Conversacion.BuzonCambioAntesDeEnviar",
+        "El buzón ha cambiado de Cliente empresarial y el mensaje no ha salido. Revisa desde qué buzón escribes y vuelve a enviarlo.");
 
     public static readonly Error HiloFueraDeLosHilosConEmpresa = Error.Crear(
         "Conversacion.HiloFueraDeLosHilosConEmpresa",
@@ -83,6 +90,7 @@ public class EnviarMensajeNuevoCommandHandler(
     IComunicacionesQueryContext comunicaciones,
     IAlcanceDatosService alcanceDatos,
     IInvalidadorAlcance invalidadorAlcance,
+    MemoriasDeAutorizacion memorias,
     IMicrosoft365GraphClient graphClient,
     AccesoGraphService accesoGraph,
     IFileStorageService almacenamiento,
@@ -125,19 +133,14 @@ public class EnviarMensajeNuevoCommandHandler(
         // D6=a: al Tenant solo Inbound con el papel de Tenant de origen, Comunicaciones solo le abre los hilos anclados a
         // una Empresa contratista (AmbitoComunicacionesSoloInbound). Sin Empresa, «Redactar» abriría un hilo sin ancla
         // (triaje) o anclado al Cliente del buzón, que ese Tenant no ve: se rechaza antes de enviar nada. El marco se lee
-        // una vez aquí y se usa también después del envío.
+        // aquí, se vuelve a calcular antes de enviar (solo puede estrecharse) y se usa también después del envío.
         var soloHilosConEmpresa = AmbitoComunicacionesSoloInbound.Activo;
         if (soloHilosConEmpresa && request.EmpresaId is null)
             return Result.Fallo<Guid>(ErroresEnviarMensajeNuevo.SinEmpresaContratista);
 
-        var clienteId = request.EmpresaId is null ? request.ClienteId ?? conexion.ClienteId : null;
-        if (clienteId is not null && !await alcanceDatos.ClienteVisibleAsync(clienteId.Value, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente."));
-
-        // Mismo criterio que el Cliente: quien redacta no puede abrir un hilo
-        // anclado a una Empresa que no tiene en cartera.
-        if (request.EmpresaId is { } empresaId && !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa."));
+        var clienteId = ClienteEmpresarialDelHilo(request, conexion.ClienteId);
+        if (await ComprobarDestinoAsync(clienteId, request.EmpresaId, cancellationToken) is { } fueraDeCartera)
+            return Result.Fallo<Guid>(fueraDeCartera);
 
         // Se compara con las sugerencias de los hilos de este buzón con alguno de los destinatarios (Para o CC): son los
         // únicos en los que el proveedor puede agrupar el mensaje, y la conversación con otra contraparte no lo bloquea.
@@ -160,18 +163,51 @@ public class EnviarMensajeNuevoCommandHandler(
         if (tokenResultado.EsFallido)
             return Result.Fallo<Guid>(tokenResultado.Error);
 
-        // Puerta justo antes de enviar: la instancia se cargó antes, y otro proceso puede haberla pasado a ConError o
-        // desconectado entre medias. Se relee de la base.
-        if (!await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, cancellationToken))
-            return Result.Fallo<Guid>(Integraciones.ErroresBuzonSinVerificar.Crear());
+        // Puerta justo antes de enviar: lo comprobado arriba (buzón, cartera, Tenant solo Inbound y conexión operativa) otra
+        // vez, con lo guardado y con la autorización recalculada. Otra persona puede haberlo cambiado entre medias.
+        Error? motivo = null;
+        async Task<bool> PuedeSalirAsync(CancellationToken ct)
+        {
+            memorias.Descartar();
+            soloHilosConEmpresa = await memorias.VolverAAcotarComunicacionesAsync(ct) || soloHilosConEmpresa;
+            using var ambito = AmbitoComunicacionesSoloInbound.Fijar(soloHilosConEmpresa);
+            motivo = await ComprobarAntesDeEnviarAsync(ct);
+            return motivo is null;
+        }
+
+        async Task<Error?> ComprobarAntesDeEnviarAsync(CancellationToken ct)
+        {
+            if (soloHilosConEmpresa && request.EmpresaId is null)
+                return ErroresEnviarMensajeNuevo.SinEmpresaContratista;
+
+            var buzon = await conexionRepositorio.ObtenerAnclaGuardadaAsync(conexion.Id, ct);
+            if (buzon is null
+                || !await alcanceDatos.ClienteOpcionalVisibleAsync(buzon.ClienteEmpresarialId, ct)
+                || !await alcanceDatos.ConexionIntegracionVisibleAsync(conexion.Id, ct))
+                return Error.Crear("ConexionIntegracion.NoEncontrada", "No encontramos esta conexión.");
+
+            // El hilo se anclaría al Cliente empresarial que el buzón tenía antes.
+            var delHilo = ClienteEmpresarialDelHilo(request, buzon.ClienteEmpresarialId);
+            if (delHilo != clienteId)
+                return ErroresEnviarMensajeNuevo.BuzonCambioAntesDeEnviar;
+            if (await ComprobarDestinoAsync(delHilo, request.EmpresaId, ct) is { } yaFueraDeCartera)
+                return yaFueraDeCartera;
+
+            return await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct)
+                ? null
+                : Integraciones.ErroresBuzonSinVerificar.Crear();
+        }
+
+        if (!await PuedeSalirAsync(cancellationToken))
+            return Result.Fallo<Guid>(motivo!);
 
         // La misma puerta otra vez entre crear el borrador y enviarlo: son dos llamadas a Graph.
         var envioResultado = await graphClient.EnviarNuevoMensajeAsync(
             tokenResultado.Valor, BuzonGraph.De(conexion), request.Destinatarios, request.Asunto, request.CuerpoHtml, request.Adjuntos,
-            ct => conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct), cancellationToken, request.Copia,
+            PuedeSalirAsync, cancellationToken, request.Copia,
             contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega);
         if (envioResultado.EsFallido)
-            return Result.Fallo<Guid>(envioResultado.Error);
+            return Result.Fallo<Guid>(motivo ?? envioResultado.Error);
         // El correo ya salió: lo que falle desde aquí (hilo de otro titular, adjuntos, guardado) no lo deshace.
         OrigenContenidoEnvio.TrazarEnvioAceptado(
             (ILogger?)logger ?? NullLogger.Instance, "Microsoft 365", conversacionId: null, envioResultado.Valor.MensajeExternoId, sugerencia);
@@ -258,5 +294,22 @@ public class EnviarMensajeNuevoCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito(conversacion.Id);
+    }
+
+    /// <summary>El Cliente empresarial al que se ancla el hilo nuevo: ninguno con ancla de Empresa; si no, el pedido o el del buzón.</summary>
+    private static Guid? ClienteEmpresarialDelHilo(EnviarMensajeNuevoCommand request, Guid? delBuzon) =>
+        request.EmpresaId is null ? request.ClienteId ?? delBuzon : null;
+
+    /// <summary>
+    /// Quien redacta no puede abrir un hilo anclado a un Cliente empresarial o a una Empresa que no tiene en cartera.
+    /// Null si puede.
+    /// </summary>
+    private async Task<Error?> ComprobarDestinoAsync(Guid? clienteEmpresarial, Guid? empresa, CancellationToken cancellationToken)
+    {
+        if (clienteEmpresarial is { } cliente && !await alcanceDatos.ClienteVisibleAsync(cliente, cancellationToken))
+            return Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente.");
+        if (empresa is { } empresaDelHilo && !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaDelHilo, cancellationToken))
+            return Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa.");
+        return null;
     }
 }

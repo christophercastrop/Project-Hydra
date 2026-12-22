@@ -10,7 +10,7 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropu
 public record ObtenerRecordatorioPropuestoConversacionQuery(Guid ConversacionId) : IRequest<RecordatorioPropuestoDto?>;
 
 /// <param name="Destinatario">
-/// A quién sale si se aprueba: el remitente del último mensaje entrante con id externo (FechaUtc descendente y, a igual
+/// A quién sale si se aprueba: el remitente del último mensaje entrante de correo con id externo (FechaUtc descendente y, a igual
 /// FechaUtc, Id descendente con el orden de uuid de PostgreSQL), el mismo al que responde
 /// <see cref="Commands.ResponderConversacion.ResponderConversacionCommandHandler"/>. Nulo si no hay ninguno.
 /// </param>
@@ -53,7 +53,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
             return null;
 
         // Mismo filtro que el envío (ResponderConversacionCommandHandler.EnviarPorGraphAsync): responde al último entrante
-        // con id externo, así que el «Para» que ve el Gestor CAE es el de verdad.
+        // de correo con id externo, así que el «Para» que ve el Gestor CAE es el de verdad.
         var destinatario = await comunicacionesContext.Mensajes
             .AQuienResponderia()
             .Where(m => m.ConversacionId == request.ConversacionId)
