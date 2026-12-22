@@ -28,7 +28,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
     private static readonly string[] Tablas =
     [
         "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion", "CambiosEstadoConversacion",
-        "RespuestasSugeridas", "IntencionesConversacion"
+        "RespuestasSugeridas", "IntencionesConversacion", "PropuestasRecordatorioConversacion", "EventosConversacion", "ContactosWhatsApp"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.

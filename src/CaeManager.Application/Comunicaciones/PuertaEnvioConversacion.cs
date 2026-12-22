@@ -80,7 +80,7 @@ internal static class PuertaEnvioConversacion
         IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
         Guid conversacionId, ViaEnvioConversacion via, CancellationToken cancellationToken)
     {
-        var guardada = await VisibleConLoGuardadoAsync(conversaciones, alcanceDatos, conversacionId, cancellationToken);
+        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
         if (guardada is null)
             return Result.Fallo<Conversacion>(NoEncontrada);
         if (guardada.Absorbida)
@@ -114,7 +114,7 @@ internal static class PuertaEnvioConversacion
         memorias.Descartar();
         using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
 
-        var guardada = await VisibleConLoGuardadoAsync(conversaciones, alcanceDatos, conversacion.Id, cancellationToken);
+        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacion.Id, cancellationToken);
         if (guardada is null)
             return Result.Fallo(NoEncontrada);
         if (guardada.Absorbida)
@@ -138,16 +138,6 @@ internal static class PuertaEnvioConversacion
 
     public static readonly Error LineaNoDisponible = Error.Crear(
         "ConversacionWhatsApp.LineaNoDisponible", "La línea de WhatsApp de esta conversación no está disponible.");
-
-    private static async Task<AnclaGuardadaConversacion?> VisibleConLoGuardadoAsync(
-        IConversacionRepository conversaciones, IAlcanceDatosService alcanceDatos, Guid conversacionId, CancellationToken cancellationToken)
-    {
-        var guardada = await conversaciones.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
-        return guardada is not null && await alcanceDatos.ConversacionVisibleAsync(
-            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
-            ? guardada
-            : null;
-    }
 
     /// <summary>
     /// El buzón o la línea de salida está en la cartera de quien envía. Al migrar a correo, además, el buzón que se eligió

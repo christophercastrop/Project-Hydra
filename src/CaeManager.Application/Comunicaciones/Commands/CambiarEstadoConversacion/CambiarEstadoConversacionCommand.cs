@@ -25,10 +25,12 @@ public class CambiarEstadoConversacionCommandHandler(
 {
     public async Task<Result> Handle(CambiarEstadoConversacionCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await repositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
         // Ver AsignarEjecutivoConversacionCommandHandler (hallazgo N-3).
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        var carga = await alcanceDatos.CargarParaModificarAsync(
+            repositorio, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
+        if (carga.EsFallido)
+            return Result.Fallo(carga.Error);
+        var conversacion = carga.Valor;
 
         if (conversacion.Estado == EstadoConversacion.Cerrada && request.NuevoEstado == EstadoConversacion.Abierta
             && conversacion.ConexionIntegracionId is { } conexionId && conversacion.HiloExternoId is { } hiloId)

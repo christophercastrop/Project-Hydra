@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,6 +32,52 @@ public static class AlcanceDeMensajesDeConversacion
 
         return ancla is not null && await alcance.ConversacionVisibleAsync(
             ancla.ClienteEmpresarialId, ancla.EmpresaId, ancla.ConexionIntegracionId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lo guardado de la conversación si quien mira la alcanza <b>con lo guardado</b>; <c>null</c> si no existe o no la
+    /// alcanza, sin distinguirlo. No usa la instancia que el circuito tenga cargada, que puede ser de antes de una
+    /// reasignación.
+    /// </summary>
+    internal static async Task<AnclaGuardadaConversacion?> ObtenerAnclaVisibleAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId,
+        CancellationToken cancellationToken)
+    {
+        var guardada = await conversaciones.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
+        return guardada is not null && await alcance.ConversacionVisibleAsync(
+            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
+            ? guardada
+            : null;
+    }
+
+    /// <summary>
+    /// La conversación que un Command va a modificar: visible con lo guardado (si no, <paramref name="noEncontrada"/>) y
+    /// cargada en la misma versión con la que se ha decidido el acceso.
+    ///
+    /// <para>
+    /// Si la que tenía el circuito es de otra versión, responde el conflicto de concurrencia, el mismo que daría el token
+    /// <c>Version</c> al guardar, y no espera a ese token porque solo se compara si la fila cambia. La copia antigua se
+    /// suelta para que el reintento parta de lo guardado. Desde aquí hasta el guardado, un cambio de otra persona lo frena
+    /// el token, siempre que el Command modifique la fila de la conversación.
+    /// </para>
+    /// </summary>
+    internal static async Task<Result<Conversacion>> CargarParaModificarAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Error noEncontrada,
+        CancellationToken cancellationToken)
+    {
+        // El ancla va antes que la carga: si alguien guarda entre las dos lecturas, las versiones no coinciden.
+        var guardada = await alcance.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
+        if (guardada is null)
+            return Result.Fallo<Conversacion>(noEncontrada);
+
+        var conversacion = await conversaciones.ObtenerPorIdAsync(conversacionId, cancellationToken);
+        if (conversacion is null)
+            return Result.Fallo<Conversacion>(noEncontrada);
+        if (conversacion.Version == guardada.Version)
+            return Result.Exito(conversacion);
+
+        await conversaciones.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
+        return Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
     }
 
     /// <summary><see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> sobre una conversación leída sin rastreo.</summary>

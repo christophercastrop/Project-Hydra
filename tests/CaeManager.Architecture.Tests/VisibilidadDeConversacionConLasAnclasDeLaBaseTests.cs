@@ -23,18 +23,10 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
     private static readonly HashSet<string> Decisiones = ["ConversacionVisibleAsync", "AdjuntoAlcanzableAsync"];
 
     /// <summary>
-    /// Lo que queda. Solo puede encoger. Los siete Commands están por corregir: deciden con la entidad que cargan para
-    /// modificarla. El motor elige candidatas ya filtradas en SQL por el Cliente empresarial guardado.
+    /// Lo que queda. Solo puede encoger. El motor elige candidatas ya filtradas en SQL por el Cliente empresarial guardado.
     /// </summary>
     private static readonly string[] Pendientes =
     [
-        "Comunicaciones/Commands/AsignarClienteConversacion/AsignarClienteConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/AsignarEjecutivoConversacion/AsignarEjecutivoConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/CambiarEstadoConversacion/CambiarEstadoConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/CambiarPrioridadConversacion/CambiarPrioridadConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/DescartarRecordatorioConversacion/DescartarRecordatorioConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/RestaurarRecordatorioConversacion/RestaurarRecordatorioConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/VincularConversacion/VincularConversacionCommand.cs = 2",
         "Comunicaciones/Matching/IMotorCoincidenciaConversacionesService.cs = 1"
     ];
 
@@ -87,11 +79,21 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
                     _ = ConversacionVisibleAsync(subconsulta!);                                  // cuenta
                     var unida = await (from h in hilos.AsNoTracking() select new { Hilo = h }).FirstOrDefaultAsync();
                     _ = ConversacionVisibleAsync(unida!.Hilo);
+                    var retomada = await hilos.AsNoTracking().AsTracking().FirstOrDefaultAsync();
+                    _ = ConversacionVisibleAsync(retomada!);                                     // cuenta
+                    var limpiaAlFinal = await hilos.AsTracking().AsNoTracking().FirstOrDefaultAsync();
+                    _ = ConversacionVisibleAsync(limpiaAlFinal!);                                // cuenta: basta un AsTracking
+                    var unidaRetomada = await (from h in hilos.AsNoTracking() join o in hilos.AsTracking() on h.Id equals o.Id
+                                               select new { Hilo = h }).FirstOrDefaultAsync();
+                    _ = ConversacionVisibleAsync(unidaRetomada!.Hilo);                           // cuenta
+                    var conIdentidad = await hilos.AsNoTrackingWithIdentityResolution().FirstOrDefaultAsync();
+                    _ = ConversacionVisibleAsync(conIdentidad!);
                 }
             }
             """;
 
-        Medir([CSharpSyntaxTree.ParseText(codigo, path: "Sonda.cs")]).Select(x => x.Linea).Should().Equal(13, 14, 16, 17, 23);
+        Medir([CSharpSyntaxTree.ParseText(codigo, path: "Sonda.cs")]).Select(x => x.Linea)
+            .Should().Equal(13, 14, 16, 17, 23, 27, 29, 32);
     }
 
     private static List<(string Fichero, int Linea)> Medir(IReadOnlyList<SyntaxTree> arboles)
@@ -132,17 +134,32 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
             || !SinRastreo(valor);
     }
 
-    /// <summary>Si la consulta lleva <c>AsNoTracking()</c> en su cadena o en una de sus fuentes; en EF vale para toda ella.</summary>
-    private static bool SinRastreo(ExpressionSyntax consulta) => consulta switch
+    /// <summary>
+    /// Si la consulta quita el rastreo en su cadena o en una de sus fuentes; en EF vale para toda ella. Un
+    /// <c>AsTracking()</c> en cualquiera de ellas la descarta: puede devolver el rastreo, y ante la duda se cuenta.
+    /// </summary>
+    private static bool SinRastreo(ExpressionSyntax consulta)
     {
-        AwaitExpressionSyntax espera => SinRastreo(espera.Expression),
-        ParenthesizedExpressionSyntax parentesis => SinRastreo(parentesis.Expression),
+        var llamadas = LlamadasDeLaCadena(consulta).ToList();
+        return !llamadas.Contains("AsTracking")
+            && llamadas.Any(n => n is "AsNoTracking" or "AsNoTrackingWithIdentityResolution");
+    }
+
+    /// <summary>Los métodos encadenados de la consulta y de sus fuentes, sin entrar en los argumentos: ahí están las subconsultas.</summary>
+    private static IEnumerable<string> LlamadasDeLaCadena(ExpressionSyntax consulta) => consulta switch
+    {
+        AwaitExpressionSyntax espera => LlamadasDeLaCadena(espera.Expression),
+        ParenthesizedExpressionSyntax parentesis => LlamadasDeLaCadena(parentesis.Expression),
         InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax acceso } =>
-            acceso.Name.Identifier.Text == "AsNoTracking" || SinRastreo(acceso.Expression),
-        QueryExpressionSyntax q => SinRastreo(q.FromClause.Expression) || q.Body.Clauses.Any(c =>
-            c is JoinClauseSyntax union && SinRastreo(union.InExpression)
-            || c is FromClauseSyntax otra && SinRastreo(otra.Expression)),
-        _ => false
+            LlamadasDeLaCadena(acceso.Expression).Append(acceso.Name.Identifier.Text),
+        QueryExpressionSyntax q => q.Body.Clauses.Select(c => c switch
+            {
+                JoinClauseSyntax union => union.InExpression,
+                FromClauseSyntax otra => otra.Expression,
+                _ => null
+            })
+            .OfType<ExpressionSyntax>().Prepend(q.FromClause.Expression).SelectMany(LlamadasDeLaCadena),
+        _ => []
     };
 
     private static string Raiz()
