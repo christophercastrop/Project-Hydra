@@ -2,6 +2,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using System.Net;
 using CaeManager.Application.Centros;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Empresas;
@@ -27,12 +28,6 @@ public class PaqueteDocumentalVisitaService(
     IRegistroAccesoDocumentoSensibleService registroAcceso,
     ILogger<PaqueteDocumentalVisitaService> logger) : IPaqueteDocumentalVisitaService
 {
-    // Remitente distinto del de ResponderConversacionCommand
-    // (equipo-cae@buzon-simulado.local) a propósito — este mensaje no lo
-    // escribió ninguna persona, y el hilo debe dejarlo claro.
-    private const string RemitenteAutomaticoEmail = "talveg-automatico@sistema.local";
-
-
     private record TrabajadorNombreDto(string Nombre, string Apellidos);
 
     public async Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default)
@@ -52,7 +47,7 @@ public class PaqueteDocumentalVisitaService(
             del {paquete.FechaInicio:dd/MM/yyyy} al {paquete.FechaFin:dd/MM/yyyy} ({paquete.Documentos.Count} documento(s)).</p>
             """;
 
-        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteAutomaticoEmail, cuerpo);
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.PaqueteAutomatico, cuerpo);
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
     }
 

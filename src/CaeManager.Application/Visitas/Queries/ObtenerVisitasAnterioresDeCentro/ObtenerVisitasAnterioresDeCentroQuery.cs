@@ -17,6 +17,19 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentr
 public record ObtenerVisitasAnterioresDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<VisitaAnteriorDeCentroDto>>
 {
     public const int Maximo = 50;
+
+    /// <summary>Solo las terminadas y no canceladas. Se filtra antes del tope.</summary>
+    public bool SoloRealizadas { get; init; }
+
+    /// <summary>
+    /// Solo las que nacieron de un hilo, lo pueda abrir o no quien consulta; ninguna si no puede abrir ninguno. Se filtra antes
+    /// del tope. No es pública: comparar el resultado con y sin ella diría qué Visitas nacieron de un hilo que no se puede abrir.
+    /// Quien la use descarta las que vuelvan con <see cref="VisitaAnteriorDeCentroDto.ConversacionOrigenId"/> a <c>null</c>.
+    /// </summary>
+    internal bool SoloConHiloDeOrigen { get; init; }
+
+    /// <summary>Visitas ya leídas, para seguir por el historial de tope en tope.</summary>
+    public int Saltar { get; init; }
 }
 
 /// <param name="ConversacionOrigenId">
@@ -41,10 +54,21 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
         if (!await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
             return [];
 
+        var conversacionAbrible = new ConversacionAbribleDeVisita(comunicacionesContext, integracionesContext,
+            alcanceDatos, usuarioActual, tenantActual, comunicacionesDisponibles, politicaNotaInterna);
+        if (request.SoloConHiloDeOrigen && !await conversacionAbrible.PuedeAbrirAlgunoAsync(cancellationToken))
+            return [];
+
         var hoy = DiaDeNegocio.Hoy();
-        var visitas = await visitasContext.Visitas
-            .Where(v => v.CentroId == request.CentroId && (v.FechaFin < hoy || v.EstaCancelada))
+        var anteriores = visitasContext.Visitas
+            .Where(v => v.CentroId == request.CentroId && (v.FechaFin < hoy || v.EstaCancelada));
+        if (request.SoloRealizadas)
+            anteriores = anteriores.Where(v => !v.EstaCancelada);
+        if (request.SoloConHiloDeOrigen)
+            anteriores = anteriores.Where(v => v.ConversacionOrigenId != null);
+        var visitas = await anteriores
             .OrderByDescending(v => v.FechaInicio).ThenByDescending(v => v.FechaFin).ThenBy(v => v.Id)
+            .Skip(request.Saltar)
             .Take(ObtenerVisitasAnterioresDeCentroQuery.Maximo)
             .Select(v => new { v.Id, v.FechaInicio, v.FechaFin, v.EstaCancelada, v.DocumentacionGestionadaEnUtc, v.ConversacionOrigenId, v.CreadoEnUtc })
             .ToListAsync(cancellationToken);
@@ -64,11 +88,10 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
             orderby t.Apellidos, t.Nombre, t.Id
             select new { vt.VisitaId, t.Nombre, t.Apellidos }).ToListAsync(cancellationToken);
 
-        var conversacionesAbribles = await new ConversacionAbribleDeVisita(comunicacionesContext, integracionesContext,
-                alcanceDatos, usuarioActual, tenantActual, comunicacionesDisponibles, politicaNotaInterna)
-            .ResolverAsync(visitas.Where(v => v.ConversacionOrigenId is not null)
+        var conversacionesAbribles = await conversacionAbrible.ResolverAsync(
+            visitas.Where(v => v.ConversacionOrigenId is not null)
                 .Select(v => new OrigenDeVisita(v.Id, v.ConversacionOrigenId!.Value, v.CreadoEnUtc)).ToList(),
-                cancellationToken);
+            cancellationToken);
 
         // Participación prevista no acredita asistencia. Tampoco se deduce quién gestionó la Visita.
         return visitas.Select(v => new VisitaAnteriorDeCentroDto(v.Id, v.FechaInicio, v.FechaFin,

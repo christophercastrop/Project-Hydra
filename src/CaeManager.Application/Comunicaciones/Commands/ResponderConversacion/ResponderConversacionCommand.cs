@@ -80,8 +80,6 @@ public class ResponderConversacionCommandHandler(
     MemoriasDeAutorizacion memorias)
     : IRequestHandler<ResponderConversacionCommand, Result>
 {
-    private const string RemitenteSimuladoEmail = "equipo-cae@buzon-simulado.local";
-
     public async Task<Result> Handle(ResponderConversacionCommand request, CancellationToken cancellationToken)
     {
         // Ver AsignarEjecutivoConversacionCommandHandler (hallazgo N-3): sin
@@ -121,7 +119,7 @@ public class ResponderConversacionCommandHandler(
         }
         else if (opcionesRemitente.Value.PermitirRemitenteSimulado)
         {
-            mensajeCreado = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitenteSimuladoEmail, request.CuerpoHtml);
+            mensajeCreado = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.Simulado, request.CuerpoHtml);
         }
         else
         {
