@@ -65,13 +65,6 @@ public class RegistrarTramoGestionCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("TiempoGestion.SinUsuario", "No pudimos identificar de quién es este tramo."));
 
-        var segundos = Math.Min(request.SegundosActivos, SegundosMaximosPorTramo);
-
-        // Un tramo de cero segundos no aporta nada y ensucia las medias: abrir un hilo
-        // y cerrarlo al instante no es tiempo de gestión. Va antes de leer la conversación:
-        // no se escribe nada, así que no hay versión que comparar.
-        if (segundos == 0) return Result.Exito();
-
         // Verificación de Id ajeno: el filtro de tenant ya descarta una conversación de
         // otro tenant, pero no basta — un hilo de un buzón personal ajeno también tiene
         // ClienteId null (mismo hallazgo que PR #190, AlcanceDeConversacionesYBuzonesTests
@@ -84,6 +77,17 @@ public class RegistrarTramoGestionCommandHandler(
             Error.Crear("TiempoGestion.ConversacionNoEncontrada", "No encontramos esta conversación."), cancellationToken);
         if (clienteEmpresarial.EsFallido)
             return Result.Fallo(clienteEmpresarial.Error);
+
+        var segundos = Math.Min(request.SegundosActivos, SegundosMaximosPorTramo);
+
+        // Un tramo de cero segundos no aporta nada y ensucia las medias: abrir un hilo
+        // y cerrarlo al instante no es tiempo de gestión. Tampoco puede quedar pedida la
+        // comparación de versión: la haría el siguiente guardado del circuito.
+        if (segundos == 0)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Exito();
+        }
 
         try
         {

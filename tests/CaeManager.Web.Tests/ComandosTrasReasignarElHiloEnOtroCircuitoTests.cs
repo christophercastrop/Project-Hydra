@@ -297,7 +297,8 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     }
 
     /// <summary>
-    /// Vincular mueve los mensajes: al cargar el segundo hilo se suelta el primero, y su versión ya no se puede comparar.
+    /// Vincular mueve los mensajes: al cargar el segundo hilo se suelta el primero. Exigir su versión lo vuelve a seguir con la
+    /// que se autorizó, así que el guardado se frena igual.
     /// </summary>
     [Fact]
     public async Task Si_el_hilo_de_origen_se_vincula_al_del_item_entre_las_dos_cargas_no_se_crean_las_Gestiones()
@@ -307,11 +308,9 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         await using var circuito = CrearContexto(Tenant, [vinculado], []);
         var crear = await PrepararGestionesAsync(circuito, mensajeDeOtroHilo: mensajeId);
 
-        var resultado = (await crear.Should().NotThrowAsync()).Which;
+        await crear.Should().ThrowAsync<DbUpdateConcurrencyException>("la Gestión quedaría atada a un hilo que no es el autorizado");
 
         vinculado.Hecho.Should().BeTrue("control: se vincula entre las dos cargas");
-        resultado.EsFallido.Should().BeTrue("la Gestión quedaría atada a un hilo que no es el autorizado");
-        resultado.Error.Should().Be(ConcurrenciaOptimista.Conflicto("esta conversación"));
         (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
         await DebeSeguirSinGestionesAsync();
     }

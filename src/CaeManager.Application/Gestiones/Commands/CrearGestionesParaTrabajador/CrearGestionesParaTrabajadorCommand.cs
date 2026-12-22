@@ -93,17 +93,11 @@ public class CrearGestionesParaTrabajadorCommandHandler(
 
         // El hilo del ítem sugerido se carga también antes de agregar nada: con cambios pendientes no se puede releer. Si es el
         // mismo, no se carga otra vez: releerlo suelta la instancia anterior, y su versión ya no se podría exigir.
-        var mensajeDelItemId = await MensajeDelDetalleAsync(request.DetalleSugerenciaGestionCorreoId, cancellationToken);
-        var hiloDelItemId = await HiloDelMensajeAsync(mensajeDelItemId, cancellationToken);
+        var hiloDelItemId = await HiloDelMensajeAsync(
+            await MensajeDelDetalleAsync(request.DetalleSugerenciaGestionCorreoId, cancellationToken), cancellationToken);
         var hiloDelItem = hiloDelItemId == hiloDeOrigenId ? hiloDeOrigen : await CargarHiloAsync(hiloDelItemId, cancellationToken);
         if (hiloDelItem.EsFallido)
             return Result.Fallo<ResultadoCrearGestionesDto>(hiloDelItem.Error);
-
-        // Si entretanto se vinculó uno de los dos hilos al otro, cargar el segundo soltó el primero, y su versión ya no se
-        // compararía al guardar: el mensaje cuelga ahora de otra Conversación que la autorizada.
-        if (await CambioDeHiloAsync(request.MensajeOrigenId, hiloDeOrigen.Valor, cancellationToken)
-            || await CambioDeHiloAsync(mensajeDelItemId, hiloDelItem.Valor, cancellationToken))
-            return Result.Fallo<ResultadoCrearGestionesDto>(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
         var mensajeOrigenId = hiloDeOrigen.Valor is null ? null : request.MensajeOrigenId;
 
@@ -164,9 +158,6 @@ public class CrearGestionesParaTrabajadorCommandHandler(
             .Where(m => m.Id == mensajeId)
             .Select(m => (Guid?)m.ConversacionId)
             .FirstOrDefaultAsync(cancellationToken);
-
-    private async Task<bool> CambioDeHiloAsync(Guid? mensajeId, Conversacion? cargado, CancellationToken cancellationToken) =>
-        cargado is not null && await HiloDelMensajeAsync(mensajeId, cancellationToken) != cargado.Id;
 
     /// <summary>La Conversación con lo guardado; <c>null</c> si no hay, no existe o no está al alcance.</summary>
     private async Task<Result<Conversacion?>> CargarHiloAsync(Guid? conversacionId, CancellationToken cancellationToken)
