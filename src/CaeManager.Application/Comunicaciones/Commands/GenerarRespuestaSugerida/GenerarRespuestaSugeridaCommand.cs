@@ -56,6 +56,8 @@ public class GenerarRespuestaSugeridaCommandHandler(
 {
     private const string ViolacionDeUnicidad = "23505";
 
+    public static readonly Error NoEncontrada = Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación.");
+
     public static readonly Error NoProcede = Error.Crear(
         "Sugerencia.NoProcede", "Solo se sugiere respuesta a una conversación sin resolver cuyo último mensaje es entrante.");
 
@@ -77,7 +79,7 @@ public class GenerarRespuestaSugeridaCommandHandler(
         var conversacion = await comunicaciones.Conversaciones.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
         if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+            return Result.Fallo<Guid>(NoEncontrada);
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
             return Result.Fallo<Guid>(Error.Crear("Sugerencia.SinAutor", "No pudimos identificar quién pide la sugerencia."));
@@ -122,7 +124,10 @@ public class GenerarRespuestaSugeridaCommandHandler(
         {
             var guardado = await transaccion.EjecutarAsync(async ct =>
             {
-                // Vega tarda: lo que se comprobó arriba puede haber cambiado mientras redactaba.
+                // Vega tarda: lo que se comprobó arriba puede haber cambiado mientras redactaba. El acceso también: la
+                // transacción descarta en cada intento el alcance memoizado, así que se decide con la cartera de ahora.
+                if (!await RepartoAdjuntos.ConversacionVisibleAsync(comunicaciones, alcanceDatos, conversacion.Id, ct))
+                    return Result.Fallo(NoEncontrada);
                 if (!await SigueProcediendoAsync(conversacion.Id, mensajesAlEmpezar, ct))
                     return Result.Fallo(NoProcede);
 
