@@ -2,6 +2,8 @@ using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
+using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuidoMensaje;
+using CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaGestion;
 using CaeManager.Application.Comunicaciones.Commands.GenerarRespuestaSugerida;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Domain.Common;
@@ -29,14 +31,79 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         await ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid());
 
         // Sin relleno ni eventos: si el alcance dejara pasar, fallaría al usarlos.
-        var resultado = await new AplicarMacroCommandHandler(circuito, null!, Cartera, null!, circuito)
+        var resultado = await new AplicarMacroCommandHandler(new ConversacionRepository(circuito), null!, Cartera, null!, circuito, circuito)
             .Handle(new(_conversacionId, Guid.NewGuid()), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
     }
 
-    /// <summary>De aquí cuelgan descartar las sugerencias de Gestión y de Visita, y crear Gestiones o Visitas desde un correo.</summary>
+    /// <summary>La macro es exclusiva del Cliente empresarial del hilo: reasignado al guardar, ni el evento ni el texto salen.</summary>
+    [Fact]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_aplica_la_macro()
+    {
+        var macro = new MacroRespuesta("Exclusiva", "Texto para el Cliente empresarial anterior", _clienteEmpresarialEnCartera);
+        await SembrarAsync(macro);
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var relleno = new RellenoMacroRespuesta(circuito, circuito, circuito, circuito, circuito, null!, Cartera);
+        var aplicar = () => new AplicarMacroCommandHandler(
+                new ConversacionRepository(circuito), relleno, Cartera, new EventoConversacionRepository(circuito), circuito, circuito)
+            .Handle(new(_conversacionId, macro.Id), CancellationToken.None);
+        (await aplicar()).EsExitoso.Should().BeTrue("control: sin cambio ajeno se aplica");
+
+        await DebeFrenarloLaVersionAsync(circuito, aplicar);
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.EventosConversacion.CountAsync()).Should().Be(1, "solo queda el del control");
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_confirma_el_ruido()
+    {
+        await SembrarAsync(new ClasificacionRuidoMensaje(_mensajeEntranteId, esNotificacionAutomatica: true, proveedorPlataformaCaeId: null));
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+
+        await DebeFrenarloLaVersionAsync(circuito, () => new ConfirmarClasificacionRuidoMensajeCommandHandler(
+                new ClasificacionRuidoMensajeRepository(circuito), new ClasificacionRuidoDetalleGestionRepository(circuito), circuito,
+                new ConversacionRepository(circuito), Cartera, circuito, circuito)
+            .Handle(new(_mensajeEntranteId), CancellationToken.None));
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.ClasificacionesRuidoMensaje.SingleAsync()).ConfirmadaManualmente.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_descarta_la_sugerencia_de_Gestion()
+    {
+        var sugerencia = new SugerenciaGestionCorreo(_mensajeEntranteId, "Resumen", 90);
+        var detalle = sugerencia.AgregarDetalle(Guid.NewGuid(), Guid.NewGuid(), 90, 90);
+        await SembrarAsync(sugerencia);
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+
+        await DebeFrenarloLaVersionAsync(circuito, () => new DescartarSugerenciaGestionCorreoCommandHandler(
+                new DetalleSugerenciaGestionCorreoRepository(circuito), circuito, new ConversacionRepository(circuito), Cartera,
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito, circuito)
+            .Handle(new(detalle.Id), CancellationToken.None));
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeFalse();
+    }
+
+    /// <summary>El acceso sigue: los dos Clientes empresariales están en la cartera. El texto se preparó para el primero.</summary>
+    [Fact]
+    public async Task Si_mientras_Vega_redacta_el_hilo_pasa_a_otro_Cliente_empresarial_de_la_cartera_no_se_guarda_la_respuesta()
+    {
+        var otroEnCartera = Guid.NewGuid();
+        var cartera = Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, otroEnCartera });
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+
+        var resultado = await GenerarAsync(circuito, cartera, new InvalidadorAlcanceInerte(),
+            alRedactar: () => ReasignarDesdeOtroCircuitoAsync(otroEnCartera));
+
+        await DebeQuedarSoloLaAnteriorAsync(resultado, ConcurrenciaOptimista.Conflicto("esta conversación").Codigo);
+    }
+
+    /// <summary>De aquí cuelga crear Gestiones desde un correo.</summary>
     [Fact]
     public async Task El_mensaje_del_hilo_reasignado_fuera_de_la_cartera_deja_de_ser_visible()
     {
@@ -142,10 +209,35 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
                 Doble.De<ICurrentUserService>(Guid.NewGuid()), transaccion ?? new TransaccionDeComando(circuito, invalidador), circuito, circuito)
             .Handle(new(circuito.Conversaciones.Local.Single().Id), CancellationToken.None);
 
-    private async Task DebeQuedarSoloLaAnteriorAsync(Result<Guid> resultado)
+    private async Task SembrarAsync(object entidad)
+    {
+        await using var siembra = CrearContexto(_tenant);
+        siembra.Add(entidad);
+        await siembra.SaveChangesAsync();
+    }
+
+    /// <summary>Reasigna el hilo justo al guardar. ConcurrenciaBehavior convierte la excepción en el conflicto de siempre.</summary>
+    private async Task DebeFrenarloLaVersionAsync(CaeManagerDbContext circuito, Func<Task> comando)
+    {
+        var reasignada = false;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (reasignada)
+                return;
+            reasignada = true;
+            ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid()).GetAwaiter().GetResult();
+        };
+
+        await comando.Should().ThrowAsync<DbUpdateConcurrencyException>();
+
+        reasignada.Should().BeTrue("control: el cambio ajeno ocurre al guardar");
+        (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
+    }
+
+    private async Task DebeQuedarSoloLaAnteriorAsync(Result<Guid> resultado, string codigo = "Conversacion.NoEncontrada")
     {
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+        resultado.Error.Codigo.Should().Be(codigo);
         await using var comprobacion = CrearContexto(_tenant);
         var guardada = await comprobacion.RespuestasSugeridas.SingleAsync();
         guardada.Id.Should().Be(_sugerencia.Id);

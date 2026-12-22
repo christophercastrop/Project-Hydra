@@ -89,6 +89,9 @@ public class GenerarRespuestaSugeridaCommandHandler(
         if (conversacion.Estado is EstadoConversacion.Resuelta or EstadoConversacion.Cerrada)
             return Result.Fallo<Guid>(NoProcede);
 
+        // Copiados ahora: la instancia se relee al guardar. El texto se prepara para este Cliente empresarial, Empresa y canal.
+        var preparadaPara = (conversacion.Anclas(), conversacion.Canal);
+
         // Antes de elegir el último: un mensaje que entre entre las dos lecturas hace que el recuento no cuadre al guardar.
         var mensajesAlEmpezar = await ContarMensajesAsync(conversacion.Id, cancellationToken);
 
@@ -134,6 +137,10 @@ public class GenerarRespuestaSugeridaCommandHandler(
                     return Result.Fallo(alGuardar.Error);
                 if (!await SigueProcediendoAsync(conversacion.Id, mensajesAlEmpezar, ct))
                     return Result.Fallo(NoProcede);
+                // Reasignada a otro Cliente empresarial de la misma cartera, el acceso sigue, pero el texto es para el anterior.
+                // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado.
+                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara)
+                    return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
                 if (await respuestas.ObtenerActivaPorConversacionAsync(conversacion.Id, ct) is { } anterior)
                 {

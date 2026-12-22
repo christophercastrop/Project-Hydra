@@ -123,6 +123,10 @@ public static class AlcanceDeMensajesDeConversacion
         alcance.ConversacionVisibleAsync(
             conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken);
 
+    /// <summary>De quién es el hilo, para comparar si cambió entre dos lecturas.</summary>
+    internal static (Guid? ClienteEmpresarial, Guid? Empresa) Anclas(this Conversacion conversacion) =>
+        (conversacion.ClienteId, conversacion.EmpresaId);
+
     /// <summary>Sin Cliente empresarial ni Empresa, el hilo está en triage y ninguna cartera lo atiende todavía.</summary>
     public static bool TieneAncla(this Conversacion conversacion) =>
         conversacion.ClienteId is not null || conversacion.EmpresaId is not null;

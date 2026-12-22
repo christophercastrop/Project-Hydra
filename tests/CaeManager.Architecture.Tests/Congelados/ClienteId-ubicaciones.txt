@@ -62,11 +62,10 @@ src/CaeManager.Application/Common/LimiteTenantTecBehavior.cs :: TenantClienteId 
 # D3 (2026-11-19, DN-7): restaurar una Empresa se cierra si tiene Clientes empresariales vigentes; lee ContrapartesVigentes.ClienteIds,
 # la posición cliente de la Relación Empresarial, sin nombre nuevo.
 src/CaeManager.Application/Empresas/Commands/RestaurarEmpresa/RestaurarEmpresaCommand.cs :: ClienteIds = 1
-src/CaeManager.Application/Comunicaciones/AlcanceDeMensajesDeConversacion.cs :: ClienteId = 2
+src/CaeManager.Application/Comunicaciones/AlcanceDeMensajesDeConversacion.cs :: ClienteId = 3
 src/CaeManager.Application/Comunicaciones/BloqueoRespuestaSugerida.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/AsignarClienteConversacion/AsignarClienteConversacionCommand.cs :: ClienteId = 4
 src/CaeManager.Application/Comunicaciones/Commands/CambiarPrioridadConversacion/CambiarPrioridadConversacionCommand.cs :: ClienteId = 1
-src/CaeManager.Application/Comunicaciones/Commands/ConfirmarClasificacionRuidoMensaje/ConfirmarClasificacionRuidoMensajeCommand.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/Commands/CrearMacro/CrearMacroCommand.cs :: ClienteId = 4
 src/CaeManager.Application/Comunicaciones/Commands/EditarMacro/EditarMacroCommand.cs :: ClienteId = 5
 src/CaeManager.Application/Comunicaciones/Commands/EliminarMacro/EliminarMacroCommand.cs :: ClienteId = 1
