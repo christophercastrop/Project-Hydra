@@ -522,7 +522,7 @@ else
             OnConfirmar="ConfirmarQuitarAjusteAsync" />
     </div>
 
-    <DrawerFormulario HayCambios="() => !_saliendoAConfigurarSegundoFactor && _instantaneaCanal.Difiere(ValoresCanal())" Visible="_drawerCanalVisible" VisibleChanged="CerrarDrawerCanal"
+    <DrawerFormulario HayCambios="() => !_saliendoAConfigurarSegundoFactor && _instantaneaCanal.Difiere(ValoresCanal())" Visible="_drawerCanalVisible" VisibleChanged="v => _drawerCanalVisible = v"
             Titulo="@(_canalIdEditando is null ? "Añadir acceso de gestión documental" : "Editar acceso de gestión documental")"
             Guardando="_guardandoCanal" MensajeError="@_mensajeErrorCanal" OnGuardar="GuardarCanalAsync" TextoGuardar="Guardar" TextoCancelar="Cancelar">
         <ChildContent>
@@ -1284,10 +1284,10 @@ else
     private bool _mostrarSelectorManualProveedor;
     private (string Id, string? Nombre, bool Selector, IReadOnlyList<OpcionBuscable> Opciones) _proveedorDePartida = (string.Empty, null, false, []);
     private bool _proveedorPuestoPorLaUrl;
-    /// <summary>Manda la última decisión: abrir el formulario, cambiar la dirección, elegir a mano, cerrar el formulario o cerrar el panel cancela la identificación anterior.</summary>
+    /// <summary>Manda la última decisión: abrir el formulario, cambiar la dirección, elegir a mano o cerrar el panel cancela la identificación anterior.</summary>
     private CancellationTokenSource _decisionProveedor = new();
     private Task _consultaProveedor = Task.CompletedTask;
-    /// <summary>La dirección con la que se abrió el formulario o la última que se identificó; null si aquella identificación no llegó a aplicarse. Elegir a mano también la fija.</summary>
+    /// <summary>La dirección con la que se abrió el formulario o la última que se identificó; null si aquella identificación no llegó a aplicarse.</summary>
     private string? _urlDecidida;
     private string? _mensajeResolucionProveedor;
     private IReadOnlyList<OpcionBuscable> _opcionesSelectorProveedor = [];
@@ -1388,7 +1388,7 @@ else
     {
         _editandoInformacion = false;
         _edicionRequisitoAbierta = false;
-        CerrarDrawerCanal();
+        _drawerCanalVisible = false;
         _drawerPrioridadVisible = false;
         _drawerReclamacionCentroVisible = false;
     }
@@ -2026,12 +2026,6 @@ else
     private Task AlSalirDeLaDireccionAsync() =>
         _urlAccesoEdicion == _urlDecidida ? Task.CompletedTask : ResolverProveedorPorUrlAsync();
 
-    private void CerrarDrawerCanal()
-    {
-        _drawerCanalVisible = false;
-        NuevaDecisionDeProveedor();
-    }
-
     private CancellationToken NuevaDecisionDeProveedor()
     {
         _ = _decisionProveedor.CancelAsync();
@@ -2063,7 +2057,6 @@ else
             return;
         }
 
-        var aplicada = false;
         _resolviendoProveedor = true;
         try
         {
@@ -2071,10 +2064,16 @@ else
             _consultaProveedor = consulta;
             var candidatos = await consulta;
 
-            if (Obsoleta())
+            if (decision.IsCancellationRequested)
                 return;
 
-            aplicada = true;
+            // El campo ya dice otra cosa: al salir de él se vuelve a resolver, aunque para entonces haya vuelto a esta dirección.
+            if (_urlAccesoEdicion != url)
+            {
+                _urlDecidida = null;
+                return;
+            }
+
             _proveedorPuestoPorLaUrl = true;
             if (candidatos.Count == 1)
             {
@@ -2098,31 +2097,15 @@ else
                 _mensajeResolucionProveedor = "No identificamos automáticamente esta plataforma — elígela de la lista.";
             }
         }
-        catch (Exception) when (Obsoleta())
+        catch (Exception) when (decision.IsCancellationRequested)
         {
             // Cancelada, o falló cuando ya nadie esperaba su respuesta.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Fallo al identificar la plataforma de un acceso por su dirección");
-            _proveedorPuestoPorLaUrl = true;
-            _proveedorPlataformaCaeIdEdicion = string.Empty;
-            _mostrarSelectorManualProveedor = true;
-            _opcionesSelectorProveedor = _catalogoProveedorOpciones;
-            _mensajeResolucionProveedor = "No pudimos identificar esta plataforma — elígela de la lista.";
         }
         finally
         {
             if (!decision.IsCancellationRequested)
-            {
                 _resolviendoProveedor = false;
-                // Al volver a salir del campo se identifica de nuevo, aunque diga otra vez esta dirección.
-                if (!aplicada)
-                    _urlDecidida = null;
-            }
         }
-
-        bool Obsoleta() => decision.IsCancellationRequested || _urlAccesoEdicion != url;
 
         // De una en una: comparten el contexto de datos del circuito, que no admite dos consultas a la vez.
         async Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> ConsultarTrasLaAnteriorAsync(Task anterior)
@@ -2136,8 +2119,6 @@ else
     private void ElegirProveedorAMano(string id)
     {
         NuevaDecisionDeProveedor();
-        // Elegida para esta dirección: salir del campo sin cambiarla no la identifica otra vez.
-        _urlDecidida = _urlAccesoEdicion;
         _proveedorPlataformaCaeIdEdicion = id;
         // Con todo el catálogo: las opciones de ahora pueden ser solo las candidatas de una dirección que luego se descarte.
         // La elegida puede no estar en él: solo trae las plataformas activas.
@@ -2289,7 +2270,7 @@ else
 
             ToastService.Mostrar("Acceso de gestión documental guardado.", TonoToast.Exito);
 
-            CerrarDrawerCanal();
+            _drawerCanalVisible = false;
             await CargarPlataformaAsync();
         }
         catch (ValidationException ex)
