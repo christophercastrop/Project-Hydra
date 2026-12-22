@@ -91,6 +91,9 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     [Fact]
     public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_guarda_la_respuesta()
     {
+        // Sin otra que descartar: ese guardado va antes, y aquí no hay transacción que lo deshaga.
+        await using (var siembra = CrearContexto(_tenant))
+            await siembra.RespuestasSugeridas.ExecuteDeleteAsync();
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
         var reasignada = false;
         circuito.SavingChanges += (_, _) =>
@@ -105,7 +108,10 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
             alRedactar: () => Task.CompletedTask, new TransaccionSinBaseDeDatos());
 
         reasignada.Should().BeTrue("control: el cambio ajeno ocurre al guardar");
-        await DebeQuedarSoloLaAnteriorAsync(resultado, ConcurrenciaOptimista.CodigoConflicto);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ConcurrenciaOptimista.Conflicto("esta conversación"));
+        await using (var comprobacion = CrearContexto(_tenant))
+            (await comprobacion.RespuestasSugeridas.CountAsync()).Should().Be(0);
         (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
     }
 
@@ -136,10 +142,10 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
                 Doble.De<ICurrentUserService>(Guid.NewGuid()), transaccion ?? new TransaccionDeComando(circuito, invalidador), circuito, circuito)
             .Handle(new(circuito.Conversaciones.Local.Single().Id), CancellationToken.None);
 
-    private async Task DebeQuedarSoloLaAnteriorAsync(Result<Guid> resultado, string codigo = "Conversacion.NoEncontrada")
+    private async Task DebeQuedarSoloLaAnteriorAsync(Result<Guid> resultado)
     {
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be(codigo);
+        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         await using var comprobacion = CrearContexto(_tenant);
         var guardada = await comprobacion.RespuestasSugeridas.SingleAsync();
         guardada.Id.Should().Be(_sugerencia.Id);

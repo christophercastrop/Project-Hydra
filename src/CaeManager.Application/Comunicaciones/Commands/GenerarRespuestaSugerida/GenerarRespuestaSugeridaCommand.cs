@@ -163,9 +163,10 @@ public class GenerarRespuestaSugeridaCommandHandler(
         catch (DbUpdateException excepcion) when (EsConflictoConOtraGeneracion(excepcion))
         {
             // El índice único parcial impide dos activas, y el token de versión, sustituir una que ya cambió. Si la que cambió
-            // es la conversación, nadie ha generado otra: se dice lo que ha pasado.
+            // es la conversación, nadie ha generado otra: se dice lo que ha pasado. Solo el choque de versión señala su fila;
+            // el del índice puede traer todas las del lote, y la conversación va en él.
             descarteCambios.DescartarCambiosPendientes();
-            return Result.Fallo<Guid>(excepcion.Entries.Any(e => e.Entity is Conversacion)
+            return Result.Fallo<Guid>(excepcion is DbUpdateConcurrencyException && excepcion.Entries.Any(e => e.Entity is Conversacion)
                 ? ConcurrenciaOptimista.Conflicto("esta conversación")
                 : Conflicto);
         }

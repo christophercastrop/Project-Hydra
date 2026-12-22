@@ -136,6 +136,14 @@ public class RespuestaSugeridaTrasReasignarElHiloEnOtroCircuitoTests : HiloReasi
     [InlineData(null)]
     public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_escribe(AccionRespuestaSugerida? accion)
     {
+        var estadoPrevio = EstadoRespuestaSugerida.Propuesta;
+        if (accion == AccionRespuestaSugerida.Confirmar)
+        {
+            // Solo se confirma la que ya se insertó.
+            await using var otro = CrearContexto(_tenant);
+            (await ResolverAsync(otro, AccionRespuestaSugerida.Insertar)).EsExitoso.Should().BeTrue();
+            estadoPrevio = EstadoRespuestaSugerida.SinRevisar;
+        }
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
         var reasignada = false;
         circuito.SavingChanges += (_, _) =>
@@ -155,7 +163,7 @@ public class RespuestaSugeridaTrasReasignarElHiloEnOtroCircuitoTests : HiloReasi
         await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>();
         reasignada.Should().BeTrue("control: el cambio ajeno ocurre al guardar");
         await using var comprobacion = CrearContexto(_tenant);
-        (await comprobacion.RespuestasSugeridas.SingleAsync()).Estado.Should().Be(EstadoRespuestaSugerida.Propuesta);
+        (await comprobacion.RespuestasSugeridas.SingleAsync()).Estado.Should().Be(estadoPrevio);
         (await comprobacion.IntencionesConversacion.SingleAsync()).ConfirmadaPorPersona.Should().BeFalse();
     }
 
