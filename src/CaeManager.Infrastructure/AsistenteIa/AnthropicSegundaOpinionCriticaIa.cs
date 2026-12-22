@@ -37,18 +37,35 @@ public class AnthropicSegundaOpinionCriticaIa(
             using var respuesta = await cliente.EnviarConPlazoDeCuerpoAsync(
                 peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.SegundaOpinionCritica);
             if (!respuesta.IsSuccessStatusCode) return null;
-            var json = await respuesta.Content.LeerJsonAsync<JsonElement>(cancellationToken);
-            return Interpretar(json);
+            return await LeerOpinionAsync(respuesta.Content, ruta.Modelo, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            return SinOpinion(ruta.Modelo, ex);
+        }
+    }
+
+    // Aparte del envío: un InvalidOperationException solo se tolera si sale de interpretar el cuerpo.
+    private async Task<SegundaOpinionCritica?> LeerOpinionAsync(
+        HttpContent contenido, string modelo, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Interpretar(await contenido.LeerJsonAsync<JsonElement>(cancellationToken));
         }
         // Una forma inesperada sale de JsonElement como InvalidOperationException o KeyNotFoundException.
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException
-                                   || RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            logger.LogWarning(
-                "Segunda opinión no disponible: la API de Anthropic no dio una respuesta utilizable (modelo {Modelo}). {Diagnostico}",
-                ruta.Modelo, DiagnosticoExcepcion.Describir(ex));
-            return null;
+            return SinOpinion(modelo, ex);
         }
+    }
+
+    private SegundaOpinionCritica? SinOpinion(string modelo, Exception ex)
+    {
+        logger.LogWarning(
+            "Segunda opinión no disponible: la API de Anthropic no dio una respuesta utilizable (modelo {Modelo}). {Diagnostico}",
+            modelo, DiagnosticoExcepcion.Describir(ex));
+        return null;
     }
 
     private static SegundaOpinionCritica? Interpretar(JsonElement json)

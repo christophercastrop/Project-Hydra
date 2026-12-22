@@ -180,7 +180,13 @@ public sealed class AnthropicRespuestaQueNoLlegaTests
         var casos = new TheoryData<Cliente, string>();
         foreach (var cliente in Enum.GetValues<Cliente>())
         {
-            foreach (var cuerpo in new[] { "null", "{}", """{"content":null}""", """{"content":[null]}""" })
+            foreach (var cuerpo in new[]
+                     {
+                         "null", "{}", """{"content":null}""", """{"content":[null]}""",
+                         // Con la parada completa también la segunda opinión llega a leer «content».
+                         """{"stop_reason":"end_turn"}""", """{"stop_reason":"end_turn","content":null}""",
+                         """{"stop_reason":"end_turn","content":[null]}""",
+                     })
                 casos.Add(cliente, cuerpo);
         }
 
