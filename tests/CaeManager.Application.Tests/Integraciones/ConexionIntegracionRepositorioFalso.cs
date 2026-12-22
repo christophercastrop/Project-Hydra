@@ -48,6 +48,32 @@ public class ConexionIntegracionRepositorioFalso : IConexionIntegracionRepositor
         return Task.FromResult(Rastrear(Conexiones.FirstOrDefault(c => c.Id == id)));
     }
 
+    /// <summary>Se invoca en cada lectura del ancla guardada, con su número (1 = la primera): permite cambiar la «base» entre medias.</summary>
+    public Action<int>? AlLeerAncla { get; set; }
+
+    public int VecesLeidaAncla { get; private set; }
+
+    public Task<AnclaGuardadaConexion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        VecesLeidaAncla++;
+        AlLeerAncla?.Invoke(VecesLeidaAncla);
+        return Task.FromResult(Conexiones.Where(c => c.Id == id)
+            .Select(c => new AnclaGuardadaConexion(c.ClienteId, c.GestorPropietarioId)).FirstOrDefault());
+    }
+
+    /// <summary>Otra persona cambió de quién es el buzón: la «base» pasa a tener otra instancia, igual en lo demás.</summary>
+    public void CambiarDuenoEnBase(Guid id, Guid? clienteEmpresarialId, Guid? gestorPropietarioId = null)
+    {
+        var indice = Conexiones.FindIndex(c => c.Id == id);
+        var original = Conexiones[indice];
+        var copia = new ConexionIntegracion(
+            original.BuzonEmail, original.Nombre, clienteEmpresarialId, original.Proveedor, gestorPropietarioId);
+        typeof(CaeManager.Domain.Common.Entity).GetProperty(nameof(CaeManager.Domain.Common.Entity.Id))!.SetValue(copia, original.Id);
+        if (original.Proveedor == ProveedorIntegracion.Microsoft365)
+            copia.Verificada();
+        Conexiones[indice] = copia;
+    }
+
     private ConexionIntegracion? Rastrear(ConexionIntegracion? conexion)
     {
         if (SimularRastreo && conexion is not null)
