@@ -627,7 +627,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     internal static async Task<Result> EnviarAsync(
         ICommandBase command, CaeManagerDbContext circuito, IAlcanceDatosService alcance,
         IContextoOperativoConversacionService? contexto = null, Action<IServiceCollection>? ademas = null) =>
-        await EnviarPeticionAsync(command, circuito, alcance, contexto, ademas);
+        await EnviarPeticionAsync((IBaseRequest)command, circuito, alcance, contexto, ademas);
 
     /// <summary>Como <see cref="EnviarAsync"/>, también para una consulta que devuelva un <see cref="Result"/>.</summary>
     internal static async Task<Result> EnviarPeticionAsync(
