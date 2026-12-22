@@ -2683,12 +2683,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                if (resultado.Error.Codigo is not (ConcurrenciaOptimista.CodigoConflicto or "Conversacion.NoEncontrada")) return;
+                var cambioLaConversacion = resultado.Error.Codigo is ConcurrenciaOptimista.CodigoConflicto or "Conversacion.NoEncontrada";
+                if (!cambioLaConversacion && resultado.Error.Codigo != "Cliente.NoEncontrado") return;
 
-                // La elección se retira antes de recargar, y aunque la recarga falle: un segundo clic no la reutiliza. Se enseña lo
-                // que cambió sin desmontar lo que se esté escribiendo, y si la conversación salió de la cartera de quien asigna, se
-                // cierra.
-                if (_eleccionDeCliente == eleccion) _eleccionDeCliente = null;
+                // La elección se retira antes de recargar, y aunque la recarga falle: un segundo clic no la reutiliza. Si lo que no
+                // se encuentra es el Cliente empresarial, lo que se veía de la conversación sigue valiendo y la elección se queda.
+                if (cambioLaConversacion && _eleccionDeCliente == eleccion) _eleccionDeCliente = null;
+                // Se enseña lo que cambió sin desmontar lo que se esté escribiendo, y si quien asigna ya no tiene en su cartera la
+                // conversación, se cierra.
                 if (MismaApertura(vigencia)) await RevisarHiloAbiertoAsync();
                 return;
             }

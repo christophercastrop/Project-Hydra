@@ -155,7 +155,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         guardado.Rechazo.Should().BeOfType<DbUpdateException>("la prueba necesita un segundo intento");
         resultado.EsExitoso.Should().Be(!revocada);
         if (revocada) resultado.Error.Codigo.Should().Be("Cliente.NoEncontrado");
-        (await VersionGuardadaAsync(id) == version).Should().Be(revocada, "solo se escribe si sigue teniendo la cartera");
+        // El contacto y no la conversación: la siembra ya la deja con ese Cliente empresarial, así que asignarla no la modifica.
         await using var propietario = CrearPropietario();
         (await propietario.ContactosWhatsApp.IgnoreQueryFilters().AsNoTracking().ToListAsync())
             .Should().ContainSingle(c => c.Telefono == Telefono).Which.ClienteId.Should().Be(revocada ? _otroCliente : _clientePropio);
