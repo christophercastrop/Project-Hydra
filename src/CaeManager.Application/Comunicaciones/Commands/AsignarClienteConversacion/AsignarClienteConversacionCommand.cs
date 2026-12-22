@@ -50,9 +50,15 @@ public class AsignarClienteConversacionCommandHandler(
         {
             var contacto = await contactoRepositorio.ObtenerPorTelefonoAsync(telefono, cancellationToken);
             if (contacto is null)
+            {
                 contactoRepositorio.Agregar(new ContactoWhatsApp(telefono, cliente.Id));
-            else
+                conversacion.RegistrarCambioDeContactoWhatsApp();
+            }
+            else if (contacto.ClienteId != cliente.Id)
+            {
                 contacto.ReasignarCliente(cliente.Id);
+                conversacion.RegistrarCambioDeContactoWhatsApp();
+            }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

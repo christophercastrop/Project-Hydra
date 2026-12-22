@@ -64,7 +64,7 @@ src/CaeManager.Application/Common/LimiteTenantTecBehavior.cs :: TenantClienteId 
 src/CaeManager.Application/Empresas/Commands/RestaurarEmpresa/RestaurarEmpresaCommand.cs :: ClienteIds = 1
 src/CaeManager.Application/Comunicaciones/AlcanceDeMensajesDeConversacion.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/BloqueoRespuestaSugerida.cs :: ClienteId = 1
-src/CaeManager.Application/Comunicaciones/Commands/AsignarClienteConversacion/AsignarClienteConversacionCommand.cs :: ClienteId = 3
+src/CaeManager.Application/Comunicaciones/Commands/AsignarClienteConversacion/AsignarClienteConversacionCommand.cs :: ClienteId = 4
 src/CaeManager.Application/Comunicaciones/Commands/CambiarPrioridadConversacion/CambiarPrioridadConversacionCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/ConfirmarClasificacionRuidoMensaje/ConfirmarClasificacionRuidoMensajeCommand.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/Commands/CrearMacro/CrearMacroCommand.cs :: ClienteId = 4

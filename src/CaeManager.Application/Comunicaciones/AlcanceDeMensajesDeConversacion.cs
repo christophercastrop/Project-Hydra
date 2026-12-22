@@ -58,7 +58,8 @@ public static class AlcanceDeMensajesDeConversacion
     /// Si la que tenía el circuito es de otra versión, responde el conflicto de concurrencia, el mismo que daría el token
     /// <c>Version</c> al guardar, y no espera a ese token porque solo se compara si la fila cambia. La copia antigua se
     /// suelta para que el reintento parta de lo guardado. Desde aquí hasta el guardado, un cambio de otra persona lo frena
-    /// el token, siempre que el Command modifique la fila de la conversación.
+    /// el token, siempre que el Command modifique la conversación: si solo escribe en otra tabla, su método de dominio
+    /// renueva la versión (<see cref="Conversacion.AbsorberMensajesDe"/>).
     /// </para>
     /// </summary>
     internal static async Task<Result<Conversacion>> CargarParaModificarAsync(

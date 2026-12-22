@@ -19,14 +19,15 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// dos se decide con lo guardado y ninguna puede ser una copia antigua del
 /// circuito (<c>AlcanceDeMensajesDeConversacion.CargarParaModificarAsync</c>). El
 /// Command no lleva la <c>Version</c> que se vio en pantalla. Entre esa
-/// comprobación y el guardado, el token frena una reasignación del origen, que se
-/// cierra aquí, y la del destino si los mensajes que recibe cambian su fila; con
-/// el origen ya Cerrado, o un destino que no cambia, no hay UPDATE que comparar.
+/// comprobación y el guardado, el token frena cualquier cambio ajeno en una de las
+/// dos: <see cref="Conversacion.AbsorberMensajesDe"/> renueva la versión de ambas
+/// aunque sus filas no cambien.
 ///
 /// El riesgo de doble clic es bajo: <see cref="Conversacion.AbsorberMensajesDe"/> mueve
-/// la colección de Mensajes de origen, así que una segunda llamada no tiene
-/// nada que mover — solo re-cierra una conversación ya cerrada y registra un
-/// evento de vinculación duplicado en el timeline, nunca pérdida de datos.
+/// la colección de Mensajes de origen, así que una segunda llamada desde el mismo
+/// circuito no tiene nada que mover y solo registra un evento de vinculación
+/// duplicado en el timeline, nunca pérdida de datos. Desde otro circuito que aún
+/// tenga cargado el origen con sus mensajes, responde el conflicto de concurrencia.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record VincularConversacionCommand(Guid ConversacionOrigenId, Guid ConversacionDestinoId) : ICommand;

@@ -351,6 +351,12 @@ public class Conversacion : EntidadBase
     }
 
     /// <summary>
+    /// El teléfono de este hilo pasa a apuntar a su Cliente empresarial en el catálogo <see cref="ContactoWhatsApp"/>. Está
+    /// en otra tabla: renovar la versión hace que ese guardado compare la de la conversación de la que sale el dato.
+    /// </summary>
+    public void RegistrarCambioDeContactoWhatsApp() => RenovarVersion();
+
+    /// <summary>
     /// Fusiona los mensajes de <paramref name="origen"/> en este hilo —
     /// resultado de una vinculación confirmada por el gestor tras el
     /// Conversation Matching Engine (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 13.2). Nunca
@@ -362,6 +368,10 @@ public class Conversacion : EntidadBase
     /// Los Participantes de <paramref name="origen"/> no se trasladan: hoy
     /// WhatsApp (el único canal que hace de origen en este flujo) nunca los
     /// puebla (§ 14, hueco ya identificado), así que no hay nada que perder.
+    ///
+    /// Renueva siempre la versión de las dos: los mensajes están en otra tabla y, con <paramref name="origen"/> ya Cerrada o
+    /// mensajes más antiguos que los de este hilo, ninguna de sus filas cambiaría. Sin renovarla, el guardado no compararía
+    /// la versión, y quien tenga cargado <paramref name="origen"/> con sus mensajes no se enteraría de que ya no los tiene.
     /// </summary>
     public void AbsorberMensajesDe(Conversacion origen)
     {
@@ -387,6 +397,9 @@ public class Conversacion : EntidadBase
         }
 
         origen._mensajes.Clear();
+
+        RenovarVersion();
+        origen.RenovarVersion();
     }
 
     private void EstablecerAsunto(string asunto)
