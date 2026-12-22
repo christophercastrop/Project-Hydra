@@ -159,7 +159,7 @@ public class ObtenerConversacionPorIdQueryHandler(
     : IRequestHandler<ObtenerConversacionPorIdQuery, ConversacionDetalleDto?>
 {
     public Task<ConversacionDetalleDto?> Handle(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
+        lecturaConVisibilidad is not null ? LeerAsync(request, cancellationToken) : lecturaConVisibilidad!.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
 
     private async Task<ConversacionDetalleDto?> LeerAsync(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken)
     {

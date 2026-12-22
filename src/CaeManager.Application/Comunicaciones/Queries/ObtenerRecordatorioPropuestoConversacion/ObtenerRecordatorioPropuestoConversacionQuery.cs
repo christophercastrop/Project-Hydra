@@ -34,7 +34,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
 {
     public Task<RecordatorioPropuestoDto?> Handle(
         ObtenerRecordatorioPropuestoConversacionQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
+        lecturaConVisibilidad is not null ? LeerAsync(request, cancellationToken) : lecturaConVisibilidad!.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
 
     private async Task<RecordatorioPropuestoDto?> LeerAsync(
         ObtenerRecordatorioPropuestoConversacionQuery request, CancellationToken cancellationToken)

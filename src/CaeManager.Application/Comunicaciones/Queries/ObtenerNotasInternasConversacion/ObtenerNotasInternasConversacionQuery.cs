@@ -56,7 +56,7 @@ public class ObtenerNotasInternasConversacionQueryHandler(
 
     public Task<IReadOnlyList<NotaInternaDetalleDto>> Handle(
         ObtenerNotasInternasConversacionQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: [], cancellationToken);
+        lecturaConVisibilidad is not null ? LeerAsync(request, cancellationToken) : lecturaConVisibilidad!.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: [], cancellationToken);
 
     private async Task<IReadOnlyList<NotaInternaDetalleDto>> LeerAsync(
         ObtenerNotasInternasConversacionQuery request, CancellationToken cancellationToken)

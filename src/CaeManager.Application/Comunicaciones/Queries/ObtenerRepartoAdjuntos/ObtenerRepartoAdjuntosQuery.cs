@@ -39,7 +39,7 @@ public class ObtenerRepartoAdjuntosQueryHandler(
     : IRequestHandler<ObtenerRepartoAdjuntosQuery, IReadOnlyList<AdjuntoRepartoDto>>
 {
     public Task<IReadOnlyList<AdjuntoRepartoDto>> Handle(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: [], cancellationToken);
+        lecturaConVisibilidad is not null ? LeerAsync(request, cancellationToken) : lecturaConVisibilidad!.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: [], cancellationToken);
 
     private async Task<IReadOnlyList<AdjuntoRepartoDto>> LeerAsync(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken)
     {
