@@ -517,11 +517,6 @@ else
                 // parte entregada ya está en el historial y tiene que verse.
                 if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoEnvioParcial)
                     await CargarHistorialAsync();
-                // El correo salió y puede no saberse si la reclamación quedó guardada: la lista en pantalla es anterior al envío y
-                // haría creer que no. Si se guardó es la más reciente, así que se busca en la primera página. El aviso de error
-                // no se descarta solo: sigue a la vista también si esta carga falla.
-                else if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoRegistroFallido)
-                    await CambiarPaginaHistorialAsync(1);
                 return;
             }
 
@@ -795,13 +790,6 @@ else
                 ToastService.MostrarError(resultado.Error);
                 if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoEnvioParcial)
                     await CargarAsync();
-                else if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoRegistroFallido)
-                {
-                    // Volver a «Enviadas» no la recarga: se deja al día aquí, por lo mismo que en ReclamarDeNuevoAsync. Los lotes
-                    // no: recargarlos marca otra vez todos los documentos y contactos, y con otra selección el reintento que
-                    // pide el aviso no se reconoce como tal y manda el correo de nuevo, también a quien se había desmarcado.
-                    await CambiarPaginaHistorialAsync(1);
-                }
                 return;
             }
 
