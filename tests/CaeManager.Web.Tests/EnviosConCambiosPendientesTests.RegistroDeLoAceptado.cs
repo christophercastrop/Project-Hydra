@@ -80,7 +80,7 @@ public partial class EnviosConCambiosPendientesTests
         var almacen = new AlmacenQueFalla("nombre-que-falla.pdf");
         if (conChoque)
             ProveedorDe(Correo).AlAceptar = () => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid());
-        AdjuntoParaEnviarDto Pdf(string nombre) => new(nombre, "application/pdf", [1, 2, 3]);
+
 
         var resultado = await EnviarAceptadoAsync(
             new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf"), Pdf("nombre-que-falla.pdf"), Pdf("tres.pdf")]), circuito,
@@ -220,7 +220,8 @@ public partial class EnviosConCambiosPendientesTests
         }, cancellationToken: cancellationToken);
 
     /// <summary>Falla los guardados posteriores a la aceptación, antes de escribir o con lo escrito ya confirmado.</summary>
-    private sealed class FallaElRegistro(Proveedor proveedor, int veces, bool yaConfirmado = false) : SaveChangesInterceptor
+    private sealed class FallaElRegistro(Proveedor proveedor, int veces, bool yaConfirmado = false, string? estadoSql = null)
+        : SaveChangesInterceptor
     {
         public int Intentos { get; private set; }
 
@@ -252,7 +253,8 @@ public partial class EnviosConCambiosPendientesTests
             if (Fallos >= veces)
                 return;
             Fallos++;
-            throw new DbUpdateException($"No se pudo guardar el mensaje de {Destinatario}.");
+            throw new DbUpdateException(
+                $"No se pudo guardar el mensaje de {Destinatario}.", estadoSql is null ? null : new RechazoDeLaBase(estadoSql));
         }
     }
 
@@ -262,12 +264,19 @@ public partial class EnviosConCambiosPendientesTests
 
         public int Eliminados { get; private set; }
 
-        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        public bool FallaAlEliminar { get; init; }
+
+        /// <summary>Lo que pasa mientras se almacena un archivo.</summary>
+        public Func<Task>? AlGuardar { get; init; }
+
+        public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
             if (nombreArchivoOriginal == nombre)
                 throw new IOException($"No se pudo guardar {nombre}.");
+            if (AlGuardar is not null)
+                await AlGuardar();
             Guardados.Add(nombreArchivoOriginal);
-            return Task.FromResult("archivo:" + nombreArchivoOriginal);
+            return "archivo:" + nombreArchivoOriginal;
         }
 
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -275,7 +284,7 @@ public partial class EnviosConCambiosPendientesTests
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Eliminados++;
-            return Task.CompletedTask;
+            return FallaAlEliminar ? throw new IOException($"No se pudo borrar {identificador}.") : Task.CompletedTask;
         }
     }
 

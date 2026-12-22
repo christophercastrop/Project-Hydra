@@ -80,6 +80,11 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public void ExigirMismaVersionAlGuardar(Conversacion conversacion) => ConVersionExigida.Add(conversacion.Id);
 
+    /// <summary>Conversaciones de las que se pidió guardar solo lo añadido, sin comparar su versión.</summary>
+    public List<Guid> SoloConLoAnadido { get; } = [];
+
+    public void GuardarSoloLoAnadido(Conversacion conversacion) => SoloConLoAnadido.Add(conversacion.Id);
+
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 

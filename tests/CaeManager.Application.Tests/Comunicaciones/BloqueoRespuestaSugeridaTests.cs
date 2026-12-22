@@ -83,7 +83,7 @@ public class BloqueoRespuestaSugeridaTests
                 _conversaciones, _comunicaciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, NullLogger<ResponderConversacionCommandHandler>.Instance,
-                _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
+                _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso())
             .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo), CancellationToken.None);
 
     private Conversacion HiloDeWhatsApp(DateTime ultimoEntranteUtc, out ConexionIntegracion linea)
@@ -103,13 +103,13 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result> ResponderPorWhatsApp(Conversacion conversacion, string texto) =>
         new ResponderConversacionWhatsAppCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, _unidad,
-                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
+                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso())
             .Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, texto), CancellationToken.None);
 
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo) =>
         new MigrarConversacionACorreoCommandHandler(
                 _conversaciones, _comunicaciones, _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(), new DescarteCambiosPendientesFalso())
+                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new DescarteCambiosPendientesFalso())
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, "ana@contrata.test", cuerpo), CancellationToken.None);
 
     private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo) =>

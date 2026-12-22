@@ -62,11 +62,15 @@ public class ResponderConversacionWhatsAppCommandHandler(
     ILogger<ResponderConversacionWhatsAppCommandHandler> logger,
     IRegistroExportacionService registroSalida,
     IDescarteCambiosPendientes descarteCambios,
-    MemoriasDeAutorizacion memorias)
+    MemoriasDeAutorizacion memorias,
+    IActorAuditoria actorAuditoria)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
     {
+        // Antes de autorizar nada: el registro del envío exige que el circuito siga con esta identidad.
+        var autorizadoPor = await actorAuditoria.ObtenerAsync();
+
         // Mismo guard N-3 que el resto de handlers de Comunicaciones: sin
         // esto se podía responder en el hilo de otro gestor.
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
@@ -110,15 +114,16 @@ public class ResponderConversacionWhatsAppCommandHandler(
         if (envio.EsFallido)
             return Result.Fallo(envio.Error);
 
-        await RegistroEnvioAceptado.RegistrarAsync(
-            conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, logger, "WhatsApp", conversacion, envio.Valor,
-            (destino, aceptadoEnUtc) =>
+        var aceptado = new EnvioAceptado("WhatsApp", DateTime.UtcNow, autorizadoPor, CanalConversacion.WhatsApp, envio.Valor);
+        await new RegistroEnvioAceptado(conversacionRepositorio, comunicaciones, unitOfWork, descarteCambios, actorAuditoria, logger)
+            .RegistrarAsync(conversacion, aceptado, (destino, intento) =>
             {
                 var mensaje = destino.AgregarMensaje(
-                    DireccionMensaje.Saliente, destino.Canal, linea.NumeroTelefono, request.Texto, aceptadoEnUtc, envio.Valor);
+                    DireccionMensaje.Saliente, aceptado.Canal, linea.NumeroTelefono, request.Texto, intento.AceptadoEnUtc, envio.Valor,
+                    mensajeId: intento.MensajeId);
                 mensaje.ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
                 OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-                return Task.FromResult(mensaje);
+                return Task.CompletedTask;
             });
 
         return Result.Exito();

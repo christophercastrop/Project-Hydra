@@ -38,4 +38,18 @@ public class MensajeTests
 
         mensaje.CuerpoHtml.Should().HaveLength(Mensaje.LongitudMaximaCuerpoHtml);
     }
+
+    /// <summary>Quien repite el guardado de un mensaje ya enviado fija el identificador para no dejar dos.</summary>
+    [Fact]
+    public void El_identificador_se_puede_fijar_y_no_puede_estar_vacio()
+    {
+        var conversacion = new Conversacion("Hilo", Guid.NewGuid());
+        var id = Guid.NewGuid();
+        Mensaje Agregar(Guid? mensajeId) => conversacion.AgregarMensaje(
+            DireccionMensaje.Saliente, CanalConversacion.Correo, "cae@ejemplo.es", "Hola", mensajeId: mensajeId);
+
+        Agregar(id).Id.Should().Be(id);
+        Agregar(null).Id.Should().NotBe(Guid.Empty).And.NotBe(id);
+        FluentActions.Invoking(() => Agregar(Guid.Empty)).Should().Throw<ArgumentException>();
+    }
 }

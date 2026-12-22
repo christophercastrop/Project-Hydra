@@ -51,7 +51,7 @@ public class RastroSalidaComunicacionesTests
         return new ResponderConversacionCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), conexiones, new AlcanceDatosServiceFalso(), _graph, acceso, new FileStorageServiceFalso(),
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }),
-            unitOfWork ?? new UnitOfWorkFalso(), NullLogger<ResponderConversacionCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear());
+            unitOfWork ?? new UnitOfWorkFalso(), NullLogger<ResponderConversacionCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso());
     }
 
     private Conversacion ConversacionConEntrante(bool conBuzon = true)
@@ -207,7 +207,7 @@ public class RastroSalidaComunicacionesTests
         lineas.Agregar(new LineaWhatsApp(_conexion.Id, "111222333", "waba", "+34900000000", "token", ModoAsignacionLinea.GestorFijo, Guid.NewGuid()));
         var handler = new ResponderConversacionWhatsAppCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), conexiones, lineas, new AlcanceDatosServiceFalso(), _whatsApp, unitOfWork ?? new UnitOfWorkFalso(),
-            NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear());
+            NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso());
         return (handler, conversacion);
     }
 

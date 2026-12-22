@@ -685,6 +685,16 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton(Doble.De<IWhatsAppCloudApiClient>());
         servicios.AddSingleton(Doble.De<ICriterioDeOutbound>(false));
         servicios.AddSingleton<AccesoGraphService>();
+        servicios.AddSingleton<IActorAuditoria, ActorDelCircuito>();
+    }
+
+    /// <summary>Como el real, lee en cada llamada la cuenta con la que está abierto el circuito.</summary>
+    private sealed class ActorDelCircuito(ICurrentUserService cuenta) : IActorAuditoria
+    {
+        public async Task<ActorAuditoria> ObtenerAsync() =>
+            new(await cuenta.ObtenerUsuarioActualIdAsync(), null, TipoViaAcceso.Normal, null);
+
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => null;
     }
 
     private sealed class GestorCae : ICurrentUserService
