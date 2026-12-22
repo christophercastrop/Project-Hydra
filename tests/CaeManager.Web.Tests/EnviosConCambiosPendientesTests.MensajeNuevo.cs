@@ -202,27 +202,25 @@ public partial class EnviosConCambiosPendientesTests
 
     /// <summary>
     /// El último intento no compara la versión. Con el mensaje a punto de guardarse, otra persona pasa el hilo a otro Cliente
-    /// empresarial: si pudiera, el mensaje quedaría en su cartera. SQLite rechaza la escritura con la transacción abierta;
-    /// en PostgreSQL esperaría, y lo mide <c>BloqueoDelTitularDeLaConversacionTests</c>.
+    /// empresarial: si pudiera, el mensaje quedaría en su cartera. Aquí todos los contextos comparten la conexión y SQLite no
+    /// hace esperar a nadie, así que se comprueba que se guarda en la misma transacción que obtuvo el bloqueo; que esa
+    /// transacción hace esperar a la reasignación lo mide <c>BloqueoDelTitularDeLaConversacionTests</c> en PostgreSQL.
     /// </summary>
     [Fact]
     public async Task En_el_ultimo_intento_nadie_puede_reasignar_el_hilo_entre_comprobarlo_y_guardar_el_mensaje()
     {
-        var reasignado = false;
+        var (ultimo, reasignado) = (false, false);
+        Guid? conElBloqueo = null;
+        CaeManagerDbContext? contexto = null;
         async Task ReasignarSiPuedeAsync()
         {
-            try
-            {
-                await ReasignarElHiloAsync(Guid.NewGuid());
-                reasignado = true;
-            }
-            catch (InvalidOperationException)
-            {
-                // La fila es de quien está registrando el mensaje hasta que termine.
-            }
+            // La fila es de quien está registrando el mensaje hasta que termine su transacción.
+            if (conElBloqueo is not null && contexto!.Database.CurrentTransaction?.TransactionId == conElBloqueo)
+                return;
+            await ReasignarElHiloAsync(Guid.NewGuid());
+            reasignado = true;
         }
 
-        var ultimo = false;
         await using var circuito = await AbrirMensajeNuevoAsync(existente: true, ChocanLosQueComparan(
             () => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid()),
             () =>
@@ -230,8 +228,13 @@ public partial class EnviosConCambiosPendientesTests
                 ultimo = true;
                 return ReasignarSiPuedeAsync();
             }));
+        contexto = circuito;
 
-        var resultado = await EnviarNuevoAsync(circuito);
+        var resultado = await EnviarNuevoAsync(circuito, ademas: servicios => ConAviso(servicios, circuito).AlBloquear = () =>
+        {
+            conElBloqueo = circuito.Database.CurrentTransaction?.TransactionId;
+            return Task.CompletedTask;
+        });
 
         ultimo.Should().BeTrue("control del instrumento: se llegó al intento que no compara");
         reasignado.Should().BeFalse("el mensaje habría quedado en la cartera de otro Cliente empresarial");
