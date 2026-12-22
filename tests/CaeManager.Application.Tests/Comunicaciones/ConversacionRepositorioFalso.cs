@@ -15,8 +15,28 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public List<Conversacion> Conversaciones { get; } = [];
 
+    /// <summary>
+    /// Lo que el circuito ya tenía rastreado cuando otra persona guardó cambios: como EF, <see cref="ObtenerPorIdAsync"/>
+    /// devuelve esta instancia aunque la «base» (<see cref="Conversaciones"/>) tenga otra con el mismo Id.
+    /// </summary>
+    private readonly Dictionary<Guid, Conversacion> _rastreadas = [];
+
+    /// <summary>
+    /// Deja <paramref name="rastreada"/> como la instancia desfasada del circuito y <paramref name="guardada"/> como lo que
+    /// hay en la base, con el mismo Id. Sin llamarlo, lo rastreado y lo guardado son la misma instancia.
+    /// </summary>
+    public void DejarDesfasada(Conversacion rastreada, Conversacion guardada)
+    {
+        typeof(CaeManager.Domain.Common.Entity).GetProperty(nameof(CaeManager.Domain.Common.Entity.Id))!.SetValue(guardada, rastreada.Id);
+        Conversaciones.RemoveAll(c => c.Id == rastreada.Id);
+        Conversaciones.Add(guardada);
+        _rastreadas[rastreada.Id] = rastreada;
+    }
+
     public Task<Conversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Conversaciones.FirstOrDefault(c => c.Id == id));
+        Task.FromResult(_rastreadas.TryGetValue(id, out var rastreada)
+            ? rastreada
+            : Conversaciones.FirstOrDefault(c => c.Id == id));
 
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }

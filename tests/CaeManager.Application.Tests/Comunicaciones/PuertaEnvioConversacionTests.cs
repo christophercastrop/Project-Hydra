@@ -1,0 +1,240 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
+using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
+using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
+using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
+using CaeManager.Application.Integraciones;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Integraciones;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Comunicaciones;
+
+/// <summary>
+/// Ninguna persona envía un mensaje en una conversación decidiendo con los datos desfasados de su circuito Blazor: las
+/// cuatro vías (correo, WhatsApp, migración a correo y recordatorio aprobado) autorizan y deciden con lo guardado en la base.
+/// El doble del repositorio distingue lo rastreado de lo guardado (<see cref="ConversacionRepositorioFalso.DejarDesfasada"/>).
+/// </summary>
+public class PuertaEnvioConversacionTests
+{
+    private const string Telefono = "+34600111222";
+    private const string TelefonoNuevo = "+34600999888";
+
+    private readonly Guid _clientePropio = Guid.NewGuid();
+    private readonly Guid _clienteAjeno = Guid.NewGuid();
+    private readonly ConversacionRepositorioFalso _conversaciones = new();
+    private readonly ConexionIntegracionRepositorioFalso _conexiones = new();
+    private readonly IntegracionesQueryContextFalso _integraciones = new();
+    private readonly LineaWhatsAppRepositorioFalso _lineas = new();
+    private readonly WhatsAppCloudApiClientFalso _whatsApp = new();
+    private readonly Microsoft365GraphClientFalso _graph = new();
+    private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly RegistroExportacionFalso _registro = new();
+    private readonly PropuestasFalsas _propuestas = new();
+
+    /// <summary>El Gestor CAE solo tiene Asignación de Cartera sobre <see cref="_clientePropio"/>.</summary>
+    private AlcanceDatosServiceFalso Alcance() => new(tieneAccesoTotal: false, clienteIdsVisibles: [_clientePropio]);
+
+    private ResponderConversacionCommandHandler Responder(bool remitenteSimulado = false) => new(
+        _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, Alcance(), _graph, Acceso(), new FileStorageServiceFalso(),
+        Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }), _unitOfWork,
+        NullLogger<ResponderConversacionCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso());
+
+    private ResponderConversacionWhatsAppCommandHandler ResponderWhatsApp() => new(
+        _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, Alcance(), _whatsApp, _unitOfWork,
+        NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso());
+
+    private MigrarConversacionACorreoCommandHandler Migrar() => new(
+        _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, Alcance(), _graph, Acceso(),
+        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro);
+
+    private AprobarRecordatorioConversacionCommandHandler Aprobar() => new(
+        _conversaciones, _propuestas, Alcance(), Responder(remitenteSimulado: true), _unitOfWork, new DescarteCambiosPendientesFalso());
+
+    private AccesoGraphService Acceso()
+    {
+        var credenciales = new CredencialIntegracionRepositorioFalso();
+        foreach (var conexion in _conexiones.Conexiones)
+            credenciales.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
+        return new AccesoGraphService(credenciales, _graph);
+    }
+
+    private ConexionIntegracion Buzon(Guid? clienteId = null)
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE", clienteId).Verificada();
+        _conexiones.Agregar(conexion);
+        _integraciones.ConexionesLista.Add(conexion);
+        return conexion;
+    }
+
+    private ConexionIntegracion Linea()
+    {
+        var conexion = new ConexionIntegracion("+34686543364", "Línea", proveedor: ProveedorIntegracion.WhatsApp);
+        _conexiones.Agregar(conexion);
+        _lineas.Agregar(new LineaWhatsApp(
+            conexion.Id, "111222333", "waba-1", "+34686543364", "token", ModoAsignacionLinea.GestorFijo, Guid.NewGuid()));
+        return conexion;
+    }
+
+    private static Conversacion HiloCorreo(Guid clienteId, Guid conexionId, string mensajeExternoId = "msg-1", DateTime? fechaUtc = null)
+    {
+        var conversacion = new Conversacion("Vigencia documental", clienteId: clienteId);
+        conversacion.AsociarConexion(conexionId, "hilo-1");
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@contraparte.es", "<p>Hola</p>",
+            fechaUtc ?? DateTime.UtcNow.AddHours(-2), mensajeExternoId);
+        return conversacion;
+    }
+
+    private static Conversacion HiloWhatsApp(Guid clienteId, Guid conexionId, int horasDesdeElEntrante, string telefono = Telefono)
+    {
+        var conversacion = Conversacion.CrearWhatsApp(telefono, conexionId, clienteId, Guid.NewGuid());
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, telefono, "Hola",
+            DateTime.UtcNow.AddHours(-horasDesdeElEntrante), "wamid.in");
+        return conversacion;
+    }
+
+    private void NadaHaSalido(Result resultado, string codigo)
+    {
+        resultado.EsFallido.Should().BeTrue("la decisión se toma con lo guardado, no con lo que el circuito tenía cargado");
+        resultado.Error.Codigo.Should().Be(codigo);
+        _graph.VecesEnviado.Should().Be(0);
+        _whatsApp.EnviosRealizados.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Correo_reasignado_a_otro_Cliente_empresarial_por_otra_persona_no_sale()
+    {
+        var buzon = Buzon();
+        var rastreada = HiloCorreo(_clientePropio, buzon.Id);
+        _conversaciones.DejarDesfasada(rastreada, HiloCorreo(_clienteAjeno, buzon.Id));
+
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(rastreada.Id, "<p>Hola</p>"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+    }
+
+    [Fact]
+    public async Task WhatsApp_reasignado_a_otro_Cliente_empresarial_por_otra_persona_no_sale()
+    {
+        var linea = Linea();
+        var rastreada = HiloWhatsApp(_clientePropio, linea.Id, 1);
+        _conversaciones.DejarDesfasada(rastreada, HiloWhatsApp(_clienteAjeno, linea.Id, 1));
+
+        var resultado = await ResponderWhatsApp().Handle(
+            new ResponderConversacionWhatsAppCommand(rastreada.Id, "Hola"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+    }
+
+    [Fact]
+    public async Task Migracion_a_correo_reasignada_a_otro_Cliente_empresarial_por_otra_persona_no_sale()
+    {
+        Buzon();
+        var linea = Linea();
+        var rastreada = HiloWhatsApp(_clientePropio, linea.Id, 30);
+        _conversaciones.DejarDesfasada(rastreada, HiloWhatsApp(_clienteAjeno, linea.Id, 30));
+
+        var resultado = await Migrar().Handle(
+            new MigrarConversacionACorreoCommand(rastreada.Id, "contacto@contraparte.es", "<p>Hola</p>"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+    }
+
+    [Fact]
+    public async Task Recordatorio_de_un_hilo_reasignado_por_otra_persona_ni_se_aprueba_ni_se_descarta_ni_sale()
+    {
+        var (rastreada, propuesta) = EsperaConPropuesta();
+        _conversaciones.DejarDesfasada(rastreada, new Conversacion("Documentación pendiente", clienteId: _clienteAjeno));
+
+        var resultado = await Aprobar().Handle(
+            new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente, "la puerta va antes de Aprobar y de Descartar, que guardan");
+        rastreada.Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhatsApp_decide_la_ventana_con_el_ultimo_entrante_guardado()
+    {
+        var linea = Linea();
+        var rastreada = HiloWhatsApp(_clientePropio, linea.Id, 30);
+        _conversaciones.DejarDesfasada(rastreada, HiloWhatsApp(_clientePropio, linea.Id, 1));
+
+        var resultado = await ResponderWhatsApp().Handle(
+            new ResponderConversacionWhatsAppCommand(rastreada.Id, "Hola"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("un entrante que el circuito no había visto reabrió la ventana de 24 horas");
+        _whatsApp.EnviosRealizados.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task WhatsApp_sale_al_telefono_guardado_y_no_al_que_el_circuito_tenia()
+    {
+        var linea = Linea();
+        var rastreada = HiloWhatsApp(_clientePropio, linea.Id, 1);
+        _conversaciones.DejarDesfasada(rastreada, HiloWhatsApp(_clientePropio, linea.Id, 1, TelefonoNuevo));
+
+        await ResponderWhatsApp().Handle(new ResponderConversacionWhatsAppCommand(rastreada.Id, "Hola"), CancellationToken.None);
+
+        _whatsApp.EnviosRealizados.Should().ContainSingle().Which.Telefono.Should().Be(TelefonoNuevo);
+    }
+
+    [Fact]
+    public async Task Migracion_a_correo_no_sale_si_un_entrante_guardado_reabrio_la_ventana()
+    {
+        Buzon();
+        var linea = Linea();
+        var rastreada = HiloWhatsApp(_clientePropio, linea.Id, 30);
+        _conversaciones.DejarDesfasada(rastreada, HiloWhatsApp(_clientePropio, linea.Id, 1));
+
+        var resultado = await Migrar().Handle(
+            new MigrarConversacionACorreoCommand(rastreada.Id, "contacto@contraparte.es", "<p>Hola</p>"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.VentanaAbierta");
+    }
+
+    [Fact]
+    public async Task Correo_responde_al_ultimo_entrante_guardado_y_registra_el_mensaje_en_la_conversacion_guardada()
+    {
+        var buzon = Buzon();
+        var rastreada = HiloCorreo(_clientePropio, buzon.Id, "msg-antiguo");
+        var guardada = HiloCorreo(_clientePropio, buzon.Id, "msg-nuevo", DateTime.UtcNow.AddMinutes(-5));
+        _conversaciones.DejarDesfasada(rastreada, guardada);
+
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(rastreada.Id, "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _graph.UltimoMensajeExternoIdRespondido.Should().Be("msg-nuevo", "el destinatario de un /reply es quien escribió ese mensaje");
+        guardada.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Saliente);
+        rastreada.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente,
+            "guardar sobre la versión desfasada chocaría con el token de concurrencia después de haber enviado");
+    }
+
+    private (Conversacion Rastreada, PropuestaRecordatorioConversacion Propuesta) EsperaConPropuesta()
+    {
+        var conversacion = new Conversacion("Documentación pendiente", clienteId: _clientePropio);
+        conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, DateTime.UtcNow.AddDays(-10)).EsExitoso.Should().BeTrue();
+        _conversaciones.Agregar(conversacion);
+        var propuesta = PropuestaRecordatorioConversacion.ProponerSiCorresponde(
+            conversacion, DateTime.UtcNow, new CalendarioLaboralOperadorCae([]))!;
+        _propuestas.Lista.Add(propuesta);
+        return (conversacion, propuesta);
+    }
+
+    private sealed class PropuestasFalsas : IPropuestaRecordatorioConversacionRepository
+    {
+        public List<PropuestaRecordatorioConversacion> Lista { get; } = [];
+
+        public Task<PropuestaRecordatorioConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Lista.FirstOrDefault(p => p.Id == id));
+    }
+}
