@@ -1,9 +1,11 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Integraciones;
 using FluentAssertions;
@@ -66,6 +68,18 @@ public class TiempoAgotadoDeProveedorHttpTests
     }
 
     public static TheoryData<Llamada> Todas() => new(Enum.GetValues<Llamada>());
+
+    public static TheoryData<Llamada, bool> Rechazables()
+    {
+        var casos = new TheoryData<Llamada, bool>();
+        foreach (var llamada in Enum.GetValues<Llamada>().Except([Llamada.CarpetasHijas]))
+        {
+            casos.Add(llamada, false);
+            casos.Add(llamada, true);
+        }
+
+        return casos;
+    }
 
     /// <summary>Con el estado basta: el cuerpo de una respuesta correcta no dice nada más.</summary>
     private static readonly Llamada[] SeDecidenPorElEstado =
@@ -211,6 +225,9 @@ public class TiempoAgotadoDeProveedorHttpTests
     [InlineData("[]")]
     [InlineData("""{"messages":[]}""")]
     [InlineData("""{"messages":[{"id":""}]}""")]
+    [InlineData("""{"messages":[{"id":"\ud800"}]}""")]
+    [InlineData("largo")]
+    [InlineData("enorme")]
     public async Task Un_WhatsApp_aceptado_sin_identificador_legible_cuenta_como_enviado(string cuerpo)
     {
         var reloj = new RelojManual();
@@ -219,6 +236,9 @@ public class TiempoAgotadoDeProveedorHttpTests
         {
             "parado" => new CuerpoParado(parado),
             "cortado" => new CuerpoCortado(),
+            // No cabe en el Mensaje, que lo rechazaría con el envío ya hecho.
+            "largo" => new StringContent($$"""{"messages":[{"id":"{{new string('a', Mensaje.LongitudMaximaMensajeExternoId + 1)}}"}]}"""),
+            "enorme" => new StringContent("""{"messages":[{"id":"wamid-1"}]}""" + new string(' ', 64 * 1024)),
             _ => new StringContent(cuerpo),
         })));
         await using var servicios = Componer(red, reloj: reloj);
@@ -240,25 +260,65 @@ public class TiempoAgotadoDeProveedorHttpTests
 
     /// <summary>El estado ya dice qué pasó: que falte el detalle del error no lo convierte en un resultado incierto.</summary>
     [Theory]
-    [MemberData(nameof(Todas))]
-    public async Task Un_rechazo_con_el_cuerpo_parado_sigue_siendo_un_rechazo(Llamada llamada)
+    [MemberData(nameof(Rechazables))]
+    public async Task Un_rechazo_sin_su_cuerpo_sigue_siendo_un_rechazo(Llamada llamada, bool cortado)
     {
         var reloj = new RelojManual();
         var parado = NuevaSenal();
         var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
-            ? ConCuerpo(new CuerpoParado(parado), HttpStatusCode.Forbidden)
+            ? ConCuerpo(cortado ? new CuerpoCortado() : new CuerpoParado(parado), HttpStatusCode.Forbidden)
             : Correcta(peticion)));
         await using var servicios = Componer(red, reloj: reloj);
 
         var tarea = LlamarAsync(servicios, llamada, CancellationToken.None);
+        if (!cortado)
+        {
+            await parado.Task.WaitAsync(GuardaDePrueba);
+            reloj.Avanzar(PlazoDelCuerpo);
+        }
+
+        var resultado = await tarea.WaitAsync(GuardaDePrueba);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed");
+        if (llamada is Llamada.EnvioDeRespuestaConMarca or Llamada.EnvioDeBorradorNuevo)
+            red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"), "Microsoft no lo envió");
+    }
+
+    /// <summary>Las carpetas hijas son un complemento: si Microsoft las niega, se listan las principales.</summary>
+    [Fact]
+    public async Task Un_rechazo_de_las_carpetas_hijas_sin_su_cuerpo_deja_las_principales()
+    {
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(Llamada.CarpetasHijas, peticion)
+            ? ConCuerpo(new CuerpoCortado(), HttpStatusCode.Forbidden)
+            : Correcta(peticion)));
+        await using var servicios = Componer(red);
+
+        var resultado = await LlamarAsync(servicios, Llamada.CarpetasHijas, CancellationToken.None).WaitAsync(GuardaDePrueba);
+
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Un_429_con_el_cuerpo_parado_conserva_la_espera_que_pide_Microsoft()
+    {
+        var reloj = new RelojManual();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) =>
+        {
+            var respuesta = ConCuerpo(new CuerpoParado(parado), HttpStatusCode.TooManyRequests);
+            respuesta.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
+            return Task.FromResult(respuesta);
+        });
+        await using var servicios = Componer(red, reloj: reloj, reintentar: false);
+
+        var tarea = LlamarAsync(servicios, Llamada.IdentidadDelBuzon, CancellationToken.None);
         await parado.Task.WaitAsync(GuardaDePrueba);
         reloj.Avanzar(PlazoDelCuerpo);
         var resultado = await tarea.WaitAsync(GuardaDePrueba);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().NotBe(TiempoAgotado).And.NotBe(TiempoAgotadoWhatsApp);
-        if (llamada is Llamada.EnvioDeRespuestaConMarca or Llamada.EnvioDeBorradorNuevo)
-            red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"), "Microsoft no lo envió");
+        resultado.Error.ReintentarTras.Should().Be(TimeSpan.FromSeconds(120));
     }
 
     /// <summary>También en lo que no es un adjunto, el plazo es entre fragmentos.</summary>
@@ -487,7 +547,8 @@ public class TiempoAgotadoDeProveedorHttpTests
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(cuerpo, Encoding.UTF8, "application/json") };
     }
 
-    private static ServiceProvider Componer(Red red, TimeSpan? timeoutPorIntento = null, TimeProvider? reloj = null)
+    private static ServiceProvider Componer(
+        Red red, TimeSpan? timeoutPorIntento = null, TimeProvider? reloj = null, bool reintentar = true)
     {
         var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -513,6 +574,8 @@ public class TiempoAgotadoDeProveedorHttpTests
         servicios.ConfigureAll<HttpStandardResilienceOptions>(opciones =>
         {
             opciones.Retry.Delay = TimeSpan.Zero;
+            if (!reintentar)
+                opciones.Retry.ShouldHandle = _ => ValueTask.FromResult(false);
             if (timeoutPorIntento is { } limite)
                 opciones.AttemptTimeout.Timeout = limite;
         });
