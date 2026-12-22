@@ -48,6 +48,6 @@ public class ObtenerCredencialAccesoEmpresaQueryHandler(
         // Lectura efectiva: queda en la auditoría ANTES de entregar el dato, y si
         // no se puede registrar no se entrega (IRegistroAccesoDatoSensibleService).
         await registroAcceso.RegistrarAsync("CredencialAccesoEmpresa", fila.Id, cancellationToken);
-        return fila.Dto;
+        return fila.Dto with { UrlAcceso = CaeManager.Application.Centros.CredencialesEnUrl.Visible(fila.Dto.UrlAcceso) };
     }
 }

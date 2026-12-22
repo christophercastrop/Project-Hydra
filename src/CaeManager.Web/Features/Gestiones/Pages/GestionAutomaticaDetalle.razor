@@ -247,7 +247,7 @@
                             <div class="gp-plataforma-botones">
                                 <CanalPlataformaAcceso @key="abierto.CanalId" CentroId="abierto.CentroId" Canal="CanalDe(abierto)" />
                             </div>
-                            @if (abierto.UrlAccesoOculta)
+                            @if (abierto.UrlAccesoOculta && abierto.CanalId == Guid.Empty)
                             {
                                 <span class="gp-texto-suave" data-direccion-oculta="">@Textos["GpDireccionOculta"]</span>
                             }

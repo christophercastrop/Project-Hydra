@@ -71,7 +71,7 @@ public static class ReglasAccionesAcreditacion
     /// Donde iría «Abrir portal», decir que la dirección no se muestra: en los mismos estados, cuando el canal tiene una guardada que
     /// la consulta no devuelve porque puede llevar un usuario o una contraseña.
     /// </summary>
-    public static bool AvisaDePortalOculto(EstadoAcreditacion estado, bool urlAccesoOculta) => urlAccesoOculta && OfrecePortal(estado);
+    public static bool AvisaDePortalOculto(EstadoAcreditacion estado, bool urlAccesoOculta) => urlAccesoOculta && estado is EstadoAcreditacion.Aceptada;
 
     private static bool OfrecePortal(EstadoAcreditacion estado) =>
         estado is EstadoAcreditacion.Rechazada or EstadoAcreditacion.PendienteDeSubir;

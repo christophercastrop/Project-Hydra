@@ -298,7 +298,7 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                                 VencidaEnPlataforma: f.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
                                                      && f.FechaVencimientoEnPlataforma < hoy,
                                 UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
-                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso)))
+                                UrlAccesoOculta: false))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

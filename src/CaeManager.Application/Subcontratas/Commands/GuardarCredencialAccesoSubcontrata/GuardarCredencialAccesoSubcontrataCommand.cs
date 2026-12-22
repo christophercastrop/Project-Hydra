@@ -38,8 +38,7 @@ public class GuardarCredencialAccesoSubcontrataCommandValidator : AbstractValida
         // Primero la longitud: así la comprobación de credenciales nunca recorre un texto sin límite.
         RuleFor(c => c.UrlAcceso)
             .Cascade(CascadeMode.Stop)
-            .MaximumLength(CredencialAccesoSubcontrata.LongitudMaximaUrlAcceso)
-            .Must(url => !CredencialesEnUrl.Contiene(url)).WithMessage(CredencialesEnUrl.MensajeDeRechazo);
+            .MaximumLength(CredencialAccesoSubcontrata.LongitudMaximaUrlAcceso);
         RuleFor(c => c.CampoEmpresa).MaximumLength(CredencialAccesoSubcontrata.LongitudMaximaCampoEmpresa);
         RuleFor(c => c.Usuario).MaximumLength(CredencialAccesoSubcontrata.LongitudMaximaUsuario);
         RuleFor(c => c.Contrasena).MaximumLength(CredencialAccesoSubcontrata.LongitudMaximaContrasena);
@@ -72,7 +71,8 @@ public class GuardarCredencialAccesoSubcontrataCommandHandler(
         {
             // DEC-62: vacío/null conserva la contraseña ya almacenada.
             var contrasena = string.IsNullOrEmpty(request.Contrasena) ? credencial.Contrasena : request.Contrasena;
-            var urlAcceso = request.CambiarUrlAcceso ? request.UrlAcceso : credencial.UrlAcceso;
+            var urlAcceso = string.IsNullOrWhiteSpace(request.UrlAcceso) && CredencialesEnUrl.Contiene(credencial.UrlAcceso)
+                ? credencial.UrlAcceso : request.UrlAcceso;
             credencial.Actualizar(urlAcceso, request.CampoEmpresa, request.Usuario, contrasena, request.Notas);
         }
 

@@ -275,7 +275,7 @@ public partial class CajaPlataformaCaeCliente : IDisposable
         {
             var resultado = await Mediator.Send(
                 new GuardarPlataformaCaeClienteCommand(ClienteEmpresarialId, _bNombre, NuloSiVacio(_bUrl), NuloSiVacio(_bCodigo), _versionPlataforma,
-                    CambiarUrlPortal: _bUrl != _bUrlCargada || _quitarDireccionGuardada), _ciclo.Token);
+                    CambiarUrlPortal: _bUrl != _bUrlCargada), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
@@ -297,7 +297,7 @@ public partial class CajaPlataformaCaeCliente : IDisposable
         // Lo que el validador rechaza se arregla en el formulario: se dice el motivo y no se cierra.
         catch (ValidationException ex)
         {
-            _errorModal = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["PlataformaCaeRevisaDatos"];
+            _errorModal = ex is null ? null : Textos["PlataformaCaeRevisaDatos"];
         }
         finally
         {

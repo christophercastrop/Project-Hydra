@@ -712,7 +712,7 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         {
             if (propiedadesSensibles?.Contains(propiedad.Metadata.Name) == true) return "***";
             var valor = usarValorOriginal ? propiedad.OriginalValue : propiedad.CurrentValue;
-            return propiedad.Metadata.Name == direccionDeAcceso && CredencialesEnUrl.Contiene(valor as string) ? "***" : valor;
+            return valor;
         }
 
         if (motivoEmision is not null) valores[nameof(ClaveApi.MotivoEmision)] = motivoEmision;

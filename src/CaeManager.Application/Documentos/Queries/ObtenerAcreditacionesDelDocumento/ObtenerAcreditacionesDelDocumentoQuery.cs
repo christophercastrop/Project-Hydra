@@ -143,7 +143,7 @@ public class ObtenerAcreditacionesDelDocumentoQueryHandler(
                 clientesEmpresariales.GetValueOrDefault(c.ClienteEmpresarialId, "—"), c.CentroNombre, c.Estado, c.EstadoVigencia,
                 VeMotivo(c.CentroId) ? motivos.GetValueOrDefault(c.Id) : null,
                 Gestiona(c.CentroId) ? CredencialesEnUrl.Visible(c.UrlAcceso) : null,
-                Gestiona(c.CentroId) && CredencialesEnUrl.Contiene(c.UrlAcceso)))
+                false))
             .OrderBy(a => a.PlataformaNombre, StringComparer.CurrentCulture)
             .ThenBy(a => a.ClienteEmpresarialNombre, StringComparer.CurrentCulture)
             .ThenBy(a => a.CentroNombre, StringComparer.CurrentCulture)

@@ -151,7 +151,7 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
     private bool _puedeEscribir;
     private SelloEmpresaDto? _sello;
     // Con la dirección oculta la caja sigue ahí y dice por qué no se abre: sin ella parecería que no hay carpeta.
-    private bool HayCajaAcceso => UrlPortalCae.Normalizar(_credencial?.UrlAcceso) is not null || _credencial?.UrlAccesoOculta == true
+    private bool HayCajaAcceso => UrlPortalCae.Normalizar(_credencial?.UrlAcceso) is not null
         || _errorAcceso || _accesoRequiereDosFactores;
     private bool HayCajaSello => _sello is not null || _puedeEscribir;
     private bool _editorFichaVisible;

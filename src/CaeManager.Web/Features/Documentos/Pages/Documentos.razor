@@ -805,7 +805,7 @@
         // Solo con el grupo abierto: plegado, sus filas no se ven y no se anota lo que no se ve (una selección hecha en otro grupo).
         var anotables = AgrupadaPorPlataforma && abierto ? SinVigenciaAnotables(filas) : [];
         var portal = AgrupadaPorPlataforma && !esGrupoSin ? UrlPortalCae.Normalizar(resumen?.UrlPortal) : null;
-        var portalOculto = AgrupadaPorPlataforma && !esGrupoSin && resumen?.UrlPortalOculto == true;
+        var portalOculto = false;
         var total = resumen?.Total ?? filas.Count;
         var documentos = Textos[total == 1 ? "GrupoDocumentoUno" : "GrupoDocumentos", total].Value;
         // «Sin Cliente» no tiene a quién nombrar, pero sigue diciendo cuántos Documentos agrupa (con Maqueta ya no hay «· N»).

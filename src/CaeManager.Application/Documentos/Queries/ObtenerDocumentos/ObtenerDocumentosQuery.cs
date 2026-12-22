@@ -833,7 +833,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     enPlataforma,
                     // La regla se aplica al resultado, no antes: ocultar una de dos direcciones no puede dejar la otra como única.
                     urlsDelGrupo.Count == 1 ? CredencialesEnUrl.Visible(urlsDelGrupo[0]) : null,
-                    urlsDelGrupo.Count == 1 && CredencialesEnUrl.Contiene(urlsDelGrupo[0]));
+                    false);
             }
         }
         else
@@ -953,7 +953,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     v.AcreditacionId, v.Estado, v.EstadoVigencia, clientesEmpresariales.GetValueOrDefault(v.ClienteId, "—"),
                     motivos.GetValueOrDefault(v.AcreditacionId),
                     Gestiona(v.CentroId) ? CredencialesEnUrl.Visible(v.UrlAcceso) : null,
-                    Gestiona(v.CentroId) && CredencialesEnUrl.Contiene(v.UrlAcceso)))
+                    CredencialesEnUrl.Contiene(v.UrlAcceso)))
             }));
         }
         return filas;

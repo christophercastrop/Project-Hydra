@@ -181,7 +181,6 @@ else
                     </div>
                     @if (_urlAccesoOculta)
                     {
-                        <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["UrlAccesoOcultaAyuda"]</p>
                         <label class="campo-checkbox">
                             <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada"]
                         </label>
@@ -270,7 +269,7 @@ else
                                         <div class="celda-info-subcontrata-360 celda-info-subcontrata-360-ancha">
                                             <span>@Textos["RotuloUrl"]</span>
                                             <div class="valor-con-copia-subcontrata-360">
-                                                <strong>@(string.IsNullOrWhiteSpace(_credencial.UrlAcceso) ? "—" : _credencial.UrlAcceso)</strong>
+                                                <strong>@(CaeManager.Application.Centros.CredencialesEnUrl.Visible(_credencial.UrlAcceso) ?? "—")</strong>
                                                 @if (!string.IsNullOrWhiteSpace(_credencial.UrlAcceso))
                                                 {
                                                     <BotonCopiar Valor="@_credencial.UrlAcceso" Etiqueta="@Textos["CopiarLaUrl"]" />
@@ -752,7 +751,7 @@ else
     private bool _urlAccesoOculta;
     private bool _quitarDireccionGuardada;
 
-    private bool CambiaLaDireccion => _credencialUrl != _credencialUrlCargada || (_urlAccesoOculta && _quitarDireccionGuardada);
+    private bool CambiaLaDireccion => _credencialUrl != _credencialUrlCargada;
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -1804,7 +1803,7 @@ else
         catch (ValidationException ex)
         {
             if (generacion == _generacion)
-                _mensajeErrorCredenciales = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"];
+                _mensajeErrorCredenciales = ex is null ? null : Textos["ErrorGuardarCredenciales"];
         }
         catch (Exception)
         {

@@ -58,7 +58,6 @@ public class GuardarPlataformaCaeClienteCommandValidator : AbstractValidator<Gua
         RuleFor(c => c.UrlPortal)
             .Cascade(CascadeMode.Stop)
             .MaximumLength(PlataformaCaeClienteEmpresarial.LongitudMaximaUrlPortal)
-            .Must(url => !CredencialesEnUrl.Contiene(url)).WithMessage(CredencialesEnUrl.MensajeDeRechazo)
             .Must(url => string.IsNullOrWhiteSpace(url) || PlataformaCaeClienteEmpresarial.EsUrlDePortalValida(url.Trim()))
             .WithMessage("La dirección del portal debe empezar por https:// o http://.");
         RuleFor(c => c.CodigoCliente).MaximumLength(PlataformaCaeClienteEmpresarial.LongitudMaximaCodigoCliente);
@@ -108,7 +107,8 @@ public class GuardarPlataformaCaeClienteCommandHandler(
                     "La plataforma ya está registrada. Vuelve a abrirla para ver los cambios y aplica los tuyos de nuevo."));
             if (ConcurrenciaOptimista.Verificar(plataforma, request.Version.Value, "esta plataforma CAE") is { } conflicto)
                 return Result.Fallo(conflicto);
-            var urlPortal = request.CambiarUrlPortal ? request.UrlPortal : plataforma.UrlPortal;
+            var urlPortal = string.IsNullOrWhiteSpace(request.UrlPortal) && CredencialesEnUrl.Contiene(plataforma.UrlPortal)
+                ? plataforma.UrlPortal : request.UrlPortal;
             plataforma.Actualizar(request.Nombre, urlPortal, request.CodigoCliente);
         }
 
