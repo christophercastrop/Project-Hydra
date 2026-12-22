@@ -496,11 +496,11 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
     {
         public List<string> Envios { get; } = [];
 
-        public Task<Result<string>> EnviarTextoAsync(
+        public Task<Result<string?>> EnviarTextoAsync(
             string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto, CancellationToken cancellationToken)
         {
             Envios.Add(telefonoDestino);
-            return Task.FromResult(Result.Exito($"wamid.enviado-{Envios.Count}"));
+            return Task.FromResult(Result.Exito<string?>($"wamid.enviado-{Envios.Count}"));
         }
 
         public IReadOnlyList<string> ExtraerPhoneNumberIds(string payloadJson) => throw new NotSupportedException();

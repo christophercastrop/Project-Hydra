@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -12,7 +13,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicRedaccionRespuestaIaService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicRedaccionRespuestaIaService> logger) : IRedaccionRespuestaIa
+    ILogger<AnthropicRedaccionRespuestaIaService> logger,
+    TimeProvider? reloj = null) : IRedaccionRespuestaIa
 {
     private const int LongitudMaximaCorreo = 12000;
 
@@ -79,7 +81,8 @@ public class AnthropicRedaccionRespuestaIaService(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.RedaccionRespuesta);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -89,7 +92,7 @@ public class AnthropicRedaccionRespuestaIaService(
                 return Result.Fallo<string>(NoDisponible);
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
@@ -99,7 +102,7 @@ public class AnthropicRedaccionRespuestaIaService(
                 return Result.Fallo<string>(NoDisponible);
             }
 
-            var texto = cuerpo?.Content?.FirstOrDefault(c => c.Type == "text")?.Text?.Trim();
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text?.Trim();
 
             if (string.IsNullOrWhiteSpace(texto))
                 return Result.Fallo<string>(NoDisponible);
@@ -166,7 +169,7 @@ public class AnthropicRedaccionRespuestaIaService(
         [property: JsonPropertyName("content")] string Content);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("stop_reason")] string? StopReason = null);
 
     private sealed record BloqueContenidoAnthropic(

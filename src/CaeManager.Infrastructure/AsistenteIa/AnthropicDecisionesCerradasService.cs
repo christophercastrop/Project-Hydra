@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Decisiones;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,7 +19,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicDecisionesCerradasService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicDecisionesCerradasService> logger) : IDecisionesCerradasAsistenteService
+    ILogger<AnthropicDecisionesCerradasService> logger,
+    TimeProvider? reloj = null) : IDecisionesCerradasAsistenteService
 {
     public async Task<Result<ClasificacionOrdenDto>> ClasificarOrdenAsync(string textoOrden, CancellationToken cancellationToken = default)
     {
@@ -65,13 +67,14 @@ public class AnthropicDecisionesCerradasService(
         peticion.Headers.Add("anthropic-version", "2023-06-01");
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.DecisionesCerradas);
             if (!respuesta.IsSuccessStatusCode)
             {
                 logger.LogError("Anthropic devolvió {StatusCode} al decidir ({Correlacion}).", (int)respuesta.StatusCode, CorrelacionRespuestaIa.Describir(respuesta));
                 return Fallo("ErrorApi");
             }
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
@@ -79,7 +82,7 @@ public class AnthropicDecisionesCerradasService(
                     CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
                 return Fallo("RespuestaIncompleta");
             }
-            var texto = cuerpo?.Content?.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
             if (string.IsNullOrWhiteSpace(texto)) return Fallo("RespuestaInvalida");
             // Como en los demás adaptadores de Anthropic: el modelo puede envolver el
             // JSON en una valla de código o en una frase; se lee solo el objeto.
@@ -127,7 +130,7 @@ public class AnthropicDecisionesCerradasService(
     private static Result<IReadOnlyList<RespuestaCerrada>> Fallo(string codigo) =>
         Result.Fallo<IReadOnlyList<RespuestaCerrada>>(Error.Crear($"DecisionCerrada.{codigo}", "No pudimos analizar la orden automáticamente."));
 
-    private sealed record RespuestaAnthropic([property: JsonPropertyName("content")] IReadOnlyList<Bloque>? Content, [property: JsonPropertyName("stop_reason")] string? StopReason);
+    private sealed record RespuestaAnthropic([property: JsonPropertyName("content")] IReadOnlyList<Bloque?>? Content, [property: JsonPropertyName("stop_reason")] string? StopReason);
     private sealed record Bloque([property: JsonPropertyName("type")] string? Type, [property: JsonPropertyName("text")] string? Text);
     private sealed record ResultadoJson(IReadOnlyList<RespuestaJson?>? Respuestas);
     private sealed record RespuestaJson(string? PreguntaId, string? Eleccion, double? Confianza);

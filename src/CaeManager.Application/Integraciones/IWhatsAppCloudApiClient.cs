@@ -77,8 +77,10 @@ public interface IWhatsAppCloudApiClient
     /// conversación — fuera de ventana Meta lo rechazaría igualmente).
     /// Devuelve el wamid asignado por Meta (messages[0].id), que el llamador
     /// persiste como MensajeExternoId para casar los statuses posteriores.
+    /// Es null si Meta aceptó el mensaje pero no se pudo leer su
+    /// identificador: el envío es correcto y no debe repetirse.
     /// </summary>
-    Task<Result<string>> EnviarTextoAsync(
+    Task<Result<string?>> EnviarTextoAsync(
         string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto, CancellationToken cancellationToken);
 
     /// <summary>Dos saltos: GET /{mediaId} devuelve una URL efímera (~5 min) que hay que descargar con el mismo Bearer.</summary>

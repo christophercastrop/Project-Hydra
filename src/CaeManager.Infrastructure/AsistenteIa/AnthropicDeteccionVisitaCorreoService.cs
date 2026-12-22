@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,7 +30,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicDeteccionVisitaCorreoService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicDeteccionVisitaCorreoService> logger) : IDeteccionVisitaCorreoService
+    ILogger<AnthropicDeteccionVisitaCorreoService> logger,
+    TimeProvider? reloj = null) : IDeteccionVisitaCorreoService
 {
     // Tope defensivo: un hilo de correo con mucho histórico citado puede
     // crecer bastante, y no aporta nada extra a la clasificación pasado
@@ -140,7 +142,8 @@ public class AnthropicDeteccionVisitaCorreoService(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.VisitaCorreo);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -151,7 +154,7 @@ public class AnthropicDeteccionVisitaCorreoService(
                     "DeteccionVisitaCorreo.ErrorApi", "No pudimos analizar el correo automáticamente."));
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
@@ -163,7 +166,7 @@ public class AnthropicDeteccionVisitaCorreoService(
                     "DeteccionVisitaCorreo.RespuestaIncompleta", "No pudimos analizar el correo automáticamente."));
             }
 
-            var texto = cuerpo?.Content.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
@@ -172,6 +175,22 @@ public class AnthropicDeteccionVisitaCorreoService(
             }
 
             return ParsearDeteccion(texto, centrosEnmascarados, correo);
+        }
+        catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            logger.LogWarning(
+                "Tiempo agotado al detectar visita en correo con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionVisitaCorreoDto>(Error.Crear(
+                "DeteccionVisitaCorreo.TiempoAgotado", "No pudimos analizar el correo automáticamente."));
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(
+                "Respuesta ilegible de la API de Anthropic al detectar visita en correo (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionVisitaCorreoDto>(Error.Crear(
+                "DeteccionVisitaCorreo.RespuestaInvalida", "No pudimos analizar el correo automáticamente."));
         }
         catch (HttpRequestException ex)
         {
@@ -290,7 +309,7 @@ public class AnthropicDeteccionVisitaCorreoService(
         [property: JsonPropertyName("content")] string Content);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("stop_reason")] string? StopReason = null);
 
     private sealed record BloqueContenidoAnthropic(

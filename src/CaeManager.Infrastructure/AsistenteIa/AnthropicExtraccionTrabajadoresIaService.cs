@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -23,7 +24,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicExtraccionTrabajadoresIaService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicExtraccionTrabajadoresIaService> logger) : IExtraccionTrabajadoresIaService
+    ILogger<AnthropicExtraccionTrabajadoresIaService> logger,
+    TimeProvider? reloj = null) : IExtraccionTrabajadoresIaService
 {
     private const string SystemPrompt =
         """
@@ -81,7 +83,8 @@ public class AnthropicExtraccionTrabajadoresIaService(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.Trabajadores);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -92,7 +95,7 @@ public class AnthropicExtraccionTrabajadoresIaService(
                     "ExtraccionTrabajadores.ErrorApi", "No pudimos leer el documento automáticamente."));
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
@@ -104,7 +107,7 @@ public class AnthropicExtraccionTrabajadoresIaService(
                     "ExtraccionTrabajadores.RespuestaIncompleta", "No pudimos leer el documento automáticamente."));
             }
 
-            var texto = cuerpo?.Content.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
@@ -113,6 +116,22 @@ public class AnthropicExtraccionTrabajadoresIaService(
             }
 
             return ParsearListado(texto);
+        }
+        catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            logger.LogWarning(
+                "Tiempo agotado al extraer trabajadores con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
+                "ExtraccionTrabajadores.TiempoAgotado", "No pudimos leer el documento automáticamente."));
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(
+                "Respuesta ilegible de la API de Anthropic al extraer trabajadores (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
+                "ExtraccionTrabajadores.RespuestaInvalida", "No pudimos leer el documento automáticamente."));
         }
         catch (HttpRequestException ex)
         {
@@ -146,6 +165,10 @@ public class AnthropicExtraccionTrabajadoresIaService(
         try
         {
             var extraidos = JsonSerializer.Deserialize<List<TrabajadorExtraidoJson>>(json, JsonOpciones) ?? [];
+
+            // Saltarse el nulo daría por completa una lista a la que puede faltarle gente.
+            if (extraidos.Any(e => e is null))
+                throw new JsonException("La lista de trabajadores tiene un elemento nulo.");
 
             IReadOnlyList<TrabajadorExtraidoDto> resultado = extraidos
                 .Where(e => !string.IsNullOrWhiteSpace(e.Dni))
@@ -193,7 +216,7 @@ public class AnthropicExtraccionTrabajadoresIaService(
         [property: JsonPropertyName("data")] string Data);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("stop_reason")] string? StopReason = null);
 
     private sealed record BloqueContenidoAnthropic(

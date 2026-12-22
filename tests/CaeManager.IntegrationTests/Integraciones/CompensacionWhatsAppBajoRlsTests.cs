@@ -330,11 +330,11 @@ public class CompensacionWhatsAppBajoRlsTests
         public Task<Result<MediaDescargadoWhatsAppDto>> DescargarMediaAsync(string tokenAcceso, string mediaId, CancellationToken cancellationToken) =>
             Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
 
-        public Task<Result<string>> EnviarTextoAsync(string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto,
+        public Task<Result<string?>> EnviarTextoAsync(string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto,
             CancellationToken cancellationToken)
         {
             Envios++;
-            return Task.FromResult(Result.Exito("wamid.respuesta"));
+            return Task.FromResult(Result.Exito<string?>("wamid.respuesta"));
         }
 
         public IReadOnlyList<string> ExtraerPhoneNumberIds(string payloadJson) => throw new NotSupportedException();
