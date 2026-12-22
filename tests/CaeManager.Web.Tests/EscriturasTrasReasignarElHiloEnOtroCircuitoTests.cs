@@ -42,10 +42,12 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private Guid _propuestaId;
 
     /// <summary>Los que modifican la conversación; los del recordatorio solo modifican la propuesta.</summary>
-    public static TheoryData<string> ModificanLaConversacion =>
-        new(AsignarElMismoCliente, AsignarOtroCliente, AsignarEjecutivo, CambiarEstado, CambiarPrioridad, VincularOrigen, VincularDestino);
+    private static readonly string[] SobreLaConversacion =
+        [AsignarElMismoCliente, AsignarOtroCliente, AsignarEjecutivo, CambiarEstado, CambiarPrioridad, VincularOrigen, VincularDestino];
 
-    public static TheoryData<string> Todos => new([Descartar, Restaurar, .. ModificanLaConversacion.Select(c => (string)c[0])]);
+    public static TheoryData<string> ModificanLaConversacion => new(SobreLaConversacion);
+
+    public static TheoryData<string> Todos => new([Descartar, Restaurar, .. SobreLaConversacion]);
 
     [Theory]
     [MemberData(nameof(Todos))]
