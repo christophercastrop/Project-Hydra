@@ -165,7 +165,7 @@ public class ResponderConversacionCommandHandler(
     /// reglas son las de <see cref="AdjuntoMensaje"/>; antes de almacenarlo no hay referencia que comprobar.
     /// </summary>
     private static void ExigirAdjuntable(AdjuntoParaEnviarDto adjunto, string archivoUrl = "sin-almacenar") =>
-        _ = new AdjuntoMensaje(Guid.NewGuid(), adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
+        _ = new AdjuntoMensaje(IdentificadorEntidad.Nuevo(), adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.Contenido.LongLength, archivoUrl);
 
     /// <summary>
     /// Los archivos se almacenan una sola vez y cada intento de registro los vuelve a adjuntar. El que falla se traza por su
