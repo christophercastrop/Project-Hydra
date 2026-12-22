@@ -370,11 +370,9 @@ public class Conversacion : EntidadBase
     /// WhatsApp (el único canal que hace de origen en este flujo) nunca los
     /// puebla (§ 14, hueco ya identificado), así que no hay nada que perder.
     ///
-    /// Renueva siempre la versión de <paramref name="origen"/>: los mensajes están en otra tabla y, si ya estaba Cerrada, su
-    /// fila no cambiaría. Sin renovarla, quien la tenga cargada con sus mensajes no se enteraría de que ya no los tiene. La de
-    /// este hilo no se renueva aquí: si solo recibe mensajes más antiguos que los suyos, su fila no cambia, y renovarla haría
-    /// chocar el registro de una respuesta que el proveedor ya aceptó. El llamador pide compararla
-    /// (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>).
+    /// Renueva siempre la versión de las dos: los mensajes están en otra tabla y, con <paramref name="origen"/> ya Cerrada o
+    /// mensajes más antiguos que los de este hilo, ninguna de sus filas cambiaría. Sin renovarla, el guardado no compararía
+    /// la versión, y quien tenga cargado <paramref name="origen"/> con sus mensajes no se enteraría de que ya no los tiene.
     /// </summary>
     public void AbsorberMensajesDe(Conversacion origen)
     {
@@ -401,6 +399,7 @@ public class Conversacion : EntidadBase
 
         origen._mensajes.Clear();
 
+        RenovarVersion();
         origen.RenovarVersion();
     }
 
