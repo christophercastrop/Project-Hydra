@@ -40,11 +40,13 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
                 && !dbContext.Mensajes.Any(m => m.ConversacionId == c.Id && m.Direccion == DireccionMensaje.Entrante)))
             .FirstOrDefaultAsync(cancellationToken);
 
-    public bool TieneCambiosPendientes(Guid id) =>
-        EntradasPorConversacion(dbContext.ChangeTracker.Entries().ToList())
-            .Any(e => e.ConversacionId == id && e.Entrada.State != EntityState.Unchanged);
-
     public bool HayCambiosPendientes() => dbContext.ChangeTracker.HasChanges();
+
+    public bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId) =>
+        dbContext.ChangeTracker.Entries().Any(e =>
+            e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+            && !(e.State == EntityState.Modified && e.Entity is CredencialIntegracion credencial
+                 && credencial.ConexionIntegracionId == conexionIntegracionId));
 
     /// <summary>
     /// Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE (<see cref="ConcurrenciaOptimistaInterceptor"/>

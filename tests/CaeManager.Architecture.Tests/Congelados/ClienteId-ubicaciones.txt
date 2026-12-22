@@ -68,7 +68,6 @@ src/CaeManager.Application/Comunicaciones/Commands/AsignarClienteConversacion/As
 src/CaeManager.Application/Comunicaciones/Commands/CambiarPrioridadConversacion/CambiarPrioridadConversacionCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/ConfirmarClasificacionRuidoMensaje/ConfirmarClasificacionRuidoMensajeCommand.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/Commands/CrearMacro/CrearMacroCommand.cs :: ClienteId = 4
-src/CaeManager.Application/Comunicaciones/Commands/CrearNotaInternaConversacion/CrearNotaInternaConversacionCommand.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/Commands/EditarMacro/EditarMacroCommand.cs :: ClienteId = 5
 src/CaeManager.Application/Comunicaciones/Commands/EliminarMacro/EliminarMacroCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/EnviarMensajeNuevo/EnviarMensajeNuevoCommand.cs :: ClienteId = 7

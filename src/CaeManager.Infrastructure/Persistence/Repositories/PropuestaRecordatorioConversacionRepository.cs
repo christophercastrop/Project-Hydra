@@ -7,5 +7,5 @@ public class PropuestaRecordatorioConversacionRepository(CaeManagerDbContext dbC
     : IPropuestaRecordatorioConversacionRepository
 {
     public Task<PropuestaRecordatorioConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        dbContext.PropuestasRecordatorioConversacion.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+        dbContext.ObtenerActualAsync(dbContext.PropuestasRecordatorioConversacion.Where(p => p.Id == id), cancellationToken);
 }

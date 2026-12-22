@@ -73,9 +73,9 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     /// <summary>Conversaciones que en la «base» ya se vincularon a otra.</summary>
     public HashSet<Guid> Absorbidas { get; } = [];
 
-    public bool TieneCambiosPendientes(Guid id) => ConCambiosPendientes.Contains(id);
-
     public bool HayCambiosPendientes() => ConCambiosPendientes.Count > 0;
+
+    public bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId) => HayCambiosPendientes();
 
     /// <summary>Conversaciones cuya versión se pidió comparar al guardar.</summary>
     public List<Guid> ConVersionExigida { get; } = [];

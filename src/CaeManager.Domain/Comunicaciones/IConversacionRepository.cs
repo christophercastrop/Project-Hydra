@@ -13,7 +13,7 @@ public interface IConversacionRepository
     /// Server vive lo que el circuito— ya tenía cargado: raíz, Mensajes con sus Adjuntos y Participantes, también los
     /// mensajes que otra persona movió aquí al vincular dos conversaciones. No pierde trabajo pendiente: una conversación
     /// con cambios sin guardar en este contexto se devuelve tal cual, sin releer. Por eso quien decida un envío hace dos
-    /// comprobaciones, y ninguna basta sola: que no haya nada sin guardar (<see cref="TieneCambiosPendientes"/>), porque la
+    /// comprobaciones, y ninguna basta sola: que no haya nada sin guardar (<see cref="HayCambiosPendientes"/>), porque la
     /// versión solo cambia al guardar, y que su <c>Version</c> sea la de <see cref="ObtenerAnclaGuardadaAsync"/>, porque
     /// otra persona pudo guardar después de esta lectura.
     /// </summary>
@@ -26,17 +26,17 @@ public interface IConversacionRepository
     Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Si este contexto tiene algo sin guardar en la conversación: la raíz, un Mensaje, un Adjunto, un Participante o un
-    /// cambio de estado. Quien va a guardar por otro motivo (aprobar un recordatorio) o a enviar lo pregunta antes: el
-    /// guardado siguiente lo volcaría sin que nadie lo hubiera decidido, y la versión no lo delata porque solo cambia al guardar.
-    /// </summary>
-    bool TieneCambiosPendientes(Guid id);
-
-    /// <summary>
-    /// Si este contexto tiene algo sin guardar, sea de esta conversación o no. Lo pregunta el Command que va a guardar antes
-    /// de cambiar nada: su guardado confirmaría también lo ajeno, y su conflicto lo descartaría.
+    /// Si este contexto tiene algo sin guardar, sea de una conversación o no. Lo pregunta el Command que va a guardar o a
+    /// enviar antes de cambiar nada: su guardado confirmaría también lo ajeno, y su conflicto lo descartaría. La versión no lo
+    /// delata, porque solo cambia al guardar.
     /// </summary>
     bool HayCambiosPendientes();
+
+    /// <summary>
+    /// Como <see cref="HayCambiosPendientes"/>, para volver a preguntarlo a mitad de un envío: no cuenta la credencial de la
+    /// conexión por la que sale, que el propio envío deja renovada y sin guardar al pedir el token. La de otra conexión sí.
+    /// </summary>
+    bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId);
 
     /// <summary>
     /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo

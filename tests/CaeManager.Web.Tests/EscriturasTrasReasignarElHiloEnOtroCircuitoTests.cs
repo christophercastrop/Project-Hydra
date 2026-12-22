@@ -1,17 +1,22 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 using CaeManager.Application.Comunicaciones.Commands.AsignarEjecutivoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.CambiarEstadoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.CambiarPrioridadConversacion;
+using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -21,6 +26,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 using AlcanceMemoizado = CaeManager.Web.Tests.ComandosTrasReasignarElHiloEnOtroCircuitoTests.AlcanceMemoizado;
@@ -37,6 +44,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 {
     private const string Descartar = "Descartar el recordatorio";
     private const string Restaurar = "Restaurar el recordatorio";
+    private const string Aprobar = "Aprobar el recordatorio";
+    private const string Nota = "Crear una nota interna";
     private const string AsignarElMismoCliente = "Asignar el Cliente empresarial que ya tenía";
     private const string AsignarOtroCliente = "Asignar otro Cliente empresarial";
     private const string AsignarEjecutivo = "Asignar ejecutivo";
@@ -63,14 +72,14 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private Guid _whatsAppId;
     private Guid _propuestaId;
 
-    /// <summary>Los que parten de la copia cargada; los del recordatorio releen la conversación y no chocan con una copia antigua.</summary>
+    /// <summary>Los que parten de la copia cargada; los del recordatorio y la nota releen la conversación y no chocan con una copia antigua.</summary>
     private static readonly string[] SobreLaConversacion =
         [AsignarElMismoCliente, CorregirElContacto, AsignarOtroCliente, AsignarEjecutivo, CambiarEstado, CambiarPrioridad,
             VincularOrigen, VincularDestino, VincularCerradaOrigen, VincularCerradaDestino];
 
     public static TheoryData<string> ModificanLaConversacion => new(SobreLaConversacion);
 
-    public static TheoryData<string> Todos => new([Descartar, Restaurar, .. SobreLaConversacion]);
+    public static TheoryData<string> Todos => new([Descartar, Restaurar, Aprobar, Nota, .. SobreLaConversacion]);
 
     [Theory]
     [MemberData(nameof(Todos))]
@@ -101,6 +110,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     [Theory]
     [InlineData(Descartar)]
     [InlineData(Restaurar)]
+    [InlineData(Aprobar)]
+    [InlineData(Nota)]
     [InlineData(AsignarOtroCliente)]
     [InlineData(AsignarEjecutivo)]
     [InlineData(CambiarEstado)]
@@ -266,14 +277,35 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         circuito.Entry(cargada).State.Should().Be(EntityState.Modified);
     }
 
-    /// <summary>El recordatorio se decide con la conversación releída: que el circuito la tuviera de antes no es un conflicto.</summary>
+    /// <summary>El recordatorio y la nota se deciden con la conversación releída: que el circuito la tuviera de antes no es un conflicto.</summary>
     [Theory]
     [InlineData(Descartar, EstadoPropuestaRecordatorio.Descartada)]
     [InlineData(Restaurar, EstadoPropuestaRecordatorio.Pendiente)]
-    public async Task El_recordatorio_se_resuelve_aunque_la_conversacion_cargada_sea_antigua(string comando, EstadoPropuestaRecordatorio esperado)
+    [InlineData(Aprobar, EstadoPropuestaRecordatorio.Aprobada)]
+    [InlineData(Nota, EstadoPropuestaRecordatorio.Pendiente)]
+    public async Task Lo_que_no_modifica_la_conversacion_se_guarda_aunque_la_cargada_sea_antigua(string comando, EstadoPropuestaRecordatorio esperado)
     {
         await using var circuito = await AbrirAsync(comando);
         await CambiarDesdeOtroCircuitoAsync(comando, c => c.Asignar(Guid.NewGuid()));
+
+        (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(esperado);
+    }
+
+    /// <summary>Otra persona descartó la propuesta y la restauró: sigue Pendiente, y la cargada en el circuito es de otra versión.</summary>
+    [Theory]
+    [InlineData(Descartar, EstadoPropuestaRecordatorio.Descartada)]
+    [InlineData(Aprobar, EstadoPropuestaRecordatorio.Aprobada)]
+    public async Task El_recordatorio_se_decide_con_la_propuesta_guardada_y_no_con_la_cargada(string comando, EstadoPropuestaRecordatorio esperado)
+    {
+        await using var circuito = await AbrirAsync(comando);
+        foreach (var deOtro in new[] { Descartar, Restaurar })
+        {
+            await using var otro = CrearContexto(_tenant);
+            (await EjecutarAsync(deOtro, otro, CarteraDeDos)).EsExitoso.Should().BeTrue();
+        }
 
         (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
 
@@ -288,6 +320,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     [Theory]
     [InlineData(Descartar)]
     [InlineData(Restaurar)]
+    [InlineData(Nota)]
     [InlineData(AsignarElMismoCliente)]
     [InlineData(CorregirElContacto)]
     [InlineData(VincularCerradaOrigen)]
@@ -313,6 +346,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     /// <summary>Comparar la versión marca la fila de la conversación, pero no la cambia: la auditoría no dice que alguien la modificó.</summary>
     [Theory]
     [InlineData(Descartar)]
+    [InlineData(Nota)]
     [InlineData(CorregirElContacto)]
     [InlineData(VincularCerradaOrigen)]
     public async Task Comparar_la_version_no_deja_una_modificacion_de_la_conversacion_en_la_auditoria(string comando)
@@ -578,6 +612,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         {
             Descartar => new DescartarRecordatorioConversacionCommand(_conversacionId, _propuestaId),
             Restaurar => new RestaurarRecordatorioConversacionCommand(_conversacionId, _propuestaId),
+            Aprobar => new AprobarRecordatorioConversacionCommand(_conversacionId, _propuestaId, "¿Has podido reunir la documentación pendiente?"),
+            Nota => new CrearNotaInternaConversacionCommand(_conversacionId, "Llamar antes de las diez."),
             AsignarElMismoCliente or CorregirElContacto => new AsignarClienteConversacionCommand(_whatsAppId, _clienteEmpresarialEnCartera),
             AsignarOtroCliente => new AsignarClienteConversacionCommand(_whatsAppId, _otroClienteEmpresarialEnCartera),
             AsignarEjecutivo => new AsignarEjecutivoConversacionCommand(_conversacionId, Guid.NewGuid()),
@@ -588,8 +624,9 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             _ => throw new ArgumentOutOfRangeException(nameof(comando), comando, null)
         }, circuito, alcance);
 
-    private static async Task<Result> EnviarAsync(
-        ICommand command, CaeManagerDbContext circuito, IAlcanceDatosService alcance, IContextoOperativoConversacionService? contexto = null)
+    internal static async Task<Result> EnviarAsync(
+        ICommandBase command, CaeManagerDbContext circuito, IAlcanceDatosService alcance,
+        IContextoOperativoConversacionService? contexto = null, Action<IServiceCollection>? ademas = null)
     {
         var servicios = new ServiceCollection();
         foreach (var registro in Aplicacion.Value)
@@ -604,6 +641,10 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton(contexto ?? Doble.De<IContextoOperativoConversacionService>());
         servicios.AddSingleton(alcance);
         servicios.AddSingleton(alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
+        servicios.AddSingleton<INotaInternaConversacionRepository>(new NotaInternaConversacionRepository(circuito));
+        servicios.AddSingleton<ICurrentUserService, GestorCae>();
+        AgregarEnvio(servicios, circuito);
+        ademas?.Invoke(servicios);
         if (command is AsignarClienteConversacionCommand asignacion)
         {
             var empresa = Empresa.CrearComoCliente("Cliente de prueba", "B12345674", false, null, null);
@@ -613,7 +654,43 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
         await using var proveedor = servicios.BuildServiceProvider();
         await using var ambito = proveedor.CreateAsyncScope();
-        return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(command);
+        return (Result)(await ambito.ServiceProvider.GetRequiredService<ISender>().Send((object)command))!;
+    }
+
+    /// <summary>
+    /// Lo que piden los Commands que envían, con los repositorios y el registro de la salida reales, que guarda en el mismo
+    /// circuito. Sin buzón conectado, el correo sale por el remitente simulado y no llama a ningún proveedor.
+    /// </summary>
+    private static void AgregarEnvio(IServiceCollection servicios, CaeManagerDbContext circuito)
+    {
+        servicios.AddSingleton<IComunicacionesQueryContext>(circuito);
+        servicios.AddSingleton<IIntegracionesQueryContext>(circuito);
+        servicios.AddSingleton<IConexionIntegracionRepository>(new ConexionIntegracionRepository(circuito));
+        servicios.AddSingleton<ICredencialIntegracionRepository>(new CredencialIntegracionRepository(circuito));
+        servicios.AddSingleton<ILineaWhatsAppRepository>(new LineaWhatsAppRepository(circuito));
+        servicios.AddSingleton<IRegistroExportacionService>(new RegistroExportacionService(
+            Doble.De<IActorAuditoria>(ActorAuditoria.SinResolver),
+            new RegistroAccesoDatoSensibleRepository(circuito, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance)));
+        servicios.AddSingleton(Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }));
+        servicios.AddSingleton(Doble.De<IFileStorageService>());
+        servicios.AddSingleton(Doble.De<IResolucionParticipanteConversacionService>());
+        servicios.AddSingleton(Doble.De<IMicrosoft365GraphClient>());
+        servicios.AddSingleton(Doble.De<IWhatsAppCloudApiClient>());
+        servicios.AddSingleton(Doble.De<ICriterioDeOutbound>(false));
+        servicios.AddSingleton<AccesoGraphService>();
+    }
+
+    private sealed class GestorCae : ICurrentUserService
+    {
+        private readonly Guid _id = Guid.NewGuid();
+
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(_id);
+
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
+
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
     }
 
     /// <summary>El error de siempre para lo que no se ve, y nada escrito: ni por el Command ni pendiente en el circuito.</summary>
@@ -652,6 +729,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             .. (await lectura.Conversaciones.AsNoTracking().OrderBy(c => c.Id).ToListAsync()).Select(c =>
                 $"{c.Id} {c.ClienteId} {c.EjecutivoAsignadoId} {c.Estado} {c.Prioridad} {c.Version}"),
             .. (await lectura.Mensajes.AsNoTracking().OrderBy(m => m.Id).ToListAsync()).Select(m => $"{m.Id} {m.ConversacionId}"),
+            .. (await lectura.NotasInternasConversacion.AsNoTracking().OrderBy(n => n.Id).ToListAsync()).Select(n => $"{n.Id} {n.ConversacionId}"),
             .. (await lectura.PropuestasRecordatorioConversacion.AsNoTracking().ToListAsync()).Select(p => $"{p.Id} {p.Estado} {p.Version}"),
             .. (await lectura.ContactosWhatsApp.AsNoTracking().ToListAsync()).Select(c => $"{c.Telefono} {c.ClienteId}"),
             .. (await lectura.EventosConversacion.AsNoTracking().OrderBy(e => e.Id).ToListAsync()).Select(e => $"{e.Id} {e.Tipo}")

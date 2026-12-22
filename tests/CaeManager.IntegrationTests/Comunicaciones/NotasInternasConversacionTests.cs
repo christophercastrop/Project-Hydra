@@ -193,7 +193,8 @@ public class NotasInternasConversacionTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto(tenant);
         var handler = new CrearNotaInternaConversacionCommandHandler(
-            contexto, new NotaInternaConversacionRepository(contexto), alcance ?? new AlcanceDatosServiceFalso(), usuario, contexto);
+            new ConversacionRepository(contexto), new NotaInternaConversacionRepository(contexto), alcance ?? new AlcanceDatosServiceFalso(),
+            usuario, contexto, contexto);
         return await handler.Handle(new CrearNotaInternaConversacionCommand(_conversacionA, texto), CancellationToken.None);
     }
 
