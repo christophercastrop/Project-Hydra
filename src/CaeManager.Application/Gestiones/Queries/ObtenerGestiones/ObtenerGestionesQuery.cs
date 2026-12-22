@@ -10,7 +10,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
 
 /// <param name="GestionId">Solo esa Gestión, con el mismo alcance que el listado.</param>
-/// <param name="MensajeOrigenIds">Solo las nacidas de esos mensajes.</param>
+/// <param name="MensajeOrigenIds">
+/// Solo las nacidas de esos mensajes. El mensaje de origen se filtra pero no se proyecta: quien ve la Gestión puede no
+/// poder abrir su conversación.
+/// </param>
 [AreaDelEncargo("Gestiones")]
 public record ObtenerGestionesQuery(
     string? Busqueda, EstadoGestion? Estado, Guid? TrabajadorId, int Pagina = 1, int TamanoPagina = 20,
@@ -21,7 +24,7 @@ public record ObtenerGestionesQuery(
 public record GestionListaDto(
     Guid Id, Guid TrabajadorId, string TrabajadorNombre, Guid CentroId, string CentroNombre,
     Guid TipoDocumentoId, string TipoDocumentoNombre, EstadoGestion Estado, DateTime CreadoEnUtc,
-    Guid? MensajeOrigenId = null, bool CentroSinGestionCae = false);
+    bool CentroSinGestionCae = false);
 
 public class ObtenerGestionesQueryHandler(
     IGestionesQueryContext gestionesContext, ITrabajadoresQueryContext trabajadoresContext,
@@ -112,7 +115,7 @@ public class ObtenerGestionesQueryHandler(
             .Select(x => new GestionListaDto(
                 x.gestion.Id, x.trabajador.Id, x.trabajador.Nombre + " " + x.trabajador.Apellidos,
                 x.centro.Id, x.centro.Nombre, x.tipoDocumento.Id, x.tipoDocumento.Nombre,
-                x.gestion.Estado, x.gestion.CreadoEnUtc, x.gestion.MensajeOrigenId,
+                x.gestion.Estado, x.gestion.CreadoEnUtc,
                 x.centro.GestionCae == Domain.Centros.ModalidadGestionCae.SinGestionCae))
             .ToListAsync(cancellationToken);
 

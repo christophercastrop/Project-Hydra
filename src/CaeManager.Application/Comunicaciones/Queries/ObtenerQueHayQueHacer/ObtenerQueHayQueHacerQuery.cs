@@ -1,6 +1,8 @@
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
+using CaeManager.Application.Gestiones;
 using CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
@@ -22,7 +24,7 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
 /// <para>
 /// No lee datos de otras pantallas por su cuenta: compone las consultas de cada pantalla de origen, así que cada una
 /// aplica su propia regla de visibilidad (cartera, conversación, Centro, módulo). Devuelve <c>null</c> cuando quien
-/// consulta no puede abrir la conversación o la Gestión pedida.
+/// consulta no puede abrir la conversación o la Gestión pedida, y siempre para el Tenant solo Inbound.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
@@ -59,52 +61,69 @@ public record FuenteTareaPorHacer(OrigenTareaPorHacer Origen, Guid Id, DateOnly 
 public record AccesoAlCentro(TipoCanalGestion Tipo, string Destino, string? Contacto);
 
 /// <param name="TrabajadorNombre">Null en un requisito de la Empresa gestionada.</param>
-/// <param name="Fecha">Vencimiento del Documento o fecha de entrada propuesta.</param>
+/// <param name="Fecha">
+/// Fecha de entrada propuesta, o el vencimiento del Documento en ese Centro que obliga a renovarlo. Null en las demás
+/// tareas de documento.
+/// </param>
 public record TareaPorHacerDto(
     TipoTareaPorHacer Tipo, FuenteTareaPorHacer Fuente, Guid? CentroId = null, string? CentroNombre = null,
     Guid? TrabajadorId = null, string? TrabajadorNombre = null, Guid? TipoDocumentoId = null,
     string? TipoDocumentoNombre = null, DateOnly? Fecha = null, AccesoAlCentro? Acceso = null);
 
-public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQueryContext comunicacionesContext)
+public class ObtenerQueHayQueHacerQueryHandler(
+    ISender sender, IComunicacionesQueryContext comunicacionesContext, IGestionesQueryContext gestionesContext)
     : IRequestHandler<ObtenerQueHayQueHacerQuery, IReadOnlyList<TareaPorHacerDto>?>
 {
-    // shortcut: una conversación no acumula tantas Gestiones pendientes; si ocurre, filtrar sin paginar.
-    private const int MaximoGestiones = 100;
+    private const int GestionesPorPagina = 100;
 
     public async Task<IReadOnlyList<TareaPorHacerDto>?> Handle(ObtenerQueHayQueHacerQuery request, CancellationToken cancellationToken)
     {
-        if (request.GestionId is { } gestionId) return await DeGestionAsync(gestionId, cancellationToken);
+        // La lista es de Outbound. Esta consulta está acotada y no cerrada (es de Comunicaciones), así que al Tenant solo
+        // Inbound se le niega aquí, antes de componer nada: las tareas del propio hilo no las filtra ninguna consulta anidada.
+        if (AmbitoComunicacionesSoloInbound.Activo) return null;
+
+        // Un Centro se consulta una sola vez por petición, lo pida una Visita o una Gestión.
+        var accesos = new Dictionary<Guid, AccesoAlCentro?>();
+        if (request.GestionId is { } gestionId) return await DeGestionAsync(gestionId, accesos, cancellationToken);
         return request.ConversacionId is { } conversacionId
-            ? await DeConversacionAsync(conversacionId, cancellationToken)
+            ? await DeConversacionAsync(conversacionId, accesos, cancellationToken)
             : null;
     }
 
-    private async Task<IReadOnlyList<TareaPorHacerDto>?> DeGestionAsync(Guid gestionId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TareaPorHacerDto>?> DeGestionAsync(
+        Guid gestionId, Dictionary<Guid, AccesoAlCentro?> accesos, CancellationToken cancellationToken)
     {
         var gestion = (await sender.Send(
             new ObtenerGestionesQuery(null, null, null, TamanoPagina: 1, GestionId: gestionId), cancellationToken))
             .Elementos.SingleOrDefault();
         if (gestion is null) return null;
 
-        if (gestion.MensajeOrigenId is { } mensajeId)
+        // El mensaje de origen no viaja en el DTO del listado: quien ve la Gestión puede no poder abrir su conversación.
+        // Se lee aquí, de una Gestión que el listado ya ha dado por visible.
+        var mensajeOrigenId = await gestionesContext.Gestiones
+            .Where(g => g.Id == gestionId)
+            .Select(g => g.MensajeOrigenId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (mensajeOrigenId is { } mensajeId)
         {
             var conversacionId = await comunicacionesContext.Mensajes
                 .Where(m => m.Id == mensajeId)
                 .Select(m => (Guid?)m.ConversacionId)
                 .FirstOrDefaultAsync(cancellationToken);
             // Una conversación que no puede abrir no aporta nada, ni siquiera que existe: queda la Gestión sola.
-            if (conversacionId is { } id && await DeConversacionAsync(id, cancellationToken) is { } tareasDelHilo)
+            if (conversacionId is { } id && await DeConversacionAsync(id, accesos, cancellationToken) is { } tareasDelHilo)
                 return tareasDelHilo;
         }
 
         if (gestion.Estado != EstadoGestion.Pendiente) return [];
 
         var tareas = new List<TareaPorHacerDto>();
-        await AnadirGestionPendienteAsync(gestion, tareas, cancellationToken);
+        await AnadirGestionPendienteAsync(gestion, tareas, accesos, cancellationToken);
         return tareas;
     }
 
-    private async Task<IReadOnlyList<TareaPorHacerDto>?> DeConversacionAsync(Guid conversacionId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TareaPorHacerDto>?> DeConversacionAsync(
+        Guid conversacionId, Dictionary<Guid, AccesoAlCentro?> accesos, CancellationToken cancellationToken)
     {
         var hilo = await sender.Send(new ObtenerConversacionPorIdQuery(conversacionId), cancellationToken);
         if (hilo is null) return null;
@@ -112,10 +131,9 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
         var tareas = new List<TareaPorHacerDto>();
         var viva = hilo.Estado is not (EstadoConversacion.Resuelta or EstadoConversacion.Cerrada);
 
-        // Un acuse, un correo marcado como ruido o una respuesta que no salió no cambian a quién le toca.
+        // Un acuse, lo que Comunicaciones trata como ruido o una respuesta que no salió no cambian a quién le toca.
         var ultimo = hilo.Mensajes
-            .Where(m => !m.EsAutomatico && m.MotivoRuido == MotivoRuidoMensaje.Ninguno
-                && m.EstadoEntrega != EstadoEntregaMensaje.Fallido)
+            .Where(m => !m.EsAutomatico && !m.EsRuidoSinConfirmar && m.EstadoEntrega != EstadoEntregaMensaje.Fallido)
             .MaxBy(m => m.FechaUtc);
         if (ultimo is { Direccion: DireccionMensaje.Entrante }
             && hilo.Estado is EstadoConversacion.Abierta or EstadoConversacion.Pendiente)
@@ -123,8 +141,8 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
 
         AnadirPropuestas(hilo, tareas);
         if (viva) await AnadirVisitaPedidaAsync(hilo, tareas, cancellationToken);
-        await AnadirVisitasAsync(hilo, tareas, cancellationToken);
-        await AnadirGestionesAsync(hilo, tareas, cancellationToken);
+        await AnadirVisitasAsync(hilo, tareas, accesos, cancellationToken);
+        await AnadirGestionesAsync(hilo, tareas, accesos, cancellationToken);
         return tareas;
     }
 
@@ -139,10 +157,14 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
                 De(mensaje), visita.CentroId, visita.CentroNombre, Fecha: visita.FechaInicioSugerida));
         }
 
+        // Solo son la misma propuesta si constan el mismo Trabajador y el mismo Tipo de documento. Con alguno sin
+        // identificar pueden ser dos personas o dos documentos distintos, y cada ítem conserva su tarea.
         var gestiones = hilo.Mensajes
             .Where(m => !m.TieneSoloRepeticionesPendientes)
             .SelectMany(m => m.SugerenciasGestion.Select(s => (Mensaje: m, Sugerencia: s)))
-            .DistinctBy(x => (x.Sugerencia.TrabajadorId, x.Sugerencia.TipoDocumentoId));
+            .DistinctBy(x => x.Sugerencia is { TrabajadorId: { } trabajador, TipoDocumentoId: { } tipo }
+                ? (trabajador, tipo, Guid.Empty)
+                : (Guid.Empty, Guid.Empty, x.Sugerencia.Id));
         foreach (var (mensaje, sugerencia) in gestiones)
             tareas.Add(new TareaPorHacerDto(
                 TipoTareaPorHacer.RevisarGestionPropuesta, De(mensaje),
@@ -154,8 +176,7 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
     private async Task AnadirVisitaPedidaAsync(
         ConversacionDetalleDto hilo, List<TareaPorHacerDto> tareas, CancellationToken cancellationToken)
     {
-        if (hilo.Mensajes.Any(m => m.SugerenciaVisita is not null)
-            || hilo.Eventos.Any(e => e.Tipo == TipoEventoConversacion.VisitaCreada)) return;
+        if (hilo.Eventos.Any(e => e.Tipo == TipoEventoConversacion.VisitaCreada)) return;
 
         var primero = hilo.Mensajes
             .Where(m => !m.EsAutomatico && m.Direccion == DireccionMensaje.Entrante)
@@ -163,18 +184,28 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
         if (primero is null) return;
 
         var intencion = await sender.Send(new ObtenerIntencionConversacionQuery(hilo.Id), cancellationToken);
-        if (intencion is { IntencionActual: IntencionCae.CoordinacionAcceso or IntencionCae.UrgenciaAcceso }
-            && (intencion.ConfirmadaPorPersona || intencion.Confianza == ConfianzaIntencion.Alta))
-            tareas.Add(new TareaPorHacerDto(TipoTareaPorHacer.AnotarVisitaPedida, De(primero)));
+        if (intencion is not { IntencionActual: IntencionCae.CoordinacionAcceso or IntencionCae.UrgenciaAcceso }
+            || !(intencion.ConfirmadaPorPersona || intencion.Confianza == ConfianzaIntencion.Alta))
+            return;
+
+        // El detalle del hilo solo proyecta las propuestas pendientes y visibles. Una ya resuelta, o sobre un Centro fuera
+        // de la cartera, tampoco permite pedir que se anote otra vez; aquí solo se mira si existe, no se enseña nada.
+        var mensajeIds = hilo.Mensajes.Select(m => m.Id).ToList();
+        if (await comunicacionesContext.SugerenciasVisitaCorreo
+                .AnyAsync(s => mensajeIds.Contains(s.MensajeId), cancellationToken))
+            return;
+
+        tareas.Add(new TareaPorHacerDto(TipoTareaPorHacer.AnotarVisitaPedida, De(primero)));
     }
 
     private async Task AnadirVisitasAsync(
-        ConversacionDetalleDto hilo, List<TareaPorHacerDto> tareas, CancellationToken cancellationToken)
+        ConversacionDetalleDto hilo, List<TareaPorHacerDto> tareas, Dictionary<Guid, AccesoAlCentro?> accesos,
+        CancellationToken cancellationToken)
     {
         var hoy = DiaDeNegocio.Hoy();
-        var accesos = new Dictionary<Guid, AccesoAlCentro?>();
-        // Un mismo requisito exigido por dos Visitas es una sola cosa que hacer: se queda la primera en entrar.
-        var requisitos = new HashSet<(Guid Titular, Guid TipoDocumentoId)>();
+        // Un requisito que dos Visitas al mismo Centro exigen con la misma acción es una sola cosa que hacer: se queda la
+        // primera en entrar. Otro Centro tiene sus condiciones y su canal, y otra acción es otra tarea.
+        var requisitos = new HashSet<(Guid CentroId, Guid Titular, Guid TipoDocumentoId, TipoTareaPorHacer Tipo)>();
 
         foreach (var visita in (hilo.Visitas ?? []).Where(v => v.FechaFin >= hoy).OrderBy(v => v.FechaInicio))
         {
@@ -190,12 +221,9 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
             }
             if (!documentacion.RequiereGestionCae) continue;
 
-            if (!accesos.TryGetValue(visita.CentroId, out var acceso))
-            {
-                acceso = await AccesoAsync(visita.CentroId, cancellationToken);
-                accesos[visita.CentroId] = acceso;
-                if (acceso is null) tareas.Add(Tarea(TipoTareaPorHacer.AveriguarAccesoAlCentro));
-            }
+            var acceso = await AccesoAsync(visita.CentroId, accesos, cancellationToken);
+            if (acceso is null && !PideAcceso(tareas, visita.CentroId))
+                tareas.Add(Tarea(TipoTareaPorHacer.AveriguarAccesoAlCentro));
 
             if (documentacion.Trabajadores.Count == 0 || documentacion.TrabajadoresNoEncontrados > 0)
                 tareas.Add(Tarea(TipoTareaPorHacer.AveriguarQuienEntra));
@@ -213,7 +241,8 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
                         CoberturaDeVisita.SinConfirmar => TipoTareaPorHacer.ConfirmarVigencia,
                         _ => null
                     };
-                    if (tipo is null || !requisitos.Add((titular, documento.TipoDocumentoId))) continue;
+                    if (tipo is null || !requisitos.Add((visita.CentroId, titular, documento.TipoDocumentoId, tipo.Value)))
+                        continue;
 
                     tareas.Add(Tarea(tipo.Value) with
                     {
@@ -221,7 +250,7 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
                         TrabajadorNombre = trabajador?.NombreCompleto,
                         TipoDocumentoId = documento.TipoDocumentoId,
                         TipoDocumentoNombre = documento.TipoDocumentoNombre,
-                        Fecha = documento.FechaVencimiento,
+                        Fecha = documento.VencimientoEnElCentro,
                         Acceso = acceso
                     });
                 }
@@ -229,25 +258,36 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
     }
 
     private async Task AnadirGestionesAsync(
-        ConversacionDetalleDto hilo, List<TareaPorHacerDto> tareas, CancellationToken cancellationToken)
+        ConversacionDetalleDto hilo, List<TareaPorHacerDto> tareas, Dictionary<Guid, AccesoAlCentro?> accesos,
+        CancellationToken cancellationToken)
     {
         if (hilo.Mensajes.Count == 0) return;
 
-        var gestiones = await sender.Send(new ObtenerGestionesQuery(
-            null, EstadoGestion.Pendiente, null, TamanoPagina: MaximoGestiones,
-            MensajeOrigenIds: hilo.Mensajes.Select(m => m.Id).ToList()), cancellationToken);
-        foreach (var gestion in gestiones.Elementos.OrderBy(g => g.CreadoEnUtc))
-            await AnadirGestionPendienteAsync(gestion, tareas, cancellationToken);
+        var mensajeIds = hilo.Mensajes.Select(m => m.Id).ToList();
+        var pendientes = new List<GestionListaDto>();
+        // Todas las páginas: una Gestión pendiente fuera de la lista se leería como «no queda nada». El listado desempata
+        // por Id, así que el orden es total y ninguna fila cae entre dos páginas.
+        for (var pagina = 1; ; pagina++)
+        {
+            var resultado = await sender.Send(new ObtenerGestionesQuery(
+                null, EstadoGestion.Pendiente, null, pagina, GestionesPorPagina,
+                OrdenarPor: nameof(GestionListaDto.CreadoEnUtc), MensajeOrigenIds: mensajeIds), cancellationToken);
+            pendientes.AddRange(resultado.Elementos);
+            if (pagina >= resultado.TotalPaginas) break;
+        }
+
+        foreach (var gestion in pendientes)
+            await AnadirGestionPendienteAsync(gestion, tareas, accesos, cancellationToken);
     }
 
     private async Task AnadirGestionPendienteAsync(
-        GestionListaDto gestion, List<TareaPorHacerDto> tareas, CancellationToken cancellationToken)
+        GestionListaDto gestion, List<TareaPorHacerDto> tareas, Dictionary<Guid, AccesoAlCentro?> accesos,
+        CancellationToken cancellationToken)
     {
-        var acceso = await AccesoAsync(gestion.CentroId, cancellationToken);
+        var acceso = await AccesoAsync(gestion.CentroId, accesos, cancellationToken);
         var fuente = new FuenteTareaPorHacer(
             OrigenTareaPorHacer.Gestion, gestion.Id, Dia(gestion.CreadoEnUtc), gestion.CentroNombre);
-        if (acceso is null && !gestion.CentroSinGestionCae
-            && !tareas.Any(t => t.Tipo == TipoTareaPorHacer.AveriguarAccesoAlCentro && t.CentroId == gestion.CentroId))
+        if (acceso is null && !gestion.CentroSinGestionCae && !PideAcceso(tareas, gestion.CentroId))
             tareas.Add(new TareaPorHacerDto(
                 TipoTareaPorHacer.AveriguarAccesoAlCentro, fuente, gestion.CentroId, gestion.CentroNombre));
         tareas.Add(new TareaPorHacerDto(
@@ -255,19 +295,24 @@ public class ObtenerQueHayQueHacerQueryHandler(ISender sender, IComunicacionesQu
             gestion.TrabajadorNombre, gestion.TipoDocumentoId, gestion.TipoDocumentoNombre, Acceso: acceso));
     }
 
+    private static bool PideAcceso(List<TareaPorHacerDto> tareas, Guid centroId) =>
+        tareas.Any(t => t.Tipo == TipoTareaPorHacer.AveriguarAccesoAlCentro && t.CentroId == centroId);
+
     // shortcut: solo el canal principal; con varios propósitos por Centro, elegir por el Tipo de documento.
-    private async Task<AccesoAlCentro?> AccesoAsync(Guid centroId, CancellationToken cancellationToken)
+    private async Task<AccesoAlCentro?> AccesoAsync(
+        Guid centroId, Dictionary<Guid, AccesoAlCentro?> accesos, CancellationToken cancellationToken)
     {
+        if (accesos.TryGetValue(centroId, out var conocido)) return conocido;
+
         var canal = (await sender.Send(new ObtenerCanalesGestionDeCentroQuery(centroId), cancellationToken))
             .FirstOrDefault();
-        if (canal is null) return null;
-
-        var destino = canal.Tipo == TipoCanalGestion.Email
+        var destino = canal?.Tipo == TipoCanalGestion.Email
             ? canal.EmailsDestinatarios
-            : canal.ProveedorPlataformaCaeNombre ?? canal.EtiquetaProposito;
-        return string.IsNullOrWhiteSpace(destino) ? null : new AccesoAlCentro(canal.Tipo, destino, canal.NombreContacto);
+            : canal?.ProveedorPlataformaCaeNombre ?? canal?.EtiquetaProposito;
+        return accesos[centroId] = canal is null || string.IsNullOrWhiteSpace(destino)
+            ? null
+            : new AccesoAlCentro(canal.Tipo, destino, canal.NombreContacto);
     }
-
 
     private static FuenteTareaPorHacer De(MensajeDetalleDto mensaje) =>
         new(OrigenTareaPorHacer.Mensaje, mensaje.Id, Dia(mensaje.FechaUtc), mensaje.Remitente);

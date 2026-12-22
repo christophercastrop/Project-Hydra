@@ -59,7 +59,15 @@ public record MensajeDetalleDto(
     IReadOnlyList<AdjuntoDetalleDto> Adjuntos, SugerenciaVisitaDetalleDto? SugerenciaVisita,
     IReadOnlyList<SugerenciaGestionDetalleDto> SugerenciasGestion, EstadoEntregaMensaje? EstadoEntrega = null, string? ErrorEntrega = null,
     MotivoRuidoMensaje MotivoRuido = MotivoRuidoMensaje.Ninguno, bool RuidoConfirmadoManualmente = false,
-    bool TieneSoloRepeticionesPendientes = false, bool EsAutomatico = false);
+    bool TieneSoloRepeticionesPendientes = false, bool EsAutomatico = false)
+{
+    /// <summary>
+    /// Regla efectiva de ruido de Comunicaciones: clasificado como ruido o con solo repeticiones pendientes, y sin que
+    /// nadie haya confirmado que sí importa. La usan el hilo y «Qué hay que hacer».
+    /// </summary>
+    public bool EsRuidoSinConfirmar =>
+        (MotivoRuido != MotivoRuidoMensaje.Ninguno || TieneSoloRepeticionesPendientes) && !RuidoConfirmadoManualmente;
+}
 
 /// <summary>El correo y el rol proceden del hilo. La referencia a Centro o Trabajador exige alcance de lectura,
 /// y la referencia a Empresa o Subcontrata exige alcance de gestión.</summary>

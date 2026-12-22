@@ -139,8 +139,9 @@ Comunicaciones.Queries.ObtenerCompanerosGestorCae :: ObtenerCompanerosGestorCaeQ
 # AccesoATriage.Roles (incluido el rol nulo de una Sesion Privilegiada).
 Comunicaciones.Queries.ObtenerMensajesBuzonPersonal :: ObtenerMensajesBuzonPersonalQueryHandler[Comunicaciones.Queries.ObtenerMensajesBuzonPersonal.ObtenerMensajesBuzonPersonalQuery] = 1
 # Compone otras Queries por el mediador (GD-21): la cartera, la visibilidad de la conversacion y la del Centro las deciden
-# ObtenerConversacionPorIdQuery, ObtenerGestionesQuery, ObtenerDocumentacionVisitaQuery y el canal del Centro. Su unica
-# lectura propia es el Id de la conversacion del mensaje que origino una Gestion ya visible; no sale en el resultado.
+# ObtenerConversacionPorIdQuery, ObtenerGestionesQuery, ObtenerDocumentacionVisitaQuery y el canal del Centro. Sus lecturas
+# propias son el mensaje de origen de una Gestion ya visible, la conversacion de ese mensaje y si existe alguna propuesta de
+# Visita de un hilo ya abierto (tambien resuelta o de un Centro fuera de cartera); ninguna sale en el resultado.
 Comunicaciones.Queries.ObtenerQueHayQueHacer :: ObtenerQueHayQueHacerQueryHandler[Comunicaciones.Queries.ObtenerQueHayQueHacer.ObtenerQueHayQueHacerQuery] = 1
 Configuracion.Queries :: ObtenerFiltrosGuardadosQueryHandler[Configuracion.Queries.ObtenerFiltrosGuardadosQuery] = 1
 Configuracion.Queries :: ObtenerOrdenCajasFichaQueryHandler[Configuracion.Queries.ObtenerOrdenCajasFichaQuery] = 1

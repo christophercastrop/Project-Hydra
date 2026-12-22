@@ -101,6 +101,10 @@ public class DocumentacionVisitaConRenunciaTests
 
         item.Estado.Should().Be(estado);
         item.Cobertura.Should().Be(cobertura);
+        // La fecha que justifica renovar es la de este Centro: con periodicidad, emisión + meses y no la del Documento.
+        DateOnly? vencimientoEnElCentro = cobertura != CoberturaDeVisita.VenceAntes ? null
+            : periodicidadMeses is { } meses ? Hoy.AddDays(emitido).AddMonths(meses) : Hoy.AddDays(vence);
+        item.VencimientoEnElCentro.Should().Be(vencimientoEnElCentro);
     }
 
     [Fact]
