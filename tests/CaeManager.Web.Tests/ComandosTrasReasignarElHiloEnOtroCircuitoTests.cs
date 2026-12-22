@@ -7,6 +7,7 @@ using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuidoMensaje;
 using CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaGestion;
 using CaeManager.Application.Comunicaciones.Commands.GenerarRespuestaSugerida;
+using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Gestiones.Commands.CrearGestionesParaTrabajador;
 using CaeManager.Application.Plataforma;
