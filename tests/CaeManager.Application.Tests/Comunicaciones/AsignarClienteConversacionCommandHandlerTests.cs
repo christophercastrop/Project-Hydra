@@ -24,7 +24,7 @@ public class AsignarClienteConversacionCommandHandlerTests
         conversacionRepositorio.Agregar(conversacion);
 
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new AsignarClienteConversacionCommandHandler(conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork, new DescarteCambiosPendientesFalso());
+        var handler = new AsignarClienteConversacionCommandHandler(conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork, new DescarteCambiosPendientesFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, conversacion.Version), CancellationToken.None);
@@ -47,7 +47,7 @@ public class AsignarClienteConversacionCommandHandlerTests
 
         var contactos = new ContactoWhatsAppRepositorioFalso();
         var handler = new AsignarClienteConversacionCommandHandler(
-            conversacionRepositorio, clienteRepositorio, contactos, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new DescarteCambiosPendientesFalso());
+            conversacionRepositorio, clienteRepositorio, contactos, new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new DescarteCambiosPendientesFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, conversacion.Version), CancellationToken.None);
@@ -65,7 +65,7 @@ public class AsignarClienteConversacionCommandHandlerTests
 
         var clienteRepositorio = new EmpresaRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new AsignarClienteConversacionCommandHandler(conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork, new DescarteCambiosPendientesFalso());
+        var handler = new AsignarClienteConversacionCommandHandler(conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), unitOfWork, new DescarteCambiosPendientesFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new AsignarClienteConversacionCommand(conversacion.Id, Guid.NewGuid(), conversacion.Version), CancellationToken.None);
@@ -90,7 +90,7 @@ public class AsignarClienteConversacionCommandHandlerTests
         var contactos = new ContactoWhatsAppRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new AsignarClienteConversacionCommandHandler(
-            conversacionRepositorio, clienteRepositorio, contactos, new AlcanceDatosServiceFalso(), unitOfWork, new DescarteCambiosPendientesFalso());
+            conversacionRepositorio, clienteRepositorio, contactos, new AlcanceDatosServiceFalso(), unitOfWork, new DescarteCambiosPendientesFalso(), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, sinVersion ? Guid.Empty : Guid.NewGuid()), CancellationToken.None);
@@ -118,7 +118,7 @@ public class AsignarClienteConversacionCommandHandlerTests
         var guardado = new GuardadoQueRechaza(estado, restriccion);
         var handler = new AsignarClienteConversacionCommandHandler(
             conversacionRepositorio, clienteRepositorio, new ContactoWhatsAppRepositorioFalso(), new AlcanceDatosServiceFalso(), guardado,
-            new DescarteCambiosPendientesFalso());
+            new DescarteCambiosPendientesFalso(), new TransaccionDeComandoFalsa());
 
         var asignar = () => handler.Handle(
             new AsignarClienteConversacionCommand(conversacion.Id, cliente.Id, conversacion.Version), CancellationToken.None);

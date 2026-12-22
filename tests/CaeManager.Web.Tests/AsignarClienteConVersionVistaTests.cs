@@ -4,13 +4,20 @@ using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Operaciones;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
@@ -183,6 +190,48 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         (await contexto.ContactosWhatsApp.AsNoTracking().ToListAsync()).Should().ContainSingle().Which.ClienteId.Should().Be(queda);
     }
 
+    /// <summary>
+    /// Con el servicio de alcance y la transacción reales, que son los que memoizan y descartan. Entre el choque del teléfono y el
+    /// segundo intento se revoca la Asignación de Cartera: lo que se resolvió para el primero ya no autoriza.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_cartera_revocada_entre_los_dos_intentos_no_asigna(bool revocada)
+    {
+        await CrearIndiceDelTelefonoAsync();
+        var id = await SembrarSinClienteEmpresarialAsync(CanalConversacion.WhatsApp);
+        var laOtra = await SembrarSinClienteEmpresarialAsync(CanalConversacion.WhatsApp);
+        var gestor = await SembrarGestorConCarteraAsync(id);
+        var version = (await GuardadaAsync(id)).Version;
+        var versionDeLaOtra = (await GuardadaAsync(laOtra)).Version;
+        var otroCliente = Guid.NewGuid();
+        var aLaVez = new AntesDeGuardar(async () =>
+        {
+            await using var otro = CrearContexto(_tenant);
+            (await AsignarAsync(otro, laOtra, versionDeLaOtra,
+                Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { otroCliente }), otroCliente)).EsExitoso.Should().BeTrue();
+            if (!revocada) return;
+            (await otro.AsignacionesCartera.SingleAsync(a => a.UsuarioId == gestor)).Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+            await otro.SaveChangesAsync();
+        });
+        var choque = new UnicidadComoPostgreSql();
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        await using var circuito = CrearContexto(tenant, [aLaVez, choque], []);
+        var alcance = new AlcanceDatosService(circuito, new GestorCaeDelTenant(gestor, _tenant), tenant, new SesionPrivilegiadaAusente());
+
+        var resultado = await AsignarAsync(circuito, id, version, alcance);
+
+        choque.Veces.Should().Be(1, "la prueba necesita un segundo intento");
+        resultado.EsExitoso.Should().Be(!revocada);
+        if (revocada) resultado.Error.Codigo.Should().Be("Cliente.NoEncontrado");
+        (await GuardadaAsync(id)).ClienteId.Should().Be(revocada ? null : _clienteEmpresarialEnCartera);
+        circuito.ChangeTracker.HasChanges().Should().BeFalse();
+        await using var contexto = CrearContexto(_tenant);
+        (await contexto.ContactosWhatsApp.AsNoTracking().ToListAsync())
+            .Should().ContainSingle().Which.ClienteId.Should().Be(revocada ? otroCliente : _clienteEmpresarialEnCartera);
+    }
+
     /// <summary>La versión no es autoridad: quien no alcanza la conversación no la asigna aunque acierte con la versión guardada.</summary>
     [Theory]
     [InlineData(false)]
@@ -200,10 +249,61 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         (await GuardadaAsync(id)).ClienteId.Should().Be(otro);
     }
 
-    private Task<Domain.Common.Result> AsignarAsync(
+    private Task<Result> AsignarAsync(
         CaeManagerDbContext circuito, Guid id, Guid version, IAlcanceDatosService? alcance = null, Guid? clienteEmpresarialId = null) =>
         EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(
-            new AsignarClienteConversacionCommand(id, clienteEmpresarialId ?? _clienteEmpresarialEnCartera, version), circuito, alcance ?? Cartera);
+            new AsignarClienteConversacionCommand(id, clienteEmpresarialId ?? _clienteEmpresarialEnCartera, version), circuito, alcance ?? Cartera,
+            // La transacción real: solo la abre el segundo intento, cuando ningún otro circuito escribe ya por la misma conexión.
+            ademas: servicios => servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(circuito, alcance as IInvalidadorAlcance)));
+
+    /// <summary>Un Gestor CAE con cartera del Tenant entero, que es quien ve los hilos en triaje, y lo que su alcance lee de la base.</summary>
+    private async Task<Guid> SembrarGestorConCarteraAsync(Guid conversacionId)
+    {
+        await CrearTablasAsync("AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant");
+        var linea = (await GuardadaAsync(conversacionId)).ConexionIntegracionId!.Value;
+        var gestor = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        await using var siembra = CrearContexto(_tenant);
+        var operacion = AsignacionOperacion.Raiz(_tenant, ServicioCae.Outbound, ahora.AddDays(-1), ahora);
+        siembra.AddRange(
+            ConId(Empresa.CrearComoCliente("Cliente de prueba", "B12345674", false, null, null), _clienteEmpresarialEnCartera),
+            ConId(new ConexionIntegracion("+34600000001", "Línea de prueba", proveedor: ProveedorIntegracion.WhatsApp), linea),
+            operacion,
+            AsignacionCartera.Interna(operacion, gestor, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
+        await siembra.SaveChangesAsync();
+        return gestor;
+    }
+
+    private static T ConId<T>(T entidad, Guid id) where T : Entity
+    {
+        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(entidad, id);
+        return entidad;
+    }
+
+    private sealed class GestorCaeDelTenant(Guid id, Guid tenant) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(id);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(tenant);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    /// <summary>Las tablas que no crea la base, que son solo las de los Commands.</summary>
+    private async Task CrearTablasAsync(params string[] tablas)
+    {
+        await using var contexto = CrearContexto(_tenant);
+        var guion = contexto.Database.GenerateCreateScript();
+        foreach (var tabla in tablas)
+        {
+            var inicio = guion.IndexOf($"CREATE TABLE \"{tabla}\"", StringComparison.Ordinal);
+            inicio.Should().BeGreaterThanOrEqualTo(0, $"el guion generado debe incluir la tabla {tabla}");
+            await using var orden = contexto.Database.GetDbConnection().CreateCommand();
+            orden.CommandText = guion[inicio..(guion.IndexOf("\n);", inicio, StringComparison.Ordinal) + 3)]
+                .Replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS");
+            await orden.ExecuteNonQueryAsync();
+        }
+    }
 
     /// <summary>La base de estas pruebas no crea índices. Se busca por su nombre en el modelo: es el que reconoce el Command.</summary>
     private async Task CrearIndiceDelTelefonoAsync()
@@ -248,21 +348,7 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
 
     private async Task<ConversacionDetalleDto> LeerDetalleAsync(CaeManagerDbContext circuito, Guid id)
     {
-        // Las tablas que lee el detalle y no crea la base, que son solo las de los Commands.
-        await using (var contexto = CrearContexto(_tenant))
-        {
-            var guion = contexto.Database.GenerateCreateScript();
-            foreach (var tabla in new[] { "SugerenciasVisitaCorreo", "TiposDocumento", "ClasificacionesRelevanciaCae" })
-            {
-                var inicio = guion.IndexOf($"CREATE TABLE \"{tabla}\"", StringComparison.Ordinal);
-                inicio.Should().BeGreaterThanOrEqualTo(0, $"el guion generado debe incluir la tabla {tabla}");
-                await using var orden = contexto.Database.GetDbConnection().CreateCommand();
-                orden.CommandText = guion[inicio..(guion.IndexOf("\n);", inicio, StringComparison.Ordinal) + 3)]
-                    .Replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS");
-                await orden.ExecuteNonQueryAsync();
-            }
-        }
-
+        await CrearTablasAsync("SugerenciasVisitaCorreo", "TiposDocumento", "ClasificacionesRelevanciaCae");
         var detalle = await new ObtenerConversacionPorIdQueryHandler(
                 circuito, circuito, circuito, circuito, circuito,
                 Doble.De<ILectorDocumentosLegibles>((IReadOnlyList<ResumenDocumentoLegible>)[]), circuito, circuito,

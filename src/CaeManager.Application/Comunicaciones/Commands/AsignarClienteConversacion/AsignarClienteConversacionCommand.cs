@@ -16,8 +16,9 @@ namespace CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversac
 /// Asignarlo enseña todos los mensajes del hilo a quien lo tiene en su Asignación de Cartera, así que la decisión vale para
 /// los que se vieron: <paramref name="VersionVista"/> es la <c>Version</c> del detalle que mostraba la pantalla y, si la
 /// conversación cambió después, se rechaza con el conflicto de concurrencia. No es autoridad: el acceso a la conversación y
-/// al Cliente empresarial se comprueba igual, y antes. Quien asigne sin una pantalla delante tiene que decir también sobre
-/// qué versión decide: no hay valor que se salte la comparación.
+/// al Cliente empresarial se comprueba igual, y antes. Por eso el conflicto solo lo ve quien conserva el acceso: si el cambio
+/// llevó la conversación fuera de su Asignación de Cartera, la respuesta es que no se encuentra. Quien asigne sin una pantalla
+/// delante tiene que decir también sobre qué versión decide: no hay valor que se salte la comparación.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record AsignarClienteConversacionCommand(Guid ConversacionId, Guid ClienteId, Guid VersionVista) : ICommand;
@@ -35,7 +36,7 @@ public class AsignarClienteConversacionCommandValidator : AbstractValidator<Asig
 public class AsignarClienteConversacionCommandHandler(
     IConversacionRepository conversacionRepositorio, IEmpresaRepository empresaRepositorio,
     IContactoWhatsAppRepository contactoRepositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios, ITransaccionDeComando transaccion)
     : IRequestHandler<AsignarClienteConversacionCommand, Result>
 {
     /// <summary>El índice único por Tenant y teléfono: un teléfono se resuelve contra un solo Cliente empresarial.</summary>
@@ -52,11 +53,16 @@ public class AsignarClienteConversacionCommandHandler(
             // El contacto se inserta antes de que se compare la versión de la conversación, así que este choque no dice cuál de
             // los dos casos es: otra persona asignó esta misma conversación, u otra con el mismo teléfono. Se deshizo todo; se
             // decide otra vez con el contacto ya guardado: en el primero la versión vista ya no es la de ahora y responde el
-            // conflicto, y en el segundo nada de lo que se vio ha cambiado y la asignación sigue.
+            // conflicto (o que no se encuentra, si salió de la cartera de quien asigna), y en el segundo nada de lo que se vio ha
+            // cambiado y la asignación sigue.
             descarteCambios.DescartarCambiosPendientes();
         }
 
-        return await AsignarAsync(request, cancellationToken);
+        // Decidir otra vez es también autorizar otra vez: el alcance memoizado en el primer intento daría por buena una Asignación de
+        // Cartera revocada entre los dos. La transacción empieza cada intento sin esas memorias. El primero no la usa porque no la
+        // necesita (un solo guardado, con las memorias recién descartadas por el pipeline) y porque, si falla, vacía el contexto:
+        // se perderían los cambios sin guardar del circuito que CargarActualAsync respeta.
+        return await transaccion.EjecutarAsync(ct => AsignarAsync(request, ct), cancellationToken);
     }
 
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests), que deja el índice en Data.

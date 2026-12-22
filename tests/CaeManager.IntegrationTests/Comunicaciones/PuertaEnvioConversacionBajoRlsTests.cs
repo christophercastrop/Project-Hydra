@@ -111,7 +111,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
 
         var resultado = await new AsignarClienteConversacionCommandHandler(
                 new ConversacionRepository(circuito), new EmpresaRepository(circuito), new ContactoWhatsAppRepository(circuito),
-                new AlcanceDatosServiceFalso(), guardado, circuito)
+                new AlcanceDatosServiceFalso(), guardado, circuito, new TransaccionDeComando(circuito))
             .Handle(new AsignarClienteConversacionCommand(id, _clientePropio, version), CancellationToken.None);
 
         guardado.Rechazo.Should().BeOfType<DbUpdateException>("lo para el índice, no la versión");
@@ -122,6 +122,43 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         (await propietario.Conversaciones.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == id)).ClienteId.Should().Be(queda);
         (await propietario.ContactosWhatsApp.IgnoreQueryFilters().AsNoTracking().ToListAsync())
             .Should().ContainSingle(c => c.Telefono == Telefono).Which.ClienteId.Should().Be(queda);
+    }
+
+    /// <summary>
+    /// El mismo choque con la Asignación de Cartera leída de la base. Si se revoca antes del segundo intento, lo que se resolvió
+    /// para el primero ya no autoriza.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_la_cartera_real_revocada_entre_los_dos_intentos_no_se_asigna(bool revocada)
+    {
+        var gestor = await OtorgarCarteraAsync(_tenant, _clientePropio);
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        var laOtra = await SembrarAsync(horasDesdeElEntrante: 2);
+        var version = await VersionGuardadaAsync(id);
+        await using var circuito = CrearRuntime(gestor, Roles.GestorCae);
+        var alcance = new AlcanceDatosService(
+            circuito, new CurrentUserServiceFalso(gestor, Roles.GestorCae, tenantOrigenId: _tenant), _tenantDeLaPeticion,
+            new SesionPrivilegiadaAusente());
+        var guardado = new GuardadoTrasOtraPersona(circuito, async () =>
+        {
+            await ReasignarDesdeOtroContextoAsync(laOtra);
+            if (revocada) await RevocarCarteraAsync(gestor);
+        });
+
+        var resultado = await new AsignarClienteConversacionCommandHandler(
+                new ConversacionRepository(circuito), new EmpresaRepository(circuito), new ContactoWhatsAppRepository(circuito),
+                alcance, guardado, circuito, new TransaccionDeComando(circuito, alcance))
+            .Handle(new AsignarClienteConversacionCommand(id, _clientePropio, version), CancellationToken.None);
+
+        guardado.Rechazo.Should().BeOfType<DbUpdateException>("la prueba necesita un segundo intento");
+        resultado.EsExitoso.Should().Be(!revocada);
+        if (revocada) resultado.Error.Codigo.Should().Be("Cliente.NoEncontrado");
+        (await VersionGuardadaAsync(id) == version).Should().Be(revocada, "solo se escribe si sigue teniendo la cartera");
+        await using var propietario = CrearPropietario();
+        (await propietario.ContactosWhatsApp.IgnoreQueryFilters().AsNoTracking().ToListAsync())
+            .Should().ContainSingle(c => c.Telefono == Telefono).Which.ClienteId.Should().Be(revocada ? _otroCliente : _clientePropio);
     }
 
     /// <summary>Guarda en el circuito después de que otra persona haya guardado lo suyo, solo la primera vez, y anota el rechazo.</summary>
@@ -600,7 +637,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using var otra = CrearRuntime();
         (await new AsignarClienteConversacionCommandHandler(
                 new ConversacionRepository(otra), new EmpresaRepository(otra), new ContactoWhatsAppRepository(otra),
-                new AlcanceDatosServiceFalso(), otra, otra)
+                new AlcanceDatosServiceFalso(), otra, otra, new TransaccionDeComando(otra))
             .Handle(new AsignarClienteConversacionCommand(conversacionId, _otroCliente, await VersionGuardadaAsync(conversacionId)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }

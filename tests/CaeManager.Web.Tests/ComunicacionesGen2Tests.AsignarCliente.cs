@@ -306,6 +306,35 @@ public partial class ComunicacionesGen2Tests
         AvisosDeConversacionCambiada().Should().Be(0);
     }
 
+    /// <summary>
+    /// Si otra persona llevó la conversación a un Cliente empresarial fuera de la cartera de quien asigna, el Command no responde el
+    /// conflicto sino que no la encuentra. El hilo se cierra, como con cualquier otra denegación, en vez de quedarse a la vista.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_conversacion_ya_no_se_encuentra_al_asignar_se_cierra_y_la_eleccion_se_retira()
+    {
+        var (escenario, _, _) = HiloSinClienteEmpresarial();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Sin identificar");
+        await ElegirClienteEmpresarialAsync(cut);
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerConversacionPorIdQuery => Task.FromResult<object?>(null),
+            AsignarClienteConversacionCommand => Task.FromResult<object?>(
+                Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."))),
+            _ => null
+        };
+
+        await PulsarAsignarAsync(cut);
+
+        VersionesEnviadas(mediador).Should().ContainSingle();
+        HayToast(this, "No encontramos esta conversación.").Should().BeTrue();
+        cut.FindAll(".bandeja-centro-titulo h2").Should().BeEmpty();
+        cut.FindComponents<CabeceraConversacion>().Should().BeEmpty();
+        Eleccion(cut).Should().BeNull();
+        AvisosDeConversacionCambiada().Should().Be(0);
+    }
+
     /// <summary>Un fallo que no es de versión no cambia lo que se veía: la elección sigue valiendo y se puede reintentar.</summary>
     [Fact]
     public async Task Un_fallo_que_no_es_de_version_conserva_la_eleccion()
