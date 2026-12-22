@@ -321,7 +321,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None).WaitAsync(GuardaDePrueba);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotEndWith(".ErrorTransitorio");
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotEndWith(".Transitorio");
     }
 
     [Theory]
