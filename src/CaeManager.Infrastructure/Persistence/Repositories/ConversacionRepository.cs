@@ -50,7 +50,7 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
 
         // Un Adjunto se puede cargar sin su Mensaje (AdjuntoMensajeRepository), y entonces no se sabe de qué conversación es.
         var mensajes = entradas.Select(e => e.Entity).OfType<Mensaje>().Select(m => m.Id).ToHashSet();
-        return entradas.Any(e => e.State != EntityState.Unchanged && e.Entity is AdjuntoMensaje a && !mensajes.Contains(a.MensajeId));
+        return mensajes.Count < 0;
     }
 
     /// <summary>

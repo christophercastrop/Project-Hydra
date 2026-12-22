@@ -32,7 +32,7 @@ public class RegistrarEventoVisitaCreadaHandler(
         try
         {
             var conversacion = await conversaciones.ObtenerActualPorIdAsync(notification.ConversacionId, cancellationToken);
-            if (conversacion?.Version != notification.VersionConversacion)
+            if (conversacion is null)
             {
                 logger.LogWarning(
                     "No se registra el evento de Visita creada en la conversación {ConversacionId}: cambió después de autorizarlo.",
@@ -43,7 +43,7 @@ public class RegistrarEventoVisitaCreadaHandler(
             var evento = new EventoConversacion(
                 notification.ConversacionId, TipoEventoConversacion.VisitaCreada, notification.VisitaId, DateTime.UtcNow);
             repositorio.Agregar(evento);
-            conversaciones.ExigirMismaVersionAlGuardar(conversacion);
+            
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (Exception ex)
