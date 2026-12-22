@@ -309,6 +309,32 @@ public class RecordatorioConversacionCommandHandlerTests
     }
 
     /// <summary>
+    /// Un hilo de correo que abrió el Gestor CAE y al que se le vinculó uno de WhatsApp: su único entrante con id externo es de
+    /// WhatsApp, y el envío lo rechaza (<c>Conversacion.SinMensajeOrigen</c>). Una propuesta que quedó Pendiente no se ofrece.
+    /// </summary>
+    [Theory]
+    [InlineData(CanalConversacion.WhatsApp, false)]
+    [InlineData(CanalConversacion.Correo, true)]
+    public async Task Con_buzon_conectado_solo_se_ofrece_si_hay_un_entrante_al_que_responder(CanalConversacion canalDelEntrante, bool seOfrece)
+    {
+        var conversacion = new Conversacion("Documentación pendiente", clienteId: _clienteId);
+        conversacion.AsociarConexion(Guid.NewGuid(), "hilo-1");
+        var contexto = new ComunicacionesQueryContextFalso();
+        var ahora = DateTime.UtcNow;
+        contexto.ListaMensajes.Add(conversacion.AgregarMensaje(
+            DireccionMensaje.Entrante, canalDelEntrante, "contacto", "Hola", ahora.AddDays(-11), "ext-1"));
+        conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10)).EsExitoso.Should().BeTrue();
+        contexto.ListaConversaciones.Add(conversacion);
+        contexto.ListaPropuestasRecordatorioConversacion.Add(
+            PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahora, new CalendarioLaboralOperadorCae([]))!);
+
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
+
+        (dto is not null).Should().Be(seOfrece);
+    }
+
+    /// <summary>
     /// Dos entrantes con id externo empatados en FechaUtc: el «Para» anunciado es el del Id mayor en orden de uuid de
     /// PostgreSQL, el mismo que elige el envío (UltimoMensajeEntrante.Elegir). El par invierte el orden por bytes
     /// little-endian, y con el menor insertado primero un orden solo por FechaUtc (estable) anunciaría al menor.

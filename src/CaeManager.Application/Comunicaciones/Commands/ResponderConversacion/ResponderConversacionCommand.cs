@@ -179,10 +179,9 @@ public class ResponderConversacionCommandHandler(
             return Result.Fallo<(Mensaje, string?)>(ErroresBuzonSinVerificar.Crear());
 
         // Solo entrantes de correo: el hilo puede tener también los de una conversación de WhatsApp que se vinculó a él, y su
-        // identificador no es de Graph. El mismo filtro que RecordatoriosPropuestosPendientes.AQuienResponderia.
+        // identificador no es de Graph. Es la definición con la que se propone el recordatorio y se anuncia su «Para».
         // Desempate por Id con el orden de uuid de PostgreSQL: la vista de propuestas resuelve el «Para» en la base de datos.
-        var ultimoMensajeEntrante = UltimoMensajeEntrante.Elegir(conversacion.Mensajes
-            .Where(m => m.Direccion == DireccionMensaje.Entrante && m.Canal == CanalConversacion.Correo && m.MensajeExternoId is not null));
+        var ultimoMensajeEntrante = UltimoMensajeEntrante.Elegir(conversacion.Mensajes.AsQueryable().AQuienResponderia());
         if (ultimoMensajeEntrante is null)
             return Result.Fallo<(Mensaje, string?)>(Error.Crear(
                 "Conversacion.SinMensajeOrigen", "No hay ningún mensaje entrante al que responder en este hilo."));

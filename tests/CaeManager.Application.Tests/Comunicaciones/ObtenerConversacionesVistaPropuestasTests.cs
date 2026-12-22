@@ -140,6 +140,28 @@ public class ObtenerConversacionesVistaPropuestasTests
         recuento.Elementos.Select(c => c.Id).Should().Equal([escenario.ConPropuestaPendiente]);
     }
 
+    /// <summary>
+    /// Con buzón conectado, el recordatorio solo puede salir si hay un entrante de correo al que responder: si el único con id
+    /// externo es de WhatsApp vinculado, la propuesta Pendiente no se lista ni se cuenta.
+    /// </summary>
+    [Theory]
+    [InlineData(CanalConversacion.WhatsApp, 0)]
+    [InlineData(CanalConversacion.Correo, 1)]
+    public async Task Con_buzon_conectado_la_vista_solo_lista_las_que_tienen_a_quien_responder(CanalConversacion canalDelEntrante, int esperadas)
+    {
+        var escenario = new Escenario();
+        var conversacion = escenario.Comunicaciones.ListaConversaciones.Single(c => c.Id == escenario.ConPropuestaPendiente);
+        conversacion.AsociarConexion(Guid.NewGuid(), "hilo-1");
+        escenario.Comunicaciones.ListaMensajes.RemoveAll(m => m.ConversacionId == conversacion.Id);
+        escenario.Comunicaciones.ListaMensajes.Add(new Mensaje(
+            conversacion.Id, DireccionMensaje.Entrante, canalDelEntrante, "contacto", "Hola", Ahora.AddDays(-11), "ext-1"));
+
+        var vista = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true));
+
+        vista.TotalElementos.Should().Be(esperadas);
+        vista.Elementos.Should().HaveCount(esperadas);
+    }
+
     [Fact]
     public async Task Con_dos_entrantes_del_mismo_instante_el_destinatario_desempata_por_Id_como_la_fila_del_hilo()
     {

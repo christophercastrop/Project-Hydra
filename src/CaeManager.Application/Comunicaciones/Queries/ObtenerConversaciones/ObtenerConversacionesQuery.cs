@@ -211,7 +211,7 @@ public class ObtenerConversacionesQueryHandler(
         if (request.SoloConRecordatorioPropuesto)
         {
             var conPropuesta = comunicacionesContext.PropuestasRecordatorioConversacion
-                .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones)
+                .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones, comunicacionesContext.Mensajes)
                 .Select(p => p.ConversacionId);
             consulta = consulta.Where(c => conPropuesta.Contains(c.Id));
         }

@@ -19,7 +19,8 @@ public record RecordatorioPropuestoDto(Guid PropuestaId, DateTime EsperaDesdeUtc
 /// <summary>
 /// La propuesta de recordatorio Pendiente de una conversación, si sigue vigente (ver
 /// <see cref="PropuestaRecordatorioConversacion"/>). Una propuesta cuya espera ya terminó no se devuelve aunque el proceso
-/// de fondo todavía no la haya descartado: el Gestor CAE nunca ve un recordatorio que ya no toca.
+/// de fondo todavía no la haya descartado, ni la de un hilo en el que no hay a quién responder: el Gestor CAE nunca ve un
+/// recordatorio que ya no toca o que no podría enviar.
 /// Mismo alcance que el propio hilo (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>); fuera de
 /// alcance devuelve <c>null</c>, igual que sin propuesta, para no delatar si la hay.
 /// </summary>
@@ -45,7 +46,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
 
         // La definición de «pendiente y vigente» es la de la vista «Propuestas» de la bandeja (RecordatoriosPropuestosPendientes).
         var propuesta = await comunicacionesContext.PropuestasRecordatorioConversacion
-            .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones)
+            .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones, comunicacionesContext.Mensajes)
             .Where(p => p.ConversacionId == request.ConversacionId)
             .Select(p => new RecordatorioPropuestoDto(p.Id, p.EsperaDesdeUtc, p.PropuestaEnUtc, null))
             .FirstOrDefaultAsync(cancellationToken);
