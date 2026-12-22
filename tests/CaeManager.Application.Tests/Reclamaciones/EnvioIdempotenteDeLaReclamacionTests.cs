@@ -189,7 +189,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
     /// <summary>
     /// La reclamación pudo guardarse, y entonces repetirla sería otra reclamación y otro correo: el mensaje dice que no se sabe y
-    /// manda antes al historial. Si a la ventana del reintento no le queda margen, no invita a repetirla de ningún modo.
+    /// manda al historial actualizado, sin invitar a repetirla. Si a la ventana del reintento no le queda margen, tampoco aunque
+    /// no aparezca.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -206,7 +207,25 @@ public class EnvioIdempotenteDeLaReclamacionTests
         var resultado = await Enviar(entorno, [Contacto]);
 
         entorno.Correo.Entregados.Should().Equal([Contacto], "control: el reintento reanudó el mismo registro previo");
-        NoSabeSiQuedoRegistrada(resultado, invita: !sinMargen);
+        NoSabeSiQuedoRegistrada(resultado, sinMargen);
+    }
+
+    /// <summary>
+    /// La reclamación se confirmó, se perdió la respuesta y la comprobación también falló. Seguir una invitación a repetirla
+    /// mandaría otro correo: el registro previo ya está cerrado y no lo reanuda nadie.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_reclamacion_quedo_guardada_y_no_se_puede_comprobar_no_se_invita_a_repetirla()
+    {
+        var entorno = Construir();
+        entorno.Base.FallarYaGuardado.Add(3); // 1 previo, 2 entrega, 3 reclamación
+        entorno.Base.AlFallarElGuardado = () => entorno.Base.FallaAlLeerElRegistro = _ => true;
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle("control: la reclamación consta");
+        entorno.Base.EnviosGuardados.Should().ContainSingle().Which.EstaRegistrado.Should().BeTrue("control: repetirla sería otro envío");
+        NoSabeSiQuedoRegistrada(resultado, sinMargen: false);
     }
 
     [Theory]
@@ -224,7 +243,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         var resultado = await Enviar(entorno, [Contacto]);
 
-        NoSabeSiQuedoRegistrada(resultado, invita: true);
+        NoSabeSiQuedoRegistrada(resultado, sinMargen: false);
     }
 
     /// <summary>
@@ -250,7 +269,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
         var resultado = await Enviar(entorno, [Contacto, Prl]);
 
         if (sinPoderComprobar)
-            NoSabeSiQuedoRegistrada(resultado, invita: true);
+            NoSabeSiQuedoRegistrada(resultado, sinMargen: false);
         else
             PideQueNoSeRepita(resultado);
         resultado.Error.Mensaje.Should().EndWith($"No la hemos enviado a {Prl}.").And.NotContain(Contacto);
@@ -380,16 +399,14 @@ public class EnvioIdempotenteDeLaReclamacionTests
             .And.NotContainEquivalentOf("vuelve a enviarla");
     }
 
-    private static void NoSabeSiQuedoRegistrada(Result resultado, bool invita)
+    private static void NoSabeSiQuedoRegistrada(Result resultado, bool sinMargen)
     {
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
         resultado.Error.Mensaje.Should().Contain("ya ha salido").And.Contain("no hemos podido comprobar si quedó registrada")
-            .And.Contain("Revisa el historial de reclamaciones");
-        if (invita)
-            resultado.Error.Mensaje.Should().Contain("si aparece, no la repitas").And.Contain("vuelve a enviarla antes de que pase una hora");
-        else
-            resultado.Error.Mensaje.Should().Contain("no vuelvas a enviarla").And.NotContainEquivalentOf("vuelve a enviarla");
+            .And.Contain("Actualiza la página y búscala en el historial de reclamaciones", "la lista que ya estaba en pantalla no la enseña")
+            .And.Contain(sinMargen ? "no la repitas aunque no aparezca" : "mientras no lo hayas comprobado, no la repitas")
+            .And.NotContainEquivalentOf("vuelve a enviarla");
     }
 
     [Fact]
@@ -699,9 +716,11 @@ public class EnvioIdempotenteDeLaReclamacionTests
                 _enviosGuardados[envio.Id] = Copiar(envio);
             ReclamacionesGuardadas.AddRange(_reclamacionesPorGuardar);
             _reclamacionesPorGuardar.Clear();
-            return FallarYaGuardado.Contains(_guardados)
-                ? Task.FromException<int>(new TimeoutException("La base no respondió a tiempo."))
-                : Task.FromResult(1);
+            if (!FallarYaGuardado.Contains(_guardados))
+                return Task.FromResult(1);
+
+            AlFallarElGuardado?.Invoke();
+            return Task.FromException<int>(new TimeoutException("La base no respondió a tiempo."));
         }
 
         public void DescartarCambiosPendientes()
