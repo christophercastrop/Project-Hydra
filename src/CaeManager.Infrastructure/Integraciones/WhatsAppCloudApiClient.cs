@@ -289,10 +289,7 @@ public class WhatsAppCloudApiClient(
     {
         try
         {
-            ReadOnlyMemory<byte> cuerpo = await contenido.LeerConPlazoAsync(MaximoBytesDeEnvioAceptado, _reloj, cancellationToken);
-            // Analizado como bytes, JsonDocument no admite el preámbulo UTF-8.
-            if (cuerpo.Span.StartsWith(Encoding.UTF8.Preamble))
-                cuerpo = cuerpo[Encoding.UTF8.Preamble.Length..];
+            var cuerpo = await contenido.LeerConPlazoAsync(MaximoBytesDeEnvioAceptado, _reloj, cancellationToken);
             using var documento = JsonDocument.Parse(cuerpo);
             return documento.RootElement.ValueKind == JsonValueKind.Object &&
                    documento.RootElement.TryGetProperty("messages", out var mensajes) &&
@@ -302,16 +299,12 @@ public class WhatsAppCloudApiClient(
                    mensajes[0].TryGetProperty("id", out var id) &&
                    id.ValueKind == JsonValueKind.String &&
                    id.GetString() is { Length: <= Mensaje.LongitudMaximaMensajeExternoId } wamid &&
-                   !string.IsNullOrWhiteSpace(wamid) &&
-                   // PostgreSQL no guarda el carácter nulo: el Mensaje fallaría con el envío ya hecho.
-                   !wamid.Contains('\0')
+                   !string.IsNullOrWhiteSpace(wamid)
                 ? wamid
                 : null;
         }
-        // InvalidOperationException: un texto que no es UTF-8 o UTF-16 válido. Una cancelación que no pidió quien llama
-        // tampoco convierte en fallo un envío que Meta ya aceptó.
+        // InvalidOperationException: un texto que no es UTF-8 o UTF-16 válido.
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException
-                                   || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested
                                    || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             return null;
@@ -332,8 +325,7 @@ public class WhatsAppCloudApiClient(
                 return (CodigoMeta(error, "code"), CodigoMeta(error, "error_subcode"),
                     TokenMeta(error, "type"), TokenMeta(error, "fbtrace_id"));
         }
-        // InvalidOperationException: un texto con un escape que no es UTF-16 válido.
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (JsonException)
         {
             // Una respuesta de un proxy puede no ser JSON. En ese caso basta con el estado HTTP.
         }
