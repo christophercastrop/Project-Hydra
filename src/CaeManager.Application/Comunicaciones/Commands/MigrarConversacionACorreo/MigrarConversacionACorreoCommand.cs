@@ -48,6 +48,11 @@ public class MigrarConversacionACorreoCommandValidator : AbstractValidator<Migra
     }
 }
 
+/// <summary>
+/// Quién puede, que la ventana de WhatsApp haya cerrado y el Cliente empresarial con el que se elige el buzón los decide
+/// <see cref="PuertaEnvioConversacion"/> con lo guardado, al empezar y otra vez justo antes de llamar a Graph. Esa segunda
+/// vez comprueba también que el buzón elegido siga siendo de ese Cliente empresarial o general, y no uno personal.
+/// </summary>
 public class MigrarConversacionACorreoCommandHandler(
     IConversacionRepository conversacionRepositorio,
     IComunicacionesQueryContext comunicaciones,
@@ -59,22 +64,18 @@ public class MigrarConversacionACorreoCommandHandler(
     IResolucionParticipanteConversacionService resolucionParticipante,
     IUnitOfWork unitOfWork,
     IRegistroExportacionService registroSalida,
+    MemoriasDeAutorizacion memorias,
     ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
     public async Task<Result> Handle(MigrarConversacionACorreoCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await conversacionRepositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
-
-        if (conversacion.Canal != CanalConversacion.WhatsApp)
-            return Result.Fallo(Error.Crear(
-                "Conversacion.CanalIncorrecto", "Solo una conversación de WhatsApp puede migrar a correo."));
-
-        if (conversacion.VentanaServicioAbierta(DateTime.UtcNow))
-            return Result.Fallo(Error.Crear(
-                "Conversacion.VentanaAbierta", "La ventana de WhatsApp sigue abierta — responde por ese canal."));
+        var puerta = await PuertaEnvioConversacion.AbrirAsync(
+            conversacionRepositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.MigracionACorreo,
+            cancellationToken);
+        if (puerta.EsFallido)
+            return Result.Fallo(puerta.Error);
+        var conversacion = puerta.Valor;
 
         var bloqueo = await comunicaciones.ComprobarEnvioAsync(conversacion.Id, request.CuerpoHtml, cancellationToken);
         if (bloqueo.EsFallido)
@@ -112,7 +113,7 @@ public class MigrarConversacionACorreoCommandHandler(
                 "Conversacion.SinBuzonConectado",
                 "No hay ningún buzón de correo conectado — conéctalo en Integraciones antes de continuar por email."));
 
-        var conexion = await conexionRepositorio.ObtenerPorIdAsync(conexionId.Value, cancellationToken);
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId.Value, cancellationToken);
         if (conexion is null)
             return Result.Fallo(Error.Crear(
                 "Conversacion.SinBuzonConectado", "No hay ningún buzón de correo conectado."));
@@ -128,17 +129,27 @@ public class MigrarConversacionACorreoCommandHandler(
         if (tokenResultado.EsFallido)
             return Result.Fallo(tokenResultado.Error);
 
-        // Puerta justo antes de enviar: se relee de la base, la instancia cargada antes puede estar obsoleta.
-        if (!await conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, cancellationToken))
-            return Result.Fallo(ErroresBuzonSinVerificar.Crear());
+        // Puerta justo antes de enviar: la conversación y el buzón se releen de la base, lo cargado antes puede estar obsoleto.
+        Error? motivo = null;
+        async Task<bool> PuedeSalirAsync(CancellationToken ct)
+        {
+            var comprobacion = await PuertaEnvioConversacion.ComprobarAntesDeEnviarAsync(
+                conversacionRepositorio, conexionRepositorio, alcanceDatos, memorias, conversacion, conexion.Id,
+                ViaEnvioConversacion.MigracionACorreo, recordatorio: null, ct);
+            motivo = comprobacion.EsFallido ? comprobacion.Error : null;
+            return comprobacion.EsExitoso;
+        }
+
+        if (!await PuedeSalirAsync(cancellationToken))
+            return Result.Fallo(motivo!);
 
         // La misma puerta otra vez entre crear el borrador y enviarlo: son dos llamadas a Graph.
         var envioResultado = await graphClient.EnviarNuevoMensajeAsync(
             tokenResultado.Valor, BuzonGraph.De(conexion), [request.EmailDestino], conversacion.Asunto, request.CuerpoHtml,
-            adjuntos: null, ct => conexionRepositorio.SigueOperativaVerificadaAsync(conexion.Id, DateTime.UtcNow, ct), cancellationToken,
+            adjuntos: null, PuedeSalirAsync, cancellationToken,
             contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega);
         if (envioResultado.EsFallido)
-            return Result.Fallo(envioResultado.Error);
+            return Result.Fallo(motivo ?? envioResultado.Error);
         // El correo ya salió: si el guardado falla después, este es el rastro de su origen.
         OrigenContenidoEnvio.TrazarEnvioAceptado(
             (ILogger?)logger ?? NullLogger.Instance, "Microsoft 365", conversacion.Id, envioResultado.Valor.MensajeExternoId, sugerencia);

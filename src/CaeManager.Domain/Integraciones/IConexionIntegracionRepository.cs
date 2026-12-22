@@ -21,6 +21,12 @@ public interface IConexionIntegracionRepository
     Task<bool> SigueOperativaVerificadaAsync(Guid id, DateTime ahoraUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// De quién es el buzón o la línea según lo guardado, sin fiarse de la instancia cargada: es lo que decide quién puede
+    /// enviar por él. null si la conexión no existe.
+    /// </summary>
+    Task<AnclaGuardadaConexion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Las conexiones del Tenant actual (filtro de Tenant y RLS) con una
     /// <see cref="ConexionIntegracion.MarcaHuecoPorRegistrarDesdeUtc"/> puesta, para que el ciclo diario las repare.
     /// </summary>
@@ -35,3 +41,9 @@ public interface IConexionIntegracionRepository
 
     void Agregar(ConexionIntegracion conexion);
 }
+
+/// <summary>
+/// El Cliente empresarial al que está dedicada una conexión (null: general del Tenant) y el usuario dueño si es un buzón
+/// personal, tal como están guardados.
+/// </summary>
+public sealed record AnclaGuardadaConexion(Guid? ClienteEmpresarialId, Guid? GestorPropietarioId);

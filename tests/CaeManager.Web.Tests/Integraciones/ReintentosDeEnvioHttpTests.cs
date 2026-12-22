@@ -1,0 +1,249 @@
+using System.Net;
+using System.Text;
+using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Integraciones;
+using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Integraciones;
+using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
+using Polly.Timeout;
+using Xunit;
+
+namespace CaeManager.Web.Tests.Integraciones;
+
+/// <summary>
+/// Cuenta las peticiones que salen de los clientes de Microsoft Graph y WhatsApp tal como los registra
+/// <c>AddInfrastructure</c>: un envío no se repite si el proveedor pudo aceptarlo. Solo se sustituyen el
+/// manejador de red y las esperas.
+/// </summary>
+public class ReintentosDeEnvioHttpTests
+{
+    private const string Token = "token-de-prueba";
+    private static readonly BuzonGraph Buzon = new("buzon@ejemplo.test", EsCompartido: false);
+
+    public enum Envio { RespuestaGraph, BorradorGraph, EnvioDeBorradorGraph, TextoWhatsApp }
+
+    [Theory]
+    [InlineData(Envio.RespuestaGraph, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(Envio.RespuestaGraph, HttpStatusCode.RequestTimeout)]
+    [InlineData(Envio.BorradorGraph, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(Envio.EnvioDeBorradorGraph, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(Envio.EnvioDeBorradorGraph, HttpStatusCode.GatewayTimeout)]
+    [InlineData(Envio.TextoWhatsApp, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(Envio.TextoWhatsApp, HttpStatusCode.InternalServerError)]
+    public async Task Un_envio_con_respuesta_ambigua_sale_una_sola_vez(Envio envio, HttpStatusCode estado)
+    {
+        var red = new Red((peticion, _, _) => Task.FromResult(EsElEnvio(envio, peticion)
+            ? new HttpResponseMessage(estado)
+            : Correcta(peticion)));
+        await using var servicios = Componer(red);
+
+        var exito = await EnviarAsync(servicios, envio);
+
+        exito.Should().BeFalse();
+        red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(Envio.RespuestaGraph)]
+    [InlineData(Envio.EnvioDeBorradorGraph)]
+    [InlineData(Envio.TextoWhatsApp)]
+    public async Task Un_envio_sin_respuesta_a_tiempo_sale_una_sola_vez(Envio envio)
+    {
+        var red = new Red(async (peticion, _, cancelacion) =>
+        {
+            if (EsElEnvio(envio, peticion))
+                await Task.Delay(Timeout.Infinite, cancelacion);
+            return Correcta(peticion);
+        });
+        await using var servicios = Componer(red, timeoutPorIntento: TimeSpan.FromSeconds(1));
+
+        var enviar = () => EnviarAsync(servicios, envio);
+
+        await enviar.Should().ThrowAsync<TimeoutRejectedException>();
+        red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(Envio.RespuestaGraph)]
+    [InlineData(Envio.TextoWhatsApp)]
+    public async Task Un_envio_cuya_conexion_se_corta_sin_saber_donde_sale_una_sola_vez(Envio envio)
+    {
+        var red = new Red((_, _, _) => throw new HttpRequestException(HttpRequestError.ResponseEnded));
+        await using var servicios = Componer(red);
+
+        var exito = await EnviarAsync(servicios, envio);
+
+        exito.Should().BeFalse();
+        red.Peticiones.Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(Envio.RespuestaGraph, null)]
+    [InlineData(Envio.TextoWhatsApp, null)]
+    [InlineData(Envio.RespuestaGraph, HttpRequestError.ConnectionError)]
+    [InlineData(Envio.TextoWhatsApp, HttpRequestError.ConnectionError)]
+    [InlineData(Envio.RespuestaGraph, HttpRequestError.NameResolutionError)]
+    [InlineData(Envio.RespuestaGraph, HttpRequestError.SecureConnectionError)]
+    public async Task Un_envio_que_el_proveedor_no_llego_a_procesar_se_reintenta(Envio envio, HttpRequestError? falloPrevio)
+    {
+        var red = new Red((peticion, numero, _) =>
+        {
+            if (numero > 1)
+                return Task.FromResult(Correcta(peticion));
+            if (falloPrevio is { } fallo)
+                throw new HttpRequestException(fallo);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        });
+        await using var servicios = Componer(red);
+
+        var exito = await EnviarAsync(servicios, envio);
+
+        exito.Should().BeTrue();
+        red.Peticiones.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Una_lectura_de_Graph_con_503_se_reintenta()
+    {
+        var red = new Red((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        await using var servicios = Componer(red);
+
+        await servicios.GetRequiredService<Microsoft365GraphClient>().ObtenerBuzonEmailAsync(Token, CancellationToken.None);
+
+        red.Peticiones.Should().HaveCount(3).And.OnlyContain(p => p.Metodo == HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task Una_lectura_de_WhatsApp_con_503_se_reintenta()
+    {
+        var red = new Red((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        await using var servicios = Componer(red);
+
+        await servicios.GetRequiredService<IWhatsAppCloudApiClient>().DescargarMediaAsync(Token, "media-1", CancellationToken.None);
+
+        red.Peticiones.Should().HaveCount(3).And.OnlyContain(p => p.Metodo == HttpMethod.Get);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renovar_o_eliminar_una_suscripcion_conserva_su_reintento(bool renovar)
+    {
+        var red = new Red((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        }));
+        await using var servicios = Componer(red);
+        var graph = servicios.GetRequiredService<Microsoft365GraphClient>();
+
+        if (renovar)
+            await graph.RenovarSuscripcionAsync(Token, "suscripcion-1", CancellationToken.None);
+        else
+            await graph.EliminarSuscripcionAsync(Token, "suscripcion-1", CancellationToken.None);
+
+        red.Peticiones.Should().HaveCount(3)
+            .And.OnlyContain(p => p.Metodo == (renovar ? HttpMethod.Patch : HttpMethod.Delete));
+    }
+
+    [Fact]
+    public async Task El_canje_de_tokens_conserva_su_reintento()
+    {
+        var red = new Red((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        await using var servicios = Componer(red);
+
+        await servicios.GetRequiredService<Microsoft365GraphClient>().RefrescarTokensAsync("refresco", CancellationToken.None);
+
+        red.Peticiones.Should().HaveCount(3).And.OnlyContain(p => p.Metodo == HttpMethod.Post);
+    }
+
+    private static async Task<bool> EnviarAsync(IServiceProvider servicios, Envio envio)
+    {
+        var graph = servicios.GetRequiredService<Microsoft365GraphClient>();
+        return envio switch
+        {
+            Envio.RespuestaGraph => (await graph.EnviarRespuestaAsync(
+                Token, Buzon, "origen", "cuerpo", null, CancellationToken.None)).EsExitoso,
+            Envio.BorradorGraph or Envio.EnvioDeBorradorGraph => (await graph.EnviarNuevoMensajeAsync(
+                Token, Buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null,
+                _ => Task.FromResult(true), CancellationToken.None)).EsExitoso,
+            _ => (await servicios.GetRequiredService<IWhatsAppCloudApiClient>().EnviarTextoAsync(
+                Token, "linea-1", "+34600000000", "texto", CancellationToken.None)).EsExitoso,
+        };
+    }
+
+    private static bool EsElEnvio(Envio envio, (HttpMethod Metodo, string Ruta) peticion) =>
+        peticion.Metodo == HttpMethod.Post && envio switch
+        {
+            Envio.RespuestaGraph => peticion.Ruta.EndsWith("/reply", StringComparison.Ordinal),
+            Envio.BorradorGraph => peticion.Ruta.EndsWith("/me/messages", StringComparison.Ordinal),
+            Envio.EnvioDeBorradorGraph => peticion.Ruta.EndsWith("/send", StringComparison.Ordinal),
+            _ => peticion.Ruta.EndsWith("/linea-1/messages", StringComparison.Ordinal),
+        };
+
+    private static HttpResponseMessage Correcta((HttpMethod Metodo, string Ruta) peticion) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                peticion.Ruta.EndsWith("/linea-1/messages", StringComparison.Ordinal)
+                    ? """{"messages":[{"id":"wamid-1"}]}"""
+                    : """{"id":"borrador-1","conversationId":"hilo-1"}""",
+                Encoding.UTF8, "application/json"),
+        };
+
+    private static ServiceProvider Componer(Red red, TimeSpan? timeoutPorIntento = null)
+    {
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:CaeManagerDb"] = "Host=localhost;Database=no_se_conecta;Username=x;Password=x",
+            ["ConnectionStrings:CaeManagerDbRuntime"] = "Host=localhost;Database=no_se_conecta;Username=x;Password=x",
+            ["DataProtection:PermitirClavesSinCifrar"] = "true",
+        }).Build();
+
+        var servicios = new ServiceCollection();
+        servicios.AddSingleton<IConfiguration>(configuracion);
+        servicios.AddApplication();
+        servicios.AddInfrastructure(configuracion, new EntornoDeProduccion());
+
+        // Los nombres son los que AddHttpClient<T> da a cada cliente tipado.
+        foreach (var nombre in new[] { nameof(Microsoft365GraphClient), nameof(IWhatsAppCloudApiClient) })
+            servicios.AddHttpClient(nombre).ConfigurePrimaryHttpMessageHandler(() => red);
+
+        servicios.ConfigureAll<HttpStandardResilienceOptions>(opciones =>
+        {
+            opciones.Retry.Delay = TimeSpan.Zero;
+            if (timeoutPorIntento is { } limite)
+                opciones.AttemptTimeout.Timeout = limite;
+        });
+
+        return servicios.BuildServiceProvider();
+    }
+
+    private sealed class Red(
+        Func<(HttpMethod Metodo, string Ruta), int, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        public List<(HttpMethod Metodo, string Ruta)> Peticiones { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var peticion = (request.Method, request.RequestUri!.AbsolutePath);
+            Peticiones.Add(peticion);
+            return responder(peticion, Peticiones.Count, cancellationToken);
+        }
+
+        // La factoría libera su manejador primario; este es de la prueba y no tiene nada que liberar.
+        protected override void Dispose(bool disposing) { }
+    }
+
+    private sealed class EntornoDeProduccion : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "CaeManager.Web";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+}

@@ -377,6 +377,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // contratarle el Producto Contratado. No escribe en Tenants.
         ("Comercial.ContratarLineaInboundCommandHandler", "ITenantsQueryContext"),
         ("Comunicaciones.ActualizarDocumentoDesdeAdjuntoCommandHandler", "IDocumentosQueryContext"),
+        // Aprobar y descartar guardan antes de enviar: la puerta comprueba ya ahí, con lo guardado, de qué Cliente
+        // empresarial es el buzón, como los demás handlers de envío. Solo lee.
+        ("Comunicaciones.AprobarRecordatorioConversacionCommandHandler", "IConexionIntegracionRepository"),
         // Rellena variables con los sujetos y la visita del hilo; solo lee otras features.
         ("Comunicaciones.RellenoMacroRespuesta", "ICentrosQueryContext"),
         ("Comunicaciones.RellenoMacroRespuesta", "IEmpresasQueryContext"),

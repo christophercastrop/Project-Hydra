@@ -23,20 +23,16 @@ public class VisibilidadDeConversacionConLasAnclasDeLaBaseTests
     private static readonly HashSet<string> Decisiones = ["ConversacionVisibleAsync", "AdjuntoAlcanzableAsync"];
 
     /// <summary>
-    /// Lo que queda. Solo puede encoger. Los cuatro envíos los corrige la puerta única de envío; los siete Commands siguientes
-    /// esperan a ella porque comparten ficheros. El motor elige candidatas ya filtradas en SQL por el Cliente empresarial guardado.
+    /// Lo que queda. Solo puede encoger. Los siete Commands están por corregir: deciden con la entidad que cargan para
+    /// modificarla. El motor elige candidatas ya filtradas en SQL por el Cliente empresarial guardado.
     /// </summary>
     private static readonly string[] Pendientes =
     [
-        "Comunicaciones/Commands/AprobarRecordatorioConversacion/AprobarRecordatorioConversacionCommand.cs = 1",
         "Comunicaciones/Commands/AsignarClienteConversacion/AsignarClienteConversacionCommand.cs = 1",
         "Comunicaciones/Commands/AsignarEjecutivoConversacion/AsignarEjecutivoConversacionCommand.cs = 1",
         "Comunicaciones/Commands/CambiarEstadoConversacion/CambiarEstadoConversacionCommand.cs = 1",
         "Comunicaciones/Commands/CambiarPrioridadConversacion/CambiarPrioridadConversacionCommand.cs = 1",
         "Comunicaciones/Commands/DescartarRecordatorioConversacion/DescartarRecordatorioConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/MigrarConversacionACorreo/MigrarConversacionACorreoCommand.cs = 1",
-        "Comunicaciones/Commands/ResponderConversacion/ResponderConversacionCommand.cs = 1",
-        "Comunicaciones/Commands/ResponderConversacionWhatsApp/ResponderConversacionWhatsAppCommand.cs = 1",
         "Comunicaciones/Commands/RestaurarRecordatorioConversacion/RestaurarRecordatorioConversacionCommand.cs = 1",
         "Comunicaciones/Commands/VincularConversacion/VincularConversacionCommand.cs = 2",
         "Comunicaciones/Matching/IMotorCoincidenciaConversacionesService.cs = 1"

@@ -23,6 +23,12 @@ public class ConexionIntegracionRepository(CaeManagerDbContext dbContext) : ICon
             && ConexionIntegracion.EsOperativaVerificada(estado.Estado, estado.Proveedor, estado.IdentidadVerificadaUtc, ahoraUtc);
     }
 
+    public Task<AnclaGuardadaConexion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.ConexionesIntegracion.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new AnclaGuardadaConexion(c.ClienteId, c.GestorPropietarioId))
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Guid>> ObtenerIdsConMarcaHuecoPorRegistrarAsync(CancellationToken cancellationToken = default) =>
         await dbContext.ConexionesIntegracion.AsNoTracking()
             .Where(c => c.MarcaHuecoPorRegistrarDesdeUtc != null)

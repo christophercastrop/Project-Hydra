@@ -124,7 +124,7 @@ public class ResponderConversacionUltimoEntranteTests
             repositorio, new ComunicacionesQueryContextFalso(), conexionRepositorio, new AlcanceDatosServiceFalso(), graphClient,
             new AccesoGraphService(credencialRepositorio, graphClient), new FileStorageServiceFalso(),
             Options.Create(new ComunicacionesRemitenteOptions()), new UnitOfWorkFalso(),
-            NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new DescarteCambiosPendientesFalso());
+            NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear());
 
         var resultado = await handler.Handle(
             new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>"), CancellationToken.None);
