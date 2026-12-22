@@ -22,7 +22,8 @@ namespace CaeManager.Application.Integraciones;
 /// El acuse que ya salió lo registra <see cref="RegistroAcuseEnviado"/>, que ante un choque relee la conversación y repite
 /// el registro, nunca el envío. Tanto ese registro como un fallo de aquí pueden soltar todo el contexto, y con él las
 /// conversaciones y conexiones de los acuses siguientes: uno suyo saldría sin quedar registrado. Por eso desde el segundo
-/// cada acuse vuelve a cargar las suyas, en el mismo Tenant propietario. El que no se puede recargar no sale.
+/// cada acuse vuelve a cargar las suyas, en el mismo Tenant propietario. El que no se puede recargar no sale. Solo se
+/// abandona el resto del lote si no se puede soltar lo que dejó a medias uno que falló.
 /// </para>
 ///
 /// <para>
@@ -37,7 +38,6 @@ public class AcuseAutomaticoBuzonService(
     AccesoGraphService accesoGraph,
     IRegistroExportacionService registroSalida,
     IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios,
     IActorAuditoria actorAuditoria,
     RegistroAcuseEnviado registroAcuse,
     ILogger<AcuseAutomaticoBuzonService> logger)
@@ -78,8 +78,14 @@ public class AcuseAutomaticoBuzonService(
                     "Falló el acuse de la conversación {ConversacionId} ({TipoExcepcion}): si ya había salido, queda sin registrar.",
                     acuse.Conversacion.Id, ex.GetType().Name);
 
-                // Lo que quedara a medias saldría en el guardado del acuse siguiente.
-                descarteCambios.DescartarCambiosPendientes();
+                // Lo que quedara a medias saldría en el guardado del acuse siguiente. Si no se puede soltar, el contexto no
+                // sirve para nada más: un acuse del resto del lote saldría sin quedar registrado.
+                if (!registroAcuse.SoltarPendiente())
+                {
+                    logger.LogError(
+                        "Quedan sin enviar {Acuses} acuses del lote: no se pudo soltar lo pendiente del anterior.", pendientes.Count - i - 1);
+                    return;
+                }
             }
         }
     }

@@ -74,7 +74,7 @@ public class AcusesDelLoteTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 
     private AcuseAutomaticoBuzonService Servicio(CaeManagerDbContext circuito) => new(
         new ConversacionRepository(circuito), new ConexionIntegracionRepository(circuito), _graph,
-        new AccesoGraphService(new CredencialIntegracionRepository(circuito), _graph), new SinRegistroDeSalida(), circuito, circuito,
+        new AccesoGraphService(new CredencialIntegracionRepository(circuito), _graph), new SinRegistroDeSalida(), circuito,
         new SinActor(),
         new RegistroAcuseEnviado(new ConversacionRepository(circuito), circuito, circuito, circuito, new SinActor(),
             new TenantActualAmbiental { TenantId = _tenant }, NullLogger<RegistroAcuseEnviado>.Instance),

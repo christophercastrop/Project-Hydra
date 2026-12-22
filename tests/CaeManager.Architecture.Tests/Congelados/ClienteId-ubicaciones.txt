@@ -464,6 +464,7 @@ src/CaeManager.Infrastructure/Persistence/Repositories/CentroRepository.cs :: cl
 src/CaeManager.Infrastructure/Persistence/Repositories/ConexionIntegracionRepository.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Persistence/Repositories/ConfiguracionIaDocumentoClienteRepository.cs :: ClienteId = 3
 src/CaeManager.Infrastructure/Persistence/Repositories/ConfiguracionIaDocumentoClienteRepository.cs :: clienteId = 6
+src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.BloqueoDelTitular.cs :: ClienteId = 2
 src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.cs :: ClienteId = 2
 src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.cs :: clienteId = 2
 src/CaeManager.Infrastructure/Persistence/Repositories/DelegacionTenantRepository.cs :: TenantClienteId = 1

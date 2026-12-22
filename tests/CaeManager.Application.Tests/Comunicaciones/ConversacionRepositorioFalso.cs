@@ -98,10 +98,19 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public void ExigirMismaVersionAlGuardar(Conversacion conversacion) => ConVersionExigida.Add(conversacion.Id);
 
+    /// <summary>Conversaciones cuya versión se pidió comparar y renovar al guardar.</summary>
+    public List<Guid> ConVersionRenovada { get; } = [];
+
+    public void RenovarVersionAlGuardar(Conversacion conversacion) => ConVersionRenovada.Add(conversacion.Id);
+
     /// <summary>Conversaciones de las que se pidió guardar solo lo añadido, sin comparar su versión.</summary>
     public List<Guid> SoloConLoAnadido { get; } = [];
 
     public void GuardarSoloLoAnadido(Conversacion conversacion) => SoloConLoAnadido.Add(conversacion.Id);
+
+    public Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Conversaciones.Any(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId
+            && c.EmpresaId == conversacion.EmpresaId && c.Estado != EstadoConversacion.Cerrada));
 
     /// <summary>Fechas a las que se pidió adelantar la del último mensaje.</summary>
     public List<DateTime> FechasAdelantadas { get; } = [];

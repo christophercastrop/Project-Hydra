@@ -37,10 +37,11 @@ public class AcuseAutomaticoBuzonServiceTests
         _conexiones.Agregar(_conexion);
     }
 
-    private AcuseAutomaticoBuzonService Servicio(RegistroExportacionFalso? registro = null, IUnitOfWork? unitOfWork = null) =>
+    private AcuseAutomaticoBuzonService Servicio(
+        RegistroExportacionFalso? registro = null, IUnitOfWork? unitOfWork = null, DescarteCambiosPendientesFalso? descarte = null) =>
         new(_conversaciones, _conexiones, _graph, new AccesoGraphService(_credenciales, _graph), registro ?? new RegistroExportacionFalso(),
-            unitOfWork ?? _unitOfWork, _descarte, new ActorAuditoriaFijoFalso(),
-            new RegistroAcuseEnviado(_conversaciones, new ComunicacionesQueryContextFalso(), unitOfWork ?? _unitOfWork, _descarte,
+            unitOfWork ?? _unitOfWork, new ActorAuditoriaFijoFalso(),
+            new RegistroAcuseEnviado(_conversaciones, new ComunicacionesQueryContextFalso(), unitOfWork ?? _unitOfWork, descarte ?? _descarte,
                 new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), NullLogger<RegistroAcuseEnviado>.Instance), _log);
 
     private AcusePendiente Pendiente(string mensajeExternoId = "msg-1", string hilo = "hilo-1", string remitente = Destinatario)
@@ -212,6 +213,33 @@ public class AcuseAutomaticoBuzonServiceTests
         _graph.VecesEnviado.Should().Be(2, "uno por hilo");
         lote.Should().AllSatisfy(a => MensajeDelAcuse(a).EsAutomatico.Should().BeTrue());
         _descarte.VecesDescartado.Should().Be(1);
+    }
+
+    /// <summary>Lo que dejó a medias el primero saldría en el guardado del segundo, o su acuse saldría sin quedar registrado.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_un_acuse_que_falla_el_siguiente_solo_sale_si_se_suelta_lo_pendiente(bool seSuelta)
+    {
+        AcusePendiente[] lote = [Pendiente(), Pendiente("msg-2", "hilo-2", "otra@ejemplo.test")];
+        var descarte = new DescarteCambiosPendientesFalso(_conversaciones) { Liberado = !seSuelta };
+        var guardados = 0;
+        var unitOfWork = new UnitOfWorkConAviso(() => { if (++guardados == 1) throw new InvalidOperationException("base no disponible"); });
+
+        await Servicio(unitOfWork: unitOfWork, descarte: descarte).EnviarAsync(lote, CancellationToken.None);
+
+        descarte.VecesDescartado.Should().Be(1);
+        _graph.VecesEnviado.Should().Be(seSuelta ? 1 : 0, "el primero falla antes de salir");
+        _log.Entradas.Count(e => e.Texto.Contains("Quedan sin enviar 1 acuses")).Should().Be(seSuelta ? 0 : 1);
+    }
+
+    private sealed class UnitOfWorkConAviso(Action alGuardar) : IUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            alGuardar();
+            return Task.FromResult(0);
+        }
     }
 
     private sealed class UnitOfWorkQueFallaAlSegundoGuardado(Exception? fallo = null) : IUnitOfWork

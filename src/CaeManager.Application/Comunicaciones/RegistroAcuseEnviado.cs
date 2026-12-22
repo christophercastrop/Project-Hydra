@@ -30,4 +30,8 @@ public class RegistroAcuseEnviado(
                 return Task.CompletedTask;
             });
     }
+
+    /// <summary>Suelta lo que dejó a medias un acuse que falló, sin lanzar nunca.</summary>
+    /// <returns>Con false el contexto no se puede seguir usando: ver <see cref="DescarteTrasEnviar.DescartarTrasEnviar"/>.</returns>
+    public bool SoltarPendiente() => descarteCambios.DescartarTrasEnviar(logger);
 }
