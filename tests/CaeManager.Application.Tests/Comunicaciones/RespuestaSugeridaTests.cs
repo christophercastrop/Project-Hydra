@@ -782,6 +782,10 @@ public class RespuestaSugeridaTests
         var servicios = new ServiceCollection();
         servicios.AddLogging();
         servicios.AddApplication();
+        // Solo queda el behavior que se prueba: los demás piden servicios de otros módulos.
+        foreach (var otro in servicios.Where(d => d.ServiceType.Name == typeof(MediatR.IPipelineBehavior<,>).Name
+                     && d.ImplementationType != typeof(InvalidacionAlcanceBehavior<,>)).ToList())
+            servicios.Remove(otro);
         servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
         servicios.AddSingleton<IRespuestaSugeridaRepository>(_respuestas);
         servicios.AddSingleton<IAlcanceDatosService>(alcance);
