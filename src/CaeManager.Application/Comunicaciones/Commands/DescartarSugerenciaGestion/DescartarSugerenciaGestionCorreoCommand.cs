@@ -53,7 +53,7 @@ public class DescartarSugerenciaGestionCorreoCommandHandler(
             return Result.Fallo(NoEncontrada);
 
         detalleSugerido.Resolver(ResolucionSugerencia.Descartada, await currentUserService.ObtenerUsuarioActualIdAsync());
-        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
+        
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

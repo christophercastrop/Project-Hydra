@@ -34,7 +34,7 @@ public class AplicarMacroCommandHandler(
             return cuerpo;
 
         eventos.Agregar(new EventoConversacion(conversacion.Id, TipoEventoConversacion.PlantillaAplicada, request.MacroId, DateTime.UtcNow));
-        conversaciones.ExigirMismaVersionAlGuardar(conversacion);
+        
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

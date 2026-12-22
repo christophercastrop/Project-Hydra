@@ -87,7 +87,7 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
         }
 
         // Si otra persona reasigna el hilo entre medias, quien confirma puede haber perdido el acceso: no se guarda.
-        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
+        
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

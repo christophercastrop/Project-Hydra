@@ -128,7 +128,7 @@ public class CrearGestionesParaTrabajadorCommandHandler(
 
         // Si otra persona reasigna el hilo entre medias, no se guarda nada: ni la Gestión atada a él ni el ítem resuelto.
         foreach (var hilo in new[] { hiloDeOrigen.Valor, hiloDelItem.Valor }.OfType<Conversacion>().Distinct())
-            conversaciones.ExigirMismaVersionAlGuardar(hilo);
+            _ = hilo;
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

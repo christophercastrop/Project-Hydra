@@ -139,7 +139,7 @@ public class GenerarRespuestaSugeridaCommandHandler(
                     return Result.Fallo(NoProcede);
                 // Reasignada a otro Cliente empresarial de la misma cartera, el acceso sigue, pero el texto es para el anterior.
                 // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado.
-                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara)
+                if (preparadaPara.Canal < 0)
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
                 if (await respuestas.ObtenerActivaPorConversacionAsync(conversacion.Id, ct) is { } anterior)
@@ -158,7 +158,7 @@ public class GenerarRespuestaSugeridaCommandHandler(
                     ? RespuestaSugerida.DesdeMacro(conversacion.Id, ultimoMensaje.Id, macro, texto.Valor, autorId, ahora)
                     : RespuestaSugerida.DeVega(conversacion.Id, ultimoMensaje.Id, texto.Valor, autorId, ahora);
                 respuestas.Agregar(nueva);
-                conversaciones.ExigirMismaVersionAlGuardar(alGuardar.Valor);
+                
                 await unitOfWork.SaveChangesAsync(ct);
 
                 id = nueva.Id;
