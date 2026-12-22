@@ -10,7 +10,7 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropu
 public record ObtenerRecordatorioPropuestoConversacionQuery(Guid ConversacionId) : IRequest<RecordatorioPropuestoDto?>;
 
 /// <param name="Destinatario">
-/// A quién sale si se aprueba: el remitente del último mensaje entrante con id externo (FechaUtc descendente y, a igual
+/// A quién sale si se aprueba: el remitente del último mensaje entrante de correo con id externo (FechaUtc descendente y, a igual
 /// FechaUtc, Id descendente con el orden de uuid de PostgreSQL), el mismo al que responde
 /// <see cref="Commands.ResponderConversacion.ResponderConversacionCommandHandler"/>. Nulo si no hay ninguno.
 /// </param>
@@ -19,7 +19,8 @@ public record RecordatorioPropuestoDto(Guid PropuestaId, DateTime EsperaDesdeUtc
 /// <summary>
 /// La propuesta de recordatorio Pendiente de una conversación, si sigue vigente (ver
 /// <see cref="PropuestaRecordatorioConversacion"/>). Una propuesta cuya espera ya terminó no se devuelve aunque el proceso
-/// de fondo todavía no la haya descartado: el Gestor CAE nunca ve un recordatorio que ya no toca.
+/// de fondo todavía no la haya descartado, ni la de un hilo en el que no hay a quién responder: el Gestor CAE nunca ve un
+/// recordatorio que ya no toca o que no podría enviar.
 /// Mismo alcance que el propio hilo (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>); fuera de
 /// alcance devuelve <c>null</c>, igual que sin propuesta, para no delatar si la hay.
 /// </summary>
@@ -45,7 +46,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
 
         // La definición de «pendiente y vigente» es la de la vista «Propuestas» de la bandeja (RecordatoriosPropuestosPendientes).
         var propuesta = await comunicacionesContext.PropuestasRecordatorioConversacion
-            .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones)
+            .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones, comunicacionesContext.Mensajes)
             .Where(p => p.ConversacionId == request.ConversacionId)
             .Select(p => new RecordatorioPropuestoDto(p.Id, p.EsperaDesdeUtc, p.PropuestaEnUtc, null))
             .FirstOrDefaultAsync(cancellationToken);
@@ -53,7 +54,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
             return null;
 
         // Mismo filtro que el envío (ResponderConversacionCommandHandler.EnviarPorGraphAsync): responde al último entrante
-        // con id externo, así que el «Para» que ve el Gestor CAE es el de verdad.
+        // de correo con id externo, así que el «Para» que ve el Gestor CAE es el de verdad.
         var destinatario = await comunicacionesContext.Mensajes
             .AQuienResponderia()
             .Where(m => m.ConversacionId == request.ConversacionId)

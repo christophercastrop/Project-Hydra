@@ -11,14 +11,16 @@ namespace CaeManager.Application.Common;
 /// que no hace falta una lista de los Commands que cambian el alcance: invalidar de más solo cuesta
 /// recalcular; invalidar de menos deja una visión obsoleta, que es el fallo que corrige. La invoca también
 /// <c>BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync</c> al abrir su instantánea de lectura, para que los
-/// conjuntos de cartera se calculen dentro de ella y no vengan memoizados de un momento anterior; y, por la misma
+/// conjuntos de cartera se calculen dentro de ella y no vengan memoizados de un momento anterior;
+/// <see cref="Comunicaciones.LecturaConVisibilidad"/>, al entrar y al salir de cada intento de su lectura; y, por la misma
 /// razón, los escritores de la regla A-1 que vuelven a comprobar la Asignación de Cartera bajo el candado de
 /// <c>ISerializacionAltasAcreditacionEmpresa</c> (RestaurarDocumento, RestaurarCentro,
 /// EliminarDocumentacionRequeridaCentro, EstablecerDocumentacionRequeridaCentro, EstablecerGestionCaeCentro,
 /// CrearCanalGestion, CrearDocumento, RenovarDocumento, EditarTipoDocumento, CrearAsignacion, CrearAsignaciones,
 /// ReactivarAsignacion, GenerarDocumentoIndividual y CrearVisita con AsignarYCrearGestiones, que lo hace en
 /// AltaDeVisitaConAsignaciones; EjecutarImportacion sigue pendiente, issue #2118), para no
-/// decidir con el alcance de antes de esperarlo. Y <c>CrearTipoDocumento</c>, que vuelve a comprobar el rol antes de guardar. Solo la
+/// decidir con el alcance de antes de esperarlo. Y <c>CrearTipoDocumento</c>, que vuelve a comprobar el rol antes de guardar. Y <see cref="MemoriasDeAutorizacion"/>,
+/// con las que los envíos de Comunicaciones vuelven a autorizar justo antes de llamar al proveedor. Solo la
 /// memoización de esta instancia: no toca el ámbito de Tenant, la cartera ni la autorización.
 /// </summary>
 public interface IInvalidadorAlcance

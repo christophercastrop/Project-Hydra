@@ -38,10 +38,12 @@ public record SugerenciaVisitaDetalleDto(
 /// <paramref name="Id"/> identifica el ítem. Un mensaje puede tener varios. <paramref name="Resumen"/> y
 /// <paramref name="Confianza"/> son del mensaje completo y se repiten en cada ítem que le pertenece.
 /// El resumen es genérico si algún Trabajador del grupo queda fuera del ámbito efectivo.
+/// <paramref name="EsRepeticionSinConfirmar"/> marca el ítem que repite un pendiente ya reclamado y que nadie ha confirmado
+/// como importante: en un mensaje mixto, o con el ítem nuevo fuera de la cartera, el agregado del mensaje no lo dice.
 /// </summary>
 public record SugerenciaGestionDetalleDto(
     Guid Id, Guid? TrabajadorId, string? TrabajadorNombre, Guid? TipoDocumentoId, string? TipoDocumentoNombre, string Resumen,
-    int Confianza, int ConfianzaTrabajador, int ConfianzaTipoDocumento);
+    int Confianza, int ConfianzaTrabajador, int ConfianzaTipoDocumento, bool EsRepeticionSinConfirmar = false);
 
 /// <summary>
 /// <paramref name="MotivoRuido"/>/<paramref name="RuidoConfirmadoManualmente"/> vienen de
@@ -59,7 +61,15 @@ public record MensajeDetalleDto(
     IReadOnlyList<AdjuntoDetalleDto> Adjuntos, SugerenciaVisitaDetalleDto? SugerenciaVisita,
     IReadOnlyList<SugerenciaGestionDetalleDto> SugerenciasGestion, EstadoEntregaMensaje? EstadoEntrega = null, string? ErrorEntrega = null,
     MotivoRuidoMensaje MotivoRuido = MotivoRuidoMensaje.Ninguno, bool RuidoConfirmadoManualmente = false,
-    bool TieneSoloRepeticionesPendientes = false, bool EsAutomatico = false);
+    bool TieneSoloRepeticionesPendientes = false, bool EsAutomatico = false)
+{
+    /// <summary>
+    /// Regla efectiva de ruido de Comunicaciones: clasificado como ruido o con solo repeticiones pendientes, y sin que
+    /// nadie haya confirmado que sí importa. La usan el hilo y «Qué hay que hacer».
+    /// </summary>
+    public bool EsRuidoSinConfirmar =>
+        (MotivoRuido != MotivoRuidoMensaje.Ninguno || TieneSoloRepeticionesPendientes) && !RuidoConfirmadoManualmente;
+}
 
 /// <summary>El correo y el rol proceden del hilo. La referencia a Centro o Trabajador exige alcance de lectura,
 /// y la referencia a Empresa o Subcontrata exige alcance de gestión.</summary>
@@ -103,7 +113,7 @@ public record DocumentoCitadoDetalleDto(
     NivelConfianzaDocumentoCitado Nivel);
 
 /// <summary>Una Visita creada desde el hilo, sin cancelar y de un Centro visible para quien consulta.</summary>
-public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin);
+public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, Guid CentroId);
 
 /// <param name="EstadoDesdeUtc">Desde cuándo está el hilo en <paramref name="Estado"/>: con él se dice desde cuándo se espera.</param>
 /// <param name="Visitas">Por fecha de entrada. Vacía para el Tenant solo Inbound (D6=a), al que no se le proyectan Visitas.</param>
@@ -191,9 +201,12 @@ public class ObtenerConversacionPorIdQueryHandler(
         var cartera = new CarteraEnMemoria(alcanceDatos);
         // Se materializa antes de proyectar al DTO porque el saneado corre en
         // memoria: no hay forma de traducir el sanitizador a SQL.
+        // El Id desempata dos mensajes de la misma fecha, como en el resto de Comunicaciones: el último de esta lista es el
+        // último del hilo (lo usa «Qué hay que hacer»).
         var mensajesCrudos = await comunicacionesContext.Mensajes
             .Where(m => m.ConversacionId == request.Id)
             .OrderBy(m => m.FechaUtc)
+            .ThenBy(m => m.Id)
             .Select(m => new { m.Id, m.Direccion, m.Canal, m.Remitente, m.CuerpoHtml, m.FechaUtc, m.EstadoEntrega, m.ErrorEntrega, m.EsAutomatico })
             .ToListAsync(cancellationToken);
 
@@ -238,7 +251,9 @@ public class ObtenerConversacionPorIdQueryHandler(
             .ToListAsync(cancellationToken);
 
         var sugerenciaGestionIds = sugerenciasGestionPendientes.Select(s => s.Id).ToList();
+        // Sin seguimiento: si el circuito ya tiene el ítem rastreado, EF devolvería su Resuelta anterior y no la de la base.
         var detalles = await comunicacionesContext.DetallesSugerenciaGestionCorreo
+            .AsNoTracking()
             .Where(d => sugerenciaGestionIds.Contains(d.SugerenciaGestionCorreoId))
             .ToListAsync(cancellationToken);
 
@@ -265,6 +280,14 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Select(t => new { t.Id, t.Nombre })
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
 
+        var detallesPendientes = detalles.Where(d => !d.Resuelta).ToList();
+        var detalleIdsPendientes = detallesPendientes.Select(d => d.Id).ToList();
+        var detalleIdsRepeticion = (await comunicacionesContext.ClasificacionesRuidoDetalleGestion
+            .Where(c => detalleIdsPendientes.Contains(c.DetalleSugerenciaGestionCorreoId) && !c.ConfirmadaManualmente)
+            .Select(c => c.DetalleSugerenciaGestionCorreoId)
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         var sugerenciasGestionPorMensaje = sugerenciasGestionPendientes
             .Join(detallesVisiblesPendientes, s => s.Id, d => d.SugerenciaGestionCorreoId, (s, d) => new { Sugerencia = s, Detalle = d })
             .GroupBy(x => x.Sugerencia.MensajeId)
@@ -276,7 +299,8 @@ public class ObtenerConversacionPorIdQueryHandler(
                         x.Detalle.TrabajadorId, x.Detalle.TrabajadorId is not null ? nombresTrabajador.GetValueOrDefault(x.Detalle.TrabajadorId.Value) : null,
                         x.Detalle.TipoDocumentoId, x.Detalle.TipoDocumentoId is not null ? nombresTipoDocumento.GetValueOrDefault(x.Detalle.TipoDocumentoId.Value) : null,
                         sugerenciasConResumenRestringido.Contains(x.Sugerencia.Id) ? "Sugerencia de gestión pendiente." : x.Sugerencia.Resumen,
-                        x.Sugerencia.Confianza, x.Detalle.ConfianzaTrabajador, x.Detalle.ConfianzaTipoDocumento))
+                        x.Sugerencia.Confianza, x.Detalle.ConfianzaTrabajador, x.Detalle.ConfianzaTipoDocumento,
+                        detalleIdsRepeticion.Contains(x.Detalle.Id)))
                     .ToList());
 
         var mensajeIds = mensajesCrudos.Select(m => m.Id).ToList();
@@ -285,14 +309,6 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Where(c => mensajeIds.Contains(c.MensajeId))
             .Select(c => new { c.MensajeId, c.Motivo, c.ConfirmadaManualmente })
             .ToDictionaryAsync(c => c.MensajeId, cancellationToken);
-
-        var detallesPendientes = detalles.Where(d => !d.Resuelta).ToList();
-        var detalleIdsPendientes = detallesPendientes.Select(d => d.Id).ToList();
-        var detalleIdsRepeticion = (await comunicacionesContext.ClasificacionesRuidoDetalleGestion
-            .Where(c => detalleIdsPendientes.Contains(c.DetalleSugerenciaGestionCorreoId) && !c.ConfirmadaManualmente)
-            .Select(c => c.DetalleSugerenciaGestionCorreoId)
-            .ToListAsync(cancellationToken))
-            .ToHashSet();
 
         var soloRepeticionesPorMensaje = sugerenciasGestionPendientes
             .Join(detallesPendientes, s => s.Id, d => d.SugerenciaGestionCorreoId, (s, d) => new { s.MensajeId, DetalleId = d.Id })
@@ -537,7 +553,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var visitasDelHilo = visitas.Values
             .Where(v => !v.EstaCancelada && nombresCentroVisita.ContainsKey(v.CentroId))
             .OrderBy(v => v.FechaInicio).ThenBy(v => v.Id)
-            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentroVisita[v.CentroId], v.FechaInicio, v.FechaFin))
+            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentroVisita[v.CentroId], v.FechaInicio, v.FechaFin, v.CentroId))
             .ToList();
 
         var eventos = eventosCrudos.Select(e =>

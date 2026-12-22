@@ -1,15 +1,28 @@
 namespace CaeManager.Application.Common;
 
 /// <summary>
-/// Una memoización de lectura del layout que <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> descarta
+/// Una memoización de lectura del ámbito que <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> descarta
 /// antes y después de cada Command. La composición registra cada <see cref="MemoPorContexto{TValor}"/> también con
-/// esta interfaz, apuntando a la misma instancia Scoped.
+/// esta interfaz, apuntando a la misma instancia Scoped. Las Queries que deciden la visibilidad dentro de una instantánea
+/// las descartan también (<see cref="Comunicaciones.LecturaConVisibilidad"/>), salvo las <see cref="IMemoDePresentacion"/>.
 /// </summary>
 public interface IMemoPorContexto
 {
     /// <summary>Descarta todas las entradas del ámbito.</summary>
     void Invalidar();
 }
+
+/// <summary>
+/// Una <see cref="IMemoPorContexto"/> cuyo valor solo decide qué se pinta: ni autoriza ni entra en ningún cálculo que
+/// autorice. Un Command la descarta igual que a las demás; una Query (<see cref="Comunicaciones.LecturaConVisibilidad"/>) no,
+/// porque descartarla obligaría a volver a leer el marco de la pantalla en cada consulta sin cambiar ninguna decisión.
+///
+/// <para>
+/// Se declara la excepción y no la regla: una memo nueva sin esta marca se descarta. <c>MemosDePresentacionTests</c>
+/// congela quién la lleva.
+/// </para>
+/// </summary>
+public interface IMemoDePresentacion : IMemoPorContexto;
 
 /// <summary>Constantes comunes a todos los <see cref="MemoPorContexto{TValor}"/>.</summary>
 public static class MemoPorContexto

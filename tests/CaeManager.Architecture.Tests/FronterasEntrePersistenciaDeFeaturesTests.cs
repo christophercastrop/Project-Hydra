@@ -377,6 +377,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // contratarle el Producto Contratado. No escribe en Tenants.
         ("Comercial.ContratarLineaInboundCommandHandler", "ITenantsQueryContext"),
         ("Comunicaciones.ActualizarDocumentoDesdeAdjuntoCommandHandler", "IDocumentosQueryContext"),
+        // Aprobar y descartar guardan antes de enviar: la puerta comprueba ya ahí, con lo guardado, de qué Cliente
+        // empresarial es el buzón, como los demás handlers de envío. Solo lee.
+        ("Comunicaciones.AprobarRecordatorioConversacionCommandHandler", "IConexionIntegracionRepository"),
         // Rellena variables con los sujetos y la visita del hilo; solo lee otras features.
         ("Comunicaciones.RellenoMacroRespuesta", "ICentrosQueryContext"),
         ("Comunicaciones.RellenoMacroRespuesta", "IEmpresasQueryContext"),
@@ -440,6 +443,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IIntegracionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "IOperacionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionesUnificadasQueryHandler", "ITenantsQueryContext"),
+        // «Qué hay que hacer» (GD-21) lee el mensaje de origen de una Gestión que el listado de Gestiones ya ha dado por
+        // visible: el listado no lo proyecta, porque quien ve la Gestión puede no poder abrir su conversación. Solo lectura.
+        ("Comunicaciones.ObtenerQueHayQueHacerQueryHandler", "IGestionesQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "ICentrosQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "IClientesQueryContext"),
         ("Comunicaciones.ObtenerConversacionPorIdQueryHandler", "IDocumentosQueryContext"),

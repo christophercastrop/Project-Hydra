@@ -4,6 +4,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Soporte;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
@@ -16,7 +17,8 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 public class EnviarMensajeNuevoCommandHandlerTests
 {
     private static (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
-        ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null)
+        ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
+        IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null)
     {
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
         conexionRepositorio.Agregar(conexion);
@@ -31,8 +33,9 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
 
         var handler = new EnviarMensajeNuevoCommandHandler(
-            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso());
+            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
+            new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso());
 
         return (handler, conversaciones, graphClient);
     }
@@ -55,6 +58,199 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var mensaje = conversacion.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Saliente && m.CuerpoHtml == "<p>Hola</p>").Which;
         mensaje.MensajeExternoId.Should().Be("msg-ext-falso-123");
         conversacion.Participantes.Should().ContainSingle(p => p.Email == "contacto@cliente.com" && p.Rol == RolParticipante.Para);
+    }
+
+    /// <summary>
+    /// El alcance real se memoriza durante la petición: revocar la Asignación de Cartera con el envío ya empezado solo se ve si
+    /// la puerta descarta lo memorizado. La revocación cae al registrar la salida, lo último antes de la puerta, y el
+    /// invalidador del bloqueo de sugerencias es inerte para que solo pueda descartarlo ella.
+    /// </summary>
+    [Fact]
+    public async Task Si_se_revoca_la_cartera_con_el_alcance_ya_memorizado_no_sale()
+    {
+        var clienteId = Guid.NewGuid();
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE", clienteId).Verificada();
+        var alcance = new AlcanceMemoizadoConRegistro(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteId]));
+        var visiblesAlRegistrar = new List<Guid>();
+        var registro = new RegistroExportacionFalso
+        {
+            AlRegistrar = () =>
+            {
+                alcance.Actual = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []);
+                visiblesAlRegistrar.AddRange(alcance.ObtenerClienteIdsVisiblesAsync().GetAwaiter().GetResult()!);
+            }
+        };
+        var (handler, conversaciones, graphClient) = CrearHandler(
+            conexion, alcance: alcance, memorias: MemoriasDePrueba.Crear(alcance), registroSalida: registro);
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        visiblesAlRegistrar.Should().Equal([clienteId], "control del instrumento: ya revocada, el alcance sigue respondiendo lo memorizado");
+        resultado.Error.Codigo.Should().Be("ConexionIntegracion.NoEncontrada");
+        graphClient.VecesEnviado.Should().Be(0);
+        conversaciones.Conversaciones.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// El proveedor agrupa el mensaje en un hilo que el circuito tenía cargado con el titular de antes: el titular se compara
+    /// con lo guardado, y el mensaje no se suma a la conversación de otro Cliente empresarial.
+    /// </summary>
+    [Fact]
+    public async Task El_titular_del_hilo_existente_se_compara_con_lo_guardado_y_no_con_lo_cargado()
+    {
+        var clienteId = Guid.NewGuid();
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE", clienteId).Verificada();
+        var (handler, conversaciones, _) = CrearHandler(conexion);
+        var cargada = new Conversacion("Bienvenida", clienteId: clienteId);
+        cargada.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        var guardada = new Conversacion("Bienvenida", clienteId: Guid.NewGuid());
+        guardada.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        conversaciones.DejarDesfasada(cargada, guardada);
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.HiloDeOtroTitular");
+        guardada.Mensajes.Should().BeEmpty();
+        cargada.Mensajes.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Otra persona cierra el hilo entre buscarlo y releerlo, con el correo ya enviado: el mensaje va a la continuación o, si aún
+    /// no hay, a una conversación nueva enlazada; nunca al historial cerrado.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_cierran_el_hilo_mientras_se_relee_el_mensaje_no_se_escribe_en_el_cerrado(bool conContinuacion)
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        var (handler, conversaciones, _) = CrearHandler(conexion);
+        var cerrada = new Conversacion("Bienvenida");
+        cerrada.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        conversaciones.Agregar(cerrada);
+        Conversacion? continuacion = null;
+        conversaciones.AlReleer = _ =>
+        {
+            if (cerrada.Estado == EstadoConversacion.Cerrada)
+                return;
+            cerrada.CambiarEstado(EstadoConversacion.Cerrada);
+            if (conContinuacion)
+                conversaciones.Agregar(continuacion = Conversacion.ContinuarCorreo(cerrada, "Bienvenida"));
+        };
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        cerrada.Mensajes.Should().BeEmpty();
+        var destino = conversaciones.Conversaciones.Should().ContainSingle(c => c.Id != cerrada.Id).Subject;
+        resultado.Valor.Should().Be(destino.Id);
+        destino.Mensajes.Should().ContainSingle();
+        destino.ConversacionAnteriorId.Should().Be(cerrada.Id);
+        if (conContinuacion)
+            destino.Should().BeSameAs(continuacion);
+    }
+
+    /// <summary>El caso inverso: reabren el hilo cerrado entre buscarlo y releerlo, y el mensaje se suma a él.</summary>
+    [Fact]
+    public async Task Si_reabren_el_hilo_cerrado_mientras_se_relee_el_mensaje_se_suma_a_el()
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        var (handler, conversaciones, _) = CrearHandler(conexion);
+        var reabierta = new Conversacion("Bienvenida");
+        reabierta.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        reabierta.CambiarEstado(EstadoConversacion.Cerrada);
+        conversaciones.Agregar(reabierta);
+        conversaciones.AlReleer = _ => reabierta.CambiarEstado(EstadoConversacion.Abierta);
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        conversaciones.Conversaciones.Should().ContainSingle();
+        reabierta.Mensajes.Should().ContainSingle();
+    }
+
+    /// <summary>El Cliente empresarial del buzón decide quién escribe por él: vale el guardado, no el que el circuito tenía.</summary>
+    [Fact]
+    public async Task El_buzon_se_autoriza_con_lo_guardado_y_no_con_la_instancia_cargada()
+    {
+        var clientePropio = Guid.NewGuid();
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE", clientePropio).Verificada();
+        ConexionIntegracionRepositorioFalso repositorio = null!;
+        var (handler, _, graphClient) = CrearHandler(conexion, configurarRepositorio: r => repositorio = r,
+            alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clientePropio]));
+        repositorio.SimularRastreo = true;
+        await repositorio.ObtenerPorIdAsync(conexion.Id);
+        repositorio.CambiarDuenoEnBase(conexion.Id, Guid.NewGuid());
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ConexionIntegracion.NoEncontrada");
+        graphClient.VecesEnviado.Should().Be(0);
+        repositorio.VecesLeidaAncla.Should().Be(0, "se rechaza al empezar, no en la última puerta");
+    }
+
+    /// <summary>
+    /// La Asignación de Cartera de quien escribe se retira con el mensaje a punto de salir: antes de llamar a Graph
+    /// (lectura 1) o entre crear el borrador y enviarlo (lectura 2). El buzón es general, así que solo lo ve la cartera.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1, 0, "Cliente.NoEncontrado")]
+    [InlineData(true, 2, 1, "Cliente.NoEncontrado")]
+    [InlineData(false, 1, 0, "Empresa.NoEncontrada")]
+    [InlineData(false, 2, 1, "Empresa.NoEncontrada")]
+    public async Task Si_se_retira_la_cartera_del_destino_antes_de_enviar_no_sale(bool aCliente, int lectura, int borradores, string codigo)
+    {
+        var destino = Guid.NewGuid();
+        List<Guid> cartera = [destino];
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        var (handler, conversaciones, graphClient) = CrearHandler(
+            conexion, configurarRepositorio: r => r.AlLeerAncla = n => { if (n == lectura) cartera.Clear(); },
+            alcance: new AlcanceDatosServiceFalso(
+                tieneAccesoTotal: false, clienteIdsVisibles: aCliente ? cartera : [], empresaIdsVisibles: aCliente ? [] : cartera));
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>",
+                ClienteId: aCliente ? destino : null, EmpresaId: aCliente ? null : destino), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        graphClient.VecesEnviado.Should().Be(0);
+        graphClient.BorradoresNoEnviados.Should().Be(borradores);
+        conversaciones.Conversaciones.Should().BeEmpty();
+    }
+
+    /// <summary>Con acceso a todo, el hilo se habría anclado al Cliente empresarial que el buzón tenía al empezar.</summary>
+    [Fact]
+    public async Task Si_el_buzon_cambia_de_Cliente_empresarial_antes_de_enviar_no_sale()
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE", Guid.NewGuid()).Verificada();
+        var (handler, conversaciones, graphClient) = CrearHandler(
+            conexion, configurarRepositorio: r => r.AlLeerAncla = _ => r.CambiarDuenoEnBase(conexion.Id, Guid.NewGuid()));
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.BuzonCambioAntesDeEnviar");
+        graphClient.VecesEnviado.Should().Be(0);
+        conversaciones.Conversaciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_Tenant_pasa_a_ser_solo_Inbound_antes_de_enviar_no_sale_sin_Empresa_contratista()
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        var (handler, _, graphClient) = CrearHandler(conexion, memorias: MemoriasDePrueba.Crear(cierraPorSoloInbound: () => true));
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.SinEmpresaContratista");
+        graphClient.VecesEnviado.Should().Be(0);
     }
 
     /// <summary>
@@ -132,7 +328,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var graphClient = new Microsoft365GraphClientFalso();
         var conversaciones = new ConversacionRepositorioFalso();
         var handler = new EnviarMensajeNuevoCommandHandler(
-            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), graphClient,
+            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient),
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso());
 
@@ -227,7 +423,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
 
         var handler = new EnviarMensajeNuevoCommandHandler(
-            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), graphClient, accesoGraph,
+            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso());
 
         // 1. Enviar mensaje saliente
@@ -360,7 +556,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var conversaciones = new ConversacionRepositorioFalso();
 
         var handler = new EnviarMensajeNuevoCommandHandler(
-            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), graphClient, accesoGraph,
+            conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso());
 
         var resultado = await handler.Handle(

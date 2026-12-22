@@ -114,6 +114,54 @@ public class PropuestaRecordatoriosConversacionBajoRlsTests
     }
 
     /// <summary>
+    /// Con buzón conectado, el envío sale como respuesta al último entrante de correo. Un hilo que abrió el Gestor CAE y cuyo
+    /// único entrante con id externo es de una conversación de WhatsApp vinculada no tiene a qué responder: proponer allí deja
+    /// una tarjeta imposible de aprobar. El mismo hilo con un entrante de correo sí se propone.
+    /// </summary>
+    [Fact]
+    public async Task Con_buzon_conectado_solo_propone_si_hay_un_entrante_de_correo_al_que_responder()
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: ConPlazos);
+        var ahora = DateTime.UtcNow;
+        var tenant = new Tenant("Tenant propietario con buzón conectado");
+        Conversacion soloWhatsApp, conCorreo;
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()))
+        {
+            propietarioBd.Tenants.Add(tenant);
+            await propietarioBd.SaveChangesAsync();
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                soloWhatsApp = SembrarConEntrante(CanalConversacion.WhatsApp, ahora.AddDays(-10));
+                conCorreo = SembrarConEntrante(CanalConversacion.Correo, ahora.AddDays(-10));
+                propietarioBd.Conversaciones.AddRange(soloWhatsApp, conCorreo);
+                await propietarioBd.SaveChangesAsync();
+            }
+        }
+
+        await new PropuestaRecordatoriosConversacionHostedService(
+                arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), new LiderSiempre(), _registro)
+            .ProcesarAsync(ahora, CancellationToken.None);
+        _registro.Errores.Should().BeEmpty();
+
+        await using var verificacion = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+        (await verificacion.PropuestasRecordatorioConversacion.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.ConversacionId == soloWhatsApp.Id || p.ConversacionId == conCorreo.Id)
+                .Select(p => p.ConversacionId).ToListAsync())
+            .Should().Equal(conCorreo.Id);
+    }
+
+    /// <summary>Un hilo de correo con buzón conectado y un solo entrante, del canal indicado, anterior a la espera.</summary>
+    private static Conversacion SembrarConEntrante(CanalConversacion canalDelEntrante, DateTime esperaDesdeUtc)
+    {
+        var conversacion = new Conversacion($"Hilo con un entrante de {canalDelEntrante}");
+        conversacion.AsociarConexion(Guid.NewGuid(), $"hilo-{canalDelEntrante}");
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, canalDelEntrante, "contacto", "<p>Hola</p>",
+            esperaDesdeUtc.AddDays(-1), $"ext-{canalDelEntrante}");
+        conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, esperaDesdeUtc).EsExitoso.Should().BeTrue();
+        return conversacion;
+    }
+
+    /// <summary>
     /// La FK compuesta (ConversacionId, TenantId) impide colgar una propuesta del Tenant A de una conversación del Tenant B,
     /// y la RLS no deja ver a un Tenant las propuestas de otro. Se exige el código de violación de FK (23503) y no una
     /// excepción cualquiera.

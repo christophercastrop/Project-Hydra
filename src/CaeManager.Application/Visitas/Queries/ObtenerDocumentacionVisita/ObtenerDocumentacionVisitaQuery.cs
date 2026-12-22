@@ -49,10 +49,14 @@ public record ObtenerDocumentacionVisitaQuery(Guid VisitaId) : IRequest<Document
 /// Documento: todos los del mismo Tipo y propietario llevan la misma. <c>Estado</c> y <c>FechaVencimiento</c> siguen
 /// siendo los generales del Documento a día de hoy, y pueden no coincidir.
 /// </param>
+/// <param name="VencimientoEnElCentro">
+/// Solo con <see cref="CoberturaDeVisita.VenceAntes"/>: el último vencimiento efectivo en este Centro entre los Documentos
+/// del Tipo, que es el que no llega. Null con cualquier otra cobertura.
+/// </param>
 public record DocumentoVisitaItemDto(
     Guid? DocumentoId, Guid? TrabajadorId, Guid TipoDocumentoId, string TipoDocumentoNombre,
     EstadoDocumento Estado, DateOnly? FechaVencimiento, string? ArchivoUrl,
-    CoberturaDeVisita Cobertura = CoberturaDeVisita.SinConfirmar);
+    CoberturaDeVisita Cobertura = CoberturaDeVisita.SinConfirmar, DateOnly? VencimientoEnElCentro = null);
 
 /// <summary>Con el vencimiento de <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>, el mismo del plan de alta de la Visita.</summary>
 public enum CoberturaDeVisita
