@@ -65,6 +65,8 @@ public class RegistrarTramoGestionCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("TiempoGestion.SinUsuario", "No pudimos identificar de quién es este tramo."));
 
+        if (request.SegundosActivos == 0) return Result.Exito();
+
         // Verificación de Id ajeno: el filtro de tenant ya descarta una conversación de
         // otro tenant, pero no basta — un hilo de un buzón personal ajeno también tiene
         // ClienteId null (mismo hallazgo que PR #190, AlcanceDeConversacionesYBuzonesTests

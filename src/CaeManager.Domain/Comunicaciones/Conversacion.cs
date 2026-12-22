@@ -194,7 +194,6 @@ public class Conversacion : EntidadBase
         var fecha = fechaUtc ?? DateTime.UtcNow;
         var mensaje = new Mensaje(Id, direccion, canal, remitente, cuerpoHtml, fecha, mensajeExternoId, esAutomatico, mensajeId);
         _mensajes.Add(mensaje);
-        RenovarVersion();
 
         if (fecha > FechaUltimoMensajeUtc)
             FechaUltimoMensajeUtc = fecha;
@@ -382,8 +381,6 @@ public class Conversacion : EntidadBase
         if (origen.Id == Id)
             throw new InvalidOperationException("Una conversación no puede fusionarse consigo misma.");
 
-        RenovarVersion();
-        origen.RenovarVersion();
 
         foreach (var mensaje in origen._mensajes)
         {
