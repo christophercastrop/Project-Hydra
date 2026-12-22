@@ -34,7 +34,7 @@ public sealed class MenuAcreditacionTests : BunitContext
     private const string AbrirPortal = "Abrir portal ↗";
 
     private async Task<IRenderedComponent<MenuAcreditacion>> AbrirAsync(string rol, EstadoAcreditacion estado, string? urlPortal = Portal,
-        bool puedeGestionar = true, Action<AccionAcreditacion>? alElegir = null)
+        bool puedeGestionar = true, Action<AccionAcreditacion>? alElegir = null, bool portalOculto = false)
     {
         this.ConRolDeEscritura(rol);
         var cut = Render<MenuAcreditacion>(p => p
@@ -42,6 +42,7 @@ public sealed class MenuAcreditacionTests : BunitContext
             .Add(c => c.PlataformaNombre, "Nalanda")
             .Add(c => c.PropietarioNombre, "Lucía Ferrer")
             .Add(c => c.UrlPortal, urlPortal)
+            .Add(c => c.PortalOculto, portalOculto)
             .Add(c => c.PuedeGestionar, puedeGestionar)
             .Add(c => c.OnAccion, EventCallback.Factory.Create<AccionAcreditacion>(this, a => alElegir?.Invoke(a))));
         if (cut.FindAll("button.menu-acciones-disparador").Count > 0)
@@ -76,6 +77,29 @@ public sealed class MenuAcreditacionTests : BunitContext
         var cut = await AbrirAsync(Roles.GestorCae, EstadoAcreditacion.Rechazada);
 
         Opciones(cut).Should().Equal(Subir.Concat(Validar).Concat(Rechazar).Append(Gestionar).Append(AbrirPortal));
+    }
+
+    [Theory]
+    [InlineData(EstadoAcreditacion.PendienteDeSubir, true)]
+    [InlineData(EstadoAcreditacion.Rechazada, true)]
+    [InlineData(EstadoAcreditacion.Aceptada, false)]
+    public async Task Con_la_direccion_oculta_dice_el_motivo_donde_iria_Abrir_portal(EstadoAcreditacion estado, bool avisa)
+    {
+        var cut = await AbrirAsync(Roles.GestorCae, estado, urlPortal: null, portalOculto: true);
+
+        Opciones(cut).Should().NotBeEmpty("control positivo: el menú está abierto").And.NotContain(AbrirPortal);
+        cut.FindAll("[data-portal-oculto]").Select(a => a.TextContent.Trim()).Should().Equal(avisa
+            ? ["No mostramos la dirección del portal porque puede incluir un usuario o una contraseña."]
+            : []);
+    }
+
+    [Fact]
+    public async Task Sin_direccion_guardada_no_hay_aviso()
+    {
+        var cut = await AbrirAsync(Roles.GestorCae, EstadoAcreditacion.PendienteDeSubir, urlPortal: null);
+
+        Opciones(cut).Should().NotBeEmpty();
+        cut.FindAll("[data-portal-oculto]").Should().BeEmpty();
     }
 
     [Fact]

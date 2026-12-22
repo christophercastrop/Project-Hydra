@@ -65,7 +65,16 @@ public static class ReglasAccionesAcreditacion
     /// nunca la credencial). Devuelve la dirección normalizada, o <c>null</c> si no se ofrece.
     /// </summary>
     public static string? DireccionDelPortal(EstadoAcreditacion estado, string? urlAccesoCanal) =>
-        estado is EstadoAcreditacion.Rechazada or EstadoAcreditacion.PendienteDeSubir ? UrlPortalCae.Normalizar(urlAccesoCanal) : null;
+        OfrecePortal(estado) ? UrlPortalCae.Normalizar(urlAccesoCanal) : null;
+
+    /// <summary>
+    /// Donde iría «Abrir portal», decir que la dirección no se muestra: en los mismos estados, cuando el canal tiene una guardada que
+    /// la consulta no devuelve porque puede llevar un usuario o una contraseña.
+    /// </summary>
+    public static bool AvisaDePortalOculto(EstadoAcreditacion estado, bool urlAccesoOculta) => urlAccesoOculta && OfrecePortal(estado);
+
+    private static bool OfrecePortal(EstadoAcreditacion estado) =>
+        estado is EstadoAcreditacion.Rechazada or EstadoAcreditacion.PendienteDeSubir;
 
     /// <summary>
     /// Si el menú «Acreditación ▾» de una fila tendría alguna opción (una acreditación «No exigida» de un Vehículo o un Proyecto no

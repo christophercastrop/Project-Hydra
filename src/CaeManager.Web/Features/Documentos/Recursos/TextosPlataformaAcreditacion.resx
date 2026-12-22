@@ -21,6 +21,9 @@
   <data name="AbrirPortal" xml:space="preserve">
     <value>Abrir portal ↗</value>
   </data>
+  <data name="PortalOculto" xml:space="preserve">
+    <value>No mostramos la dirección del portal porque puede incluir un usuario o una contraseña.</value>
+  </data>
   <data name="AbrirPortalEtiqueta" xml:space="preserve">
     <value>Abrir el portal de {0} en una pestaña nueva</value>
   </data>

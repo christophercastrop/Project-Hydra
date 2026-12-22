@@ -52,6 +52,10 @@ public class CredencialesEnUrlTests
     [InlineData("https://portal.test/?a=1+usuario=marta")]
     [InlineData("https://portal.test/?a=valor+usuario=marta")]
     [InlineData("https://portal.test/?ctl00%24MainContent%24txtUsuario=marta")]
+    [InlineData("https://portal.test/?auth%5Fkey=abc")]
+    [InlineData("https://portal.test/?volver=%2Finicio%3Fprivate%2Dkey%3Dabc")]
+    [InlineData("https://portal.test/#userKey=abc")]
+    [InlineData("https://portal.test/?a=1,authkey=abc")]
     public void Una_direccion_que_puede_llevar_credenciales_se_oculta_entera(string url)
     {
         CredencialesEnUrl.Contiene(url).Should().BeTrue();
@@ -76,7 +80,7 @@ public class CredencialesEnUrlTests
 
     /// <summary>
     /// Nombres de parámetro que se detectan y nombres corrientes que no. Los de la segunda columna llevan dentro, casi todos, un
-    /// trozo de los de la primera. Los dos últimos detectados son ambiguos y se ocultan a propósito.
+    /// trozo de los de la primera. <c>claveEmpresa</c> y <c>pinCentro</c> son ambiguos y se ocultan a propósito.
     /// </summary>
     [Theory]
     [InlineData("password", "userLanguage")]
@@ -131,6 +135,20 @@ public class CredencialesEnUrlTests
     [InlineData("accesstokenid", "valor+usuario")]
     [InlineData("claveEmpresa", "clavel")]
     [InlineData("pinCentro", "pintura")]
+    [InlineData("authkey", "authorKey")]
+    [InlineData("auth_key", "authKeyboard")]
+    [InlineData("x-auth-key", "keyAuthor")]
+    [InlineData("AUTH_KEY", "primaryKey")]
+    [InlineData("txtAuthKey", "sortKey")]
+    [InlineData("privatekey", "publicKey")]
+    [InlineData("private-key", "privateKeyword")]
+    [InlineData("privateKeyId", "privateKind")]
+    [InlineData("userkey", "userKeyboard")]
+    [InlineData("userKey", "keyUser")]
+    [InlineData("user_key", "userKind")]
+    [InlineData("USER-KEY", "monkey")]
+    [InlineData("subscription-key", "subscriptionKind")]
+    [InlineData("subscriptionkey", "subscriptionId")]
     public void Los_nombres_de_credencial_se_distinguen_de_los_corrientes(string deCredencial, string corriente)
     {
         CredencialesEnUrl.Contiene($"https://portal.test/?{deCredencial}=x").Should().BeTrue(deCredencial);

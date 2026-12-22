@@ -826,6 +826,25 @@ public partial class Centro360Gen2Tests : BunitContext
             ["Copiar usuario", "Copiar contraseña"], "la dirección del portal ya no se copia: solo las credenciales");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Con_la_direccion_oculta_la_tarjeta_de_canales_dice_por_que_no_hay_enlace(bool oculta)
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte");
+        mediador.Resumenes[id] = Resumen(id, "Centro Norte");
+        mediador.Canales[id] = [CanalPlataforma(url: null) with { UrlAccesoOculta = oculta }];
+
+        var cut = Renderizar(id);
+
+        cut.WaitForAssertion(() => cut.Find("[data-caja=canales-centro]").TextContent.Should().Contain("Nalanda"));
+        cut.FindAll("[data-caja=canales-centro] [data-direccion-oculta]").Select(a => a.TextContent).Should().Equal(
+            oculta ? ["Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña."] : Array.Empty<string>());
+        cut.FindAll("a").Should().NotContain(a => a.TextContent.Contains("Abrir portal"));
+    }
+
     /// <summary>La URL es texto libre: un esquema que no sea http(s) no puede llegar a un href.</summary>
     [Fact]
     public void Una_direccion_que_no_es_http_s_se_ensena_como_texto_y_no_como_enlace()

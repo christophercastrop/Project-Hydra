@@ -247,7 +247,11 @@
                             <div class="gp-plataforma-botones">
                                 <CanalPlataformaAcceso @key="abierto.CanalId" CentroId="abierto.CentroId" Canal="CanalDe(abierto)" />
                             </div>
-                            @if (string.IsNullOrWhiteSpace(abierto.UrlAcceso))
+                            @if (abierto.UrlAccesoOculta)
+                            {
+                                <span class="gp-texto-suave" data-direccion-oculta="">@Textos["GpDireccionOculta"]</span>
+                            }
+                            else if (string.IsNullOrWhiteSpace(abierto.UrlAcceso))
                             {
                                 <span class="gp-texto-suave" data-sin-direccion="">@Textos["GpSinDireccion"]</span>
                             }

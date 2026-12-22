@@ -65,6 +65,18 @@ public partial class GestionesListaGen2Tests
     }
 
     [Fact]
+    public async Task Con_la_direccion_oculta_la_vista_rapida_dice_por_que_no_hay_enlace()
+    {
+        var (cut, _, _) = await VistaRapidaConCanales(CanalDePlataforma(null) with { UrlAccesoOculta = true }, CanalDePlataforma(null, "Twind", principal: false));
+
+        var canales = cut.FindAll("aside.vista-rapida-gestion [data-plataforma-canal]");
+        canales[0].QuerySelector("[data-direccion-oculta]")!.TextContent.Should()
+            .Be("Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña.");
+        canales[1].QuerySelector("[data-direccion-oculta]").Should().BeNull("ese no tiene dirección guardada");
+        cut.FindAll("aside.vista-rapida-gestion [data-plataforma-cae] a").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Solo_se_muestran_los_canales_de_tipo_Plataforma_no_los_de_correo()
     {
         var (cut, _, _) = await VistaRapidaConCanales(CanalDeCorreo(), CanalDePlataforma("app.nalanda.test", "Nalanda"),

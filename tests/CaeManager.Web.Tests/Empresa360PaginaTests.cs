@@ -131,7 +131,12 @@ public partial class Empresa360PaginaTests : BunitContext
                 : (IReadOnlyList<ProveedorAcreditacionesDto>)[],
             ObtenerClientesDeEmpresaQuery q => (IReadOnlyList<ClienteDeEmpresaDto>)(Clientes.GetValueOrDefault(q.EmpresaId) ?? []),
             ObtenerCredencialAccesoEmpresaSinContrasenaQuery q => Credenciales.TryGetValue(q.EmpresaId, out var c)
-                ? new CredencialAccesoEmpresaSinContrasenaDto(c.UrlAcceso, c.CampoEmpresa, c.Usuario, c.Notas)
+                // Como la consulta real: una dirección que puede llevar credenciales no sale, y se dice.
+                ? new CredencialAccesoEmpresaSinContrasenaDto(
+                    CaeManager.Application.Centros.CredencialesEnUrl.Visible(c.UrlAcceso), c.CampoEmpresa, c.Usuario, c.Notas)
+                {
+                    UrlAccesoOculta = CaeManager.Application.Centros.CredencialesEnUrl.Contiene(c.UrlAcceso)
+                }
                 : null,
             ObtenerCredencialAccesoEmpresaQuery q => Credenciales.GetValueOrDefault(q.EmpresaId),
             CaeManager.Application.Empresas.Queries.ObtenerCatalogoTrabajadoresEmpresa.ObtenerCatalogoTrabajadoresEmpresaQuery q => Catalogos.GetValueOrDefault(q.EmpresaId) ?? CaeManager.Application.Empresas.Queries.ObtenerCatalogoTrabajadoresEmpresa.CatalogoTrabajadoresEmpresaDto.Vacio,
@@ -1888,6 +1893,38 @@ public partial class Empresa360PaginaTests : BunitContext
         var cut = Renderizar("?pestana=ficha");
         cut.FindAll("[data-caja=acceso]").Should().BeEmpty();
         cut.FindAll("[role=tab]").Should().Contain(t => t.TextContent.Trim() == "Ficha");
+    }
+
+    /// <summary>A Consulta el servidor no le entrega la credencial (IConsultaDeDatosDeCredencial): ni caja ni aviso de que hay una oculta.</summary>
+    [Fact]
+    public void Consulta_no_recibe_la_credencial_y_no_ve_la_caja_ni_el_aviso_de_direccion_oculta()
+    {
+        var m = EmpresaConCredencial(rol: Roles.Consulta);
+        m.Credenciales.Clear();
+
+        var cut = Renderizar("?pestana=ficha");
+
+        m.Enviadas.OfType<ObtenerCredencialAccesoEmpresaSinContrasenaQuery>().Should().ContainSingle("control: se pidió y llegó vacía");
+        cut.FindAll("[data-caja=acceso]").Should().BeEmpty();
+        cut.FindAll("[data-direccion-oculta]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_la_direccion_oculta_la_caja_de_carpeta_sigue_ahi_y_dice_por_que_no_se_abre()
+    {
+        var m = EmpresaConCredencial(rol: Roles.GestorCae);
+        m.Credenciales[EmpresaId] = m.Credenciales[EmpresaId] with { UrlAcceso = "https://usuario-ficticio:clave-ficticia@app.twind.io/login" };
+
+        var cut = Renderizar("?pestana=ficha");
+
+        Pestana(cut, "Ficha").GetAttribute("aria-selected").Should().Be("true");
+        var caja = cut.Find("[data-caja=acceso]");
+        caja.TextContent.Should().Contain("Carpeta de documentación");
+        caja.QuerySelector("[data-direccion-oculta]")!.TextContent.Should()
+            .Be("Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña.");
+        caja.QuerySelectorAll("a").Should().BeEmpty();
+        cut.Markup.Should().NotContain("clave-ficticia");
+        m.Enviadas.OfType<ObtenerCredencialAccesoEmpresaQuery>().Should().BeEmpty("abrir la ficha no lee el dato sensible");
     }
 
     [Fact]

@@ -208,6 +208,26 @@ public partial class DocumentosGen2Tests
         OpcionesDe(cut, "Luis Mora Gil").Should().EndWith("Abrir portal ↗", "control positivo: la fila con dirección sí lo ofrece");
     }
 
+    [Fact]
+    public async Task La_fila_con_la_direccion_oculta_dice_el_motivo_en_su_menu()
+    {
+        var mediador = EnNalanda(
+            ("Ana Ruiz Pardo", EstadoAcreditacion.Rechazada, null, Guid.NewGuid()),
+            ("Luis Mora Gil", EstadoAcreditacion.PendienteDeSubir, null, Guid.NewGuid()));
+        var original = mediador.Documentos;
+        mediador.Documentos = q => original(q).Select(d => d.Grupo?.Acreditacion is { Estado: EstadoAcreditacion.Rechazada } a
+            ? d with { Grupo = d.Grupo! with { Acreditacion = a with { UrlAccesoOculta = true } } }
+            : d).ToList();
+        var cut = await AgruparPorPlataformaAsync(mediador);
+
+        await AbrirMenuAsync(cut, "Ana Ruiz Pardo");
+        await AbrirMenuAsync(cut, "Luis Mora Gil");
+
+        FilaDe(cut, "Ana Ruiz Pardo").QuerySelector("[data-portal-oculto]")!.TextContent.Should()
+            .Be("No mostramos la dirección del portal porque puede incluir un usuario o una contraseña.");
+        FilaDe(cut, "Luis Mora Gil").QuerySelector("[data-portal-oculto]").Should().BeNull("esa no tiene dirección guardada");
+    }
+
     [Theory]
     [InlineData("Consulta")]
     [InlineData("Cliente")]

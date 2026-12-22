@@ -126,14 +126,15 @@ public record ClienteAcreditacionesDto(Guid ClienteId, string ClienteNombre, IRe
 /// <param name="UrlAccesoCanal">
 /// La dirección del portal tal como la anotó el Gestor CAE en el canal del
 /// Centro (<c>CanalGestionDocumental.UrlAcceso</c>), para «Abrir portal» desde
-/// la fila (P0-9b). Es la dirección, nunca la credencial: la credencial vive en
-/// Empresa 360 y no viaja por esta consulta.
+/// la fila (P0-9b). <c>null</c> si la guardada puede llevar credenciales
+/// (<c>CredencialesEnUrl</c>): la credencial no viaja por esta consulta.
 /// </param>
 /// <param name="UltimoMotivoRechazo">
 /// El último motivo del historial de rechazos de la acreditación, sea cual sea su estado actual, solo para los roles de
 /// <c>SituacionDocumentosEnCentrosService.RolesQueLeenReclamaciones</c>: <c>null</c> para Consulta (decisión de Chris del
 /// 2026-11-15). El rol Cliente no recibe filas (su lista de Centros de gestión es vacía).
 /// </param>
+/// <param name="UrlAccesoOculta">Hay una dirección guardada que no se devuelve porque puede llevar credenciales: la pantalla lo dice.</param>
 public record AcreditacionDrillDownDto(
     Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre,
     EstadoAcreditacion Estado, string? UltimoMotivoRechazo,
@@ -143,7 +144,8 @@ public record AcreditacionDrillDownDto(
     DateOnly? FechaVencimientoEnPlataforma = null,
     bool VencidaEnPlataforma = false,
     string? UrlAccesoCanal = null,
-    string? CentroNombre = null);
+    string? CentroNombre = null,
+    bool UrlAccesoOculta = false);
 
 public class ObtenerAcreditacionesPorProveedorQueryHandler(
     IDocumentosQueryContext documentosContext, ICentrosQueryContext centrosContext,
@@ -295,7 +297,8 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                                 f.EstadoVigencia, f.FechaVencimientoEnPlataforma,
                                 VencidaEnPlataforma: f.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
                                                      && f.FechaVencimientoEnPlataforma < hoy,
-                                UrlAccesoCanal: f.UrlAcceso, CentroNombre: f.CentroNombre))
+                                UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
+                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso)))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

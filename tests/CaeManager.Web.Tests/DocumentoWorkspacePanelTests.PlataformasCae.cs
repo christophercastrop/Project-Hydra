@@ -189,6 +189,18 @@ public partial class DocumentoWorkspacePanelTests
             .Should().Equal(("Nalanda", "https://nalanda.example/acceso", true), ("CTAIMA", (string?)null, true));
     }
 
+    [Fact]
+    public void La_acreditacion_con_la_direccion_oculta_se_lo_dice_a_su_menu()
+    {
+        var oculta = Acreditacion("Nalanda", "Cliente", "Centro", EstadoAcreditacion.Rechazada) with { UrlAccesoOculta = true };
+        var sinDireccion = Acreditacion("CTAIMA", "Cliente", "Centro", EstadoAcreditacion.PendienteDeSubir);
+
+        var cut = RenderInformacion(Detalle(), new(EstadoDocumento.Vigente, [oculta, sinDireccion]));
+
+        cut.FindComponents<MenuAcreditacion>().Select(m => (m.Instance.PlataformaNombre, m.Instance.PortalOculto))
+            .Should().Equal(("Nalanda", true), ("CTAIMA", false));
+    }
+
     [Theory]
     [InlineData(EstadoAcreditacion.Aceptada, EstadoVigenciaEnPlataforma.NoVenceAqui, "Validada")]
     [InlineData(EstadoAcreditacion.Aceptada, EstadoVigenciaEnPlataforma.SinConfirmar, "Sin vigencia")]

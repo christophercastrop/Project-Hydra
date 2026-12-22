@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -20,17 +21,26 @@ namespace CaeManager.Application.Empresas.Commands.GuardarCredencialAccesoEmpres
 /// <c>BorrarCredencialAccesoEmpresaContrasenaCommand</c>, un acto propio y
 /// explícito. En un alta (todavía no hay fila) no aplica: ahí vacío/null
 /// simplemente significa que no se ha puesto contraseña.
+///
+/// La dirección, como en <c>EditarCanalGestionCommand</c>: la precarga no devuelve una que pueda llevar credenciales, así que una
+/// edición solo la toca con <c>CambiarUrlAcceso</c>; sin él se conserva la guardada, y con él y <c>UrlAcceso</c> vacío se borra.
+/// En un alta se guarda siempre la recibida. Una dirección con credenciales se rechaza (<c>CredencialesEnUrl</c>).
 /// </summary>
 [AreaDelEncargo("Empresas")]
 public record GuardarCredencialAccesoEmpresaCommand(
-    Guid EmpresaId, string? UrlAcceso, string? CampoEmpresa, string? Usuario, string? Contrasena, string? Notas = null) : ICommand, IEscrituraDeDatosDeCredencial;
+    Guid EmpresaId, string? UrlAcceso, string? CampoEmpresa, string? Usuario, string? Contrasena, string? Notas = null,
+    bool CambiarUrlAcceso = false) : ICommand, IEscrituraDeDatosDeCredencial;
 
 public class GuardarCredencialAccesoEmpresaCommandValidator : AbstractValidator<GuardarCredencialAccesoEmpresaCommand>
 {
     public GuardarCredencialAccesoEmpresaCommandValidator()
     {
         RuleFor(c => c.EmpresaId).NotEmpty();
-        RuleFor(c => c.UrlAcceso).MaximumLength(CredencialAccesoEmpresa.LongitudMaximaUrlAcceso);
+        // Primero la longitud: así la comprobación de credenciales nunca recorre un texto sin límite.
+        RuleFor(c => c.UrlAcceso)
+            .Cascade(CascadeMode.Stop)
+            .MaximumLength(CredencialAccesoEmpresa.LongitudMaximaUrlAcceso)
+            .Must(url => !CredencialesEnUrl.Contiene(url)).WithMessage(CredencialesEnUrl.MensajeDeRechazo);
         RuleFor(c => c.CampoEmpresa).MaximumLength(CredencialAccesoEmpresa.LongitudMaximaCampoEmpresa);
         RuleFor(c => c.Usuario).MaximumLength(CredencialAccesoEmpresa.LongitudMaximaUsuario);
         RuleFor(c => c.Contrasena).MaximumLength(CredencialAccesoEmpresa.LongitudMaximaContrasena);
@@ -66,7 +76,8 @@ public class GuardarCredencialAccesoEmpresaCommandHandler(
         {
             // DEC-62: vacío/null conserva la contraseña ya almacenada.
             var contrasena = string.IsNullOrEmpty(request.Contrasena) ? credencial.Contrasena : request.Contrasena;
-            credencial.Actualizar(request.UrlAcceso, request.CampoEmpresa, request.Usuario, contrasena, request.Notas);
+            var urlAcceso = request.CambiarUrlAcceso ? request.UrlAcceso : credencial.UrlAcceso;
+            credencial.Actualizar(urlAcceso, request.CampoEmpresa, request.Usuario, contrasena, request.Notas);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

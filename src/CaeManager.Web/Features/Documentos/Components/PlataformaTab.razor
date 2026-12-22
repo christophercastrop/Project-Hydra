@@ -181,6 +181,10 @@ else
                                                 @TextosPlataformaAcreditacion.Texto("AbrirPortal")
                                             </Boton>
                                         }
+                                        else if (ReglasAccionesAcreditacion.AvisaDePortalOculto(documento.Estado, documento.UrlAccesoOculta))
+                                        {
+                                            <span class="texto-ayuda-campo" data-portal-oculto="">@TextosPlataformaAcreditacion.Texto("PortalOculto")</span>
+                                        }
                                         @* Solo una Pendiente de subir se marca subida. Una ya
                                            subida está esperando la respuesta de la plataforma:
                                            no se «vuelve a marcar subida», solo se anota lo que

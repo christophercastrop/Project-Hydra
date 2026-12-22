@@ -369,6 +369,46 @@ public class ObtenerDocumentosAgrupadosPorVinculoTests
     }
 
     [Fact]
+    public async Task Una_direccion_con_credenciales_incrustadas_no_sale_ni_en_la_fila_ni_en_Abrir_portal_del_grupo()
+    {
+        var e = new Escenario();
+        var cliente = e.ConEmpresa("Cliente empresarial");
+        var centro = e.ConCentro(cliente, "Centro");
+        var otroCentro = e.ConCentro(cliente, "Otro centro");
+        var ctaima = e.ConPlataforma("Ctaima");
+        var nalanda = e.ConPlataforma("Nalanda");
+        var uno = e.ConDocumento();
+        var dos = e.ConDocumento();
+        e.Acreditar(uno, centro, ctaima, "https://usuario-ficticio:clave-ficticia@ctaima.example.com");
+        e.Acreditar(uno, centro, nalanda, "https://nalanda.example.com/a");
+        e.Acreditar(dos, otroCentro, nalanda, "https://usuario-ficticio:clave-ficticia@nalanda.example.com/b");
+
+        var resultado = await e.Handler().Handle(Agrupado(AgrupacionDocumentos.PlataformaCae), default);
+
+        Resumen(resultado, ctaima.Id.ToString()).Should().Match<ResumenDeGrupoDocumental>(r => r.UrlPortal == null && r.UrlPortalOculto);
+        Resumen(resultado, nalanda.Id.ToString()).Should().Match<ResumenDeGrupoDocumental>(r => r.UrlPortal == null && !r.UrlPortalOculto,
+            "ocultar una de dos direcciones no deja la otra como única, y con dos no hay portal del grupo que echar en falta");
+        resultado.Elementos.Where(x => x.Id == uno.Id).Select(x => x.Grupo!.Acreditacion!.UrlAccesoOculta).Should().BeEquivalentTo([true, false]);
+        resultado.Elementos.Where(x => x.Id == uno.Id).Select(x => x.Grupo!.Acreditacion!.UrlAccesoCanal)
+            .Should().BeEquivalentTo(new string?[] { null, "https://nalanda.example.com/a" });
+    }
+
+    [Fact]
+    public async Task Quien_no_gestiona_el_Centro_no_sabe_que_hay_una_direccion_oculta()
+    {
+        var e = new Escenario();
+        var centro = e.ConCentro(e.ConEmpresa("Cliente empresarial"), "Solo visible");
+        var ctaima = e.ConPlataforma("Ctaima");
+        e.Acreditar(e.ConDocumento(), centro, ctaima, "https://usuario-ficticio:clave-ficticia@ctaima.example.com");
+
+        var resultado = await e.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [e.Contratista.Id],
+            centroIdsVisibles: [centro.Id], centroIdsParaGestion: [])).Handle(Agrupado(AgrupacionDocumentos.PlataformaCae), default);
+
+        Resumen(resultado, ctaima.Id.ToString()).Should().Match<ResumenDeGrupoDocumental>(r => r.Total == 1 && !r.UrlPortalOculto);
+        resultado.Elementos.Should().ContainSingle().Which.Grupo!.Acreditacion!.UrlAccesoOculta.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Cada_fila_por_Plataforma_CAE_lleva_la_direccion_de_su_propio_canal_y_solo_a_quien_gestiona_su_Centro()
     {
         var e = new Escenario();
