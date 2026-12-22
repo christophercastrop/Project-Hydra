@@ -62,7 +62,7 @@ public class PuertaEnvioConversacionTests
 
     private MigrarConversacionACorreoCommandHandler Migrar() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, Alcance(), _graph, Acceso(),
-        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias);
+        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias, new DescarteCambiosPendientesFalso());
 
     private AprobarRecordatorioConversacionCommandHandler Aprobar() => new(
         _conversaciones, _conexiones, _propuestas, Alcance(), Responder(remitenteSimulado: true), _unitOfWork, new DescarteCambiosPendientesFalso());
