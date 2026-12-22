@@ -14,6 +14,13 @@
     const PANEL_COPIADO = 'pestanas-panel-eco';
     const BOTON = '.pestanas-lista > [role="tab"]';
 
+    // Una pulsación con teclado llega como keydown y como click: la segunda reutiliza la copia de la primera.
+    const MISMA_PULSACION_MS = 500;
+    // Pasado este tiempo la copia ya puede no ser lo que se ve: el cambio solo tiene entrada.
+    const CADUCIDAD_MS = 5000;
+    // Copiar un panel mayor retrasaría la pulsación: el cambio solo tiene entrada.
+    const ELEMENTOS_MAXIMOS = 2000;
+
     // Lo que haría que la copia se confunda con el original: identificadores, nombres de campo (un radio copiado
     // con el mismo name desmarca al original), nombres accesibles y los ganchos de otros guiones y de las pruebas.
     const ATRIBUTOS_QUE_SOBRAN = new Set([
@@ -61,7 +68,10 @@
             if (nodo.classList.contains(PANEL)) nodo.classList.replace(PANEL, PANEL_COPIADO);
         });
 
-        return { origen: panel.getAttribute('aria-labelledby'), copia, alto: panel.offsetHeight, desplazados };
+        return {
+            origen: panel.getAttribute('aria-labelledby'), hora: performance.now(),
+            copia, alto: panel.offsetHeight, desplazados
+        };
     }
 
     function alPulsar(evento) {
@@ -70,7 +80,14 @@
 
         const panel = boton.closest('.pestanas')?.querySelector(':scope > .' + PANEL);
         // Sin contenido dentro del panel (la pantalla lo pinta fuera) no hay nada que desvanecer.
-        if (panel?.firstElementChild) fotos.set(panel, fotografiar(panel));
+        if (!panel?.firstElementChild) return;
+
+        const previa = fotos.get(panel);
+        if (previa && previa.origen === panel.getAttribute('aria-labelledby')
+            && performance.now() - previa.hora < MISMA_PULSACION_MS) return;
+
+        fotos.delete(panel);
+        if (panel.getElementsByTagName('*').length <= ELEMENTOS_MAXIMOS) fotos.set(panel, fotografiar(panel));
     }
 
     // Alto de la copia: el que tenía, sin pasar del mayor entre el panel nuevo y lo que queda visible. Así no
@@ -103,7 +120,7 @@
         // Sin fill: al terminar o cancelarse, el panel se queda con su opacidad de siempre.
         panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duracion('--motion-base'), easing });
 
-        if (!hueco || !foto || foto.origen !== anterior) return;
+        if (!hueco || !foto || foto.origen !== anterior || performance.now() - foto.hora > CADUCIDAD_MS) return;
 
         const { copia } = foto;
         hueco.append(copia);
