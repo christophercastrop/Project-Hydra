@@ -19,6 +19,8 @@ public class CredencialesEnUrlTests
 {
     private const string ConCredenciales = "https://marta:s3creto@plataforma.test/acceso?centro=1";
     private const string Limpia = "https://plataforma.test/acceso?centro=1";
+    private static readonly string DemasiadoLarga =
+        ConCredenciales + new string('a', CanalGestionDocumental.LongitudMaximaUrlAcceso);
 
     [Theory]
     [InlineData("https://marta:123#ve@portal.test")]
@@ -39,6 +41,16 @@ public class CredencialesEnUrlTests
     [InlineData("https://portal.test/#token=abc")]
     [InlineData("https://portal.test/?PIN=1234")]
     [InlineData("https://portal.test/a;user_name=marta")]
+    [InlineData("https://portal.test/?pw=")]
+    [InlineData("https://portal.test/?passcode=1234")]
+    [InlineData("https://portal.test/?usu=marta")]
+    [InlineData("https://portal.test/?txtPass=")]
+    [InlineData("https://portal.test/?txtpass=abc")]
+    [InlineData("https://portal.test/?login[pass]=")]
+    [InlineData("https://portal.test/?login%5Bpw%5D=abc")]
+    [InlineData("https://portal.test/?a=1,password=x")]
+    [InlineData("https://portal.test/?a=1,pin=1234")]
+    [InlineData("https://portal.test/?q=password=x")]
     public void Una_direccion_que_puede_llevar_credenciales_se_oculta_entera(string url)
     {
         CredencialesEnUrl.Contiene(url).Should().BeTrue();
@@ -50,6 +62,9 @@ public class CredencialesEnUrlTests
     [InlineData("https://plataforma.test:8443/x?centro=1#inicio")]
     [InlineData("https://usuarios.plataforma.test/login/clave?opinion=1&shopping=2")]
     [InlineData("https://plataforma.test/100%/x?ruta=%2Fa%20b")]
+    [InlineData("https://plataforma.test/?compass=norte&bypass=1&map_compass=2&mapCompass=3")]
+    [InlineData("https://plataforma.test/?passenger=2&usuarial")]
+    [InlineData("https://plataforma.test/?firma=abcPw==")]
     [InlineData("plataforma.test")]
     [InlineData("")]
     [InlineData(null)]
@@ -57,6 +72,18 @@ public class CredencialesEnUrlTests
     {
         CredencialesEnUrl.Contiene(url).Should().BeFalse();
         CredencialesEnUrl.Visible(url).Should().Be(url);
+    }
+
+    /// <summary>Cada «25» es una vuelta más de descodificación. Pasado el tope no se sabe qué hay debajo, y se oculta.</summary>
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    [InlineData(150, true)]
+    public void Una_direccion_codificada_mas_veces_que_el_tope_se_oculta(int capas, bool oculta)
+    {
+        var url = $"https://plataforma.test/a%{string.Concat(Enumerable.Repeat("25", capas))}20b";
+
+        CredencialesEnUrl.Contiene(url).Should().Be(oculta);
     }
 
     [Theory]
@@ -98,6 +125,38 @@ public class CredencialesEnUrlTests
 
         alta.Errors.Any(e => e.PropertyName == "UrlAcceso").Should().Be(rechazada);
         edicion.Errors.Any(e => e.PropertyName == "UrlAcceso").Should().Be(rechazada);
+    }
+
+    /// <summary>La dirección recibida no se usa sin <c>CambiarUrlAcceso</c>, así que tampoco puede impedir guardar lo demás.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Editar_solo_valida_la_direccion_si_se_cambia(bool cambiar)
+    {
+        foreach (var url in new[] { DemasiadoLarga, ConCredenciales })
+        {
+            var resultado = new EditarCanalGestionCommandValidator().Validate(new EditarCanalGestionCommand(
+                Guid.NewGuid(), "Acceso", Guid.NewGuid(), url, null, null, null, CambiarUrlAcceso: cambiar));
+
+            resultado.IsValid.Should().Be(!cambiar);
+        }
+    }
+
+    /// <summary>Lleva también credenciales: si se mirara igualmente, saldría un segundo error.</summary>
+    [Fact]
+    public void Una_direccion_demasiado_larga_se_rechaza_por_su_longitud_sin_mirar_si_lleva_credenciales()
+    {
+        CredencialesEnUrl.Contiene(DemasiadoLarga).Should().BeTrue("control");
+        var edicion = new EditarCanalGestionCommandValidator().Validate(new EditarCanalGestionCommand(
+            Guid.NewGuid(), "Acceso", Guid.NewGuid(), DemasiadoLarga, null, null, null, CambiarUrlAcceso: true));
+        edicion.Errors.Should().ContainSingle().Which.ErrorCode.Should().Be("MaximumLengthValidator");
+
+        foreach (var tipo in new[] { TipoCanalGestion.Plataforma, TipoCanalGestion.Email })
+        {
+            var alta = new CrearCanalGestionCommandValidator().Validate(new CrearCanalGestionCommand(
+                Guid.NewGuid(), tipo, "Acceso", Guid.NewGuid(), DemasiadoLarga, null, null, "cae@ejemplo.test", null, null));
+            alta.Errors.Should().ContainSingle().Which.ErrorCode.Should().Be("MaximumLengthValidator");
+        }
     }
 
     [Theory]
