@@ -56,6 +56,11 @@ public class RegistroEnvioReclamacionRegistroSinDatosPersonalesTests
     {
         var registro = new RegistroQueCapturaTodo<RegistroEnvioReclamacionService>();
         var unitOfWork = new UnitOfWorkFalso();
+        // El doble comparte la instancia entre lo cargado y lo guardado: sin esto, el segundo intento la leería ya apuntada.
+        var envios = new EnvioReclamacionRepositorioFalso
+        {
+            FallaAlLeerPorId = (2, new InvalidOperationException($"Violación de la clave al leer ({DireccionPersonal})"))
+        };
         // El primer guardado (el registro previo del envío) es anterior al correo: el fallo se arma al enviar.
         var correo = new CorreoConComportamiento((_, _) =>
         {
@@ -64,16 +69,17 @@ public class RegistroEnvioReclamacionRegistroSinDatosPersonalesTests
             return Result.Exito();
         });
 
-        var resultado = await Enviar(Construir(correo, registro, unitOfWork));
+        var resultado = await Enviar(Construir(correo, registro, unitOfWork, envios));
 
         resultado.Error.Codigo.Should().Be("Reclamacion.RegistroFallido");
         registro.DebeEstarLimpioDeDatosPersonales(DireccionPersonal, "Violación de la clave", "Causa con");
-        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido
-            .Should().Contain(nameof(InvalidOperationException));
+        registro.Entradas.Where(e => e.Nivel == LogLevel.Error).Should().HaveCount(3, "el apunte se intenta tres veces")
+            .And.OnlyContain(e => e.Contenido.Contains(nameof(InvalidOperationException)));
     }
 
     private static RegistroEnvioReclamacionService Construir(
-        IEmailService correo, ILogger<RegistroEnvioReclamacionService> registro, UnitOfWorkFalso unitOfWork) =>
+        IEmailService correo, ILogger<RegistroEnvioReclamacionService> registro, UnitOfWorkFalso unitOfWork,
+        EnvioReclamacionRepositorioFalso? envios = null) =>
         new(new IntegracionesQueryContextFalso(),
             correo,
             new ReclamacionRepositorio(),
@@ -82,7 +88,7 @@ public class RegistroEnvioReclamacionRegistroSinDatosPersonalesTests
             new MediatorSinUsoFalso(),
             registro,
             unitOfWork,
-            new EnvioReclamacionRepositorioFalso(),
+            envios ?? new EnvioReclamacionRepositorioFalso(),
             new DescarteCambiosPendientesFalso());
 
     private static Task<Result> Enviar(RegistroEnvioReclamacionService servicio) =>

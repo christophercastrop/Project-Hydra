@@ -101,10 +101,10 @@ public class PedirPrioridadValidacionCommandHandler(
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            descarteCambios.DescartarCambiosPendientes();
             logger.LogError(
                 "La petición de prioridad del Centro {CentroId} se envió, pero no se pudo anotar la solicitud. Requiere reconciliación manual. {Diagnostico}",
                 request.CentroId, DiagnosticoExcepcion.Describir(ex));
+            descarteCambios.DescartarTrasEnviar(logger);
         }
 
         return Result.Exito();

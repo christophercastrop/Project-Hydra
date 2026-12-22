@@ -39,7 +39,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
             new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso(),
-            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones),
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa(),
             _trazas);
 
         return (handler, conversaciones, graphClient);
@@ -345,7 +345,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient),
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
-            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones));
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@tenant.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
@@ -475,7 +475,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso(),
-            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones));
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         // 1. Enviar mensaje saliente
         var resultadoEnvio = await handler.Handle(
@@ -609,7 +609,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(conexionIntegracionVisible: false), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), graphClient, accesoGraph,
             new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), new RegistroExportacionFalso(),
-            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones));
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(conversaciones), new TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
             new EnviarMensajeNuevoCommand(conexionPersonal.Id, ["destinatario@cliente.com"], "Asunto", "<p>Cuerpo</p>"),

@@ -16,9 +16,10 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 public class PedirPrioridadValidacionTrasEnviarTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Con_el_correo_enviado_no_devuelve_error_aunque_se_cancele_o_falle_el_guardado(bool fallaElGuardado)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Con_el_correo_enviado_no_devuelve_error_aunque_se_cancele_o_falle_el_guardado(bool fallaElGuardado, bool circuitoCerrado)
     {
         var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Nave Norte");
         var centros = new CentrosQueryContextFalso();
@@ -27,7 +28,7 @@ public class PedirPrioridadValidacionTrasEnviarTests
         integraciones.ConexionesLista.Add(new ConexionIntegracion("cae@tenant.test", "Buzón del Tenant").Verificada());
         using var corte = new CancellationTokenSource();
         var unidad = new UnidadQueAtiendeALaCancelacion { Fallo = fallaElGuardado ? new InvalidOperationException("La base no responde.") : null };
-        var descarte = new DescarteCambiosPendientesFalso();
+        var descarte = new DescarteCambiosPendientesFalso { Liberado = circuitoCerrado };
         var trazas = new RegistroQueCapturaTodo<PedirPrioridadValidacionCommandHandler>();
         var solicitudes = new Solicitudes(corte.Cancel);
         var mediador = new MediatorFalso { Respuesta = Result.Exito(Guid.NewGuid()) };

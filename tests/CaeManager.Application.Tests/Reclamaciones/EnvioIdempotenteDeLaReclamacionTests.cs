@@ -135,6 +135,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         primero.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido,
             "la pantalla tiene que decir que el correo salió, no un error genérico ni una excepción");
+        primero.Error.Mensaje.Should().Contain("Vuelve a enviarla en unos minutos", "su entrega consta: repetirla no la manda otra vez");
         entorno.Base.ReclamacionesGuardadas.Should().BeEmpty();
         entorno.Base.VecesDescartado.Should().Be(1);
 
@@ -147,15 +148,148 @@ public class EnvioIdempotenteDeLaReclamacionTests
             .Which.ReclamacionDocumentalId.Should().Be(entorno.Base.ReclamacionesGuardadas[0].Id);
     }
 
+    /// <summary>El guardado se confirmó y lo que se perdió fue la respuesta: decir que no se guardó invitaría a repetirla.</summary>
     [Fact]
-    public async Task Si_falla_el_guardado_de_una_entrega_el_reintento_no_repite_las_anteriores()
+    public async Task Si_la_reclamacion_quedo_guardada_aunque_fallara_la_respuesta_no_se_devuelve_un_fallo()
     {
         var entorno = Construir();
-        entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 entrega a Contacto, 3 entrega a Prl
+        entorno.Base.FallarYaGuardado.Add(3); // 1 previo, 2 entrega, 3 reclamación
+
+        (await Enviar(entorno, [Contacto])).EsExitoso.Should().BeTrue();
+
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_se_puede_comprobar_que_consta_lo_que_salio_no_se_invita_a_repetir(bool contextoLiberado)
+    {
+        var entorno = Construir(conBuzon: true);
+        entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 hilo apuntado, 3 reclamación
+        entorno.Base.AlFallarElGuardado = () =>
+        {
+            entorno.Base.FallaAlLeerPorId = _ => true;
+            entorno.Base.Liberado = contextoLiberado;
+        };
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        PideQueNoSeRepita(resultado);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_apunte_de_lo_que_salio_falla_una_vez_se_repite_y_el_correo_no(bool conBuzon)
+    {
+        var entorno = Construir(conBuzon: conBuzon);
+        entorno.Base.FallarEnGuardado.Add(2); // 1 previo, 2 lo que salió
+
+        (await Enviar(entorno, [Contacto])).EsExitoso.Should().BeTrue();
+
+        (entorno.Correo.Entregados.Count + entorno.Mediador.Mensajes.Count).Should().Be(1);
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+        var guardado = entorno.Base.EnviosGuardados.Should().ContainSingle().Subject;
+        guardado.EstaRegistrado.Should().BeTrue();
+        if (conBuzon)
+            guardado.ConversacionId.Should().Be(entorno.Mediador.UltimaConversacion);
+        else
+            guardado.Entregados.Should().Equal(Contacto);
+    }
+
+    /// <summary>
+    /// El registro del correo por el buzón suelta lo cargado y el registro previo no se puede releer, porque la lectura falla o
+    /// porque no lo encuentra. Apuntar en la instancia suelta no guardaba nada y se tomaba por hecho.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, int.MaxValue)]
+    [InlineData(false, int.MaxValue)]
+    public async Task Si_no_se_puede_releer_el_registro_previo_no_se_apunta_en_una_instancia_suelta(bool lanza, int veces)
+    {
+        var entorno = Construir(conBuzon: true);
+        entorno.Mediador.AlEnviar = () =>
+        {
+            entorno.Base.DescartarCambiosPendientes();
+            entorno.Base.FallaAlLeerPorId = lectura => lectura <= veces ? lanza : null;
+        };
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        entorno.Mediador.Mensajes.Should().ContainSingle();
+        if (veces == 1)
+        {
+            resultado.EsExitoso.Should().BeTrue("el segundo intento sí lo encuentra");
+            entorno.Base.EnviosGuardados.Should().ContainSingle().Which.ConversacionId.Should().Be(entorno.Mediador.UltimaConversacion);
+            entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+            return;
+        }
+
+        PideQueNoSeRepita(resultado);
+        entorno.Base.ReclamacionesGuardadas.Should().BeEmpty();
+        entorno.Base.EnviosGuardados.Should().ContainSingle().Which.ConversacionId.Should().BeNull("control: el reintento lo volvería a mandar");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_se_puede_apuntar_que_el_buzon_lo_mando_no_se_registra_ni_se_invita_a_repetir(bool contextoLiberado)
+    {
+        var entorno = Construir(conBuzon: true);
+        entorno.Base.FallarEnGuardado.UnionWith(Enumerable.Range(2, 20));
+        entorno.Mediador.AlEnviar = () => entorno.Base.Liberado = contextoLiberado;
+
+        var resultado = await Enviar(entorno, [Contacto]);
+
+        PideQueNoSeRepita(resultado);
+        entorno.Base.ReclamacionesGuardadas.Should().BeEmpty();
+        entorno.Mediador.Mensajes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_apuntar_una_entrega_por_SMTP_se_dice_a_quien_llego_y_a_quien_no()
+    {
+        var entorno = Construir();
+        entorno.Base.FallarEnGuardado.UnionWith(Enumerable.Range(2, 20));
+
+        var resultado = await Enviar(entorno, [Contacto, Prl]);
+
+        PideQueNoSeRepita(resultado);
+        resultado.Error.Mensaje.Should().Contain($"ya ha salido a {Contacto},").And.Contain($"No la hemos enviado a {Prl}.");
+        entorno.Correo.Entregados.Should().Equal([Contacto], "sin constancia de lo que sale no se manda nada más");
+        entorno.Base.ReclamacionesGuardadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_falla_el_aviso_a_la_conversacion_la_reclamacion_ya_registrada_no_sale_como_fallo()
+    {
+        var entorno = Construir(conBuzon: true);
+        entorno.Mediador.LanzarAlPublicar = true;
+
+        (await Enviar(entorno, [Contacto])).EsExitoso.Should().BeTrue();
+
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+    }
+
+    private static void PideQueNoSeRepita(Result resultado)
+    {
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
+        resultado.Error.Mensaje.Should().Contain("ya ha salido").And.Contain("No vuelvas a enviarla, porque llegaría dos veces")
+            .And.NotContain("Vuelve a enviarla");
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_guardar_una_entrega_el_reintento_no_repite_las_anteriores()
+    {
+        var entorno = Construir();
+        entorno.Base.FallarEnGuardado.UnionWith([3, 4, 5]); // 1 previo, 2 entrega a Contacto, 3 a 5 los intentos de la de Prl
 
         var primero = await Enviar(entorno, [Contacto, Prl]);
 
-        primero.Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
+        PideQueNoSeRepita(primero);
         entorno.Correo.Entregados.Should().Equal([Contacto, Prl], "el segundo correo salió; lo que no se guardó fue su entrega");
 
         var reintento = await Enviar(entorno, [Contacto, Prl]);
@@ -353,7 +487,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
     public async Task Un_buzon_conectado_entre_un_intento_por_SMTP_y_su_reintento_no_cambia_de_carril()
     {
         var entorno = Construir();
-        entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 entrega a Contacto, 3 entrega a Prl
+        entorno.Base.FallarEnGuardado.UnionWith([3, 4, 5]); // 1 previo, 2 entrega a Contacto, 3 a 5 los intentos de la de Prl
 
         var primero = await Enviar(entorno, [Contacto, Prl]);
         entorno.Integraciones.ConexionesLista.Add(new ConexionIntegracion("buzon@tenant.example", "Buzón genérico del tenant"));
@@ -369,11 +503,11 @@ public class EnvioIdempotenteDeLaReclamacionTests
     public async Task Si_el_comando_del_buzon_falla_se_descarta_lo_rastreado_y_no_queda_registrada()
     {
         var entorno = Construir(conBuzon: true);
-        entorno.Mediador.Fallo = Error.Crear("Comunicaciones.HiloDeOtroTitular", "El hilo pertenece a otro titular.");
+        entorno.Mediador.Fallo = Error.Crear("ConexionIntegracion.NoDisponible", "El buzón no está disponible.");
 
         var primero = await Enviar(entorno, [Contacto]);
 
-        primero.Error.Codigo.Should().Be("Comunicaciones.HiloDeOtroTitular", "el fallo del buzón llega tal cual a la pantalla");
+        primero.Error.Codigo.Should().Be("ConexionIntegracion.NoDisponible", "el fallo del buzón llega tal cual a la pantalla");
         entorno.Base.VecesDescartado.Should().Be(1,
             "lo que el comando del buzón dejó rastreado no puede viajar en el guardado de otra operación del mismo circuito");
         entorno.Base.ReclamacionesGuardadas.Should().BeEmpty("un fallo del envío nunca la registra");
@@ -416,6 +550,19 @@ public class EnvioIdempotenteDeLaReclamacionTests
         private int _guardados;
 
         public HashSet<int> FallarEnGuardado { get; } = [];
+
+        /// <summary>Guardados que se confirman y cuya respuesta se pierde.</summary>
+        public HashSet<int> FallarYaGuardado { get; } = [];
+
+        public Action? AlFallarElGuardado { get; set; }
+
+        /// <summary>Por cada lectura por identificador desde que se fija (1 = la primera de ellas): true lanza, false no lo encuentra, null lo lee.</summary>
+        public Func<int, bool?>? FallaAlLeerPorId { get; set; }
+
+        /// <summary>El circuito se cerró: el contexto lanza en cualquier operación, también al descartar.</summary>
+        public bool Liberado { get; set; }
+
+        private int _lecturasPorId;
         public List<CancellationToken> TokensDeGuardado { get; } = [];
         public List<ReclamacionDocumental> ReclamacionesGuardadas { get; } = [];
         public IReadOnlyCollection<EnvioReclamacion> EnviosGuardados => _enviosGuardados.Values;
@@ -423,21 +570,32 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            ObjectDisposedException.ThrowIf(Liberado, this);
+            // Sin nada rastreado no hay guardado: el contexto real no escribe nada, y contarlo escondería que se perdió.
+            if (_enviosRastreados.Count == 0 && _reclamacionesPorGuardar.Count == 0)
+                return Task.FromResult(0);
+
             _guardados++;
             TokensDeGuardado.Add(cancellationToken);
             if (FallarEnGuardado.Contains(_guardados))
+            {
+                AlFallarElGuardado?.Invoke();
                 throw new InvalidOperationException("La base no responde.");
+            }
 
             secuencia.Add(_reclamacionesPorGuardar.Count > 0 ? "guardado(envio+reclamacion)" : "guardado(envio)");
             foreach (var envio in _enviosRastreados)
                 _enviosGuardados[envio.Id] = Copiar(envio);
             ReclamacionesGuardadas.AddRange(_reclamacionesPorGuardar);
             _reclamacionesPorGuardar.Clear();
-            return Task.FromResult(1);
+            return FallarYaGuardado.Contains(_guardados)
+                ? Task.FromException<int>(new TimeoutException("La base no respondió a tiempo."))
+                : Task.FromResult(1);
         }
 
         public void DescartarCambiosPendientes()
         {
+            ObjectDisposedException.ThrowIf(Liberado, this);
             VecesDescartado++;
             _enviosRastreados.Clear();
             _reclamacionesPorGuardar.Clear();
@@ -450,17 +608,33 @@ public class EnvioIdempotenteDeLaReclamacionTests
                 .Where(e => e.UsuarioId == usuarioId && e.Huella == huella && !e.EstaRegistrado && e.IniciadoEnUtc >= iniciadoDesdeUtc)
                 .OrderByDescending(e => e.IniciadoEnUtc)
                 .FirstOrDefault();
+            return Task.FromResult(Rastrear(guardado));
+        }
+
+        public Task<EnvioReclamacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(Liberado, this);
+            return FallaAlLeerPorId is null ? Task.FromResult(Rastrear(_enviosGuardados.GetValueOrDefault(id))) : FallaAlLeerPorId(++_lecturasPorId) switch
+            {
+                true => Task.FromException<EnvioReclamacion?>(new TimeoutException("La base no responde.")),
+                false => Task.FromResult<EnvioReclamacion?>(null),
+                null => Task.FromResult(Rastrear(_enviosGuardados.GetValueOrDefault(id)))
+            };
+        }
+
+        private EnvioReclamacion? Rastrear(EnvioReclamacion? guardado)
+        {
             if (guardado is null)
-                return Task.FromResult<EnvioReclamacion?>(null);
+                return null;
 
             // Resolución de identidad: si sigue rastreado, es esa instancia; si no, una lectura nueva de lo guardado.
             var rastreado = _enviosRastreados.FirstOrDefault(e => e.Id == guardado.Id);
             if (rastreado is not null)
-                return Task.FromResult<EnvioReclamacion?>(rastreado);
+                return rastreado;
 
             var leido = Copiar(guardado);
             _enviosRastreados.Add(leido);
-            return Task.FromResult<EnvioReclamacion?>(leido);
+            return leido;
         }
 
         public void Agregar(EnvioReclamacion envio) => _enviosRastreados.Add(envio);
@@ -537,6 +711,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
         public CancellationToken TokenDelMensaje { get; private set; }
         public Error? Fallo { get; set; }
         public bool Lanzar { get; set; }
+        public bool LanzarAlPublicar { get; set; }
         public bool SinConversacion { get; set; }
         public Action? AlEnviar { get; set; }
 
@@ -559,7 +734,8 @@ public class EnvioIdempotenteDeLaReclamacionTests
         }
 
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
-            where TNotification : INotification => Task.CompletedTask;
+            where TNotification : INotification =>
+            LanzarAlPublicar ? Task.FromException(new InvalidOperationException("La línea temporal no responde.")) : Task.CompletedTask;
 
         public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
 

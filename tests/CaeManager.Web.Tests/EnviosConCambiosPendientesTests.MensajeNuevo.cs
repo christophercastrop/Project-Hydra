@@ -190,14 +190,116 @@ public partial class EnviosConCambiosPendientesTests
     [Fact]
     public async Task Si_todos_los_guardados_chocan_el_correo_nuevo_consta_sin_pisar_la_conversacion()
     {
-        var choques = new ChocaSiempre(ProveedorDe(Correo), AsignarDesdeOtroCircuitoAsync);
-        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, choques);
+        var ejecutivo = Guid.NewGuid();
+        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, ChocanLosQueComparan(() => AsignarDesdeOtroCircuitoAsync(ejecutivo = Guid.NewGuid())));
 
         (await EnviarNuevoAsync(circuito)).EsExitoso.Should().BeTrue();
 
         await ConstaUnaVezAsync(_hiloId);
         await using var lectura = CrearContexto(_tenant);
-        (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).EjecutivoAsignadoId.Should().Be(choques.Ejecutivos[^1]);
+        (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).EjecutivoAsignadoId.Should().Be(ejecutivo);
+    }
+
+    /// <summary>
+    /// El último intento no compara la versión. Con el mensaje a punto de guardarse, otra persona pasa el hilo a otro Cliente
+    /// empresarial: si pudiera, el mensaje quedaría en su cartera. SQLite rechaza la escritura con la transacción abierta;
+    /// en PostgreSQL esperaría, y lo mide <c>BloqueoDelTitularDeLaConversacionTests</c>.
+    /// </summary>
+    [Fact]
+    public async Task En_el_ultimo_intento_nadie_puede_reasignar_el_hilo_entre_comprobarlo_y_guardar_el_mensaje()
+    {
+        var reasignado = false;
+        async Task ReasignarSiPuedeAsync()
+        {
+            try
+            {
+                await ReasignarElHiloAsync(Guid.NewGuid());
+                reasignado = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // La fila es de quien está registrando el mensaje hasta que termine.
+            }
+        }
+
+        var ultimo = false;
+        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, ChocanLosQueComparan(
+            () => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid()),
+            () =>
+            {
+                ultimo = true;
+                return ReasignarSiPuedeAsync();
+            }));
+
+        var resultado = await EnviarNuevoAsync(circuito);
+
+        ultimo.Should().BeTrue("control del instrumento: se llegó al intento que no compara");
+        reasignado.Should().BeFalse("el mensaje habría quedado en la cartera de otro Cliente empresarial");
+        resultado.Valor.Should().Be(_hiloId);
+        await ConstaUnaVezAsync(_hiloId);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).ClienteId.Should().Be(_clienteEmpresarialEnCartera);
+    }
+
+    /// <summary>Reasignado o cerrado después de leerlo y antes de bloquearlo: el bloqueo lo detecta y se vuelve a buscar.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_hilo_cambia_antes_de_bloquearlo_el_ultimo_intento_no_escribe_en_el(bool seCierra)
+    {
+        await using var circuito = await AbrirMensajeNuevoAsync(
+            existente: true, ChocanLosQueComparan(() => AsignarDesdeOtroCircuitoAsync(Guid.NewGuid())));
+        var bloqueos = 0;
+
+        var resultado = await EnviarNuevoAsync(circuito, ademas: servicios => ConAviso(servicios, circuito).AlBloquear = async () =>
+        {
+            // Por la conexión del circuito: SQLite no admite otra escritura con su transacción abierta.
+            if (bloqueos++ > 0)
+                return;
+            var hilo = circuito.Conversaciones.Where(c => c.Id == _hiloId);
+            _ = seCierra
+                ? await hilo.ExecuteUpdateAsync(s => s.SetProperty(c => c.Estado, EstadoConversacion.Cerrada))
+                : await hilo.ExecuteUpdateAsync(s => s.SetProperty(c => c.ClienteId, Guid.NewGuid()));
+        });
+
+        bloqueos.Should().Be(1, "control del instrumento");
+        resultado.EsExitoso.Should().BeTrue();
+        if (seCierra)
+        {
+            resultado.Valor.Should().NotBe(_hiloId).And.NotBe(Guid.Empty, "abre una conversación nueva del mismo titular");
+            await ConstaUnaVezAsync(resultado.Valor);
+            return;
+        }
+
+        resultado.Valor.Should().Be(Guid.Empty);
+        await NoConstaYSePuedeReconciliarAsync(circuito);
+        _trazas.Errores.Should().Contain(t => t.Contains("otro titular"));
+    }
+
+    /// <summary>
+    /// El primer intento validó el hilo, pero chocó porque otra persona lo pasó a otro Cliente empresarial. Sin poder volver a
+    /// leerlo no se sabe de quién es, y enlazarlo lo mostraría a quien no lo lleva.
+    /// </summary>
+    [Fact]
+    public async Task Un_hilo_reasignado_que_no_se_puede_volver_a_leer_no_se_devuelve()
+    {
+        var reasignado = false;
+        await using var circuito = await AbrirMensajeNuevoAsync(existente: true, UnaVez(async () =>
+        {
+            await ReasignarElHiloAsync(Guid.NewGuid());
+            reasignado = true;
+        }));
+
+        var resultado = await EnviarNuevoAsync(circuito, ademas: servicios => ConAviso(servicios, circuito).AlBuscarElHilo = () =>
+        {
+            if (reasignado)
+                throw new InvalidOperationException("La base no responde.");
+        });
+
+        reasignado.Should().BeTrue("control del instrumento");
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(Guid.Empty);
+        await NoConstaYSePuedeReconciliarAsync(circuito);
     }
 
     /// <summary>Lo ajeno estaba antes de empezar, o aparece mientras el proveedor crea el borrador.</summary>
@@ -265,11 +367,24 @@ public partial class EnviosConCambiosPendientesTests
         });
     }
 
+    /// <summary>Hace chocar los tres intentos que comparan la versión; el que no la compara ejecuta <paramref name="enElUltimo"/>.</summary>
+    private AlGuardarLoAceptado ChocanLosQueComparan(Func<Task> choque, Func<Task>? enElUltimo = null)
+    {
+        var guardados = 0;
+        return new AlGuardarLoAceptado(ProveedorDe(Correo), (_, _) =>
+            ++guardados <= RegistroEnvioAceptado.MaximoIntentos ? choque() : enElUltimo?.Invoke() ?? Task.CompletedTask);
+    }
+
     private async Task<Result<Guid>> EnviarNuevoAsync(
         CaeManagerDbContext circuito, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos = null, Action<IServiceCollection>? ademas = null,
         CancellationToken cancellationToken = default) =>
         (Result<Guid>)await EnviarAceptadoAsync(
-            new EnviarMensajeNuevoCommand(_buzonId, [Destinatario], "Documentación", Texto, Adjuntos: adjuntos), circuito, ademas, cancellationToken);
+            new EnviarMensajeNuevoCommand(_buzonId, [Destinatario], "Documentación", Texto, Adjuntos: adjuntos), circuito, servicios =>
+            {
+                // La real: el último intento bloquea la conversación, y eso solo vale dentro de una transacción de verdad.
+                servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(circuito));
+                ademas?.Invoke(servicios);
+            }, cancellationToken);
 
     private async Task ConstaUnaVezAsync(Guid conversacionId)
     {

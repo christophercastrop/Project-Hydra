@@ -106,6 +106,7 @@ public class EnviarMensajeNuevoCommandHandler(
     IActorAuditoria actorAuditoria,
     ITenantActual tenantActual,
     IDescarteCambiosPendientes descarteCambios,
+    ITransaccionDeComando transaccion,
     ILogger<EnviarMensajeNuevoCommandHandler>? logger = null)
     : IRequestHandler<EnviarMensajeNuevoCommand, Result<Guid>>
 {
@@ -307,7 +308,7 @@ public class EnviarMensajeNuevoCommandHandler(
             OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
             adjuntos.AdjuntarA(mensaje);
             await AgregarParticipantesAsync(destino, request, clienteId, traza, intento.Tope);
-        });
+        }, transaccion);
         await adjuntos.TrasRegistrarAsync(resultado);
 
         if (resultado != ResultadoRegistro.Consta)

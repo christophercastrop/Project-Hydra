@@ -103,6 +103,10 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public void GuardarSoloLoAnadido(Conversacion conversacion) => SoloConLoAnadido.Add(conversacion.Id);
 
+    public Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Conversaciones.Any(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId
+            && c.EmpresaId == conversacion.EmpresaId && c.Estado != EstadoConversacion.Cerrada));
+
     /// <summary>Fechas a las que se pidió adelantar la del último mensaje.</summary>
     public List<DateTime> FechasAdelantadas { get; } = [];
 

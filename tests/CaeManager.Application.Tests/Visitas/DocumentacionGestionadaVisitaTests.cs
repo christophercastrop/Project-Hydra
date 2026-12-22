@@ -34,7 +34,7 @@ public class DocumentacionGestionadaVisitaTests
         public VisitaRepositorioFalso Visitas { get; } = new();
         public CentrosQueryContextFalso Centros { get; } = new();
         public UnitOfWorkFalso UnitOfWork { get; } = new();
-        public DescarteCambiosPendientesFalso Descarte { get; } = new();
+        public DescarteCambiosPendientesFalso Descarte { get; init; } = new();
         public AlcanceDatosServiceFalso Alcance { get; set; } = new();
         public EmisorDeMensajes Emisor { get; } = new();
         public RegistroQueCapturaTodo<EnviarPaqueteAcreditacionVisitaCommandHandler> Registro { get; } = new();
@@ -405,11 +405,12 @@ public class DocumentacionGestionadaVisitaTests
     /// reenviar el mismo paquete. El envío se da por bueno y la Visita se marca a mano.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Si_el_correo_sale_y_la_marca_no_se_guarda_el_envio_no_se_da_por_fallido(bool porConcurrencia)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Si_el_correo_sale_y_la_marca_no_se_guarda_el_envio_no_se_da_por_fallido(bool porConcurrencia, bool circuitoCerrado)
     {
-        var escenario = new Escenario();
+        var escenario = new Escenario { Descarte = new() { Liberado = circuitoCerrado } };
         escenario.UnitOfWork.ExcepcionAlGuardar = porConcurrencia
             ? new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException(RegistroM9Visitas.Correo)
             : new Microsoft.EntityFrameworkCore.DbUpdateException(RegistroM9Visitas.Correo);

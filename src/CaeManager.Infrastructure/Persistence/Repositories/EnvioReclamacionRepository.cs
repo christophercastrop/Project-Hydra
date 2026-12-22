@@ -13,5 +13,8 @@ public class EnvioReclamacionRepository(CaeManagerDbContext dbContext) : IEnvioR
             .OrderByDescending(e => e.IniciadoEnUtc)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<EnvioReclamacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.EnviosReclamacion.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
+
     public void Agregar(EnvioReclamacion envio) => dbContext.EnviosReclamacion.Add(envio);
 }

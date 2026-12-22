@@ -55,6 +55,14 @@ public interface IConversacionRepository
     void GuardarSoloLoAnadido(Conversacion conversacion);
 
     /// <summary>
+    /// Bloquea la fila de la conversación hasta que termine la transacción en curso, solo si en la base sigue abierta y con el
+    /// titular (Cliente empresarial y Empresa) de esta copia. False si no: no la bloquea y no se debe escribir en ella sin
+    /// volver a leerla. Hasta entonces nadie más puede reasignarla ni cerrarla. No cambia nada, tampoco su <c>Version</c>.
+    /// Para añadir un mensaje sin comparar la versión (<see cref="GuardarSoloLoAnadido"/>). Exige una transacción abierta.
+    /// </summary>
+    Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado. De la
     /// conversación solo cambia eso y su <c>Version</c>: quien la tenga cargada choca al guardarla. Si la guardada no es
     /// anterior, o la conversación no se ve desde este contexto, no cambia nada y no avisa. Completa
