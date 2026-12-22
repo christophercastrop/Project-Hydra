@@ -237,14 +237,23 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
     }
 
-    [Fact]
-    public async Task Descartar_la_direccion_escrita_respeta_la_plataforma_elegida_a_mano()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Descartar_la_direccion_escrita_respeta_la_plataforma_elegida_a_mano(bool otraDespues)
     {
         var elegida = Guid.NewGuid();
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
         await EscribirDireccionAsync(cut, Otra);
         var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
         await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(elegida.ToString()));
+        if (otraDespues)
+        {
+            _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
+                [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
+            await EscribirDireccionAsync(cut, Otra + "/2");
+            TextoDe(cut).Should().Contain("Plataforma: Reconocida", "barrera: la segunda dirección cambió la plataforma");
+        }
 
         await EscribirDireccionAsync(cut, "");
         await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
@@ -269,6 +278,26 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
             .Which.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
+    }
+
+    [Fact]
+    public async Task Una_plataforma_reconocida_para_otra_apertura_no_se_pone_aunque_la_direccion_coincida()
+    {
+        var respuesta = new TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>();
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var pendiente = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+
+        respuesta.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Otra", true)]);
+        await pendiente;
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.UrlAcceso.Should().Be(Otra, "barrera: la dirección coincide con la de la apertura anterior");
+        comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
     }
 
     [Fact]
