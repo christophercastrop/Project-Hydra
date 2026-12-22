@@ -8,6 +8,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Soporte;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
@@ -82,7 +83,7 @@ public class BloqueoRespuestaSugeridaTests
                 _conversaciones, _comunicaciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, NullLogger<ResponderConversacionCommandHandler>.Instance,
-                _registro, new DescarteCambiosPendientesFalso())
+                _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
             .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo), CancellationToken.None);
 
     private Conversacion HiloDeWhatsApp(DateTime ultimoEntranteUtc, out ConexionIntegracion linea)
@@ -102,18 +103,18 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result> ResponderPorWhatsApp(Conversacion conversacion, string texto) =>
         new ResponderConversacionWhatsAppCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, _unidad,
-                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso())
+                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
             .Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, texto), CancellationToken.None);
 
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo) =>
         new MigrarConversacionACorreoCommandHandler(
                 _conversaciones, _comunicaciones, _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
+                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear())
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, "ana@contrata.test", cuerpo), CancellationToken.None);
 
     private Task<Result<Guid>> EnviarNuevo(ConexionIntegracion conexion, string cuerpo) =>
         new EnviarMensajeNuevoCommandHandler(
-                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), _graph,
+                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, ["ana@contrata.test"], "Documentación", cuerpo), CancellationToken.None);
@@ -939,7 +940,7 @@ public class BloqueoRespuestaSugeridaTests
     private Task<Result<Guid>> EnviarNuevoA(
         ConexionIntegracion conexion, string cuerpo, IReadOnlyList<string> destinatarios, IReadOnlyList<string>? copia = null) =>
         new EnviarMensajeNuevoCommandHandler(
-                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), _graph,
+                _conexiones, _conversaciones, _comunicaciones, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro)
             .Handle(new EnviarMensajeNuevoCommand(conexion.Id, destinatarios, "Documentación", cuerpo, Copia: copia), CancellationToken.None);
@@ -1193,7 +1194,7 @@ public class BloqueoRespuestaSugeridaTests
         var conexion = Buzon();
         Sugerencia(HiloDeCorreo(conexion), EstadoRespuestaSugerida.Propuesta, "<p>Otra sugerencia que no se parece a nada de lo enviado.</p>");
         Sugerencia(HiloDeCorreo(conexion), EstadoRespuestaSugerida.Propuesta);
-        var alcance = new AlcanceMemoizadoConRegistro(_comunicaciones, new AlcanceDatosServiceFalso());
+        var alcance = new AlcanceMemoizadoConRegistro(new AlcanceDatosServiceFalso(), _comunicaciones);
         var instantaneasAntes = _comunicaciones.InstantaneasAbiertas;
         var fueraAntes = _comunicaciones.ConsultasFueraDeInstantanea;
         var lecturasAntes = _comunicaciones.LecturasDeRespuestasSugeridas;
@@ -1255,7 +1256,7 @@ public class BloqueoRespuestaSugeridaTests
         var cuerpo = TextoSugerido + "<p>Un saludo</p>";
 
         var alcance = new AlcanceMemoizadoConRegistro(
-            _comunicaciones, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEnCartera]));
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEnCartera]), _comunicaciones);
         await alcance.ObtenerClienteIdsVisiblesAsync();
         await alcance.ObtenerEmpresaIdsParaGestionAsync();
         alcance.Actual = new AlcanceDatosServiceFalso(tieneAccesoTotal: false);
@@ -1263,75 +1264,6 @@ public class BloqueoRespuestaSugeridaTests
         (await PorBuzon(conexion, cuerpo, alcance, new InvalidadorAlcanceInerte())).Error
             .Should().Be(BloqueoRespuestaSugerida.SugerenciaSinRevisar, "la memoización anterior sigue valiendo");
         (await PorBuzon(conexion, cuerpo, alcance, alcance)).EsExitoso.Should().BeTrue();
-    }
-
-    /// <summary>
-    /// Alcance cuyos conjuntos de cartera se memorizan hasta <see cref="Invalidar"/>, como el servicio real de la petición, y
-    /// que anota si se cargaron con una instantánea abierta.
-    /// </summary>
-    private sealed class AlcanceMemoizadoConRegistro(ComunicacionesQueryContextFalso comunicaciones, AlcanceDatosServiceFalso actual)
-        : IAlcanceDatosService, IInvalidadorAlcance
-    {
-        private IReadOnlyList<Guid>? _clientes;
-        private bool _clientesMemoizados;
-        private IReadOnlyList<Guid>? _empresas;
-        private bool _empresasMemoizadas;
-
-        public AlcanceDatosServiceFalso Actual { get; set; } = actual;
-        public int Invalidaciones { get; private set; }
-        public int CargasDeCartera { get; private set; }
-        public int CargasFueraDeInstantanea { get; private set; }
-
-        public void Invalidar()
-        {
-            Invalidaciones++;
-            _clientesMemoizados = false;
-            _empresasMemoizadas = false;
-        }
-
-        private void Cargar()
-        {
-            CargasDeCartera++;
-            if (!comunicaciones.DentroDeInstantanea)
-                CargasFueraDeInstantanea++;
-        }
-
-        public async Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default)
-        {
-            if (!_clientesMemoizados)
-            {
-                Cargar();
-                _clientes = await Actual.ObtenerClienteIdsVisiblesAsync(cancellationToken);
-                _clientesMemoizados = true;
-            }
-            return _clientes;
-        }
-
-        public async Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsParaGestionAsync(CancellationToken cancellationToken = default)
-        {
-            if (!_empresasMemoizadas)
-            {
-                Cargar();
-                _empresas = await Actual.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
-                _empresasMemoizadas = true;
-            }
-            return _empresas;
-        }
-
-        public Task<bool> ConexionIntegracionVisibleAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) =>
-            Actual.ConexionIntegracionVisibleAsync(conexionIntegracionId, cancellationToken);
-
-        public Task<bool> TieneAccesoTotalAsync(CancellationToken cancellationToken = default) => Actual.TieneAccesoTotalAsync(cancellationToken);
-        public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => Actual.OperaDesdeElLadoDeGestionAsync(cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsParaGestionAsync(cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerSubcontrataIdsVisiblesAsync(cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerSubcontrataIdsParaGestionAsync(cancellationToken);
-        public Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) => Actual.SubcontrataEliminadaParaGestionVisibleAsync(subcontrataId, cancellationToken);
-        public Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default) => Actual.VehiculoEliminadoVisibleAsync(empresaId, empresaSubcontratistaId, cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
-        public Task<IReadOnlyList<Guid>?> ObtenerVehiculoIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerVehiculoIdsVisiblesAsync(cancellationToken);
     }
 
     [Fact]

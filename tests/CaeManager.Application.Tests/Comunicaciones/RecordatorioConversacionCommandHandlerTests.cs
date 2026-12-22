@@ -49,9 +49,9 @@ public class RecordatorioConversacionCommandHandlerTests
             _conversaciones, new ComunicacionesQueryContextFalso(), new ConexionIntegracionRepositorioFalso(), alcance ?? new AlcanceDatosServiceFalso(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient), new FileStorageServiceFalso(),
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = permitirRemitenteSimulado }),
-            _unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso());
+            _unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear());
         return new AprobarRecordatorioConversacionCommandHandler(
-            _conversaciones, _propuestas, alcance ?? new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte);
+            _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, alcance ?? new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte);
     }
 
     private DescartarRecordatorioConversacionCommandHandler CrearDescartar(IAlcanceDatosService? alcance = null) =>
@@ -101,7 +101,7 @@ public class RecordatorioConversacionCommandHandlerTests
         });
 
         var resultado = await new AprobarRecordatorioConversacionCommandHandler(
-                _conversaciones, _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
+                _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
             .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -117,7 +117,7 @@ public class RecordatorioConversacionCommandHandlerTests
         var responder = new ResponderQueObserva(() => throw new HttpRequestException("Graph no responde"));
 
         var accion = () => new AprobarRecordatorioConversacionCommandHandler(
-                _conversaciones, _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
+                _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
             .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
 
         await accion.Should().ThrowAsync<HttpRequestException>();
@@ -306,6 +306,32 @@ public class RecordatorioConversacionCommandHandlerTests
 
         dto!.Destinatario.Should().Be("real@empresa.example",
             "el envío responde al último entrante con id externo: ni a uno sin id ni a un saliente");
+    }
+
+    /// <summary>
+    /// Un hilo de correo que abrió el Gestor CAE y al que se le vinculó uno de WhatsApp: su único entrante con id externo es de
+    /// WhatsApp, y el envío lo rechaza (<c>Conversacion.SinMensajeOrigen</c>). Una propuesta que quedó Pendiente no se ofrece.
+    /// </summary>
+    [Theory]
+    [InlineData(CanalConversacion.WhatsApp, false)]
+    [InlineData(CanalConversacion.Correo, true)]
+    public async Task Con_buzon_conectado_solo_se_ofrece_si_hay_un_entrante_al_que_responder(CanalConversacion canalDelEntrante, bool seOfrece)
+    {
+        var conversacion = new Conversacion("Documentación pendiente", clienteId: _clienteId);
+        conversacion.AsociarConexion(Guid.NewGuid(), "hilo-1");
+        var contexto = new ComunicacionesQueryContextFalso();
+        var ahora = DateTime.UtcNow;
+        contexto.ListaMensajes.Add(conversacion.AgregarMensaje(
+            DireccionMensaje.Entrante, canalDelEntrante, "contacto", "Hola", ahora.AddDays(-11), "ext-1"));
+        conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10)).EsExitoso.Should().BeTrue();
+        contexto.ListaConversaciones.Add(conversacion);
+        contexto.ListaPropuestasRecordatorioConversacion.Add(
+            PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahora, new CalendarioLaboralOperadorCae([]))!);
+
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
+
+        (dto is not null).Should().Be(seOfrece);
     }
 
     /// <summary>
