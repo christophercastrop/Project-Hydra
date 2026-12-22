@@ -558,7 +558,8 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
             lectura, lectura, lectura, lectura, lectura,
             ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(lectura, lectura, alcance),
             lectura, lectura, alcance, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"),
+            LecturaConVisibilidadPruebas.Sobre(lectura));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
         detalle.Should().NotBeNull();

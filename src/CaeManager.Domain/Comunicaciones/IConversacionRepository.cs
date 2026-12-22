@@ -117,7 +117,8 @@ public interface IConversacionRepository
     /// Candidatas iniciales del motor de coincidencia (§ 13.2): conversaciones vivas
     /// (<see cref="TransicionesEstadoConversacion.EstadosVivos"/>) del mismo Cliente empresarial,
     /// excluyendo <paramref name="excluirConversacionId"/>. El motor aplica la regla de visibilidad
-    /// del detalle antes de elegir una candidata. La consulta prescinde de Mensajes y Participantes.
+    /// del detalle antes de elegir una candidata, así que las anclas salen de la base y no de lo que el contexto tuviera
+    /// cargado: se devuelven sin rastreo, solo para leer. La consulta prescinde de Mensajes y Participantes.
     /// </summary>
     Task<IReadOnlyList<Conversacion>> ObtenerAbiertasPorClienteAsync(
         Guid clienteId, Guid excluirConversacionId, CancellationToken cancellationToken = default);

@@ -177,7 +177,8 @@ public class ObtenerConversacionesVistaPropuestasTests
         var fila = (await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true))).Elementos.Single();
 
         fila.RecordatorioPropuestoDestinatario.Should().Be(mayor.Remitente, "FechaUtc desc y, a igual fecha, Id desc");
-        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(escenario.Comunicaciones, new AlcanceDatosServiceFalso())
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+                escenario.Comunicaciones, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(escenario.Comunicaciones))
             .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
         dto!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario, "la fila de la lista y la del hilo desempatan igual");
     }
@@ -239,7 +240,8 @@ public class ObtenerConversacionesVistaPropuestasTests
 
         fila.RecordatorioPropuestoDestinatario.Should().Be("real@empresa.example");
 
-        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(escenario.Comunicaciones, new AlcanceDatosServiceFalso())
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+                escenario.Comunicaciones, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(escenario.Comunicaciones))
             .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
         dto!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario, "el «Para» de la fila es el del hilo que se abre al revisar");
     }
@@ -252,7 +254,8 @@ public class ObtenerConversacionesVistaPropuestasTests
         var enLaVista = (await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true)))
             .Elementos.Select(c => c.Id).ToHashSet();
 
-        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(escenario.Comunicaciones, new AlcanceDatosServiceFalso());
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+                escenario.Comunicaciones, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(escenario.Comunicaciones));
         // Solo las de la cartera: la fila del hilo decide con el alcance del hilo (un alcance total aquí), no con el de la lista.
         foreach (var conversacion in escenario.Comunicaciones.ListaConversaciones.Where(c => c.EmpresaId == escenario.EmpresaVisible))
         {

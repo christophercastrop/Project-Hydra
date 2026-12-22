@@ -359,7 +359,7 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
                 new VisitasFijas(_visitas), ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
                     new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), alcance),
                 new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), alcance, new SanitizadorIdentidad(),
-                new MotorQueNoSeUsa(), PoliticaNotaInternaPruebas.Con("GestorCae"));
+                new MotorQueNoSeUsa(), PoliticaNotaInternaPruebas.Con("GestorCae"), LecturaConVisibilidadPruebas.Sobre(Comunicaciones));
         }
 
         public void NombreApuntado(Centro centro, string texto, ClaseAliasCentro clase) => _centros.ListaCentrosAlias.Add(

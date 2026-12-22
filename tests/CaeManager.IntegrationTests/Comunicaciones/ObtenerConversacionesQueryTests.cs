@@ -834,7 +834,8 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
 
         // La fila «Propuesto» del hilo y la vista salen de la misma definición: lo que lista una, lo da la otra, y con el mismo «Para».
         await using var contextoHilo = CrearContexto();
-        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(contextoHilo, new AlcanceDatosServiceFalso());
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+            contextoHilo, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contextoHilo));
         var propuestaDelHilo = await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conPropuesta), CancellationToken.None);
         propuestaDelHilo.Should().NotBeNull();
         propuestaDelHilo!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario);
@@ -883,7 +884,8 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
 
         vista.Elementos.Should().HaveCount(2);
         await using var contextoHilo = CrearContexto();
-        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(contextoHilo, new AlcanceDatosServiceFalso());
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+            contextoHilo, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contextoHilo));
         foreach (var fila in vista.Elementos)
         {
             fila.RecordatorioPropuestoDestinatario.Should().Be(esperados[fila.Id], "a igual FechaUtc gana el Id mayor según PostgreSQL");

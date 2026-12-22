@@ -184,7 +184,7 @@ public class NotasInternasConversacionTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto(tenant);
         var handler = new ObtenerNotasInternasConversacionQueryHandler(
-            contexto, alcance ?? new AlcanceDatosServiceFalso(), usuario, sesion);
+            contexto, alcance ?? new AlcanceDatosServiceFalso(), usuario, sesion, LecturaConVisibilidadPruebas.Sobre(contexto));
         return await handler.Handle(new ObtenerNotasInternasConversacionQuery(_conversacionA), CancellationToken.None);
     }
 

@@ -265,16 +265,16 @@ public class RecordatorioConversacionCommandHandlerTests
         contexto.ListaConversaciones.Add(conversacion);
         contexto.ListaPropuestasRecordatorioConversacion.Add(propuesta);
 
-        (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+        (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contexto))
                 .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None))!
             .PropuestaId.Should().Be(propuesta.Id);
 
-        (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, SinCarteraSobreElCliente())
+        (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, SinCarteraSobreElCliente(), LecturaConVisibilidadPruebas.Sobre(contexto))
                 .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None))
             .Should().BeNull("fuera de cartera no se delata si hay propuesta");
 
         conversacion.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue();
-        (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+        (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contexto))
                 .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None))
             .Should().BeNull("la espera terminó aunque el proceso de fondo aún no la haya descartado");
     }
@@ -301,7 +301,7 @@ public class RecordatorioConversacionCommandHandlerTests
         contexto.ListaConversaciones.Add(conversacion);
         contexto.ListaPropuestasRecordatorioConversacion.Add(propuesta);
 
-        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contexto))
             .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
 
         dto!.Destinatario.Should().Be("real@empresa.example",
@@ -328,7 +328,7 @@ public class RecordatorioConversacionCommandHandlerTests
         contexto.ListaPropuestasRecordatorioConversacion.Add(
             PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahora, new CalendarioLaboralOperadorCae([]))!);
 
-        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contexto))
             .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
 
         (dto is not null).Should().Be(seOfrece);
@@ -365,7 +365,7 @@ public class RecordatorioConversacionCommandHandlerTests
         contexto.ListaConversaciones.Add(conversacion);
         contexto.ListaPropuestasRecordatorioConversacion.Add(propuesta);
 
-        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contexto))
             .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
 
         dto!.Destinatario.Should().Be("mayor@empresa.example");

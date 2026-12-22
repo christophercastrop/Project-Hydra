@@ -142,6 +142,12 @@ public record ConversacionDetalleDto(
     DateTime? EstadoDesdeUtc = null,
     IReadOnlyList<VisitaDelHiloDto>? Visitas = null);
 
+/// <summary>
+/// El acceso se decide con las anclas que la conversación tiene en la base, y todo lo que se devuelve (mensajes, adjuntos,
+/// sugerencias, eventos y visitas) se lee en esa misma instantánea (<see cref="LecturaConVisibilidad"/>): si otra persona la
+/// asigna a un Cliente empresarial fuera de la Asignación de Cartera de quien lee, lo que entre después no sale aquí. Sin
+/// acceso, o con una Sesión Privilegiada seleccionada que ya no resuelve, devuelve <c>null</c>.
+/// </summary>
 public class ObtenerConversacionPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IComunicacionesQueryContext comunicacionesContext,
     ITrabajadoresQueryContext trabajadoresContext, ITiposDocumentoQueryContext tiposDocumentoContext,
@@ -149,10 +155,13 @@ public class ObtenerConversacionPorIdQueryHandler(
     IReclamacionesQueryContext reclamacionesContext,
     IAlcanceDatosService alcanceDatos, ISanitizadorHtmlService sanitizadorHtml,
     IMotorCoincidenciaConversacionesService motorCoincidencia,
-    IPoliticaNotaInterna politicaNotaInterna)
+    IPoliticaNotaInterna politicaNotaInterna, LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerConversacionPorIdQuery, ConversacionDetalleDto?>
 {
-    public async Task<ConversacionDetalleDto?> Handle(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken)
+    public Task<ConversacionDetalleDto?> Handle(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
+
+    private async Task<ConversacionDetalleDto?> LeerAsync(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken)
     {
         // Conversacion.ClienteId es un Empresa.Id desde F3b (AsignarClienteConversacionCommand
         // resuelve el Cliente vía IEmpresaRepository): "Cliente" es una Empresa contraparte.
@@ -222,7 +231,9 @@ public class ObtenerConversacionPorIdQueryHandler(
         // Coherente con PeticionDeOutbound, que le cierra ObtenerSugerenciaVisitaCorreo y sus pendientes.
         var sinSugerencias = AmbitoComunicacionesSoloInbound.Activo;
 
+        // Sin rastreo: el contexto del circuito devolvería la sugerencia con el Centro que tenía al cargarla.
         var sugerenciasPendientes = sinSugerencias ? [] : await comunicacionesContext.SugerenciasVisitaCorreo
+            .AsNoTracking()
             .Where(s => mensajesCrudos.Select(m => m.Id).Contains(s.MensajeId) && !s.Resuelta)
             .ToListAsync(cancellationToken);
 
@@ -547,6 +558,7 @@ public class ObtenerConversacionPorIdQueryHandler(
 
         var plantillaIds = eventosCrudos.Where(e => e.Tipo == TipoEventoConversacion.PlantillaAplicada).Select(e => e.ReferenciaId).ToList();
         var titulosPlantilla = await comunicacionesContext.MacrosRespuesta
+            .AsNoTracking()
             .Where(m => plantillaIds.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, m => m.Titulo, cancellationToken);
 

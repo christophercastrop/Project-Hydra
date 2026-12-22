@@ -69,7 +69,8 @@ public class VincularConversacionCommandTests : IAsyncLifetime
                 lectura, lectura, lectura, lectura, lectura,
                 ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(lectura, lectura, _alcanceDatos),
                 lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
-                new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+                new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"),
+                LecturaConVisibilidadPruebas.Sobre(lectura));
 
             var detalle = await handlerQuery.Handle(new ObtenerConversacionPorIdQuery(conversacionWhatsAppId), CancellationToken.None);
 

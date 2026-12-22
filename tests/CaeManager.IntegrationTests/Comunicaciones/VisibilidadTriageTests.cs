@@ -172,7 +172,8 @@ public class VisibilidadTriageTests : IAsyncLifetime
                 ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(lectura, lectura, alcance),
                 lectura, lectura, alcance,
                 new GanssSanitizadorHtmlService(),
-                new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+                new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"),
+                LecturaConVisibilidadPruebas.Sobre(lectura));
             return await handler.Handle(new ObtenerConversacionPorIdQuery(origen.Id), CancellationToken.None);
         }
 
@@ -471,7 +472,8 @@ public class VisibilidadTriageTests : IAsyncLifetime
         new(contexto, contexto, contexto, contexto, contexto,
             ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"),
+            LecturaConVisibilidadPruebas.Sobre(contexto));
 
     private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
     {

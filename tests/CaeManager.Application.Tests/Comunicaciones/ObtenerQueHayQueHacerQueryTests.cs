@@ -705,7 +705,8 @@ public class ObtenerQueHayQueHacerQueryTests
             CaeManager.Application.DependencyInjection.ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
                 new DocumentosQueryContextFalso(), new Proyectos.ProyectosQueryContextFalso(), alcance),
             new EmpresasQueryContextFalso(), new Reclamaciones.ReclamacionesQueryContextFalso(), alcance,
-            new SanitizadorIdentidad(), null!, Common.PoliticaNotaInternaPruebas.Con("GestorCae"));
+            new SanitizadorIdentidad(), null!, Common.PoliticaNotaInternaPruebas.Con("GestorCae"),
+            Common.LecturaConVisibilidadPruebas.Sobre(_comunicaciones));
     }
 
     private sealed class MundoGestiones(GestionesEnMemoria almacen)
