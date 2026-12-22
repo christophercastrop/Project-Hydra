@@ -169,7 +169,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
         entorno.Base.FallarEnGuardado.Add(3); // 1 previo, 2 hilo apuntado, 3 reclamación
         entorno.Base.AlFallarElGuardado = () =>
         {
-            entorno.Base.FallaAlLeerPorId = _ => true;
+            entorno.Base.FallaAlLeerElRegistro = _ => true;
             entorno.Base.Liberado = contextoLiberado;
         };
 
@@ -213,7 +213,7 @@ public class EnvioIdempotenteDeLaReclamacionTests
         entorno.Mediador.AlEnviar = () =>
         {
             entorno.Base.DescartarCambiosPendientes();
-            entorno.Base.FallaAlLeerPorId = lectura => lectura <= veces ? lanza : null;
+            entorno.Base.FallaAlLeerElRegistro = lectura => lectura <= veces ? lanza : null;
         };
 
         var resultado = await Enviar(entorno, [Contacto]);
@@ -556,13 +556,13 @@ public class EnvioIdempotenteDeLaReclamacionTests
 
         public Action? AlFallarElGuardado { get; set; }
 
-        /// <summary>Por cada lectura por identificador desde que se fija (1 = la primera de ellas): true lanza, false no lo encuentra, null lo lee.</summary>
-        public Func<int, bool?>? FallaAlLeerPorId { get; set; }
+        /// <summary>Por cada lectura del registro previo desde que se fija (1 = la primera de ellas): true lanza, false no lo encuentra, null lo lee.</summary>
+        public Func<int, bool?>? FallaAlLeerElRegistro { get; set; }
 
         /// <summary>El circuito se cerró: el contexto lanza en cualquier operación, también al descartar.</summary>
         public bool Liberado { get; set; }
 
-        private int _lecturasPorId;
+        private int _lecturasDelRegistro;
         public List<CancellationToken> TokensDeGuardado { get; } = [];
         public List<ReclamacionDocumental> ReclamacionesGuardadas { get; } = [];
         public IReadOnlyCollection<EnvioReclamacion> EnviosGuardados => _enviosGuardados.Values;
@@ -608,17 +608,21 @@ public class EnvioIdempotenteDeLaReclamacionTests
                 .Where(e => e.UsuarioId == usuarioId && e.Huella == huella && !e.EstaRegistrado && e.IniciadoEnUtc >= iniciadoDesdeUtc)
                 .OrderByDescending(e => e.IniciadoEnUtc)
                 .FirstOrDefault();
-            return Task.FromResult(Rastrear(guardado));
+            return LeerAsync(guardado);
         }
 
-        public Task<EnvioReclamacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken)
+        public Task<EnvioReclamacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
+            LeerAsync(_enviosGuardados.GetValueOrDefault(id));
+
+        private Task<EnvioReclamacion?> LeerAsync(EnvioReclamacion? guardado)
         {
             ObjectDisposedException.ThrowIf(Liberado, this);
-            return FallaAlLeerPorId is null ? Task.FromResult(Rastrear(_enviosGuardados.GetValueOrDefault(id))) : FallaAlLeerPorId(++_lecturasPorId) switch
+            var falla = FallaAlLeerElRegistro?.Invoke(++_lecturasDelRegistro);
+            return falla switch
             {
                 true => Task.FromException<EnvioReclamacion?>(new TimeoutException("La base no responde.")),
                 false => Task.FromResult<EnvioReclamacion?>(null),
-                null => Task.FromResult(Rastrear(_enviosGuardados.GetValueOrDefault(id)))
+                null => Task.FromResult(Rastrear(guardado))
             };
         }
 
