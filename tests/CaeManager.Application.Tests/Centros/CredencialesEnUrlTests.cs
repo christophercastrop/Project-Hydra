@@ -146,7 +146,7 @@ public class CredencialesEnUrlTests
     [InlineData("userkey", "userKeyboard")]
     [InlineData("userKey", "keyUser")]
     [InlineData("user_key", "userKind")]
-    [InlineData("user+key", "monkey")]
+    [InlineData("USER-KEY", "monkey")]
     public void Los_nombres_de_credencial_se_distinguen_de_los_corrientes(string deCredencial, string corriente)
     {
         CredencialesEnUrl.Contiene($"https://portal.test/?{deCredencial}=x").Should().BeTrue(deCredencial);
