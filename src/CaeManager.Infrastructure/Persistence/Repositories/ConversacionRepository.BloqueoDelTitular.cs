@@ -15,9 +15,9 @@ public partial class ConversacionRepository
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException("El bloqueo de la conversación necesita una transacción abierta.");
 
-        var (id, clienteId, empresaId) = (conversacion.Id, conversacion.ClienteId, conversacion.EmpresaId);
         return await dbContext.Conversaciones
-            .Where(c => c.Id == id && c.ClienteId == clienteId && c.EmpresaId == empresaId && c.Estado != EstadoConversacion.Cerrada)
+            .Where(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId && c.EmpresaId == conversacion.EmpresaId
+                && c.Estado != EstadoConversacion.Cerrada)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Version, c => c.Version), cancellationToken) == 1;
     }
 }
