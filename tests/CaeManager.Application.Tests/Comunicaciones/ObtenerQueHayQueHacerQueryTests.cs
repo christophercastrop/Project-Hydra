@@ -425,7 +425,8 @@ public class ObtenerQueHayQueHacerQueryTests
         _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: null);
         _emisor.Documentacion = _ => Documentacion(Guid.NewGuid());
         _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante) with { Id = mensaje.Id }],
-            visitas: [Visita(mundo.Centro.Id), Visita(mundo.Centro.Id, 5)]) with { Id = conversacion.Id };
+            visitas: [Visita(mundo.Centro.Id), Visita(mundo.Centro.Id, 5)]) with
+        { Id = conversacion.Id };
 
         var tareas = await Consultar(conversacion.Id);
 
@@ -493,7 +494,8 @@ public class ObtenerQueHayQueHacerQueryTests
         _emisor.Intencion = IntencionDeEntrar();
         _emisor.Documentacion = _ => Documentacion(Guid.NewGuid(), (Guid.NewGuid(), CoberturaDeVisita.Falta));
         _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante) with { Id = mensaje.Id }],
-            visitas: [Visita(mundo.Centro.Id)]) with { Id = conversacion.Id };
+            visitas: [Visita(mundo.Centro.Id)]) with
+        { Id = conversacion.Id };
 
         await Consultar(gestionId: gestion.Id);
 
@@ -636,7 +638,8 @@ public class ObtenerQueHayQueHacerQueryTests
         mundo.Crear(mensaje.Id);
         _emisor.GestionesReales = mundo.Handler(centroIdsVisibles: null);
         _emisor.Hilo = Hilo([Mensaje(DireccionMensaje.Entrante) with { Id = mensaje.Id }],
-            EstadoConversacion.Resuelta, [Visita(mundo.Centro.Id, -5)]) with { Id = conversacion.Id };
+            EstadoConversacion.Resuelta, [Visita(mundo.Centro.Id, -5)]) with
+        { Id = conversacion.Id };
 
         var tareas = await Consultar(conversacion.Id);
 
