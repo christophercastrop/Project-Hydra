@@ -142,7 +142,7 @@ public class PresenciaEnHiloTests : BunitContext
         var personasPintadas = new List<int>();
         cut.OnMarkupUpdated += (_, _) => personasPintadas.Add(cut.FindAll("[role=status] p").Count);
         using var bea = _presencia.Entrar(Identidad(_tenant, Guid.NewGuid()), _conversacion, () => { });
-        cut.WaitForAssertion(() => _preguntas.Should().HaveCount(preguntas + 1));
+        await HastaQueAsync(() => _preguntas.Count == preguntas + 1);
 
         // La base ya ha respondido que sí; antes de que llegue esa respuesta entra otra persona y quien mira pierde el acceso.
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
@@ -515,7 +515,8 @@ public class PresenciaEnHiloTests : BunitContext
         cut.OnMarkupUpdated += (_, _) => personasPintadas.Add(cut.FindAll("[role=status] p").Count);
 
         using var entradaDeBea = _presencia.Entrar(Identidad(_tenant, bea), _conversacion, () => { });
-        cut.WaitForAssertion(() => _directorio.Pedidos.Should().ContainSingle().Which.Should().Equal(bea));
+        await HastaQueAsync(() => _directorio.Pedidos.Count == 1);
+        _directorio.Pedidos.Should().ContainSingle().Which.Should().Equal(bea);
 
         // Mientras se lee su nombre, quien mira pierde el acceso al hilo y entra otra persona.
         _acceso = () => Task.FromResult<IdentidadEnConversacion?>(null);
@@ -526,6 +527,17 @@ public class PresenciaEnHiloTests : BunitContext
         await cut.InvokeAsync(() => { });
         personasPintadas.Should().NotContain(n => n > 1, "la tercera persona llegó después de la comprobación que autorizó esa lista");
         cut.FindAll("p").Should().BeEmpty();
+    }
+
+    /// <summary>WaitForAssertion solo vuelve a mirar cuando el componente se dibuja; con una lectura retenida no hay dibujado.</summary>
+    private static async Task HastaQueAsync(Func<bool> condicion)
+    {
+        var limite = DateTime.UtcNow.AddSeconds(10);
+        while (!condicion())
+        {
+            DateTime.UtcNow.Should().BeBefore(limite, "lo esperado no ha ocurrido");
+            await Task.Delay(10);
+        }
     }
 
     private static IdentidadEnConversacion Identidad(Guid tenant, Guid usuario) => new(tenant, usuario, ActorAuditoria.Normal(usuario));

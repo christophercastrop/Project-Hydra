@@ -50,6 +50,7 @@ public class HiloPintadoTests
     private static ConversacionDetalleDto Hilo() => new(
         Guid.NewGuid(), null, null, "Asunto", EstadoConversacion.Abierta, null, null, DateTime.UtcNow, [], [], [], []);
 
+#pragma warning disable BL0006 // Solo aquí: hace falta un Renderer propio para retener la confirmación de cada lote.
     /// <summary>bUnit confirma cada lote al momento; aquí lo confirma la prueba.</summary>
     private sealed class NavegadorLento(IServiceProvider servicios) : Renderer(servicios, NullLoggerFactory.Instance)
     {
@@ -75,4 +76,5 @@ public class HiloPintadoTests
 
         protected override void HandleException(Exception exception) => ExceptionDispatchInfo.Capture(exception).Throw();
     }
+#pragma warning restore BL0006
 }

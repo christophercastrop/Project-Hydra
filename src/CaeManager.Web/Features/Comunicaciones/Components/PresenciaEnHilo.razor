@@ -89,6 +89,7 @@
         if (_retirada) return;
         if (_conversacionDeLaEntrada != ConversacionId || (Apertura is not null && !ReferenceEquals(Apertura, _apertura)))
         {
+            var habiaAlguienALaVista = _otras.Count > 0;
             Salir();
             _conversacionDeLaEntrada = ConversacionId;
             _apertura = Apertura ?? new();
@@ -103,6 +104,9 @@
                     return ReleerPorElCoordinadorAsync();
                 });
             }
+            // Quien estaba en el hilo anterior no sigue a la vista en este, aunque aquí no haya nadie. Con el estado ya puesto: el
+            // dibujado puede ser inmediato y volver a pasar por aquí.
+            if (habiaAlguienALaVista) StateHasChanged();
             Coordinador.AnotarAviso();
             await ReleerPorElCoordinadorAsync();
             return;
