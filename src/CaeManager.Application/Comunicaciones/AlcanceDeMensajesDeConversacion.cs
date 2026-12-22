@@ -21,17 +21,19 @@ public static class AlcanceDeMensajesDeConversacion
         this IAlcanceDatosService alcance, IComunicacionesQueryContext comunicaciones, Guid mensajeId,
         CancellationToken cancellationToken = default)
     {
-        var conversacion = await (
+        // Las anclas proyectadas, no la entidad: la que el circuito ya rastree puede ser de antes de una reasignación.
+        var ancla = await (
             from mensaje in comunicaciones.Mensajes
             where mensaje.Id == mensajeId
-            join c in comunicaciones.Conversaciones on mensaje.ConversacionId equals c.Id
+            join c in RepartoAdjuntos.Anclas(comunicaciones) on mensaje.ConversacionId equals c.Id
             select c)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return conversacion is not null && await alcance.ConversacionVisibleAsync(conversacion, cancellationToken);
+        return ancla is not null && await alcance.ConversacionVisibleAsync(
+            ancla.ClienteEmpresarialId, ancla.EmpresaId, ancla.ConexionIntegracionId, cancellationToken);
     }
 
-    /// <summary><see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> sobre una conversación ya cargada.</summary>
+    /// <summary><see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> sobre una conversación leída sin rastreo.</summary>
     public static Task<bool> ConversacionVisibleAsync(
         this IAlcanceDatosService alcance, Conversacion conversacion, CancellationToken cancellationToken = default) =>
         alcance.ConversacionVisibleAsync(

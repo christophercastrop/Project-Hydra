@@ -1,6 +1,8 @@
 using System.Data;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Comunicaciones.Commands.ResolverRespuestaSugerida;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRespuestaSugerida;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -15,6 +17,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -41,6 +44,11 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 /// <c>TriajeVisibleAsync</c> es falso (D-6 b, R-3a); el Administrador sí lo ve.</item>
 /// </list>
 /// La siembra va como propietario de la base, porque no es lo que se mide.
+/// </para>
+///
+/// <para>
+/// El mismo escenario mide que leer y resolver la sugerencia de un hilo se autorizan con lo que hay en la base cuando el
+/// circuito del Gestor CAE ya tiene el hilo rastreado o su cartera memoizada.
 /// </para>
 /// </summary>
 public class BloqueoRespuestaSugeridaPorBuzonConCarteraTests : IAsyncLifetime
@@ -255,6 +263,55 @@ public class BloqueoRespuestaSugeridaPorBuzonConCarteraTests : IAsyncLifetime
         (await Comprobar(runtime, UsuarioGestor(), RemitenteConfirmada, TextoConfirmadoDespues + Firma)).Error.Should().Be(BloqueoRespuestaSugerida.SugerenciaSinRevisar);
     }
 
+    [Fact]
+    public async Task El_hilo_rastreado_que_se_reasigna_fuera_de_la_cartera_deja_de_leerse_y_de_resolverse()
+    {
+        await using var circuito = CrearRuntime(UsuarioGestor());
+        var alcance = Alcance(circuito, UsuarioGestor());
+        await circuito.Conversaciones.SingleAsync(c => c.Id == _clienteDeLaCartera.ConversacionId);
+        var sugerencia = await ObtenerAsync(circuito, alcance, _clienteDeLaCartera);
+        sugerencia.Should().NotBeNull("control: el hilo está en la cartera");
+
+        await using (var otro = CrearRuntime(UsuarioAdministrador()))
+        {
+            var fuera = await otro.Conversaciones.Where(c => c.Id == _clienteFueraDeLaCartera.ConversacionId).Select(c => c.ClienteId).SingleAsync();
+            (await otro.Conversaciones.SingleAsync(c => c.Id == _clienteDeLaCartera.ConversacionId)).AsignarCliente(fuera!.Value);
+            await otro.SaveChangesAsync();
+        }
+
+        (await ObtenerAsync(circuito, alcance, _clienteDeLaCartera)).Should().BeNull();
+        (await new ResolverRespuestaSugeridaCommandHandler(circuito, new RespuestaSugeridaRepository(circuito), alcance, UsuarioGestor(), circuito)
+                .Handle(new(sugerencia!.Id, AccionRespuestaSugerida.Descartar), CancellationToken.None))
+            .Error.Codigo.Should().Be("Sugerencia.NoEncontrada");
+    }
+
+    [Fact]
+    public async Task Al_revocar_la_cartera_la_consulta_no_usa_el_alcance_memoizado()
+    {
+        await using var circuito = CrearRuntime(UsuarioGestor());
+        var alcance = Alcance(circuito, UsuarioGestor());
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Contain(_clienteDeLaCarteraId, "control: la cartera queda memoizada");
+
+        await using (var propietario = CrearPropietarioLimpio())
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+            var cartera = await propietario.AsignacionesCartera.IgnoreQueryFilters().SingleAsync(a => a.UsuarioId == _gestor);
+            cartera.Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+            await propietario.SaveChangesAsync();
+        }
+
+        (await ObtenerAsync(circuito, alcance, _clienteDeLaCartera)).Should().BeNull();
+    }
+
+    private static Task<RespuestaSugeridaDto?> ObtenerAsync(CaeManagerDbContext circuito, AlcanceDatosService alcance, Hilo hilo)
+    {
+        var sesion = new SesionPrivilegiadaAusente();
+        return new ObtenerRespuestaSugeridaQueryHandler(
+                circuito, alcance, PoliticaNotaInternaPruebas.Con(Roles.GestorCae), sesion,
+                new LecturaConVisibilidad(circuito, alcance, [], sesion, sesion))
+            .Handle(new(hilo.ConversacionId), CancellationToken.None);
+    }
+
     /// <summary>
     /// La confirma otra conexión (el propietario de la base, no la del Gestor CAE), en un hilo del Cliente empresarial de
     /// su cartera: en la cola de triaje no la vería (D-6 b, R-3a) y el «sí bloquea» final no mediría la instantánea.
@@ -399,8 +456,10 @@ public class BloqueoRespuestaSugeridaPorBuzonConCarteraTests : IAsyncLifetime
         public Guid? SesionPrivilegiadaIdSeleccionada => null;
     }
 
-    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
+    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual, ICoordenadaSesionPrivilegiada
     {
+        public bool HaySeleccionada => false;
+
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<SesionPrivilegiadaActiva?>(null);
 

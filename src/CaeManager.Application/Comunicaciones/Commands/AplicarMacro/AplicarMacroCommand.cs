@@ -19,7 +19,9 @@ public class AplicarMacroCommandHandler(
 {
     public async Task<Result<string>> Handle(AplicarMacroCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await comunicaciones.Conversaciones.FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
+        // Sin rastreo: el alcance se decide con las anclas de la base, y con esos mismos datos se rellena la macro.
+        var conversacion = await comunicaciones.Conversaciones.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
         if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
             return Result.Fallo<string>(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
 

@@ -376,8 +376,14 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
     private ResolverRespuestaSugeridaCommandHandler Resolver(CaeManagerDbContext runtime) => new(
         runtime, new RespuestaSugeridaRepository(runtime), Alcance(runtime), Usuario(), runtime);
 
-    private ObtenerRespuestaSugeridaQueryHandler Obtener(CaeManagerDbContext runtime) => new(
-        runtime, Alcance(runtime), PoliticaNotaInternaPruebas.Con(Roles.Administrador), new SesionPrivilegiadaAusente());
+    private ObtenerRespuestaSugeridaQueryHandler Obtener(CaeManagerDbContext runtime)
+    {
+        var alcance = Alcance(runtime);
+        var sesion = new SesionPrivilegiadaAusente();
+        return new ObtenerRespuestaSugeridaQueryHandler(
+            runtime, alcance, PoliticaNotaInternaPruebas.Con(Roles.Administrador), sesion,
+            new LecturaConVisibilidad(runtime, alcance, [], sesion, sesion));
+    }
 
     private CurrentUserServiceFalso Usuario() => new(_usuarioId, Roles.Administrador, tenantOrigenId: _tenantSesion);
 
@@ -518,8 +524,10 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         public Guid? SesionPrivilegiadaIdSeleccionada => null;
     }
 
-    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
+    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual, ICoordenadaSesionPrivilegiada
     {
+        public bool HaySeleccionada => false;
+
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<SesionPrivilegiadaActiva?>(null);
 
