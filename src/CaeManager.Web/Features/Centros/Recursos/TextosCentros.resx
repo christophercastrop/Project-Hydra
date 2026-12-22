@@ -1035,4 +1035,10 @@
   <data name="AliasRecordado" xml:space="preserve">
     <value>Recordaremos «{0}» como nombre de este Centro.</value>
   </data>
+  <data name="PestanaConversaciones" xml:space="preserve"><value>Conversaciones</value></data>
+  <data name="ConversacionesAlcance360" xml:space="preserve"><value>Solo aparecen las conversaciones vinculadas a este Centro que puedes abrir. Una conversación sin vincular no aparece aquí.</value></data>
+  <data name="ConversacionesVacio360" xml:space="preserve"><value>Sin conversaciones vinculadas</value></data>
+  <data name="ConversacionesError360" xml:space="preserve"><value>No se pudieron cargar las conversaciones</value></data>
+  <data name="ConversacionUltimoMensaje360" xml:space="preserve"><value>#{0} · último mensaje {1}</value></data>
+  <data name="ConversacionesRecortadas360" xml:space="preserve"><value>Se muestran las {0} más recientes.</value></data>
 </root>
