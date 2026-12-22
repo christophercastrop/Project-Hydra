@@ -58,7 +58,21 @@ public class PaqueteDocumentalVisitaService(
         using var flujoZip = new MemoryStream(paquete.Contenido);
         var archivoUrlZip = await almacenamiento.GuardarAsync(flujoZip, paquete.NombreArchivo, cancellationToken);
 
+        // Un correo que entra en el propio guardado choca con él: se vuelve a leer, a decidir y a guardar, una sola vez.
+        if (!await AdjuntarAsync(visitaId, conversacionId, autorizada, paquete, archivoUrlZip, reintentarSiChoca: true, cancellationToken))
+            await AdjuntarAsync(visitaId, conversacionId, autorizada, paquete, archivoUrlZip, reintentarSiChoca: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Vuelve a autorizar la Conversación y guarda en ella el Mensaje con el zip; si no se puede, elimina el zip. False solo si
+    /// el guardado chocó con otra escritura, no consta y <paramref name="reintentarSiChoca"/>: el zip se conserva para el reintento.
+    /// </summary>
+    private async Task<bool> AdjuntarAsync(
+        Guid visitaId, Guid conversacionId, AnclaGuardadaConversacion autorizada, PaqueteDocumentalZip paquete,
+        string archivoUrlZip, bool reintentarSiChoca, CancellationToken cancellationToken)
+    {
         Conversacion? conversacion;
+        string rechazo;
         try
         {
             (conversacion, rechazo) = await ReleerSiSigueSiendoLaAutorizadaAsync(conversacionId, autorizada, cancellationToken);
@@ -73,7 +87,7 @@ public class PaqueteDocumentalVisitaService(
         {
             AvisarSinAdjuntar(visitaId, conversacionId, rechazo);
             await EliminarZipAsync(visitaId, archivoUrlZip);
-            return;
+            return true;
         }
 
         var cuerpo =
@@ -88,13 +102,17 @@ public class PaqueteDocumentalVisitaService(
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
             // El Mensaje no puede quedar pendiente: otro guardado del circuito lo escribiría sin volver a decidir, y con el
             // zip ya eliminado.
             descarteCambios.DescartarCambiosPendientes();
-            await EliminarZipSiElMensajeNoConstaAsync(visitaId, mensaje.Id, archivoUrlZip);
+            // Un guardado que falló pudo confirmarse igualmente: solo si no consta se reintenta o se elimina el zip.
+            if (await PuedeConstarElMensajeAsync(visitaId, mensaje.Id)) throw;
+            if (reintentarSiChoca && ex is DbUpdateConcurrencyException) return false;
+            await EliminarZipAsync(visitaId, archivoUrlZip);
             throw;
         }
     }
@@ -154,22 +172,20 @@ public class PaqueteDocumentalVisitaService(
             "Visita {VisitaId}: el paquete documental no se adjunta a la conversación {ConversacionId}: {Motivo}.",
             visitaId, conversacionId, motivo);
 
-    /// <summary>Un guardado que falló pudo confirmarse igualmente: el zip solo se elimina si su Mensaje no consta en la base.</summary>
-    private async Task EliminarZipSiElMensajeNoConstaAsync(Guid visitaId, Guid mensajeId, string archivoUrlZip)
+    /// <summary>¿Consta en la base el Mensaje del paquete? Si no se puede comprobar, también es que sí: puede necesitar su zip.</summary>
+    private async Task<bool> PuedeConstarElMensajeAsync(Guid visitaId, Guid mensajeId)
     {
         try
         {
-            if (await comunicacionesContext.Mensajes.AnyAsync(m => m.Id == mensajeId, CancellationToken.None)) return;
+            return await comunicacionesContext.Mensajes.AnyAsync(m => m.Id == mensajeId, CancellationToken.None);
         }
         catch (Exception ex)
         {
             logger.LogWarning(
                 "Visita {VisitaId}: no se pudo comprobar si consta el mensaje del paquete documental ({TipoExcepcion}): se conserva el zip.",
                 visitaId, ex.GetType().Name);
-            return;
+            return true;
         }
-
-        await EliminarZipAsync(visitaId, archivoUrlZip);
     }
 
     /// <summary>Best-effort y sin el token de la petición: si falla, el zip queda huérfano y consta, sin tapar el motivo real.</summary>
@@ -186,6 +202,7 @@ public class PaqueteDocumentalVisitaService(
                 visitaId, ex.GetType().Name);
         }
     }
+
     /// <inheritdoc/>
     public async Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default)
     {

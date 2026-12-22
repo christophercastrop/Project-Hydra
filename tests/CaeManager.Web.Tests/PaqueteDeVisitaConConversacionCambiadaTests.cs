@@ -153,16 +153,26 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Un_choque_en_el_propio_guardado_se_sigue_detectando_y_queda_avisado()
+    public async Task Un_correo_que_entra_en_el_propio_guardado_no_deja_la_Visita_sin_paquete()
     {
-        // El cambio llega cuando el Mensaje con el paquete ya va a guardarse: la versión lo detecta, no se pisa lo que
-        // guardó el otro y el fallo consta en el registro.
         await using var circuito = CrearContexto(new AntesDeGuardarElPaquete(EntraOtroCorreoAsync));
 
         await CrearVisitaAsync(circuito);
 
+        await ComprobarPaqueteAdjuntoAsync(entrantes: 2);
+        _almacenamiento.ZipsGuardados.Should().Be(1, "el reintento usa el mismo zip");
+    }
+
+    [Fact]
+    public async Task Si_el_reintento_tambien_choca_no_se_insiste_y_queda_avisado()
+    {
+        // La versión lo detecta las dos veces: no se pisa lo que guardó el otro y el fallo consta en el registro.
+        await using var circuito = CrearContexto(new AntesDeGuardarElPaquete(EntraOtroCorreoAsync, veces: 2));
+
+        await CrearVisitaAsync(circuito);
+
         await ComprobarSinPaqueteAsync(nameof(DbUpdateConcurrencyException));
-        (await LeerConversacionAsync()).Mensajes.Should().HaveCount(2, "el correo que guardó el otro se conserva");
+        (await LeerConversacionAsync()).Mensajes.Should().HaveCount(3, "los correos que guardó el otro se conservan");
     }
 
     [Fact]
@@ -172,7 +182,18 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 
         await CrearVisitaAsync(circuito);
 
-        await ComprobarSinPaqueteAsync(nameof(DbUpdateConcurrencyException));
+        await ComprobarSinPaqueteAsync("fuera del alcance");
+    }
+
+    [Fact]
+    public async Task Una_reasignacion_en_el_propio_guardado_a_otro_Cliente_empresarial_que_alcanza_tampoco_se_adjunta()
+    {
+        // El reintento compara con el destino para el que se armó el paquete, no con el que encuentra.
+        await using var circuito = CrearContexto(new AntesDeGuardarElPaquete(() => ReasignarAsync(_otroClienteVisible)));
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("cambió de Cliente empresarial");
     }
 
     [Fact]
@@ -333,17 +354,17 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>Ejecuta una vez la acción justo antes del guardado que lleva el Mensaje del paquete.</summary>
-    private sealed class AntesDeGuardarElPaquete(Func<Task> accion) : SaveChangesInterceptor
+    /// <summary>Ejecuta la acción justo antes de los primeros guardados que llevan el Mensaje del paquete.</summary>
+    private sealed class AntesDeGuardarElPaquete(Func<Task> accion, int veces = 1) : SaveChangesInterceptor
     {
-        private bool _hecho;
+        private int _hechas;
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (!_hecho && eventData.Context!.ChangeTracker.Entries<Mensaje>().Any(e => e.State == EntityState.Added))
+            if (_hechas < veces && eventData.Context!.ChangeTracker.Entries<Mensaje>().Any(e => e.State == EntityState.Added))
             {
-                _hecho = true;
+                _hechas++;
                 await accion();
             }
             return result;

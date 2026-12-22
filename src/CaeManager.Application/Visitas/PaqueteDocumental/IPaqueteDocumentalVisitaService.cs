@@ -36,7 +36,9 @@ public interface IPaqueteDocumentalVisitaService
     ///
     /// <para>
     /// Guarda aquí, y no quien llama, para poder eliminar el zip si el guardado falla. Un choque con otra escritura en ese
-    /// guardado se detecta por la versión y sale como excepción; quien llama decide que no deshaga la Visita.
+    /// guardado se detecta por la versión: se vuelve a autorizar y se reintenta una vez. Si choca de nuevo sale como
+    /// excepción, y quien llama decide que no deshaga la Visita. Lo que no cambia la versión de la conversación (que se cierre
+    /// la Asignación de Cartera, o que se vincule una ya cerrada) no se detecta entre la última decisión y el guardado.
     /// </para>
     /// </summary>
     Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default);
