@@ -125,19 +125,19 @@ public class OrigenContenidoEnvioTests
                 _conversaciones, _comunicaciones, _conexiones, alcance ?? new AlcanceDatosServiceFalso(), _graph,
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, new LoggerRecolector<ResponderConversacionCommandHandler>(_trazas),
-                _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
+                _registro, new DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso())
             .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo, RespuestaSugeridaId: respuestaSugeridaId), CancellationToken.None);
 
     private Task<Result> ResponderPorWhatsApp(Conversacion conversacion, string texto, Guid? respuestaSugeridaId = null) =>
         new ResponderConversacionWhatsAppCommandHandler(
                 _conversaciones, _comunicaciones, _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, _unidad,
-                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear())
+                NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso())
             .Handle(new ResponderConversacionWhatsAppCommand(conversacion.Id, texto, respuestaSugeridaId), CancellationToken.None);
 
     private Task<Result> MigrarACorreo(Conversacion conversacion, string cuerpo, Guid? respuestaSugeridaId = null) =>
         new MigrarConversacionACorreoCommandHandler(
                 _conversaciones, _comunicaciones, _integraciones, _conexiones, new AlcanceDatosServiceFalso(), _graph,
-                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(),
+                new AccesoGraphService(_credenciales, _graph), new ResolucionParticipanteConversacionServiceFalso(), _unidad, _registro, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones),
                 new LoggerRecolector<MigrarConversacionACorreoCommandHandler>(_trazas))
             .Handle(new MigrarConversacionACorreoCommand(conversacion.Id, Ana, cuerpo, respuestaSugeridaId), CancellationToken.None);
 
@@ -523,10 +523,11 @@ public class OrigenContenidoEnvioTests
         Buzon();
         _unidad.ExcepcionAlGuardar = new InvalidOperationException("la base se cayó");
 
-        var migrar = () => MigrarACorreo(conversacion, TextoSugerido, sugerencia.Id);
+        var resultado = await MigrarACorreo(conversacion, TextoSugerido, sugerencia.Id);
 
-        await migrar.Should().ThrowAsync<InvalidOperationException>();
+        resultado.EsExitoso.Should().BeTrue("un error invitaría a repetir un correo que ya salió");
         TrazaDeOrigen(OrigenContenidoMensaje.VegaRevisada, sugerencia.Id);
+        _trazas.Should().ContainSingle(t => t.Contains("Requiere reconciliación manual") && t.Contains(conversacion.Id.ToString()));
     }
 
     [Fact]

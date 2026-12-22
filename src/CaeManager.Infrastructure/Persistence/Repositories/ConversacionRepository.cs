@@ -63,6 +63,18 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
         dbContext.VersionesQueSoloSeComparan.Add(conversacion);
     }
 
+    public void GuardarSoloLoAnadido(Conversacion conversacion)
+    {
+        dbContext.VersionesQueSoloSeComparan.Remove(conversacion);
+        // Antes de deshacer: detecta los hijos nuevos y lo que añadirlos haya cambiado en la raíz.
+        dbContext.ChangeTracker.DetectChanges();
+        foreach (var propiedad in dbContext.Entry(conversacion).Properties.Where(p => p.IsModified).ToList())
+        {
+            propiedad.CurrentValue = propiedad.OriginalValue;
+            propiedad.IsModified = false;
+        }
+    }
+
     /// <summary>
     /// Desacopla el agregado cargado, para que la consulta siguiente lo materialice de nuevo: EF no reemplaza los valores
     /// de una instancia rastreada, y <c>ReloadAsync</c> de la raíz no trae mensajes nuevos ni quita los que se fueron. Se

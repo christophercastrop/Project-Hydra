@@ -54,15 +54,18 @@ public class PuertaEnvioConversacionTests
     private ResponderConversacionCommandHandler Responder(bool remitenteSimulado = false) => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, Alcance(), _graph, Acceso(), new FileStorageServiceFalso(),
         Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }), _unitOfWork,
-        NullLogger<ResponderConversacionCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias);
+        NullLogger<ResponderConversacionCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
+        new ActorAuditoriaFijoFalso());
 
     private ResponderConversacionWhatsAppCommandHandler ResponderWhatsApp() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, Alcance(), _whatsApp, _unitOfWork,
-        NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias);
+        NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
+        new ActorAuditoriaFijoFalso());
 
     private MigrarConversacionACorreoCommandHandler Migrar() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, Alcance(), _graph, Acceso(),
-        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias);
+        new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias, new ActorAuditoriaFijoFalso(),
+        new DescarteCambiosPendientesFalso());
 
     private AprobarRecordatorioConversacionCommandHandler Aprobar() => new(
         _conversaciones, _conexiones, _propuestas, Alcance(), Responder(remitenteSimulado: true), _unitOfWork, new DescarteCambiosPendientesFalso());
@@ -300,8 +303,9 @@ public class PuertaEnvioConversacionTests
         (await ResponderWhatsApp().Handle(new ResponderConversacionWhatsAppCommand(abierta.Id, "Hola"), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
-        invalidadoAlLeer.Should().Equal([(0, 0), (1, 1)],
-            "al abrir ya los descartó el pipeline; antes de enviar los descarta la puerta, también el del Producto Contratado");
+        invalidadoAlLeer.Should().Equal([(0, 0), (1, 1), (1, 1)],
+            "al abrir ya los descartó el pipeline; antes de enviar los descarta la puerta, también el del Producto Contratado; "
+            + "la tercera lectura es del registro del mensaje ya enviado, que no vuelve a autorizar");
     }
 
     /// <summary>
