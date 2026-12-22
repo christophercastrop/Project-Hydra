@@ -128,6 +128,23 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
         (await lectura.NotasInternasConversacion.CountAsync(n => n.ConversacionId == _hiloId)).Should().Be(1);
     }
 
+    /// <summary>La credencial que renovó un envío rechazado no queda como cambio ajeno: el reintento en el mismo circuito sale.</summary>
+    [Theory]
+    [MemberData(nameof(Vias))]
+    public async Task Tras_un_rechazo_del_proveedor_el_reintento_en_el_mismo_circuito_sale(string via)
+    {
+        await using var circuito = await AbrirAsync(via);
+        ProveedorDe(via).RechazaElSiguiente = true;
+        (await EnviarAsync(via, circuito)).EsFallido.Should().BeTrue();
+        ProveedorDe(via).Aceptados.Should().Be(0);
+
+        (await EnviarAsync(via, circuito)).EsExitoso.Should().BeTrue();
+
+        ProveedorDe(via).Aceptados.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await SalientesAsync(lectura)).Should().Be(1);
+    }
+
     private async Task NadaHaSalidoAsync(string via, Result resultado)
     {
         resultado.EsFallido.Should().BeTrue();
@@ -250,6 +267,8 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
 
         public int Aceptados { get; private set; }
 
+        public bool RechazaElSiguiente { get; set; }
+
         public Func<Task>? AlAceptar { get; set; }
 
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
@@ -271,6 +290,12 @@ public class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircuito
         {
             if (puerta is not null && !await puerta(CancellationToken.None))
                 return Result.Fallo<T>(Error.Crear("Proveedor.NoEnviado", "La puerta no dejó salir el mensaje."));
+            if (RechazaElSiguiente)
+            {
+                RechazaElSiguiente = false;
+                return Result.Fallo<T>(Error.Crear("Proveedor.Rechazado", "El proveedor no aceptó el mensaje."));
+            }
+
             Aceptados++;
             if (AlAceptar is not null)
                 await AlAceptar();
