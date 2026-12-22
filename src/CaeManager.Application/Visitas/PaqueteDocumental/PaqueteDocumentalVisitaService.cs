@@ -37,14 +37,26 @@ public class PaqueteDocumentalVisitaService(
 
     public async Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default)
     {
-        var conversacion = await conversacionRepositorio.ObtenerPorIdAsync(conversacionId, cancellationToken);
-        if (conversacion is null) return;
+        // Sin conversación no se arma nada: armar el paquete registra accesos a documentos sensibles.
+        if (await conversacionRepositorio.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken) is null) return;
 
         var paquete = await ConstruirAsync(visitaId, cancellationToken);
         if (paquete is null) return;
 
         using var flujoZip = new MemoryStream(paquete.Contenido);
         var archivoUrlZip = await almacenamiento.GuardarAsync(flujoZip, paquete.NombreArchivo, cancellationToken);
+
+        // Se carga aquí, con el zip ya guardado, y releída de la base: el circuito (y el propio alta, al comprobar el alcance
+        // de la sugerencia) ya la rastreaba, y EF devolvería esa instancia con su versión de entonces. Si entre tanto entró
+        // otro correo, guardar el mensaje chocaría y la Visita se quedaría sin paquete.
+        var conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
+        if (conversacion is null)
+        {
+            logger.LogWarning(
+                "Visita {VisitaId}: la conversación {ConversacionId} dejó de existir mientras se armaba el paquete documental; no se adjunta.",
+                visitaId, conversacionId);
+            return;
+        }
 
         var cuerpo =
             $"""

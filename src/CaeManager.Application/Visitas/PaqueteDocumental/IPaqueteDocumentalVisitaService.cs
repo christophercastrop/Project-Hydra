@@ -24,7 +24,9 @@ public interface IPaqueteDocumentalVisitaService
     /// <summary>
     /// Construye el zip (<see cref="ConstruirAsync"/>), registra el acceso a cada documento sensible
     /// que contiene (DEC-36, S-B-3) y lo adjunta a la conversación. El registro va antes de adjuntar y
-    /// falla en cerrado: sin constancia, el paquete no sale.
+    /// falla en cerrado: sin constancia, el paquete no sale. La conversación se relee de la base justo antes
+    /// de adjuntar: un cambio que otra persona o la ingesta guardó mientras tanto no impide que el paquete
+    /// llegue. El guardado es de quien llama; un choque en ese guardado se sigue detectando por la versión.
     /// </summary>
     Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default);
 

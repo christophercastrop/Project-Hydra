@@ -858,6 +858,29 @@ public class PaqueteDocumentalVisitaServiceTests
             "la aptitud médica de un Trabajador de otra Empresa nunca viaja al Centro");
     }
 
+    [Fact]
+    public async Task Sin_conversacion_no_se_arma_el_paquete_ni_se_registran_accesos()
+    {
+        DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "documento");
+        _conversaciones.Conversaciones.Clear();
+
+        await GenerarAsync();
+
+        _registro.Registrados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_conversacion_desaparece_mientras_se_arma_el_paquete_queda_avisado()
+    {
+        DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "documento");
+        _conversaciones.AlReleer = _ => _conversaciones.Conversaciones.Clear();
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().BeEmpty();
+        _logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Mensaje.Should().Contain(_conversacion.Id.ToString());
+    }
+
     private PaqueteDocumentalVisitaService CrearServicio() =>
         new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro, _logger);
 
