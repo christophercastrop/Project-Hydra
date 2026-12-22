@@ -109,7 +109,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), null!,
                 Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }), circuito,
                 NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito, MemoriasSinNadaQueDescartar(),
-                new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion)
+                new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion, new TransaccionDeComando(circuito))
             .Handle(new ResponderConversacionCommand(id, "<p>Hola</p>"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");

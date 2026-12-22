@@ -72,12 +72,51 @@ public class AcusesDelLoteTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         (await comprobacion.Mensajes.SingleAsync(m => m.Direccion == DireccionMensaje.Saliente)).ConversacionId.Should().Be(_conversacionId);
     }
 
+    /// <summary>
+    /// Los tres guardados que comparan la versión chocan y el acuse consta con el que no la compara. Quien cargó la conversación
+    /// antes no sabe que está: tiene que chocar, aunque la fecha del último mensaje, que ya era posterior, no haya cambiado.
+    /// </summary>
+    [Fact]
+    public async Task El_acuse_que_consta_en_el_ultimo_intento_hace_chocar_a_quien_tenia_cargada_la_conversacion()
+    {
+        var (conexionId, otroHiloId) = await SembrarLoteAsync();
+        await using var otraPersona = CrearContexto(_tenant);
+        await otraPersona.Conversaciones.Where(c => c.Id == _conversacionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaUltimoMensajeUtc, DateTime.UtcNow.AddDays(1)));
+        Conversacion? cargada = null;
+        var guardados = 0;
+        await using var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [new AlGuardar(async () =>
+        {
+            if (Graph.Aceptados == 0 || ++guardados > 3)
+                return;
+            await using (var otro = CrearContexto(_tenant))
+            {
+                (await otro.Conversaciones.SingleAsync(c => c.Id == _conversacionId)).Asignar(Guid.NewGuid());
+                await otro.SaveChangesAsync();
+            }
+
+            otraPersona.ChangeTracker.Clear();
+            cargada = await otraPersona.Conversaciones.SingleAsync(c => c.Id == _conversacionId);
+        })], []);
+        var lote = await CargarLoteAsync(circuito, conexionId, otroHiloId);
+
+        await Servicio(circuito).EnviarAsync([lote[0]], CancellationToken.None);
+
+        guardados.Should().Be(4, "control del instrumento: tres comparan la versión y el último no");
+        Graph.Respondidos.Should().Equal(["msg-1"], "el acuse no se repite");
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == _conversacionId && m.Direccion == DireccionMensaje.Saliente)).Should().Be(1);
+        cargada!.Asignar(Guid.NewGuid());
+        var guardar = () => otraPersona.SaveChangesAsync();
+        await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>("se decidió sin conocer el acuse que ahora consta");
+    }
+
     private AcuseAutomaticoBuzonService Servicio(CaeManagerDbContext circuito) => new(
         new ConversacionRepository(circuito), new ConexionIntegracionRepository(circuito), _graph,
         new AccesoGraphService(new CredencialIntegracionRepository(circuito), _graph), new SinRegistroDeSalida(), circuito,
         new SinActor(),
         new RegistroAcuseEnviado(new ConversacionRepository(circuito), circuito, circuito, circuito, new SinActor(),
-            new TenantActualAmbiental { TenantId = _tenant }, NullLogger<RegistroAcuseEnviado>.Instance),
+            new TenantActualAmbiental { TenantId = _tenant }, new TransaccionDeComando(circuito), NullLogger<RegistroAcuseEnviado>.Instance),
         NullLogger<AcuseAutomaticoBuzonService>.Instance);
 
     /// <summary>Como los deja la ingesta: todo rastreado en el mismo contexto que envía.</summary>

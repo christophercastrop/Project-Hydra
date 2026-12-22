@@ -12,7 +12,7 @@ namespace CaeManager.Application.Comunicaciones;
 public class RegistroAcuseEnviado(
     IConversacionRepository conversaciones, IComunicacionesQueryContext comunicaciones, IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios, IActorAuditoria actorAuditoria, ITenantActual tenantActual,
-    ILogger<RegistroAcuseEnviado> logger)
+    ITransaccionDeComando transaccion, ILogger<RegistroAcuseEnviado> logger)
 {
     /// <param name="autorizadoPor">La identidad que había antes de enviar: el registro exige que siga siendo la misma.</param>
     public Task RegistrarAsync(Conversacion conversacion, string buzonRemitente, string cuerpoHtml, ActorAuditoria autorizadoPor)
@@ -28,7 +28,7 @@ public class RegistroAcuseEnviado(
                     DireccionMensaje.Saliente, aceptado.Canal, buzonRemitente, cuerpoHtml, intento.AceptadoEnUtc,
                     esAutomatico: true, mensajeId: intento.MensajeId);
                 return Task.CompletedTask;
-            });
+            }, transaccion);
     }
 
     /// <summary>Suelta lo que dejó a medias un acuse que falló, sin lanzar nunca.</summary>

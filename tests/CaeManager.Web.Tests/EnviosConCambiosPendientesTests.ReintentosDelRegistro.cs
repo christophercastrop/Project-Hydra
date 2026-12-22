@@ -191,7 +191,7 @@ public partial class EnviosConCambiosPendientesTests
             servicios.AddSingleton<IResolucionParticipanteConversacionService>(new ResolucionConAviso(_ => Task.CompletedTask))))
             .EsExitoso.Should().BeTrue();
 
-        choques.Ejecutivos.Should().HaveCount(4, "tres comparan la versión y el último guarda solo el mensaje");
+        choques.Guardados.Should().Be(4, "tres comparan la versión y el último guarda solo el mensaje");
         await using var lectura = CrearContexto(_tenant);
         (await SalientesAsync(lectura)).Should().Be(1);
         var hilo = await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId);
@@ -467,15 +467,21 @@ public partial class EnviosConCambiosPendientesTests
         }
     }
 
-    /// <summary>Otra persona guarda la conversación justo antes de cada guardado posterior a la aceptación.</summary>
+    /// <summary>
+    /// Otra persona guarda la conversación justo antes de cada guardado posterior a la aceptación que compara su versión. El último
+    /// la tiene bloqueada: en PostgreSQL esa persona esperaría (<c>BloqueoDelTitularDeLaConversacionTests</c>) y SQLite no la deja
+    /// escribir.
+    /// </summary>
     private sealed class ChocaSiempre(Proveedor proveedor, Func<Guid, Task> asignar) : SaveChangesInterceptor
     {
+        public int Guardados { get; private set; }
+
         public List<Guid> Ejecutivos { get; } = [];
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (proveedor.Aceptados > 0)
+            if (proveedor.Aceptados > 0 && ++Guardados <= 3)
             {
                 Ejecutivos.Add(Guid.NewGuid());
                 await asignar(Ejecutivos[^1]);

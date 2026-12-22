@@ -216,6 +216,8 @@ public partial class EnviosConCambiosPendientesTests
             servicios.AddSingleton(_graph);
             servicios.AddSingleton(_meta);
             servicios.AddSingleton<ILoggerProvider>(_trazas);
+            // La real: el último intento bloquea la conversación, y eso solo vale dentro de una transacción de verdad.
+            servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(circuito));
             ademas?.Invoke(servicios);
         }, cancellationToken: cancellationToken);
 
