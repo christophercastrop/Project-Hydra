@@ -85,7 +85,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
 
-    private static RequerimientoTecDto Fila(
+    internal static RequerimientoTecDto Fila(
         string tipo, SujetoRequerimientoTec sujeto, string sujetoNombre, bool conDocumento,
         string cliente = "Logística Delta Sur S.A.", EstadoDocumento? estadoDocumento = null, DateOnly? vence = null,
         string capa = "DeCentro", string[]? capas = null, VeredictoRequerimientoTecDto? veredicto = null) =>
@@ -444,7 +444,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             .Should().Be(DocumentoOrigenId, "control: la lista se ha releído"));
         Pintado().Should().Equal(esperado);
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
-        cut.FindAll(".sub-campos input")[0].Change("2024-01-02");
+        cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
         cut.FindAll("[role=dialog] button").Single(x => x.TextContent.Trim() == "Subir documento").Click();
 
         cut.WaitForAssertion(() => subida.Recibida.Should().NotBeNull());
@@ -549,6 +549,27 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Historial.Should().ContainSingle().Which.Should().Be(new VersionDocumentoTec(
             DocumentoOrigenId, FechaVeredicto, EstadoRequerimientoTec.Incompleto,
             SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: motivo, Emision: null));
+    }
+
+    [Fact]
+    public void El_enlace_de_Inicio_abre_el_detalle_en_la_pestana_del_Cliente_empresarial_que_lo_pide()
+    {
+        var primero = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", false, cliente: "Almacenes");
+        var dto = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", true, cliente: "Transportes",
+            veredicto: RechazadoPor("Falta el sello."));
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([primero, dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
+            .NavigateTo($"/inbound/requerimientos?detalle={dto.Id}");
+
+        var cut = Render<Requerimientos>();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("tbody .req-nombre").TextContent.Should().Be("Formación");
+            cut.Find("[role=dialog] .det-motivo").TextContent.Should().Contain("Falta el sello.");
+        });
     }
 
     [Fact]

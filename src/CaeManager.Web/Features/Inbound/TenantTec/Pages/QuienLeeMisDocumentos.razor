@@ -232,19 +232,16 @@
                         }
                     </select>
                 </label>
-                <label>
-                    <span>@Textos["QlFiltroDesde"]</span>
-                    <input type="date" class="campo-input" @ref="_campoDesde" @bind="_filtroDesde" @bind:after="FiltrarRegistroAsync" />
-                </label>
-                <label>
-                    <span>@Textos["QlFiltroHasta"]</span>
-                    <input type="date" class="campo-input" @bind="_filtroHasta" @bind:after="FiltrarRegistroAsync"
-                           aria-invalid="@(RangoInvertido ? "true" : null)" aria-describedby="@(RangoInvertido ? "ql-error-fechas" : null)" />
-                    @if (RangoInvertido)
-                    {
-                        <span id="ql-error-fechas" role="alert">@Textos["QlRangoInvertido"]</span>
-                    }
-                </label>
+                @* @key: «Limpiar filtros» recrea los dos campos; un texto a medias ya llegó aquí como «sin fecha» y vaciarlo otra vez
+                   sería el mismo valor, así que sin recrearlos seguiría en pantalla con la marca puesta. *@
+                @{ var claves = new ClavesDeHermanos(); }
+                <CampoFecha @key="claves.De(_generacionFechas)" @ref="_campoDesde" Etiqueta="@Textos["QlFiltroDesde"]"
+                            Valor="_filtroDesde" ValorChanged="CambiarDesdeAsync"
+                            NoValido="_desdeNoValida" NoValidoChanged="CambiarDesdeNoValidaAsync" />
+                <CampoFecha @key="claves.De(_generacionFechas)" Etiqueta="@Textos["QlFiltroHasta"]"
+                            Valor="_filtroHasta" ValorChanged="CambiarHastaAsync"
+                            NoValido="_hastaNoValida" NoValidoChanged="CambiarHastaNoValidaAsync"
+                            MensajeError="@(RangoInvertido ? Textos["QlRangoInvertido"].Value : null)" />
                 <button type="button" class="req-limpiar" @onclick="LimpiarRegistroAsync">@Textos["QlLimpiar"]</button>
             </div>
         }
@@ -257,7 +254,7 @@
             <p role="alert">@Textos["QlRegistroError"]</p>
             <button type="button" class="req-limpiar" @onclick="() => CargarRegistroAsync(recargar: true)">@Textos["QlRegistroReintentar"]</button>
         }
-        else if (!RangoInvertido && _registro is { } pagina)
+        else if (!SinConsulta && _registro is { } pagina)
         {
             @if (pagina.Aperturas.Count == 0)
             {
@@ -321,11 +318,19 @@
     private int _versionRegistro;
     private readonly Stack<CursorAperturas?> _cursores = new();
     private Guid? _filtroDocumento;
-    private ElementReference _campoDesde;
+    private CampoFecha? _campoDesde;
     private DateOnly? _filtroDesde;
     private DateOnly? _filtroHasta;
+    private bool _desdeNoValida;
+    private bool _hastaNoValida;
+    private int _generacionFechas;
+    private bool _consultaOmitida;
     private bool RangoInvertido => _filtroDesde > _filtroHasta;
-    private bool PuedePaginar => !_cargandoRegistro && !_errorRegistro && !RangoInvertido;
+
+    // Un texto a medias llega al filtro como «sin fecha»: sin esperar a que se complete, la lista sería la del registro entero.
+    private bool FechaIncompleta => _desdeNoValida || _hastaNoValida;
+    private bool SinConsulta => RangoInvertido || FechaIncompleta;
+    private bool PuedePaginar => !_cargandoRegistro && !_errorRegistro && !SinConsulta;
     private bool PuedeRetroceder => PuedePaginar && _cursores.Count > 1;
     private bool PuedeAvanzar => PuedePaginar && _registro?.Siguiente is not null;
 
@@ -439,6 +444,7 @@
             return;
 
         _versionRegistro++;
+        _desdeNoValida = _hastaNoValida = false;
         _registroDe = null;
         _registro = null;
         _cargandoRegistro = false;
@@ -457,8 +463,42 @@
         _filtroDocumento = null;
         _filtroDesde = null;
         _filtroHasta = null;
+        _desdeNoValida = _hastaNoValida = false;
+        _generacionFechas++;
         return FiltrarRegistroAsync();
     }
+
+    private Task CambiarDesdeAsync(DateOnly? fecha)
+    {
+        _filtroDesde = fecha;
+        return FiltrarRegistroAsync();
+    }
+
+    private Task CambiarHastaAsync(DateOnly? fecha)
+    {
+        _filtroHasta = fecha;
+        return FiltrarRegistroAsync();
+    }
+
+    // Al completarse la fecha, el campo avisa primero del valor (con la marca aún puesta, sin consulta) y después de la marca:
+    // es este segundo aviso el que consulta, y solo si se omitió una consulta. Pasar de vacío a un texto a medias y volver a
+    // vaciarlo no cambia el filtro: no se repite la consulta ni se vuelve a la primera página.
+    private Task CambiarDesdeNoValidaAsync(bool noValida)
+    {
+        var incompletaAntes = FechaIncompleta;
+        _desdeNoValida = noValida;
+        return ReconsultarSiSeCompletoAsync(incompletaAntes);
+    }
+
+    private Task CambiarHastaNoValidaAsync(bool noValida)
+    {
+        var incompletaAntes = FechaIncompleta;
+        _hastaNoValida = noValida;
+        return ReconsultarSiSeCompletoAsync(incompletaAntes);
+    }
+
+    private Task ReconsultarSiSeCompletoAsync(bool incompletaAntes) =>
+        incompletaAntes && !FechaIncompleta && _consultaOmitida ? FiltrarRegistroAsync() : Task.CompletedTask;
 
     private Task FiltrarRegistroAsync()
     {
@@ -492,8 +532,9 @@
 
         var version = ++_versionRegistro;
         _errorRegistro = false;
-        _cargandoRegistro = !RangoInvertido;
-        if (RangoInvertido)
+        _cargandoRegistro = !SinConsulta;
+        _consultaOmitida = SinConsulta;
+        if (SinConsulta)
             return;
 
         try

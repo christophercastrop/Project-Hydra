@@ -97,8 +97,51 @@ public sealed class MisIngresosTenantTecTests : BunitContext
 
         cut.WaitForAssertion(() => doble.Consultas.Should().ContainSingle());
         doble.Consultas[0].Should().Be((new DateOnly(2026, 10, 25), new DateOnly(2026, 11, 23)));
-        cut.FindAll("input[type=date]").Select(i => i.GetAttribute("value")).Should().Equal("2026-10-25", "2026-11-23");
+        Fechas(cut).Select(i => i.GetAttribute("value")).Should().Equal("25/10/2026", "23/11/2026");
     }
+
+    // El rango se elige con el campo de fecha del kit (dd/mm/aaaa con calendario), no con el del navegador, cuyo aspecto y cuyo
+    // idioma dependen de cada navegador. Cada campo trae su rótulo y su botón de calendario; el resto de la barra no cambia.
+    [Fact]
+    public void El_rango_se_elige_con_el_campo_de_fecha_del_kit_y_no_con_el_del_navegador()
+    {
+        var doble = Registrar();
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+
+        cut.FindAll("input[type=date]").Should().BeEmpty("el control nativo del navegador ya no se usa");
+        Fechas(cut).Should().HaveCount(2);
+        cut.FindAll(".mi-filtros .campo-fecha label").Select(l => l.TextContent.Trim()).Should().Equal("Desde", "Hasta");
+        cut.FindAll(".mi-filtros .campo-fecha-boton").Should().HaveCount(2, "cada campo trae su calendario");
+        cut.FindAll(".mi-filtros button").Select(b => b.TextContent.Trim()).Should().Contain("Mostrar ingresos");
+    }
+
+    // Un texto a medias no es una fecha: el campo lo dice como «sin fecha» y la pantalla avisa y no consulta, igual que con el
+    // campo vacío; al completarlo, vuelve a consultar.
+    [Fact]
+    public void Una_fecha_a_medias_avisa_y_no_consulta_hasta_completarla()
+    {
+        var doble = Registrar(Ingreso());
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+
+        Fechas(cut)[0].Input("15/03");
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("Indica las dos fechas"));
+        cut.FindAll("table").Should().BeEmpty();
+        doble.Consultas.Should().ContainSingle("con una fecha a medias no se consulta");
+
+        Fechas(cut)[0].Input("15/11/2026");
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
+        doble.Consultas[1].Should().Be((new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 23)));
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle());
+    }
+
+    private static IReadOnlyList<AngleSharp.Dom.IElement> Fechas(IRenderedComponent<MisIngresos> cut) =>
+        cut.FindAll("input[data-campo-fecha]").ToList();
 
     [Fact]
     public void El_dia_de_hoy_es_el_peninsular_y_no_el_UTC()
@@ -119,8 +162,8 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        cut.FindAll("input[type=date]")[0].Change("2026-11-01");
-        cut.FindAll("input[type=date]")[1].Change("2026-11-15");
+        Fechas(cut)[0].Input("01/11/2026");
+        Fechas(cut)[1].Input("15/11/2026");
         Mostrar(cut).Click();
 
         cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
@@ -134,14 +177,14 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        cut.FindAll("input[type=date]")[0].Change("2026-12-01");
+        Fechas(cut)[0].Input("01/12/2026");
         Mostrar(cut).Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("«Desde» no puede ser posterior a «Hasta»"));
         cut.FindAll("table").Should().BeEmpty();
         doble.Consultas.Should().ContainSingle("con el rango al revés no se consulta");
 
-        cut.FindAll("input[type=date]")[0].Change("");
+        Fechas(cut)[0].Input("");
         Mostrar(cut).Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("Indica las dos fechas"));
@@ -302,14 +345,14 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         EsperarCarga(cut, doble);
 
         // Del 23/8 al 23/11 de 2026 son 93 días contando los dos.
-        cut.FindAll("input[type=date]")[0].Change("2026-08-23");
+        Fechas(cut)[0].Input("23/08/2026");
         Mostrar(cut).Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("como mucho 92 días"));
         cut.FindAll("table").Should().BeEmpty();
         doble.Consultas.Should().ContainSingle("con 93 días no se consulta");
 
-        cut.FindAll("input[type=date]")[0].Change("2026-08-24");
+        Fechas(cut)[0].Input("24/08/2026");
         Mostrar(cut).Click();
 
         cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
@@ -335,7 +378,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
                 Boton().HasAttribute("disabled").Should().BeFalse();
             });
 
-            cut.FindAll("input[type=date]")[0].Change("2026-01-01");
+            Fechas(cut)[0].Input("01/01/2026");
             Boton().Click();
 
             cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("com a màxim 92 dies"));

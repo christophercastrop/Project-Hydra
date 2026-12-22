@@ -25,7 +25,7 @@ namespace CaeManager.Web.Tests;
 /// devuelve <see cref="ObtenerReclamacionRequisitosInboundQuery"/> agrupado por Empresa contratista, con lo que vence de hoy a
 /// 30 días, y no envía nada (no hay contacto de reclamación legible ni envío todavía). Los datos son de prueba.
 /// </summary>
-public class DocumentacionPendientePantallaTests : BunitContext
+public partial class DocumentacionPendientePantallaTests : BunitContext
 {
     private static readonly Guid MoncayoId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private static readonly Guid GallegoId = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
@@ -271,7 +271,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]");
         detalle.QuerySelectorAll("li").Should().HaveCount(3);
-        detalle.TextContent.Should().Contain("Vencido el 31/10/2026").And.Contain("Trabajador: Ana Bielsa").And.Contain("Trabajador: Luis Ferrer");
+        detalle.TextContent.Should().Contain("Vencido").And.Contain("31/10/2026").And.Contain("Trabajador: Ana Bielsa").And.Contain("Trabajador: Luis Ferrer");
         detalle.TextContent.Split("Certificado de estar al corriente con la TGSS").Should().HaveCount(2);
     }
 
@@ -288,7 +288,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Theory]
-    [InlineData(CausaNoAptitudInbound.Rechazado, "Rechazado hasta validar una nueva aportación")]
+    [InlineData(CausaNoAptitudInbound.Rechazado, "Hasta validar una nueva aportación")]
     [InlineData(CausaNoAptitudInbound.PendienteDeSubir, "Sin nueva documentación validada")]
     public async Task El_detalle_del_reingreso_no_presupone_que_falte_la_subida(CausaNoAptitudInbound causa, string estado)
     {
@@ -315,7 +315,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("2 documentos obligatorios").And.Contain("1 en tolerancia");
         await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
-        detalle.Should().Contain("Vencido el 20/11/2026, en tolerancia").And.Contain("Sin acreditar");
+        detalle.Should().Contain("En tolerancia").And.Contain("Vencido el 20/11/2026").And.Contain("Sin acreditar");
     }
 
     [Fact]
@@ -430,9 +430,9 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("Ninguno");
         await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
-        detalle.Should().Contain($"Vence el {Fecha(Hoy.AddDays(30))} · En 30 días")
-            .And.Contain($"Vence el {Fecha(Hoy.AddDays(20))} · En 20 días", "un vencimiento a 20 días no es una ola exacta y también sale")
-            .And.Contain($"Vence el {Fecha(Hoy.AddDays(1))} · Mañana")
+        detalle.Should().Contain("Vence en 30 días").And.Contain(Fecha(Hoy.AddDays(30)))
+            .And.Contain("Vence en 20 días", "un vencimiento a 20 días no es una ola exacta y también sale").And.Contain(Fecha(Hoy.AddDays(20)))
+            .And.Contain("Vence mañana").And.Contain(Fecha(Hoy.AddDays(1)))
             .And.Contain("Vence hoy");
     }
 
@@ -470,7 +470,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]");
         detalle.QuerySelectorAll("li").Should().ContainSingle();
-        detalle.TextContent.Should().Contain("Vence en los próximos 30 días").And.NotContain(Fecha(Hoy.AddDays(10))).And.NotContain("En 10 días");
+        detalle.TextContent.Should().Contain("Vence en los próximos 30 días").And.NotContain(Fecha(Hoy.AddDays(10))).And.NotContain("en 10 días");
     }
 
     [Fact]
@@ -491,7 +491,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
 
         await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var detalle = cut.Find("tr[data-detalle]").TextContent;
-        detalle.Should().Contain("Vence en los próximos 30 días").And.NotContain("Vence el").And.NotContain("Vence hoy");
+        detalle.Should().Contain("Vence en los próximos 30 días").And.NotMatchRegex(@"\d{2}/\d{2}/\d{4}").And.NotContain("Vence hoy");
     }
 
     // ------------------------------------------------------------ Estados

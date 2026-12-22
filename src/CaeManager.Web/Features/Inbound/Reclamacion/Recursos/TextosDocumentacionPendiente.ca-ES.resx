@@ -102,8 +102,11 @@
   <data name="EstadoPendienteDeSubir" xml:space="preserve">
     <value>Sense documentació nova validada</value>
   </data>
-  <data name="EstadoRechazado" xml:space="preserve">
-    <value>Rebutjat fins que es validi una nova aportació</value>
+  <data name="CausaRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="CausaRechazadoMotivo" xml:space="preserve">
+    <value>Fins que es validi una nova aportació</value>
   </data>
   <data name="CausaSinDocumento" xml:space="preserve">
     <value>Sense document validat</value>
@@ -120,17 +123,14 @@
   <data name="CausaSinAcreditar" xml:space="preserve">
     <value>Sense acreditar</value>
   </data>
-  <data name="ToleranciaEl" xml:space="preserve">
-    <value>Vençut el {0}, en tolerància</value>
+  <data name="EnTolerancia" xml:space="preserve">
+    <value>En tolerància</value>
   </data>
-  <data name="VenceEl" xml:space="preserve">
-    <value>Venç el {0}</value>
+  <data name="VenceEnDias" xml:space="preserve">
+    <value>Venç d&apos;aquí a {0} dies</value>
   </data>
-  <data name="EnDias" xml:space="preserve">
-    <value>D&apos;aquí a {0} dies</value>
-  </data>
-  <data name="EnUnDia" xml:space="preserve">
-    <value>Demà</value>
+  <data name="VenceManana" xml:space="preserve">
+    <value>Venç demà</value>
   </data>
   <data name="VenceHoy" xml:space="preserve">
     <value>Venç avui</value>

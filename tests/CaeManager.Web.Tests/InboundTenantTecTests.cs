@@ -518,7 +518,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
-        cut.FindAll(".sub-campos input")[0].Change(fecha);
+        cut.FindAll(".sub-campos input")[0].Input(fecha);
 
     private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
     {
@@ -528,8 +528,8 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
-        cut.FindAll(".sub-campos input")[0].Change("2024-01-02");
-        cut.FindAll(".sub-campos input")[1].Change("2099-01-02");
+        cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
+        cut.FindAll(".sub-campos input")[1].Input("2099-01-02");
         cut.Find(".sub-comentarios textarea").Input("Dos páginas");
         return cut;
     }
@@ -1172,7 +1172,8 @@ public sealed class InboundTenantTecTests : BunitContext
         }
 
         await ComprobarBloqueo();
-        // Borrada o ilegible (el campo admite el año 10000): en ningún caso se queda la fecha anterior.
+        // Borrada o ilegible: en ningún caso se queda la fecha anterior. La máscara del kit lee este
+        // año de cinco cifras como una fecha imposible.
         foreach (var invalida in new[] { "", "10000-01-01" })
         {
             EscribirEmision(cut);
@@ -1196,7 +1197,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        cut.FindAll("[role=dialog] input[type=date]")[0].Change(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
+        cut.FindAll("[role=dialog] .sub-campos input")[0].Input(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("La fecha de emisión no puede ser futura.");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();
@@ -1994,28 +1995,32 @@ public sealed class InboundTenantTecTests : BunitContext
         };
         var cut = AbrirRegistro(doble);
         var campo = typeof(QuienLeeMisDocumentos).GetField("_campoDesde", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        string IdDesde() => ((ElementReference)campo.GetValue(cut.Instance)!).Id;
-        var inicial = IdDesde();
-        inicial.Should().NotBeNullOrEmpty();
-        const string desde = "[role=dialog] input[type=date]";
-        var carga = cut.Find(desde).ChangeAsync(new ChangeEventArgs { Value = "0002-11-10" });
+        // El campo de fecha es un componente del kit: lo que no debe cambiar durante la carga es esa misma instancia (y su input).
+        CampoFecha Desde() => (CampoFecha)campo.GetValue(cut.Instance)!;
+        var inicial = Desde();
+        inicial.Should().NotBeNull();
+        const string desde = "[role=dialog] input[data-campo-fecha]";
+        var idInicial = cut.FindAll(desde)[0].Id;
+        idInicial.Should().NotBeNullOrEmpty();
+        var carga = cut.FindAll(desde)[0].InputAsync(new ChangeEventArgs { Value = "10/11/0002" });
         try
         {
             cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=status]").TextContent.Should().Contain("Cargando"));
-            cut.Find(desde).GetAttribute("value").Should().Be("0002-11-10");
-            IdDesde().Should().Be(inicial);
+            Desde().Should().BeSameAs(inicial);
+            cut.FindAll(desde)[0].Id.Should().Be(idInicial);
             cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
             BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
-            await cut.Find(desde).ChangeAsync(new ChangeEventArgs { Value = "2026-11-10" });
+            await cut.FindAll(desde)[0].InputAsync(new ChangeEventArgs { Value = "10/11/2026" });
             cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Reciente");
-            IdDesde().Should().Be(inicial);
+            Desde().Should().BeSameAs(inicial);
         }
         finally
         {
             pendiente.SetResult(PaginaRegistro("Antigua"));
             await carga;
         }
-        IdDesde().Should().Be(inicial);
+        Desde().Should().BeSameAs(inicial);
+        cut.FindAll(desde)[0].Id.Should().Be(idInicial);
         cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Reciente").And.NotContain("Antigua");
         cut.Find("[role=dialog] select").TextContent.Should().Contain("Inicial").And.NotContain("Antigua");
     }
@@ -2033,9 +2038,8 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = AbrirRegistro(doble);
         cut.Find("[role=dialog] select").Change(DocumentoRegistroId.ToString());
         fallar = true;
-        cut.Find("[role=dialog] input[type=date]").Change("2026-11-10");
+        cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].Input("10/11/2026");
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se han podido consultar");
-        cut.Find("[role=dialog] input[type=date]").GetAttribute("value").Should().Be("2026-11-10");
         cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
         BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
@@ -2056,17 +2060,93 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         var doble = new QuienLeeDoble(Panorama());
         var cut = AbrirRegistro(doble);
-        const string fechas = "[role=dialog] input[type=date]";
-        cut.FindAll(fechas)[0].Change("2026-11-12");
-        cut.FindAll(fechas)[1].Change("2026-11-11");
+        const string fechas = "[role=dialog] input[data-campo-fecha]";
+        cut.FindAll(fechas)[0].Input("12/11/2026");
+        cut.FindAll(fechas)[1].Input("11/11/2026");
         doble.Consultas.Should().HaveCount(2);
         var hasta = cut.FindAll(fechas)[1];
         hasta.GetAttribute("aria-invalid").Should().Be("true");
-        hasta.ParentElement!.QuerySelector("[role=alert]")!.TextContent.Should().Contain("fecha final");
+        var aviso = cut.Find("[role=dialog] [role=alert]");
+        aviso.TextContent.Should().Contain("fecha final");
+        hasta.GetAttribute("aria-describedby").Should().Contain(aviso.Id, "el aviso queda ligado al campo «Hasta»");
+        cut.FindAll(fechas)[0].GetAttribute("aria-invalid").Should().BeNull("el aviso es de «Hasta», no de «Desde»");
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
-        hasta.Change("2026-11-12");
+        cut.FindAll(fechas)[1].Input("12/11/2026");
         doble.Consultas.Should().HaveCount(3);
         cut.FindAll("[role=dialog] [role=alert]").Should().BeEmpty();
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+    }
+
+    // Los filtros de fecha son el campo del kit (dd/mm/aaaa con calendario), no el control nativo del navegador; el resto de
+    // filtros del registro no cambia.
+    [Fact]
+    public void QuienLee_los_filtros_de_fecha_usan_el_campo_del_kit_y_no_el_del_navegador()
+    {
+        var cut = AbrirRegistro(new QuienLeeDoble(Panorama()));
+
+        cut.FindAll("[role=dialog] input[type=date]").Should().BeEmpty("el control nativo del navegador ya no se usa");
+        cut.FindAll("[role=dialog] input[data-campo-fecha]").Should().HaveCount(2);
+        cut.FindAll("[role=dialog] .campo-fecha label").Select(l => l.TextContent.Trim()).Should().Equal("Desde", "Hasta");
+        cut.FindAll("[role=dialog] .campo-fecha-boton").Should().HaveCount(2, "cada campo trae su calendario");
+        cut.FindAll("[role=dialog] .ql-filtros select").Should().ContainSingle("el filtro por documento sigue donde estaba");
+    }
+
+    // Un texto a medias no es una fecha: no se consulta con «sin fecha» (la lista sería la del registro entero) ni se deja a la
+    // vista la de antes, y al completarlo se consulta con la fecha entera.
+    [Fact]
+    public void QuienLee_una_fecha_a_medias_no_consulta_ni_deja_la_lista_anterior_hasta_completarla()
+    {
+        var doble = new QuienLeeDoble(Panorama());
+        var cut = AbrirRegistro(doble);
+        const string fechas = "[role=dialog] input[data-campo-fecha]";
+        doble.Consultas.Should().ContainSingle();
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+
+        cut.FindAll(fechas)[0].Input("12/11");
+
+        doble.Consultas.Should().ContainSingle("con una fecha a medias no se consulta");
+        cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+        BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
+
+        cut.FindAll(fechas)[0].Input("12/11/2026");
+
+        doble.Consultas.Should().HaveCount(2);
+        doble.Consultas[^1].Desde.Should().Be(new DateOnly(2026, 11, 12));
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+
+        cut.FindAll(fechas)[1].Input("13/1");
+        doble.Consultas.Should().HaveCount(2, "«Hasta» a medias tampoco consulta");
+        cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+        cut.FindAll(fechas)[1].Input("");
+        doble.Consultas.Should().HaveCount(2, "de vacío a un texto a medias y vuelta a vacío el filtro no cambió: ni consulta nueva ni vuelta a la primera página");
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+
+        cut.FindAll(fechas)[1].Input("13/11/2026");
+        doble.Consultas.Should().HaveCount(3);
+        cut.FindAll(fechas)[1].Input("13/1");
+        doble.Consultas.Should().HaveCount(3, "una fecha entera que pasa a medias no consulta");
+        cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+        cut.FindAll(fechas)[1].Input("");
+        doble.Consultas.Should().HaveCount(4, "vaciar a propósito una fecha que había es «sin fecha» y vuelve a consultar");
+        doble.Consultas[^1].Hasta.Should().BeNull();
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void QuienLee_limpiar_filtros_vacia_tambien_una_fecha_a_medias_y_vuelve_a_consultar()
+    {
+        var doble = new QuienLeeDoble(Panorama());
+        var cut = AbrirRegistro(doble);
+        const string fechas = "[role=dialog] input[data-campo-fecha]";
+        cut.FindAll(fechas)[0].Input("12/11");
+        doble.Consultas.Should().ContainSingle();
+
+        BotonDelDialogo(cut, "Limpiar filtros").Click();
+
+        doble.Consultas.Should().HaveCount(2);
+        doble.Consultas[^1].Desde.Should().BeNull();
+        doble.Consultas[^1].Hasta.Should().BeNull();
+        (cut.FindAll(fechas)[0].GetAttribute("value") ?? string.Empty).Should().BeEmpty("el texto a medias se quita con el resto");
         cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
     }
 
@@ -2119,8 +2199,8 @@ public sealed class InboundTenantTecTests : BunitContext
         BotonDelDialogo(cut, "Siguiente").Click();
         cut.Find("[role=dialog] select").Change(documento.ToString());
         doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento, IncluirOpciones: false));
-        cut.FindAll("[role=dialog] input[type=date]")[0].Change("2026-11-10");
-        cut.FindAll("[role=dialog] input[type=date]")[1].Change("2026-11-12");
+        cut.FindAll("[role=dialog] input[data-campo-fecha]")[0].Input("10/11/2026");
+        cut.FindAll("[role=dialog] input[data-campo-fecha]")[1].Input("12/11/2026");
         doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento,
             new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12), IncluirOpciones: false));
         BotonDelDialogo(cut, "Limpiar filtros").Click();

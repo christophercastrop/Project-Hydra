@@ -1,0 +1,19 @@
+.avisos-requerimientos {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 20rem;
+    overflow-y: auto;
+}
+
+.avisos-requerimientos a {
+    display: block;
+    padding: 8px;
+    color: var(--color-primary-700);
+    overflow-wrap: anywhere;
+}
+
+.avisos-requerimientos span {
+    display: block;
+    color: var(--color-text-muted);
+}

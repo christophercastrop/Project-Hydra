@@ -6,6 +6,7 @@
 .dpe-acciones { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); white-space: nowrap; }
 .dpe-detalle td { background: var(--color-surface-subtle); }
 .dpe-detalle ul { margin: var(--space-1) 0 var(--space-3); padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1) var(--space-6); }
-.dpe-detalle li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* Por línea base: el estado puede llevar la fecha debajo, y el requisito se queda a la altura de su rótulo. */
+.dpe-detalle li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .dpe-requisito { font-weight: 500; }
 .dpe-buscador { max-width: 24rem; margin-bottom: var(--space-3); }

@@ -1,0 +1,126 @@
+@using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
+@using CaeManager.Domain.Documentos
+@using CaeManager.Infrastructure.Identity
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using CaeManager.Web.Services
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject ITenantActual Tenant
+@inject IEsTenantTecInbound TenantTec
+@inject MediatR.ISender Mediador
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ILogger<AvisoRequerimientosAlInicio> Registro
+
+@if (_avisos.Count > 0 && _tenantId == Tenant.TenantId)
+{
+    <Tarjeta Titulo="@Textos["AvDocumentos"]" Compacta="true">
+        <ul class="avisos-requerimientos">
+            @foreach (var aviso in _avisos)
+            {
+                <li>
+                    <a href="@($"/inbound/requerimientos?detalle={aviso.Id}")">
+                        <strong>@aviso.Nombre</strong> · @aviso.Sujeto · @aviso.ClienteEmpresarial · @aviso.Centro
+                        <span>@aviso.Situacion</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </Tarjeta>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Autenticacion { get; set; }
+
+    private sealed record Aviso(Guid Id, string Nombre, string Sujeto, string ClienteEmpresarial, string Centro, string Situacion);
+    private readonly CancellationTokenSource _salida = new();
+    private readonly List<Aviso> _avisos = [];
+    private Guid? _tenantId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Autenticacion is null || Tenant.TenantId is not { } tenantId)
+            return;
+
+        _tenantId = tenantId;
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+
+        var ct = _salida.Token;
+        var usuario = (await Autenticacion).User;
+        if (ct.IsCancellationRequested || Tenant.TenantId != tenantId || usuario.Identity?.IsAuthenticated != true
+            || !usuario.IsInRole(Roles.Administrador) || PaginasExcluidasDelEncargo.RigenLasExclusiones(usuario))
+            return;
+
+        try
+        {
+            // Mismo filtro de presentación que el menú «Mis Clientes».
+            if (!await TenantTec.EsAsync(ct) || ct.IsCancellationRequested || Tenant.TenantId != tenantId)
+                return;
+
+            // La consulta comprueba ParticipanteTec y la autoridad efectiva. Sin AvisarSinPermiso no
+            // registra referencias para corregir documentos ni distingue una denegación de una lista vacía.
+            var filas = await Mediador.Send(new ObtenerRequerimientosTecQuery(), ct);
+            if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
+                return;
+
+            foreach (var fila in filas)
+            {
+                var situacion = Describir(fila);
+                if (situacion.Length > 0)
+                    _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, fila.SujetoNombre, fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _avisos.Clear();
+            Registro.LogWarning("No se pudieron leer los requerimientos de Inicio ({Tipo}).", ex.GetType().Name);
+        }
+    }
+
+    private string Describir(RequerimientoTecDto fila)
+    {
+        var s = RequerimientosTenantTecConBackend.SituacionDe(fila, EstadoEntregaTec.NoDisponible);
+        var partes = new List<string>();
+        if (s.Estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
+            partes.Add(PresentacionTenantTec.Estado(Textos, s.Estado));
+        if (s.Sustituta is { Estado: EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto } otra)
+            partes.Add(Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, otra.Estado)]);
+        var motivo = s.Rechazo?.MotivoRechazo ?? s.Sustituta?.Motivo;
+        if (!string.IsNullOrWhiteSpace(motivo))
+            partes.Add(Textos["ReqMotivo", motivo]);
+        if (s.RevisionParaElPago is { } pago)
+            partes.Add(Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]);
+        // SituacionDe no distingue todavía la tolerancia de un Centro en la fila de origen.
+        if (s.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia
+            || fila.EstadoDocumento == EstadoDocumento.EnTolerancia)
+            partes.Add(Textos["VigVencido"]);
+        else if (s.Vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente)
+            partes.Add(fila.DocumentoVencimiento is { } fecha ? Textos["AvVenceEl", PresentacionTenantTec.Fecha(fecha)] : Textos["AvVence"]);
+        return string.Join(" · ", partes);
+    }
+
+    private void AlRetirarSeleccion(Guid id)
+    {
+        if (_tenantId != id)
+            return;
+        _salida.Cancel();
+        _ = InvokeAsync(() =>
+        {
+            _avisos.Clear();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
+        _salida.Cancel();
+        _salida.Dispose();
+    }
+}
