@@ -527,13 +527,13 @@ else
             Guardando="_guardandoCanal" MensajeError="@_mensajeErrorCanal" OnGuardar="GuardarCanalAsync" TextoGuardar="Guardar" TextoCancelar="Cancelar">
         <ChildContent>
 
-            <CampoTexto Etiqueta="Para qué sirve este acceso" Valor="@_etiquetaPropositoEdicion" ValorChanged="v => _etiquetaPropositoEdicion = v"
+            <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Para qué sirve este acceso" Valor="@_etiquetaPropositoEdicion" ValorChanged="v => _etiquetaPropositoEdicion = v"
                         Placeholder="Gestión general" />
             <p class="workspace-nota-contextual">Es lo que distingue un acceso de otro en la lista — por ejemplo «Gestión general» o «Trabajadores extranjeros — filial alemana».</p>
 
             @if (_canalIdEditando is null)
             {
-                <CampoSelect Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => _tipoCanalEdicion = v">
+                <CampoSelect Deshabilitado="CamposCanalBloqueados" Etiqueta="Tipo de canal" Valor="@_tipoCanalEdicion" ValorChanged="v => _tipoCanalEdicion = v">
                     <option value="@nameof(TipoCanalGestion.Plataforma)">Plataforma — portal externo con login</option>
                     <option value="@nameof(TipoCanalGestion.Email)">Correo — sin portal, se envía a un contacto</option>
                 </CampoSelect>
@@ -541,13 +541,13 @@ else
 
             @if (_tipoCanalEdicion == nameof(TipoCanalGestion.Plataforma))
             {
-                <CampoTexto Etiqueta="URL de acceso" Valor="@_urlAccesoEdicion" ValorChanged="v => _urlAccesoEdicion = v"
+                <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="URL de acceso" Valor="@_urlAccesoEdicion" ValorChanged="v => _urlAccesoEdicion = v"
                             OnBlur="AlSalirDeLaDireccionAsync" Placeholder="https://portal-del-cliente.com/login" />
                 @if (_urlAccesoOcultaEdicion)
                 {
                     <p class="texto-ayuda-campo">@Textos["UrlAccesoOcultaAyuda360"]</p>
                     <label class="campo-checkbox">
-                        <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada360"]
+                        <input type="checkbox" data-quitar-direccion="" disabled="@CamposCanalBloqueados" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada360"]
                     </label>
                 }
                 <p class="texto-ayuda-campo">Identificamos la plataforma automáticamente a partir de esta URL — pega el link exacto que usa este centro, no un dominio genérico.</p>
@@ -560,7 +560,7 @@ else
                 {
                     <div class="workspace-metrica-inline">
                         <Badge Tono="TonoBadge.Exito">Plataforma: @_proveedorNombreDetectadoEdicion</Badge>
-                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _mostrarSelectorManualProveedor = true">¿No es correcta? Elegir manualmente</Boton>
+                        <Boton Deshabilitado="CamposCanalBloqueados" Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _mostrarSelectorManualProveedor = true">¿No es correcta? Elegir manualmente</Boton>
                     </div>
                 }
                 else if (_mostrarSelectorManualProveedor)
@@ -569,7 +569,7 @@ else
                     {
                         <p class="workspace-nota-contextual">@_mensajeResolucionProveedor</p>
                     }
-                    <SelectorEntidad Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
+                    <SelectorEntidad Deshabilitado="CamposCanalBloqueados" Etiqueta="Plataforma" Placeholder="Busca la plataforma…"
                                       Valor="@_proveedorPlataformaCaeIdEdicion" ValorChanged="ElegirProveedorAMano"
                                       Opciones="_opcionesSelectorProveedor" />
                 }
@@ -577,22 +577,22 @@ else
                 @if (_canalIdEditando is not null)
                 {
                     <label class="campo-checkbox">
-                        <input type="checkbox" @bind="_cambiarCredencialesEdicion" /> Cambiar credenciales
+                        <input type="checkbox" disabled="@CamposCanalBloqueados" @bind="_cambiarCredencialesEdicion" /> Cambiar credenciales
                     </label>
                 }
                 @if (_canalIdEditando is null || _cambiarCredencialesEdicion)
                 {
-                    <CampoTexto Etiqueta="Usuario" Valor="@_usuarioEdicion" ValorChanged="v => _usuarioEdicion = v" />
-                    <CampoTexto Etiqueta="Contraseña" Type="password" Valor="@_contrasenaEdicion" ValorChanged="v => _contrasenaEdicion = v" />
+                    <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Usuario" Valor="@_usuarioEdicion" ValorChanged="v => _usuarioEdicion = v" />
+                    <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Contraseña" Type="password" Valor="@_contrasenaEdicion" ValorChanged="v => _contrasenaEdicion = v" />
                 }
             }
             else
             {
-                <CampoTexto Etiqueta="Correos de destino (separados por coma)" Valor="@_emailsDestinatariosEdicion" ValorChanged="v => _emailsDestinatariosEdicion = v" />
-                <CampoTexto Etiqueta="Contacto" Valor="@_nombreContactoEdicion" ValorChanged="v => _nombreContactoEdicion = v" />
+                <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Correos de destino (separados por coma)" Valor="@_emailsDestinatariosEdicion" ValorChanged="v => _emailsDestinatariosEdicion = v" />
+                <CampoTexto Deshabilitado="CamposCanalBloqueados" Etiqueta="Contacto" Valor="@_nombreContactoEdicion" ValorChanged="v => _nombreContactoEdicion = v" />
             }
 
-            <CampoTextarea Etiqueta="Notas" Valor="@_notasCanalEdicion" ValorChanged="v => _notasCanalEdicion = v" Filas="3" />
+            <CampoTextarea Deshabilitado="CamposCanalBloqueados" Etiqueta="Notas" Valor="@_notasCanalEdicion" ValorChanged="v => _notasCanalEdicion = v" Filas="3" />
         </ChildContent>
     </DrawerFormulario>
 
@@ -1316,6 +1316,13 @@ else
     private string _nombreContactoEdicion = string.Empty;
     private string _notasCanalEdicion = string.Empty;
     private bool _guardandoCanal;
+    private TaskCompletionSource? _formularioCanalGuardado;
+
+    /// <summary>
+    /// Mientras se guarda no se puede escribir: lo guardado es lo que había a la vista al pulsar «Guardar». El formulario
+    /// abierto después de cerrar uno que aún se envía no se bloquea.
+    /// </summary>
+    private bool CamposCanalBloqueados => _guardandoCanal && _formularioCanalGuardado == _formularioCanal;
     private string? _mensajeErrorCanal;
     private bool _confirmarEliminarCanalVisible;
     private bool _eliminandoCanal;
@@ -2196,6 +2203,9 @@ else
 
     private void ElegirProveedorAMano(string id)
     {
+        if (CamposCanalBloqueados)
+            return;
+
         NuevaDecisionDeProveedor();
         // Elegida para esta dirección: salir del campo sin cambiarla no la identifica otra vez.
         _urlDecidida = _urlAccesoEdicion;
@@ -2309,34 +2319,23 @@ else
 
     /// <summary>
     /// La plataforma que se guarda es la de la dirección escrita: espera a la identificación en curso, o la hace si la dirección
-    /// cambió sin identificarse. False si entretanto el formulario se cerró o se abrió otro: no hay nada que guardar.
+    /// cambió sin identificarse. Con los campos bloqueados, la dirección no cambia durante la espera. False si entretanto el
+    /// formulario se cerró o se abrió otro: no hay nada que guardar.
     /// </summary>
     private async Task<bool> EsperarPlataformaDeLaDireccionAsync(Task cierre)
     {
-        string? pedida = null;
-        Task<bool>? propia = null;
-        while (true)
-        {
-            var identificacion = _identificacionProveedor;
-            await Task.WhenAny(identificacion, cierre);
-            // Aunque ya no se espere su respuesta, la consulta comparte el contexto de datos con el guardado.
-            await Task.WhenAny(_consultaProveedor, cierre);
-            if (cierre.IsCompleted)
-                return false;
-            // Durante la espera se escribió otra dirección y su identificación aún no ha acabado.
-            if (identificacion != _identificacionProveedor)
-                continue;
-            if (_tipoCanalEdicion != nameof(TipoCanalGestion.Plataforma) || _urlAccesoEdicion == _urlDecidida
-                || (_urlAccesoEdicion == pedida && propia is { IsCompletedSuccessfully: true, Result: true }))
-                return true;
-            pedida = _urlAccesoEdicion;
-            propia = ResolverProveedorPorUrlAsync();
-        }
+        if (_tipoCanalEdicion == nameof(TipoCanalGestion.Plataforma) && _urlAccesoEdicion != _urlDecidida)
+            _ = ResolverProveedorPorUrlAsync();
+        await Task.WhenAny(_identificacionProveedor, cierre);
+        // Aunque ya no se espere su respuesta, la consulta comparte el contexto de datos con el guardado.
+        await Task.WhenAny(_consultaProveedor, cierre);
+        return !cierre.IsCompleted;
     }
 
     private async Task GuardarCanalAsync()
     {
         _guardandoCanal = true;
+        _formularioCanalGuardado = _formularioCanal;
         _guardadoCanalSinEnviar = true;
         _mensajeErrorCanal = null;
         var cierre = _formularioCanal.Task;
