@@ -60,6 +60,9 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
     /// <summary>Consultas a Conversaciones, Mensajes o RespuestasSugeridas hechas sin instantánea abierta.</summary>
     public int ConsultasFueraDeInstantanea { get; private set; }
 
+    /// <summary>Veces que se ejecuta la lectura estricta: más de una modela la repetición de la estrategia de reintentos.</summary>
+    public int IntentosDeLaInstantaneaEstricta { get; set; } = 1;
+
     private List<RespuestaSugerida>? _respuestasAlAbrirLaInstantanea;
 
     private void ContarConsultaFueraDeInstantanea()
@@ -91,6 +94,18 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
             _respuestasAlAbrirLaInstantanea = null;
         }
     }
+
+    /// <summary>
+    /// La misma instantánea: el doble no tiene transacciones ambiente más débiles que rechazar. Con más de un intento descarta
+    /// el resultado de los anteriores, como un fallo transitorio al confirmar.
+    /// </summary>
+    public Task<T> EnInstantaneaDeLecturaEstrictaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default) =>
+        EnInstantaneaDeLecturaAsync(async dentro =>
+        {
+            for (var intento = 1; intento < IntentosDeLaInstantaneaEstricta; intento++) await lectura(dentro);
+            return await lectura(dentro);
+        }, cancellationToken);
+
     public int LecturasDeRespuestasSugeridas { get; private set; }
 
     /// <summary>Se invoca al empezar cada lectura de sugerencias, con su número de orden (1 la primera): permite cambiar los datos entre dos lecturas.</summary>

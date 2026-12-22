@@ -9,10 +9,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
 
+/// <param name="GestionId">Solo esa Gestión, con el mismo alcance que el listado.</param>
+/// <param name="MensajeOrigenIds">
+/// Solo las nacidas de esos mensajes. El mensaje de origen se filtra pero no se proyecta: quien ve la Gestión puede no
+/// poder abrir su conversación.
+/// </param>
 [AreaDelEncargo("Gestiones")]
 public record ObtenerGestionesQuery(
     string? Busqueda, EstadoGestion? Estado, Guid? TrabajadorId, int Pagina = 1, int TamanoPagina = 20,
-    string? OrdenarPor = null, bool Descendente = false, bool ConRecuentosPorEstado = false)
+    string? OrdenarPor = null, bool Descendente = false, bool ConRecuentosPorEstado = false,
+    Guid? GestionId = null, IReadOnlyList<Guid>? MensajeOrigenIds = null)
     : IRequest<ResultadoPaginado<GestionListaDto>>;
 
 public record GestionListaDto(
@@ -40,6 +46,12 @@ public class ObtenerGestionesQueryHandler(
 
         if (request.TrabajadorId is not null)
             consulta = consulta.Where(x => x.gestion.TrabajadorId == request.TrabajadorId);
+
+        if (request.GestionId is { } gestionId)
+            consulta = consulta.Where(x => x.gestion.Id == gestionId);
+
+        if (request.MensajeOrigenIds is { } mensajeIds)
+            consulta = consulta.Where(x => x.gestion.MensajeOrigenId != null && mensajeIds.Contains(x.gestion.MensajeOrigenId.Value));
 
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
         {

@@ -754,6 +754,8 @@ public partial class CaeManagerDbContext(
     IQueryable<ClasificacionRelevanciaCae> IComunicacionesQueryContext.ClasificacionesRelevanciaCae => ClasificacionesRelevanciaCae;
     Task<T> IComunicacionesQueryContext.EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken) =>
         InstantaneaDeLectura.EjecutarAsync(this, lectura, cancellationToken);
+    Task<T> IComunicacionesQueryContext.EnInstantaneaDeLecturaEstrictaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken) =>
+        InstantaneaDeLectura.EjecutarEstrictaAsync(this, lectura, cancellationToken);
     public DbSet<Gestion> Gestiones => Set<Gestion>();
     IQueryable<Gestion> IGestionesQueryContext.Gestiones => Gestiones;
     public DbSet<GestionAutomatica> GestionesAutomaticas => Set<GestionAutomatica>();

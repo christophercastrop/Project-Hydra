@@ -4,7 +4,8 @@ namespace CaeManager.Application.Common;
 
 /// <summary>
 /// Descarta el alcance memoizado del scope actual (<see cref="IInvalidadorAlcance"/>) antes y
-/// después de cada Command (<see cref="ICommandBase"/>). Las Queries no lo tocan.
+/// después de cada Command (<see cref="ICommandBase"/>). Con las Queries no hace nada: la que decide la visibilidad y lee
+/// después dentro de una instantánea lo descarta por <see cref="Comunicaciones.LecturaConVisibilidad"/>.
 ///
 /// <para>
 /// <b>Antes</b>: la escritura exige inmediatez (mismo criterio que REC-067/DEC-44 en

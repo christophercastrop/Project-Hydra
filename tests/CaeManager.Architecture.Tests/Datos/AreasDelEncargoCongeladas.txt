@@ -606,6 +606,7 @@ ObtenerProyectoPorIdQuery	Proyectos
 ObtenerProyectosParaSelectorQuery	Proyectos
 ObtenerProyectosQuery	Proyectos
 ObtenerPulsoEquipoQuery	Dashboard
+ObtenerQueHayQueHacerQuery	Comunicaciones
 ObtenerQueSeLePediraInboundQuery	ContratosAcceso
 ObtenerQuienLeeQuery	AutorizacionesLectura
 ObtenerRecientesQuery	BusquedaGlobal
