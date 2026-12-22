@@ -52,6 +52,8 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         /// <summary>El guardado de un acceso no contesta hasta que acaba.</summary>
         public Task<Result> RespuestaAlEditar { get; set; } = Task.FromResult(Result.Exito());
 
+        public Task<Result<Guid>> RespuestaAlCrear { get; set; } = Task.FromResult(Result.Exito(Guid.NewGuid()));
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -69,7 +71,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
                 ObtenerCanalesGestionDeCentroQuery => (IReadOnlyList<CanalGestionResumenDto>)[canal],
                 ObtenerProveedoresPlataformaCaeQuery => (IReadOnlyList<ProveedorPlataformaCaeListaDto>)Catalogo,
                 EditarCanalGestionCommand => await RespuestaAlEditar,
-                CrearCanalGestionCommand => Result.Exito(Guid.NewGuid()),
+                CrearCanalGestionCommand => await RespuestaAlCrear,
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
             return (TResponse)valor!;
@@ -293,60 +295,70 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
             .Which.ProveedorPlataformaCaeId.Should().BeNull();
-        // La que ya iba se repite una vez; la que hace «Guardar», no.
-        _resolucion.Consultas.Should().HaveCount(salioDelCampo ? 2 : 1);
+        _resolucion.Consultas.Should().ContainSingle();
     }
 
-    [Fact]
-    public async Task Cambiar_la_direccion_mientras_guardar_espera_identifica_la_ultima()
+    private static IReadOnlyList<IElement> CamposDelCanal(IRenderedComponent<CentroWorkspacePanel> cut) =>
+        cut.FindComponents<DrawerFormulario>().Single(d => d.Instance.Titulo.EndsWith("acceso de gestión documental"))
+            .FindAll(".formulario-drawer-contenido :is(input, select, textarea, .boton)");
+
+    /// <summary>Lo guardado es lo que había a la vista al pulsar «Guardar», también si se escribe durante la espera.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mientras_se_guarda_no_se_puede_escribir_y_tras_un_rechazo_sigue_lo_que_se_guardo(bool enviado)
     {
-        var primera = Pendiente();
-        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
-        _resolucion.PorUrl = primera.Task;
+        var identificacion = Pendiente();
+        var respuesta = new TaskCompletionSource<Result>();
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        mediador.RespuestaAlEditar = respuesta.Task;
+        _resolucion.PorUrl = identificacion.Task;
+        await cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Contains("Cambiar credenciales"))
+            .QuerySelector("input")!.ChangeAsync(new ChangeEventArgs { Value = true });
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
         var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
-        var ultima = Candidata("Última");
-        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([ultima]);
+        var reconocida = Candidata();
+        if (enviado)
+        {
+            identificacion.SetResult([reconocida]);
+            cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle());
+        }
 
-        primera.SetResult([Candidata("Primera")]);
+        CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
+        await EscribirDireccionAsync(cut, "");
+        await Control(cut, "Notas").InputAsync(new ChangeEventArgs { Value = "Tarde" });
+        if (!enviado)
+            identificacion.SetResult([reconocida]);
+        respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
         await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
 
         var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
-        comando.UrlAcceso.Should().Be(Otra + "/2");
-        comando.ProveedorPlataformaCaeId.Should().Be(ultima.Id);
+        comando.UrlAcceso.Should().Be(Otra);
+        comando.ProveedorPlataformaCaeId.Should().Be(reconocida.Id);
+        comando.Notas.Should().BeNull();
+        CamposDelCanal(cut).Should().OnlyContain(c => !c.HasAttribute("disabled"));
+        Control(cut, "URL de acceso").GetAttribute("value").Should().Be(Otra);
+        _resolucion.Consultas.Should().ContainSingle();
     }
 
-    /// <summary>La segunda dirección se descarta con «Guardar» esperando su consulta: aún falta identificar la tercera.</summary>
-    [Fact]
-    public async Task Cambiar_dos_veces_la_direccion_mientras_guardar_espera_identifica_la_ultima()
+    [Theory]
+    [InlineData(nameof(TipoCanalGestion.Plataforma))]
+    [InlineData(nameof(TipoCanalGestion.Email))]
+    public async Task Mientras_se_guarda_un_alta_no_se_puede_escribir(string tipo)
     {
-        var (primera, segunda, tercera) = (Pendiente(), Pendiente(), Pendiente());
-        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
-        _resolucion.PorUrl = primera.Task;
-        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
-        var salidas = new List<Task> { Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs()) };
+        var respuesta = new TaskCompletionSource<Result<Guid>>();
+        var (cut, mediador) = Pintar(null, oculta: true);
+        mediador.RespuestaAlCrear = respuesta.Task;
+        await Boton(cut, "Añadir acceso").ClickAsync(new MouseEventArgs());
+        await Control(cut, "Tipo de canal").ChangeAsync(new ChangeEventArgs { Value = tipo });
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
-        salidas.Add(Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs()));
-        _resolucion.PorUrl = segunda.Task;
-        primera.SetResult([Candidata("Primera")]);
-        cut.WaitForAssertion(() => _resolucion.Consultas.Should().HaveCount(2));
-        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/3" });
-        salidas.Add(Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs()));
-        _resolucion.PorUrl = tercera.Task;
-        segunda.SetResult([Candidata("Segunda")]);
-        cut.WaitForAssertion(() => _resolucion.Consultas.Should().HaveCount(3));
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty("la tercera dirección aún no tiene plataforma");
-        var ultima = Candidata("Última");
+        mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
 
-        tercera.SetResult([ultima]);
-        await Task.WhenAll([.. salidas, guardado]).WaitAsync(TimeSpan.FromSeconds(10));
+        CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
 
-        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
-        comando.UrlAcceso.Should().Be(Otra + "/3");
-        comando.ProveedorPlataformaCaeId.Should().Be(ultima.Id);
+        respuesta.SetResult(Result.Exito(Guid.NewGuid()));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     /// <summary>El segundo guardado espera a que acabe la consulta del formulario cerrado: comparten el contexto de datos.</summary>
@@ -379,13 +391,16 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
     }
 
     [Fact]
-    public async Task Salir_del_campo_con_un_guardado_enviado_no_identifica_hasta_que_acaba()
+    public async Task En_el_formulario_siguiente_se_escribe_pero_no_se_identifica_hasta_que_acaba_el_guardado_del_cerrado()
     {
         var respuesta = new TaskCompletionSource<Result>();
         var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
         mediador.RespuestaAlEditar = respuesta.Task;
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        CamposDelCanal(cut).Should().OnlyContain(c => !c.HasAttribute("disabled"));
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
         var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
 
@@ -489,7 +504,6 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
         await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
 
-
         respuesta.SetResult(falla ? Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo del primero")) : Result.Exito());
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -497,27 +511,6 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         DrawerDeEdicion(cut).MensajeError.Should().BeNull();
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
             .Which.Mensaje.Should().Be(falla ? "Rechazo del primero" : "Acceso de gestión documental guardado.");
-    }
-
-    [Fact]
-    public async Task Elegir_a_mano_mientras_guardar_espera_manda_la_eleccion()
-    {
-        var respuesta = Pendiente();
-        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
-        await EscribirDireccionAsync(cut, Otra);
-        // La elección que salió del navegador antes de que el aviso sustituyera al selector.
-        var elegir = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.ValorChanged;
-        _resolucion.PorUrl = respuesta.Task;
-        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
-        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
-        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        await cut.InvokeAsync(() => elegir.InvokeAsync(Catalogo[0].Id.ToString()));
-
-        respuesta.SetResult([Candidata()]);
-        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
-
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
-            .Which.ProveedorPlataformaCaeId.Should().Be(Catalogo[0].Id);
     }
 
     [Theory]
