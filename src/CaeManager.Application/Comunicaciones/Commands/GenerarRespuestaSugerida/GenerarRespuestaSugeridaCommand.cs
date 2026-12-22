@@ -73,7 +73,9 @@ public class GenerarRespuestaSugeridaCommandHandler(
 
     public async Task<Result<Guid>> Handle(GenerarRespuestaSugeridaCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await comunicaciones.Conversaciones.FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
+        // Sin rastreo: el circuito puede tener el hilo cargado con las anclas de antes, y el alcance se decide con las de la base.
+        var conversacion = await comunicaciones.Conversaciones.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == request.ConversacionId, cancellationToken);
         if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
 

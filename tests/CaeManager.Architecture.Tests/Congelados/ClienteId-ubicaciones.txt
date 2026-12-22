@@ -623,7 +623,6 @@ src/CaeManager.Web/Services/TrazaSoporteService.cs :: TenantClienteId = 1
 
 # Intenciones CAE: referencias inevitables al ancla legacy de Empresa en posicion de Cliente empresarial.
 # Conservan la autorizacion de Asignacion de Cartera de Conversacion, cuyo modelo no se modifica.
-src/CaeManager.Application/Comunicaciones/Commands/ConfirmarIntencionConversacion/ConfirmarIntencionConversacionCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Queries/ObtenerIntencionConversacion/ObtenerIntencionConversacionQuery.cs :: ClienteId = 1
 # Vista unificada de Comunicaciones (D-6 b, R-3, 2026-11-20): proyecta la columna Conversacion.ClienteId; el DTO ya
 # expone ClienteEmpresarialId.
