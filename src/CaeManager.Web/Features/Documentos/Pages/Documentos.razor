@@ -613,7 +613,7 @@
                                            corregida» abre el drawer del Documento. «Abrir portal» lleva la dirección del canal de ESTA acreditación. *@
                                         <MenuAcreditacion @key="acreditacionDeLaFila.Id" Estado="acreditacionDeLaFila.Estado"
                                                           PlataformaNombre="@NombreDeGrupo(context.Grupo!.Clave)" PropietarioNombre="@context.PropietarioNombre"
-                                                          UrlPortal="@acreditacionDeLaFila.UrlAccesoCanal" PortalOculto="acreditacionDeLaFila.UrlAccesoOculta"
+                                                          UrlPortal="@acreditacionDeLaFila.UrlAccesoCanal" PortalOculto="false"
                                                           PuedeGestionar="@PuedeGestionarAcreditacion(context)"
                                                           OnAccion="accion => ManejarAccionAcreditacionAsync(context, accion)" />
                                     }
