@@ -173,6 +173,11 @@ public class BloqueoDelTitularDeLaConversacionTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
     }
 
+    private sealed class TenantActualPorAmbito : ITenantActual
+    {
+        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
+    }
+
     private sealed class SinClienteActivo : IClienteActivoSeleccionado
     {
         public Guid? TenantIdSeleccionado => null;
