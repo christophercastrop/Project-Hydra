@@ -138,6 +138,133 @@ public class TiempoAgotadoDeProveedorHttpTests
         red.Peticiones.Should().NotContain(p => p.Ruta.EndsWith("/send", StringComparison.Ordinal));
     }
 
+    /// <summary>Lo que se concede a un cuerpo que no llega. Lo gobierna <see cref="RelojManual"/>, no el reloj real.</summary>
+    private static readonly TimeSpan PlazoDelCuerpo = TimeSpan.FromSeconds(30);
+
+    /// <summary>Solo corta una prueba colgada: con el plazo en su sitio no se llega a agotar.</summary>
+    private static readonly TimeSpan GuardaDePrueba = TimeSpan.FromSeconds(10);
+
+    /// <summary>Llegan las cabeceras y el cuerpo deja de llegar: ni la resiliencia ni <c>HttpClient</c> cubren esa lectura.</summary>
+    [Theory]
+    [MemberData(nameof(Todas))]
+    public async Task Cabeceras_sin_cuerpo_devuelven_un_fallo_controlado(Llamada llamada)
+    {
+        var reloj = new RelojManual();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoParado(parado))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var tarea = LlamarAsync(servicios, llamada, CancellationToken.None);
+        await parado.Task.WaitAsync(GuardaDePrueba);
+        reloj.Avanzar(PlazoDelCuerpo);
+        var resultado = await tarea.WaitAsync(GuardaDePrueba);
+
+        AfirmarTiempoAgotado(llamada, resultado);
+    }
+
+    [Theory]
+    [MemberData(nameof(Todas))]
+    public async Task La_cancelacion_con_el_cuerpo_parado_se_propaga(Llamada llamada)
+    {
+        using var quienLlama = new CancellationTokenSource();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoParado(parado))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: new RelojManual());
+
+        var tarea = LlamarAsync(servicios, llamada, quienLlama.Token);
+        await parado.Task.WaitAsync(GuardaDePrueba);
+        await quienLlama.CancelAsync();
+        var llamar = () => tarea.WaitAsync(GuardaDePrueba);
+
+        await llamar.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task Si_el_cuerpo_de_la_marca_no_llega_el_borrador_se_borra_y_no_se_envia()
+    {
+        var reloj = new RelojManual();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) => Task.FromResult(EsLecturaDeLaMarca(peticion)
+            ? ConCuerpo(new CuerpoParado(parado))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var tarea = LlamarAsync(servicios, Llamada.EnvioDeRespuestaConMarca, CancellationToken.None);
+        await parado.Task.WaitAsync(GuardaDePrueba);
+        reloj.Avanzar(PlazoDelCuerpo);
+        var resultado = await tarea.WaitAsync(GuardaDePrueba);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ErrorEnvio);
+        red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"));
+        red.Peticiones.Should().NotContain(p => p.Ruta.EndsWith("/send", StringComparison.Ordinal));
+    }
+
+    /// <summary>El plazo del adjunto es entre fragmentos: una descarga lenta que avanza no se corta.</summary>
+    [Theory]
+    [InlineData(Llamada.Adjunto)]
+    [InlineData(Llamada.BinarioDeMedia)]
+    public async Task Un_adjunto_que_avanza_despacio_llega_entero(Llamada llamada)
+    {
+        var reloj = new RelojManual();
+        // Tres fragmentos a veinte segundos cada uno: en total pasan del plazo, ninguno por separado.
+        var resultado = await DescargarPorFragmentosAsync(llamada, reloj, TimeSpan.FromSeconds(20));
+
+        resultado.Should().Equal(1, 2, 3);
+    }
+
+    /// <summary>Con bytes ya recibidos, el corte tampoco devuelve un adjunto a medias.</summary>
+    [Theory]
+    [InlineData(Llamada.Adjunto)]
+    [InlineData(Llamada.BinarioDeMedia)]
+    public async Task Un_adjunto_que_se_para_a_medias_no_se_entrega(Llamada llamada)
+    {
+        var reloj = new RelojManual();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoParado(parado, inicio: [1, 2, 3]))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        var tarea = LlamarAsync(servicios, llamada, CancellationToken.None);
+        await parado.Task.WaitAsync(GuardaDePrueba);
+        reloj.Avanzar(PlazoDelCuerpo);
+        var resultado = await tarea.WaitAsync(GuardaDePrueba);
+
+        AfirmarTiempoAgotado(llamada, resultado);
+    }
+
+    private static async Task<byte[]> DescargarPorFragmentosAsync(Llamada llamada, RelojManual reloj, TimeSpan espera)
+    {
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoPorFragmentos(() => reloj.Avanzar(espera), [1], [2], [3]))
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: reloj);
+
+        if (llamada == Llamada.Adjunto)
+        {
+            var adjunto = await servicios.GetRequiredService<Microsoft365GraphClient>()
+                .ObtenerContenidoAdjuntoAsync(Token, Buzon, "mensaje-1", "adjunto-1", CancellationToken.None)
+                .WaitAsync(GuardaDePrueba);
+            adjunto.EsExitoso.Should().BeTrue();
+            return adjunto.Valor;
+        }
+
+        var media = await servicios.GetRequiredService<IWhatsAppCloudApiClient>()
+            .DescargarMediaAsync(Token, "media-1", CancellationToken.None)
+            .WaitAsync(GuardaDePrueba);
+        media.EsExitoso.Should().BeTrue();
+        return media.Valor.Contenido;
+    }
+
+    private static TaskCompletionSource NuevaSenal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static HttpResponseMessage ConCuerpo(HttpContent cuerpo) => new(HttpStatusCode.OK) { Content = cuerpo };
+
     private static void AfirmarTiempoAgotado(Llamada llamada, Result resultado)
     {
         var (codigo, mensaje) = llamada is Llamada.TextoWhatsApp or Llamada.MetadatosDeMedia or Llamada.BinarioDeMedia
@@ -226,7 +353,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(cuerpo, Encoding.UTF8, "application/json") };
     }
 
-    private static ServiceProvider Componer(Red red, TimeSpan? timeoutPorIntento = null)
+    private static ServiceProvider Componer(Red red, TimeSpan? timeoutPorIntento = null, TimeProvider? reloj = null)
     {
         var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -239,6 +366,9 @@ public class TiempoAgotadoDeProveedorHttpTests
 
         var servicios = new ServiceCollection();
         servicios.AddSingleton<IConfiguration>(configuracion);
+        // Antes que AddApplication, que solo registra el reloj del sistema si no hay ninguno.
+        if (reloj is not null)
+            servicios.AddSingleton(reloj);
         servicios.AddApplication();
         servicios.AddInfrastructure(configuracion, new EntornoDeProduccion());
 
@@ -270,6 +400,143 @@ public class TiempoAgotadoDeProveedorHttpTests
 
         // La factoría libera su manejador primario; este es de la prueba y no tiene nada que liberar.
         protected override void Dispose(bool disposing) { }
+    }
+
+    /// <summary>Cuerpo que entrega <c>inicio</c> y deja de llegar; solo termina si se cancela la lectura.</summary>
+    private sealed class CuerpoParado(TaskCompletionSource parado, byte[]? inicio = null) : HttpContent
+    {
+        protected override Task<Stream> CreateContentReadStreamAsync() =>
+            Task.FromResult<Stream>(new Flujo(async (destino, cancelacion) =>
+            {
+                if (inicio is { } primeros)
+                {
+                    inicio = null;
+                    primeros.CopyTo(destino);
+                    return primeros.Length;
+                }
+
+                parado.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancelacion);
+                return 0;
+            }));
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            parado.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    /// <summary>Cuerpo que llega a trozos; antes de cada uno pasa el tiempo que la prueba diga.</summary>
+    private sealed class CuerpoPorFragmentos(Action esperar, params byte[][] fragmentos) : HttpContent
+    {
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            var pendientes = new Queue<byte[]>(fragmentos);
+            return Task.FromResult<Stream>(new Flujo((destino, cancelacion) =>
+            {
+                if (!pendientes.TryDequeue(out var fragmento))
+                    return ValueTask.FromResult(0);
+
+                esperar();
+                cancelacion.ThrowIfCancellationRequested();
+                fragmento.CopyTo(destino);
+                return ValueTask.FromResult(fragmento.Length);
+            }));
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new NotSupportedException("El adjunto se lee como flujo, no se vuelca entero.");
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class Flujo(Func<Memory<byte>, CancellationToken, ValueTask<int>> leer) : Stream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            leer(buffer, cancellationToken);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>Reloj que solo avanza cuando la prueba lo dice, con sus temporizadores.</summary>
+    private sealed class RelojManual : TimeProvider
+    {
+        private readonly object _cerrojo = new();
+        private readonly List<Temporizador> _temporizadores = [];
+        private TimeSpan _transcurrido;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var temporizador = new Temporizador(this, () => callback(state));
+            lock (_cerrojo)
+                _temporizadores.Add(temporizador);
+            temporizador.Change(dueTime, period);
+            return temporizador;
+        }
+
+        public void Avanzar(TimeSpan cuanto)
+        {
+            List<Temporizador> vencidos;
+            lock (_cerrojo)
+            {
+                _transcurrido += cuanto;
+                vencidos = _temporizadores.Where(t => t.Vence <= _transcurrido).ToList();
+                foreach (var vencido in vencidos)
+                    vencido.Vence = null;
+            }
+
+            foreach (var vencido in vencidos)
+                vencido.Disparar();
+        }
+
+        private sealed class Temporizador(RelojManual reloj, Action disparar) : ITimer
+        {
+            public TimeSpan? Vence { get; set; }
+
+            public Action Disparar { get; } = disparar;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                lock (reloj._cerrojo)
+                    Vence = dueTime == Timeout.InfiniteTimeSpan ? null : reloj._transcurrido + dueTime;
+                return true;
+            }
+
+            public void Dispose()
+            {
+                lock (reloj._cerrojo)
+                    reloj._temporizadores.Remove(this);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class EntornoDeProduccion : IHostEnvironment
