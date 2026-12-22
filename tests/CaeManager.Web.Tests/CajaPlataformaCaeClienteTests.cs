@@ -174,6 +174,7 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
             .Be("Hay una dirección del portal guardada que no mostramos porque puede incluir un usuario o una contraseña.");
         cut.Find("[data-editar-plataforma]").Click();
         cut.Find("input").Input("Dokify");
+        cut.Find("input").Blur();
         if (quitar) cut.Find("[data-quitar-direccion]").Change(true);
 
         Guardar(cut);
@@ -189,6 +190,7 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var cut = Montar(mediador);
         cut.Find("[data-editar-plataforma]").Click();
         cut.Find("input[type=url]").Input("https://usuario-ficticio:clave-ficticia@portal.example");
+        cut.Find("input[type=url]").Blur();
 
         Guardar(cut);
 

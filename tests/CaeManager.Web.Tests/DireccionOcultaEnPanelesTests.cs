@@ -87,7 +87,12 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         return cut;
     }
 
-    private static AngleSharp.Dom.IElement CampoUrl(IRenderedComponent<IComponent> cut) => cut.Find(".campo-con-boton input");
+    /// <summary>Al salir del campo, CampoTexto avisa sin esperar su retardo: es lo que pasa al pulsar «Guardar».</summary>
+    private static void Escribir(IRenderedComponent<IComponent> cut, string direccion)
+    {
+        cut.Find(".campo-con-boton input").Input(direccion);
+        cut.Find(".campo-con-boton input").Blur();
+    }
 
     private static Task GuardarAsync(IRenderedComponent<IComponent> cut) =>
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar credenciales").ClickAsync(new MouseEventArgs());
@@ -137,7 +142,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
     {
         var cut = await EditarAsync(empresa);
 
-        CampoUrl(cut).Input("https://nueva.example");
+        Escribir(cut, "https://nueva.example");
         await GuardarAsync(cut);
 
         UltimoGuardado().Should().Be(("https://nueva.example", true));
@@ -156,7 +161,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         await GuardarAsync(cut);
         UltimoGuardado().Should().Be(("https://portal.example", false));
 
-        CampoUrl(cut).Input(string.Empty);
+        Escribir(cut, string.Empty);
         await GuardarAsync(cut);
         UltimoGuardado().Should().Be((null, true));
     }
@@ -169,7 +174,7 @@ public class DireccionOcultaEnPanelesTests : BunitContext
         _rechazaElValidador = true;
         var cut = await EditarAsync(empresa);
 
-        CampoUrl(cut).Input(Oculta);
+        Escribir(cut, Oculta);
         await GuardarAsync(cut);
 
         cut.Find(".alerta-formulario[role=alert]").TextContent.Should().Be(CredencialesEnUrl.MensajeDeRechazo);
