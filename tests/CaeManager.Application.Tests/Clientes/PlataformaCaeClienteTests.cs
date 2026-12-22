@@ -475,6 +475,41 @@ public class PlataformaCaeClienteTests
         });
     }
 
+    private const string UrlConCredenciales = "https://usuario-ficticio:clave-ficticia@portal.example/acceso";
+
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    public async Task Obtener_plataforma_no_devuelve_una_direccion_con_credenciales_incrustadas(string rol)
+    {
+        var e = new Escenario();
+        e.Contexto.ListaPlataformasCae.Add(new PlataformaCaeClienteEmpresarial(e.Cliente.Id, "Nalanda", UrlConCredenciales, "CLI-01"));
+
+        var dto = await e.ObtenerPlataforma(e.EnCartera(), rol).Handle(new ObtenerPlataformaCaeClienteQuery(e.Cliente.Id), default);
+
+        dto!.UrlPortal.Should().BeNull();
+        dto.UrlPortalOculto.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Guardar_plataforma_con_la_direccion_vacia_conserva_la_oculta_y_escribir_otra_la_sustituye()
+    {
+        var e = new Escenario();
+        var plataforma = new PlataformaCaeClienteEmpresarial(e.Cliente.Id, "Nalanda", UrlConCredenciales, "CLI-01");
+        e.Contexto.ListaPlataformasCae.Add(plataforma);
+
+        (await e.GuardarPlataforma(e.EnCartera()).Handle(
+            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", null, "CLI-02", plataforma.Version), default))
+            .EsExitoso.Should().BeTrue();
+        plataforma.UrlPortal.Should().Be(UrlConCredenciales);
+        plataforma.Nombre.Should().Be("Dokify");
+
+        (await e.GuardarPlataforma(e.EnCartera()).Handle(
+            new GuardarPlataformaCaeClienteCommand(e.Cliente.Id, "Dokify", "https://nueva.example", "CLI-02", plataforma.Version), default))
+            .EsExitoso.Should().BeTrue();
+        plataforma.UrlPortal.Should().Be("https://nueva.example");
+    }
+
     [Theory]
     [InlineData("Consulta", null)]
     [InlineData(null, null)]

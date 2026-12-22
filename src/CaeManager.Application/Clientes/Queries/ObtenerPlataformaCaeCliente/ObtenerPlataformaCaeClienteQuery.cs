@@ -33,9 +33,13 @@ namespace CaeManager.Application.Clientes.Queries.ObtenerPlataformaCaeCliente;
 public record ObtenerPlataformaCaeClienteQuery(Guid ClienteEmpresarialId) : IRequest<PlataformaCaeClienteDto?>;
 
 /// <param name="Registrada">False: el Cliente empresarial aún no tiene plataforma registrada.</param>
+/// <param name="UrlPortal"><c>null</c> si la guardada puede llevar credenciales (<c>CredencialesEnUrl</c>).</param>
 /// <param name="CodigoCliente">Solo para los roles con escritura; <c>null</c> para el resto.</param>
 public record PlataformaCaeClienteDto(bool Registrada, string? Nombre, string? UrlPortal, string? CodigoCliente)
 {
+    /// <summary>Hay una dirección guardada que no se devuelve porque puede llevar credenciales.</summary>
+    public bool UrlPortalOculto { get; init; }
+
     /// <summary>Token de concurrencia que la caja reenvía al guardar; <c>null</c> sin plataforma registrada.</summary>
     public Guid? Version { get; init; }
 
@@ -78,7 +82,13 @@ public class ObtenerPlataformaCaeClienteQueryHandler(
                 PlataformasDeSusCentros = await PlataformasDeSusCentrosAsync(request.ClienteEmpresarialId, cancellationToken)
             };
 
-        return await VeElCodigoDeClienteAsync(cancellationToken) ? plataforma : plataforma with { CodigoCliente = null };
+        var conEscritura = await VeElCodigoDeClienteAsync(cancellationToken);
+        return plataforma with
+        {
+            UrlPortal = CredencialesEnUrl.Visible(plataforma.UrlPortal),
+            UrlPortalOculto = CredencialesEnUrl.Contiene(plataforma.UrlPortal),
+            CodigoCliente = conEscritura ? plataforma.CodigoCliente : null
+        };
     }
 
     private async Task<IReadOnlyList<string>> PlataformasDeSusCentrosAsync(Guid clienteEmpresarialId, CancellationToken cancellationToken)

@@ -126,8 +126,8 @@ public record ClienteAcreditacionesDto(Guid ClienteId, string ClienteNombre, IRe
 /// <param name="UrlAccesoCanal">
 /// La dirección del portal tal como la anotó el Gestor CAE en el canal del
 /// Centro (<c>CanalGestionDocumental.UrlAcceso</c>), para «Abrir portal» desde
-/// la fila (P0-9b). Es la dirección, nunca la credencial: la credencial vive en
-/// Empresa 360 y no viaja por esta consulta.
+/// la fila (P0-9b). <c>null</c> si la guardada puede llevar credenciales
+/// (<c>CredencialesEnUrl</c>): la credencial no viaja por esta consulta.
 /// </param>
 /// <param name="UltimoMotivoRechazo">
 /// El último motivo del historial de rechazos de la acreditación, sea cual sea su estado actual, solo para los roles de
@@ -295,7 +295,7 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                                 f.EstadoVigencia, f.FechaVencimientoEnPlataforma,
                                 VencidaEnPlataforma: f.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
                                                      && f.FechaVencimientoEnPlataforma < hoy,
-                                UrlAccesoCanal: f.UrlAcceso, CentroNombre: f.CentroNombre))
+                                UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

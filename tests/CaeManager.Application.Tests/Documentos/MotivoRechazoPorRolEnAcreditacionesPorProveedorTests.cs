@@ -98,6 +98,18 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
         resultado.Should().BeEmpty("su lista de Centros de gestión es vacía: ni la fila ni el motivo");
     }
 
+    [Fact]
+    public async Task Una_direccion_con_credenciales_incrustadas_no_sale_en_la_fila_por_proveedor()
+    {
+        var e = new Escenario(rechazoVigente: false, url: "https://usuario-ficticio:clave-ficticia@portal.ejemplo.test");
+
+        var fila = (await e.Handler("GestorCae").Handle(e.Peticion(Via.PlataformaTab), CancellationToken.None))
+            .SelectMany(p => p.Clientes).SelectMany(c => c.Documentos)
+            .Should().ContainSingle().Subject;
+
+        fila.UrlAccesoCanal.Should().BeNull();
+    }
+
     private sealed class Escenario
     {
         public const string Url = "https://portal.ejemplo.test";
@@ -108,11 +120,11 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
         private readonly TiposDocumentoQueryContextFalso _tipos = new();
         private readonly Guid _empresaId = Guid.NewGuid();
 
-        public Escenario(bool rechazoVigente)
+        public Escenario(bool rechazoVigente, string url = Url)
         {
             var proveedor = new ProveedorPlataformaCae("dokify", "Dokify");
             var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Centro de Trabajo");
-            var canal = CanalGestionDocumental.DePlataforma(centro.Id, "Portal", proveedor.Id, Url, null, null);
+            var canal = CanalGestionDocumental.DePlataforma(centro.Id, "Portal", proveedor.Id, url, null, null);
             var tipo = new TipoDocumento("Certificado", null, false, 1, AmbitoAplicacion.Empresa, RequisitoDocumental.Si);
             var documento = Documento.DeEmpresa(_empresaId, tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
             var acreditacion = new AcreditacionDocumentoPlataforma(documento.Id, canal.Id);

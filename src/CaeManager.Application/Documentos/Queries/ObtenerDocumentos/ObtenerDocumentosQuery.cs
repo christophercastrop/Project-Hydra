@@ -182,7 +182,7 @@ public record GrupoDeFilaDocumentalDto(string Clave, AcreditacionEnGrupoDto? Acr
 /// <param name="UrlAccesoCanal">
 /// La dirección del portal del canal de ESTA acreditación (la que usa «Abrir portal» en el menú de su fila), con la regla operativa
 /// (no la del motivo de rechazo, que además corta a Consulta): solo si el usuario gestiona el Centro del canal; <c>null</c> para el
-/// rol Cliente, sin dirección anotada o si el canal no la tiene. Tal como está guardada (la pantalla la normaliza y valida); es la dirección, nunca la credencial.
+/// rol Cliente, sin dirección anotada o si la anotada puede llevar credenciales (<c>CredencialesEnUrl</c>). La pantalla la normaliza y valida.
 /// </param>
 public record AcreditacionEnGrupoDto(Guid Id, EstadoAcreditacion Estado, EstadoVigenciaEnPlataforma EstadoVigencia,
     string ClienteEmpresarialNombre, string? UltimoMotivoRechazo, string? UrlAccesoCanal = null)
@@ -200,7 +200,7 @@ public record AcreditacionEnGrupoDto(Guid Id, EstadoAcreditacion Estado, EstadoV
 /// <param name="UrlPortal">
 /// La dirección del portal cuando los canales del grupo con dirección anotada, en Centros que el usuario gestiona, anotan
 /// una sola (sin distinguir mayúsculas ni espacios; los canales sin dirección no cuentan); null si no hay ninguna, si hay
-/// varias distintas o si el usuario no gestiona (rol Cliente). Es la dirección, nunca la credencial.
+/// varias distintas, si la única puede llevar credenciales (<c>CredencialesEnUrl</c>) o si el usuario no gestiona (rol Cliente).
 /// </param>
 public record ResumenDeGrupoDocumental(int Total, IReadOnlyDictionary<string, int> PorEstado, string Nombre,
     IReadOnlyDictionary<EstadoEnPlataformaFiltro, int> EnPlataforma, string? UrlPortal = null)
@@ -828,7 +828,9 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 resumen[grupo.Key.ToString()] = new ResumenDeGrupoDocumental(
                     grupo.Sum(f => f.Filas), new Dictionary<string, int>(), nombres.GetValueOrDefault(grupo.Key, "Plataforma"),
-                    enPlataforma, urlsDelGrupo.Count == 1 ? urlsDelGrupo[0] : null);
+                    enPlataforma,
+                    // La regla se aplica al resultado, no antes: ocultar una de dos direcciones no puede dejar la otra como única.
+                    urlsDelGrupo.Count == 1 ? CredencialesEnUrl.Visible(urlsDelGrupo[0]) : null);
             }
         }
         else
@@ -946,7 +948,7 @@ public class ObtenerDocumentosQueryHandler(IConfiguracionQueryContext configurac
                     motivos.GetValueOrDefault(v.AcreditacionId),
                     // Regla operativa, no la del motivo: Centros que el usuario gestiona (Consulta sí recibe la dirección);
                     // el rol Cliente no la recibe.
-                    centrosGestion == null || centrosGestion.Contains(v.CentroId) ? v.UrlAcceso : null))
+                    centrosGestion == null || centrosGestion.Contains(v.CentroId) ? CredencialesEnUrl.Visible(v.UrlAcceso) : null))
             }));
         }
         return filas;

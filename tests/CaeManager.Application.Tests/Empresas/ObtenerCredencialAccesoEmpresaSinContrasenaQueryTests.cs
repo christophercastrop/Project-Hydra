@@ -1,5 +1,6 @@
 using CaeManager.Application.Tests.Auditoria;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Empresas.Queries.ObtenerCredencialAccesoEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerCredencialAccesoEmpresaSinContrasena;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -61,6 +62,38 @@ public class ObtenerCredencialAccesoEmpresaSinContrasenaQueryTests
         var resultado = await handler.Handle(new ObtenerCredencialAccesoEmpresaSinContrasenaQuery(empresaId), CancellationToken.None);
 
         resultado.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_precarga_no_devuelve_una_direccion_con_credenciales_incrustadas()
+    {
+        var empresaId = Guid.NewGuid();
+        var contexto = new EmpresasQueryContextFalso();
+        contexto.ListaCredencialesAccesoEmpresa.Add(new CredencialAccesoEmpresa(
+            empresaId, "https://usuario-ficticio:clave-ficticia@portal.example", "campo", "usuario", "secreta", "notas"));
+        var handler = new ObtenerCredencialAccesoEmpresaSinContrasenaQueryHandler(
+            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [empresaId]), new RegistroAccesoDatoSensibleFalso());
+
+        var resultado = await handler.Handle(new ObtenerCredencialAccesoEmpresaSinContrasenaQuery(empresaId), CancellationToken.None);
+
+        resultado!.UrlAcceso.Should().BeNull();
+        resultado.UrlAccesoOculta.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_lectura_completa_tampoco_devuelve_una_direccion_con_credenciales_incrustadas()
+    {
+        var empresaId = Guid.NewGuid();
+        var contexto = new EmpresasQueryContextFalso();
+        contexto.ListaCredencialesAccesoEmpresa.Add(new CredencialAccesoEmpresa(
+            empresaId, "https://usuario-ficticio:clave-ficticia@portal.example", "campo", "usuario", "secreta", "notas"));
+        var handler = new ObtenerCredencialAccesoEmpresaQueryHandler(
+            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [empresaId]), new RegistroAccesoDatoSensibleFalso());
+
+        var resultado = await handler.Handle(new ObtenerCredencialAccesoEmpresaQuery(empresaId), CancellationToken.None);
+
+        resultado!.UrlAcceso.Should().BeNull();
+        resultado.UrlAccesoOculta.Should().BeTrue();
     }
 
     private sealed class EmpresasQueryContextQueExplota : IEmpresasQueryContext

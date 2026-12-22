@@ -415,7 +415,11 @@
                             {
                                 <RejillaDatos>
                                     <DatoRejilla Etiqueta="@Textos["RotuloUrl"]" Ancho="true">
-                                        @if (string.IsNullOrWhiteSpace(_credencial.UrlAcceso))
+                                        @if (_credencial.UrlAccesoOculta)
+                                        {
+                                            <text>@Textos["UrlAccesoOculta"]</text>
+                                        }
+                                        else if (string.IsNullOrWhiteSpace(_credencial.UrlAcceso))
                                         {
                                             <text>—</text>
                                         }

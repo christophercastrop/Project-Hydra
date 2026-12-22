@@ -620,6 +620,9 @@
   <data name="GpSinCredencialesEnlace" xml:space="preserve">
     <value>Centre 360 › Accessos</value>
   </data>
+  <data name="GpDireccionOculta" xml:space="preserve">
+    <value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya.</value>
+  </data>
   <data name="GpSinDireccion" xml:space="preserve">
     <value>Aquest accés no té adreça desada.</value>
   </data>

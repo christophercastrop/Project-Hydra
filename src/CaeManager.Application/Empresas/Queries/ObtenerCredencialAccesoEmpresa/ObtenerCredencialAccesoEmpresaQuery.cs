@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using MediatR;
@@ -10,7 +11,12 @@ namespace CaeManager.Application.Empresas.Queries.ObtenerCredencialAccesoEmpresa
 public record ObtenerCredencialAccesoEmpresaQuery(Guid EmpresaId)
     : IRequest<CredencialAccesoEmpresaDto?>, IConsultaDeSecretosDeTenant;
 
-public record CredencialAccesoEmpresaDto(string? UrlAcceso, string? CampoEmpresa, string? Usuario, string? Contrasena, string? Notas);
+/// <param name="UrlAcceso"><c>null</c> si la guardada puede llevar credenciales (<c>CredencialesEnUrl</c>).</param>
+public record CredencialAccesoEmpresaDto(string? UrlAcceso, string? CampoEmpresa, string? Usuario, string? Contrasena, string? Notas)
+{
+    /// <summary>Hay una dirección guardada que no se devuelve porque puede llevar credenciales.</summary>
+    public bool UrlAccesoOculta { get; init; }
+}
 
 public class ObtenerCredencialAccesoEmpresaQueryHandler(
     IEmpresasQueryContext dbContext, IAlcanceDatosService alcanceDatos, IRegistroAccesoDatoSensibleService registroAcceso)
@@ -44,6 +50,10 @@ public class ObtenerCredencialAccesoEmpresaQueryHandler(
         // Lectura efectiva: queda en la auditoría ANTES de entregar el dato, y si
         // no se puede registrar no se entrega (IRegistroAccesoDatoSensibleService).
         await registroAcceso.RegistrarAsync("CredencialAccesoEmpresa", fila.Id, cancellationToken);
-        return fila.Dto;
+        return fila.Dto with
+        {
+            UrlAcceso = CredencialesEnUrl.Visible(fila.Dto.UrlAcceso),
+            UrlAccesoOculta = CredencialesEnUrl.Contiene(fila.Dto.UrlAcceso)
+        };
     }
 }

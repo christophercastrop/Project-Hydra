@@ -47,6 +47,28 @@ public class GuardarCredencialAccesoSubcontrataCommandTests
         credencial.Notas.Should().Be("notas-nuevas");
     }
 
+    [Theory]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example", null, "https://usuario-ficticio:clave-ficticia@portal.example")]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example", "", "https://usuario-ficticio:clave-ficticia@portal.example")]
+    [InlineData("https://usuario-ficticio:clave-ficticia@portal.example", "https://nuevo.example", "https://nuevo.example")]
+    [InlineData("https://portal.example", null, null)]
+    public async Task Editar_conserva_una_direccion_oculta_solo_si_no_se_escribe_otra(string guardada, string? enviada, string? esperada)
+    {
+        var entidad = Empresa.CrearComoSubcontrata("Contrata propia S.L.", null, NivelServicioSubcontrata.Gestionada.ToString());
+        var entidades = new EmpresaRepositorioFalso();
+        entidades.Agregar(entidad);
+        var credenciales = new CredencialAccesoSubcontrataRepositorioFalso();
+        credenciales.Agregar(new CredencialAccesoSubcontrata(entidad.Id, guardada, "campo", "usuario", "secreta", "notas"));
+        var handler = new GuardarCredencialAccesoSubcontrataCommandHandler(
+            entidades, credenciales, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [entidad.Id]), new UnitOfWorkFalso());
+
+        var resultado = await handler.Handle(
+            new GuardarCredencialAccesoSubcontrataCommand(entidad.Id, enviada, "campo", "usuario", null, "notas"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        credenciales.Credenciales.Single().UrlAcceso.Should().Be(esperada);
+    }
+
     [Fact]
     public async Task Editar_con_contrasena_no_vacia_la_reemplaza()
     {

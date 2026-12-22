@@ -369,6 +369,29 @@ public class ObtenerDocumentosAgrupadosPorVinculoTests
     }
 
     [Fact]
+    public async Task Una_direccion_con_credenciales_incrustadas_no_sale_ni_en_la_fila_ni_en_Abrir_portal_del_grupo()
+    {
+        var e = new Escenario();
+        var cliente = e.ConEmpresa("Cliente empresarial");
+        var centro = e.ConCentro(cliente, "Centro");
+        var otroCentro = e.ConCentro(cliente, "Otro centro");
+        var ctaima = e.ConPlataforma("Ctaima");
+        var nalanda = e.ConPlataforma("Nalanda");
+        var uno = e.ConDocumento();
+        var dos = e.ConDocumento();
+        e.Acreditar(uno, centro, ctaima, "https://usuario-ficticio:clave-ficticia@ctaima.example.com");
+        e.Acreditar(uno, centro, nalanda, "https://nalanda.example.com/a");
+        e.Acreditar(dos, otroCentro, nalanda, "https://usuario-ficticio:clave-ficticia@nalanda.example.com/b");
+
+        var resultado = await e.Handler().Handle(Agrupado(AgrupacionDocumentos.PlataformaCae), default);
+
+        Resumen(resultado, ctaima.Id.ToString()).UrlPortal.Should().BeNull();
+        Resumen(resultado, nalanda.Id.ToString()).UrlPortal.Should().BeNull("ocultar una de dos direcciones no deja la otra como única");
+        resultado.Elementos.Where(x => x.Id == uno.Id).Select(x => x.Grupo!.Acreditacion!.UrlAccesoCanal)
+            .Should().BeEquivalentTo(new string?[] { null, "https://nalanda.example.com/a" });
+    }
+
+    [Fact]
     public async Task Cada_fila_por_Plataforma_CAE_lleva_la_direccion_de_su_propio_canal_y_solo_a_quien_gestiona_su_Centro()
     {
         var e = new Escenario();

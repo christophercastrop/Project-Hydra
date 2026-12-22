@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -28,6 +29,11 @@ namespace CaeManager.Application.Clientes.Commands.GuardarPlataformaCaeCliente;
 /// <c>Version</c> es la que la caja leyó (<c>PlataformaCaeClienteDto.Version</c>). Es anulable porque el Command
 /// es un alta o edición según exista la fila: el alta va sin ella, y una edición sin ella (o con
 /// <see cref="Guid.Empty"/>) se rechaza como conflicto en vez de pisar lo guardado.
+/// </para>
+///
+/// <para>
+/// La lectura no devuelve una dirección que pueda llevar credenciales, así que <c>UrlPortal</c> vacío sobre una guardada así
+/// la conserva: solo se cambia escribiendo otra.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Clientes")]
@@ -96,7 +102,9 @@ public class GuardarPlataformaCaeClienteCommandHandler(
                     "La plataforma ya está registrada. Vuelve a abrirla para ver los cambios y aplica los tuyos de nuevo."));
             if (ConcurrenciaOptimista.Verificar(plataforma, request.Version.Value, "esta plataforma CAE") is { } conflicto)
                 return Result.Fallo(conflicto);
-            plataforma.Actualizar(request.Nombre, request.UrlPortal, request.CodigoCliente);
+            var urlPortal = string.IsNullOrWhiteSpace(request.UrlPortal) && CredencialesEnUrl.Contiene(plataforma.UrlPortal)
+                ? plataforma.UrlPortal : request.UrlPortal;
+            plataforma.Actualizar(request.Nombre, urlPortal, request.CodigoCliente);
         }
 
         return await plataformaRepositorio.GuardarCambiosAsync(cancellationToken)

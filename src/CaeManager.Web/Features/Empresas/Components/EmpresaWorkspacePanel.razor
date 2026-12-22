@@ -120,6 +120,10 @@ else
                         <CampoTexto Etiqueta="URL" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
                         <BotonCopiar Valor="@_credencialUrl" Etiqueta="la URL" />
                     </div>
+                    @if (_urlAccesoOculta)
+                    {
+                        <p class="texto-ayuda-campo">Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra.</p>
+                    }
                     <div class="campo-con-boton">
                         <CampoTexto Etiqueta="Empresa / Cliente / Proveedor" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
                         <BotonCopiar Valor="@_credencialCampoEmpresa" Etiqueta="este campo" />
@@ -300,6 +304,8 @@ else
     private Dictionary<string, string> _erroresInformacion = new();
 
     private string _credencialUrl = string.Empty;
+    /// <summary>Hay una dirección guardada que la lectura no devuelve; dejar el campo vacío la conserva.</summary>
+    private bool _urlAccesoOculta;
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -534,6 +540,7 @@ else
             _erroresInformacion = new Dictionary<string, string>();
 
             _credencialUrl = credencial?.UrlAcceso ?? string.Empty;
+            _urlAccesoOculta = credencial?.UrlAccesoOculta ?? false;
             _credencialCampoEmpresa = credencial?.CampoEmpresa ?? string.Empty;
             _credencialUsuario = credencial?.Usuario ?? string.Empty;
             _credencialContrasena = string.Empty;
@@ -669,6 +676,7 @@ else
 
             ToastService.Mostrar($"Credenciales de {detalle.RazonSocial} guardadas correctamente.", TonoToast.Exito);
             _hayCredencialGuardada = true;
+            if (urlAcceso is not null) _urlAccesoOculta = false;
             _credencialContrasena = string.Empty;
             _instantaneaCredenciales.Fijar(ValoresCredenciales());
         }

@@ -689,4 +689,6 @@
   <data name="ToastRecuentosNoCargados" xml:space="preserve">
     <value>No hem pogut carregar alguns recomptes d'aquesta fitxa. El que veus pot estar incomplet; recarrega la pàgina.</value>
   </data>
+  <data name="PlataformaCaePortalOculto" xml:space="preserve"><value>Adreça del portal desada, però no es mostra</value></data>
+  <data name="PlataformaCaePortalOcultoAyuda" xml:space="preserve"><value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya. Es conserva si no n'escrius una altra.</value></data>
 </root>

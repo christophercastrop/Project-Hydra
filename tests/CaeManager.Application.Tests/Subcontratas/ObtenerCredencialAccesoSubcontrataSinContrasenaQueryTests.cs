@@ -1,5 +1,6 @@
 using CaeManager.Application.Tests.Auditoria;
 using CaeManager.Application.Subcontratas;
+using CaeManager.Application.Subcontratas.Queries.ObtenerCredencialAccesoSubcontrata;
 using CaeManager.Application.Subcontratas.Queries.ObtenerCredencialAccesoSubcontrataSinContrasena;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Reportes;
@@ -62,6 +63,38 @@ public class ObtenerCredencialAccesoSubcontrataSinContrasenaQueryTests
         var resultado = await handler.Handle(new ObtenerCredencialAccesoSubcontrataSinContrasenaQuery(subcontrataId), CancellationToken.None);
 
         resultado.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_precarga_no_devuelve_una_direccion_con_credenciales_incrustadas()
+    {
+        var subcontrataId = Guid.NewGuid();
+        var contexto = new SubcontratasQueryContextFalso();
+        contexto.ListaCredencialesAccesoSubcontrata.Add(new CredencialAccesoSubcontrata(
+            subcontrataId, "https://usuario-ficticio:clave-ficticia@portal.example", "campo", "usuario", "secreta", "notas"));
+        var handler = new ObtenerCredencialAccesoSubcontrataSinContrasenaQueryHandler(
+            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [subcontrataId]), new RegistroAccesoDatoSensibleFalso());
+
+        var resultado = await handler.Handle(new ObtenerCredencialAccesoSubcontrataSinContrasenaQuery(subcontrataId), CancellationToken.None);
+
+        resultado!.UrlAcceso.Should().BeNull();
+        resultado.UrlAccesoOculta.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_lectura_completa_tampoco_devuelve_una_direccion_con_credenciales_incrustadas()
+    {
+        var subcontrataId = Guid.NewGuid();
+        var contexto = new SubcontratasQueryContextFalso();
+        contexto.ListaCredencialesAccesoSubcontrata.Add(new CredencialAccesoSubcontrata(
+            subcontrataId, "https://usuario-ficticio:clave-ficticia@portal.example", "campo", "usuario", "secreta", "notas"));
+        var handler = new ObtenerCredencialAccesoSubcontrataQueryHandler(
+            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [subcontrataId]), new RegistroAccesoDatoSensibleFalso());
+
+        var resultado = await handler.Handle(new ObtenerCredencialAccesoSubcontrataQuery(subcontrataId), CancellationToken.None);
+
+        resultado!.UrlAcceso.Should().BeNull();
+        resultado.UrlAccesoOculta.Should().BeTrue();
     }
 
     private sealed class SubcontratasQueryContextQueExplota : ISubcontratasQueryContext

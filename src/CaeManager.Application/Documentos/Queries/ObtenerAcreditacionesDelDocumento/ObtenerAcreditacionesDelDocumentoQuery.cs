@@ -48,8 +48,8 @@ public record AcreditacionesDelDocumentoDto(EstadoDocumento EstadoDocumental, IR
 /// <c>AcreditacionEnGrupoDto.UltimoMotivoRechazo</c> del listado.
 /// </param>
 /// <param name="UrlAccesoCanal">
-/// La dirección del portal del canal de ESTA acreditación, con el mismo corte que el motivo; tal como está guardada (la pantalla la
-/// normaliza y valida). Es la dirección, nunca la credencial.
+/// La dirección del portal del canal de ESTA acreditación, con el mismo corte que el motivo; la pantalla la normaliza y valida.
+/// <c>null</c> también si la guardada puede llevar credenciales (<c>CredencialesEnUrl</c>).
 /// </param>
 public record AcreditacionDelDocumentoDto(Guid Id, Guid ProveedorId, string PlataformaNombre, string? PlataformaCodigo,
     string ClienteEmpresarialNombre, string CentroNombre, EstadoAcreditacion Estado, EstadoVigenciaEnPlataforma EstadoVigencia,
@@ -141,7 +141,7 @@ public class ObtenerAcreditacionesDelDocumentoQueryHandler(
                 proveedores.TryGetValue(c.ProveedorId, out var conCodigo) && !string.IsNullOrWhiteSpace(conCodigo.Codigo) ? conCodigo.Codigo : null,
                 clientesEmpresariales.GetValueOrDefault(c.ClienteEmpresarialId, "—"), c.CentroNombre, c.Estado, c.EstadoVigencia,
                 VeMotivo(c.CentroId) ? motivos.GetValueOrDefault(c.Id) : null,
-                Gestiona(c.CentroId) ? c.UrlAcceso : null))
+                Gestiona(c.CentroId) ? CredencialesEnUrl.Visible(c.UrlAcceso) : null))
             .OrderBy(a => a.PlataformaNombre, StringComparer.CurrentCulture)
             .ThenBy(a => a.ClienteEmpresarialNombre, StringComparer.CurrentCulture)
             .ThenBy(a => a.CentroNombre, StringComparer.CurrentCulture)

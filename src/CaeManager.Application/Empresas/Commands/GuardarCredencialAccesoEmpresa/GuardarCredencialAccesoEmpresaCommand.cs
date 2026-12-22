@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -20,6 +21,9 @@ namespace CaeManager.Application.Empresas.Commands.GuardarCredencialAccesoEmpres
 /// <c>BorrarCredencialAccesoEmpresaContrasenaCommand</c>, un acto propio y
 /// explícito. En un alta (todavía no hay fila) no aplica: ahí vacío/null
 /// simplemente significa que no se ha puesto contraseña.
+///
+/// Lo mismo con la dirección: la lectura no devuelve una que pueda llevar credenciales, así que <c>UrlAcceso</c> vacío sobre
+/// una guardada así la conserva. Solo se cambia escribiendo otra.
 /// </summary>
 [AreaDelEncargo("Empresas")]
 public record GuardarCredencialAccesoEmpresaCommand(
@@ -66,7 +70,9 @@ public class GuardarCredencialAccesoEmpresaCommandHandler(
         {
             // DEC-62: vacío/null conserva la contraseña ya almacenada.
             var contrasena = string.IsNullOrEmpty(request.Contrasena) ? credencial.Contrasena : request.Contrasena;
-            credencial.Actualizar(request.UrlAcceso, request.CampoEmpresa, request.Usuario, contrasena, request.Notas);
+            var urlAcceso = string.IsNullOrWhiteSpace(request.UrlAcceso) && CredencialesEnUrl.Contiene(credencial.UrlAcceso)
+                ? credencial.UrlAcceso : request.UrlAcceso;
+            credencial.Actualizar(urlAcceso, request.CampoEmpresa, request.Usuario, contrasena, request.Notas);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

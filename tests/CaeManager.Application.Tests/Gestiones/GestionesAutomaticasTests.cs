@@ -227,6 +227,21 @@ public class GestionesAutomaticasTests
     }
 
     [Fact]
+    public async Task El_paso_no_devuelve_una_direccion_con_credenciales_incrustadas_y_dice_que_la_hay()
+    {
+        var documento = DocumentoDelTrabajador();
+        var norte = Centro("Planta Norte");
+        Acreditar(documento, AccesoPlataforma(norte, "Nalanda", "https://usuario-ficticio:clave-ficticia@nalanda.example/norte", "Notas"));
+        await Nacer(documento);
+
+        var detalle = await Detalle(_gestiones.Lista.Single().Id, new AlcanceDatosServiceFalso());
+
+        var paso = detalle!.Pasos.Should().ContainSingle().Subject;
+        paso.UrlAcceso.Should().BeNull();
+        paso.UrlAccesoOculta.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Un_Gestor_CAE_sin_ningun_centro_de_la_gestion_en_su_cartera_no_la_ve()
     {
         var documento = DocumentoDelTrabajador();
