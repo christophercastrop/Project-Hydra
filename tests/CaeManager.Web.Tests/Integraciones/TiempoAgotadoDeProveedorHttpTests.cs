@@ -173,6 +173,9 @@ public class TiempoAgotadoDeProveedorHttpTests
     /// <summary>Lo que se concede a un cuerpo que no llega. Lo gobierna <see cref="RelojManual"/>, no el reloj real.</summary>
     private static readonly TimeSpan PlazoDelCuerpo = TimeSpan.FromSeconds(30);
 
+    /// <summary>Todavía dentro del plazo: con uno recortado, la lectura ya se habría cortado.</summary>
+    private static readonly TimeSpan CasiElPlazo = TimeSpan.FromSeconds(29);
+
     /// <summary>Solo corta una prueba colgada: con el plazo en su sitio no se llega a agotar.</summary>
     private static readonly TimeSpan GuardaDePrueba = TimeSpan.FromSeconds(10);
 
@@ -226,8 +229,10 @@ public class TiempoAgotadoDeProveedorHttpTests
     [InlineData("""{"messages":[]}""")]
     [InlineData("""{"messages":[{"id":""}]}""")]
     [InlineData("""{"messages":[{"id":"\ud800"}]}""")]
+    [InlineData("""{"messages":[{"id":"wamid-\u0000"}]}""")]
     [InlineData("largo")]
     [InlineData("enorme")]
+    [InlineData("abandonado")]
     public async Task Un_WhatsApp_aceptado_sin_identificador_legible_cuenta_como_enviado(string cuerpo)
     {
         var reloj = new RelojManual();
@@ -239,6 +244,8 @@ public class TiempoAgotadoDeProveedorHttpTests
             // No cabe en el Mensaje, que lo rechazaría con el envío ya hecho.
             "largo" => new StringContent($$"""{"messages":[{"id":"{{new string('a', Mensaje.LongitudMaximaMensajeExternoId + 1)}}"}]}"""),
             "enorme" => new StringContent("""{"messages":[{"id":"wamid-1"}]}""" + new string(' ', 64 * 1024)),
+            // La lectura se cancela sola, sin que lo pida quien llama ni venza un plazo.
+            "abandonado" => new CuerpoPorFragmentos(() => throw new OperationCanceledException(), "{"u8.ToArray()),
             _ => new StringContent(cuerpo),
         })));
         await using var servicios = Componer(red, reloj: reloj);
@@ -256,6 +263,21 @@ public class TiempoAgotadoDeProveedorHttpTests
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().BeNull();
         red.Peticiones.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_identificador_de_un_WhatsApp_con_preambulo_UTF8_se_lee()
+    {
+        var red = new Red((_, _) => Task.FromResult(ConCuerpo(new ByteArrayContent(
+            [.. Encoding.UTF8.Preamble, .. """{"messages":[{"id":"wamid-1"}]}"""u8]))));
+        await using var servicios = Componer(red);
+
+        var resultado = await servicios.GetRequiredService<IWhatsAppCloudApiClient>()
+            .EnviarTextoAsync(Token, "linea-1", "+34600000000", "texto", CancellationToken.None)
+            .WaitAsync(GuardaDePrueba);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be("wamid-1");
     }
 
     /// <summary>El estado ya dice qué pasó: que falte el detalle del error no lo convierte en un resultado incierto.</summary>
@@ -294,9 +316,13 @@ public class TiempoAgotadoDeProveedorHttpTests
             : Correcta(peticion)));
         await using var servicios = Componer(red);
 
-        var resultado = await LlamarAsync(servicios, Llamada.CarpetasHijas, CancellationToken.None).WaitAsync(GuardaDePrueba);
+        var resultado = await servicios.GetRequiredService<Microsoft365GraphClient>()
+            .ListarCarpetasAsync(Token, Buzon, _ => Task.FromResult(true), CancellationToken.None)
+            .WaitAsync(GuardaDePrueba);
 
         resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().ContainSingle().Which.CarpetaExternoId.Should().Be("carpeta-1");
+        red.Peticiones.Should().Contain(p => EsLaLlamada(Llamada.CarpetasHijas, p));
     }
 
     [Fact]
@@ -327,7 +353,7 @@ public class TiempoAgotadoDeProveedorHttpTests
     {
         var reloj = new RelojManual();
         var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(Llamada.BorradorNuevo, peticion)
-            ? ConCuerpo(new CuerpoPorFragmentos(() => reloj.Avanzar(TimeSpan.FromSeconds(20)),
+            ? ConCuerpo(new CuerpoPorFragmentos(() => reloj.Avanzar(CasiElPlazo),
                 "{\"id\":\"borrador-1\","u8.ToArray(), "\"conversationId\":"u8.ToArray(), "\"hilo-1\"}"u8.ToArray()))
             : Correcta(peticion)));
         await using var servicios = Componer(red, reloj: reloj);
@@ -402,8 +428,8 @@ public class TiempoAgotadoDeProveedorHttpTests
     public async Task Un_adjunto_que_avanza_despacio_llega_entero(Llamada llamada)
     {
         var reloj = new RelojManual();
-        // Tres fragmentos a veinte segundos cada uno: en total pasan del plazo, ninguno por separado.
-        var resultado = await DescargarPorFragmentosAsync(llamada, reloj, TimeSpan.FromSeconds(20));
+        // Tres fragmentos a veintinueve segundos cada uno: en total pasan del plazo, ninguno por separado.
+        var resultado = await DescargarPorFragmentosAsync(llamada, reloj, CasiElPlazo);
 
         resultado.Should().Equal(1, 2, 3);
     }
@@ -416,14 +442,19 @@ public class TiempoAgotadoDeProveedorHttpTests
     {
         var reloj = new RelojManual();
         var parado = NuevaSenal();
+        var cuerpo = new CuerpoParado(parado, inicio: [1, 2, 3]);
         var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
-            ? ConCuerpo(new CuerpoParado(parado, inicio: [1, 2, 3]))
+            ? ConCuerpo(cuerpo)
             : Correcta(peticion)));
         await using var servicios = Componer(red, reloj: reloj);
 
         var tarea = LlamarAsync(servicios, llamada, CancellationToken.None);
         await parado.Task.WaitAsync(GuardaDePrueba);
-        reloj.Avanzar(PlazoDelCuerpo);
+        reloj.Avanzar(CasiElPlazo);
+        // El token de la lectura se cancela dentro de Avanzar; la tarea, en cambio, puede tardar en enterarse.
+        cuerpo.Lectura.IsCancellationRequested.Should().BeFalse();
+        tarea.IsCompleted.Should().BeFalse();
+        reloj.Avanzar(PlazoDelCuerpo - CasiElPlazo);
         var resultado = await tarea.WaitAsync(GuardaDePrueba);
 
         AfirmarTiempoAgotado(llamada, resultado);
@@ -602,6 +633,9 @@ public class TiempoAgotadoDeProveedorHttpTests
     /// <summary>Cuerpo que entrega <c>inicio</c> y deja de llegar; solo termina si se cancela la lectura.</summary>
     private sealed class CuerpoParado(TaskCompletionSource parado, byte[]? inicio = null) : HttpContent
     {
+        /// <summary>El token con el que se está leyendo el flujo parado.</summary>
+        public CancellationToken Lectura { get; private set; }
+
         protected override Task<Stream> CreateContentReadStreamAsync() =>
             Task.FromResult<Stream>(new Flujo(async (destino, cancelacion) =>
             {
@@ -612,6 +646,7 @@ public class TiempoAgotadoDeProveedorHttpTests
                     return primeros.Length;
                 }
 
+                Lectura = cancelacion;
                 parado.TrySetResult();
                 await Task.Delay(Timeout.Infinite, cancelacion);
                 return 0;
