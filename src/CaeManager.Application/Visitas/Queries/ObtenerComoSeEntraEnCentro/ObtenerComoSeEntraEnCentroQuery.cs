@@ -4,7 +4,9 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Visitas;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,8 +20,12 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 /// No tiene reglas de visibilidad propias para los canales ni para las Visitas: los pide a las consultas de Centro 360
 /// (<see cref="ObtenerCanalesGestionDeCentroQuery"/> y <see cref="ObtenerVisitasAnterioresDeCentroQuery"/>), así que nadie ve
 /// por aquí un dato o un enlace que no vería allí. Los canales no llevan usuario ni contraseña: esos se leen aparte, con
-/// auditoría. Lo que sale del correo (instante de la petición y ficheros enviados) solo viaja si la Visita trae el enlace a su
+/// auditoría. Lo que sale del correo (primer entrante del hilo y ficheros enviados) solo viaja si la Visita trae el enlace a su
 /// hilo, es decir, si quien consulta puede abrirlo.
+/// </para>
+/// <para>
+/// Todo se lee en una sola instantánea, con el alcance calculado dentro de ella: si el hilo cambia de Asignación de Cartera
+/// mientras se consulta, la visibilidad y los adjuntos siguen siendo del mismo momento.
 /// </para>
 /// <para>
 /// Devuelve <c>null</c> si el Centro no existe en el ámbito o está fuera del alcance de quien consulta.
@@ -47,84 +53,136 @@ public record ComoSeEntraEnCentroDto(
 }
 
 /// <param name="Trabajadores">Los previstos que quien consulta puede ver; la previsión no acredita que entraran.</param>
-/// <param name="Correo"><c>null</c>: no consta hilo que quien consulta pueda abrir (no se distingue por qué).</param>
+/// <param name="Conversacion"><c>null</c>: no consta hilo que quien consulta pueda abrir (no se distingue por qué).</param>
 public record UltimaVisitaDeCentroDto(
     Guid VisitaId, DateOnly FechaInicio, DateOnly FechaFin, IReadOnlyList<string> Trabajadores,
-    bool DocumentacionGestionada, CorreoDeVisitaDto? Correo)
+    bool DocumentacionGestionada, ConversacionDeVisitaDto? Conversacion)
 {
     /// <summary>Siempre <c>null</c>: la lista de documentos que pidió el Centro no se guarda como dato.</summary>
     public IReadOnlyList<string>? DocumentosPedidos => null;
 }
 
-/// <param name="SolicitadaEnUtc">Instante del mensaje que pidió la Visita.</param>
-/// <param name="AdjuntosEnviados">
-/// Ficheros de los mensajes salientes de ese hilo desde la petición (sin firmas incrustadas, acuses automáticos ni entregas
-/// fallidas). Vacía no significa que no se enviara nada: lo subido a una plataforma o enviado en otro hilo no está aquí.
-/// <c>null</c>: sin instante de petición no se puede acotar.
+/// <param name="CanalDeOrigen">Por dónde llegó la petición de la Visita. <c>null</c>: la Visita no lo registra.</param>
+/// <param name="PrimerEntranteDelHiloUtc">
+/// Instante del primer mensaje entrante de todo el hilo. No es necesariamente el que pidió esta Visita. <c>null</c>: no consta,
+/// o el hilo no se puede atribuir a esta Visita.
 /// </param>
-public record CorreoDeVisitaDto(
-    Guid ConversacionId, DateTime? SolicitadaEnUtc, IReadOnlyList<AdjuntoEnviadoDto>? AdjuntosEnviados);
+/// <param name="AdjuntosEnviados">
+/// Ficheros de los mensajes salientes de ese hilo desde ese primer entrante y hasta el último día de la Visita (sin imágenes
+/// incrustadas, acuses automáticos, entregas fallidas ni mensajes que no salen de TALVEG,
+/// <see cref="RemitentesSinEnvioReal"/>). Vacía no significa que no se enviara nada: lo subido a una plataforma o enviado en
+/// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque el hilo tiene más de una Visita, está vinculado a otro o
+/// no consta su primer entrante.
+/// </param>
+public record ConversacionDeVisitaDto(
+    Guid ConversacionId, CanalConversacion? CanalDeOrigen, DateTime? PrimerEntranteDelHiloUtc,
+    IReadOnlyList<AdjuntoEnviadoDto>? AdjuntosEnviados);
 
 public record AdjuntoEnviadoDto(string NombreArchivo, DateTime EnviadoEnUtc);
 
-public record HiloDeVisitaDto(Guid ConversacionId, Guid VisitaId, DateOnly FechaInicioVisita);
+public record HiloDeVisitaDto(Guid ConversacionId, Guid VisitaId, DateOnly FechaInicioVisita, bool EstaCancelada);
 
 public class ObtenerComoSeEntraEnCentroQueryHandler(
     ISender mediator, ICentrosQueryContext centrosContext, IVisitasQueryContext visitasContext,
-    IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos)
+    IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<ObtenerComoSeEntraEnCentroQuery, ComoSeEntraEnCentroDto?>
 {
-    public async Task<ComoSeEntraEnCentroDto?> Handle(
-        ObtenerComoSeEntraEnCentroQuery request, CancellationToken cancellationToken)
+    public Task<ComoSeEntraEnCentroDto?> Handle(
+        ObtenerComoSeEntraEnCentroQuery request, CancellationToken cancellationToken) =>
+        comunicacionesContext.EnInstantaneaDeLecturaAsync(async ct =>
+        {
+            // Dentro de la instantánea y antes de la primera lectura de alcance: sin lo memoizado antes de abrirla.
+            invalidadorAlcance.Invalidar();
+            return await LeerAsync(request.CentroId, ct);
+        }, cancellationToken);
+
+    private async Task<ComoSeEntraEnCentroDto?> LeerAsync(Guid centroId, CancellationToken cancellationToken)
     {
         // Con alcance total, CentroVisibleAsync admite cualquier id: que exista lo decide el filtro global de Tenant y eliminados.
-        if (!await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken)
-            || !await centrosContext.Centros.AnyAsync(c => c.Id == request.CentroId, cancellationToken))
+        if (!await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken)
+            || !await centrosContext.Centros.AnyAsync(c => c.Id == centroId, cancellationToken))
             return null;
 
-        var canales = await mediator.Send(new ObtenerCanalesGestionDeCentroQuery(request.CentroId), cancellationToken);
-        var anteriores = await mediator.Send(new ObtenerVisitasAnterioresDeCentroQuery(request.CentroId), cancellationToken);
-
-        var hilos = anteriores
-            .Where(v => v.ConversacionOrigenId is not null)
-            .DistinctBy(v => v.ConversacionOrigenId)
-            .Take(ObtenerComoSeEntraEnCentroQuery.MaximoHilos)
-            .Select(v => new HiloDeVisitaDto(v.ConversacionOrigenId!.Value, v.Id, v.FechaInicio))
-            .ToList();
-
-        // shortcut: se busca entre las Visitas anteriores que da Centro 360 (las 50 más recientes); si todas estuvieran
-        // canceladas diría que no consta ninguna. Se amplía cuando algún Centro llegue a ese caso.
-        var hoy = Domain.Common.DiaDeNegocio.Hoy();
-        var ultima = anteriores.FirstOrDefault(v => !v.EstaCancelada && v.FechaFin < hoy);
+        var canales = await mediator.Send(new ObtenerCanalesGestionDeCentroQuery(centroId), cancellationToken);
+        var realizadas = await mediator.Send(
+            new ObtenerVisitasAnterioresDeCentroQuery(centroId) { SoloRealizadas = true }, cancellationToken);
+        var ultima = realizadas.Count > 0 ? realizadas[0] : null;
 
         return new ComoSeEntraEnCentroDto(
             canales,
             ultima is null ? null : new UltimaVisitaDeCentroDto(
                 ultima.Id, ultima.FechaInicio, ultima.FechaFin, ultima.Trabajadores, ultima.DocumentacionGestionada,
                 ultima.ConversacionOrigenId is { } conversacionId
-                    ? await CorreoAsync(ultima.Id, conversacionId, cancellationToken)
+                    ? await ConversacionDeAsync(ultima.Id, conversacionId, cancellationToken)
                     : null),
-            hilos);
+            await UltimosHilosAsync(centroId, cancellationToken));
+    }
+
+    /// <summary>Recorre el historial hasta reunir los hilos o agotarlo: las Visitas sin hilo abrible no ocupan sitio.</summary>
+    private async Task<IReadOnlyList<HiloDeVisitaDto>> UltimosHilosAsync(Guid centroId, CancellationToken cancellationToken)
+    {
+        var hilos = new List<HiloDeVisitaDto>();
+        for (var saltar = 0; ; saltar += ObtenerVisitasAnterioresDeCentroQuery.Maximo)
+        {
+            var visitas = await mediator.Send(
+                new ObtenerVisitasAnterioresDeCentroQuery(centroId) { SoloConHiloDeOrigen = true, Saltar = saltar },
+                cancellationToken);
+            foreach (var visita in visitas)
+            {
+                if (visita.ConversacionOrigenId is not { } id || hilos.Any(h => h.ConversacionId == id))
+                    continue;
+
+                hilos.Add(new HiloDeVisitaDto(id, visita.Id, visita.FechaInicio, visita.EstaCancelada));
+                if (hilos.Count == ObtenerComoSeEntraEnCentroQuery.MaximoHilos)
+                    return hilos;
+            }
+
+            if (visitas.Count < ObtenerVisitasAnterioresDeCentroQuery.Maximo)
+                return hilos;
+        }
     }
 
     /// <summary>Solo se llama con un hilo que <see cref="ConversacionAbribleDeVisita"/> ya dio por abrible.</summary>
-    private async Task<CorreoDeVisitaDto> CorreoAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken)
+    private async Task<ConversacionDeVisitaDto> ConversacionDeAsync(
+        Guid visitaId, Guid conversacionId, CancellationToken cancellationToken)
     {
-        var solicitadaEnUtc = await visitasContext.Visitas
+        var visita = await visitasContext.Visitas
             .Where(v => v.Id == visitaId)
-            .Select(v => v.FechaHoraSolicitudUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (solicitadaEnUtc is not { } desde)
-            return new CorreoDeVisitaDto(conversacionId, null, null);
+            .Select(v => new { v.ConversacionOrigenId, v.FechaHoraSolicitudUtc, v.FechaFin, v.Origen })
+            .FirstAsync(cancellationToken);
+        CanalConversacion? canal = visita.Origen switch
+        {
+            OrigenVisita.Correo => CanalConversacion.Correo,
+            OrigenVisita.WhatsApp => CanalConversacion.WhatsApp,
+            _ => null
+        };
+        var sinAtribuir = new ConversacionDeVisitaDto(conversacionId, canal, null, null);
 
+        if (visita.FechaHoraSolicitudUtc is not { } desde)
+            return sinAtribuir;
+
+        // Con otra Visita en el hilo, o con hilos unidos, no se sabe qué envío fue para cuál.
+        var hilos = new List<Guid> { conversacionId, visita.ConversacionOrigenId!.Value };
+        if (await visitasContext.Visitas.AnyAsync(
+                v => v.Id != visitaId && v.ConversacionOrigenId != null && hilos.Contains(v.ConversacionOrigenId.Value),
+                cancellationToken)
+            || await comunicacionesContext.EventosConversacion.AnyAsync(
+                e => e.Tipo == TipoEventoConversacion.ConversacionVinculada
+                     && (hilos.Contains(e.ConversacionId) || hilos.Contains(e.ReferenciaId)),
+                cancellationToken))
+            return sinAtribuir;
+
+        var hasta = DiaDeNegocio.InicioEnUtc(visita.FechaFin.AddDays(1));
         var enviados = await (
             from m in comunicacionesContext.Mensajes
             join a in comunicacionesContext.AdjuntosMensaje on m.Id equals a.MensajeId
             where m.ConversacionId == conversacionId && m.Direccion == DireccionMensaje.Saliente && !m.EsAutomatico
-                && m.FechaUtc >= desde && m.EstadoEntrega != EstadoEntregaMensaje.Fallido && !a.IsInline
+                && m.Remitente != RemitentesSinEnvioReal.PaqueteAutomatico && m.Remitente != RemitentesSinEnvioReal.Simulado
+                && m.FechaUtc >= desde && m.FechaUtc < hasta && m.EstadoEntrega != EstadoEntregaMensaje.Fallido && !a.IsInline
             orderby m.FechaUtc, a.NombreArchivo
             select new AdjuntoEnviadoDto(a.NombreArchivo, m.FechaUtc)).ToListAsync(cancellationToken);
 
-        return new CorreoDeVisitaDto(conversacionId, desde, enviados);
+        return new ConversacionDeVisitaDto(conversacionId, canal, desde, enviados);
     }
 }

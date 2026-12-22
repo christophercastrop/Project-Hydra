@@ -1,0 +1,284 @@
+using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
+using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
+using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Visitas;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Visitas;
+
+/// <summary>
+/// «Cómo se entra aquí» (GD-2b) leída <b>como <c>cae_app_runtime</c></b> con los interceptores de producción y el
+/// <see cref="AlcanceDatosService"/> real, por un Gestor CAE cuya Asignación de Cartera cubre un solo Cliente empresarial:
+/// cartera ajena, otro Tenant propietario y reasignación del hilo a mitad de la lectura. La siembra va como propietario de la base.
+/// </summary>
+public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
+{
+    private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Guid _gestor = Guid.NewGuid();
+    private CaeManagerDbContext _propietario = null!;
+    private TenantActualDeLaPeticion _tenantDeLaPeticion = null!;
+    private Guid _tenantSesion;
+    private Guid _tenantAjeno;
+    private Guid _clienteDeLaCartera;
+    private Guid _clienteFuera;
+    private Guid _centroDeLaCartera;
+    private Guid _centroFuera;
+
+    public async Task InitializeAsync()
+    {
+        _propietario = CrearPropietario();
+        await _propietario.Database.MigrateAsync();
+
+        var tenantSesion = new Tenant("Tenant propietario de la sesión");
+        var tenantAjeno = new Tenant("Tenant propietario ajeno");
+        _propietario.Tenants.AddRange(tenantSesion, tenantAjeno);
+        await _propietario.SaveChangesAsync();
+        (_tenantSesion, _tenantAjeno) = (tenantSesion.Id, tenantAjeno.Id);
+        _tenantDeLaPeticion = new TenantActualDeLaPeticion(_tenantSesion);
+
+        (_clienteDeLaCartera, _centroDeLaCartera) = await CentroAsync(_tenantSesion, "Planta Springfield", "B12345674");
+        (_clienteFuera, _centroFuera) = await CentroAsync(_tenantSesion, "Planta Shelbyville", "B87654323");
+
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Interna(
+            _tenantSesion, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(_clienteDeLaCartera), ahora, null, ahora);
+        _propietario.AsignacionesOperacion.Add(operacion);
+        _propietario.AsignacionesCartera.Add(AsignacionCartera.Interna(operacion, _gestor, AmbitoAsignacion.Universal, ahora, null, ahora));
+        await _propietario.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _propietario.DisposeAsync();
+        await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+    }
+
+    [Fact]
+    public async Task Con_el_hilo_en_su_cartera_devuelve_la_conversacion_y_sus_adjuntos()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo);
+
+        var conversacion = (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion!;
+
+        conversacion.ConversacionId.Should().Be(hilo);
+        conversacion.AdjuntosEnviados!.Select(a => a.NombreArchivo).Should().Equal("solicitud.pdf");
+    }
+
+    [Fact]
+    public async Task Ni_el_Centro_ni_el_hilo_de_otra_cartera_se_leen()
+    {
+        var hiloAjenoALaCartera = await HiloAsync(_tenantSesion, _clienteFuera, "de-otra-cartera.pdf");
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hiloAjenoALaCartera);
+        await VisitaAsync(_tenantSesion, _centroFuera, await HiloAsync(_tenantSesion, _clienteFuera, "otro.pdf"));
+
+        (await LeerAsync(_centroFuera)).Should().BeNull("el Centro es de un Cliente empresarial fuera de su cartera");
+        var dto = (await LeerAsync(_centroDeLaCartera))!;
+        dto.UltimaVisita!.Conversacion.Should().BeNull("la Visita es suya, pero el hilo está en otra cartera");
+        dto.UltimosHilos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Ni_el_Centro_ni_el_hilo_de_otro_Tenant_propietario_se_leen()
+    {
+        var (clienteAjeno, centroAjeno) = await CentroAsync(_tenantAjeno, "Planta Ogdenville", "B10000016");
+        var hiloAjeno = await HiloAsync(_tenantAjeno, clienteAjeno, "ajeno.pdf");
+        await VisitaAsync(_tenantAjeno, centroAjeno, hiloAjeno);
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hiloAjeno);
+
+        (await LeerAsync(centroAjeno)).Should().BeNull();
+        var dto = (await LeerAsync(_centroDeLaCartera))!;
+        dto.UltimaVisita!.Conversacion.Should().BeNull("el identificador es exacto, pero el hilo es de otro Tenant propietario");
+        dto.UltimosHilos.Should().BeEmpty();
+
+        // Control del instrumento: el hilo y su adjunto existen; sin el filtro global de EF solo RLS puede ocultarlos.
+        (await _propietario.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == hiloAjeno)).Should().Be(1);
+        await using var runtime = CrearRuntime(Gestor());
+        (await runtime.Conversaciones.IgnoreQueryFilters().CountAsync(c => c.Id == hiloAjeno)).Should().Be(0);
+        (await runtime.Centros.IgnoreQueryFilters().CountAsync(c => c.Id == centroAjeno)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_reasignacion_del_hilo_a_mitad_de_la_lectura_no_trae_lo_escrito_despues()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo);
+
+        // Entre la comprobación de visibilidad (última Visita) y la lectura de adjuntos, otra conexión mueve el hilo a otra
+        // cartera y añade un envío de esa cartera.
+        var dto = await LeerAsync(_centroDeLaCartera, async () =>
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+            var conversacion = await _propietario.Conversaciones.SingleAsync(c => c.Id == hilo);
+            conversacion.AsignarCliente(_clienteFuera);
+            _propietario.Mensajes.Add(Envio(hilo, "de-la-otra-cartera.pdf"));
+            await _propietario.SaveChangesAsync();
+        });
+
+        dto!.UltimaVisita!.Conversacion!.AdjuntosEnviados!.Select(a => a.NombreArchivo).Should().Equal("solicitud.pdf");
+
+        // Control: el cambio se confirmó, y una lectura nueva ya no enlaza el hilo.
+        (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion.Should().BeNull();
+    }
+
+    private async Task<ComoSeEntraEnCentroDto?> LeerAsync(Guid centroId, Func<Task>? trasResolverLaUltimaVisita = null)
+    {
+        var usuario = Gestor();
+        await using var runtime = CrearRuntime(usuario);
+        var alcance = new AlcanceDatosService(runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
+        var mediator = new MediadorDeLasLecturas(runtime, alcance, usuario, _tenantDeLaPeticion, trasResolverLaUltimaVisita);
+        return await new ObtenerComoSeEntraEnCentroQueryHandler(mediator, runtime, runtime, runtime, alcance, alcance)
+            .Handle(new ObtenerComoSeEntraEnCentroQuery(centroId), CancellationToken.None);
+    }
+
+    private CurrentUserServiceFalso Gestor() => new(_gestor, Roles.GestorCae, tenantOrigenId: _tenantSesion);
+
+    private async Task<(Guid Cliente, Guid Centro)> CentroAsync(Guid tenantId, string nombre, string cif)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+        var cliente = Empresa.CrearComoCliente($"Cliente de {nombre}", cif, false, null, null);
+        var empresa = new Empresa($"Empresa de {nombre}");
+        _propietario.Empresas.AddRange(cliente, empresa);
+        await _propietario.SaveChangesAsync();
+
+        var centro = new Centro(cliente.Id, empresa.Id, nombre);
+        _propietario.Centros.Add(centro);
+        await _propietario.SaveChangesAsync();
+        return (cliente.Id, centro.Id);
+    }
+
+    private async Task<Guid> HiloAsync(Guid tenantId, Guid clienteId, string fichero)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+        var conversacion = new Conversacion("Solicitud de acceso", clienteId);
+        _propietario.Conversaciones.Add(conversacion);
+        _propietario.Mensajes.Add(Envio(conversacion.Id, fichero));
+        await _propietario.SaveChangesAsync();
+        return conversacion.Id;
+    }
+
+    private static Mensaje Envio(Guid conversacionId, string fichero)
+    {
+        var mensaje = new Mensaje(
+            conversacionId, DireccionMensaje.Saliente, CanalConversacion.Correo, "gestor@buzon.test", "Adjunto", DateTime.UtcNow.AddDays(-3));
+        mensaje.AgregarAdjunto(fichero, "application/pdf", 1, "almacen/" + fichero);
+        return mensaje;
+    }
+
+    private async Task VisitaAsync(Guid tenantId, Guid centroId, Guid conversacionId)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+        var hoy = DiaDeNegocio.Hoy();
+        // Termina ayer y la petición es de hace una semana: los envíos sembrados (hace tres días) caen dentro de la ventana.
+        var visita = new Visita(centroId, hoy.AddDays(-1), hoy.AddDays(-1), null);
+        visita.RegistrarOrigenSolicitud(conversacionId, DateTime.UtcNow.AddDays(-7));
+        _propietario.Visitas.Add(visita);
+        await _propietario.SaveChangesAsync();
+    }
+
+    private CaeManagerDbContext CrearPropietario()
+    {
+        var tenant = new TenantActualPorAmbito();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenant))
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private CaeManagerDbContext CrearRuntime(ICurrentUserService usuario)
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .AddInterceptors(
+                new TenantSelladoInterceptor(_tenantDeLaPeticion),
+                new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), _tenantDeLaPeticion);
+    }
+
+    /// <summary>Las dos lecturas de Centro 360 que reutiliza la consulta, sobre el mismo contexto y alcance, como en producción.</summary>
+    private sealed class MediadorDeLasLecturas(
+        CaeManagerDbContext runtime, AlcanceDatosService alcance, ICurrentUserService usuario, ITenantActual tenant,
+        Func<Task>? trasResolverLaUltimaVisita) : ISender
+    {
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            switch (request)
+            {
+                case ObtenerCanalesGestionDeCentroQuery canales:
+                    return (TResponse)(object)await new ObtenerCanalesGestionDeCentroQueryHandler(runtime, runtime, alcance)
+                        .Handle(canales, cancellationToken);
+                case ObtenerVisitasAnterioresDeCentroQuery anteriores:
+                    var visitas = await new ObtenerVisitasAnterioresDeCentroQueryHandler(runtime, runtime, alcance, runtime, runtime,
+                            usuario, tenant, new ComunicacionesAbiertas(), PoliticaNotaInternaPruebas.Con(Roles.GestorCae))
+                        .Handle(anteriores, cancellationToken);
+                    if (anteriores.SoloRealizadas && trasResolverLaUltimaVisita is not null)
+                        await trasResolverLaUltimaVisita();
+                    return (TResponse)(object)visitas;
+                default:
+                    throw new NotSupportedException(request.GetType().Name);
+            }
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class ComunicacionesAbiertas : IDisponibilidadComunicaciones
+    {
+        public bool EstaActivo => true;
+    }
+
+    private sealed class TenantActualPorAmbito : ITenantActual
+    {
+        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
+    }
+
+    private sealed class TenantActualDeLaPeticion(Guid tenantDeLaSesion) : ITenantActual
+    {
+        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual ?? tenantDeLaSesion;
+    }
+
+    private sealed class SinClienteActivo : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+
+    private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
+}

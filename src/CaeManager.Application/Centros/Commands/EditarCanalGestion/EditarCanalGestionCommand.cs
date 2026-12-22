@@ -54,6 +54,9 @@ public class EditarCanalGestionCommandValidator : AbstractValidator<EditarCanalG
             .MaximumLength(CanalGestionDocumental.LongitudMaximaEtiquetaProposito);
 
         RuleFor(c => c.UrlAcceso).MaximumLength(CanalGestionDocumental.LongitudMaximaUrlAcceso);
+        RuleFor(c => c.UrlAcceso)
+            .Must(url => !CredencialesEnUrl.Contiene(url))
+            .WithMessage("La dirección no puede llevar usuario ni contraseña: escríbelos en sus campos.");
         RuleFor(c => c.EmailsDestinatarios).MaximumLength(CanalGestionDocumental.LongitudMaximaEmailsDestinatarios);
         RuleFor(c => c.NombreContacto).MaximumLength(CanalGestionDocumental.LongitudMaximaNombreContacto);
         RuleFor(c => c.Notas).MaximumLength(CanalGestionDocumental.LongitudMaximaNotas);

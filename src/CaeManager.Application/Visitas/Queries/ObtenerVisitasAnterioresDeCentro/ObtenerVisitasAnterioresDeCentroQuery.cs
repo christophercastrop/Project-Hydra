@@ -17,6 +17,15 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentr
 public record ObtenerVisitasAnterioresDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<VisitaAnteriorDeCentroDto>>
 {
     public const int Maximo = 50;
+
+    /// <summary>Solo las terminadas y no canceladas. Se filtra antes del tope.</summary>
+    public bool SoloRealizadas { get; init; }
+
+    /// <summary>Solo las que nacieron de un hilo, lo pueda abrir o no quien consulta. Se filtra antes del tope.</summary>
+    public bool SoloConHiloDeOrigen { get; init; }
+
+    /// <summary>Visitas ya leídas, para seguir por el historial de tope en tope.</summary>
+    public int Saltar { get; init; }
 }
 
 /// <param name="ConversacionOrigenId">
@@ -42,9 +51,15 @@ public class ObtenerVisitasAnterioresDeCentroQueryHandler(
             return [];
 
         var hoy = DiaDeNegocio.Hoy();
-        var visitas = await visitasContext.Visitas
-            .Where(v => v.CentroId == request.CentroId && (v.FechaFin < hoy || v.EstaCancelada))
+        var anteriores = visitasContext.Visitas
+            .Where(v => v.CentroId == request.CentroId && (v.FechaFin < hoy || v.EstaCancelada));
+        if (request.SoloRealizadas)
+            anteriores = anteriores.Where(v => !v.EstaCancelada);
+        if (request.SoloConHiloDeOrigen)
+            anteriores = anteriores.Where(v => v.ConversacionOrigenId != null);
+        var visitas = await anteriores
             .OrderByDescending(v => v.FechaInicio).ThenByDescending(v => v.FechaFin).ThenBy(v => v.Id)
+            .Skip(request.Saltar)
             .Take(ObtenerVisitasAnterioresDeCentroQuery.Maximo)
             .Select(v => new { v.Id, v.FechaInicio, v.FechaFin, v.EstaCancelada, v.DocumentacionGestionadaEnUtc, v.ConversacionOrigenId, v.CreadoEnUtc })
             .ToListAsync(cancellationToken);

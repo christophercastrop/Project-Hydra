@@ -36,6 +36,9 @@ namespace CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 /// Guardar el canal exige el mismo alcance de gestión (<c>EditarCanalGestionCommand</c>): si un formulario de edición se
 /// precargara con estos campos a <c>null</c>, el servidor rechazaría el guardado, así que no se pierden datos.
 ///
+/// <see cref="CanalGestionResumenDto.UrlAcceso"/> sale sin usuario ni contraseña aunque se guardaran dentro de la dirección
+/// (<see cref="CredencialesEnUrl"/>).
+///
 /// <see cref="CanalGestionResumenDto.ProveedorPlataformaCaeNombre"/> es
 /// <c>null</c> cuando <see cref="CanalGestionResumenDto.ProveedorPlataformaCaeId"/>
 /// también lo es — canal migrado desde el antiguo texto libre sin match
@@ -105,7 +108,7 @@ public class ObtenerCanalesGestionDeCentroQueryHandler(
             .Select(c => new CanalGestionResumenDto(
                 c.Id, c.Tipo, c.EtiquetaProposito, c.EsPrincipal, c.ProveedorPlataformaCaeId,
                 c.ProveedorPlataformaCaeId.HasValue ? nombresPorProveedor.GetValueOrDefault(c.ProveedorPlataformaCaeId.Value) : null,
-                gestiona ? c.UrlAcceso : null, c.EmailsDestinatarios, c.NombreContacto, gestiona ? c.Notas : null,
+                gestiona ? CredencialesEnUrl.Quitar(c.UrlAcceso) : null, c.EmailsDestinatarios, c.NombreContacto, gestiona ? c.Notas : null,
                 c.TieneCredenciales, c.Version))
             .ToList();
     }
