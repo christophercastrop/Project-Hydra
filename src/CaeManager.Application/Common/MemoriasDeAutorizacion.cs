@@ -12,6 +12,15 @@ namespace CaeManager.Application.Common;
 /// marco que <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/> fija para todo el Command:
 /// <see cref="VolverAAcotarComunicacionesAsync"/> lo recalcula, y solo puede estrecharlo.
 /// </para>
+///
+/// <para>
+/// <b>Lo que no se vuelve a decidir</b> hasta el Command siguiente. La Sesión Privilegiada: su memoria no está aquí y se
+/// revalida al empezar cada escritura y en la revalidación periódica del circuito, así que una concesión revocada o una
+/// sesión cerrada desde otra pestaña a mitad de un Command no detiene ese envío; es la ventana que declara
+/// <c>SesionPrivilegiadaActual</c>. Y el permiso de escritura (rol y encargo), que
+/// <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/> comprueba una sola vez, antes del handler. Lo que se
+/// repite es el alcance (quién ve la conversación y el buzón) y el Producto Contratado del Tenant activo.
+/// </para>
 /// </summary>
 public sealed class MemoriasDeAutorizacion(
     IInvalidadorAlcance invalidador, IEnumerable<IMemoPorContexto> memos, ICurrentUserService usuarioActual,

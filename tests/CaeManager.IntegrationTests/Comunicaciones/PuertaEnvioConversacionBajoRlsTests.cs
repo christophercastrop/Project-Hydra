@@ -1,4 +1,5 @@
 using System.Reflection;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
@@ -6,6 +7,8 @@ using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsA
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
@@ -21,6 +24,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -292,6 +296,65 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         _whatsApp.Envios.Should().BeEmpty();
         (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty("control del instrumento: la revocación está guardada");
+    }
+
+    /// <summary>
+    /// El Producto Contratado de verdad, leído bajo RLS y memorizado por el <see cref="CriterioDeOutbound"/> real durante el
+    /// comando: si el Tenant propietario pasa a ser solo Inbound con la puerta ya abierta, la conversación de un Cliente
+    /// empresarial deja de verse, y solo se nota si la última comprobación descarta esa memoria.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_Producto_Contratado_real_que_pasa_a_solo_Inbound_antes_de_llamar_a_Meta_no_sale(bool contrataSoloInbound)
+    {
+        var administrador = Guid.NewGuid();
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        await using var circuito = CrearRuntime(administrador);
+        var usuario = new CurrentUserServiceFalso(
+            administrador, Roles.Administrador, tenantOrigenId: _tenant, papel: PapelActivo.TenantDeOrigen);
+        var criterio = new CriterioDeOutbound(new ServiceCollection()
+            .AddSingleton<ITenantActual>(_tenantDeLaPeticion)
+            .AddSingleton<ITenantSoloInbound>(new TenantSoloInboundService(circuito, TimeProvider.System))
+            .BuildServiceProvider());
+        var alcance = new AlcanceDatosService(
+            circuito, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente(), criterioDeOutbound: criterio);
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen))
+            .Should().BeFalse("control del instrumento: se memoriza antes de contratar, como hace la guarda del pipeline");
+        var registro = new RegistroSalidaDePrueba(() => contrataSoloInbound ? ContratarSoloInboundAsync() : Task.CompletedTask);
+
+        var resultado = await Responder(circuito, registro, alcance, new MemoriasDeAutorizacion(alcance, [criterio], usuario, criterio))
+            .Handle(new ResponderConversacionWhatsAppCommand(id, "Hola"), CancellationToken.None);
+
+        if (contrataSoloInbound)
+        {
+            resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+            _whatsApp.Envios.Should().BeEmpty();
+            (await MensajesGuardadosAsync(id)).Should().Be(1, "solo el entrante sembrado");
+        }
+        else
+        {
+            resultado.EsExitoso.Should().BeTrue("control: sin ese cambio, la misma composición envía");
+            _whatsApp.Envios.Should().Equal(Telefono);
+        }
+    }
+
+    /// <summary>La línea se siembra con el contexto RLS firmado del Tenant, como SoloInboundGuardaYAlcanceBajoRuntimeTests.</summary>
+    private async Task ContratarSoloInboundAsync()
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion)
+            .AddInterceptors(
+                new TenantSelladoInterceptor(_tenantDeLaPeticion),
+                new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(),
+                    new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant), BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .Options;
+        await using var siembra = new CaeManagerDbContext(opciones, _proteccion, _tenantDeLaPeticion);
+        var hoy = DateTime.UtcNow;
+        siembra.ProductosContratados.Add(ProductoContratado.Contratar(
+            LineaProductoContratado.Inbound, "cus_InboundPuertaEnvio", TramoTrabajadoresActivos.De1A10,
+            ModalidadSuscripcionAlta.Anual, hoy.AddDays(-30), ahoraUtc: hoy, declaraSoloInbound: true));
+        await siembra.SaveChangesAsync();
     }
 
     private (ResponderConversacionWhatsAppCommandHandler Handler, AlcanceDatosService Alcance) ResponderConCarteraReal(

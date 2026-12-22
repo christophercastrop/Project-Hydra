@@ -1,3 +1,4 @@
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
@@ -12,6 +13,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -321,6 +323,85 @@ public class PuertaEnvioConversacionTests
         AmbitoComunicacionesSoloInbound.Activo.Should().BeFalse("el marco recalculado solo dura lo que la comprobación");
     }
 
+    /// <summary>
+    /// Con el <see cref="CriterioDeOutbound"/> real, que memoriza el Producto Contratado: la respuesta «tiene Outbound» ya está
+    /// memorizada al empezar, como la deja la guarda del pipeline, y el Tenant propietario pasa a ser solo Inbound con el envío
+    /// en marcha. Si la puerta no descarta esa memoria, el mensaje sale.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_Producto_Contratado_cambia_con_el_criterio_real_ya_memorizado_no_sale()
+    {
+        var (abierta, _, enviar) = Preparar(ViaDePrueba.WhatsApp, null);
+        var producto = new ProductoContratadoMutable();
+        var (criterio, _) = ConCriterioReal(producto, PapelActivo.TenantDeOrigen);
+        (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().BeFalse();
+        var memorizado = new List<bool>();
+        _conversaciones.AlLeerAncla = n =>
+        {
+            if (n != 1) return;
+            producto.SoloInbound = true;
+            memorizado.Add(criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen).GetAwaiter().GetResult());
+        };
+
+        var resultado = await enviar();
+
+        memorizado.Should().Equal([false], "control del instrumento: contratado el cambio, el criterio sigue respondiendo lo memorizado");
+        NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+        abierta.Mensajes.Should().ContainSingle("solo el entrante");
+    }
+
+    /// <summary>
+    /// El papel activo no se memoriza, y la puerta tampoco se queda con el del principio: quien empieza con uno que el Producto
+    /// Contratado no acota y termina con el de Tenant de origen de un Tenant solo Inbound no envía a un Cliente empresarial.
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false)]
+    [InlineData(PapelActivo.Outbound, true)]
+    public async Task El_papel_activo_que_decide_es_el_de_justo_antes_de_enviar(PapelActivo papelAlEnviar, bool sale)
+    {
+        var (_, _, enviar) = Preparar(ViaDePrueba.WhatsApp, null);
+        var (_, usuario) = ConCriterioReal(new ProductoContratadoMutable { SoloInbound = true }, PapelActivo.Outbound);
+        _conversaciones.AlLeerAncla = n => { if (n == 1) usuario.Papel = papelAlEnviar; };
+
+        var resultado = await enviar();
+
+        if (sale)
+            resultado.EsExitoso.Should().BeTrue("control: con el papel Outbound el Producto Contratado del Tenant no acota");
+        else
+            NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+    }
+
+    /// <summary>Las memorias como en producción: el criterio real es a la vez el que decide y una de las memorias que se descartan.</summary>
+    private (CriterioDeOutbound Criterio, UsuarioConPapel Usuario) ConCriterioReal(ITenantSoloInbound producto, PapelActivo papel)
+    {
+        var criterio = new CriterioDeOutbound(new ServiceCollection()
+            .AddSingleton<ITenantActual>(new TenantFijo(Guid.NewGuid()))
+            .AddSingleton(producto)
+            .BuildServiceProvider());
+        var usuario = new UsuarioConPapel { Papel = papel };
+        _memorias = new MemoriasDeAutorizacion(new InvalidadorAlcanceInerte(), [criterio], usuario, criterio);
+        return (criterio, usuario);
+    }
+
+    private sealed class ProductoContratadoMutable : ITenantSoloInbound
+    {
+        public bool SoloInbound { get; set; }
+
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(SoloInbound);
+    }
+
+    private sealed class UsuarioConPapel : CurrentUserServiceFalso, ICurrentUserService
+    {
+        public PapelActivo Papel { get; set; }
+
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(Papel);
+    }
+
+    private sealed class TenantFijo(Guid tenantId) : ITenantActual
+    {
+        public Guid? TenantId => tenantId;
+    }
+
     [Fact]
     public async Task El_marco_solo_Inbound_ya_fijado_nunca_se_abre_al_recalcularlo()
     {
@@ -517,12 +598,24 @@ public class PuertaEnvioConversacionTests
     {
         var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
         OtraPersonaGuardaEnLaLectura(3, abierta, HiloCorreo(_clientePropio, abierta.ConexionIntegracionId!.Value));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
 
         var resultado = await enviar();
 
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica");
         _graph.VecesEnviado.Should().Be(0);
-        propuesta!.Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada, "la espera terminó: no tiene sentido volver a ofrecerlo");
+        guardados.Should().Equal([EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Descartada],
+            "se reservó antes de enviar y la espera terminó: sin el último guardado, la base la dejaría Aprobada sin haber salido");
+    }
+
+    /// <summary>
+    /// Con qué estado llega la propuesta a la base en cada guardado: lo que queda en la instancia sin guardar no cuenta.
+    /// </summary>
+    private List<EstadoPropuestaRecordatorio> EstadosEnCadaGuardado(PropuestaRecordatorioConversacion propuesta)
+    {
+        var estados = new List<EstadoPropuestaRecordatorio>();
+        _unitOfWork.AlGuardar = () => estados.Add(propuesta.Estado);
+        return estados;
     }
 
     public enum ViaDePrueba { Correo, WhatsApp, Migracion, Recordatorio }
@@ -580,12 +673,13 @@ public class PuertaEnvioConversacionTests
     {
         var (rastreada, propuesta) = EsperaConPropuesta();
         _conversaciones.DejarDesfasada(rastreada, new Conversacion("Documentación pendiente", clienteId: _clientePropio));
+        var guardados = EstadosEnCadaGuardado(propuesta);
 
         var resultado = await Aprobar().Handle(
             new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica", "llegó la respuesta y el circuito no la había visto");
-        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada);
+        guardados.Should().Equal([EstadoPropuestaRecordatorio.Descartada], "el descarte queda guardado");
         _conversaciones.Conversaciones.Single().Mensajes.Should().BeEmpty();
     }
 

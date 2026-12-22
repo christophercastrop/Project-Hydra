@@ -12,8 +12,10 @@ public interface IConversacionRepository
     /// Como <see cref="ObtenerPorIdAsync"/>, pero con lo que hay guardado y no con lo que el contexto —que en Blazor
     /// Server vive lo que el circuito— ya tenía cargado: raíz, Mensajes con sus Adjuntos y Participantes, también los
     /// mensajes que otra persona movió aquí al vincular dos conversaciones. No pierde trabajo pendiente: una conversación
-    /// con cambios sin guardar en este contexto se devuelve tal cual, sin releer. Por eso quien decida un envío compara su
-    /// <c>Version</c> con la de <see cref="ObtenerAnclaGuardadaAsync"/>.
+    /// con cambios sin guardar en este contexto se devuelve tal cual, sin releer. Por eso quien decida un envío hace dos
+    /// comprobaciones, y ninguna basta sola: que no haya nada sin guardar (<see cref="TieneCambiosPendientes"/>), porque la
+    /// versión solo cambia al guardar, y que su <c>Version</c> sea la de <see cref="ObtenerAnclaGuardadaAsync"/>, porque
+    /// otra persona pudo guardar después de esta lectura.
     /// </summary>
     Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 

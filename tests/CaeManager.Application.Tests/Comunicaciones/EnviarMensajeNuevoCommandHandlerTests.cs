@@ -4,6 +4,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Soporte;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
@@ -17,7 +18,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
 {
     private static (EnviarMensajeNuevoCommandHandler Handler, ConversacionRepositorioFalso Conversaciones, Microsoft365GraphClientFalso GraphClient) CrearHandler(
         ConexionIntegracion conexion, bool noOperativaEnBase = false, Action<ConexionIntegracionRepositorioFalso>? configurarRepositorio = null,
-        IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null)
+        IAlcanceDatosService? alcance = null, MemoriasDeAutorizacion? memorias = null, RegistroExportacionFalso? registroSalida = null)
     {
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
         conexionRepositorio.Agregar(conexion);
@@ -34,7 +35,7 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var handler = new EnviarMensajeNuevoCommandHandler(
             conexionRepositorio, conversaciones, new ComunicacionesQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(),
             new CaeManager.Application.Common.InvalidadorAlcanceInerte(), memorias ?? MemoriasDePrueba.Crear(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, new RegistroExportacionFalso());
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), unitOfWork, registroSalida ?? new RegistroExportacionFalso());
 
         return (handler, conversaciones, graphClient);
     }
@@ -57,6 +58,39 @@ public class EnviarMensajeNuevoCommandHandlerTests
         var mensaje = conversacion.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Saliente && m.CuerpoHtml == "<p>Hola</p>").Which;
         mensaje.MensajeExternoId.Should().Be("msg-ext-falso-123");
         conversacion.Participantes.Should().ContainSingle(p => p.Email == "contacto@cliente.com" && p.Rol == RolParticipante.Para);
+    }
+
+    /// <summary>
+    /// El alcance real se memoriza durante la petición: revocar la Asignación de Cartera con el envío ya empezado solo se ve si
+    /// la puerta descarta lo memorizado. La revocación cae al registrar la salida, lo último antes de la puerta, y el
+    /// invalidador del bloqueo de sugerencias es inerte para que solo pueda descartarlo ella.
+    /// </summary>
+    [Fact]
+    public async Task Si_se_revoca_la_cartera_con_el_alcance_ya_memorizado_no_sale()
+    {
+        var clienteId = Guid.NewGuid();
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE", clienteId).Verificada();
+        var alcance = new AlcanceMemoizadoConRegistro(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteId]));
+        var visiblesAlRegistrar = new List<Guid>();
+        var registro = new RegistroExportacionFalso
+        {
+            AlRegistrar = () =>
+            {
+                alcance.Actual = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []);
+                visiblesAlRegistrar.AddRange(alcance.ObtenerClienteIdsVisiblesAsync().GetAwaiter().GetResult()!);
+            }
+        };
+        var (handler, conversaciones, graphClient) = CrearHandler(
+            conexion, alcance: alcance, memorias: MemoriasDePrueba.Crear(alcance), registroSalida: registro);
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        visiblesAlRegistrar.Should().Equal([clienteId], "control del instrumento: ya revocada, el alcance sigue respondiendo lo memorizado");
+        resultado.Error.Codigo.Should().Be("ConexionIntegracion.NoEncontrada");
+        graphClient.VecesEnviado.Should().Be(0);
+        conversaciones.Conversaciones.Should().BeEmpty();
     }
 
     /// <summary>
