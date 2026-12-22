@@ -6,6 +6,7 @@ using CaeManager.Application.Comunicaciones.AlertasCriticas;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuidoMensaje;
 using CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaGestion;
+using CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaVisita;
 using CaeManager.Application.Comunicaciones.Commands.GenerarRespuestaSugerida;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Cumplimiento;
@@ -182,15 +183,72 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         Doble.De<ICurrentUserService>(_tenant, "DireccionCae"), Doble.De<ISesionPrivilegiadaActual>(), Tenant, circuito, Cartera,
         Doble.De<IDirectorioUsuariosService>());
 
-    /// <summary>El tramo lleva el Cliente empresarial del hilo: reasignado al guardar, quedaría anotado al anterior.</summary>
+    public enum CambioAlGuardarElTramo
+    {
+        OtroCorreo,
+        ReasignadoEnLaCartera,
+        ReasignadoFueraDeLaCartera
+    }
+
+    /// <summary>
+    /// Un choque de versión no pierde el tramo: se repite una vez decidiendo de nuevo el acceso y el Cliente empresarial. Sin
+    /// acceso no se registra, y nunca queda anotado al Cliente empresarial anterior.
+    /// </summary>
+    [Theory]
+    [InlineData(CambioAlGuardarElTramo.OtroCorreo)]
+    [InlineData(CambioAlGuardarElTramo.ReasignadoEnLaCartera)]
+    [InlineData(CambioAlGuardarElTramo.ReasignadoFueraDeLaCartera)]
+    public async Task Si_el_hilo_cambia_en_el_propio_guardado_el_tramo_se_repite_una_vez_con_lo_guardado(CambioAlGuardarElTramo cambio)
+    {
+        await SembrarAsync(ConMedicionActiva());
+        var otroEnCartera = Guid.NewGuid();
+        var cartera = Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, otroEnCartera });
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var guardados = 0;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (++guardados == 1)
+                (cambio switch
+                {
+                    CambioAlGuardarElTramo.OtroCorreo => RecibirDesdeOtroCircuitoAsync("contacto@ejemplo.es", esAutomatico: false),
+                    CambioAlGuardarElTramo.ReasignadoEnLaCartera => ReasignarDesdeOtroCircuitoAsync(otroEnCartera),
+                    _ => ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid())
+                }).GetAwaiter().GetResult();
+        };
+
+        var resultado = await RegistrarTramoAsync(circuito, segundos: 60, cartera);
+
+        var seRegistra = cambio != CambioAlGuardarElTramo.ReasignadoFueraDeLaCartera;
+        resultado.EsExitoso.Should().Be(seRegistra);
+        if (!seRegistra)
+            resultado.Error.Codigo.Should().Be("TiempoGestion.ConversacionNoEncontrada");
+        guardados.Should().Be(seRegistra ? 2 : 1, "control: el primer guardado choca");
+        (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.RegistrosTiempoGestion.Select(r => r.ClienteId).ToListAsync()).Should().Equal(cambio switch
+        {
+            CambioAlGuardarElTramo.OtroCorreo => new Guid?[] { _clienteEmpresarialEnCartera },
+            CambioAlGuardarElTramo.ReasignadoEnLaCartera => [otroEnCartera],
+            _ => []
+        });
+    }
+
     [Fact]
-    public async Task Si_el_hilo_se_reasigna_en_el_propio_guardado_no_se_registra_el_tramo_de_gestion()
+    public async Task Si_el_hilo_cambia_tambien_en_el_segundo_guardado_el_tramo_no_se_intenta_mas()
     {
         await SembrarAsync(ConMedicionActiva());
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        var guardados = 0;
+        circuito.SavingChanges += (_, _) =>
+        {
+            guardados++;
+            RecibirDesdeOtroCircuitoAsync("contacto@ejemplo.es", esAutomatico: false).GetAwaiter().GetResult();
+        };
 
-        await DebeFrenarloLaVersionAsync(circuito, () => RegistrarTramoAsync(circuito, segundos: 60));
+        await FluentActions.Awaiting(() => RegistrarTramoAsync(circuito, segundos: 60)).Should().ThrowAsync<DbUpdateConcurrencyException>();
 
+        guardados.Should().Be(2);
+        circuito.ChangeTracker.HasChanges().Should().BeFalse("no queda nada pendiente en el circuito");
         await using var comprobacion = CrearContexto(_tenant);
         (await comprobacion.RegistrosTiempoGestion.AnyAsync()).Should().BeFalse();
     }
@@ -237,9 +295,9 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         return parametros;
     }
 
-    private Task<Result> RegistrarTramoAsync(CaeManagerDbContext circuito, int segundos) =>
+    private Task<Result> RegistrarTramoAsync(CaeManagerDbContext circuito, int segundos, IAlcanceDatosService? cartera = null) =>
         new RegistrarTramoGestionCommandHandler(
-                new RegistroTiempoGestionRepository(circuito), new ConversacionRepository(circuito), circuito, Cartera,
+                new RegistroTiempoGestionRepository(circuito), new ConversacionRepository(circuito), circuito, cartera ?? Cartera,
                 Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito, circuito)
             .Handle(new(_conversacionId, DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow, segundos, default), CancellationToken.None);
 
@@ -367,6 +425,95 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
     }
 
     /// <summary>
+    /// El Id del hilo sale de una lectura del mensaje y el hilo se carga en otra. Si entre las dos se vincula, lo que se carga
+    /// es un hilo que ya no tiene el mensaje, con la versión posterior al traslado: comparar esa versión al guardar no lo delata.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_mensaje_se_traslada_entre_leer_su_hilo_y_cargarlo_no_se_crean_las_Gestiones(bool elDeOrigen)
+    {
+        var (origen, mensajeId) = await SembrarOtroHiloAsync();
+        var trasladado = new AlLeerLaTabla("Conversaciones", () => VincularAlHiloAsync(origen.Id));
+        await using var circuito = CrearContexto(Tenant, [trasladado], []);
+        var crear = await PrepararGestionesAsync(
+            circuito, conMensajeDeOrigen: false, mensajeDeOtroHilo: elDeOrigen ? mensajeId : null, mensajeDelItem: elDeOrigen ? null : mensajeId);
+
+        var resultado = await crear();
+
+        await DebeDarConflictoPorElTrasladoAsync(circuito, trasladado, mensajeId, resultado);
+        await DebeSeguirSinGestionesAsync();
+    }
+
+    [Fact]
+    public async Task Si_el_mensaje_se_traslada_entre_leer_su_hilo_y_cargarlo_no_se_descarta_la_sugerencia_de_Gestion()
+    {
+        var (origen, mensajeId) = await SembrarOtroHiloAsync();
+        var sugerencia = new SugerenciaGestionCorreo(mensajeId, "Resumen", 90);
+        var detalle = sugerencia.AgregarDetalle(Guid.NewGuid(), Guid.NewGuid(), 90, 90);
+        await SembrarAsync(sugerencia);
+        var trasladado = new AlLeerLaTabla("Conversaciones", () => VincularAlHiloAsync(origen.Id));
+        await using var circuito = CrearContexto(Tenant, [trasladado], []);
+
+        var resultado = await new DescartarSugerenciaGestionCorreoCommandHandler(
+                new DetalleSugerenciaGestionCorreoRepository(circuito), circuito, new ConversacionRepository(circuito), Cartera,
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito, circuito)
+            .Handle(new(detalle.Id), CancellationToken.None);
+
+        await DebeDarConflictoPorElTrasladoAsync(circuito, trasladado, mensajeId, resultado);
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.DetallesSugerenciaGestionCorreo.SingleAsync()).Resuelta.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Si_el_mensaje_se_traslada_entre_leer_su_hilo_y_cargarlo_no_se_descarta_la_sugerencia_de_Visita()
+    {
+        var (origen, mensajeId) = await SembrarOtroHiloAsync();
+        var sugerencia = new SugerenciaVisitaCorreo(mensajeId, Guid.NewGuid(), new DateOnly(2026, 12, 1), null, "Pide visita", 90, 90, 90);
+        await SembrarAsync(sugerencia);
+        var trasladado = new AlLeerLaTabla("Conversaciones", () => VincularAlHiloAsync(origen.Id));
+        await using var circuito = CrearContexto(Tenant, [trasladado], []);
+
+        var resultado = await new DescartarSugerenciaVisitaCorreoCommandHandler(
+                new SugerenciaVisitaCorreoRepository(circuito), circuito, new ConversacionRepository(circuito), Cartera,
+                Doble.De<ICurrentUserService>(Guid.NewGuid()), circuito)
+            .Handle(new(sugerencia.Id), CancellationToken.None);
+
+        await DebeDarConflictoPorElTrasladoAsync(circuito, trasladado, mensajeId, resultado);
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.SugerenciasVisitaCorreo.SingleAsync()).Resuelta.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Si_el_mensaje_se_traslada_entre_leer_su_hilo_y_cargarlo_no_se_confirma_el_ruido()
+    {
+        var (origen, mensajeId) = await SembrarOtroHiloAsync();
+        await SembrarAsync(new ClasificacionRuidoMensaje(mensajeId, esNotificacionAutomatica: true, proveedorPlataformaCaeId: null));
+        var trasladado = new AlLeerLaTabla("Conversaciones", () => VincularAlHiloAsync(origen.Id));
+        await using var circuito = CrearContexto(Tenant, [trasladado], []);
+
+        var resultado = await new ConfirmarClasificacionRuidoMensajeCommandHandler(
+                new ClasificacionRuidoMensajeRepository(circuito), new ClasificacionRuidoDetalleGestionRepository(circuito), circuito,
+                new ConversacionRepository(circuito), Cartera, circuito, circuito)
+            .Handle(new(mensajeId), CancellationToken.None);
+
+        await DebeDarConflictoPorElTrasladoAsync(circuito, trasladado, mensajeId, resultado);
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.ClasificacionesRuidoMensaje.SingleAsync()).ConfirmadaManualmente.Should().BeFalse();
+    }
+
+    private async Task DebeDarConflictoPorElTrasladoAsync(
+        CaeManagerDbContext circuito, AlLeerLaTabla trasladado, Guid mensajeId, Result resultado)
+    {
+        trasladado.Hecho.Should().BeTrue("control: el traslado ocurre al cargar el hilo");
+        await using (var comprobacion = CrearContexto(_tenant))
+            (await comprobacion.Mensajes.SingleAsync(m => m.Id == mensajeId)).ConversacionId.Should().Be(_conversacionId, "control: el traslado consta");
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ConcurrenciaOptimista.Conflicto("esta conversación"));
+        (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
+    }
+
+    /// <summary>
     /// El origen ya estaba Cerrado y sus mensajes son más antiguos que los del hilo del ítem: vincularlo solo cambia de sitio
     /// los mensajes. La Gestión nacería del mensaje de un hilo que ya no lo tiene.
     /// </summary>
@@ -436,11 +583,11 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
 
     /// <summary>Crear las Gestiones de un ítem sugerido en el hilo, con su Trabajador y su Centro dentro de la cartera.</summary>
     private async Task<Func<Task<Result<ResultadoCrearGestionesDto>>>> PrepararGestionesAsync(
-        CaeManagerDbContext circuito, bool conMensajeDeOrigen = true, Guid? mensajeDeOtroHilo = null)
+        CaeManagerDbContext circuito, bool conMensajeDeOrigen = true, Guid? mensajeDeOtroHilo = null, Guid? mensajeDelItem = null)
     {
         var (trabajadorId, centroId) = (Guid.NewGuid(), Guid.NewGuid());
         var tipo = new TipoDocumento("Formación en altura", 12, false, 1, AmbitoAplicacion.Trabajador);
-        var sugerencia = new SugerenciaGestionCorreo(_mensajeEntranteId, "Resumen", 90);
+        var sugerencia = new SugerenciaGestionCorreo(mensajeDelItem ?? _mensajeEntranteId, "Resumen", 90);
         var detalle = sugerencia.AgregarDetalle(trabajadorId, tipo.Id, 90, 90);
         await SembrarAsync(sugerencia);
         await SembrarAsync(new Asignacion(trabajadorId, centroId, new DateOnly(2026, 1, 1)));
@@ -532,8 +679,12 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         {
             // Sin otra que descartar: ese guardado va antes, y aquí no hay transacción que lo deshaga.
             await siembra.RespuestasSugeridas.ExecuteDeleteAsync();
+            // Solo se responde a un correo con identificador del proveedor.
+            await siembra.Mensajes.Where(m => m.Id == _mensajeEntranteId)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.MensajeExternoId, "externo-inicial"));
             fecha = (await siembra.Mensajes.SingleAsync(m => m.Id == _mensajeEntranteId)).FechaUtc;
         }
+        (await DestinatarioAsync()).Should().Be("contacto@ejemplo.es", "control: es a quien se respondería al empezar");
         await using var circuito = await CircuitoConElHiloAbiertoAsync();
         var recibido = false;
         circuito.SavingChanges += (_, _) =>
@@ -551,18 +702,23 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(ConcurrenciaOptimista.Conflicto("esta conversación"));
         await using (var comprobacion = CrearContexto(_tenant))
-        {
             (await comprobacion.RespuestasSugeridas.CountAsync()).Should().Be(0);
-            UltimoMensajeEntrante.Elegir(await comprobacion.Mensajes.Where(m => m.ConversacionId == _conversacionId).ToListAsync())!
-                .Remitente.Should().Be("avisos@otra.es", "control: gana el desempate");
-        }
+        (await DestinatarioAsync()).Should().Be("avisos@otra.es", "control: el correo cambia a quién se respondería");
         (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
+
+        // La misma elección que el envío: ver ResponderConversacionCommand.
+        async Task<string?> DestinatarioAsync()
+        {
+            await using var lectura = CrearContexto(_tenant);
+            var mensajes = await lectura.Mensajes.AsNoTracking().Where(m => m.ConversacionId == _conversacionId).ToListAsync();
+            return UltimoMensajeEntrante.Elegir(mensajes.AsQueryable().AQuienResponderia())?.Remitente;
+        }
 
         async Task RecibirAsync()
         {
             await using var otro = CrearContexto(_tenant);
             (await new ConversacionRepository(otro).ObtenerPorIdAsync(_conversacionId))!.AgregarMensaje(
-                DireccionMensaje.Entrante, CanalConversacion.Correo, "avisos@otra.es", "Recibido", fecha,
+                DireccionMensaje.Entrante, CanalConversacion.Correo, "avisos@otra.es", "Recibido", fecha, mensajeExternoId: "externo-posterior",
                 mensajeId: Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"));
             await otro.SaveChangesAsync();
         }

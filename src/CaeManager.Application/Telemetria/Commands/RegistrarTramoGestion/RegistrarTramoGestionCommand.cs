@@ -65,6 +65,21 @@ public class RegistrarTramoGestionCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("TiempoGestion.SinUsuario", "No pudimos identificar de quién es este tramo."));
 
+        // Otro correo en el hilo, o una reasignación, no pueden perder el tramo: con un choque de versión se repite una vez
+        // desde el principio, así que el acceso y el Cliente empresarial se vuelven a decidir con lo guardado. El descarte solo
+        // suelta lo de este Command, porque con otros cambios sin guardar no se habría llegado al guardado.
+        try
+        {
+            return await RegistrarAsync(request, usuarioId.Value, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return await RegistrarAsync(request, usuarioId.Value, cancellationToken);
+        }
+    }
+
+    private async Task<Result> RegistrarAsync(RegistrarTramoGestionCommand request, Guid usuarioId, CancellationToken cancellationToken)
+    {
         // Verificación de Id ajeno: el filtro de tenant ya descarta una conversación de
         // otro tenant, pero no basta — un hilo de un buzón personal ajeno también tiene
         // ClienteId null (mismo hallazgo que PR #190, AlcanceDeConversacionesYBuzonesTests
@@ -92,7 +107,7 @@ public class RegistrarTramoGestionCommandHandler(
         try
         {
             repositorio.Agregar(new RegistroTiempoGestion(
-                request.ConversacionId, usuarioId.Value, clienteEmpresarial.Valor,
+                request.ConversacionId, usuarioId, clienteEmpresarial.Valor,
                 request.InicioUtc, request.FinUtc, segundos, request.Motivo));
         }
         catch (ArgumentException ex)

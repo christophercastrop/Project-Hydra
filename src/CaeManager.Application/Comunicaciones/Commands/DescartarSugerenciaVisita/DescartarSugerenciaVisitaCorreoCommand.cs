@@ -29,19 +29,20 @@ public class DescartarSugerenciaVisitaCorreoCommandHandler(
 
     public async Task<Result> Handle(DescartarSugerenciaVisitaCorreoCommand request, CancellationToken cancellationToken)
     {
-        var conversacionId = await (
+        var origen = await (
             from s in comunicacionesContext.SugerenciasVisitaCorreo
             join m in comunicacionesContext.Mensajes on s.MensajeId equals m.Id
             where s.Id == request.Id
-            select (Guid?)m.ConversacionId)
+            select new { m.Id, m.ConversacionId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (conversacionId is not { } id)
+        if (origen is null)
             return Result.Fallo(NoEncontrada);
 
         // Con las anclas guardadas: la Conversación que el circuito ya tenga cargada puede ser de antes de una reasignación. Si
         // cambia de aquí al guardado, quien descarta puede haber perdido el acceso: por eso se compara su versión.
-        var carga = await alcanceDatos.CargarActualAsync(conversaciones, id, NoEncontrada, cancellationToken);
+        var carga = await alcanceDatos.CargarActualDelMensajeAsync(
+            conversaciones, origen.ConversacionId, origen.Id, NoEncontrada, cancellationToken);
         if (carga.EsFallido)
             return Result.Fallo(carga.Error);
 

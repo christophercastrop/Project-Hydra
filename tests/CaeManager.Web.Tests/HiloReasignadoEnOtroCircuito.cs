@@ -32,7 +32,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         "AcreditacionesDocumentoPlataforma", "RegistrosAuditoria", "NotasInternasConversacion", "ConexionesIntegracion",
         "CredencialesIntegracion", "LineasWhatsApp", "MiembrosPoolLinea",
         "MacrosRespuesta", "Visitas", "Empresas", "Centros", "Trabajadores", "ClasificacionesRuidoMensaje",
-        "ClasificacionesRuidoDetalleGestion", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
+        "ClasificacionesRuidoDetalleGestion", "SugerenciasVisitaCorreo", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
         "Asignaciones", "Gestiones", "AlertasCriticasConversacion", "Incidencias", "NotificacionesUsuario",
         "RegistrosTiempoGestion", "ParametrosSistema"
     ];

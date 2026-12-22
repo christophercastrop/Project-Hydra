@@ -334,7 +334,8 @@ public class CrearVisitaCommandHandler(
     /// sugerencia ni destino, y la Visita nace sin ella. Con la sugerencia se devuelve la Conversación releída, para exigir su
     /// versión al guardar la Visita: un cambio de otra persona entre esta comprobación y ese guardado es un conflicto. Se relee
     /// porque la cargada puede ser anterior a otro correo, que no impide crear la Visita; y antes de comprobar el destino,
-    /// porque vincular una Conversación ya cerrada no le cambia la versión y el guardado no lo detectaría.
+    /// para que la versión exigida no sea posterior a la comprobación: vincular la Conversación a otra se lleva el mensaje y
+    /// renueva la versión de las dos, así que el guardado solo lo detecta si la exigida es la de antes.
     /// </summary>
     private async Task<Result<(SugerenciaVisitaCorreo? Sugerencia, DestinoPaqueteVisita? Destino, Conversacion? Conversacion)>> ObtenerSugerenciaDentroDeAlcanceAsync(
         Guid sugerenciaId, CancellationToken cancellationToken)

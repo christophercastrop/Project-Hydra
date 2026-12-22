@@ -96,6 +96,25 @@ public static class AlcanceDeMensajesDeConversacion
     }
 
     /// <summary>
+    /// Como <see cref="CargarActualAsync"/>, cuando el Id de la conversación se ha obtenido de uno de sus mensajes en una
+    /// lectura anterior. Vincular la conversación a otra se lleva los mensajes: si ocurre entre las dos lecturas, el acceso se
+    /// decidiría sobre un hilo que ya no es el del mensaje, y la versión de ese hilo, leída después, no lo delataría al guardar.
+    /// </summary>
+    internal static async Task<Result<Conversacion>> CargarActualDelMensajeAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Guid mensajeId,
+        Error noEncontrada, CancellationToken cancellationToken)
+    {
+        var carga = await alcance.CargarActualAsync(conversaciones, conversacionId, noEncontrada, cancellationToken);
+        return carga.EsExitoso ? carga.Valor.SiConservaElMensaje(mensajeId) : carga;
+    }
+
+    /// <summary>La misma conversación, o el conflicto de concurrencia si el mensaje ya no está en ella.</summary>
+    internal static Result<Conversacion> SiConservaElMensaje(this Conversacion conversacion, Guid mensajeId) =>
+        conversacion.Mensajes.Any(m => m.Id == mensajeId)
+            ? Result.Exito(conversacion)
+            : Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
+
+    /// <summary>
     /// Para el Command de otro módulo que anota algo sobre la conversación y de ella solo necesita su Cliente empresarial: lo
     /// lee como <see cref="CargarActualAsync"/> y deja pedida la comparación de versión para el guardado siguiente. Se llama
     /// justo antes de guardar, con el resto ya comprobado.
