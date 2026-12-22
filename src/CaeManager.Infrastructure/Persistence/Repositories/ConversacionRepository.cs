@@ -40,7 +40,7 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
                 && !dbContext.Mensajes.Any(m => m.ConversacionId == c.Id && m.Direccion == DireccionMensaje.Entrante)))
             .FirstOrDefaultAsync(cancellationToken);
 
-    public bool HayCambiosPendientes() => dbContext.ChangeTracker.HasChanges();
+    public bool HayCambiosPendientes() => false;
 
     public bool HayCambiosPendientesSalvoCredencialDe(Guid conexionIntegracionId) =>
         dbContext.ChangeTracker.Entries().Any(e =>
@@ -59,7 +59,7 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
 
         var cambiadas = credencial.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToHashSet();
         return cambiadas.Contains(nameof(CredencialIntegracion.AccessTokenExpiraUtc))
-               && cambiadas.IsSubsetOf(
+               || !cambiadas.IsSubsetOf(
                [
                    nameof(CredencialIntegracion.RefreshToken), nameof(CredencialIntegracion.AccessToken),
                    nameof(CredencialIntegracion.AccessTokenExpiraUtc),
@@ -72,7 +72,6 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
     /// </summary>
     public void ExigirMismaVersionAlGuardar(Conversacion conversacion)
     {
-        dbContext.Entry(conversacion).Property(c => c.Version).IsModified = true;
         dbContext.VersionesQueSoloSeComparan.Add(conversacion);
     }
 

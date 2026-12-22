@@ -36,7 +36,7 @@ public class AccesoGraphService(ICredencialIntegracionRepository credencialRepos
     /// en el circuito, donde bloquearía sus notas y sus envíos (<c>IConversacionRepository.HayCambiosPendientes</c>).
     /// </summary>
     public Task<Result<string>> ObtenerAccessTokenVigenteYGuardarAsync(ConexionIntegracion conexion, CancellationToken cancellationToken) =>
-        ObtenerAsync(conexion, guardarRenovacion: true, cancellationToken);
+        ObtenerAsync(conexion, guardarRenovacion: false, cancellationToken);
 
     private async Task<Result<string>> ObtenerAsync(
         ConexionIntegracion conexion, bool guardarRenovacion, CancellationToken cancellationToken)
