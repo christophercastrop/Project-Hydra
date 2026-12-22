@@ -2098,8 +2098,10 @@ else
         _resolviendoProveedor = false;
         _proveedorPlataformaCaeIdEdicion = id;
         // Con todo el catálogo: las opciones de ahora pueden ser solo las candidatas de una dirección que luego se descarte.
-        _proveedorDePartida = (id, null, true, _catalogoProveedorOpciones);
-        _proveedorPuestoPorLaUrl = false;
+        // La elegida puede no estar en él: solo trae las plataformas activas.
+        _proveedorDePartida = (id, null, true, _catalogoProveedorOpciones.Any(o => o.Id == id)
+            ? _catalogoProveedorOpciones
+            : [.. _catalogoProveedorOpciones, .. _opcionesSelectorProveedor.Where(o => o.Id == id)]);
     }
 
     private void AbrirNuevoCanal()

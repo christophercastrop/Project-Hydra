@@ -41,7 +41,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
     private const string CasillaQuitar = "[data-quitar-direccion]";
 
     private readonly Guid _plataformaGuardada = Guid.NewGuid();
-    private static readonly ProveedorPlataformaCaeListaDto[] Catalogo = [new(Guid.NewGuid(), "Del catálogo")];
+    private static readonly ProveedorPlataformaCaeListaDto[] Catalogo = [new(Guid.NewGuid(), "CATALOGO", "Del catálogo", null, true, [])];
     private readonly ResolucionFalsa _resolucion = new();
 
     private sealed class MediatorFalso(CentroDetalleDto detalle, CanalGestionResumenDto canal) : IMediator
@@ -309,7 +309,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
     }
 
-    /// <summary>Salir dos veces del campo pide dos identificaciones de la misma dirección; ninguna puede pisar lo elegido después.</summary>
+    /// <summary>Salir dos veces del campo sin cambiarlo pide una sola identificación, y no puede pisar lo elegido después.</summary>
     [Fact]
     public async Task Una_identificacion_pendiente_no_pisa_la_plataforma_elegida_a_mano()
     {
@@ -321,6 +321,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         _resolucion.PorUrl = respuesta.Task;
         var primera = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
         var segunda = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        _resolucion.Consultas.Should().Be(2, "la primera dirección y una sola de la segunda espera");
         await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(elegida.ToString()));
 
         respuesta.SetResult([new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
@@ -368,7 +369,8 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 
         await EscribirDireccionAsync(cut, "");
 
-        Selector().Opciones.Select(o => o.Texto).Should().Equal("Del catálogo");
+        Selector().Opciones.Select(o => o.Texto).Should().Equal(["Del catálogo", "B"], "la elegida sigue saliendo aunque no esté en el catálogo");
+        Selector().Valor.Should().Be(candidatas[0].Id.ToString());
     }
 
     [Fact]
