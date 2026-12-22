@@ -124,6 +124,19 @@ public class AltaBuzonMicrosoft365ServiceTests
     }
 
     [Fact]
+    public async Task Un_tiempo_agotado_al_pedir_el_token_de_aplicacion_no_se_presenta_como_falta_de_acceso()
+    {
+        var (servicio, graph) = Crear();
+        graph.ErrorTokenAplicacion = Error.Crear(CodigosErrorMicrosoft365.TiempoAgotado, "timeout");
+
+        var resultado = await servicio.PrepararAsync(TokensDelegados, "cae@operador.test", CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(AltaBuzonMicrosoft365Service.ErrorAutenticacion);
+        graph.TokensDeIdentidad.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_fallo_de_la_identidad_del_buzon_propio_no_da_de_alta()
     {
         var (servicio, graph) = Crear();

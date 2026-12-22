@@ -10,7 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http.Resilience;
-using Polly.Timeout;
 using Xunit;
 
 namespace CaeManager.Web.Tests.Integraciones;
@@ -62,9 +61,9 @@ public class ReintentosDeEnvioHttpTests
         });
         await using var servicios = Componer(red, timeoutPorIntento: TimeSpan.FromSeconds(1));
 
-        var enviar = () => EnviarAsync(servicios, envio);
+        var exito = await EnviarAsync(servicios, envio);
 
-        await enviar.Should().ThrowAsync<TimeoutRejectedException>();
+        exito.Should().BeFalse();
         red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(1);
     }
 

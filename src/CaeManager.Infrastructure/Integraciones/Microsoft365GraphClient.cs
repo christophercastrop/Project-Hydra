@@ -174,7 +174,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al pedir un token de aplicación a Microsoft Entra ID. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Entra ID no respondió a tiempo al pedir un token de aplicación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(ErrorTiempoAgotado);
@@ -272,7 +272,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al canjear tokens con Microsoft Entra ID. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Entra ID no respondió a tiempo al canjear tokens. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(ErrorTiempoAgotado);
@@ -311,6 +311,11 @@ public class Microsoft365GraphClient(
         {
             logger.LogError("Fallo de red al leer el perfil de Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
+        }
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al leer el perfil. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<string>(ErrorTiempoAgotado);
         }
     }
 
@@ -362,7 +367,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al comprobar el acceso a un buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al comprobar el acceso a un buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(ErrorTiempoAgotado);
@@ -377,9 +382,9 @@ public class Microsoft365GraphClient(
     internal const int LongitudMaximaIdentidadBuzon = CaeManager.Domain.Integraciones.ReclamacionBuzonIntegracion.LongitudMaximaIdentidadBuzon;
 
     /// <summary>
-    /// Un timeout del <see cref="HttpClient"/> llega como <see cref="TaskCanceledException"/> sin que nadie haya
-    /// cancelado: es un fallo recuperable de Microsoft, no una cancelación, y no debe cortar la desconexión de un
-    /// buzón ni la renovación del resto del Tenant. La cancelación pedida de verdad se sigue propagando.
+    /// Un tiempo agotado (ver <see cref="TiempoAgotadoDeProveedor"/>) es un fallo recuperable de Microsoft, no una
+    /// cancelación, y no debe cortar la desconexión de un buzón ni la renovación del resto del Tenant. En un envío el
+    /// resultado es incierto: el correo pudo salir. La cancelación pedida de verdad se sigue propagando.
     /// </summary>
     private static readonly Error ErrorTiempoAgotado =
         Error.Crear(CodigosErrorMicrosoft365.TiempoAgotado, "Microsoft no respondió a tiempo.");
@@ -460,6 +465,12 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al responder al mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}",
                 mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
+        }
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al responder al mensaje {MensajeId}: no se sabe si salió. {Diagnostico}",
+                mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<string?>(ErrorTiempoAgotado);
         }
     }
 
@@ -560,6 +571,14 @@ public class Microsoft365GraphClient(
                 mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
+        // Aquí llega el tiempo agotado de createReply (el borrador pudo quedar creado y no hay id con que borrarlo) o el
+        // de /send (no se sabe si salió: el borrador no se toca).
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al responder al mensaje {MensajeId} con borrador. {Diagnostico}",
+                mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<string?>(ErrorTiempoAgotado);
+        }
     }
 
     /// <summary>
@@ -583,10 +602,9 @@ public class Microsoft365GraphClient(
                 string.Equals(c.Name, OrigenContenidoEnvio.NombreCabecera, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(c.Value?.Trim(), OrigenContenidoEnvio.ValorCabeceraIaRevisada, StringComparison.Ordinal)) == true;
         }
-        // El timeout de HttpClient llega como TaskCanceledException sin que se haya pedido cancelar: también es un fallo de
-        // lectura. Una cancelación pedida sí sube.
+        // Un tiempo agotado también es un fallo de lectura. Una cancelación pedida sí sube.
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException ||
-                                   (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+                                   TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogWarning("No se pudieron leer las cabeceras del borrador de respuesta {MensajeId}. {Diagnostico}",
                 borradorId, DiagnosticoExcepcion.Describir(ex));
@@ -688,6 +706,12 @@ public class Microsoft365GraphClient(
         {
             logger.LogError("Fallo de red al enviar un mensaje nuevo vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeEnviadoGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
+        }
+        // Al crear el borrador (pudo quedar creado, sin id con que borrarlo) o en /send (no se sabe si salió).
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al enviar un mensaje nuevo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<MensajeEnviadoGraphDto>(ErrorTiempoAgotado);
         }
     }
 
@@ -864,7 +888,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al leer el mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al leer el mensaje {MensajeId}. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(ErrorTiempoAgotado);
@@ -979,6 +1003,12 @@ public class Microsoft365GraphClient(
                 adjuntoExternoId, mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<byte[]>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al descargar el adjunto {AdjuntoId} del mensaje {MensajeId}. {Diagnostico}",
+                adjuntoExternoId, mensajeId, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<byte[]>(ErrorTiempoAgotado);
+        }
     }
 
     public async Task<Result<IReadOnlyList<CarpetaGraphDto>>> ListarCarpetasAsync(
@@ -1022,6 +1052,11 @@ public class Microsoft365GraphClient(
         {
             logger.LogError("Fallo de red al listar carpetas del buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<IReadOnlyList<CarpetaGraphDto>>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
+        }
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Microsoft Graph no respondió a tiempo al listar carpetas del buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<IReadOnlyList<CarpetaGraphDto>>(ErrorTiempoAgotado);
         }
     }
 
@@ -1076,7 +1111,7 @@ public class Microsoft365GraphClient(
                 carpetaExternoId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al listar mensajes de la carpeta {CarpetaId}. {Diagnostico}",
                 carpetaExternoId, DiagnosticoExcepcion.Describir(ex));
@@ -1130,7 +1165,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al crear la suscripción del buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al crear la suscripción del buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTiempoAgotado);
@@ -1178,7 +1213,7 @@ public class Microsoft365GraphClient(
                 graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al renovar la suscripción {SubscriptionId}. {Diagnostico}",
                 graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
@@ -1209,7 +1244,7 @@ public class Microsoft365GraphClient(
                 graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             // Resultado incierto: el borrado pudo llegar o no. Quien desconecta lo trata como fallido y deja la marca.
             logger.LogError("Microsoft Graph no respondió a tiempo al eliminar la suscripción {SubscriptionId}. {Diagnostico}",
@@ -1294,7 +1329,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al listar la carpeta Inbox para recuperar el hueco de correo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<PaginaMensajesRecibidosGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al listar la carpeta Inbox para recuperar el hueco. {Diagnostico}",
                 DiagnosticoExcepcion.Describir(ex));
