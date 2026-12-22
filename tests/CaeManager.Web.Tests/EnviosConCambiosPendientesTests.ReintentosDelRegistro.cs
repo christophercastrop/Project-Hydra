@@ -5,6 +5,7 @@ using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Integraciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -270,6 +271,10 @@ public partial class EnviosConCambiosPendientesTests
         await using var circuito = await AbrirAsync(via);
         await using (var otro = CrearContexto(_tenant))
         {
+            // El esquema de la prueba no crea los índices; en PostgreSQL este existe.
+            var tabla = otro.Model.FindEntityType(typeof(Mensaje))!.GetTableName();
+            await otro.Database.ExecuteSqlRawAsync(
+                "CREATE UNIQUE INDEX \"UX_Externo\" ON \"" + tabla + "\" (\"TenantId\", \"MensajeExternoId\")");
             var hiloId = enLaMismaConversacion ? _hiloId : _otroHiloId;
             var hilo = await otro.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == hiloId);
             hilo.AgregarMensaje(
@@ -417,8 +422,11 @@ public partial class EnviosConCambiosPendientesTests
             if (!_haFallado)
             {
                 _haFallado = true;
-                _porConfirmar = [.. eventData.Context!.ChangeTracker.Entries()
-                    .Where(e => e.State == EntityState.Added && e.Entity is Mensaje or AdjuntoMensaje or ParticipanteConversacion)
+                // El adjunto y el participante nuevos llegan aquí como Modified con el Tenant original vacío: los reclasifica
+                // como inserción TenantSelladoInterceptor, que va después.
+                _porConfirmar = [.. eventData.Context!.ChangeTracker.Entries<EntidadConTenant>()
+                    .Where(e => e.Entity is Mensaje or AdjuntoMensaje or ParticipanteConversacion)
+                    .Where(e => e.State == EntityState.Added || (e.State == EntityState.Modified && e.Property(x => x.TenantId).OriginalValue == Guid.Empty))
                     .Select(e => e.CurrentValues.ToObject())];
                 throw new DbUpdateException("Se cortó la conexión al confirmar.");
             }

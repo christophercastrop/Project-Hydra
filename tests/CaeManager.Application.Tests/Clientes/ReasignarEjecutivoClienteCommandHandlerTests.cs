@@ -376,11 +376,16 @@ public class DirectorioDestinosCarteraFalso(DestinoCartera? destino) : IDirector
     }
 }
 
-public class DescarteCambiosPendientesFalso : IDescarteCambiosPendientes
+/// <param name="conversaciones">Si se da, soltar también quita de sus conversaciones los mensajes sin guardar, como la relectura real.</param>
+public class DescarteCambiosPendientesFalso(Comunicaciones.ConversacionRepositorioFalso? conversaciones = null) : IDescarteCambiosPendientes
 {
     public int VecesDescartado { get; private set; }
 
-    public void DescartarCambiosPendientes() => VecesDescartado++;
+    public void DescartarCambiosPendientes()
+    {
+        VecesDescartado++;
+        conversaciones?.SoltarMensajesSinGuardar();
+    }
 }
 
 public class BloqueoCarteraUsuarioFalso : IBloqueoCarteraUsuario

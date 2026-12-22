@@ -24,8 +24,10 @@ public class RastroSalidaComunicacionesTests
     private readonly ConexionIntegracion _conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
     private readonly Microsoft365GraphClientFalso _graph = new();
     private readonly ConversacionRepositorioFalso _conversaciones = new();
-    private readonly DescarteCambiosPendientesFalso _descarte = new();
+    private readonly DescarteCambiosPendientesFalso _descarte;
     private readonly WhatsAppCloudApiClientFalso _whatsApp = new();
+
+    public RastroSalidaComunicacionesTests() => _descarte = new(_conversaciones);
 
     private (ConexionIntegracionRepositorioFalso Conexiones, AccesoGraphService Acceso) Dependencias()
     {
