@@ -58,7 +58,8 @@ public interface IPaqueteDocumentalVisitaService
     /// alcance recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la
     /// Visita y conserva el Cliente empresarial, la Empresa y la conexión autorizados, aunque alcance también los nuevos.
     /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar. Antes de resolver
-    /// la sugerencia, un motivo impide crear la Visita; con la Visita ya guardada, solo que se escriba en la Conversación.
+    /// la sugerencia, un motivo impide crear la Visita, salvo que quien la crea no alcance la Conversación ni antes ni después:
+    /// entonces la Visita nace sin sugerencia. Con la Visita ya guardada, solo impide que se escriba en la Conversación.
     ///
     /// <para>
     /// Si lo guardado difiere de <paramref name="destino"/>, deja cargada en el contexto la Conversación que hoy tiene el mensaje

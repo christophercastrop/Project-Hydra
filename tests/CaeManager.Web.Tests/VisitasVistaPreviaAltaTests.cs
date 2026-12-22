@@ -231,7 +231,7 @@ public class VisitasVistaPreviaAltaTests : BunitContext
     [Fact]
     public async Task Si_la_conversacion_ha_cambiado_el_formulario_sigue_abierto_con_lo_escrito_y_se_puede_volver_a_guardar()
     {
-        const string Mensaje = "No se ha creado la visita porque la conversación ha cambiado. Revisa los datos y vuelve a guardar.";
+        const string Mensaje = "No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar.";
         var mediator = new MediatorAlta
         {
             Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),

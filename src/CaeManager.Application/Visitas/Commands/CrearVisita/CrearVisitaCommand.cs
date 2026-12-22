@@ -79,7 +79,10 @@ public class CrearVisitaCommandHandler(
     IAltaDeVisitaConAsignaciones? altaConAsignaciones = null)
     : IRequestHandler<CrearVisitaCommand, Result<Guid>>
 {
-    /// <summary>La Conversación de la sugerencia ya no es, según lo guardado, la que se autorizó: no se ha creado nada.</summary>
+    /// <summary>
+    /// Con lo guardado, la Conversación de la sugerencia ya no es la que se autorizó o quien crea la Visita ya no la alcanza, o
+    /// solo la alcanza ahora, o tiene cambios sin guardar en el propio circuito: no se ha creado nada.
+    /// </summary>
     public const string CodigoConversacionCambiada = "Visita.ConversacionCambiada";
 
     public async Task<Result<Guid>> Handle(CrearVisitaCommand request, CancellationToken cancellationToken)
@@ -370,7 +373,7 @@ public class CrearVisitaCommandHandler(
     // Recargar es para el único motivo que puede repetirse: cambios sin guardar de esa Conversación en el propio circuito.
     private static readonly Error ConversacionCambiada = Error.Crear(
         CodigoConversacionCambiada,
-        "No se ha creado la visita porque la conversación ha cambiado. Revisa los datos y vuelve a guardar. " +
+        "No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar. " +
         "Si vuelves a ver este aviso, recarga la página.");
 
     private static Result<Guid> CentroNoEncontrado() =>
