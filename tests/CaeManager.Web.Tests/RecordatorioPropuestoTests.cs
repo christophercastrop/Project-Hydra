@@ -131,6 +131,56 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.FindAll(".recordatorio-propuesto").Should().NotBeEmpty();
     }
 
+    /// <summary>
+    /// La conversación cambió antes de enviarlo: el aviso pide revisarla, así que el drawer que la tapa se cierra y la página
+    /// vuelve a leer el hilo. El texto editado sigue al volver a abrirlo.
+    /// </summary>
+    [Fact]
+    public void Si_la_conversacion_cambio_cierra_el_drawer_pide_releer_el_hilo_y_conserva_el_texto()
+    {
+        Proponer();
+        _mediator.ResultadoAprobar = Result.Fallo(Error.Crear("Conversacion.CambioAntesDeEnviar", "La conversación ha cambiado."));
+        var (enviados, desfasados) = (0, 0);
+        var componente = Render<RecordatorioPropuesto>(p => p
+            .Add(c => c.ConversacionId, _conversacionId)
+            .Add(c => c.Asunto, "Documentación de octubre")
+            .Add(c => c.Estado, EstadoConversacion.EsperandoRespuestaExterna)
+            .Add(c => c.OnEnviado, () => enviados++)
+            .Add(c => c.OnHiloDesfasado, () => desfasados++));
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        (enviados, desfasados).Should().Be((0, 1));
+        componente.FindAll(".drawer-pie").Should().BeEmpty();
+        Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "La conversación ha cambiado.");
+        Revisar(componente);
+        componente.Find("textarea").TextContent.Should().Be("Texto mío");
+    }
+
+    /// <summary>La otra parte contestó: la propuesta queda descartada, la fila se va y el hilo se vuelve a leer para ver la respuesta.</summary>
+    [Fact]
+    public void Si_el_recordatorio_ya_no_aplica_se_va_y_pide_releer_el_hilo()
+    {
+        Proponer();
+        var desfasados = 0;
+        var componente = Render<RecordatorioPropuesto>(p => p
+            .Add(c => c.ConversacionId, _conversacionId)
+            .Add(c => c.Asunto, "Documentación de octubre")
+            .Add(c => c.Estado, EstadoConversacion.EsperandoRespuestaExterna)
+            .Add(c => c.OnHiloDesfasado, () => desfasados++));
+        Revisar(componente);
+        _mediator.ResultadoAprobar = Result.Fallo(Error.Crear("Recordatorio.YaNoAplica", "Ya no aplica."));
+        _mediator.Propuesta = null;
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        desfasados.Should().Be(1);
+        componente.FindAll(".recordatorio-propuesto").Should().BeEmpty();
+        Toasts.Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be("Ya no aplica.");
+    }
+
     [Fact]
     public void Sin_texto_no_se_puede_aprobar_y_dice_por_que()
     {

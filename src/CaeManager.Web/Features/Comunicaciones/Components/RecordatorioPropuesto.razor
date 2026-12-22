@@ -9,6 +9,7 @@
     propuesta es de la conversación, no de un vencimiento); el asunto no se edita porque el recordatorio es una respuesta del
     hilo; y «Centros» no se pinta porque la conversación no lo sabe.
 *@
+@using CaeManager.Application.Comunicaciones
 @using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion
@@ -75,6 +76,12 @@
 
     /// <summary>La página recarga el hilo al recibirlo: el recordatorio ya es un mensaje enviado.</summary>
     [Parameter] public EventCallback OnEnviado { get; set; }
+
+    /// <summary>
+    /// No salió porque la conversación había cambiado (<see cref="HiloDesfasadoAlEnviar"/>): la página vuelve a leer el hilo sin
+    /// desmontar esta fila, para que se vea lo nuevo antes de aprobar otra vez.
+    /// </summary>
+    [Parameter] public EventCallback OnHiloDesfasado { get; set; }
 
     /// <summary>
     /// Se descartó o se deshizo el descarte de la propuesta: la página recarga la lista, porque la vista «Propuestas» (L-16) y su cifra
@@ -169,12 +176,25 @@
         // El aviso a la página es el de cuando se aprobó: la página lo pinta con su apertura y, si mientras se envía se pinta otro
         // (otra conversación abierta), recargaría la que no era (revisión Codex r7 de la #2167, MEDIO 3).
         var alEnviar = OnEnviado;
+        var alDesfasarse = OnHiloDesfasado;
+        var conversacionId = ConversacionId;
         _enviando = true;
         _mensajeError = null;
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador));
+                new AprobarRecordatorioConversacionCommand(conversacionId, _propuesta.PropuestaId, _borrador));
+            if (resultado.EsFallido && HiloDesfasadoAlEnviar.EsMotivoDe(resultado.Error))
+            {
+                // El drawer tapa el hilo que hay que revisar: se cierra, y si la propuesta sigue, «Revisar» lo vuelve a abrir con
+                // el texto que se escribió. Si entretanto se pintó otra conversación, su drawer no es el de este envío.
+                if (ConversacionId == conversacionId) _abierto = false;
+                ToastService.MostrarError(resultado.Error);
+                await alDesfasarse.InvokeAsync();
+                if (!_desechado && ConversacionId == conversacionId) await RecargarAsync();
+                return;
+            }
+
             if (resultado.EsFallido)
             {
                 await RecargarAsync();
@@ -289,8 +309,9 @@
     /// <summary>Tras un fallo de negocio (ya resuelto, ya no aplica): se vuelve a preguntar si sigue habiendo propuesta.</summary>
     private async Task RecargarAsync()
     {
-        var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(ConversacionId));
-        if (propuesta is null) AplicarPropuesta(null);
+        var conversacionId = ConversacionId;
+        var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(conversacionId));
+        if (propuesta is null && !_desechado && ConversacionId == conversacionId) AplicarPropuesta(null);
     }
 
     public void Dispose() => _desechado = true;
