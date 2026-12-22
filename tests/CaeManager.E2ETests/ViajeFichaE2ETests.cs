@@ -25,9 +25,10 @@ internal static class ViajeFicha
 
 /// <summary>
 /// «De la fila a la ficha» (viaje-ficha.js, DDL-084) con el módulo, los tokens y el CSS reales sobre una página que
-/// imita la navegación mejorada: aquí el tiempo hasta el destino lo pone la prueba y no el servidor.
+/// imita la navegación mejorada: aquí el tiempo hasta el destino lo pone la prueba y no el servidor. De la colección solo usa el navegador.
 /// </summary>
-public class ViajeFichaModuloE2ETests(NavegadorSinAplicacionFixture navegador) : IClassFixture<NavegadorSinAplicacionFixture>
+[Collection("AppCollectionListados")]
+public class ViajeFichaModuloE2ETests(WebAppFixtureListados fixture)
 {
     private const string Pagina = """
         <!doctype html><html lang="es"><head>
@@ -96,7 +97,7 @@ public class ViajeFichaModuloE2ETests(NavegadorSinAplicacionFixture navegador) :
     [InlineData(true)]
     public async Task La_fila_viaja_a_la_ficha_y_vuelve_por_las_migas_o_con_atras(bool atras)
     {
-        await using var contexto = await navegador.Browser.NewContextAsync();
+        await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await AbrirAsync(contexto);
 
         await AbrirFichaAsync(page);
@@ -114,7 +115,7 @@ public class ViajeFichaModuloE2ETests(NavegadorSinAplicacionFixture navegador) :
     [Fact]
     public async Task Con_movimiento_reducido_no_hay_viaje_ni_ida_ni_vuelta()
     {
-        await using var contexto = await navegador.Browser.NewContextAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await using var contexto = await fixture.Browser.NewContextAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await AbrirAsync(contexto);
         await AbrirFichaAsync(page);
         await page.Locator("#volver").ClickAsync();
@@ -128,7 +129,7 @@ public class ViajeFichaModuloE2ETests(NavegadorSinAplicacionFixture navegador) :
     [InlineData("Element.prototype.animate = () => { throw new Error('sin soporte'); }")]
     public async Task Sin_fila_fuera_de_plazo_o_sin_soporte_se_vuelve_sin_viaje(string condicion)
     {
-        await using var contexto = await navegador.Browser.NewContextAsync();
+        await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await AbrirAsync(contexto);
         await AbrirFichaAsync(page);
         await ComprobarReposoAsync(page);
@@ -144,7 +145,7 @@ public class ViajeFichaModuloE2ETests(NavegadorSinAplicacionFixture navegador) :
     [Fact]
     public async Task Ctrl_y_clic_abre_otra_pestana_sin_viaje_y_una_segunda_navegacion_cancela_el_primero()
     {
-        await using var contexto = await navegador.Browser.NewContextAsync();
+        await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await AbrirAsync(contexto);
         var otra = await contexto.RunAndWaitForPageAsync(() => page.Locator(Enlace).ClickAsync(new() { Modifiers = [KeyboardModifier.Control] }));
         await otra.CloseAsync();
@@ -193,14 +194,15 @@ public class ViajeFichaTrabajadoresE2ETests(WebAppFixtureListados fixture)
         await Ayudas.EsperarListaListaAsync(page.Locator(".marco-lista-trabajadores .lista-filas-acordeon"));
         await ViajeFicha.LeerAsync(page);
 
-        var enlace = page.Locator(".marco-lista-trabajadores [data-viaje='fila'] a.boton-360-pagina").First;
-        var href = await enlace.GetAttributeAsync("href");
-        await enlace.ClickAsync();
-        await Expect(page).ToHaveURLAsync(new Regex(Regex.Escape(href!) + "$"), new() { Timeout = 30_000 });
+        // Vale cualquier fila a la vista: se toma la ruta de una y se localiza por ella.
+        var rutas = await page.Locator(".marco-lista-trabajadores [data-viaje='fila'] a.boton-360-pagina").EvaluateAllAsync<string[]>("es => es.map(e => e.getAttribute('href'))");
+        var href = rutas[0];
+        await page.Locator($".marco-lista-trabajadores a.boton-360-pagina[href='{href}']").ClickAsync();
+        await Expect(page).ToHaveURLAsync(new Regex(Regex.Escape(href) + "$"), new() { Timeout = 30_000 });
         await Expect(page.Locator("[data-viaje='ficha'] h1")).ToBeVisibleAsync(new() { Timeout = 30_000 });
         await ComprobarViajeAsync(page, reducido);
 
-        await page.Locator(".breadcrumb-enlace").First.ClickAsync();
+        await page.Locator("nav button.breadcrumb-enlace").ClickAsync();
         await Expect(page.Locator($".marco-lista-trabajadores a.boton-360-pagina[href='{href}']")).ToBeVisibleAsync(new() { Timeout = 30_000 });
         await ComprobarViajeAsync(page, reducido);
     }

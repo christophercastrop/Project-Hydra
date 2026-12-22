@@ -1,3 +1,4 @@
+using Bunit;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
 
