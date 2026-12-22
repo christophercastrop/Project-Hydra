@@ -321,7 +321,28 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None).WaitAsync(GuardaDePrueba);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed");
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotEndWith(".ErrorTransitorio");
+    }
+
+    [Theory]
+    [InlineData(Llamada.CanjeDeTokens)]
+    [InlineData(Llamada.EnvioDeBorradorNuevo)]
+    [InlineData(Llamada.TextoWhatsApp)]
+    public async Task La_cancelacion_de_quien_llama_al_leer_un_rechazo_se_propaga(Llamada llamada)
+    {
+        using var quienLlama = new CancellationTokenSource();
+        var parado = NuevaSenal();
+        var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
+            ? ConCuerpo(new CuerpoParado(parado), HttpStatusCode.Forbidden)
+            : Correcta(peticion)));
+        await using var servicios = Componer(red, reloj: new RelojManual());
+
+        var tarea = LlamarAsync(servicios, llamada, quienLlama.Token);
+        await parado.Task.WaitAsync(GuardaDePrueba);
+        await quienLlama.CancelAsync();
+        var llamar = () => tarea.WaitAsync(GuardaDePrueba);
+
+        await llamar.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]

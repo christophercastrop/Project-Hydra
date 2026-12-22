@@ -70,15 +70,16 @@ public class Microsoft365ErrorConFormaInesperadaTests
         identidad.Error.ReintentarTras.Should().Be(TimeSpan.FromSeconds(120));
     }
 
-    [Fact]
-    public async Task Un_juego_de_caracteres_desconocido_no_impide_leer_el_error()
+    [Theory]
+    [InlineData("x-desconocido")]
+    [InlineData("utf-8; charset=x-desconocido")]
+    public async Task Un_juego_de_caracteres_desconocido_no_impide_leer_el_error(string charset)
     {
-        const string Charset = "x-desconocido";
-        var refresco = await Cliente(HttpStatusCode.TooManyRequests, DeEntra, TimeSpan.FromSeconds(120), Charset)
+        var refresco = await Cliente(HttpStatusCode.TooManyRequests, DeEntra, TimeSpan.FromSeconds(120), charset)
             .RefrescarTokensAsync("refresco", CancellationToken.None);
-        var respuesta = await Cliente(HttpStatusCode.BadRequest, DeEntra, charset: Charset)
+        var respuesta = await Cliente(HttpStatusCode.BadRequest, DeEntra, charset: charset)
             .EnviarRespuestaAsync("token", Propio, "origen", "cuerpo", null, CancellationToken.None);
-        var mensaje = await Cliente(HttpStatusCode.NotFound, """{"error":{"code":"ErrorItemNotFound"}}""", charset: Charset)
+        var mensaje = await Cliente(HttpStatusCode.NotFound, """{"error":{"code":"ErrorItemNotFound"}}""", charset: charset)
             .ObtenerMensajeAsync("token", Compartido, "mensaje-1", CancellationToken.None);
 
         refresco.Error.ReintentarTras.Should().Be(TimeSpan.FromSeconds(120));
@@ -110,8 +111,8 @@ public class Microsoft365ErrorConFormaInesperadaTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var respuesta = new HttpResponseMessage(estado) { Content = new StringContent(cuerpo, Encoding.UTF8, "application/json") };
-            respuesta.Content.Headers.ContentType!.CharSet = charset;
+            var respuesta = new HttpResponseMessage(estado) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(cuerpo)) };
+            respuesta.Content.Headers.TryAddWithoutValidation("Content-Type", $"application/json; charset={charset}").Should().BeTrue();
             if (espera is { } valor)
                 respuesta.Headers.RetryAfter = new RetryConditionHeaderValue(valor);
             return Task.FromResult(respuesta);
