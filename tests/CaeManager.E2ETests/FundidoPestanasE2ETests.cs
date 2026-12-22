@@ -4,8 +4,8 @@ using Microsoft.Playwright;
 namespace CaeManager.E2ETests;
 
 /// <summary>
-/// Fundido entre pestañas (DDL-084, <c>js/pestanas-fundido.js</c>) sobre una ficha real, Tipo de
-/// documento 360. Solo un navegador puede probar que la copia del panel saliente se retira, que
+/// Fundido entre pestañas (DDL-084, <c>js/pestanas-fundido.js</c>) sobre una pantalla real, el cuadro de
+/// dirección. Solo un navegador puede probar que la copia del panel saliente se retira, que
 /// cambiar deprisa no acumula copias ni deja el panel transparente, y que con movimiento reducido o
 /// sin el guion el cambio es instantáneo.
 /// </summary>
@@ -45,7 +45,7 @@ public class FundidoPestanasE2ETests(WebAppFixture fixture)
     {
         await using var contexto = await fixture.Browser.NewContextAsync();
         await using var traza = TrazaAlFallar.Armar(contexto);
-        var page = await AbrirFichaAsync(contexto);
+        var page = await AbrirCuadroAsync(contexto);
 
         await CambiarTresVecesAsync(page);
 
@@ -65,7 +65,7 @@ public class FundidoPestanasE2ETests(WebAppFixture fixture)
     {
         await using var contexto = await fixture.Browser.NewContextAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await using var traza = TrazaAlFallar.Armar(contexto);
-        var page = await AbrirFichaAsync(contexto);
+        var page = await AbrirCuadroAsync(contexto);
 
         await CambiarTresVecesAsync(page);
 
@@ -85,7 +85,7 @@ public class FundidoPestanasE2ETests(WebAppFixture fixture)
             cortadas++;
             return ruta.AbortAsync();
         });
-        var page = await AbrirFichaAsync(contexto);
+        var page = await AbrirCuadroAsync(contexto);
 
         await CambiarTresVecesAsync(page);
 
@@ -95,15 +95,12 @@ public class FundidoPestanasE2ETests(WebAppFixture fixture)
         Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__fundido.copias"));
     }
 
-    private async Task<IPage> AbrirFichaAsync(IBrowserContext contexto)
+    private async Task<IPage> AbrirCuadroAsync(IBrowserContext contexto)
     {
         var page = await contexto.NewPageAsync();
         await page.SetViewportSizeAsync(1440, 900);
-        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailPrueba("gestorcae", 1), Ayudas.ContrasenaUsuariosPrueba);
-        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/documentos");
-        await page.Locator("table tbody tr.fila-pulsable").First.Locator("a.boton-360-pagina").ClickAsync();
-        await Assertions.Expect(page).ToHaveURLAsync(
-            new Regex(@"/documentos/tipos/[0-9a-f-]{36}$"), new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
+        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/direccion");
         await Assertions.Expect(page.GetByRole(AriaRole.Tabpanel)).ToBeVisibleAsync(new() { Timeout = 30_000 });
         return page;
     }
@@ -111,8 +108,11 @@ public class FundidoPestanasE2ETests(WebAppFixture fixture)
     private static async Task CambiarTresVecesAsync(IPage page)
     {
         await page.EvaluateAsync(Observar);
-        var pestanas = page.GetByRole(AriaRole.Tablist).GetByRole(AriaRole.Tab);
-        foreach (var indice in new[] { 1, 2, 0 })
-            await Ayudas.SeleccionarPestanaAsync(page, pestanas.Nth(indice), $"pestaña {indice}");
+        // Por nombre: la primera es la que está activa al entrar, así que las tres cambian de verdad.
+        foreach (var nombre in new[] { "Empresas", "Demanda", "Visión general" })
+        {
+            var pestana = page.GetByRole(AriaRole.Tab, new() { NameRegex = new Regex($"^{nombre}") });
+            await Ayudas.SeleccionarPestanaAsync(page, pestana, nombre);
+        }
     }
 }
