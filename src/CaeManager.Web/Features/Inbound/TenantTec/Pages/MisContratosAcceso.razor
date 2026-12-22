@@ -108,22 +108,24 @@
                                                     Motivo="@motivo" Titulo="@motivo" />
                                     </td>
                                     <td class="mc-acciones" @onclick:stopPropagation="true">
-                                        @if (!_soloLectura && c.Estado == EstadoContratoTec.PendienteDeAceptar)
-                                        {
-                                            @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón y el motivo del estado lo explica. *@
-                                            var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
-                                            var incierta = AceptacionIncierta(c);
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando || incierta)"
-                                                   OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
-                                            @if (incierta)
+                                        <div class="mc-acciones-grupo">
+                                            @if (!_soloLectura && c.Estado == EstadoContratoTec.PendienteDeAceptar)
                                             {
-                                                @* Se queda aquí y no en el motivo del estado: es una frase que el motivo, de una línea, cortaría. *@
-                                                <span class="mc-celda-secundaria" role="status">@Textos["McAceptacionIncierta"]</span>
+                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón y el motivo del estado lo explica. *@
+                                                var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
+                                                var incierta = AceptacionIncierta(c);
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando || incierta)"
+                                                       OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
+                                                @if (incierta)
+                                                {
+                                                    @* Se queda aquí y no en el motivo del estado: es una frase que el motivo, de una línea, cortaría. *@
+                                                    <span class="mc-celda-secundaria" role="status">@Textos["McAceptacionIncierta"]</span>
+                                                }
+                                                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                             }
-                                            // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
-                                        }
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(c)"
-                                               aria-label="@Vista["VistaRapidaAria", c.Centro]">@Vista["VistaRapida"]</Boton>
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(c)"
+                                                   aria-label="@Vista["VistaRapidaAria", c.Centro]">@Vista["VistaRapida"]</Boton>
+                                        </div>
                                     </td>
                                 </tr>
                             }

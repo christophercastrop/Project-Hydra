@@ -22,7 +22,7 @@
     <value>Vista rápida del contrato de {0}</value>
   </data>
   <data name="Confirmacion" xml:space="preserve">
-    <value>Confirmación del Cliente</value>
+    <value>Confirmación por la Empresa contratista</value>
   </data>
   <data name="MotivoFinPasado" xml:space="preserve">
     <value>La fecha de fin ya ha pasado</value>

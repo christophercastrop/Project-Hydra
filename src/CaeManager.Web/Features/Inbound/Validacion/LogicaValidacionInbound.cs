@@ -28,6 +28,13 @@ public static class LogicaValidacionInbound
 {
     private static readonly CultureInfo Es = new("es-ES");
 
+    /// <summary>El rol con el que llega casi toda Empresa de la cola: el que ya dice el rótulo de su columna y de su campo.</summary>
+    public const string RolHabitualEmpresa = "Empresa contratista";
+
+    /// <summary>El rol que se escribe bajo el nombre de la Empresa: ninguno si solo repetiría el rótulo.</summary>
+    public static string? RolQueAporta(DocumentoPorValidar documento) =>
+        documento.RolEmpresaContratista == RolHabitualEmpresa ? null : documento.RolEmpresaContratista;
+
     /// <summary>
     /// Orden de la cola (decisión de Chris, 2026-11-13): por requerimiento, para revisar seguidos todos los del mismo tipo;
     /// después por Empresa contratista y, dentro, lo que se subió antes.

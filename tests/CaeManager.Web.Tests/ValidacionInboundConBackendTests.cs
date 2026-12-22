@@ -1024,8 +1024,9 @@ public class ValidacionInboundConBackendTests : BunitContext
             .Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027").And.NotContain("01/03/2026");
 
         cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
-        var fechas = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-titular").PreviousElementSibling!;
-        fechas.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);
+        var titular = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-titular");
+        titular.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);
+        var fechas = titular.NextElementSibling!.NextElementSibling!; // titular, identificador, fechas
         fechas.TextContent.Should().Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027");
     }
 
