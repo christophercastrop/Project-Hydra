@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Tenants.Encargo;
@@ -151,7 +151,6 @@ public class GenerarRespuestaSugeridaCommandHandler(
                     ? RespuestaSugerida.DesdeMacro(conversacion.Id, ultimoMensaje.Id, macro, texto.Valor, autorId, ahora)
                     : RespuestaSugerida.DeVega(conversacion.Id, ultimoMensaje.Id, texto.Valor, autorId, ahora);
                 respuestas.Agregar(nueva);
-                conversaciones.ExigirMismaVersionAlGuardar(alGuardar.Valor);
                 await unitOfWork.SaveChangesAsync(ct);
 
                 id = nueva.Id;

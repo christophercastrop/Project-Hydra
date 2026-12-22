@@ -1,4 +1,4 @@
-using CaeManager.Application.Common;
+﻿using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -37,7 +37,6 @@ public class ConfirmarIntencionConversacionCommandHandler(
         if (intencion is null)
             return Result.Fallo(Error.Crear("IntencionConversacion.NoEncontrada", "Esta conversación todavía no tiene una propuesta de intención."));
         intencion.Confirmar(request.Intencion);
-        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

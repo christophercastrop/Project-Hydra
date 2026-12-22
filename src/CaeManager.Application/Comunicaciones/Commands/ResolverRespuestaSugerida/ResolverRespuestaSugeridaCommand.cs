@@ -1,4 +1,4 @@
-using CaeManager.Application.Common;
+﻿using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -64,7 +64,6 @@ public class ResolverRespuestaSugeridaCommandHandler(
         };
         if (resultado.EsFallido)
             return resultado;
-        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
