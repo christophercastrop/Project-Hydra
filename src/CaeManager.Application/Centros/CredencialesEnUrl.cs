@@ -44,6 +44,7 @@ public static partial class CredencialesEnUrl
     {
         "userpass", "usuariopass", "mypass", "newpass", "oldpass", "userpwd", "usuariopwd", "mypwd", "newpwd", "oldpwd",
         "apikey", "accesskey", "secretkey", "apisecret", "clientsecret", "tokenacceso", "authkey", "privatekey", "userkey",
+        "subscriptionkey",
         "sessionid", "jsessionid", "phpsessid", "pincode",
         "miclave", "tuclave", "suclave", "nuevaclave", "antiguaclave", "confirmarclave", "confirmaclave", "repetirclave",
         "repiteclave", "usuarioclave", "userclave", "claveacceso", "claveusuario", "clavesecreta", "claveprivada", "clavepersonal",

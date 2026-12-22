@@ -80,7 +80,7 @@ public class CredencialesEnUrlTests
 
     /// <summary>
     /// Nombres de parámetro que se detectan y nombres corrientes que no. Los de la segunda columna llevan dentro, casi todos, un
-    /// trozo de los de la primera. Los dos últimos detectados son ambiguos y se ocultan a propósito.
+    /// trozo de los de la primera. <c>claveEmpresa</c> y <c>pinCentro</c> son ambiguos y se ocultan a propósito.
     /// </summary>
     [Theory]
     [InlineData("password", "userLanguage")]
@@ -147,6 +147,8 @@ public class CredencialesEnUrlTests
     [InlineData("userKey", "keyUser")]
     [InlineData("user_key", "userKind")]
     [InlineData("USER-KEY", "monkey")]
+    [InlineData("subscription-key", "subscriptionKind")]
+    [InlineData("subscriptionkey", "subscriptionId")]
     public void Los_nombres_de_credencial_se_distinguen_de_los_corrientes(string deCredencial, string corriente)
     {
         CredencialesEnUrl.Contiene($"https://portal.test/?{deCredencial}=x").Should().BeTrue(deCredencial);
