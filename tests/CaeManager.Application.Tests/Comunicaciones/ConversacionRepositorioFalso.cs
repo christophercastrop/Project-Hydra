@@ -52,7 +52,23 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
         AlReleer?.Invoke(id);
         if (!ConCambiosPendientes.Contains(id))
             _rastreadas.Remove(id);
+        if (Conversaciones.FirstOrDefault(c => c.Id == id) is { } guardada)
+            _mensajesGuardados[id] = [.. guardada.Mensajes.Select(m => m.Id)];
         return ObtenerPorIdAsync(id, cancellationToken);
+    }
+
+    private readonly Dictionary<Guid, HashSet<Guid>> _mensajesGuardados = [];
+
+    /// <summary>
+    /// Quita los mensajes añadidos desde la última lectura de lo guardado. La «base» y el circuito comparten aquí la instancia,
+    /// así que sin esto una relectura encontraría en ella el mensaje cuyo guardado falló.
+    /// </summary>
+    public void SoltarMensajesSinGuardar()
+    {
+        var campo = typeof(Conversacion).GetField("_mensajes", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        foreach (var conversacion in Conversaciones)
+            if (_mensajesGuardados.TryGetValue(conversacion.Id, out var guardados))
+                ((List<Mensaje>)campo.GetValue(conversacion)!).RemoveAll(m => !guardados.Contains(m.Id));
     }
 
     /// <summary>Se invoca en cada lectura del ancla guardada, con su número (1 = al abrir la puerta): permite cambiar la «base» entre medias.</summary>
@@ -81,6 +97,20 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     public List<Guid> ConVersionExigida { get; } = [];
 
     public void ExigirMismaVersionAlGuardar(Conversacion conversacion) => ConVersionExigida.Add(conversacion.Id);
+
+    /// <summary>Conversaciones de las que se pidió guardar solo lo añadido, sin comparar su versión.</summary>
+    public List<Guid> SoloConLoAnadido { get; } = [];
+
+    public void GuardarSoloLoAnadido(Conversacion conversacion) => SoloConLoAnadido.Add(conversacion.Id);
+
+    /// <summary>Fechas a las que se pidió adelantar la del último mensaje.</summary>
+    public List<DateTime> FechasAdelantadas { get; } = [];
+
+    public Task AdelantarFechaUltimoMensajeAsync(Guid conversacionId, DateTime fechaUtc, CancellationToken cancellationToken = default)
+    {
+        FechasAdelantadas.Add(fechaUtc);
+        return Task.CompletedTask;
+    }
 
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
