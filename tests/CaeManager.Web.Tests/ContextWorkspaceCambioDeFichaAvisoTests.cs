@@ -109,8 +109,9 @@ public class ContextWorkspaceCambioDeFichaAvisoTests : BunitContext
     {
         using var _ = new CulturaTemporal(cultura);
         ComponentFactories.AddStub<CaeManager.Web.Features.Inbound.ContratosAcceso.Components.ContratoAccesoWorkspacePanel>();
-        Services.Add(CaeManager.Web.Features.Inbound.InboundServicios.Registrar(new ServiceCollection())
-            .Single(d => d.ServiceType == typeof(PanelDeWorkspace)));
+        foreach (var panel in CaeManager.Web.Features.Inbound.InboundServicios.Registrar(new ServiceCollection())
+                     .Where(d => d.ServiceType == typeof(PanelDeWorkspace)))
+            Services.Add(panel);
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
         Navegacion.NavigateTo($"/inbound/contratos?ctx=ContratoAcceso:{FichaA}:informacion");
 

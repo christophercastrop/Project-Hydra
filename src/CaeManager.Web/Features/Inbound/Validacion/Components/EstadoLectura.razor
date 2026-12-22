@@ -1,0 +1,13 @@
+@* La lectura con IA de un documento por validar: la misma en la fila de la cola y en su Vista rápida. El motivo dice lo que el rótulo no
+   dice (que es una nueva versión); «Sin lectura con IA» va en neutro porque no es un fallo del documento. *@
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosValidacionInbound> Textos
+
+<EstadoFila Tono="LogicaValidacionInbound.TonoLectura(Documento)" Correcto="Documento.Lectura == ResultadoLectura.Correcto"
+            Texto="@LogicaValidacionInbound.TextoLectura(Documento, Textos)"
+            Motivo="@(Documento.EsNuevaVersion ? Textos["NuevaVersion"].Value : null)" />
+
+@code {
+    [Parameter, EditorRequired] public DocumentoPorValidar Documento { get; set; } = default!;
+}

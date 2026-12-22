@@ -47,6 +47,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Services.AddLogging();
         Services.AddSingleton<ILogger<DetalleContratoAccesoTec>>(_registro);
         Services.AddSingleton(new ToastService());
+        Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
     }
 
     private static DetalleContratoTec Detalle(
