@@ -85,15 +85,16 @@ public class ObtenerComoSeEntraEnCentroQueryTests
     }
 
     private Task<ComoSeEntraEnCentroDto?> LeerAsync(
-        Guid centroId, IReadOnlyList<Guid>? centrosVisibles = null, IReadOnlyList<Guid>? trabajadoresVisibles = null)
+        Guid centroId, IReadOnlyList<Guid>? centrosVisibles = null, IReadOnlyList<Guid>? trabajadoresVisibles = null,
+        string rol = "GestorCae", bool comunicacionesAbiertas = true)
     {
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_enCartera],
             trabajadorIdsVisibles: trabajadoresVisibles, centroIdsVisibles: centrosVisibles ?? [centroId]);
         var mediador = new MediadorDeLasLecturas(
             new ObtenerCanalesGestionDeCentroQueryHandler(_centros, _proveedores, alcance),
             new ObtenerVisitasAnterioresDeCentroQueryHandler(_visitas, _trabajadores, alcance,
-                _comunicaciones, _integraciones, new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
-                new TenantActualFijo(Guid.NewGuid()), new ModuloAbierto(), PoliticaNotaInternaPruebas.Con("GestorCae")),
+                _comunicaciones, _integraciones, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
+                new TenantActualFijo(Guid.NewGuid()), new Modulo(comunicacionesAbiertas), PoliticaNotaInternaPruebas.Con(rol)),
             () => _pasos.Add(("lectura", _comunicaciones.DentroDeInstantanea)));
         var invalidador = new Invalidador(() => _pasos.Add(("invalidacion", _comunicaciones.DentroDeInstantanea)));
 
@@ -121,6 +122,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
     {
         var centro = UnCentro();
         var hilo = new Conversacion("Acceso", _enCartera);
+        Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
         UnaVisita(centro, 3, hilo);
 
@@ -165,6 +167,9 @@ public class ObtenerComoSeEntraEnCentroQueryTests
             .ActualizarEstadoEntrega(EstadoEntregaMensaje.Fallido);
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(4), "paquete.zip",
             remitente: RemitentesSinEnvioReal.PaqueteAutomatico);
+        // El paquete automático usó antes otro buzón del mismo dominio reservado, y esos mensajes siguen guardados.
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(4), "paquete-antiguo.zip",
+            remitente: "anterior-automatico@sistema.local");
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(5), "simulado.pdf", remitente: RemitentesSinEnvioReal.Simulado);
         var finDeLaVisita = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy().AddDays(-2));
         Mensaje(hilo, DireccionMensaje.Saliente, finDeLaVisita.AddMinutes(-1), "el-ultimo-dia.pdf");
@@ -187,12 +192,86 @@ public class ObtenerComoSeEntraEnCentroQueryTests
     public async Task El_canal_de_origen_es_el_que_registra_la_Visita(OrigenVisita origen, CanalConversacion esperado)
     {
         var centro = UnCentro();
-        UnaVisita(centro, 3, new Conversacion("Acceso", _enCartera), origen);
+        var hilo = new Conversacion("Acceso", _enCartera);
+        Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
+        UnaVisita(centro, 3, hilo, origen);
 
         var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
 
         conversacion.CanalDeOrigen.Should().Be(esperado);
         conversacion.AdjuntosEnviados.Should().BeEmpty("atribuible y sin envíos es distinto de no atribuible");
+    }
+
+    [Fact]
+    public async Task El_primer_entrante_es_el_que_el_hilo_tiene_hoy_y_no_la_fecha_que_apunto_la_Visita()
+    {
+        var centro = UnCentro();
+        var hilo = new Conversacion("Acceso", _enCartera);
+        // Entró en el hilo después de crear la Visita, con fecha anterior a la que esta apuntó.
+        Mensaje(hilo, DireccionMensaje.Entrante, Peticion.AddDays(-10), "el-mas-antiguo.pdf");
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddDays(-5), "tc2.pdf");
+        Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
+        UnaVisita(centro, 3, hilo, peticion: Peticion);
+
+        var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
+
+        conversacion.PrimerEntranteDelHiloUtc.Should().Be(Peticion.AddDays(-10));
+        conversacion.AdjuntosEnviados!.Select(a => a.NombreArchivo).Should().Equal(
+            ["tc2.pdf"], "los envíos se cuentan desde ese mismo primer entrante");
+    }
+
+    [Fact]
+    public async Task Sin_ningun_entrante_en_el_hilo_no_consta_aunque_la_Visita_apuntara_una_fecha()
+    {
+        var centro = UnCentro();
+        var hilo = new Conversacion("Acceso", _enCartera);
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
+        UnaVisita(centro, 3, hilo, peticion: Peticion);
+
+        var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
+
+        conversacion.ConversacionId.Should().Be(hilo.Id);
+        conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
+        conversacion.AdjuntosEnviados.Should().BeNull();
+    }
+
+    /// <summary>La eliminada no está en <c>Visitas</c> (filtro de borrado lógico): solo queda su rastro en el hilo.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Con_una_Visita_eliminada_en_el_hilo_no_se_atribuye_ningun_envio(bool conSuEvento, bool conSuSugerencia)
+    {
+        var centro = UnCentro();
+        var hilo = new Conversacion("Acceso", _enCartera);
+        var entrante = Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
+        Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
+        var visita = UnaVisita(centro, 3, hilo);
+        // El rastro de la propia Visita y una sugerencia descartada no son otra Visita.
+        Evento(hilo, visita.Id);
+        Sugerencia(entrante, ResolucionSugerencia.Confirmada);
+        Sugerencia(entrante, ResolucionSugerencia.Descartada);
+        if (conSuEvento)
+            Evento(hilo, Guid.NewGuid());
+        if (conSuSugerencia)
+            Sugerencia(entrante, ResolucionSugerencia.ConfirmadaConEdicion);
+        var hayOtra = conSuEvento || conSuSugerencia;
+
+        var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
+
+        conversacion.ConversacionId.Should().Be(hilo.Id);
+        (conversacion.AdjuntosEnviados is null).Should().Be(hayOtra);
+        conversacion.PrimerEntranteDelHiloUtc.Should().Be(hayOtra ? (DateTime?)null : Peticion);
+    }
+
+    private void Evento(Conversacion hilo, Guid visitaId) => _comunicaciones.ListaEventosConversacion.Add(
+        new EventoConversacion(hilo.Id, TipoEventoConversacion.VisitaCreada, visitaId, DateTime.UtcNow));
+
+    private void Sugerencia(Mensaje mensaje, ResolucionSugerencia resolucion)
+    {
+        var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, null, null, null, "Piden una visita", 80, 0, 0);
+        sugerencia.Resolver(resolucion);
+        _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
     }
 
     [Theory]
@@ -203,6 +282,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
     {
         var centro = UnCentro();
         var hilo = new Conversacion("Acceso", _enCartera);
+        Mensaje(hilo, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
         Mensaje(hilo, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
         var ultima = UnaVisita(centro, 3, hilo);
         var otra = UnaVisita(centro, diasDeLaOtra, hilo);
@@ -226,6 +306,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         var deLaVisita = new Conversacion("Acceso", _enCartera);
         var otro = Registrar(new Conversacion("Otra conversación", _enCartera));
         var (destino, origen) = elDeLaVisitaFueElAbsorbido ? (otro, deLaVisita) : (deLaVisita, otro);
+        Mensaje(destino, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
         Mensaje(destino, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
         UnaVisita(centro, 3, deLaVisita);
         _comunicaciones.ListaEventosConversacion.Add(
@@ -240,6 +321,25 @@ public class ObtenerComoSeEntraEnCentroQueryTests
     }
 
     [Fact]
+    public async Task Con_el_hilo_reabierto_tras_un_vinculo_anterior_a_la_Visita_se_enlaza_el_suyo_y_no_se_atribuye_nada()
+    {
+        var centro = UnCentro();
+        var reabierto = new Conversacion("Acceso", _enCartera);
+        var anterior = Registrar(new Conversacion("Donde fueron los mensajes de antes", _enCartera));
+        _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
+            anterior.Id, TipoEventoConversacion.ConversacionVinculada, reabierto.Id, DateTime.UtcNow.AddDays(-30)));
+        Mensaje(reabierto, DireccionMensaje.Entrante, Peticion, "formulario-del-centro.pdf");
+        Mensaje(reabierto, DireccionMensaje.Saliente, Peticion.AddHours(1), "tc2.pdf");
+        UnaVisita(centro, 3, reabierto);
+
+        var conversacion = (await LeerAsync(centro.Id))!.UltimaVisita!.Conversacion!;
+
+        conversacion.ConversacionId.Should().Be(reabierto.Id, "el vínculo se llevó otros mensajes, los de antes");
+        conversacion.AdjuntosEnviados.Should().BeNull();
+        conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
+    }
+
+    [Fact]
     public async Task La_ultima_Visita_lleva_sus_previstos_visibles_y_si_la_documentacion_se_gestiono()
     {
         var centro = UnCentro();
@@ -248,6 +348,9 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         var prevista = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "García", "12345678Z");
         _trabajadores.ListaTrabajadores.Add(prevista);
         _visitas.Participantes.Add(new VisitaTrabajador(visita.Id, prevista.Id));
+        var fueraDeAlcance = Trabajador.DeEmpresa(Guid.NewGuid(), "Luis", "Pérez", "87654321X");
+        _trabajadores.ListaTrabajadores.Add(fueraDeAlcance);
+        _visitas.Participantes.Add(new VisitaTrabajador(visita.Id, fueraDeAlcance.Id));
 
         var ultima = (await LeerAsync(centro.Id, trabajadoresVisibles: [prevista.Id]))!.UltimaVisita!;
 
@@ -327,6 +430,22 @@ public class ObtenerComoSeEntraEnCentroQueryTests
             .Should().Equal((reciente.Id, false), (segundo.Id, true), (tercero.Id, false));
     }
 
+    [Theory]
+    [InlineData("Cliente", true)]
+    [InlineData("GestorCae", false)]
+    public async Task Quien_no_puede_abrir_ningun_hilo_no_recorre_el_historial(string rol, bool comunicacionesAbiertas)
+    {
+        var centro = UnCentro();
+        for (var i = 0; i <= ObtenerVisitasAnterioresDeCentroQuery.Maximo; i++)
+            UnaVisita(centro, 1 + i, new Conversacion("Acceso", _enCartera));
+
+        var resultado = (await LeerAsync(centro.Id, rol: rol, comunicacionesAbiertas: comunicacionesAbiertas))!;
+
+        resultado.UltimosHilos.Should().BeEmpty();
+        resultado.UltimaVisita!.Conversacion.Should().BeNull("la Visita se ve, su hilo no");
+        _visitas.LecturasDeVisitas.Should().Be(1, "solo la de la última Visita");
+    }
+
     private sealed class MediadorDeLasLecturas(
         ObtenerCanalesGestionDeCentroQueryHandler canales, ObtenerVisitasAnterioresDeCentroQueryHandler visitas,
         Action alLeer) : ISender
@@ -359,16 +478,24 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         public void Invalidar() => alInvalidar();
     }
 
-    private sealed class ModuloAbierto : IDisponibilidadComunicaciones
+    private sealed class Modulo(bool abierto) : IDisponibilidadComunicaciones
     {
-        public bool EstaActivo => true;
+        public bool EstaActivo => abierto;
     }
 
     private sealed class VisitasFalsas : IVisitasQueryContext
     {
         public List<Visita> Lista { get; } = [];
         public List<VisitaTrabajador> Participantes { get; } = [];
-        public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(Lista.AsQueryable());
+        public int LecturasDeVisitas { get; private set; }
+        public IQueryable<Visita> Visitas
+        {
+            get
+            {
+                LecturasDeVisitas++;
+                return new TestAsyncQueryable<Visita>(Lista.AsQueryable());
+            }
+        }
         public IQueryable<VisitaTrabajador> VisitasTrabajadores =>
             new TestAsyncQueryable<VisitaTrabajador>(Participantes.AsQueryable());
     }

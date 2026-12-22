@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
@@ -78,7 +79,9 @@ public class ResponderConversacionCommandHandlerTests
 
         resultado.EsExitoso.Should().BeTrue();
         conversacion.Mensajes.Should().ContainSingle(m =>
-            m.Direccion == DireccionMensaje.Saliente && m.CuerpoHtml == "<p>Ya está todo en regla.</p>");
+            m.Direccion == DireccionMensaje.Saliente && m.CuerpoHtml == "<p>Ya está todo en regla.</p>")
+            .Which.Remitente.Should().Be("equipo-cae@buzon-simulado.local")
+            .And.Be(RemitentesSinEnvioReal.Simulado, "«Cómo se entra aquí» descarta por él lo que no salió de TALVEG");
         unitOfWork.VecesGuardado.Should().Be(1);
     }
 

@@ -6,70 +6,131 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Integraciones;
 using FluentAssertions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Centros;
 
-/// <summary>Una dirección de plataforma no lleva usuario ni contraseña: ni se guardan así ni salen así en la lectura.</summary>
+/// <summary>
+/// Una dirección que pueda llevar usuario o contraseña ni se guarda ni sale en la lectura, y editar el canal sin verla no la pierde.
+/// </summary>
 public class CredencialesEnUrlTests
 {
     private const string ConCredenciales = "https://marta:s3creto@plataforma.test/acceso?centro=1";
     private const string Limpia = "https://plataforma.test/acceso?centro=1";
 
     [Theory]
-    [InlineData(ConCredenciales, Limpia)]
-    [InlineData("HTTP://marta@plataforma.test", "HTTP://plataforma.test")]
-    [InlineData("marta:s3creto@plataforma.test/acceso", "plataforma.test/acceso")]
-    [InlineData("https://marta@empresa.test:s3creto@plataforma.test/x", "https://plataforma.test/x")]
-    [InlineData("https://marta:cla#ve@plataforma.test/x", "https://plataforma.test/x")]
-    [InlineData("//marta:s3creto@plataforma.test", "//plataforma.test")]
-    [InlineData("https:\\\\marta:s3creto@plataforma.test", "https:\\\\plataforma.test")]
-    public void Quita_la_parte_de_usuario(string url, string esperada)
+    [InlineData("https://marta:123#ve@portal.test")]
+    [InlineData("https://marta@empresa.test:cla#ve@portal.test")]
+    [InlineData("https://marta:2026/clave@portal.test")]
+    [InlineData("https://https://marta:clave@portal.test")]
+    [InlineData("https://portal.test/login?usuario=marta&password=secreto")]
+    [InlineData("https://marta:cl#ave@portal.test/correo/ana@empresa.test")]
+    [InlineData(ConCredenciales)]
+    [InlineData("https:\\\\marta:s3creto@portal.test")]
+    // Legítima, y se oculta igual: distinguirla exigiría interpretar la dirección.
+    [InlineData("https://portal.test/correo/ana@empresa.test")]
+    [InlineData("https://marta%3As3creto%40portal.test")]
+    [InlineData("https://portal.test/#/entrar?Contrase%C3%B1a=s3creto")]
+    [InlineData("https://portal.test/?a=1&contraseña=s3creto")]
+    [InlineData("https://portal.test/?volver=%2Finicio%3Faccess_token%3Dabc")]
+    [InlineData("https://portal.test/?pass%2577ord=s3creto")]
+    [InlineData("https://portal.test/#token=abc")]
+    [InlineData("https://portal.test/?PIN=1234")]
+    [InlineData("https://portal.test/a;user_name=marta")]
+    public void Una_direccion_que_puede_llevar_credenciales_se_oculta_entera(string url)
     {
-        CredencialesEnUrl.Quitar(url).Should().Be(esperada);
         CredencialesEnUrl.Contiene(url).Should().BeTrue();
+        CredencialesEnUrl.Visible(url).Should().BeNull("no se recorta ni se reconstruye");
     }
 
     [Theory]
     [InlineData(Limpia)]
-    [InlineData("https://plataforma.test/correo/marta@empresa.test")]
-    [InlineData("https://plataforma.test:8443/x?email=marta@empresa.test")]
+    [InlineData("https://plataforma.test:8443/x?centro=1#inicio")]
+    [InlineData("https://usuarios.plataforma.test/login/clave?opinion=1&shopping=2")]
+    [InlineData("https://plataforma.test/100%/x?ruta=%2Fa%20b")]
     [InlineData("plataforma.test")]
+    [InlineData("")]
     [InlineData(null)]
-    public void Sin_parte_de_usuario_no_cambia_nada(string? url)
+    public void Sin_marcas_de_credencial_sale_igual(string? url)
     {
-        CredencialesEnUrl.Quitar(url).Should().Be(url);
         CredencialesEnUrl.Contiene(url).Should().BeFalse();
+        CredencialesEnUrl.Visible(url).Should().Be(url);
     }
 
-    [Fact]
-    public async Task La_lectura_de_canales_no_devuelve_la_parte_de_usuario()
+    [Theory]
+    [InlineData(ConCredenciales, true, null, true)]
+    [InlineData(Limpia, true, Limpia, false)]
+    [InlineData(null, true, null, false)]
+    [InlineData(ConCredenciales, false, null, false)]
+    public async Task La_lectura_de_canales_dice_que_hay_una_direccion_oculta_solo_a_quien_gestiona_el_Centro(
+        string? guardada, bool gestiona, string? devuelta, bool oculta)
     {
         var centros = new CentrosQueryContextFalso();
         var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Planta norte");
         centros.ListaCentros.Add(centro);
         centros.ListaCanalesGestionDocumental.Add(
-            CanalGestionDocumental.DePlataforma(centro.Id, "Acceso", Guid.NewGuid(), ConCredenciales, null, null));
+            CanalGestionDocumental.DePlataforma(centro.Id, "Acceso", Guid.NewGuid(), guardada, null, null));
+        var alcance = gestiona
+            ? new AlcanceDatosServiceFalso(tieneAccesoTotal: true)
+            : new AlcanceDatosServiceFalso(
+                tieneAccesoTotal: false, centroIdsVisibles: [centro.Id], centroIdsParaGestion: []);
         var handler = new ObtenerCanalesGestionDeCentroQueryHandler(
-            centros, new ProveedoresPlataformaCaeQueryContextFalso(), new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+            centros, new ProveedoresPlataformaCaeQueryContextFalso(), alcance);
 
-        var canales = await handler.Handle(new(centro.Id), CancellationToken.None);
+        var canal = (await handler.Handle(new(centro.Id), CancellationToken.None)).Should().ContainSingle().Subject;
 
-        canales.Should().ContainSingle().Which.UrlAcceso.Should().Be(Limpia);
+        canal.UrlAcceso.Should().Be(devuelta);
+        canal.UrlAccesoOculta.Should().Be(oculta);
     }
 
     [Theory]
     [InlineData(ConCredenciales, true)]
+    [InlineData("https://portal.test/login?usuario=marta&password=secreto", true)]
     [InlineData(Limpia, false)]
     public void Crear_y_editar_un_canal_rechazan_la_direccion_con_credenciales(string url, bool rechazada)
     {
         var alta = new CrearCanalGestionCommandValidator().Validate(new CrearCanalGestionCommand(
             Guid.NewGuid(), TipoCanalGestion.Plataforma, "Acceso", Guid.NewGuid(), url, null, null, null, null, null));
         var edicion = new EditarCanalGestionCommandValidator().Validate(new EditarCanalGestionCommand(
-            Guid.NewGuid(), "Acceso", Guid.NewGuid(), url, null, null, null));
+            Guid.NewGuid(), "Acceso", Guid.NewGuid(), url, null, null, null, CambiarUrlAcceso: true));
 
         alta.Errors.Any(e => e.PropertyName == "UrlAcceso").Should().Be(rechazada);
         edicion.Errors.Any(e => e.PropertyName == "UrlAcceso").Should().Be(rechazada);
+    }
+
+    [Theory]
+    [InlineData(false, null, ConCredenciales)]
+    [InlineData(true, Limpia, Limpia)]
+    [InlineData(true, null, null)]
+    public async Task Editar_conserva_cambia_o_vacia_la_direccion_guardada(bool cambiar, string? enviada, string? guardada)
+    {
+        var proveedor = new ProveedorPlataformaCae("portal", "Portal");
+        var proveedores = new ProveedoresPlataformaCaeQueryContextFalso();
+        proveedores.ListaProveedores.Add(proveedor);
+        var canal = CanalGestionDocumental.DePlataforma(Guid.NewGuid(), "Acceso", proveedor.Id, ConCredenciales, null, null);
+        var handler = new EditarCanalGestionCommandHandler(
+            new UnCanal(canal), new AlcanceDatosServiceFalso(tieneAccesoTotal: true), proveedores, new UnitOfWorkFalso());
+
+        var resultado = await handler.Handle(
+            new EditarCanalGestionCommand(canal.Id, "Otro nombre", proveedor.Id, enviada, null, null, "Nota",
+                Version: canal.Version, CambiarUrlAcceso: cambiar),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        canal.EtiquetaProposito.Should().Be("Otro nombre");
+        canal.UrlAcceso.Should().Be(guardada);
+    }
+
+    private sealed class UnCanal(CanalGestionDocumental canal) : ICanalGestionDocumentalRepository
+    {
+        public Task<CanalGestionDocumental?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(canal.Id == id ? canal : null);
+
+        public Task<IReadOnlyList<CanalGestionDocumental>> ObtenerPorCentroAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public void Agregar(CanalGestionDocumental nuevo) => throw new NotSupportedException();
     }
 }

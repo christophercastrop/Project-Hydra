@@ -349,6 +349,17 @@ public class PaqueteDocumentalVisitaServiceTests
         _logger.Entradas.Should().Contain(e => e.Nivel == LogLevel.Warning);
     }
 
+    /// <summary>«Cómo se entra aquí» descarta por este dominio lo que no salió de TALVEG (<c>RemitentesSinEnvioReal</c>).</summary>
+    [Fact]
+    public async Task El_mensaje_del_paquete_lleva_un_remitente_del_dominio_reservado()
+    {
+        DocumentoDeEmpresa(_seguro, Hoy.AddDays(-10), VigenciaDocumento.VenceEl(Hoy.AddDays(100)), "seguro");
+
+        await GenerarAsync();
+
+        _conversacion.Mensajes.Should().ContainSingle().Which.Remitente.Should().EndWith("@sistema.local");
+    }
+
     [Fact]
     public async Task El_correo_anuncia_los_documentos_enviados_no_los_existentes()
     {

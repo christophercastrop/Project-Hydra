@@ -23,6 +23,10 @@ namespace CaeManager.Application.Centros.Commands.EditarCanalGestion;
 /// el usuario/contraseña guardados (dato cifrado en reposo): sin este flag,
 /// guardar cualquier otro cambio con los campos en blanco borraría en
 /// silencio unas credenciales que el gestor no podía ver.
+///
+/// <see cref="CambiarUrlAcceso"/> existe por lo mismo: la lectura no devuelve una dirección que pueda llevar credenciales
+/// (<c>CanalGestionResumenDto.UrlAccesoOculta</c>). Sin él se conserva la guardada y <see cref="UrlAcceso"/> no se usa; con él,
+/// se cambia por <see cref="UrlAcceso"/>, o se vacía si es <c>null</c>.
 /// </summary>
 [AreaDelEncargo("Centros")]
 public record EditarCanalGestionCommand(
@@ -36,7 +40,8 @@ public record EditarCanalGestionCommand(
     bool CambiarCredenciales = false,
     string? Usuario = null,
     string? Contrasena = null,
-    Guid Version = default) : ICommand, IEscrituraDeDatosDeCredencial
+    Guid Version = default,
+    bool CambiarUrlAcceso = false) : ICommand, IEscrituraDeDatosDeCredencial
 {
     // Sin CambiarCredenciales el handler no toca usuario ni contraseña; con él,
     // también borrarlas (los dos campos vacíos) es escribir la credencial.
@@ -56,7 +61,7 @@ public class EditarCanalGestionCommandValidator : AbstractValidator<EditarCanalG
         RuleFor(c => c.UrlAcceso).MaximumLength(CanalGestionDocumental.LongitudMaximaUrlAcceso);
         RuleFor(c => c.UrlAcceso)
             .Must(url => !CredencialesEnUrl.Contiene(url))
-            .WithMessage("La dirección no puede llevar usuario ni contraseña: escríbelos en sus campos.");
+            .WithMessage(CredencialesEnUrl.MensajeDeRechazo);
         RuleFor(c => c.EmailsDestinatarios).MaximumLength(CanalGestionDocumental.LongitudMaximaEmailsDestinatarios);
         RuleFor(c => c.NombreContacto).MaximumLength(CanalGestionDocumental.LongitudMaximaNombreContacto);
         RuleFor(c => c.Notas).MaximumLength(CanalGestionDocumental.LongitudMaximaNotas);
@@ -86,7 +91,8 @@ public class EditarCanalGestionCommandHandler(
             if (!await proveedoresContext.ProveedoresPlataformaCae.AnyAsync(p => p.Id == proveedorId, cancellationToken))
                 return Result.Fallo(Error.Crear("CanalGestion.ProveedorNoEncontrado", "No encontramos esta plataforma en el catálogo."));
 
-            canal.ActualizarPlataforma(request.EtiquetaProposito, proveedorId, request.UrlAcceso, request.Notas);
+            canal.ActualizarPlataforma(request.EtiquetaProposito, proveedorId,
+                request.CambiarUrlAcceso ? request.UrlAcceso : canal.UrlAcceso, request.Notas);
 
             if (request.CambiarCredenciales)
                 canal.ActualizarCredenciales(request.Usuario, request.Contrasena);

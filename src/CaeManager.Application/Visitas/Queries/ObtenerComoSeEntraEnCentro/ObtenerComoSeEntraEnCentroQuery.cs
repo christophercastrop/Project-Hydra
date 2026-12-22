@@ -64,15 +64,16 @@ public record UltimaVisitaDeCentroDto(
 
 /// <param name="CanalDeOrigen">Por dónde llegó la petición de la Visita. <c>null</c>: la Visita no lo registra.</param>
 /// <param name="PrimerEntranteDelHiloUtc">
-/// Instante del primer mensaje entrante de todo el hilo. No es necesariamente el que pidió esta Visita. <c>null</c>: no consta,
-/// o el hilo no se puede atribuir a esta Visita.
+/// Instante del primer mensaje entrante que el hilo tiene hoy, no el que la Visita apuntó al crearse
+/// (<c>Visita.FechaHoraSolicitudUtc</c>): puede haber entrado después uno más antiguo. No es necesariamente el que pidió esta
+/// Visita. <c>null</c>: no consta, o el hilo no se puede atribuir a esta Visita.
 /// </param>
 /// <param name="AdjuntosEnviados">
 /// Ficheros de los mensajes salientes de ese hilo desde ese primer entrante y hasta el último día de la Visita (sin imágenes
 /// incrustadas, acuses automáticos, entregas fallidas ni mensajes que no salen de TALVEG,
 /// <see cref="RemitentesSinEnvioReal"/>). Vacía no significa que no se enviara nada: lo subido a una plataforma o enviado en
-/// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque el hilo tiene más de una Visita, está vinculado a otro o
-/// no consta su primer entrante.
+/// otro hilo no está aquí. <c>null</c>: no se puede atribuir, porque del hilo nació más de una Visita (aunque la otra se
+/// eliminara), está vinculado a otro o no consta su primer entrante.
 /// </param>
 public record ConversacionDeVisitaDto(
     Guid ConversacionId, CanalConversacion? CanalDeOrigen, DateTime? PrimerEntranteDelHiloUtc,
@@ -149,7 +150,7 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
     {
         var visita = await visitasContext.Visitas
             .Where(v => v.Id == visitaId)
-            .Select(v => new { v.ConversacionOrigenId, v.FechaHoraSolicitudUtc, v.FechaFin, v.Origen })
+            .Select(v => new { v.ConversacionOrigenId, v.FechaFin, v.Origen })
             .FirstAsync(cancellationToken);
         CanalConversacion? canal = visita.Origen switch
         {
@@ -159,18 +160,24 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
         };
         var sinAtribuir = new ConversacionDeVisitaDto(conversacionId, canal, null, null);
 
-        if (visita.FechaHoraSolicitudUtc is not { } desde)
-            return sinAtribuir;
-
         // Con otra Visita en el hilo, o con hilos unidos, no se sabe qué envío fue para cuál.
         var hilos = new List<Guid> { conversacionId, visita.ConversacionOrigenId!.Value };
         if (await visitasContext.Visitas.AnyAsync(
                 v => v.Id != visitaId && v.ConversacionOrigenId != null && hilos.Contains(v.ConversacionOrigenId.Value),
                 cancellationToken)
+            || await NacioOtraVisitaAsync(visitaId, hilos, cancellationToken)
             || await comunicacionesContext.EventosConversacion.AnyAsync(
                 e => e.Tipo == TipoEventoConversacion.ConversacionVinculada
                      && (hilos.Contains(e.ConversacionId) || hilos.Contains(e.ReferenciaId)),
                 cancellationToken))
+            return sinAtribuir;
+
+        var primerEntrante = await comunicacionesContext.Mensajes
+            .Where(m => m.ConversacionId == conversacionId && m.Direccion == DireccionMensaje.Entrante)
+            .OrderBy(m => m.FechaUtc)
+            .Select(m => (DateTime?)m.FechaUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (primerEntrante is not { } desde)
             return sinAtribuir;
 
         var hasta = DiaDeNegocio.InicioEnUtc(visita.FechaFin.AddDays(1));
@@ -178,11 +185,27 @@ public class ObtenerComoSeEntraEnCentroQueryHandler(
             from m in comunicacionesContext.Mensajes
             join a in comunicacionesContext.AdjuntosMensaje on m.Id equals a.MensajeId
             where m.ConversacionId == conversacionId && m.Direccion == DireccionMensaje.Saliente && !m.EsAutomatico
-                && m.Remitente != RemitentesSinEnvioReal.PaqueteAutomatico && m.Remitente != RemitentesSinEnvioReal.Simulado
+                && !m.Remitente.EndsWith(RemitentesSinEnvioReal.DominioReservado) && m.Remitente != RemitentesSinEnvioReal.Simulado
                 && m.FechaUtc >= desde && m.FechaUtc < hasta && m.EstadoEntrega != EstadoEntregaMensaje.Fallido && !a.IsInline
             orderby m.FechaUtc, a.NombreArchivo
             select new AdjuntoEnviadoDto(a.NombreArchivo, m.FechaUtc)).ToListAsync(cancellationToken);
 
         return new ConversacionDeVisitaDto(conversacionId, canal, desde, enviados);
     }
+
+    /// <summary>
+    /// Si del hilo nació otra Visita aunque ya se eliminara. El filtro de borrado lógico la quita de <c>Visitas</c>, y aquí no se
+    /// levanta: se mira el rastro que deja en el hilo, que no se borra con ella y sigue bajo el filtro del Tenant propietario.
+    /// Son dos rastros porque ninguno basta solo: la sugerencia resuelta se guarda con la Visita, pero dos Visitas pueden salir
+    /// de la misma; el evento nombra a cada una, pero se escribe después, a mejor esfuerzo.
+    /// </summary>
+    private async Task<bool> NacioOtraVisitaAsync(Guid visitaId, List<Guid> hilos, CancellationToken cancellationToken) =>
+        await comunicacionesContext.EventosConversacion.AnyAsync(
+            e => e.Tipo == TipoEventoConversacion.VisitaCreada && e.ReferenciaId != visitaId && hilos.Contains(e.ConversacionId),
+            cancellationToken)
+        || await (
+            from s in comunicacionesContext.SugerenciasVisitaCorreo
+            join m in comunicacionesContext.Mensajes on s.MensajeId equals m.Id
+            where s.Resuelta && s.Resolucion != ResolucionSugerencia.Descartada && hilos.Contains(m.ConversacionId)
+            select s.Id).CountAsync(cancellationToken) > 1;
 }

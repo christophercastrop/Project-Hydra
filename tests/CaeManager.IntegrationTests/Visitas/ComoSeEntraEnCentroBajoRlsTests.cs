@@ -139,6 +139,44 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Una_Visita_eliminada_del_mismo_hilo_impide_atribuir_sus_envios_a_la_que_queda()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        var queda = await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo, diasAtras: 2);
+        // Más reciente que la otra: si saliera en el historial, sería la última.
+        var eliminada = await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo, eliminada: true);
+
+        var dto = (await LeerAsync(_centroDeLaCartera))!;
+
+        dto.UltimaVisita!.VisitaId.Should().Be(queda);
+        dto.UltimosHilos.Select(h => h.VisitaId).Should().Equal(queda);
+        dto.UltimaVisita.Conversacion!.ConversacionId.Should().Be(hilo);
+        dto.UltimaVisita.Conversacion.AdjuntosEnviados.Should().BeNull("pudieron enviarse para la eliminada");
+        dto.UltimaVisita.Conversacion.PrimerEntranteDelHiloUtc.Should().BeNull();
+
+        // Control: la eliminada existe, y es el filtro de borrado lógico quien la quita.
+        (await _propietario.Visitas.IgnoreQueryFilters().CountAsync(v => v.Id == eliminada && v.EstaEliminado)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_Visita_eliminada_de_otro_Tenant_propietario_no_cambia_lo_que_se_atribuye()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo);
+        var (_, centroAjeno) = await CentroAsync(_tenantAjeno, "Planta Ogdenville", "B10000016");
+        // Con el identificador exacto del hilo, pero en otro Tenant propietario.
+        await VisitaAsync(_tenantAjeno, centroAjeno, hilo, eliminada: true);
+
+        var conversacion = (await LeerAsync(_centroDeLaCartera))!.UltimaVisita!.Conversacion!;
+
+        conversacion.AdjuntosEnviados!.Select(a => a.NombreArchivo).Should().Equal("solicitud.pdf");
+
+        // Control: hay dos Visitas y dos eventos con ese hilo, uno por Tenant propietario.
+        (await _propietario.EventosConversacion.IgnoreQueryFilters().CountAsync(e => e.ConversacionId == hilo)).Should().Be(2);
+        (await _propietario.Visitas.IgnoreQueryFilters().CountAsync(v => v.ConversacionOrigenId == hilo)).Should().Be(2);
+    }
+
     private async Task<ComoSeEntraEnCentroDto?> LeerAsync(Guid centroId, Func<Task>? trasResolverLaUltimaVisita = null)
     {
         var usuario = Gestor();
@@ -170,28 +208,38 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
         var conversacion = new Conversacion("Solicitud de acceso", clienteId);
         _propietario.Conversaciones.Add(conversacion);
+        _propietario.Mensajes.Add(new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "centro@buzon.test", "Pedimos una visita", DateTime.UtcNow.AddDays(-7)));
         _propietario.Mensajes.Add(Envio(conversacion.Id, fichero));
+        // Con otro buzón del dominio reservado, como los paquetes automáticos antiguos: no salió de TALVEG.
+        _propietario.Mensajes.Add(Envio(conversacion.Id, "paquete-antiguo.zip", "anterior-automatico@sistema.local"));
         await _propietario.SaveChangesAsync();
         return conversacion.Id;
     }
 
-    private static Mensaje Envio(Guid conversacionId, string fichero)
+    private static Mensaje Envio(Guid conversacionId, string fichero, string remitente = "gestor@buzon.test")
     {
         var mensaje = new Mensaje(
-            conversacionId, DireccionMensaje.Saliente, CanalConversacion.Correo, "gestor@buzon.test", "Adjunto", DateTime.UtcNow.AddDays(-3));
+            conversacionId, DireccionMensaje.Saliente, CanalConversacion.Correo, remitente, "Adjunto", DateTime.UtcNow.AddDays(-3));
         mensaje.AgregarAdjunto(fichero, "application/pdf", 1, "almacen/" + fichero);
         return mensaje;
     }
 
-    private async Task VisitaAsync(Guid tenantId, Guid centroId, Guid conversacionId)
+    private async Task<Guid> VisitaAsync(Guid tenantId, Guid centroId, Guid conversacionId, bool eliminada = false, int diasAtras = 1)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
         var hoy = DiaDeNegocio.Hoy();
-        // Termina ayer y la petición es de hace una semana: los envíos sembrados (hace tres días) caen dentro de la ventana.
-        var visita = new Visita(centroId, hoy.AddDays(-1), hoy.AddDays(-1), null);
+        // Termina ayer o antes de ayer y la petición es de hace una semana: los envíos sembrados (hace tres días) caen dentro de la ventana.
+        var visita = new Visita(centroId, hoy.AddDays(-diasAtras), hoy.AddDays(-diasAtras), null);
         visita.RegistrarOrigenSolicitud(conversacionId, DateTime.UtcNow.AddDays(-7));
+        // El evento es el que deja CrearVisitaCommand en el hilo. Eliminar la Visita no lo borra.
+        _propietario.EventosConversacion.Add(
+            new EventoConversacion(conversacionId, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
+        if (eliminada)
+            visita.MarcarComoEliminado(_gestor);
         _propietario.Visitas.Add(visita);
         await _propietario.SaveChangesAsync();
+        return visita.Id;
     }
 
     private CaeManagerDbContext CrearPropietario()

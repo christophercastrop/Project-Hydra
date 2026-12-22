@@ -1,44 +1,64 @@
-using System.Text.RegularExpressions;
-
 namespace CaeManager.Application.Centros;
 
 /// <summary>
-/// Usuario y contraseña escritos dentro de la dirección de un portal (<c>https://usuario:clave@portal</c>). La dirección se
-/// lee sin más y las credenciales tienen su lectura aparte, con clic y auditoría, así que no se admiten al guardar un canal
-/// y se quitan al leer las que ya estuvieran guardadas.
+/// Usuario y contraseña escritos dentro de la dirección de un portal (<c>https://usuario:clave@portal</c>,
+/// <c>https://portal/login?password=clave</c>). La dirección se lee sin más y las credenciales tienen su lectura aparte, con
+/// clic y auditoría, así que una dirección que pueda llevarlas no se admite al guardar un canal y no sale al leerlo.
+/// <para>
+/// Falla cerrado: ante la duda se oculta entera. Nunca se recorta ni se reconstruye una dirección, porque el navegador y el
+/// recorte pueden no estar de acuerdo sobre dónde acaba la clave y dónde empieza el portal. Por eso también queda oculta una
+/// dirección legítima con «@» en la ruta (<c>https://portal/correo/ana@empresa</c>).
+/// </para>
 /// </summary>
-public static partial class CredencialesEnUrl
+public static class CredencialesEnUrl
 {
-    private static readonly char[] FinDeAutoridad = ['/', '\\', '?', '#'];
+    public const string MensajeDeRechazo =
+        "La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.";
 
-    // Lo que precede a la autoridad. El navegador admite «http:usuario@host» y barras invertidas.
-    [GeneratedRegex(@"^\s*(?:https?:[/\\]*|[a-z][a-z0-9+.\-]*:[/\\]{2,}|[/\\]{2,})?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Esquema();
+    /// <summary>Trozos que delatan el nombre de una credencial, ya reducido a letras y cifras ASCII en minúscula.</summary>
+    private static readonly string[] Raices =
+    [
+        "usuari", "user", "passw", "passphrase", "pwd", "contrase", "clave", "token", "secret", "credenc", "credent", "apikey",
+        "accesskey", "sessionid"
+    ];
 
-    public static bool Contiene(string? url) => Quitar(url) != url;
+    /// <summary>Nombres demasiado cortos para buscarlos como trozo.</summary>
+    private static readonly HashSet<string> Nombres =
+        new(StringComparer.Ordinal) { "pass", "psw", "pin", "usr", "uid", "login", "clau", "auth", "key" };
 
-    /// <summary>La dirección sin usuario ni contraseña; la misma si no los lleva.</summary>
-    public static string? Quitar(string? url)
+    private static readonly char[] Separadores = ['?', '&', '#', ';', '/', '\\'];
+
+    /// <summary>La dirección intacta, o <c>null</c> si puede llevar credenciales.</summary>
+    public static string? Visible(string? url) => Contiene(url) ? null : url;
+
+    /// <summary>
+    /// Si la dirección lleva «@» en cualquier parte o un parámetro con nombre de credencial. Se mira tal cual y descodificada
+    /// (<c>%40</c>, <c>pass%77ord</c>), las veces que esté codificada.
+    /// </summary>
+    public static bool Contiene(string? url)
     {
-        if (url is null || !url.Contains('@'))
-            return url;
+        for (var actual = url; actual is not null;)
+        {
+            if (actual.Contains('@') || actual.Split(Separadores).Any(EsParametroDeCredencial))
+                return true;
 
-        // El navegador descarta tabuladores y saltos de línea antes de interpretar la dirección.
-        var limpia = url.Replace("\t", "").Replace("\r", "").Replace("\n", "");
-        var inicio = Esquema().Match(limpia).Length;
-        var fin = limpia.IndexOfAny(FinDeAutoridad, inicio);
-        var autoridad = limpia[inicio..(fin < 0 ? limpia.Length : fin)];
+            var descodificada = Uri.UnescapeDataString(actual);
+            if (descodificada == actual)
+                return false;
 
-        var arroba = autoridad.Contains('@') ? inicio + autoridad.LastIndexOf('@')
-            // Una contraseña con «/», «?» o «#» sin codificar deja la arroba fuera de la autoridad: se nota en que lo que
-            // sigue a «:» no es un puerto.
-            : TienePuertoNoNumerico(autoridad) ? limpia.LastIndexOf('@')
-            : -1;
+            actual = descodificada;
+        }
 
-        return arroba < inicio ? url : limpia.Remove(inicio, arroba - inicio + 1);
+        return false;
     }
 
-    private static bool TienePuertoNoNumerico(string autoridad) =>
-        !autoridad.StartsWith('[') && autoridad.IndexOf(':') is var dosPuntos and >= 0
-        && autoridad[(dosPuntos + 1)..].Any(c => !char.IsAsciiDigit(c));
+    private static bool EsParametroDeCredencial(string segmento)
+    {
+        var igual = segmento.IndexOf('=');
+        if (igual < 0)
+            return false;
+
+        var nombre = new string(segmento[..igual].Where(char.IsAsciiLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return Nombres.Contains(nombre) || Raices.Any(r => nombre.Contains(r, StringComparison.Ordinal));
+    }
 }

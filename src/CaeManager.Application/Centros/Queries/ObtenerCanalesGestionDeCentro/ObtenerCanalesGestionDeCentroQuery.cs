@@ -36,8 +36,10 @@ namespace CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 /// Guardar el canal exige el mismo alcance de gestión (<c>EditarCanalGestionCommand</c>): si un formulario de edición se
 /// precargara con estos campos a <c>null</c>, el servidor rechazaría el guardado, así que no se pierden datos.
 ///
-/// <see cref="CanalGestionResumenDto.UrlAcceso"/> sale sin usuario ni contraseña aunque se guardaran dentro de la dirección
-/// (<see cref="CredencialesEnUrl"/>).
+/// <see cref="CanalGestionResumenDto.UrlAcceso"/> nunca lleva usuario ni contraseña: si la dirección guardada puede llevarlos
+/// (<see cref="CredencialesEnUrl"/>), no sale nada de ella y <see cref="CanalGestionResumenDto.UrlAccesoOculta"/> dice que existe.
+/// Quien edite el canal no puede reenviar lo que recibió como si fuera lo guardado: ver
+/// <c>EditarCanalGestionCommand.CambiarUrlAcceso</c>.
 ///
 /// <see cref="CanalGestionResumenDto.ProveedorPlataformaCaeNombre"/> es
 /// <c>null</c> cuando <see cref="CanalGestionResumenDto.ProveedorPlataformaCaeId"/>
@@ -47,6 +49,10 @@ namespace CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 [AreaDelEncargo("Centros")]
 public record ObtenerCanalesGestionDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<CanalGestionResumenDto>>;
 
+/// <param name="UrlAccesoOculta">
+/// Hay una dirección guardada que no se devuelve porque puede llevar credenciales. Solo lo sabe quien gestiona el Centro; para el
+/// resto es <c>false</c>, igual que si no hubiera dirección.
+/// </param>
 public record CanalGestionResumenDto(
     Guid Id,
     TipoCanalGestion Tipo,
@@ -59,7 +65,8 @@ public record CanalGestionResumenDto(
     string? NombreContacto,
     string? Notas,
     bool TieneCredenciales,
-    Guid Version);
+    Guid Version,
+    bool UrlAccesoOculta = false);
 
 public class ObtenerCanalesGestionDeCentroQueryHandler(
     ICentrosQueryContext dbContext, IProveedoresPlataformaCaeQueryContext proveedoresContext, IAlcanceDatosService alcanceDatos)
@@ -108,8 +115,8 @@ public class ObtenerCanalesGestionDeCentroQueryHandler(
             .Select(c => new CanalGestionResumenDto(
                 c.Id, c.Tipo, c.EtiquetaProposito, c.EsPrincipal, c.ProveedorPlataformaCaeId,
                 c.ProveedorPlataformaCaeId.HasValue ? nombresPorProveedor.GetValueOrDefault(c.ProveedorPlataformaCaeId.Value) : null,
-                gestiona ? CredencialesEnUrl.Quitar(c.UrlAcceso) : null, c.EmailsDestinatarios, c.NombreContacto, gestiona ? c.Notas : null,
-                c.TieneCredenciales, c.Version))
+                gestiona ? CredencialesEnUrl.Visible(c.UrlAcceso) : null, c.EmailsDestinatarios, c.NombreContacto, gestiona ? c.Notas : null,
+                c.TieneCredenciales, c.Version, gestiona && CredencialesEnUrl.Contiene(c.UrlAcceso)))
             .ToList();
     }
 }

@@ -62,7 +62,7 @@ public class CrearCanalGestionCommandValidator : AbstractValidator<CrearCanalGes
         RuleFor(c => c.UrlAcceso).MaximumLength(CanalGestionDocumental.LongitudMaximaUrlAcceso);
         RuleFor(c => c.UrlAcceso)
             .Must(url => !CredencialesEnUrl.Contiene(url))
-            .WithMessage("La dirección no puede llevar usuario ni contraseña: escríbelos en sus campos.")
+            .WithMessage(CredencialesEnUrl.MensajeDeRechazo)
             .When(c => c.Tipo == TipoCanalGestion.Plataforma);
 
         RuleFor(c => c.EmailsDestinatarios)
