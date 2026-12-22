@@ -115,6 +115,9 @@ public partial class EnviosConCambiosPendientesTests
     public async Task Si_la_respuesta_crea_antes_la_conversacion_el_correo_nuevo_se_suma_a_ella()
     {
         await using var circuito = await AbrirMensajeNuevoAsync(existente: false, UnaVez(() => SembrarHiloAsync(_clienteEmpresarialEnCartera)));
+        // El esquema de la prueba no crea los índices; este es el de ConversacionConfiguration, con su filtro.
+        await circuito.Database.ExecuteSqlRawAsync(
+            "CREATE UNIQUE INDEX UX_Hilo ON Conversaciones (TenantId, ConexionIntegracionId, HiloExternoId) WHERE Estado <> 3 AND NOT EstaEliminado");
 
         var resultado = await EnviarNuevoAsync(circuito);
 
@@ -201,7 +204,7 @@ public partial class EnviosConCambiosPendientesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Con_cambios_sin_guardar_en_otra_conversacion_el_correo_nuevo_no_sale_ni_los_pierde(bool alCrearElBorrador)
+    public async Task Con_cambios_sin_guardar_en_otra_conversacion_el_correo_nuevo_no_sale_ni_los_guarda(bool alCrearElBorrador)
     {
         await using var circuito = await AbrirMensajeNuevoAsync(existente: true);
         var ajena = circuito.Conversaciones.Local.Single(c => c.Id == _otroHiloId);
@@ -212,7 +215,11 @@ public partial class EnviosConCambiosPendientesTests
 
         await NadaHaSalidoAsync(Correo, await EnviarNuevoAsync(circuito));
 
-        circuito.Entry(ajena).State.Should().Be(EntityState.Modified);
+        // Lo que aparece durante un Command que falla lo deshace la restauración común a todos: solo se conserva lo de antes.
+        if (!alCrearElBorrador)
+            circuito.Entry(ajena).State.Should().Be(EntityState.Modified);
+        else
+            ProveedorDe(Correo).Borradores.Should().Be(1, "control del instrumento: la primera comprobación lo dejó pasar");
     }
 
     private async Task<CaeManagerDbContext> AbrirMensajeNuevoAsync(bool existente, params IInterceptor[] delante)

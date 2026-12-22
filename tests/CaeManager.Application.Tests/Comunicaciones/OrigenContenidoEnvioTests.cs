@@ -538,10 +538,11 @@ public class OrigenContenidoEnvioTests
         var sugerencia = Revisada(HiloDeCorreo(conexion));
         _unidad.ExcepcionAlGuardar = new InvalidOperationException("la base se cayó");
 
-        var enviar = () => EnviarNuevo(conexion, TextoSugerido);
+        var resultado = await EnviarNuevo(conexion, TextoSugerido);
 
-        await enviar.Should().ThrowAsync<InvalidOperationException>();
+        resultado.EsExitoso.Should().BeTrue("un error invitaría a repetir un correo que ya salió");
         TrazaDeOrigen(OrigenContenidoMensaje.VegaRevisada, sugerencia.Id);
+        _trazas.Should().Contain(t => t.Contains("Requiere reconciliación manual") && t.Contains(conexion.Id.ToString()));
     }
 
     [Fact]
