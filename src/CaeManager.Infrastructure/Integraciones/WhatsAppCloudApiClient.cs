@@ -5,6 +5,7 @@ using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -277,12 +278,18 @@ public class WhatsAppCloudApiClient(
         }
     }
 
-    /// <summary>El identificador de un envío aceptado (messages[0].id), o null si el cuerpo no llega entero o no lo trae.</summary>
+    /// <summary>La respuesta de Meta a un envío no llega a 1 KB.</summary>
+    private const long MaximoBytesDeEnvioAceptado = 64 * 1024;
+
+    /// <summary>
+    /// El identificador de un envío aceptado (messages[0].id), o null si el cuerpo no llega entero, no lo trae o trae uno
+    /// que no se puede guardar en el Mensaje.
+    /// </summary>
     private async Task<string?> LeerWamidAsync(HttpContent contenido, CancellationToken cancellationToken)
     {
         try
         {
-            var cuerpo = await contenido.LeerConPlazoAsync(httpClient.MaxResponseContentBufferSize, _reloj, cancellationToken);
+            var cuerpo = await contenido.LeerConPlazoAsync(MaximoBytesDeEnvioAceptado, _reloj, cancellationToken);
             using var documento = JsonDocument.Parse(cuerpo);
             return documento.RootElement.ValueKind == JsonValueKind.Object &&
                    documento.RootElement.TryGetProperty("messages", out var mensajes) &&
@@ -291,11 +298,14 @@ public class WhatsAppCloudApiClient(
                    mensajes[0].ValueKind == JsonValueKind.Object &&
                    mensajes[0].TryGetProperty("id", out var id) &&
                    id.ValueKind == JsonValueKind.String &&
-                   !string.IsNullOrWhiteSpace(id.GetString())
-                ? id.GetString()
+                   id.GetString() is { Length: <= Mensaje.LongitudMaximaMensajeExternoId } wamid &&
+                   !string.IsNullOrWhiteSpace(wamid)
+                ? wamid
                 : null;
         }
-        catch (Exception ex) when (ex is JsonException or HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        // InvalidOperationException: un texto que no es UTF-8 o UTF-16 válido.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException
+                                   || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             return null;
         }
