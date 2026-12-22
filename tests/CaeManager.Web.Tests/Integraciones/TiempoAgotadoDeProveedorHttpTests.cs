@@ -26,7 +26,14 @@ public class TiempoAgotadoDeProveedorHttpTests
     private const string Token = "token-de-prueba";
     private const string TiempoAgotado = "Integraciones.Microsoft365.TiempoAgotado";
     private const string ErrorEnvio = "Integraciones.Microsoft365.ErrorEnvio";
-    private const string SinRed = "Integraciones.WhatsApp.ErrorRed";
+    private const string TiempoAgotadoWhatsApp = "Integraciones.WhatsApp.TiempoAgotado";
+
+    /// <summary>
+    /// Plazo por intento de las pruebas que lo dejan vencer. Puede ser corto sin volverse inestable: las respuestas que
+    /// no se retienen se completan en el acto, y la resiliencia solo corta lo que sigue esperando.
+    /// </summary>
+    private static readonly TimeSpan PlazoCorto = TimeSpan.FromMilliseconds(200);
+
     private static readonly BuzonGraph Buzon = new("buzon@ejemplo.test", EsCompartido: false);
 
     /// <summary>Cada petición a un proveedor que puede quedarse sin respuesta.</summary>
@@ -68,12 +75,11 @@ public class TiempoAgotadoDeProveedorHttpTests
                 await Task.Delay(Timeout.Infinite, cancelacion);
             return Correcta(peticion);
         });
-        await using var servicios = Componer(red, timeoutPorIntento: TimeSpan.FromSeconds(1));
+        await using var servicios = Componer(red, timeoutPorIntento: PlazoCorto);
 
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None);
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be(CodigoEsperado(llamada));
+        AfirmarTiempoAgotado(llamada, resultado);
     }
 
     /// <summary>El plazo que vence es el de <c>HttpClient</c>: llega como <c>TaskCanceledException</c>.</summary>
@@ -88,8 +94,7 @@ public class TiempoAgotadoDeProveedorHttpTests
 
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None);
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be(CodigoEsperado(llamada));
+        AfirmarTiempoAgotado(llamada, resultado);
     }
 
     [Theory]
@@ -123,7 +128,7 @@ public class TiempoAgotadoDeProveedorHttpTests
                 await Task.Delay(Timeout.Infinite, cancelacion);
             return Correcta(peticion);
         });
-        await using var servicios = Componer(red, timeoutPorIntento: TimeSpan.FromSeconds(1));
+        await using var servicios = Componer(red, timeoutPorIntento: PlazoCorto);
 
         var resultado = await LlamarAsync(servicios, Llamada.EnvioDeRespuestaConMarca, CancellationToken.None);
 
@@ -133,8 +138,16 @@ public class TiempoAgotadoDeProveedorHttpTests
         red.Peticiones.Should().NotContain(p => p.Ruta.EndsWith("/send", StringComparison.Ordinal));
     }
 
-    private static string CodigoEsperado(Llamada llamada) =>
-        llamada is Llamada.TextoWhatsApp or Llamada.MetadatosDeMedia or Llamada.BinarioDeMedia ? SinRed : TiempoAgotado;
+    private static void AfirmarTiempoAgotado(Llamada llamada, Result resultado)
+    {
+        var (codigo, mensaje) = llamada is Llamada.TextoWhatsApp or Llamada.MetadatosDeMedia or Llamada.BinarioDeMedia
+            ? (TiempoAgotadoWhatsApp, "Meta no respondió a tiempo.")
+            : (TiempoAgotado, "Microsoft no respondió a tiempo.");
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(codigo);
+        resultado.Error.Mensaje.Should().Be(mensaje);
+    }
 
     private static async Task<Result> LlamarAsync(IServiceProvider servicios, Llamada llamada, CancellationToken cancelacion)
     {

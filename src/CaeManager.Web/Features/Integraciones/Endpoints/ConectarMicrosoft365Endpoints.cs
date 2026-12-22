@@ -145,7 +145,10 @@ public static class ConectarMicrosoft365Endpoints
                 var redirectUri = ConstruirRedirectUriCallback(opciones.Value);
                 var tokensResultado = await graphClient.IntercambiarCodigoPorTokensAsync(code, redirectUri, cancellationToken);
                 if (tokensResultado.EsFallido)
-                    return Results.LocalRedirect(RedireccionCanjeTokens);
+                    // Con un tiempo agotado Microsoft no ha rechazado la autorización: no se presenta como si lo hubiera hecho.
+                    return Results.LocalRedirect(tokensResultado.Error.Codigo == CodigosErrorMicrosoft365.TiempoAgotado
+                        ? RedireccionAutenticacion
+                        : RedireccionCanjeTokens);
 
                 // Qué buzón, con qué token y con qué identidad: AltaBuzonMicrosoft365Service, con sus garantías
                 // (directorio del inicio de sesión, sonda con el token de aplicación, sin refresh token en el
@@ -170,8 +173,8 @@ public static class ConectarMicrosoft365Endpoints
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                // Lo que el cliente Graph no traduce a Result (límite de tiempo o circuito abierto de la resiliencia, un
-                // cuerpo que no es JSON) vuelve con el aviso genérico de autenticación, no con un 500 ni con /Error.
+                // Lo que el cliente Graph no traduce a Result (circuito abierto de la resiliencia, un cuerpo que no es
+                // JSON) vuelve con el aviso genérico de autenticación, no con un 500 ni con /Error.
                 logger.LogError(
                     "Fallo inesperado al completar la conexión de Microsoft 365 tras consumir el \"state\". Tenant {TenantId}. {Diagnostico}",
                     solicitud.TenantId, DiagnosticoExcepcion.Describir(ex));

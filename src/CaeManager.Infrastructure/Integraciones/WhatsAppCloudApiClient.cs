@@ -25,6 +25,13 @@ public class WhatsAppCloudApiClient(
     private const string BaseGraphMeta = "https://graph.facebook.com";
 
     /// <summary>
+    /// Meta no respondió dentro del plazo. En un envío el resultado es incierto, así que el texto no invita a
+    /// reintentar.
+    /// </summary>
+    private static readonly Error ErrorTiempoAgotado =
+        Error.Crear("Integraciones.WhatsApp.TiempoAgotado", "Meta no respondió a tiempo.");
+
+    /// <summary>
     /// Hosts propios de Meta bajo los que puede llegar la URL de lookaside
     /// del salto 2 de <see cref="DescargarMediaAsync"/> (auditoría módulo 6):
     /// esa URL sale de un campo JSON de la respuesta de metadatos, no de una
@@ -256,12 +263,18 @@ public class WhatsAppCloudApiClient(
                     "Integraciones.WhatsApp.ErrorEnvio", "Meta no devolvió el identificador del mensaje enviado."))
                 : Result.Exito(wamid);
         }
-        // Con un tiempo agotado no se sabe si Meta aceptó el mensaje.
-        catch (Exception ex) when (ex is HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        catch (HttpRequestException ex)
         {
             logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
+        }
+        // Con un tiempo agotado no se sabe si Meta aceptó el mensaje.
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Meta no respondió a tiempo al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
+                phoneNumberId, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<string>(ErrorTiempoAgotado);
         }
     }
 
@@ -377,12 +390,18 @@ public class WhatsAppCloudApiClient(
             return Result.Exito(new MediaDescargadoWhatsAppDto(
                 destino.ToArray(), tipoContenido ?? "application/octet-stream"));
         }
-        catch (Exception ex) when (ex is HttpRequestException || TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        catch (HttpRequestException ex)
         {
             logger.LogError("Fallo de red al descargar el adjunto {MediaId} de Meta. {Diagnostico}",
                 mediaId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
                 "Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
+        }
+        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        {
+            logger.LogError("Meta no respondió a tiempo al descargar el adjunto {MediaId}. {Diagnostico}",
+                mediaId, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<MediaDescargadoWhatsAppDto>(ErrorTiempoAgotado);
         }
     }
 
