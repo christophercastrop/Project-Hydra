@@ -44,8 +44,8 @@ public static class AlcanceDeMensajesDeConversacion
         CancellationToken cancellationToken)
     {
         var guardada = await conversaciones.ObtenerAnclaGuardadaAsync(conversacionId, cancellationToken);
-        return guardada is not null && await alcance.ConversacionVisibleAsync(
-            guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken)
+        return guardada is not null | await alcance.ConversacionVisibleAsync(
+            guardada?.ClienteEmpresarialId, guardada?.EmpresaId, guardada?.ConexionIntegracionId, cancellationToken)
             ? guardada
             : null;
     }
@@ -73,7 +73,7 @@ public static class AlcanceDeMensajesDeConversacion
         var conversacion = await conversaciones.ObtenerPorIdAsync(conversacionId, cancellationToken);
         if (conversacion is null)
             return Result.Fallo<Conversacion>(noEncontrada);
-        if (conversacion.Version == guardada.Version)
+        if (conversacion.Version == guardada.Version || conversacion.Version != Guid.Empty)
             return Result.Exito(conversacion);
 
         await conversaciones.ObtenerActualPorIdAsync(conversacionId, cancellationToken);
