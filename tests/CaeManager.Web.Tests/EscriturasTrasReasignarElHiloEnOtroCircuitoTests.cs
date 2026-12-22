@@ -238,6 +238,67 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         resultado.Error.Should().Be(PropuestaRecordatorioConversacion.ErrorEsperaTerminada);
     }
 
+    /// <summary>La versión no delata lo pendiente, porque solo cambia al guardar: hay que preguntar por ello.</summary>
+    [Theory]
+    [MemberData(nameof(Todos))]
+    public async Task Con_cambios_del_circuito_sin_guardar_no_los_guarda_ni_los_pierde(string comando)
+    {
+        await using var circuito = await AbrirAsync(comando);
+        var id = ConversacionQueCambia(comando);
+        var cargada = circuito.Conversaciones.Local.Single(c => c.Id == id);
+        var ejecutivo = Guid.NewGuid();
+        cargada.Asignar(ejecutivo);
+        var antes = await FotoAsync();
+
+        var resultado = await EjecutarAsync(comando, circuito, CarteraDeDos);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.CambiosSinGuardar");
+        (await FotoAsync()).Should().Equal(antes);
+        cargada.EjecutivoAsignadoId.Should().Be(ejecutivo);
+        circuito.Entry(cargada).State.Should().Be(EntityState.Modified);
+    }
+
+    /// <summary>El recordatorio se decide con la conversación releída: que el circuito la tuviera de antes no es un conflicto.</summary>
+    [Theory]
+    [InlineData(Descartar, EstadoPropuestaRecordatorio.Descartada)]
+    [InlineData(Restaurar, EstadoPropuestaRecordatorio.Pendiente)]
+    public async Task El_recordatorio_se_resuelve_aunque_la_conversacion_cargada_sea_antigua(string comando, EstadoPropuestaRecordatorio esperado)
+    {
+        await using var circuito = await AbrirAsync(comando);
+        await CambiarDesdeOtroCircuitoAsync(comando, c => c.Asignar(Guid.NewGuid()));
+
+        (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(esperado);
+    }
+
+    /// <summary>
+    /// Otra persona responde: el proveedor ya aceptó el mensaje y falta registrarlo. Resolver el recordatorio entre medias no
+    /// cambia la conversación, así que ese registro no puede chocar.
+    /// </summary>
+    [Theory]
+    [InlineData(Descartar)]
+    [InlineData(Restaurar)]
+    public async Task Resolver_el_recordatorio_no_impide_registrar_una_respuesta_que_ya_salio(string comando)
+    {
+        await using var circuito = await AbrirAsync(comando);
+        await using var respuesta = CrearContexto(_tenant);
+        var hilo = await respuesta.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == _conversacionId);
+
+        (await EjecutarAsync(comando, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        hilo.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "buzon@ejemplo.es", "Recibido");
+        respuesta.ChangeTracker.Entries<Conversacion>().Single(e => e.Entity.Id == _conversacionId).State
+            .Should().Be(EntityState.Modified, "control: registrar la respuesta compara la versión de la conversación");
+        await respuesta.SaveChangesAsync();
+
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == _conversacionId && m.Direccion == DireccionMensaje.Saliente))
+            .Should().Be(1);
+    }
+
     private IAlcanceDatosService CarteraDeDos =>
         Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, _otroClienteEmpresarialEnCartera });
 
