@@ -55,17 +55,17 @@ public class PuertaEnvioConversacionTests
         _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, Alcance(), _graph, Acceso(), new FileStorageServiceFalso(),
         Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }), _unitOfWork,
         NullLogger<ResponderConversacionCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
-        new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
+        new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
     private ResponderConversacionWhatsAppCommandHandler ResponderWhatsApp() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, Alcance(), _whatsApp, _unitOfWork,
         NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), _memorias,
-        new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
+        new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
     private MigrarConversacionACorreoCommandHandler Migrar() => new(
         _conversaciones, new ComunicacionesQueryContextFalso(), _integraciones, _conexiones, Alcance(), _graph, Acceso(),
         new ResolucionParticipanteConversacionServiceFalso(), _unitOfWork, _registro, _memorias, new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(),
-        new DescarteCambiosPendientesFalso());
+        new DescarteCambiosPendientesFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
     private AprobarRecordatorioConversacionCommandHandler Aprobar() => new(
         _conversaciones, _conexiones, _propuestas, Alcance(), Responder(remitenteSimulado: true), _unitOfWork, new DescarteCambiosPendientesFalso());
