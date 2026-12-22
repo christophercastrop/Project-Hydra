@@ -78,7 +78,8 @@ public partial class DocumentosGen2Tests
         var resumenPlataforma = new Dictionary<string, ResumenDeGrupo>
         {
             [NalandaId.ToString()] = ResumenPlataforma("Nalanda", 7, urlNalanda,
-                (EstadoEnPlataformaFiltro.Rechazado, 1), (EstadoEnPlataformaFiltro.SinVigencia, 4)) with { UrlPortalOculto = nalandaOculta },
+                (EstadoEnPlataformaFiltro.Rechazado, 1), (EstadoEnPlataformaFiltro.SinVigencia, 4)) with
+            { UrlPortalOculto = nalandaOculta },
             [CtaimaId.ToString()] = ResumenPlataforma("Ctaima", 1, null, (EstadoEnPlataformaFiltro.PendienteDeSubir, 1)),
             [ObtenerDocumentosQuery.GrupoSin] = ResumenPlataforma(string.Empty, 1, null),
         };
