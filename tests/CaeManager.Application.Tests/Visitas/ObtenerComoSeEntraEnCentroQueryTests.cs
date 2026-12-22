@@ -2,6 +2,7 @@ using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Comunicaciones;
@@ -15,6 +16,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
@@ -39,8 +41,12 @@ public class ObtenerComoSeEntraEnCentroQueryTests
     private readonly VisitasFalsas _visitas = new();
     private readonly Guid _enCartera = Guid.NewGuid();
 
-    /// <summary>Por cada invalidación del alcance y cada lectura delegada: si ocurrió dentro de la instantánea.</summary>
+    /// <summary>Por cada descarte de memorias, revalidación y lectura delegada: si ocurrió dentro de la instantánea.</summary>
     private readonly List<(string Paso, bool Dentro)> _pasos = [];
+    private readonly SesionDePrueba _sesion;
+
+    public ObtenerComoSeEntraEnCentroQueryTests() =>
+        _sesion = new SesionDePrueba(() => _pasos.Add(("revalidacion", _comunicaciones.DentroDeInstantanea)));
 
     private Centro UnCentro()
     {
@@ -96,9 +102,11 @@ public class ObtenerComoSeEntraEnCentroQueryTests
                 _comunicaciones, _integraciones, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
                 new TenantActualFijo(Guid.NewGuid()), new Modulo(comunicacionesAbiertas), PoliticaNotaInternaPruebas.Con(rol)),
             () => _pasos.Add(("lectura", _comunicaciones.DentroDeInstantanea)));
-        var invalidador = new Invalidador(() => _pasos.Add(("invalidacion", _comunicaciones.DentroDeInstantanea)));
+        var pieza = new LecturaConVisibilidad(
+            _comunicaciones, new Memoria(() => _pasos.Add(("descarte del alcance", _comunicaciones.DentroDeInstantanea))),
+            [new Memoria(() => _pasos.Add(("descarte de la memo", _comunicaciones.DentroDeInstantanea)))], _sesion, _sesion);
 
-        return new ObtenerComoSeEntraEnCentroQueryHandler(mediador, _centros, _visitas, _comunicaciones, alcance, invalidador)
+        return new ObtenerComoSeEntraEnCentroQueryHandler(mediador, _centros, _visitas, _comunicaciones, alcance, pieza)
             .Handle(new(centroId), CancellationToken.None);
     }
 
@@ -131,7 +139,42 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         _comunicaciones.InstantaneasAbiertas.Should().Be(1);
         _comunicaciones.ConsultasFueraDeInstantanea.Should().Be(0);
         _pasos.Should().OnlyContain(p => p.Dentro);
-        _pasos.Select(p => p.Paso).First().Should().Be("invalidacion", "lo memoizado antes de la foto no vale");
+        _pasos.Select(p => p.Paso).Should().Equal(
+            ["descarte del alcance", "descarte de la memo", "lectura", "lectura", "lectura", "descarte del alcance", "descarte de la memo"],
+            "ni lo memoizado antes de la foto vale dentro, ni lo memoizado dentro vale después");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_una_Sesion_Privilegiada_seleccionada_solo_se_lee_si_sigue_resolviendo(bool vigente)
+    {
+        var centro = UnCentro();
+        UnaVisita(centro, 3, new Conversacion("Acceso", _enCartera));
+        _sesion.HaySeleccionada = true;
+        _sesion.Vigente = _ => vigente;
+
+        var resultado = await LeerAsync(centro.Id);
+
+        (resultado is not null).Should().Be(vigente);
+        _pasos.Where(p => p.Paso == "revalidacion").Should().Equal(("revalidacion", true));
+        _pasos.Any(p => p.Paso == "lectura").Should().Be(vigente);
+        (_visitas.LecturasDeVisitas > 0).Should().Be(vigente, "sin sesión que resuelva no se lee nada");
+    }
+
+    [Fact]
+    public async Task El_acceso_perdido_entre_un_intento_y_su_repeticion_no_devuelve_lo_leido_en_el_primero()
+    {
+        var centro = UnCentro();
+        UnaVisita(centro, 3, new Conversacion("Acceso", _enCartera));
+        _comunicaciones.IntentosDeLaInstantaneaEstricta = 2;
+        _sesion.HaySeleccionada = true;
+        _sesion.Vigente = revalidacion => revalidacion == 1;
+
+        (await LeerAsync(centro.Id)).Should().BeNull();
+
+        _pasos.Should().Contain(("lectura", true), "control: el primer intento sí leyó");
+        _pasos.Count(p => p.Paso == "revalidacion").Should().Be(2);
     }
 
     [Fact]
@@ -473,9 +516,31 @@ public class ObtenerComoSeEntraEnCentroQueryTests
             throw new NotSupportedException();
     }
 
-    private sealed class Invalidador(Action alInvalidar) : IInvalidadorAlcance
+    private sealed class Memoria(Action alDescartar) : IInvalidadorAlcance, IMemoPorContexto
     {
-        public void Invalidar() => alInvalidar();
+        public void Invalidar() => alDescartar();
+    }
+
+    /// <summary>Sin sesión seleccionada salvo que la prueba diga otra cosa. La memo falla: esta consulta no puede usarla.</summary>
+    private sealed class SesionDePrueba(Action alRevalidar) : ISesionPrivilegiadaActual, ICoordenadaSesionPrivilegiada
+    {
+        private int _revalidaciones;
+
+        public bool HaySeleccionada { get; set; }
+
+        /// <summary>Si la sesión resuelve en la revalidación número n (la primera es la 1).</summary>
+        public Func<int, bool> Vigente { get; set; } = _ => true;
+
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("La memo de la Sesión Privilegiada no decide esta lectura.");
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default)
+        {
+            alRevalidar();
+            return Task.FromResult<SesionPrivilegiadaActiva?>(Vigente(++_revalidaciones)
+                ? new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, null)
+                : null);
+        }
     }
 
     private sealed class Modulo(bool abierto) : IDisponibilidadComunicaciones

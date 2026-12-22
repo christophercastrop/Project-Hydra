@@ -24,11 +24,13 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 /// hilo, es decir, si quien consulta puede abrirlo.
 /// </para>
 /// <para>
-/// Todo se lee en una sola instantánea, con el alcance calculado dentro de ella: si el hilo cambia de Asignación de Cartera
-/// mientras se consulta, la visibilidad y los adjuntos siguen siendo del mismo momento.
+/// Todo se lee en una sola instantánea, por <see cref="LecturaConVisibilidad"/>: si el hilo cambia de Asignación de Cartera
+/// mientras se consulta, la visibilidad y los adjuntos siguen siendo del mismo momento. Las consultas de Centro 360 que
+/// compone van por el mismo DbContext, así que leen de esa misma instantánea.
 /// </para>
 /// <para>
-/// Devuelve <c>null</c> si el Centro no existe en el ámbito o está fuera del alcance de quien consulta.
+/// Devuelve <c>null</c> si el Centro no existe en el ámbito o está fuera del alcance de quien consulta, y si la Sesión
+/// Privilegiada seleccionada ya no resuelve.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Visitas")]
@@ -86,17 +88,12 @@ public record HiloDeVisitaDto(Guid ConversacionId, Guid VisitaId, DateOnly Fecha
 public class ObtenerComoSeEntraEnCentroQueryHandler(
     ISender mediator, ICentrosQueryContext centrosContext, IVisitasQueryContext visitasContext,
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos,
-    IInvalidadorAlcance invalidadorAlcance)
+    LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerComoSeEntraEnCentroQuery, ComoSeEntraEnCentroDto?>
 {
     public Task<ComoSeEntraEnCentroDto?> Handle(
         ObtenerComoSeEntraEnCentroQuery request, CancellationToken cancellationToken) =>
-        comunicacionesContext.EnInstantaneaDeLecturaAsync(async ct =>
-        {
-            // Dentro de la instantánea y antes de la primera lectura de alcance: sin lo memoizado antes de abrirla.
-            invalidadorAlcance.Invalidar();
-            return await LeerAsync(request.CentroId, ct);
-        }, cancellationToken);
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request.CentroId, dentro), sinAcceso: null, cancellationToken);
 
     private async Task<ComoSeEntraEnCentroDto?> LeerAsync(Guid centroId, CancellationToken cancellationToken)
     {

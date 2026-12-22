@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasAnterioresDeCentro;
@@ -8,6 +9,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Autorizacion;
@@ -20,13 +22,15 @@ using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using SesionPrivilegiadaActual = CaeManager.Infrastructure.Plataforma.SesionPrivilegiadaActual;
 
 namespace CaeManager.IntegrationTests.Visitas;
 
 /// <summary>
 /// «Cómo se entra aquí» (GD-2b) leída <b>como <c>cae_app_runtime</c></b> con los interceptores de producción y el
 /// <see cref="AlcanceDatosService"/> real, por un Gestor CAE cuya Asignación de Cartera cubre un solo Cliente empresarial:
-/// cartera ajena, otro Tenant propietario y reasignación del hilo a mitad de la lectura. La siembra va como propietario de la base.
+/// cartera ajena, otro Tenant propietario, reasignación del hilo a mitad de la lectura y acceso revocado (Asignación de Cartera y
+/// Sesión Privilegiada) con el anterior memoizado. La siembra va como propietario de la base.
 /// </summary>
 public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
 {
@@ -140,6 +144,75 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_Asignacion_de_Cartera_revocada_despues_de_memoizarla_ya_no_da_el_Centro()
+    {
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf"));
+        var usuario = Gestor();
+        await using var runtime = CrearRuntime(usuario);
+        var alcance = new AlcanceDatosService(runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
+        (await alcance.CentroVisibleAsync(_centroDeLaCartera)).Should().BeTrue("control: el alcance queda memoizado");
+
+        await RevocarCarteraAsync();
+
+        (await alcance.CentroVisibleAsync(_centroDeLaCartera)).Should().BeTrue("control: la memo todavía concede");
+        (await LeerConAsync(runtime, usuario, alcance, _centroDeLaCartera)).Should().BeNull();
+    }
+
+    /// <summary>La lectura en curso es de la foto anterior a la revocación; lo que memoizó no puede decidir la consulta siguiente.</summary>
+    [Fact]
+    public async Task La_Asignacion_de_Cartera_revocada_durante_la_lectura_no_queda_memoizada_para_la_siguiente()
+    {
+        var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
+        await VisitaAsync(_tenantSesion, _centroDeLaCartera, hilo);
+        var usuario = Gestor();
+        await using var runtime = CrearRuntime(usuario);
+        var alcance = new AlcanceDatosService(runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
+
+        var dto = await LeerConAsync(runtime, usuario, alcance, _centroDeLaCartera, trasResolverLaUltimaVisita: RevocarCarteraAsync);
+
+        dto!.UltimaVisita!.Conversacion!.ConversacionId.Should().Be(hilo, "la visibilidad y los adjuntos son de la misma foto");
+        (await alcance.CentroVisibleAsync(_centroDeLaCartera)).Should().BeFalse("la consulta siguiente del mismo ámbito lee la base");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_Sesion_Privilegiada_memoizada_solo_lee_si_su_concesion_sigue_vigente(bool revocada)
+    {
+        var visita = await VisitaAsync(
+            _tenantSesion, _centroDeLaCartera, await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf"));
+        var tecnicoId = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var concesion = ConcesionPrivilegio.SobreTenants(
+            tecnicoId, CapacidadPrivilegio.SoporteLectura, [_tenantSesion],
+            vigenciaDesde: ahora.AddMinutes(-10), vigenciaHasta: ahora.AddHours(4),
+            concedidaPorUsuarioId: tecnicoId, motivoConcesion: "Incidencia de prueba");
+        var abierta = SesionPrivilegiada.Abrir(
+            concesion, _tenantSesion, "Reproducir la incidencia", ahora.AddMinutes(-1), TimeSpan.FromHours(1));
+        _propietario.ConcesionesPrivilegio.Add(concesion);
+        _propietario.SesionesPrivilegiadas.Add(abierta);
+        await _propietario.SaveChangesAsync();
+        var tecnico = new CurrentUserServiceFalso(tecnicoId, tenantOrigenId: Guid.NewGuid());
+        var seleccion = new SesionSeleccionada(_tenantSesion, abierta.Id);
+        await using var runtime = CrearRuntime(tecnico, seleccion);
+        var sesion = new SesionPrivilegiadaActual(runtime, seleccion, tecnico);
+        var alcance = new AlcanceDatosService(runtime, tecnico, _tenantDeLaPeticion, sesion);
+        (await sesion.ObtenerAsync()).Should().NotBeNull("control: la sesión resuelve y queda memoizada");
+
+        if (revocada)
+        {
+            concesion.Revocar(DateTime.UtcNow);
+            await _propietario.SaveChangesAsync();
+            (await sesion.ObtenerAsync()).Should().NotBeNull("control: la memo todavía concede");
+        }
+
+        var dto = await LeerConAsync(runtime, tecnico, alcance, _centroDeLaCartera, sesion: sesion);
+
+        (dto?.UltimaVisita?.VisitaId).Should().Be(revocada ? (Guid?)null : visita);
+        (dto is null).Should().Be(revocada);
+    }
+
+    [Fact]
     public async Task Una_Visita_eliminada_del_mismo_hilo_impide_atribuir_sus_envios_a_la_que_queda()
     {
         var hilo = await HiloAsync(_tenantSesion, _clienteDeLaCartera, "solicitud.pdf");
@@ -182,9 +255,28 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         var usuario = Gestor();
         await using var runtime = CrearRuntime(usuario);
         var alcance = new AlcanceDatosService(runtime, usuario, _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
-        var mediator = new MediadorDeLasLecturas(runtime, alcance, usuario, _tenantDeLaPeticion, trasResolverLaUltimaVisita);
-        return await new ObtenerComoSeEntraEnCentroQueryHandler(mediator, runtime, runtime, runtime, alcance, alcance)
+        return await LeerConAsync(runtime, usuario, alcance, centroId, trasResolverLaUltimaVisita);
+    }
+
+    private Task<ComoSeEntraEnCentroDto?> LeerConAsync(
+        CaeManagerDbContext runtime, ICurrentUserService usuario, AlcanceDatosService alcance, Guid centroId,
+        Func<Task>? trasResolverLaUltimaVisita = null, SesionPrivilegiadaActual? sesion = null) =>
+        new ObtenerComoSeEntraEnCentroQueryHandler(
+                new MediadorDeLasLecturas(runtime, alcance, usuario, _tenantDeLaPeticion, trasResolverLaUltimaVisita),
+                runtime, runtime, runtime, alcance,
+                new LecturaConVisibilidad(
+                    runtime, alcance, [],
+                    sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
+                    sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente()))
             .Handle(new ObtenerComoSeEntraEnCentroQuery(centroId), CancellationToken.None);
+
+    /// <summary>Por otra conexión, ya confirmado al volver.</summary>
+    private async Task RevocarCarteraAsync()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        (await _propietario.AsignacionesCartera.SingleAsync(c => c.UsuarioId == _gestor))
+            .Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+        await _propietario.SaveChangesAsync();
     }
 
     private CurrentUserServiceFalso Gestor() => new(_gestor, Roles.GestorCae, tenantOrigenId: _tenantSesion);
@@ -252,13 +344,13 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime(ICurrentUserService usuario)
+    private CaeManagerDbContext CrearRuntime(ICurrentUserService usuario, IClienteActivoSeleccionado? seleccion = null)
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(
                 new TenantSelladoInterceptor(_tenantDeLaPeticion),
-                new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
+                new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, seleccion ?? new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), _tenantDeLaPeticion);
     }
@@ -319,6 +411,13 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
         public Guid? TenantIdSeleccionado => null;
         public Guid? AsignacionOperacionIdSeleccionada => null;
         public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+
+    private sealed class SesionSeleccionada(Guid tenantObjetivoId, Guid sesionId) : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => tenantObjetivoId;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => sesionId;
     }
 
     private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
