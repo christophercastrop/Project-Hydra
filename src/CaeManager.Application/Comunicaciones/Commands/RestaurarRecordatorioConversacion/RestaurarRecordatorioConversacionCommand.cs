@@ -39,7 +39,8 @@ public class RestaurarRecordatorioConversacionCommandHandler(
         var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
 
         // El token de la propuesta solo frena que dos personas la resuelvan a la vez; una reasignación o el fin de la espera
-        // los frena el de la conversación, que por eso se renueva.
+        // los frena el de la conversación. Se compara sin renovarlo: el recordatorio no cambia la conversación, y renovarlo
+        // haría chocar el registro de una respuesta que ya ha salido.
         var carga = await alcanceDatos.CargarActualAsync(
             conversaciones, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
         if (carga.EsFallido)
@@ -50,7 +51,7 @@ public class RestaurarRecordatorioConversacionCommandHandler(
         var restauracion = propuesta.Restaurar(carga.Valor.Estado, carga.Valor.EstadoDesdeUtc);
         if (restauracion.EsFallido)
             return restauracion;
-        carga.Valor.RegistrarResolucionDeRecordatorio();
+        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
 
         try
         {

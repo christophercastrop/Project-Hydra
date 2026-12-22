@@ -33,6 +33,13 @@ public interface IConversacionRepository
     bool TieneCambiosPendientes(Guid id);
 
     /// <summary>
+    /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo
+    /// que se guarde esté en otra tabla. No renueva la <c>Version</c>: quien la tenga cargada para registrar un mensaje que
+    /// ya ha salido no choca con este guardado.
+    /// </summary>
+    void ExigirMismaVersionAlGuardar(Conversacion conversacion);
+
+    /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que
     /// se suma un mensaje entrante nuevo, o null si es el primero del hilo o el anterior está cerrado.
     /// Acotado por <paramref name="conexionIntegracionId"/> (auditoría módulo

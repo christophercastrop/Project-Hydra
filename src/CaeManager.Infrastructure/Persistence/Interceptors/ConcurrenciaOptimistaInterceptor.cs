@@ -58,6 +58,12 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
 
             var version = entrada.Property(nameof(IVersionable.Version));
             var antes = version.CurrentValue;
+
+            // Solo se pide comparar la versión, sin cambiar nada (IConversacionRepository.ExigirMismaVersionAlGuardar):
+            // renovarla haría chocar a quien la tenga cargada por un cambio que no existe.
+            if (version.IsModified && Equals(antes, version.OriginalValue) && entrada.Properties.Count(p => p.IsModified) == 1)
+                continue;
+
             var nueva = Guid.NewGuid();
             version.CurrentValue = nueva;
 

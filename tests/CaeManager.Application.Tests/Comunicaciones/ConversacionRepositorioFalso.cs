@@ -75,6 +75,11 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public bool TieneCambiosPendientes(Guid id) => ConCambiosPendientes.Contains(id);
 
+    /// <summary>Conversaciones cuya versión se pidió comparar al guardar.</summary>
+    public List<Guid> ConVersionExigida { get; } = [];
+
+    public void ExigirMismaVersionAlGuardar(Conversacion conversacion) => ConVersionExigida.Add(conversacion.Id);
+
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 
