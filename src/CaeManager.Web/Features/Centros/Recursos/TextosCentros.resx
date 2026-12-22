@@ -1041,6 +1041,8 @@
   <data name="ConversacionesError360" xml:space="preserve"><value>No se pudieron cargar las conversaciones</value></data>
   <data name="ConversacionUltimoMensaje360" xml:space="preserve"><value>#{0} · último mensaje {1}</value></data>
   <data name="ConversacionesRecortadas360" xml:space="preserve"><value>Se muestran las {0} más recientes.</value></data>
-  <data name="UrlAccesoOculta360" xml:space="preserve"><value>Guardada, pero no se muestra</value></data>
-  <data name="UrlAccesoOcultaAyuda360" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra.</value></data>
+  <data name="UrlAccesoOculta360" xml:space="preserve"><value>Guardada, pero no se muestra porque puede incluir un usuario o una contraseña</value></data>
+  <data name="UrlAccesoOcultaAyuda360" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas.</value></data>
+  <data name="QuitarDireccionGuardada360" xml:space="preserve"><value>Quitar la dirección guardada</value></data>
+  <data name="ErrorDireccionRechazada360" xml:space="preserve"><value>La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.</value></data>
 </root>

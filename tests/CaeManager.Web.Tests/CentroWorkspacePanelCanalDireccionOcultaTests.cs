@@ -1,5 +1,8 @@
+using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Centros;
+using CaeManager.Application.Centros.Commands.CrearCanalGestion;
 using CaeManager.Application.Centros.Commands.EditarCanalGestion;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
@@ -15,6 +18,8 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Centros.Components;
 using FluentAssertions;
+using FluentValidation;
+using FluentValidation.Results;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -25,22 +30,29 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// La lectura no devuelve una dirección que pueda llevar credenciales. Editar ese acceso no puede borrarla: el formulario lo
-/// dice y solo la cambia si se escribe otra.
+/// La lectura no devuelve una dirección que pueda llevar credenciales. Editar ese acceso no puede borrarla sin querer: el
+/// formulario lo dice y solo la cambia si se escribe otra o se marca quitarla.
 /// </summary>
 public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 {
     private const string Guardada = "https://portal.example.test/centro";
     private const string Otra = "https://otro.example.test/centro";
-    private const string Aviso = "Se conserva si no escribes otra";
+    private const string Aviso = "Se conserva si no escribes otra ni la quitas";
+    private const string CasillaQuitar = "[data-quitar-direccion]";
 
     private sealed class MediatorFalso(CentroDetalleDto detalle, CanalGestionResumenDto canal) : IMediator
     {
+        /// <summary>Lo que el validador contesta al guardar un acceso; sin él, el guardado sale bien.</summary>
+        public string? Rechazo { get; set; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
+            if (Rechazo is not null && request is EditarCanalGestionCommand or CrearCanalGestionCommand)
+                throw new ValidationException([new ValidationFailure("UrlAcceso", Rechazo)]);
+
             object? valor = request switch
             {
                 ObtenerCentroPorIdQuery => detalle,
@@ -100,6 +112,14 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 
     private async Task<(IRenderedComponent<CentroWorkspacePanel> Cut, MediatorFalso Mediador)> AbrirEdicionAsync(string? url, bool oculta)
     {
+        var (cut, mediador) = Pintar(url, oculta);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        await Control(cut, "Para qué sirve este acceso").InputAsync(new ChangeEventArgs { Value = "Otro nombre" });
+        return (cut, mediador);
+    }
+
+    private (IRenderedComponent<CentroWorkspacePanel> Cut, MediatorFalso Mediador) Pintar(string? url, bool oculta)
+    {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura();
         var centroId = Guid.NewGuid();
@@ -121,12 +141,13 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
             .Add(c => c.EntidadId, centroId)
             .Add(c => c.PestanaActiva, "plataforma"));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Acceso principal"));
-        if (oculta)
-            cut.Markup.Should().Contain("Guardada, pero no se muestra", "la ficha no puede parecer sin dirección");
-        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
-        await Control(cut, "Para qué sirve este acceso").InputAsync(new ChangeEventArgs { Value = "Otro nombre" });
         return (cut, mediador);
     }
+
+    private static string TextoDe(IRenderedComponent<CentroWorkspacePanel> cut) => string.Concat(cut.Nodes.Select(n => n.TextContent));
+
+    private static Task MarcarQuitarAsync(IRenderedComponent<CentroWorkspacePanel> cut) =>
+        cut.Find(CasillaQuitar).ChangeAsync(new ChangeEventArgs { Value = true });
 
     private static IElement Control(IRenderedComponent<CentroWorkspacePanel> cut, string etiqueta) =>
         cut.Find("#" + cut.FindAll("label").Single(l => l.TextContent.Trim() == etiqueta).GetAttribute("for"));
@@ -159,5 +180,100 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         comando.EtiquetaProposito.Should().Be("Otro nombre", "barrera: se guardó la edición");
         comando.CambiarUrlAcceso.Should().Be(cambia);
         comando.UrlAcceso.Should().Be(enviada);
+    }
+
+    [Theory]
+    [InlineData(null, true, true, null)]
+    [InlineData("   ", true, true, null)]
+    [InlineData(Otra, true, true, Otra)]
+    [InlineData("", false, false, null)]
+    [InlineData("   ", false, false, null)]
+    public async Task Con_la_direccion_oculta_el_vacio_la_conserva_y_la_casilla_la_quita(
+        string? escrita, bool quitar, bool cambia, string? enviada)
+    {
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+
+        if (escrita is not null)
+            await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = escrita });
+        if (quitar)
+            await MarcarQuitarAsync(cut);
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.CambiarUrlAcceso.Should().Be(cambia);
+        comando.UrlAcceso.Should().Be(enviada);
+    }
+
+    [Fact]
+    public async Task La_casilla_de_quitar_solo_sale_con_la_direccion_oculta()
+    {
+        var (cut, _) = await AbrirEdicionAsync(Guardada, oculta: false);
+
+        cut.FindAll(CasillaQuitar).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Volver_a_abrir_el_formulario_deja_la_casilla_sin_marcar()
+    {
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        await MarcarQuitarAsync(cut);
+        cut.Find(CasillaQuitar).HasAttribute("checked").Should().BeTrue("barrera: quedó marcada");
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+
+        cut.Find(CasillaQuitar).HasAttribute("checked").Should().BeFalse();
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Select(c => c.CambiarUrlAcceso).Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task Marcar_quitar_la_direccion_cuenta_como_cambio_sin_guardar()
+    {
+        var (cut, _) = Pintar(null, oculta: true);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponents<DrawerFormulario>()
+            .Single(d => d.Instance.Titulo == "Editar acceso de gestión documental");
+        drawer.Instance.HayCambios!().Should().BeFalse("barrera: recién abierto no hay nada que perder");
+
+        await MarcarQuitarAsync(cut);
+
+        drawer.Instance.HayCambios!().Should().BeTrue();
+    }
+
+    [Fact]
+    public void La_ficha_dice_por_que_no_se_muestra_la_direccion()
+    {
+        var (cut, _) = Pintar(null, oculta: true);
+
+        TextoDe(cut).Should().Contain("Guardada, pero no se muestra porque puede incluir un usuario o una contraseña");
+    }
+
+    [Theory]
+    [InlineData(false, "es-ES", "La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.")]
+    [InlineData(true, "es-ES", "La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.")]
+    [InlineData(false, "ca-ES", "L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.")]
+    [InlineData(true, "ca-ES", "L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.")]
+    public async Task El_rechazo_de_una_direccion_con_credenciales_sale_en_el_idioma_de_quien_edita(
+        bool alta, string idioma, string esperado)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var (cut, mediador) = Pintar(null, oculta: true);
+            mediador.Rechazo = CredencialesEnUrl.MensajeDeRechazo;
+            await Boton(cut, alta ? "Añadir acceso" : "Editar").ClickAsync(new MouseEventArgs());
+            await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = "https://ana@portal.example.test" });
+
+            await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+            mediador.Enviadas.Should().ContainSingle(c => c is EditarCanalGestionCommand || c is CrearCanalGestionCommand);
+            TextoDe(cut).Should().Contain(esperado);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 }
