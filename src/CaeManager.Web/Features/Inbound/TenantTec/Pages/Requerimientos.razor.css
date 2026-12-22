@@ -44,6 +44,15 @@
     color: var(--color-danger-700);
 }
 
+/* EstadoFila recorta el motivo a una línea; aquí el de rechazo es lo que hay que corregir y se lee entero. */
+.req-tabla ::deep .estado-fila-motivo {
+    white-space: normal;
+}
+
+.req-linea {
+    display: block;
+}
+
 .req-accion {
     text-align: right;
     white-space: nowrap;

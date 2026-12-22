@@ -54,7 +54,7 @@
                     <th scope="col">@Textos["CrColCliente"]</th>
                     <th scope="col">@Textos["CrColCentros"]</th>
                     <th scope="col">@Textos["CrColFechaDatos"]</th>
-                    <th scope="col">@Textos["CrColEstado"]</th>
+                    <th scope="col" class="col-estado">@Textos["CrColEstado"]</th>
                     <th scope="col"><span class="visually-hidden">@Textos["CrColAccion"]</span></th>
                 </tr>
             </thead>
@@ -71,14 +71,14 @@
                         <td>@c.ClienteNombre</td>
                         <td>@CentrosDelCarne(c, rotuloFin, validezPorCentro)</td>
                         <td>@FechaDatos(c)</td>
-                        <td>
+                        <td class="col-estado">
                             @if (!c.Disponible || c.ValidoHasta is not { } hasta)
                             {
-                                <Badge Tono="TonoBadge.Neutro">@Textos["CrNoDisponible"]</Badge>
+                                <EstadoFila Tono="TonoBadge.Neutro" Texto="@Textos["CrNoDisponible"].Value" />
                             }
                             else if (!validezPorCentro)
                             {
-                                <Badge Tono="TonoBadge.Exito">@TextoValidezQr(hasta)</Badge>
+                                <EstadoFila Correcto="true" Texto="@TextoValidezQr(hasta)" />
                             }
                         </td>
                         <td class="req-accion">

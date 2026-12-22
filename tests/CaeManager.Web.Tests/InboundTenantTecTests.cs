@@ -518,7 +518,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
-        cut.FindAll(".sub-campos input")[0].Change(fecha);
+        cut.FindAll(".sub-campos input")[0].Input(fecha);
 
     private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
     {
@@ -528,8 +528,8 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
-        cut.FindAll(".sub-campos input")[0].Change("2024-01-02");
-        cut.FindAll(".sub-campos input")[1].Change("2099-01-02");
+        cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
+        cut.FindAll(".sub-campos input")[1].Input("2099-01-02");
         cut.Find(".sub-comentarios textarea").Input("Dos páginas");
         return cut;
     }
@@ -1172,7 +1172,8 @@ public sealed class InboundTenantTecTests : BunitContext
         }
 
         await ComprobarBloqueo();
-        // Borrada o ilegible (el campo admite el año 10000): en ningún caso se queda la fecha anterior.
+        // Borrada o ilegible: en ningún caso se queda la fecha anterior. La máscara del kit lee este
+        // año de cinco cifras como una fecha imposible.
         foreach (var invalida in new[] { "", "10000-01-01" })
         {
             EscribirEmision(cut);
@@ -1196,7 +1197,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
 
-        cut.FindAll("[role=dialog] input[type=date]")[0].Change(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
+        cut.FindAll("[role=dialog] .sub-campos input")[0].Input(CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1).ToString("yyyy-MM-dd"));
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("La fecha de emisión no puede ser futura.");
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue();

@@ -107,18 +107,19 @@ public partial class DocumentacionPendiente
     private string TextoProximos(ReclamacionEmpresaContratistaDto empresa) =>
         Textos["ProximosEnRango", empresa.Avisos.Count].Value;
 
-    // Un tipo que revela salud llega sin fecha (Chris, 2026-12-02, «Ocultarla en ambos»): solo se dice que vence dentro del rango.
-    private string CuandoVence(AvisoVencimientoDto aviso)
+    // Rótulo corto y, debajo, la fecha que el rótulo no dice. Un tipo que revela salud llega sin fecha (Chris, 2026-12-02,
+    // «Ocultarla en ambos»): solo se dice que vence dentro del rango.
+    private (string Texto, string? Motivo) CuandoVence(AvisoVencimientoDto aviso)
     {
         if (aviso.Vencimiento is not { } vence)
-            return Textos["VenceEnRango"].Value;
+            return (Textos["VenceEnRango"].Value, null);
         var dias = vence.DayNumber - _hoy.DayNumber;
-        var fecha = Textos["VenceEl", MascaraFecha.Formatear(vence)].Value;
+        var fecha = MascaraFecha.Formatear(vence);
         return dias switch
         {
-            <= 0 => Textos["VenceHoy"].Value,
-            1 => $"{fecha} · {Textos["EnUnDia"].Value}",
-            _ => $"{fecha} · {Textos["EnDias", dias].Value}",
+            <= 0 => (Textos["VenceHoy"].Value, null),
+            1 => (Textos["VenceManana"].Value, fecha),
+            _ => (Textos["VenceEnDias", dias].Value, fecha),
         };
     }
 
@@ -127,20 +128,21 @@ public partial class DocumentacionPendiente
             ? Textos["SujetoEmpresa"].Value
             : Textos["SujetoTrabajador", string.IsNullOrWhiteSpace(trabajador) ? Textos["TrabajadorSinNombre"].Value : trabajador].Value;
 
-    // Un tipo que revela salud llega sin causa ni vencimiento (art. 9 RGPD): sin causa y fuera de tolerancia no se inventa un motivo.
-    private string? CausaDe(RequisitoPendienteDto pendiente)
+    // Un tipo que revela salud llega sin causa ni vencimiento (art. 9 RGPD): «Sin acreditar», sin motivo debajo. En
+    // tolerancia la fecha que llega es la del vencimiento, no la del fin de la tolerancia: se dice como vencimiento.
+    private (string Texto, string? Motivo) CausaDe(RequisitoPendienteDto pendiente)
     {
         var fecha = pendiente.Vencimiento is { } vence ? MascaraFecha.Formatear(vence) : null;
         if (pendiente.EnTolerancia && fecha is not null)
-            return Textos["ToleranciaEl", fecha].Value;
+            return (Textos["EnTolerancia"].Value, Textos["CausaVencidoEl", fecha].Value);
         return pendiente.Causa switch
         {
-            CausaNoAptitudInbound.Rechazado => Textos["EstadoRechazado"].Value,
-            CausaNoAptitudInbound.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
-            CausaNoAptitudInbound.SinDocumentoValidado => Textos["CausaSinDocumento"].Value,
-            CausaNoAptitudInbound.Vencido => fecha is null ? Textos["CausaVencido"].Value : Textos["CausaVencidoEl", fecha].Value,
-            CausaNoAptitudInbound.SinFechaDeVencimiento => Textos["CausaSinFecha"].Value,
-            _ => Textos["CausaSinAcreditar"].Value,
+            CausaNoAptitudInbound.Rechazado => (Textos["CausaRechazado"].Value, Textos["CausaRechazadoMotivo"].Value),
+            CausaNoAptitudInbound.PendienteDeSubir => (Textos["EstadoPendienteDeSubir"].Value, null),
+            CausaNoAptitudInbound.SinDocumentoValidado => (Textos["CausaSinDocumento"].Value, null),
+            CausaNoAptitudInbound.Vencido => (Textos["CausaVencido"].Value, fecha),
+            CausaNoAptitudInbound.SinFechaDeVencimiento => (Textos["CausaSinFecha"].Value, null),
+            _ => (Textos["CausaSinAcreditar"].Value, null),
         };
     }
 }
