@@ -230,6 +230,82 @@ public partial class ComunicacionesGen2Tests
         VersionesEnviadas(mediador).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Lo elegido en una conversación no pasa a la siguiente ni espera a que se vuelva a ella, y tampoco avisa de un cambio que nadie
+    /// ha hecho: ni al abrir la otra, ni si el navegador manda tarde una opción de la primera.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Elegir_en_una_conversacion_y_abrir_otra_retira_la_eleccion_sin_avisar(bool llegaTardeOtraEleccion)
+    {
+        var (primera, segunda) = (Conversacion("Primera sin identificar"), Conversacion("Segunda sin identificar"));
+        var detalles = new[] { primera, segunda }.ToDictionary(c => c.Id, DetalleDe);
+        var escenario = new Escenario();
+        escenario.Conversaciones.AddRange([primera, segunda]);
+        var retenida = Retenida();
+        var retener = false;
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery q
+            ? retener && q.Id == segunda.Id ? retenida.Task : Task.FromResult<object?>(detalles[q.Id])
+            : null;
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, primera.Asunto);
+        await ElegirClienteEmpresarialAsync(cut);
+        var elegida = Eleccion(cut)!.Value;
+        elegida.Conversacion.Should().Be(primera.Id);
+        retener = true;
+
+        var apertura = InvocarPrivado(cut, "SeleccionarConversacionAsync", segunda.Id);
+        cut.WaitForState(() => (Guid?)Campo(cut, "_conversacionSeleccionadaId") == segunda.Id);
+        Eleccion(cut).Should().BeNull("se retira al abrir la otra, sin esperar a su detalle");
+        if (llegaTardeOtraEleccion)
+        {
+            await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("ElegirClienteTriage", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(cut.Instance, [elegida.Valor]));
+            Eleccion(cut).Should().BeNull("era de la conversación que ya no está abierta");
+        }
+
+        await cut.InvokeAsync(() => retenida.SetResult(detalles[segunda.Id]));
+        await apertura;
+
+        cut.WaitForAssertion(() => VersionPintada(cut).Should().Be(detalles[segunda.Id].Version));
+        AvisosDeConversacionCambiada().Should().Be(0);
+        Boton(cut, ".bandeja-centro-acciones button", "Asignar").HasAttribute("disabled").Should().BeTrue();
+        await SeleccionarFila(cut, primera.Asunto);
+        cut.WaitForAssertion(() => VersionPintada(cut).Should().Be(elegida.VersionVista));
+        Eleccion(cut).Should().BeNull("volver a la primera empieza sin nada elegido");
+        AvisosDeConversacionCambiada().Should().Be(0);
+        VersionesEnviadas(mediador).Should().BeEmpty();
+    }
+
+    /// <summary>Elegir otro Cliente empresarial con la asignación en vuelo no avisa de un cambio que es el suyo propio.</summary>
+    [Fact]
+    public async Task Una_eleccion_que_llega_con_la_asignacion_en_vuelo_no_avisa_de_un_cambio_ajeno()
+    {
+        var (escenario, guardada, cambiar) = HiloSinClienteEmpresarial();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Sin identificar");
+        await ElegirClienteEmpresarialAsync(cut);
+        var enviada = guardada();
+        var retenida = Retenida();
+        var anterior = escenario.Interceptar;
+        escenario.Interceptar = p => p is AsignarClienteConversacionCommand ? retenida.Task : anterior(p);
+
+        var asignacion = PulsarAsignarAsync(cut);
+        SelectorDeClienteEmpresarial(cut).HasAttribute("disabled").Should().BeTrue();
+        // La opción que salió del navegador antes de que se pintara el selector deshabilitado.
+        await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("ElegirClienteTriage", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [(Eleccion(cut)!.Value with { Cliente = Guid.NewGuid() }).Valor]));
+        cambiar();
+        await cut.InvokeAsync(() => retenida.SetResult(Result.Exito()));
+        await asignacion;
+
+        VersionesEnviadas(mediador).Should().Equal(enviada);
+        Eleccion(cut).Should().BeNull();
+        HayToast(this, "Conversación asignada al Cliente.").Should().BeTrue();
+        AvisosDeConversacionCambiada().Should().Be(0);
+    }
+
     /// <summary>Un fallo que no es de versión no cambia lo que se veía: la elección sigue valiendo y se puede reintentar.</summary>
     [Fact]
     public async Task Un_fallo_que_no_es_de_version_conserva_la_eleccion()

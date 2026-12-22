@@ -3385,7 +3385,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var efecto = await LiberarAccionEnVueloAsync(p => p is AsignarClienteConversacionCommand, Result.Exito(),
             (cut, _, _) =>
             {
-                FijarCampoPrivado(cut, "_eleccionDeCliente", new EleccionClienteEmpresarial(ClienteEbroId, VersionPintada(cut)));
+                FijarCampoPrivado(cut, "_eleccionDeCliente", EleccionClienteEmpresarial.Leer(ValorDeLaOpcionPintada(cut)));
                 return InvocarPrivado(cut, "AsignarClienteTriageAsync");
             }, cambiaApertura);
 

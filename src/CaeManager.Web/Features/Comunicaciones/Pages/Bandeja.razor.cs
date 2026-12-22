@@ -341,8 +341,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool _cambiandoEstado;
 
     private EleccionClienteEmpresarial? _eleccionDeCliente;
-    private EleccionClienteEmpresarial? _eleccionEnVuelo;
-    private bool AsignandoCliente => _eleccionEnVuelo is not null;
+    private bool _asignandoCliente;
 
     // --- Actualizar documentación desde adjunto (§ 12.7) ---
     private bool _modalActualizarDocumentoVisible;
@@ -2653,11 +2652,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private void RetirarEleccionDeOtraVersion()
     {
-        if (_eleccionDeCliente is not { } eleccion || eleccion.VersionVista == _detalle?.Version) return;
+        if (_eleccionDeCliente is not { } eleccion) return;
+        var esDeLaAbierta = eleccion.Conversacion == _conversacionSeleccionadaId;
+        if (esDeLaAbierta && eleccion.VersionVista == _detalle?.Version) return;
 
         _eleccionDeCliente = null;
-        // De la que se está asignando avisa su propio resultado: el cambio de versión puede ser el suyo.
-        if (eleccion != _eleccionEnVuelo) AvisarDeConversacionCambiadaAlAsignar();
+        // Lo elegido en una conversación que se abandonó no dice nada de la abierta. Con una asignación en vuelo avisa su propio
+        // resultado: el cambio de versión puede ser el suyo.
+        if (esDeLaAbierta && !_asignandoCliente) AvisarDeConversacionCambiadaAlAsignar();
     }
 
     private void AvisarDeConversacionCambiadaAlAsignar() =>
@@ -2665,7 +2667,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private async Task AsignarClienteTriageAsync()
     {
-        if (AsignandoCliente || _detalle?.Id != _conversacionSeleccionadaId) return;
+        if (_asignandoCliente || _detalle?.Id != _conversacionSeleccionadaId) return;
         // «Asignar» solo se puede pulsar con una elección: si al llegar el clic ya no está, se retiró entretanto.
         if (_detalle is not { } detalle || _eleccionDeCliente is not { } eleccion)
         {
@@ -2673,7 +2675,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             return;
         }
 
-        _eleccionEnVuelo = eleccion;
+        _asignandoCliente = true;
         var vigencia = CapturarVigencia();
         try
         {
@@ -2698,7 +2700,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         finally
         {
-            _eleccionEnVuelo = null;
+            _asignandoCliente = false;
         }
     }
 

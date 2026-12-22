@@ -495,7 +495,7 @@
                                       OnVolver="VolverABandejaAsync" OnCopiarEnlace="CopiarEnlaceAsync"
                                       SiguienteDeshabilitado="SiguienteNoDisponible" OnSiguiente="SiguienteConversacionAsync"
                                       ClientesSelector="_clientesSelector" ClienteTriage="@(_eleccionDeCliente?.Valor ?? string.Empty)" ClienteTriageChanged="ElegirClienteTriage"
-                                      AsignandoCliente="AsignandoCliente" OnAsignarCliente="AsignarClienteTriageAsync"
+                                      AsignandoCliente="_asignandoCliente" OnAsignarCliente="AsignarClienteTriageAsync"
                                       Ejecutivos="_ejecutivosDisponibles" EjecutivoSeleccionado="@_ejecutivoSeleccionado"
                                       CambiandoEjecutivo="_cambiandoEjecutivo" OnCambiarEjecutivo="CambiarEjecutivoAsync"
                                       IntentosCambioEstado="_intentosCambioEstado" CambiandoEstado="_cambiandoEstado"

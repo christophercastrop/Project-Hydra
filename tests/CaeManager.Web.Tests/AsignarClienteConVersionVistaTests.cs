@@ -8,6 +8,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
@@ -144,6 +145,44 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         (await GuardadaAsync(id)).ClienteId.Should().Be(vistaLaDeAhora ? _clienteEmpresarialEnCartera : null);
     }
 
+    /// <summary>
+    /// Dos circuitos asignan a la vez un WhatsApp cuyo teléfono aún no tiene contacto. EF inserta el contacto antes de comparar la
+    /// versión de la conversación, así que al segundo lo para el índice único del teléfono. Si era la misma conversación, responde
+    /// el conflicto; si era otra con el mismo teléfono, nada de lo que se vio ha cambiado y la asignación prospera.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_telefono_registrado_a_la_vez_solo_hay_conflicto_si_cambio_esta_conversacion(bool enLaMisma)
+    {
+        await CrearIndiceDelTelefonoAsync();
+        var id = await SembrarSinClienteEmpresarialAsync(CanalConversacion.WhatsApp);
+        var laOtra = enLaMisma ? id : await SembrarSinClienteEmpresarialAsync(CanalConversacion.WhatsApp);
+        var otroCliente = Guid.NewGuid();
+        var alcance = Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera, otroCliente });
+        var version = (await GuardadaAsync(id)).Version;
+        var versionDeLaOtra = (await GuardadaAsync(laOtra)).Version;
+        var aLaVez = new AntesDeGuardar(async () =>
+        {
+            await using var otro = CrearContexto(_tenant);
+            (await AsignarAsync(otro, laOtra, versionDeLaOtra, alcance, otroCliente)).EsExitoso.Should().BeTrue();
+        });
+        var choque = new UnicidadComoPostgreSql();
+        await using var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [aLaVez, choque], []);
+
+        var resultado = await AsignarAsync(circuito, id, version, alcance);
+
+        choque.Veces.Should().Be(1, "la prueba necesita que lo pare el índice y no la versión");
+        resultado.EsExitoso.Should().Be(!enLaMisma);
+        if (enLaMisma) resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        var queda = enLaMisma ? otroCliente : _clienteEmpresarialEnCartera;
+        (await GuardadaAsync(id)).ClienteId.Should().Be(queda);
+        (await GuardadaAsync(laOtra)).ClienteId.Should().Be(otroCliente);
+        circuito.ChangeTracker.HasChanges().Should().BeFalse("lo rechazado no puede esperar al siguiente guardado del circuito");
+        await using var contexto = CrearContexto(_tenant);
+        (await contexto.ContactosWhatsApp.AsNoTracking().ToListAsync()).Should().ContainSingle().Which.ClienteId.Should().Be(queda);
+    }
+
     /// <summary>La versión no es autoridad: quien no alcanza la conversación no la asigna aunque acierte con la versión guardada.</summary>
     [Theory]
     [InlineData(false)]
@@ -161,9 +200,22 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         (await GuardadaAsync(id)).ClienteId.Should().Be(otro);
     }
 
-    private Task<Domain.Common.Result> AsignarAsync(CaeManagerDbContext circuito, Guid id, Guid version, IAlcanceDatosService? alcance = null) =>
+    private Task<Domain.Common.Result> AsignarAsync(
+        CaeManagerDbContext circuito, Guid id, Guid version, IAlcanceDatosService? alcance = null, Guid? clienteEmpresarialId = null) =>
         EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(
-            new AsignarClienteConversacionCommand(id, _clienteEmpresarialEnCartera, version), circuito, alcance ?? Cartera);
+            new AsignarClienteConversacionCommand(id, clienteEmpresarialId ?? _clienteEmpresarialEnCartera, version), circuito, alcance ?? Cartera);
+
+    /// <summary>La base de estas pruebas no crea índices. Se busca por su nombre en el modelo: es el que reconoce el Command.</summary>
+    private async Task CrearIndiceDelTelefonoAsync()
+    {
+        await using var contexto = CrearContexto(_tenant);
+        var guion = contexto.Database.GenerateCreateScript();
+        var inicio = guion.IndexOf($"CREATE UNIQUE INDEX \"{AsignarClienteConversacionCommandHandler.IndiceTelefonoUnico}\"", StringComparison.Ordinal);
+        inicio.Should().BeGreaterThanOrEqualTo(0, "el Command reconoce el choque por el nombre del índice");
+        await using var orden = contexto.Database.GetDbConnection().CreateCommand();
+        orden.CommandText = guion[inicio..(guion.IndexOf(';', inicio) + 1)];
+        await orden.ExecuteNonQueryAsync();
+    }
 
     private Task<Guid> SembrarSinClienteEmpresarialAsync(CanalConversacion canal = CanalConversacion.Correo) => SembrarAsync(null, canal);
 
@@ -223,6 +275,32 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
     private sealed class SinSanear : ISanitizadorHtmlService
     {
         public string Sanear(string? html) => html ?? string.Empty;
+    }
+
+    /// <summary>SQLite no da el código de estado ni el nombre del índice: se lanza lo que lanzaría Npgsql con el mismo choque.</summary>
+    private sealed class UnicidadComoPostgreSql : DbCommandInterceptor
+    {
+        private const int RestriccionUnica = 2067;
+
+        public int Veces { get; private set; }
+
+        public override Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Exception is not SqliteException { SqliteExtendedErrorCode: RestriccionUnica } choque
+                || !choque.Message.Contains("ContactosWhatsApp.Telefono", StringComparison.Ordinal))
+                return Task.CompletedTask;
+
+            Veces++;
+            throw new ViolacionDeUnicidad(choque);
+        }
+
+        private sealed class ViolacionDeUnicidad : DbException
+        {
+            public ViolacionDeUnicidad(Exception causa) : base("duplicate key value violates unique constraint", causa) =>
+                Data["ConstraintName"] = AsignarClienteConversacionCommandHandler.IndiceTelefonoUnico;
+
+            public override string SqlState => "23505";
+        }
     }
 
     /// <summary>Ejecuta algo una vez, cuando el Command ya decidió y va a guardar.</summary>

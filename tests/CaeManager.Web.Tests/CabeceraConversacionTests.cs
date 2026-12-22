@@ -149,7 +149,7 @@ public class CabeceraConversacionTests : BunitContext
         var pintado = Detalle(null, razonSocial: null);
         var cut = Render(pintado, mas: ps => ps
             .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")])
-            .Add(p => p.ClienteTriage, new EleccionClienteEmpresarial(ClienteId, pintado.Version).Valor)
+            .Add(p => p.ClienteTriage, new EleccionClienteEmpresarial(pintado.Id, pintado.Version, ClienteId).Valor)
             .Add(p => p.OnAsignarCliente, EventCallback.Factory.Create(this, () => pulsaciones++)));
 
         await cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim() == "Asignar").ClickAsync(new());
@@ -166,16 +166,16 @@ public class CabeceraConversacionTests : BunitContext
 
         cut.FindAll(".bandeja-centro-acciones select")[0].QuerySelectorAll("option")
             .Select(o => EleccionClienteEmpresarial.Leer(o.GetAttribute("value")))
-            .Should().Equal(null, new EleccionClienteEmpresarial(ClienteId, pintado.Version));
+            .Should().Equal(null, new EleccionClienteEmpresarial(pintado.Id, pintado.Version, ClienteId));
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("5b1c2d4e-0000-4000-8000-000000000001")]
-    [InlineData("5b1c2d4e-0000-4000-8000-000000000001:")]
-    [InlineData(":5b1c2d4e-0000-4000-8000-000000000001")]
-    public void Un_valor_sin_las_dos_partes_no_es_una_eleccion(string? valor) =>
+    [InlineData("5b1c2d4e-0000-4000-8000-000000000001:5b1c2d4e-0000-4000-8000-000000000001")]
+    [InlineData("::5b1c2d4e-0000-4000-8000-000000000001")]
+    public void Un_valor_al_que_le_falta_una_parte_no_es_una_eleccion(string? valor) =>
         EleccionClienteEmpresarial.Leer(valor).Should().BeNull();
 
     [Fact]
@@ -206,6 +206,7 @@ public class CabeceraConversacionTests : BunitContext
             .Add(p => p.AsignandoCliente, true));
 
         cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim().StartsWith("Asignar")).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll(".bandeja-centro-acciones select")[0].HasAttribute("disabled").Should().BeTrue("elegir otro mientras se envía no cambia lo enviado");
     }
 
     [Fact]

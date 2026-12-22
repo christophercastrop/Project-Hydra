@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Empresas;
@@ -5,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 
@@ -32,10 +34,36 @@ public class AsignarClienteConversacionCommandValidator : AbstractValidator<Asig
 
 public class AsignarClienteConversacionCommandHandler(
     IConversacionRepository conversacionRepositorio, IEmpresaRepository empresaRepositorio,
-    IContactoWhatsAppRepository contactoRepositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IContactoWhatsAppRepository contactoRepositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<AsignarClienteConversacionCommand, Result>
 {
+    /// <summary>El índice único por Tenant y teléfono: un teléfono se resuelve contra un solo Cliente empresarial.</summary>
+    public const string IndiceTelefonoUnico = "IX_ContactosWhatsApp_TenantId_Telefono";
+
     public async Task<Result> Handle(AsignarClienteConversacionCommand request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await AsignarAsync(request, cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (EsTelefonoRegistradoALaVez(excepcion))
+        {
+            // El contacto se inserta antes de que se compare la versión de la conversación, así que este choque no dice cuál de
+            // los dos casos es: otra persona asignó esta misma conversación, u otra con el mismo teléfono. Se deshizo todo; se
+            // decide otra vez con el contacto ya guardado: en el primero la versión vista ya no es la de ahora y responde el
+            // conflicto, y en el segundo nada de lo que se vio ha cambiado y la asignación sigue.
+            descarteCambios.DescartarCambiosPendientes();
+        }
+
+        return await AsignarAsync(request, cancellationToken);
+    }
+
+    // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests), que deja el índice en Data.
+    private static bool EsTelefonoRegistradoALaVez(DbUpdateException excepcion) =>
+        excepcion.InnerException is DbException { SqlState: "23505" } causa && causa.Data["ConstraintName"] is IndiceTelefonoUnico;
+
+    private async Task<Result> AsignarAsync(AsignarClienteConversacionCommand request, CancellationToken cancellationToken)
     {
         var cliente = await empresaRepositorio.ObtenerPorIdAsync(request.ClienteId, cancellationToken);
         // Mismo mensaje que "no existe" a propósito (ver
