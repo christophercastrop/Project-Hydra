@@ -137,8 +137,7 @@ public class PaqueteDocumentalVisitaService(
         var guardada = await conversacionRepositorio.ObtenerAnclaGuardadaAsync(destino.ConversacionId, cancellationToken);
         if (guardada is null)
             return "no existe";
-        if (guardada.Absorbida || !await comunicacionesContext.Mensajes.AnyAsync(
-                m => m.Id == destino.MensajeOrigenId && m.ConversacionId == destino.ConversacionId, cancellationToken))
+        if (guardada.Absorbida)
             return "se vinculó a otra";
         if (!await alcanceDatos.ConversacionVisibleAsync(
                 guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken))
@@ -162,7 +161,7 @@ public class PaqueteDocumentalVisitaService(
         if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
             return (null, rechazo);
 
-        return DestinoPaqueteVisita.De(conversacion, destino.MensajeOrigenId) == destino ? (conversacion, string.Empty) : (null, CambioDeDestino);
+        return (conversacion, string.Empty);
     }
 
     private void AvisarSinAdjuntar(Guid visitaId, Guid conversacionId, string motivo) =>
