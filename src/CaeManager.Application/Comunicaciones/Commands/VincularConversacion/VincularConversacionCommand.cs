@@ -20,8 +20,10 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// circuito (<c>AlcanceDeMensajesDeConversacion.CargarParaModificarAsync</c>). El
 /// Command no lleva la <c>Version</c> que se vio en pantalla. Entre esa
 /// comprobación y el guardado, el token frena cualquier cambio ajeno en una de las
-/// dos: <see cref="Conversacion.AbsorberMensajesDe"/> renueva la versión de ambas
-/// aunque sus filas no cambien.
+/// dos: <see cref="Conversacion.AbsorberMensajesDe"/> renueva siempre la versión del
+/// origen, y la del destino se compara aunque su fila no cambie. Sin otro cambio en
+/// ella no se renueva, para no impedir que se registre una respuesta del destino que
+/// el proveedor ya aceptó.
 ///
 /// El riesgo de doble clic es bajo: <see cref="Conversacion.AbsorberMensajesDe"/> mueve
 /// la colección de Mensajes de origen, así que una segunda llamada desde el mismo
@@ -56,7 +58,12 @@ public class VincularConversacionCommandHandler(
             Error.Crear("Conversacion.NoEncontrada", "No encontramos la conversación de origen."), cancellationToken);
         if (cargaOrigen.EsFallido)
             return Result.Fallo(cargaOrigen.Error);
-        var origen = cargaOrigen.Valor;
+
+        // Recibir mensajes antiguos no renueva la versión del destino: la copia del circuito puede ser de esta versión y no
+        // tener los que otra persona le vinculó. Sin releerla, esos mensajes se quedarían en el origen ya Cerrado.
+        var origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);
+        if (origen is null || origen.Version != cargaOrigen.Valor.Version)
+            return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
         // Solo WhatsApp origina esta vinculación en la práctica (§ 13.2): un
         // hilo de correo ya llega asociado a su Cliente desde el enrutamiento
@@ -72,7 +79,12 @@ public class VincularConversacionCommandHandler(
         // entre la lectura y la confirmación. Y alcance propio del destino
         // (auditoría módulo 6): compartir Cliente no basta si el destino
         // cuelga de un buzón personal de otro gestor.
+        // Va antes que la carga: su conflicto o sus cambios sin guardar dirían que ese destino existe.
         var destinoNoEncontrado = Error.Crear("Conversacion.DestinoNoEncontrado", "No encontramos la conversación de destino.");
+        var destinoGuardado = await alcanceDatos.ObtenerAnclaVisibleAsync(repositorio, request.ConversacionDestinoId, cancellationToken);
+        if (destinoGuardado?.ClienteEmpresarialId != clienteId)
+            return Result.Fallo(destinoNoEncontrado);
+
         var cargaDestino = await alcanceDatos.CargarParaModificarAsync(
             repositorio, request.ConversacionDestinoId, destinoNoEncontrado, cancellationToken);
         if (cargaDestino.EsFallido)
@@ -94,6 +106,7 @@ public class VincularConversacionCommandHandler(
         }
 
         destino.AbsorberMensajesDe(origen);
+        repositorio.ExigirMismaVersionAlGuardar(destino);
 
         eventoRepositorio.Agregar(new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow));
 

@@ -44,7 +44,7 @@ public class AbsorberMensajesDeTests
 
     /// <summary>Con el origen ya Cerrado y un mensaje más antiguo que los del destino, ninguna de las dos cambia ningún otro dato.</summary>
     [Fact]
-    public void AbsorberMensajesDe_renueva_la_version_de_las_dos_aunque_no_cambie_nada_mas_en_ellas()
+    public void AbsorberMensajesDe_renueva_la_version_del_origen_aunque_no_cambie_nada_mas_y_no_la_del_destino()
     {
         var destino = new Conversacion("Consulta sobre visita", Guid.NewGuid());
         destino.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@empresa.test", "Correo original");
@@ -56,7 +56,7 @@ public class AbsorberMensajesDeTests
 
         destino.AbsorberMensajesDe(origen);
 
-        destino.Version.Should().NotBe(versionDestino);
+        destino.Version.Should().Be(versionDestino, "renovarla haría chocar el registro de una respuesta ya enviada");
         origen.Version.Should().NotBe(versionOrigen);
     }
 

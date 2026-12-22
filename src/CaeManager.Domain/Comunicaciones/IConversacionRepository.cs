@@ -33,8 +33,14 @@ public interface IConversacionRepository
     bool TieneCambiosPendientes(Guid id);
 
     /// <summary>
+    /// Si este contexto tiene algo sin guardar, sea de esta conversación o no. Lo pregunta el Command que va a guardar antes
+    /// de cambiar nada: su guardado confirmaría también lo ajeno, y su conflicto lo descartaría.
+    /// </summary>
+    bool HayCambiosPendientes();
+
+    /// <summary>
     /// El guardado siguiente falla por concurrencia si otra persona guardó la conversación después de cargarla, aunque lo
-    /// que se guarde esté en otra tabla. No renueva la <c>Version</c>: quien la tenga cargada para registrar un mensaje que
+    /// que se guarde esté en otra tabla. No renueva la <c>Version</c>, salvo que el guardado cambie también otro dato de su fila: quien la tenga cargada para registrar un mensaje que
     /// ya ha salido no choca con este guardado.
     /// </summary>
     void ExigirMismaVersionAlGuardar(Conversacion conversacion);

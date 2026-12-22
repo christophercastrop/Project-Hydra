@@ -28,7 +28,8 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
     private static readonly string[] Tablas =
     [
         "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion", "CambiosEstadoConversacion",
-        "RespuestasSugeridas", "IntencionesConversacion", "PropuestasRecordatorioConversacion", "EventosConversacion", "ContactosWhatsApp"
+        "RespuestasSugeridas", "IntencionesConversacion", "PropuestasRecordatorioConversacion", "EventosConversacion", "ContactosWhatsApp",
+        "AcreditacionesDocumentoPlataforma"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.
@@ -116,9 +117,14 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
 
     protected CaeManagerDbContext CrearContexto(Guid tenantId) => CrearContexto(new TenantActualAmbiental { TenantId = tenantId });
 
-    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant) => new(
+    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant) => CrearContexto(tenant, [], []);
+
+    /// <summary>Con interceptores propios de la prueba delante y detrás de los del guardado.</summary>
+    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant, IInterceptor[] delante, IInterceptor[] detras) => new(
         new DbContextOptionsBuilder<CaeManagerDbContext>().UseSqlite(_conexion)
-            .AddInterceptors(new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor(), new SoloLecturaSinServidor()).Options,
+            .AddInterceptors(
+                [.. delante, new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor(), new SoloLecturaSinServidor(), .. detras])
+            .Options,
         new EphemeralDataProtectionProvider(), tenant);
 
     /// <summary>La instantánea se declara de solo lectura con una orden que SQLite no tiene; la transacción sí se abre.</summary>

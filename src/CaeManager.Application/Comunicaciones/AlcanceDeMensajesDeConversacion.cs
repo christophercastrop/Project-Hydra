@@ -53,7 +53,7 @@ public static class AlcanceDeMensajesDeConversacion
     /// <summary>El mismo código que <see cref="PuertaEnvioConversacion.CambiosSinGuardar"/>, sin hablar de un mensaje que aquí no hay.</summary>
     private static readonly Error CambiosSinGuardar = Error.Crear(
         PuertaEnvioConversacion.CambiosSinGuardar.Codigo,
-        "Esta conversación tiene cambios sin guardar y no se ha hecho nada. Recarga la página y vuelve a intentarlo.");
+        "Hay cambios sin guardar y no se ha hecho nada. Recarga la página y vuelve a intentarlo.");
 
     /// <summary>
     /// La conversación que un Command va a modificar: visible con lo guardado (si no, <paramref name="noEncontrada"/>) y
@@ -63,13 +63,13 @@ public static class AlcanceDeMensajesDeConversacion
     /// Si la que tenía el circuito es de otra versión, responde el conflicto de concurrencia, el mismo que daría el token
     /// <c>Version</c> al guardar, y no espera a ese token porque solo se compara si la fila cambia. La copia antigua se
     /// suelta para que el reintento parta de lo guardado. Desde la lectura del ancla hasta el guardado, un cambio de otra
-    /// persona lo frena el token, siempre que el Command modifique la conversación: si solo escribe en otra tabla, su método
-    /// de dominio renueva la versión (<see cref="Conversacion.AbsorberMensajesDe"/>).
+    /// persona lo frena el token, siempre que el Command modifique la conversación: si puede escribir solo en otra tabla, pide
+    /// la comparación con <see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>.
     /// </para>
     ///
     /// <para>
-    /// Con cambios del circuito sin guardar en la conversación no se sigue: el guardado del Command los volcaría sin que
-    /// nadie lo hubiera decidido, y releerla los perdería.
+    /// Con cambios del circuito sin guardar, en esta conversación o en cualquier otra cosa, no se sigue: el guardado del
+    /// Command los volcaría sin que nadie lo hubiera decidido, y releer o un conflicto los perdería.
     /// </para>
     /// </summary>
     internal static async Task<Result<Conversacion>> CargarParaModificarAsync(
@@ -81,7 +81,7 @@ public static class AlcanceDeMensajesDeConversacion
         var guardada = await alcance.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
         if (guardada is null)
             return Result.Fallo<Conversacion>(noEncontrada);
-        if (conversaciones.TieneCambiosPendientes(conversacionId))
+        if (conversaciones.HayCambiosPendientes())
             return Result.Fallo<Conversacion>(CambiosSinGuardar);
 
         var conversacion = await conversaciones.ObtenerPorIdAsync(conversacionId, cancellationToken);
@@ -106,7 +106,7 @@ public static class AlcanceDeMensajesDeConversacion
         var guardada = await alcance.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
         if (guardada is null)
             return Result.Fallo<Conversacion>(noEncontrada);
-        if (conversaciones.TieneCambiosPendientes(conversacionId))
+        if (conversaciones.HayCambiosPendientes())
             return Result.Fallo<Conversacion>(CambiosSinGuardar);
 
         var conversacion = await conversaciones.ObtenerActualPorIdAsync(conversacionId, cancellationToken);

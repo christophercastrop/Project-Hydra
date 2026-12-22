@@ -63,7 +63,7 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
 
             // Se pidió comparar la versión sin renovarla. Tiene que pedirse: marcar Version como modificada, sin más,
             // la renueva (así lo usa CatalogoIncorporacionCartera para que choquen dos decisiones sobre la misma cartera).
-            if (soloComparar?.Contains(entrada.Entity) == true
+            if (soloComparar?.Contains(entrada.Entity) == true && version.IsModified
                 && Equals(antes, version.OriginalValue) && entrada.Properties.Count(p => p.IsModified) == 1)
                 continue;
 
@@ -80,8 +80,5 @@ public class ConcurrenciaOptimistaInterceptor : SaveChangesInterceptor
             if (entrada.Entity is IPropagaVersionDeEdicion raiz && antes is Guid provisional && !Equals(antes, version.OriginalValue))
                 raiz.SincronizarVersionDeEdicion(provisional);
         }
-
-        // Vale para un guardado, salga bien o mal.
-        soloComparar?.Clear();
     }
 }

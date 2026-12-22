@@ -828,29 +828,37 @@ public partial class CaeManagerDbContext(
         // Las auditorías que el llamador agregó a mano antes de guardar: un reintento las conserva. Las que el
         // interceptor construye en cada intento se descartan y se vuelven a construir.
         HashSet<RegistroAuditoria>? auditoriasDelLlamador = null;
-        for (var intento = 1; ; intento++)
+        try
         {
-            if (intento == 1)
-                auditoriasDelLlamador = AuditoriasPendientesSinDetectarCambios();
-            try
+            for (var intento = 1; ; intento++)
             {
-                return await GuardarTraduciendoAsync(acceptAllChangesOnSuccess, cancellationToken);
+                if (intento == 1)
+                    auditoriasDelLlamador = AuditoriasPendientesSinDetectarCambios();
+                try
+                {
+                    return await GuardarTraduciendoAsync(acceptAllChangesOnSuccess, cancellationToken);
+                }
+                catch (DbUpdateException ex) when (intento <= MaximoReintentosParAcreditacionYaExistente
+                                                   && EsParDeAcreditacionYaExistente(ex))
+                {
+                    // Otra operación simultánea guardó el mismo par (Documento, acceso de plataforma) entre la lectura de la
+                    // regla de alta y este guardado: el par ya existe, que es lo que el alta quería. Se quitan del guardado
+                    // las acreditaciones que ya están en la base y se repite con el resto; el alta no falla por eso.
+                    if (!await DescartarAcreditacionesYaExistentesAsync(auditoriasDelLlamador!, cancellationToken))
+                        throw;
+                }
             }
-            catch (DbUpdateException ex) when (intento <= MaximoReintentosParAcreditacionYaExistente
-                                               && EsParDeAcreditacionYaExistente(ex))
-            {
-                // Otra operación simultánea guardó el mismo par (Documento, acceso de plataforma) entre la lectura de la
-                // regla de alta y este guardado: el par ya existe, que es lo que el alta quería. Se quitan del guardado
-                // las acreditaciones que ya están en la base y se repite con el resto; el alta no falla por eso.
-                if (!await DescartarAcreditacionesYaExistentesAsync(auditoriasDelLlamador!, cancellationToken))
-                    throw;
-            }
+        }
+        finally
+        {
+            VersionesQueSoloSeComparan.Clear();
         }
     }
 
     /// <summary>
-    /// Entidades cuya versión compara el próximo guardado sin renovarla, porque nada de ellas cambia. La petición la consume
+    /// Entidades cuya versión compara el próximo guardado sin renovarla, porque nada de ellas cambia. La petición la lee
     /// <see cref="Interceptors.ConcurrenciaOptimistaInterceptor"/>; marcar <c>Version</c> como modificada, sin más, la renueva.
+    /// Vale para un guardado, con todos sus reintentos, y se vacía al terminar, salga bien o mal.
     /// </summary>
     internal HashSet<object> VersionesQueSoloSeComparan { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -1159,6 +1167,10 @@ public partial class CaeManagerDbContext(
         {
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw;
+        }
+        finally
+        {
+            VersionesQueSoloSeComparan.Clear();
         }
     }
 
