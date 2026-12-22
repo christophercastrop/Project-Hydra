@@ -67,7 +67,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
                 ObtenerProveedoresPlataformaCaeQuery => (IReadOnlyList<ProveedorPlataformaCaeListaDto>)Catalogo,
                 EditarCanalGestionCommand => Result.Exito(),
                 CrearCanalGestionCommand => Result.Exito(Guid.NewGuid()),
-                _ =>throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
+                _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
             return Task.FromResult((TResponse)valor!);
         }
