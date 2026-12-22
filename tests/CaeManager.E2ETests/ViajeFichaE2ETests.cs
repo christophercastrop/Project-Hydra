@@ -7,13 +7,16 @@ namespace CaeManager.E2ETests;
 /// <summary>Lo que comparten las dos clases: anotar qué se anima, sin tocar el módulo.</summary>
 internal static class ViajeFicha
 {
-    /// <summary>Deja en <c>window.viajes</c> lo que viaja («nombre», «estado», «::before», «superficie») y sus milisegundos.</summary>
+    /// <summary>
+    /// Deja en <c>window.viajes</c> lo que viaja («nombre», «estado», «::before», «superficie») y sus milisegundos. Las
+    /// demás filas del listado también son superficies, pero solo aparecen con un fundido de opacidad: no cuentan.
+    /// </summary>
     public const string Anotar = """
         window.viajes = [];
         const animar = Element.prototype.animate;
         Element.prototype.animate = function (fotogramas, opciones) {
             const que = opciones.pseudoElement ?? this.dataset.viaja ?? (this.dataset.viaje ? 'superficie' : null);
-            if (que) window.viajes.push(que + ' ' + opciones.duration);
+            if (que && !('opacity' in fotogramas[0])) window.viajes.push(que + ' ' + opciones.duration);
             return animar.call(this, fotogramas, opciones);
         };
         """;
