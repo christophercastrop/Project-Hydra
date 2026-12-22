@@ -20,9 +20,12 @@ namespace CaeManager.Infrastructure.Integraciones;
 public class WhatsAppCloudApiClient(
     HttpClient httpClient,
     IOptions<WhatsAppCloudApiOptions> opciones,
-    ILogger<WhatsAppCloudApiClient> logger) : IWhatsAppCloudApiClient
+    ILogger<WhatsAppCloudApiClient> logger,
+    TimeProvider? reloj = null) : IWhatsAppCloudApiClient
 {
     private const string BaseGraphMeta = "https://graph.facebook.com";
+
+    private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
 
     /// <summary>
     /// Meta no respondió dentro del plazo. En un envío el resultado es incierto, así que el texto no invita a
@@ -239,7 +242,7 @@ public class WhatsAppCloudApiClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(peticion, _reloj, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
             {
                 var (codigo, subcodigo, tipo, idTraza) = await DiagnosticoErrorMetaAsync(respuesta.Content, cancellationToken);
@@ -321,7 +324,7 @@ public class WhatsAppCloudApiClient(
                 HttpMethod.Get, $"{BaseGraphMeta}/{opciones.Value.VersionApi}/{mediaId}");
             peticionMeta.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenAcceso);
 
-            using var respuestaMeta = await httpClient.SendAsync(peticionMeta, cancellationToken);
+            using var respuestaMeta = await httpClient.EnviarConPlazoDeCuerpoAsync(peticionMeta, _reloj, cancellationToken);
             if (!respuestaMeta.IsSuccessStatusCode)
                 return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
                     "Integraciones.WhatsApp.ErrorMedia", "No pudimos localizar el archivo adjunto en Meta."));
@@ -350,8 +353,8 @@ public class WhatsAppCloudApiClient(
             using var peticionBinario = new HttpRequestMessage(HttpMethod.Get, urlEfimera);
             peticionBinario.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenAcceso);
 
-            using var respuestaBinario = await httpClient.SendAsync(
-                peticionBinario, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var respuestaBinario = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticionBinario, _reloj, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
             if ((int)respuestaBinario.StatusCode is >= 300 and < 400)
             {
                 // Redirección no seguida (ver CrearManejadorSinRedirecciones): el
@@ -372,23 +375,14 @@ public class WhatsAppCloudApiClient(
             // dato declarado por Meta, no una garantía sobre los bytes reales
             // — se vuelve a acotar mientras se copia, en vez de confiar solo
             // en el metadato (auditoría módulo 6).
-            await using var flujoBinario = await respuestaBinario.Content.ReadAsStreamAsync(cancellationToken);
-            using var destino = new MemoryStream();
-            var lote = new byte[81920];
-            int leidos;
-            while ((leidos = await flujoBinario.ReadAsync(lote, cancellationToken)) > 0)
-            {
-                if (destino.Length + leidos > LimitesMediaWhatsApp.TamanoMaximoBytes)
-                {
-                    return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
-                        "Integraciones.WhatsApp.MediaDemasiadoGrande", "El adjunto supera el tamaño máximo admitido."));
-                }
-
-                destino.Write(lote, 0, leidos);
-            }
+            var contenido = await respuestaBinario.Content.LeerAdjuntoAsync(
+                LimitesMediaWhatsApp.TamanoMaximoBytes, _reloj, cancellationToken);
+            if (contenido is null)
+                return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
+                    "Integraciones.WhatsApp.MediaDemasiadoGrande", "El adjunto supera el tamaño máximo admitido."));
 
             return Result.Exito(new MediaDescargadoWhatsAppDto(
-                destino.ToArray(), tipoContenido ?? "application/octet-stream"));
+                contenido, tipoContenido ?? "application/octet-stream"));
         }
         catch (HttpRequestException ex)
         {
