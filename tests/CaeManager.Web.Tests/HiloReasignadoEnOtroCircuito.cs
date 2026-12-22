@@ -118,7 +118,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
 
     protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant) => new(
         new DbContextOptionsBuilder<CaeManagerDbContext>().UseSqlite(_conexion)
-            .AddInterceptors(new TenantSelladoInterceptor(tenant), new SoloLecturaSinServidor()).Options,
+            .AddInterceptors(new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor(), new SoloLecturaSinServidor()).Options,
         new EphemeralDataProtectionProvider(), tenant);
 
     /// <summary>La instantánea se declara de solo lectura con una orden que SQLite no tiene; la transacción sí se abre.</summary>

@@ -86,6 +86,24 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         (await comprobacion.RespuestasSugeridas.SingleAsync(r => r.Id == resultado.Valor)).Estado.Should().Be(EstadoRespuestaSugerida.Propuesta);
     }
 
+    /// <summary>
+    /// Por qué no basta el token <c>Version</c>: frena el UPDATE de una entidad de antes de la reasignación, pero si el
+    /// Command no cambia nada en esa fila no hay UPDATE, no se compara y el guardado termina bien.
+    /// </summary>
+    [Fact]
+    public async Task El_token_Version_solo_frena_la_entidad_antigua_si_su_fila_cambia()
+    {
+        await using var circuito = await CircuitoConElHiloAbiertoAsync();
+        await ReasignarDesdeOtroCircuitoAsync(Guid.NewGuid());
+        var antigua = circuito.Conversaciones.Local.Single();
+
+        antigua.AsignarCliente(_clienteEmpresarialEnCartera);
+        (await circuito.SaveChangesAsync()).Should().Be(0, "ya era su Cliente empresarial: no hay UPDATE que comparar");
+
+        antigua.AsignarCliente(Guid.NewGuid());
+        await circuito.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+    }
+
     private static Task<Result<Guid>> GenerarAsync(
         CaeManagerDbContext circuito, IAlcanceDatosService alcance, IInvalidadorAlcance invalidador, Func<Task> alRedactar) =>
         new GenerarRespuestaSugeridaCommandHandler(
