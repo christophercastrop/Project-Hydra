@@ -115,7 +115,7 @@ public class IdentificadoresDeEntidadUuidV7Tests
         ["src/CaeManager.Domain/Tenants/EncargoAdministracion.cs"] = 1,
         ["src/CaeManager.Domain/VigilanciaNormativa/AvisoRevisionNormativa.cs"] = 1,
         ["src/CaeManager.Infrastructure/Persistence/Interceptors/ConcurrenciaOptimistaInterceptor.cs"] = 1,
-        ["src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.BloqueoDelTitular.cs"] = 1, // Version de Conversacion: renovada con sentencia directa al bloquear al titular.
+        ["src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.BloqueoDelTitular.cs"] = 2, // Version de Conversacion: renovada con sentencia directa al bloquearla, por su titular o por su Id.
         ["src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.FechaUltimoMensaje.cs"] = 1, // Version de Conversacion: la sentencia directa no pasa por ese interceptor.
         // Id de la operación de importación (marca de idempotencia de un plan analizado; no es el Id de ninguna entidad de negocio).
         ["src/CaeManager.Infrastructure/Importacion/ClosedXmlImportacionParser.cs"] = 1,
