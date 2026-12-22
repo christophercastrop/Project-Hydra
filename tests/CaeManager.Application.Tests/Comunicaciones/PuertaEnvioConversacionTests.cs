@@ -219,6 +219,115 @@ public class PuertaEnvioConversacionTests
             "guardar sobre la versión desfasada chocaría con el token de concurrencia después de haber enviado");
     }
 
+    /// <summary>En la lectura <paramref name="lectura"/> del ancla, otra persona ya ha guardado <paramref name="guardada"/>.</summary>
+    private void OtraPersonaGuardaEnLaLectura(int lectura, Conversacion abierta, Conversacion guardada) =>
+        _conversaciones.AlLeerAncla = n =>
+        {
+            if (n == lectura) _conversaciones.DejarDesfasada(abierta, guardada);
+        };
+
+    [Theory]
+    [InlineData(true, "Conversacion.NoEncontrada")]
+    [InlineData(false, "Conversacion.CambioAntesDeEnviar")]
+    public async Task Correo_no_sale_si_la_conversacion_cambia_entre_abrir_la_puerta_y_llamar_a_Graph(bool reasignada, string codigo)
+    {
+        var buzon = Buzon();
+        var abierta = HiloCorreo(_clientePropio, buzon.Id);
+        _conversaciones.Agregar(abierta);
+        OtraPersonaGuardaEnLaLectura(2, abierta, HiloCorreo(reasignada ? _clienteAjeno : _clientePropio, buzon.Id));
+
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(abierta.Id, "<p>Hola</p>"), CancellationToken.None);
+
+        NadaHaSalido(resultado, codigo);
+        abierta.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
+    }
+
+    [Theory]
+    [InlineData(true, "Conversacion.NoEncontrada")]
+    [InlineData(false, "Conversacion.CambioAntesDeEnviar")]
+    public async Task WhatsApp_no_sale_si_la_conversacion_cambia_entre_abrir_la_puerta_y_llamar_a_Meta(bool reasignada, string codigo)
+    {
+        var linea = Linea();
+        var abierta = HiloWhatsApp(_clientePropio, linea.Id, 1);
+        _conversaciones.Agregar(abierta);
+        OtraPersonaGuardaEnLaLectura(2, abierta, HiloWhatsApp(reasignada ? _clienteAjeno : _clientePropio, linea.Id, 1));
+
+        var resultado = await ResponderWhatsApp().Handle(
+            new ResponderConversacionWhatsAppCommand(abierta.Id, "Hola"), CancellationToken.None);
+
+        NadaHaSalido(resultado, codigo);
+    }
+
+    [Theory]
+    [InlineData(2, 0)]
+    [InlineData(3, 1)]
+    public async Task Migracion_a_correo_no_sale_si_la_conversacion_cambia_antes_o_despues_de_crear_el_borrador(int lectura, int borradores)
+    {
+        Buzon();
+        var linea = Linea();
+        var abierta = HiloWhatsApp(_clientePropio, linea.Id, 30);
+        _conversaciones.Agregar(abierta);
+        OtraPersonaGuardaEnLaLectura(lectura, abierta, HiloWhatsApp(_clienteAjeno, linea.Id, 30));
+
+        var resultado = await Migrar().Handle(
+            new MigrarConversacionACorreoCommand(abierta.Id, "contacto@contraparte.es", "<p>Hola</p>"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.NoEncontrada");
+        _graph.BorradoresNoEnviados.Should().Be(borradores, "con el borrador ya creado, la puerta se repite antes de enviarlo");
+    }
+
+    [Fact]
+    public async Task La_ultima_comprobacion_recalcula_el_alcance_y_no_repite_el_memoizado()
+    {
+        var linea = Linea();
+        var abierta = HiloWhatsApp(_clientePropio, linea.Id, 1);
+        _conversaciones.Agregar(abierta);
+        var invalidador = new InvalidadorQueCuenta();
+        var handler = new ResponderConversacionWhatsAppCommandHandler(
+            _conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, Alcance(), _whatsApp, _unitOfWork,
+            NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, _registro, new DescarteCambiosPendientesFalso(), invalidador);
+        var invalidadoAlLeer = new List<int>();
+        _conversaciones.AlLeerAncla = _ => invalidadoAlLeer.Add(invalidador.Veces);
+
+        (await handler.Handle(new ResponderConversacionWhatsAppCommand(abierta.Id, "Hola"), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        invalidadoAlLeer.Should().Equal([0, 1], "al abrir ya lo invalidó el pipeline; antes de enviar lo invalida la puerta");
+    }
+
+    [Fact]
+    public async Task Con_cambios_propios_sin_guardar_y_otra_version_en_la_base_no_sale_nada()
+    {
+        var linea = Linea();
+        var rastreada = HiloWhatsApp(_clientePropio, linea.Id, 1);
+        _conversaciones.DejarDesfasada(rastreada, HiloWhatsApp(_clientePropio, linea.Id, 1));
+        _conversaciones.ConCambiosPendientes.Add(rastreada.Id);
+
+        var resultado = await ResponderWhatsApp().Handle(
+            new ResponderConversacionWhatsAppCommand(rastreada.Id, "Hola"), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.CambioAntesDeEnviar");
+    }
+
+    [Fact]
+    public async Task Recordatorio_decide_si_sigue_vigente_con_el_estado_guardado()
+    {
+        var (rastreada, propuesta) = EsperaConPropuesta();
+        _conversaciones.DejarDesfasada(rastreada, new Conversacion("Documentación pendiente", clienteId: _clientePropio));
+
+        var resultado = await Aprobar().Handle(
+            new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica", "llegó la respuesta y el circuito no la había visto");
+        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada);
+        _conversaciones.Conversaciones.Single().Mensajes.Should().BeEmpty();
+    }
+
+    private sealed class InvalidadorQueCuenta : IInvalidadorAlcance
+    {
+        public int Veces { get; private set; }
+        public void Invalidar() => Veces++;
+    }
+
     private (Conversacion Rastreada, PropuestaRecordatorioConversacion Propuesta) EsperaConPropuesta()
     {
         var conversacion = new Conversacion("Documentación pendiente", clienteId: _clientePropio);

@@ -38,6 +38,32 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
             ? rastreada
             : Conversaciones.FirstOrDefault(c => c.Id == id));
 
+    /// <summary>
+    /// Conversaciones con cambios del circuito sin guardar: como el repositorio real, <see cref="ObtenerActualPorIdAsync"/>
+    /// no las relee y devuelve la instancia rastreada.
+    /// </summary>
+    public HashSet<Guid> ConCambiosPendientes { get; } = [];
+
+    public Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (!ConCambiosPendientes.Contains(id))
+            _rastreadas.Remove(id);
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
+
+    /// <summary>Se invoca en cada lectura del ancla guardada, con su número (1 = al abrir la puerta): permite cambiar la «base» entre medias.</summary>
+    public Action<int>? AlLeerAncla { get; set; }
+
+    public int VecesLeidaAncla { get; private set; }
+
+    public Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        AlLeerAncla?.Invoke(++VecesLeidaAncla);
+        return Task.FromResult(Conversaciones.Where(c => c.Id == id)
+            .Select(c => new AnclaGuardadaConversacion(c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version))
+            .FirstOrDefault());
+    }
+
     /// <summary>Como la base real, que no ve lo agregado hasta confirmar; por defecto se ve al momento.</summary>
     public bool NoVeLoSinConfirmar { get; init; }
 

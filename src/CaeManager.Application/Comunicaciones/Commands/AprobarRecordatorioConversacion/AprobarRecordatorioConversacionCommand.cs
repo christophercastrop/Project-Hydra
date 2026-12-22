@@ -30,7 +30,8 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// <summary>
 /// El Gestor CAE aprueba el recordatorio que TALVEG propuso y se envía (decisión del 2026-10-17: se propone, se aprueba,
 /// nada se envía solo). Quién puede lo decide <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>; aquí va el
-/// escalón de <b>alcance</b>, el mismo que responder el hilo (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>).
+/// escalón de <b>alcance</b>, el mismo que responder el hilo: <see cref="PuertaEnvioConversacion"/>, con lo guardado y antes
+/// de Aprobar o Descartar, que guardan. El handler de la respuesta la vuelve a pasar antes de enviar.
 ///
 /// <para>
 /// <b>El envío es el de la respuesta normal</b>: se llama al handler de <see cref="ResponderConversacionCommand"/>
@@ -60,10 +61,11 @@ public class AprobarRecordatorioConversacionCommandHandler(
 
     public async Task<Result> Handle(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await conversaciones.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(
-                conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        var puerta = await PuertaEnvioConversacion.AbrirAsync(
+            conversaciones, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
+        if (puerta.EsFallido)
+            return Result.Fallo(puerta.Error);
+        var conversacion = puerta.Valor;
 
         var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
         if (propuesta is null || propuesta.ConversacionId != conversacion.Id)

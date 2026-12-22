@@ -46,6 +46,10 @@ public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<R
 /// devolver un fallo invitaría a reintentar — y un reintento reenviaría el
 /// texto de verdad, duplicado. Ese caso concreto se admite como éxito (con
 /// un diagnóstico sin datos personales en el log) en vez de arriesgarlo.
+///
+/// Quién puede, el canal, la ventana y el teléfono los decide
+/// <see cref="PuertaEnvioConversacion"/> con lo guardado, al empezar y otra
+/// vez justo antes de llamar a Meta.
 /// </summary>
 public class ResponderConversacionWhatsAppCommandHandler(
     IConversacionRepository conversacionRepositorio,
@@ -57,38 +61,30 @@ public class ResponderConversacionWhatsAppCommandHandler(
     IUnitOfWork unitOfWork,
     ILogger<ResponderConversacionWhatsAppCommandHandler> logger,
     IRegistroExportacionService registroSalida,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    IInvalidadorAlcance? invalidadorAlcance = null)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
     {
-        var conversacion = await conversacionRepositorio.ObtenerPorIdAsync(request.ConversacionId, cancellationToken);
         // Mismo guard N-3 que el resto de handlers de Comunicaciones: sin
         // esto se podía responder en el hilo de otro gestor.
-        if (conversacion is null || !await alcanceDatos.ConversacionVisibleAsync(conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId, cancellationToken))
-            return Result.Fallo(Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."));
+        var puerta = await PuertaEnvioConversacion.AbrirAsync(
+            conversacionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.WhatsApp, cancellationToken);
+        if (puerta.EsFallido)
+            return Result.Fallo(puerta.Error);
+        var conversacion = puerta.Valor;
+        // La puerta ya exige los dos en esta vía.
+        var telefono = conversacion.TelefonoContacto!;
+        var conexionId = conversacion.ConexionIntegracionId!.Value;
 
-        if (conversacion.Canal != CanalConversacion.WhatsApp || conversacion.TelefonoContacto is null ||
-            conversacion.ConexionIntegracionId is not { } conexionId)
-        {
-            return Result.Fallo(Error.Crear(
-                "ConversacionWhatsApp.CanalIncorrecto", "Esta conversación no es de WhatsApp."));
-        }
-
-        if (!conversacion.VentanaServicioAbierta(DateTime.UtcNow))
-            return Result.Fallo(Error.Crear(
-                "ConversacionWhatsApp.FueraDeVentana",
-                "Han pasado más de 24 horas desde el último mensaje del contacto; WhatsApp solo permite reabrir con una plantilla aprobada."));
-
-        var conexion = await conexionRepositorio.ObtenerPorIdAsync(conexionId, cancellationToken);
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(conexionId, cancellationToken);
         if (conexion is null || conexion.Estado != EstadoConexionIntegracion.Habilitada)
-            return Result.Fallo(Error.Crear(
-                "ConversacionWhatsApp.LineaNoDisponible", "La línea de WhatsApp de esta conversación no está disponible."));
+            return Result.Fallo(PuertaEnvioConversacion.LineaNoDisponible);
 
         var linea = await lineaRepositorio.ObtenerPorConexionAsync(conexion.Id, cancellationToken);
         if (linea is null)
-            return Result.Fallo(Error.Crear(
-                "ConversacionWhatsApp.LineaNoDisponible", "La línea de WhatsApp de esta conversación no está disponible."));
+            return Result.Fallo(PuertaEnvioConversacion.LineaNoDisponible);
 
         var bloqueo = await comunicaciones.ComprobarEnvioAsync(conversacion.Id, request.Texto, cancellationToken);
         if (bloqueo.EsFallido)
@@ -100,10 +96,16 @@ public class ResponderConversacionWhatsAppCommandHandler(
             return Result.Fallo(origen.Error);
         var sugerencia = origen.Valor;
         await registroSalida.RegistrarSalidaAsync(
-            OrigenSalidaComunicacion.RespuestaWhatsApp, conexion.Id, [conversacion.TelefonoContacto], copia: null, adjuntos: null, cancellationToken);
+            OrigenSalidaComunicacion.RespuestaWhatsApp, conexion.Id, [telefono], copia: null, adjuntos: null, cancellationToken);
+
+        var sigueAbierta = await PuertaEnvioConversacion.ComprobarAntesDeEnviarAsync(
+            conversacionRepositorio, conexionRepositorio, alcanceDatos, invalidadorAlcance, conversacion, conexion.Id,
+            ViaEnvioConversacion.WhatsApp, cancellationToken);
+        if (sigueAbierta.EsFallido)
+            return sigueAbierta;
 
         var envio = await whatsAppClient.EnviarTextoAsync(
-            linea.TokenAcceso, linea.PhoneNumberId, conversacion.TelefonoContacto, request.Texto, cancellationToken);
+            linea.TokenAcceso, linea.PhoneNumberId, telefono, request.Texto, cancellationToken);
         if (envio.EsFallido)
             return Result.Fallo(envio.Error);
 

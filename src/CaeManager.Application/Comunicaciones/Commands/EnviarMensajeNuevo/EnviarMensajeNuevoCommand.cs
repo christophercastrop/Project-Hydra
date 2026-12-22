@@ -94,7 +94,8 @@ public class EnviarMensajeNuevoCommandHandler(
 {
     public async Task<Result<Guid>> Handle(EnviarMensajeNuevoCommand request, CancellationToken cancellationToken)
     {
-        var conexion = await conexionRepositorio.ObtenerPorIdAsync(request.ConexionIntegracionId, cancellationToken);
+        // Con lo guardado: el Cliente empresarial del buzón decide quién escribe por él, y el circuito puede tener otro cargado.
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(request.ConexionIntegracionId, cancellationToken);
         if (conexion is null || !await alcanceDatos.ClienteOpcionalVisibleAsync(conexion.ClienteId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("ConexionIntegracion.NoEncontrada", "No encontramos esta conexión."));
 
@@ -179,6 +180,11 @@ public class EnviarMensajeNuevoCommandHandler(
         var anterior = conversacion is null
             ? await conversacionRepositorio.ObtenerUltimaCerradaPorHiloExternoAsync(conexion.Id, envioResultado.Valor.HiloExternoId, cancellationToken)
             : null;
+        // El titular del hilo se compara abajo con lo guardado: el circuito podía tenerlo cargado con el de antes.
+        if (conversacion is not null)
+            conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(conversacion.Id, cancellationToken);
+        else if (anterior is not null)
+            anterior = await conversacionRepositorio.ObtenerActualPorIdAsync(anterior.Id, cancellationToken);
 
         // D6=a: con el marco del Tenant solo Inbound, el mensaje no se suma a un hilo sin Empresa (triaje o un Cliente;
         // un hilo con Cliente nunca tiene Empresa): ese Tenant no lo ve. El correo ya salió (como en el caso de otro

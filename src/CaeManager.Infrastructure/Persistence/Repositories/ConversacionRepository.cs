@@ -23,6 +23,63 @@ public class ConversacionRepository(CaeManagerDbContext dbContext) : IConversaci
             .Include(c => c.Participantes)
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public async Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await SoltarCargadasSinCambiosAsync(id, cancellationToken);
+        return await ObtenerPorIdAsync(id, cancellationToken);
+    }
+
+    public Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.Conversaciones.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new AnclaGuardadaConversacion(c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// Desacopla el agregado cargado, para que la consulta siguiente lo materialice de nuevo: EF no reemplaza los valores
+    /// de una instancia rastreada, y <c>ReloadAsync</c> de la raíz no trae mensajes nuevos ni quita los que se fueron. Se
+    /// desacopla entero, y no hijo a hijo, porque un hijo suelto seguiría en la colección de su raíz rastreada y el
+    /// siguiente DetectChanges lo volvería a adjuntar (ver <see cref="ConcurrenciaContexto"/>). Alcanza también a la otra
+    /// conversación cargada cuyos mensajes ya cuelgan de esta en la base (vincular los movió). Un agregado con algo
+    /// pendiente de guardar no se toca, y el resto del contexto tampoco: por eso no se usa <c>ChangeTracker.Clear</c>.
+    /// </summary>
+    private async Task SoltarCargadasSinCambiosAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // Entries() detecta cambios: una mutación aún sin detectar cuenta como pendiente.
+        var entradas = dbContext.ChangeTracker.Entries().ToList();
+        var conversacionPorMensaje = entradas.Select(e => e.Entity).OfType<Mensaje>().ToDictionary(m => m.Id, m => m.ConversacionId);
+
+        var afectadas = new HashSet<Guid> { id };
+        var deOtras = conversacionPorMensaje.Where(m => m.Value != id).Select(m => m.Key).ToList();
+        if (deOtras.Count > 0)
+        {
+            var movidos = await dbContext.Mensajes.AsNoTracking()
+                .Where(m => m.ConversacionId == id && deOtras.Contains(m.Id))
+                .Select(m => m.Id)
+                .ToListAsync(cancellationToken);
+            afectadas.UnionWith(movidos.Select(m => conversacionPorMensaje[m]));
+        }
+
+        foreach (var agregado in entradas
+                     .Select(e => (Entrada: e, ConversacionId: e.Entity switch
+                     {
+                         Conversacion c => c.Id,
+                         Mensaje m => m.ConversacionId,
+                         AdjuntoMensaje a => conversacionPorMensaje.TryGetValue(a.MensajeId, out var deMensaje) ? deMensaje : (Guid?)null,
+                         ParticipanteConversacion p => p.ConversacionId,
+                         CambioEstadoConversacion e2 => e2.ConversacionId,
+                         _ => null
+                     }))
+                     .Where(e => e.ConversacionId is { } conversacionId && afectadas.Contains(conversacionId))
+                     .GroupBy(e => e.ConversacionId))
+        {
+            if (agregado.Any(e => e.Entrada.State != EntityState.Unchanged))
+                continue;
+            foreach (var (entrada, _) in agregado)
+                entrada.State = EntityState.Detached;
+        }
+    }
+
     public Task<Conversacion?> ObtenerPorHiloExternoAsync(
         Guid conexionIntegracionId, string hiloExternoId, CancellationToken cancellationToken = default) =>
         dbContext.Conversaciones

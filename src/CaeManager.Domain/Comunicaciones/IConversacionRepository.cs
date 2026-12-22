@@ -9,6 +9,21 @@ public interface IConversacionRepository
     Task<Conversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Como <see cref="ObtenerPorIdAsync"/>, pero con lo que hay guardado y no con lo que el contexto —que en Blazor
+    /// Server vive lo que el circuito— ya tenía cargado: raíz, Mensajes con sus Adjuntos y Participantes, también los
+    /// mensajes que otra persona movió aquí al vincular dos conversaciones. No pierde trabajo pendiente: una conversación
+    /// con cambios sin guardar en este contexto se devuelve tal cual, sin releer. Por eso quien decida un envío compara su
+    /// <c>Version</c> con la de <see cref="ObtenerAnclaGuardadaAsync"/>.
+    /// </summary>
+    Task<Conversacion?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lo guardado que decide quién ve la conversación, y su versión, leído de la base sin pasar por las instancias
+    /// cargadas. Null si no existe o el contexto no la ve.
+    /// </summary>
+    Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Para la ingesta de webhook (P3-33): encuentra el hilo existente al que
     /// se suma un mensaje entrante nuevo, o null si es el primero del hilo o el anterior está cerrado.
     /// Acotado por <paramref name="conexionIntegracionId"/> (auditoría módulo
@@ -70,3 +85,6 @@ public interface IConversacionRepository
 
     void Agregar(Conversacion conversacion);
 }
+
+/// <summary>El ancla de una conversación (Cliente empresarial o Empresa contraparte), su conexión y su versión, tal como están guardados.</summary>
+public sealed record AnclaGuardadaConversacion(Guid? ClienteId, Guid? EmpresaId, Guid? ConexionIntegracionId, Guid Version);

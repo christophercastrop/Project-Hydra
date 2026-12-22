@@ -58,6 +58,47 @@ public class EnviarMensajeNuevoCommandHandlerTests
     }
 
     /// <summary>
+    /// El proveedor agrupa el mensaje en un hilo que el circuito tenía cargado con el titular de antes: el titular se compara
+    /// con lo guardado, y el mensaje no se suma a la conversación de otro Cliente empresarial.
+    /// </summary>
+    [Fact]
+    public async Task El_titular_del_hilo_existente_se_compara_con_lo_guardado_y_no_con_lo_cargado()
+    {
+        var clienteId = Guid.NewGuid();
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE", clienteId).Verificada();
+        var (handler, conversaciones, _) = CrearHandler(conexion);
+        var cargada = new Conversacion("Bienvenida", clienteId: clienteId);
+        cargada.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        var guardada = new Conversacion("Bienvenida", clienteId: Guid.NewGuid());
+        guardada.AsociarConexion(conexion.Id, "hilo-ext-falso-456");
+        conversaciones.DejarDesfasada(cargada, guardada);
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.HiloDeOtroTitular");
+        guardada.Mensajes.Should().BeEmpty();
+        cargada.Mensajes.Should().BeEmpty();
+    }
+
+    /// <summary>El Cliente empresarial del buzón decide quién escribe por él: vale el guardado, no el que el circuito tenía.</summary>
+    [Fact]
+    public async Task El_buzon_se_autoriza_con_lo_guardado_y_no_con_la_instancia_cargada()
+    {
+        var conexion = new ConexionIntegracion("cae@operador.test", "Buzón CAE").Verificada();
+        ConexionIntegracionRepositorioFalso repositorio = null!;
+        var (handler, _, graphClient) = CrearHandler(conexion, configurarRepositorio: r => repositorio = r);
+        repositorio.SimularRastreo = true;
+        await repositorio.ObtenerPorIdAsync(conexion.Id);
+        repositorio.SustituirEnBase(conexion.Id, c => c.Deshabilitar());
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ConexionIntegracion.NoDisponible");
+        graphClient.VecesEnviado.Should().Be(0);
+    }
+    /// <summary>
     /// También cubre a quien elige el buzón por su cuenta (RegistroEnvioReclamacionService, PedirPrioridadValidacion):
     /// todos envían por aquí, y un buzón sin verificar falla con un error claro en vez de cambiar de canal en silencio.
     /// </summary>
