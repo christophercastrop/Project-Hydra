@@ -253,7 +253,8 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia!.Id}");
         await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
 
-        await GuardarAsync(cut);
+        // Por la clase y no por el texto, que cambia con el idioma.
+        await BotonGuardar(cut).ClickAsync(new MouseEventArgs());
 
         mediator.Creaciones.Should().ContainSingle().Which.SugerenciaVisitaCorreoId.Should().Be(mediator.Sugerencia.Id, "control: parte de la sugerencia");
         cut.FindAll(".drawer-panel").Should().BeEmpty("la Visita está creada: el formulario se cierra");
@@ -313,7 +314,8 @@ public class VisitasVistaPreviaAltaTests : BunitContext
     {
         var mediator = new MediatorAlta
         {
-            Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true), OrigenDeLaCreada = OrigenVisita.Manual,
+            Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
+            OrigenDeLaCreada = OrigenVisita.Manual,
         };
         var cut = await NuevaVisitaConTrabajadoraAsync(mediator);
 
