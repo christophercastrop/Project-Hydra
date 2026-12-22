@@ -1035,4 +1035,9 @@
   <data name="ConversacionesError360" xml:space="preserve"><value>No s'han pogut carregar les converses</value></data>
   <data name="ConversacionUltimoMensaje360" xml:space="preserve"><value>#{0} · darrer missatge {1}</value></data>
   <data name="ConversacionesRecortadas360" xml:space="preserve"><value>Es mostren les {0} més recents.</value></data>
+  <data name="UrlAccesoOculta360" xml:space="preserve"><value>Desada, però no es mostra perquè pot incloure un usuari o una contrasenya</value></data>
+  <data name="UrlAccesoOcultaAyuda360" xml:space="preserve"><value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya. Es conserva si no n'escrius una altra ni la treus.</value></data>
+  <data name="QuitarDireccionGuardada360" xml:space="preserve"><value>Treure l'adreça desada</value></data>
+  <data name="PlataformaNoIdentificadaPorFallo360" xml:space="preserve"><value>No hem pogut identificar aquesta plataforma. Tria-la de la llista.</value></data>
+  <data name="ErrorDireccionRechazada360" xml:space="preserve"><value>L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.</value></data>
 </root>
