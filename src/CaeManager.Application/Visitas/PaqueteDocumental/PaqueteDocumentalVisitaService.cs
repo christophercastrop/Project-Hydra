@@ -180,7 +180,7 @@ public class PaqueteDocumentalVisitaService(
             logger.LogWarning(
                 "Visita {VisitaId}: no se pudo comprobar si consta el mensaje del paquete documental ({TipoExcepcion}): se conserva el zip.",
                 visitaId, ex.GetType().Name);
-            return true;
+            return false;
         }
     }
 

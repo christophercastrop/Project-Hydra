@@ -158,7 +158,6 @@ public class CrearVisitaCommandHandler(
         // eso la sugerencia se carga aquí dentro y no antes, y el destino del paquete se vuelve a fijar con ella.
         async Task<Result<VisitaAgregada>> AgregarVisitaAsync(CancellationToken ct)
         {
-            destinoDelPaquete = null;
 
             // Asignación de Cartera de la sugerencia: solo cuenta si quien mira alcanza la Conversación
             // del mensaje que la originó, el mismo criterio con el que ObtenerConversacionPorIdQuery la
