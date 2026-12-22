@@ -393,7 +393,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
         _unitOfWork.VecesGuardado.Should().Be(confirmoElPrimero ? 1 : 2, "control: el segundo intento solo escribe si el primero no se confirmó");
         _destinosDelPaquete.Should().Equal(new DestinoPaqueteVisita(
-            conversacion.Id, confirmoElPrimero ? _clienteDeMiCartera : otroCliente, EmpresaId: null, ConexionIntegracionId: null));
+            conversacion.Id, confirmoElPrimero ? _clienteDeMiCartera : otroCliente, EmpresaId: null, ConexionIntegracionId: null,
+            sugerencia.MensajeId));
     }
 
     [Fact]

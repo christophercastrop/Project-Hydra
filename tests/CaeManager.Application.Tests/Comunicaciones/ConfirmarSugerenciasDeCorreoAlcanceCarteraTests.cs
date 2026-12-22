@@ -227,7 +227,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
         (await e.Handler.Handle(CrearVisitaDesde(e), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         e.Paquetes.Destinos.Should().Equal(new DestinoPaqueteVisita(
-            _comunicaciones.ListaConversaciones.Single().Id, _clienteDeMiCartera, EmpresaId: null, conexion));
+            _comunicaciones.ListaConversaciones.Single().Id, _clienteDeMiCartera, EmpresaId: null, conexion, e.Sugerencia.MensajeId));
     }
 
     // ---- CrearGestionesParaTrabajadorCommand (DetalleSugerenciaGestionCorreoId y MensajeOrigenId)

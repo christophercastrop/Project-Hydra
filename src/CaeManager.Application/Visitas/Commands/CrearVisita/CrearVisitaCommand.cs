@@ -308,7 +308,7 @@ public class CrearVisitaCommandHandler(
             return (null, null);
 
         // Se autoriza la copia, no la instancia rastreada: lo que se devuelve es exactamente lo que se autorizó.
-        var destino = DestinoPaqueteVisita.De(conversacion);
+        var destino = DestinoPaqueteVisita.De(conversacion, id);
         if (!await alcanceDatos.ConversacionVisibleAsync(
                 destino.ClienteEmpresarialId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken))
             return (null, null);

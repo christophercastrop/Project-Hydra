@@ -71,6 +71,9 @@ public class PaqueteDocumentalVisitaServiceTests
     private readonly Centro _centro;
     private readonly Visita _visita;
     private readonly Conversacion _conversacion = new("Solicitud de visita", ClienteEmpresarial);
+
+    /// <summary>El mensaje del que nació la sugerencia. Solo está en la «base»: la conversación cargada empieza sin mensajes.</summary>
+    private readonly Mensaje _solicitud;
     private readonly TipoDocumento _reconocimiento = NuevoTipo("Reconocimiento médico", AmbitoAplicacion.Trabajador);
     private readonly TipoDocumento _epi = NuevoTipo("Entrega de EPI", AmbitoAplicacion.Trabajador);
     private readonly TipoDocumento _formacion = NuevoTipo("Formación 60h", AmbitoAplicacion.Trabajador);
@@ -93,6 +96,9 @@ public class PaqueteDocumentalVisitaServiceTests
         _trabajadores.ListaTrabajadores.AddRange([_ana, _luis]);
         _tipos.ListaTiposDocumento.AddRange([_reconocimiento, _epi, _formacion, _seguro]);
         _conversaciones.Conversaciones.Add(_conversacion);
+        _solicitud = new Mensaje(
+            _conversacion.Id, DireccionMensaje.Entrante, _conversacion.Canal, "coordinacion@ejemplo.test", "<p>Solicitud</p>", DateTime.UtcNow);
+        _comunicaciones.ListaMensajes.Add(_solicitud);
     }
 
     [Fact]
@@ -904,13 +910,14 @@ public class PaqueteDocumentalVisitaServiceTests
         _logger.Entradas.Should().BeEmpty();
     }
 
-    public enum RechazoPrevio { FueraDeAlcance, Absorbida, ConCambiosPendientes, TenantSoloInbound }
+    public enum RechazoPrevio { FueraDeAlcance, Absorbida, VinculadaYReabierta, ConCambiosPendientes, TenantSoloInbound }
 
     [Theory]
     [InlineData(RechazoPrevio.FueraDeAlcance, "fuera del alcance")]
     [InlineData(RechazoPrevio.Absorbida, "se vinculó a otra")]
     [InlineData(RechazoPrevio.ConCambiosPendientes, "cambios sin guardar")]
     [InlineData(RechazoPrevio.TenantSoloInbound, "fuera del alcance")]
+    [InlineData(RechazoPrevio.VinculadaYReabierta, "se vinculó a otra")]
     public async Task Si_se_rechaza_antes_de_armar_no_se_registra_ningun_acceso_ni_se_guarda_el_zip(RechazoPrevio caso, string motivo)
     {
         SembrarDocumento();
@@ -927,6 +934,7 @@ public class PaqueteDocumentalVisitaServiceTests
     [InlineData(RechazoPrevio.Absorbida, "se vinculó a otra")]
     [InlineData(RechazoPrevio.ConCambiosPendientes, "cambios sin guardar")]
     [InlineData(RechazoPrevio.TenantSoloInbound, "fuera del alcance")]
+    [InlineData(RechazoPrevio.VinculadaYReabierta, "se vinculó a otra")]
     public async Task Si_deja_de_poderse_mientras_se_arma_no_se_adjunta_y_se_elimina_el_zip(RechazoPrevio caso, string motivo)
     {
         SembrarDocumento();
@@ -960,6 +968,28 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     [Fact]
+    public async Task Si_la_instancia_releida_no_es_la_autorizada_no_se_adjunta_aunque_lo_guardado_vuelva_a_serlo()
+    {
+        // La mueven justo antes de releerla y la devuelven antes de leer el ancla: el ancla coincide, pero se guardaría lo releído.
+        SembrarDocumento();
+        var movida = new Conversacion("Solicitud de visita", ClienteEmpresarial);
+        movida.AsociarConexion(Guid.NewGuid(), "hilo-2");
+        _conversaciones.AlReleer = _ => _conversaciones.DejarDesfasada(_conversacion, movida);
+        _conversaciones.AlLeerAncla = n =>
+        {
+            if (n != 2) return;
+            _conversaciones.Conversaciones.Remove(movida);
+            _conversaciones.Conversaciones.Add(_conversacion);
+        };
+
+        await GenerarAsync();
+
+        _conversaciones.VecesLeidaAncla.Should().Be(2, "control: el ancla se leyó después de releer la conversación");
+        ComprobarQueNoSeAdjunto("de conexión");
+        movida.Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Si_cambia_de_la_Empresa_a_un_Cliente_empresarial_visible_no_se_adjunta()
     {
         SembrarDocumento();
@@ -970,7 +1000,7 @@ public class PaqueteDocumentalVisitaServiceTests
             tieneAccesoTotal: false, clienteIdsVisibles: [ClienteEmpresarial], empresaIdsVisibles: [empresaId], empresaIdsParaGestion: [empresaId]));
         _conversaciones.AlReleer = _ => deEmpresa.AsignarCliente(ClienteEmpresarial);
 
-        await GenerarAsync(DestinoPaqueteVisita.De(deEmpresa));
+        await GenerarAsync(DestinoPaqueteVisita.De(deEmpresa, _solicitud.Id));
 
         ComprobarQueNoSeAdjunto("cambió de Cliente empresarial");
         deEmpresa.Mensajes.Should().BeEmpty();
@@ -987,7 +1017,7 @@ public class PaqueteDocumentalVisitaServiceTests
     {
         // Lo guardado lo alcanza quien crea la Visita, pero no es a quien se autorizó enviar el paquete.
         SembrarDocumento();
-        var guardado = DestinoPaqueteVisita.De(_conversacion);
+        var guardado = DestinoPaqueteVisita.De(_conversacion, _solicitud.Id);
         var autorizado = cambiada switch
         {
             ParteDelDestino.ClienteEmpresarial => guardado with { ClienteEmpresarialId = Guid.NewGuid() },
@@ -1067,6 +1097,8 @@ public class PaqueteDocumentalVisitaServiceTests
         {
             case RechazoPrevio.FueraDeAlcance: _alcance.Revocar(); break;
             case RechazoPrevio.Absorbida: _conversaciones.Absorbidas.Add(_conversacion.Id); break;
+            // Vuelve a tener un correo entrante, así que ya no consta como absorbida, pero la solicitud está en la otra.
+            case RechazoPrevio.VinculadaYReabierta: _solicitud.ReasignarConversacion(Guid.NewGuid()); break;
             case RechazoPrevio.ConCambiosPendientes: _conversaciones.ConCambiosPendientes.Add(_conversacion.Id); break;
             case RechazoPrevio.TenantSoloInbound: _tenantSoloInbound = true; break;
         }
@@ -1120,7 +1152,7 @@ public class PaqueteDocumentalVisitaServiceTests
         _conversacion.Mensajes.Should().ContainSingle().Which.CuerpoHtml
             .Should().Contain($"<strong>{codificado}</strong>").And.NotContain("<script>");
     }
-    private Task GenerarAsync() => GenerarAsync(DestinoPaqueteVisita.De(_conversacion));
+    private Task GenerarAsync() => GenerarAsync(DestinoPaqueteVisita.De(_conversacion, _solicitud.Id));
 
     private Task GenerarAsync(DestinoPaqueteVisita destino) => CrearServicio().GenerarYEnviarAsync(_visita.Id, destino);
 

@@ -28,8 +28,8 @@ public interface IPaqueteDocumentalVisitaService
     ///
     /// <para>
     /// Se decide antes de armar el zip y otra vez justo antes de cada intento de adjuntarlo, siempre con lo guardado en la
-    /// base y con el alcance recalculado. La conversación tiene que existir, no haberse vinculado a otra, estar al alcance de
-    /// quien crea la Visita y conservar el Cliente empresarial, la Empresa y la conexión de <paramref name="destino"/>, aunque
+    /// base y con el alcance recalculado. La conversación tiene que existir, no haberse vinculado a otra (aunque después se
+    /// reabriera), conservar el mensaje del que nació la sugerencia, estar al alcance de quien crea la Visita y conservar el Cliente empresarial, la Empresa y la conexión de <paramref name="destino"/>, aunque
     /// quien crea la Visita alcance también los nuevos. Si no, no se arma o no se adjunta, no se sigue a la conversación a la
     /// que se vinculó, se elimina el zip si ya existía y queda un aviso en el log. Que mientras tanto entrara otro correo no
     /// impide adjuntar.

@@ -122,7 +122,8 @@ public class PaqueteDocumentalVisitaService(
     /// <summary>
     /// ¿Se le puede adjuntar el paquete a esta Conversación? Se decide con lo guardado en la base y con el alcance
     /// recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la Visita y
-    /// conserva el Cliente empresarial, la Empresa y la conexión que se autorizaron, aunque alcance también los nuevos. Con
+    /// conserva el Cliente empresarial, la Empresa y la conexión que se autorizaron, aunque alcance también los nuevos.
+    /// <c>Absorbida</c> no basta para saber si se vinculó: deja de ser cierta si después se reabre y recibe otro correo. Con
     /// cambios sin guardar no se decide: lo cargado no sería lo guardado. Devuelve el motivo para no adjuntar, o null.
     /// </summary>
     private async Task<string?> MotivoParaNoAdjuntarAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken)
@@ -136,7 +137,8 @@ public class PaqueteDocumentalVisitaService(
         var guardada = await conversacionRepositorio.ObtenerAnclaGuardadaAsync(destino.ConversacionId, cancellationToken);
         if (guardada is null)
             return "no existe";
-        if (guardada.Absorbida)
+        if (guardada.Absorbida || !await comunicacionesContext.Mensajes.AnyAsync(
+                m => m.Id == destino.MensajeOrigenId && m.ConversacionId == destino.ConversacionId, cancellationToken))
             return "se vinculó a otra";
         if (!await alcanceDatos.ConversacionVisibleAsync(
                 guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken))
@@ -160,7 +162,7 @@ public class PaqueteDocumentalVisitaService(
         if (await MotivoParaNoAdjuntarAsync(destino, cancellationToken) is { } rechazo)
             return (null, rechazo);
 
-        return DestinoPaqueteVisita.De(conversacion) == destino ? (conversacion, string.Empty) : (null, CambioDeDestino);
+        return DestinoPaqueteVisita.De(conversacion, destino.MensajeOrigenId) == destino ? (conversacion, string.Empty) : (null, CambioDeDestino);
     }
 
     private void AvisarSinAdjuntar(Guid visitaId, Guid conversacionId, string motivo) =>

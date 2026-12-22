@@ -299,6 +299,35 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         await ComprobarSinPaqueteAsync("se vinculó a otra");
     }
 
+    public enum Momento { AntesDeArmar, MientrasSeArma, EnElPropioGuardado }
+
+    [Theory]
+    [InlineData(Momento.AntesDeArmar)]
+    [InlineData(Momento.MientrasSeArma)]
+    [InlineData(Momento.EnElPropioGuardado)]
+    public async Task Vinculada_a_otra_reabierta_y_con_otro_correo_tampoco_se_adjunta(Momento momento)
+    {
+        // Reabierta y con un correo nuevo vuelve a parecer una Conversación cualquiera, pero la solicitud ya está en la otra.
+        IInterceptor[] alGuardar = momento switch
+        {
+            Momento.AntesDeArmar => [new AntesDeGuardar<Visita>(VincularReabrirYRecibirAsync)],
+            Momento.EnElPropioGuardado => [new AntesDeGuardar<Mensaje>(VincularReabrirYRecibirAsync)],
+            _ => [],
+        };
+        await using var circuito = CrearContexto(alGuardar);
+        if (momento == Momento.MientrasSeArma)
+            _almacenamiento.AlAbrir = VincularReabrirYRecibirAsync;
+
+        await CrearVisitaAsync(circuito);
+
+        await ComprobarSinPaqueteAsync("se vinculó a otra");
+        await using (var contexto = CrearContexto())
+            (await new ConversacionRepository(contexto).ObtenerAnclaGuardadaAsync(_conversacion.Id))!.Absorbida
+                .Should().BeFalse("control: ya no consta como absorbida");
+        if (momento == Momento.AntesDeArmar)
+            _accesos.Registrados.Should().BeEmpty("sin armar el paquete no se accede a ningún documento sensible");
+    }
+
     [Fact]
     public async Task Si_quien_crea_la_Visita_pierde_el_acceso_mientras_se_arma_no_se_adjunta()
     {
@@ -394,6 +423,13 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         destino.AbsorberMensajesDe(origen);
         otro.Add(new EventoConversacion(destino.Id, TipoEventoConversacion.ConversacionVinculada, origen.Id, DateTime.UtcNow));
         await otro.SaveChangesAsync();
+    }
+
+    private async Task VincularReabrirYRecibirAsync()
+    {
+        await VincularALaDeDestinoAsync();
+        await CambiarConversacionAsync(c => c.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue());
+        await EntraOtroCorreoAsync();
     }
 
     private CaeManagerDbContext CrearContexto(params IInterceptor[] ademas)
