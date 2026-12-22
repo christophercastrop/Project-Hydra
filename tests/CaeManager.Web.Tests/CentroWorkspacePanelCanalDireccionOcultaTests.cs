@@ -66,7 +66,8 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
                 ObtenerCanalesGestionDeCentroQuery => (IReadOnlyList<CanalGestionResumenDto>)[canal],
                 ObtenerProveedoresPlataformaCaeQuery => (IReadOnlyList<ProveedorPlataformaCaeListaDto>)Catalogo,
                 EditarCanalGestionCommand => Result.Exito(),
-                _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
+                CrearCanalGestionCommand => Result.Exito(Guid.NewGuid()),
+                _ =>throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
             return Task.FromResult((TResponse)valor!);
         }
@@ -229,6 +230,258 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
     }
 
+    /// <summary>Como quien edita: abre el selector y pulsa una de las opciones que pinta.</summary>
+    private static async Task ElegirPlataformaAsync(IRenderedComponent<CentroWorkspacePanel> cut, string nombre)
+    {
+        await Control(cut, "Plataforma").FocusAsync(new FocusEventArgs());
+        await cut.FindAll("[role=option]").Single(o => o.TextContent.Trim() == nombre).ClickAsync(new MouseEventArgs());
+    }
+
+    private static ProveedorPlataformaCaeCandidatoDto Candidata(string nombre = "Reconocida") => new(Guid.NewGuid(), nombre, true);
+
+    private static TaskCompletionSource<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> Pendiente() => new();
+
+    private static DrawerFormulario DrawerDeEdicion(IRenderedComponent<CentroWorkspacePanel> cut) =>
+        cut.FindComponents<DrawerFormulario>().Single(d => d.Instance.Titulo == "Editar acceso de gestión documental").Instance;
+
+    [Theory]
+    // Salir del campo ya pidió la identificación y «Guardar» llega antes de la respuesta.
+    [InlineData(true, 1)]
+    [InlineData(true, 0)]
+    [InlineData(true, 2)]
+    // «Guardar» sin haber salido del campo: identifica antes de guardar.
+    [InlineData(false, 1)]
+    public async Task Guardar_espera_a_la_plataforma_de_la_direccion_escrita(bool salioDelCampo, int candidatas)
+    {
+        var respuesta = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = salioDelCampo ? Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs()) : Task.CompletedTask;
+
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty("la dirección aún no tiene plataforma");
+
+        IReadOnlyList<ProveedorPlataformaCaeCandidatoDto> resultado = [.. Enumerable.Range(1, candidatas).Select(n => Candidata($"Otra {n}"))];
+        respuesta.SetResult(resultado);
+        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.UrlAcceso.Should().Be(Otra);
+        // Sin una sola candidata no va plataforma: el guardado la exige, y nunca es la de la dirección anterior.
+        comando.ProveedorPlataformaCaeId.Should().Be(candidatas == 1 ? resultado[0].Id : null);
+        _resolucion.Consultas.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Guardar_con_la_identificacion_fallando_no_manda_la_plataforma_anterior(bool salioDelCampo)
+    {
+        var respuesta = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = salioDelCampo ? Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs()) : Task.CompletedTask;
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        respuesta.SetException(new InvalidOperationException("Falla la identificación."));
+        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().BeNull();
+        // La que ya iba se repite una vez; la que hace «Guardar», no.
+        _resolucion.Consultas.Should().HaveCount(salioDelCampo ? 2 : 1);
+    }
+
+    [Fact]
+    public async Task Cambiar_la_direccion_mientras_guardar_espera_identifica_la_ultima()
+    {
+        var primera = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = primera.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
+        var ultima = Candidata("Última");
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([ultima]);
+
+        primera.SetResult([Candidata("Primera")]);
+        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.UrlAcceso.Should().Be(Otra + "/2");
+        comando.ProveedorPlataformaCaeId.Should().Be(ultima.Id);
+    }
+
+    [Fact]
+    public async Task Elegir_a_mano_mientras_guardar_espera_manda_la_eleccion()
+    {
+        var respuesta = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        await EscribirDireccionAsync(cut, Otra);
+        // La elección que salió del navegador antes de que el aviso sustituyera al selector.
+        var elegir = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.ValorChanged;
+        _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra + "/2" });
+        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => elegir.InvokeAsync(Catalogo[0].Id.ToString()));
+
+        respuesta.SetResult([Candidata()]);
+        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(Catalogo[0].Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cerrar_mientras_guardar_espera_no_guarda(bool elPanel)
+    {
+        var respuesta = Pendiente();
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        if (elPanel)
+            await cut.InvokeAsync(cut.Instance.Dispose);
+        else
+            await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
+        respuesta.SetResult([Candidata()]);
+        await Task.WhenAll(salida, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Guardar_mientras_se_identifica_al_abrir_usa_esa_plataforma()
+    {
+        var respuesta = Pendiente();
+        _resolucion.PorUrl = respuesta.Task;
+        var (cut, mediador) = Pintar(Guardada, oculta: false, conPlataforma: false);
+        var apertura = Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        var reconocida = Candidata();
+
+        respuesta.SetResult([reconocida]);
+        await Task.WhenAll(apertura, guardado).WaitAsync(TimeSpan.FromSeconds(10));
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(reconocida.Id);
+    }
+
+    [Fact]
+    public async Task El_alta_espera_la_plataforma_y_va_al_centro_en_el_que_se_pulso_guardar()
+    {
+        var respuesta = Pendiente();
+        var (cut, mediador) = Pintar(null, oculta: true);
+        var centro = cut.Instance.EntidadId;
+        await Boton(cut, "Añadir acceso").ClickAsync(new MouseEventArgs());
+        _resolucion.PorUrl = respuesta.Task;
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        cut.Render(p => p.Add(c => c.EntidadId, Guid.NewGuid()));
+        var reconocida = Candidata();
+
+        respuesta.SetResult([reconocida]);
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var comando = mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.ProveedorPlataformaCaeId.Should().Be(reconocida.Id);
+        comando.CentroId.Should().Be(centro);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(0)]
+    public async Task Con_una_sola_candidata_elegir_a_mano_vuelve_a_ofrecer_el_catalogo(int antes)
+    {
+        var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
+            [.. Enumerable.Range(1, antes).Select(n => Candidata($"Otra {n}"))]);
+        await EscribirDireccionAsync(cut, Otra);
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([Candidata()]);
+        await EscribirDireccionAsync(cut, Otra + "/2");
+
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        await ElegirPlataformaAsync(cut, "Del catálogo");
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(Catalogo[0].Id);
+    }
+
+    [Theory]
+    // Acceso con plataforma y dirección a la vista.
+    [InlineData(Guardada, true)]
+    // Alta: la dirección del principio es la vacía.
+    [InlineData("", false)]
+    public async Task Volver_a_escribir_la_direccion_del_principio_no_cuenta_como_cambio(string inicial, bool edicion)
+    {
+        var (cut, _) = Pintar(Guardada, oculta: false);
+        await Boton(cut, edicion ? "Editar" : "Añadir acceso").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponents<DrawerFormulario>()
+            .Single(d => d.Instance.Titulo == (edicion ? "Editar" : "Añadir") + " acceso de gestión documental").Instance;
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([Candidata()]);
+        await EscribirDireccionAsync(cut, Otra);
+        drawer.HayCambios!().Should().BeTrue("barrera: otra dirección es un cambio");
+
+        await EscribirDireccionAsync(cut, inicial);
+
+        drawer.HayCambios!().Should().BeFalse();
+        _resolucion.Consultas.Should().ContainSingle("la del principio ya tiene su plataforma");
+    }
+
+    [Theory]
+    // La identificación de la apertura llegó a ponerse.
+    [InlineData(false)]
+    // Se escribió otra dirección antes de que llegara: al volver se pide de nuevo.
+    [InlineData(true)]
+    public async Task En_un_acceso_sin_plataforma_volver_a_su_direccion_no_cuenta_como_cambio(bool antesDeLaRespuesta)
+    {
+        var apertura = Pendiente();
+        _resolucion.PorUrl = apertura.Task;
+        var (cut, _) = Pintar(Guardada, oculta: false, conPlataforma: false);
+        var abriendo = Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        var reconocida = Candidata("De la guardada");
+        if (!antesDeLaRespuesta)
+            apertura.SetResult([reconocida]);
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([Candidata("De otra")]);
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+        if (antesDeLaRespuesta)
+            apertura.SetResult([reconocida]);
+        await Task.WhenAll(abriendo, salida).WaitAsync(TimeSpan.FromSeconds(10));
+        TextoDe(cut).Should().Contain("Plataforma: De otra", "barrera: la otra dirección cambió la plataforma");
+
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([reconocida]);
+        await EscribirDireccionAsync(cut, Guardada);
+
+        TextoDe(cut).Should().Contain("Plataforma: De la guardada");
+        DrawerDeEdicion(cut).HayCambios!().Should().BeFalse();
+    }
+
+    /// <summary>Vaciar una dirección a la vista la quita, y con ella la plataforma que puso otra dirección ya descartada.</summary>
+    [Fact]
+    public async Task Vaciar_una_direccion_a_la_vista_no_guarda_la_plataforma_de_otra_escrita_antes()
+    {
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([Candidata()]);
+        await EscribirDireccionAsync(cut, Otra);
+        await EscribirDireccionAsync(cut, "");
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        var comando = mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Subject;
+        comando.UrlAcceso.Should().BeNull();
+        comando.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -258,8 +511,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var elegida = Catalogo[0].Id;
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
         await EscribirDireccionAsync(cut, Otra);
-        var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
-        await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(elegida.ToString()));
+        await ElegirPlataformaAsync(cut, "Del catálogo");
         if (otraDespues)
         {
             _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
@@ -418,8 +670,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
         _resolucion.PorUrl = Task.FromException<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(new InvalidOperationException("Falla la identificación."));
         await EscribirDireccionAsync(cut, Otra);
-        var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
-        await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(Catalogo[0].Id.ToString()));
+        await ElegirPlataformaAsync(cut, "Del catálogo");
         _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
             [new ProveedorPlataformaCaeCandidatoDto(Guid.NewGuid(), "Reconocida", true)]);
 
@@ -465,8 +716,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         {
             esperada = Catalogo[0].Id;
             await EscribirDireccionAsync(cut, Otra);
-            var selector = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma");
-            await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(esperada.ToString()));
+            await ElegirPlataformaAsync(cut, "Del catálogo");
         }
 
         _resolucion.PorUrl = Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>(
