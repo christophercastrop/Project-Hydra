@@ -77,7 +77,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     private readonly PublisherFalso _publicador = new();
 
     /// <summary>Por qué lo guardado ya no es el destino autorizado, o null si lo sigue siendo.</summary>
-    private string? _motivoParaNoUsarDestino;
+    private Func<string?> _motivoParaNoUsarDestino = () => null;
 
     private PlanFalso Plan(bool sinSolapadas = false) => new(_asignaciones, _trabajadores.ListaTrabajadores, _tipoFormacion, sinSolapadas);
 
@@ -93,7 +93,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
         return new CrearVisitaCommandHandler(
             _visitas, _visitaTrabajadores, _centros, _trabajadores, _empresas, _sugerencias,
-            _comunicaciones, new PaqueteQueNoEnvia(_destinosDelPaquete, () => _motivoParaNoUsarDestino, fallarDespuesDeGuardar),
+            _comunicaciones, new PaqueteQueNoEnvia(_destinosDelPaquete, () => _motivoParaNoUsarDestino(), fallarDespuesDeGuardar),
             fallarDespuesDeGuardar ? new RegistroM9Visitas.EvaluadorQueFalla() : new EvaluadorQueNoSella(),
             new CurrentUserServiceFalso(Guid.NewGuid()),
             fallarDespuesDeGuardar ? new PublicadorQueFalla() : _publicador, _unitOfWork,
@@ -384,6 +384,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         {
             conversacion.AsignarCliente(otroCliente);
             if (confirmoElPrimero) return;
+            DeshacerLaResolucion();
             _visitas.Visitas.Clear();
             _visitaTrabajadores.Agregadas.Clear();
             _gestiones.Gestiones.Clear();
@@ -399,6 +400,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         _destinosDelPaquete.Should().Equal(new DestinoPaqueteVisita(
             conversacion.Id, confirmoElPrimero ? _clienteDeMiCartera : otroCliente, EmpresaId: null, ConexionIntegracionId: null,
             sugerencia.MensajeId));
+        _sugerencias.Sugerencias.Should().ContainSingle().Which.Resuelta.Should().BeTrue("la resuelve el intento que se confirmó");
     }
 
     [Theory]
@@ -416,7 +418,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
             if (fueraDeAlcance)
                 conversacion.AsignarCliente(Guid.NewGuid());
             else
-                _motivoParaNoUsarDestino = "ya no es el destino autorizado";
+                _motivoParaNoUsarDestino = () => "ya no es el destino autorizado";
+            DeshacerLaResolucion();
             _visitas.Visitas.Clear();
             _visitaTrabajadores.Agregadas.Clear();
             _gestiones.Gestiones.Clear();
@@ -430,7 +433,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         _unitOfWork.VecesGuardado.Should().Be(2, "control: el segundo intento volvió a escribir");
         var visita = _visitas.Visitas.Should().ContainSingle().Subject;
         visita.Id.Should().Be(resultado.Valor);
-        visita.Origen.Should().Be(OrigenVisita.Plataforma);
+        _sugerencias.Sugerencias.Should().ContainSingle().Which.Resuelta.Should().BeFalse("sigue pendiente para quien lleve ahora la Conversación");
+        visita.Origen.Should().Be(OrigenVisita.Manual);
         visita.ConversacionOrigenId.Should().BeNull();
         _gestiones.Gestiones.Should().ContainSingle().Which.MensajeOrigenId.Should().BeNull();
         _destinosDelPaquete.Should().BeEmpty();
@@ -455,6 +459,37 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
             "No se pudo registrar el evento de timeline para la visita {VisitaId}.",
         })
             RegistroM9Visitas.Comprobar(registro, texto, "VisitaId", resultado.Valor, nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task Si_falla_la_propia_comprobacion_posterior_al_guardado_la_Visita_queda_creada_y_no_se_publica_el_evento()
+    {
+        var (_, _, sugerencia) = SembrarSugerencia();
+        var registro = new RegistroQueCapturaTodo<CrearVisitaCommandHandler>();
+        _motivoParaNoUsarDestino = () => _unitOfWork.VecesGuardado == 0 ? null : throw new InvalidOperationException(RegistroM9Visitas.Correo);
+
+        var resultado = await Handler(registro: registro).Handle(
+            Crear([_asignada.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        _visitas.Visitas.Should().ContainSingle().Which.Id.Should().Be(resultado.Valor);
+        sugerencia.Resuelta.Should().BeTrue("control: antes de guardar la comprobación sí respondió");
+        _publicador.Publicados.Should().BeEmpty("sin poder comprobar la Conversación no se escribe en ella");
+        RegistroM9Visitas.Comprobar(
+            registro, "No se pudo registrar el evento de timeline para la visita {VisitaId}.", "VisitaId", resultado.Valor, nameof(InvalidOperationException));
+    }
+
+    /// <summary>Lo que hace la base al deshacer un intento: la sugerencia que resolvió vuelve a estar pendiente.</summary>
+    private void DeshacerLaResolucion()
+    {
+        var resuelta = _sugerencias.Sugerencias.Should().ContainSingle().Subject;
+        resuelta.Resuelta.Should().BeTrue("control: el intento que se deshace la había resuelto");
+        var pendiente = new SugerenciaVisitaCorreo(resuelta.MensajeId, resuelta.CentroId, Inicio, Fin, "Pide visita", 90, 90, 90);
+        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(pendiente, resuelta.Id);
+        _sugerencias.Sugerencias.Clear();
+        _sugerencias.Agregar(pendiente);
+        _comunicaciones.ListaSugerenciasVisitaCorreo.Clear();
+        _comunicaciones.ListaSugerenciasVisitaCorreo.Add(pendiente);
     }
 
     private (Conversacion Conversacion, Guid MensajeId, SugerenciaVisitaCorreo Sugerencia) SembrarSugerencia()

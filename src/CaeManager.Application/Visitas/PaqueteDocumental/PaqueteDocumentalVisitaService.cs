@@ -135,13 +135,24 @@ public class PaqueteDocumentalVisitaService(
         var guardada = await conversacionRepositorio.ObtenerAnclaGuardadaAsync(destino.ConversacionId, cancellationToken);
         if (guardada is null)
             return "no existe";
-        if (guardada.Absorbida || !await comunicacionesContext.Mensajes.AnyAsync(
-                m => m.Id == destino.MensajeOrigenId && m.ConversacionId == destino.ConversacionId, cancellationToken))
+
+        var conversacionDelMensaje = await comunicacionesContext.Mensajes
+            .Where(m => m.Id == destino.MensajeOrigenId)
+            .Select(m => (Guid?)m.ConversacionId)
+            .FirstOrDefaultAsync(cancellationToken);
+        var seVinculo = guardada.Absorbida || conversacionDelMensaje != destino.ConversacionId;
+        var cambio = !destino.CoincideCon(guardada);
+
+        // Si no, el circuito seguiría viendo la de antes, y con ella se rechazaría cualquier intento posterior.
+        if (seVinculo || cambio)
+            await conversacionRepositorio.ObtenerActualPorIdAsync(conversacionDelMensaje ?? destino.ConversacionId, cancellationToken);
+
+        if (seVinculo)
             return "se vinculó a otra";
         if (!await alcanceDatos.ConversacionVisibleAsync(
                 guardada.ClienteEmpresarialId, guardada.EmpresaId, guardada.ConexionIntegracionId, cancellationToken))
             return "está fuera del alcance de quien crea la Visita";
-        return destino.CoincideCon(guardada) ? null : CambioDeDestino;
+        return cambio ? CambioDeDestino : null;
     }
 
     /// <summary>

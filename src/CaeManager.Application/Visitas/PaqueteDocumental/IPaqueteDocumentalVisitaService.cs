@@ -58,6 +58,12 @@ public interface IPaqueteDocumentalVisitaService
     /// alcance recalculado, no con lo que el circuito tenía cargado: existe, no se vinculó a otra, la alcanza quien crea la
     /// Visita y conserva el Cliente empresarial, la Empresa y la conexión autorizados, aunque alcance también los nuevos.
     /// Devuelve el motivo para no usarlo, apto para el log (sin datos personales), o null si se puede usar.
+    ///
+    /// <para>
+    /// Si lo guardado difiere de <paramref name="destino"/>, deja cargada en el contexto la Conversación que hoy tiene el mensaje
+    /// de origen, tal como está guardada: un intento posterior del mismo circuito autoriza lo actual en vez de volver a
+    /// rechazar. No toca una Conversación con cambios sin guardar ni el resto del contexto.
+    /// </para>
     /// </summary>
     Task<string?> MotivoParaNoUsarDestinoAsync(DestinoPaqueteVisita destino, CancellationToken cancellationToken = default);
 

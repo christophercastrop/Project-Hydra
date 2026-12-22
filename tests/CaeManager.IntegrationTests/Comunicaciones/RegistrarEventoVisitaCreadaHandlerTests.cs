@@ -35,7 +35,7 @@ public class RegistrarEventoVisitaCreadaHandlerTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var handler = new RegistrarEventoVisitaCreadaHandler(
-                new EventoConversacionRepository(contexto), contexto, NullLogger<RegistrarEventoVisitaCreadaHandler>.Instance);
+                new EventoConversacionRepository(contexto), contexto, NullLogger<RegistrarEventoVisitaCreadaHandler>.Instance, contexto);
 
             await handler.Handle(new VisitaCreadaEvent(conversacionId, visitaId), CancellationToken.None);
         }

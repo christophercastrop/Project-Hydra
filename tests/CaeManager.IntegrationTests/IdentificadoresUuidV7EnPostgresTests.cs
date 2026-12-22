@@ -45,7 +45,7 @@ public class IdentificadoresUuidV7EnPostgresTests : IAsyncLifetime
         {
             await using var contexto = CrearContexto();
             var handler = new RegistrarEventoVisitaCreadaHandler(
-                new EventoConversacionRepository(contexto), contexto, NullLogger<RegistrarEventoVisitaCreadaHandler>.Instance);
+                new EventoConversacionRepository(contexto), contexto, NullLogger<RegistrarEventoVisitaCreadaHandler>.Instance, contexto);
             await handler.Handle(new VisitaCreadaEvent(conversacionId, Guid.NewGuid()), CancellationToken.None);
             // Milisegundos distintos: dentro del mismo milisegundo v7 no fija orden.
             await Task.Delay(5);

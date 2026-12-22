@@ -12,7 +12,8 @@ namespace CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaVisi
 ///
 /// Asignación de Cartera: solo se descarta si quien mira alcanza la Conversación del mensaje que la
 /// originó, el mismo criterio con el que <c>ObtenerConversacionPorIdQuery</c> la enseña junto al botón
-/// «Descartar». Fuera de alcance responde igual que una sugerencia que no existe, para no delatarla.
+/// «Descartar», y lo decide con lo guardado en la base, no con lo que el circuito tuviera cargado. Fuera de
+/// alcance responde igual que una sugerencia que no existe, para no delatarla.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record DescartarSugerenciaVisitaCorreoCommand(Guid Id) : ICommand;
@@ -27,12 +28,16 @@ public class DescartarSugerenciaVisitaCorreoCommandHandler(
 
     public async Task<Result> Handle(DescartarSugerenciaVisitaCorreoCommand request, CancellationToken cancellationToken)
     {
-        var mensajeId = await comunicacionesContext.SugerenciasVisitaCorreo
-            .Where(s => s.Id == request.Id)
-            .Select(s => (Guid?)s.MensajeId)
+        var conversacionId = await (
+            from s in comunicacionesContext.SugerenciasVisitaCorreo
+            join m in comunicacionesContext.Mensajes on s.MensajeId equals m.Id
+            where s.Id == request.Id
+            select (Guid?)m.ConversacionId)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (mensajeId is null || !await alcanceDatos.MensajeVisibleAsync(comunicacionesContext, mensajeId.Value, cancellationToken))
+        // Con las anclas guardadas: la Conversación que el circuito ya tenga cargada puede ser de antes de una reasignación.
+        if (conversacionId is not { } id
+            || !await RepartoAdjuntos.ConversacionVisibleAsync(comunicacionesContext, alcanceDatos, id, cancellationToken))
             return Result.Fallo(NoEncontrada);
 
         var sugerencia = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);

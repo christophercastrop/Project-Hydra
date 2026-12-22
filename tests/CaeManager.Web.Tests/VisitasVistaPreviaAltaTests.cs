@@ -4,9 +4,11 @@ using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Centros.Queries.ObtenerTrabajadoresAsignadosDeCentro;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Visitas.AltaDeVisita;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
+using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerPlanAltaVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
@@ -70,6 +72,17 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         /// <summary>Si se informa, la lista de asignados de ese Centro no responde hasta que el test la libere.</summary>
         public (Guid CentroId, TaskCompletionSource<bool> Puerta)? AsignadosRetenidos { get; set; }
 
+        /// <summary>La sugerencia desde la que se abre el alta, si se abre desde una.</summary>
+        public SugerenciaVisitaPrefillDto? Sugerencia { get; init; }
+
+        /// <summary>Con qué origen quedó guardada la Visita creada: Manual si el servidor no resolvió la sugerencia.</summary>
+        public OrigenVisita OrigenDeLaCreada { get; init; } = OrigenVisita.Correo;
+
+        /// <summary>Hace que leer la Visita recién creada lance.</summary>
+        public bool FallaElDetalle { get; init; }
+
+        public List<Guid> DetallesPedidos { get; } = [];
+
         private static Task<T> Respuesta<T>(object? valor) => Task.FromResult((T)valor!);
 
         private static async Task<T> EsperarPlan<T>(Task<PlanAltaVisitaPreviaDto?> pendiente) => (T)(await pendiente as object)!;
@@ -122,6 +135,19 @@ public class VisitasVistaPreviaAltaTests : BunitContext
                         ? EsperarAsignados<TResponse>(puertaCrear.Task, resultadoCrear)
                         : Respuesta<TResponse>(resultadoCrear);
 
+                case ObtenerSugerenciaVisitaCorreoQuery:
+                    return Respuesta<TResponse>(Sugerencia);
+
+                case ObtenerDetalleVisitaQuery detalle:
+                    DetallesPedidos.Add(detalle.Id);
+                    if (FallaElDetalle)
+                        throw new InvalidOperationException("caída simulada del detalle");
+                    return Respuesta<TResponse>(new DetalleVisitaDto(
+                        detalle.Id, "Planta Norte", "Cliente A", Guid.NewGuid(), "Empresa A", Hoy, Hoy, Notas: null, NotificadoCliente: false,
+                        Trabajadores: [], TotalTrabajadores: 1, HoraEstimadaAcceso: null, FechaHoraSolicitudUtc: null,
+                        FechaHoraExpedienteCompletoUtc: null, AntelacionNominalHoras: null, AntelacionEfectivaHoras: null, Tramo: null,
+                        Atribucion: default, Origen: OrigenDeLaCreada));
+
                 default:
                     throw new NotSupportedException(request.GetType().Name);
             }
@@ -149,11 +175,13 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         Solapadas = [new AsignacionPrevistaDto(Guid.NewGuid(), "Bruno Pérez")],
     };
 
-    private IRenderedComponent<Visitas> Renderizar(MediatorAlta mediator)
+    private IRenderedComponent<Visitas> Renderizar(MediatorAlta mediator, string? ruta = null)
     {
         Services.AddScoped<IMediator>(_ => mediator);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
+        if (ruta is not null)
+            Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);
         return Render<Visitas>();
     }
 
@@ -217,6 +245,82 @@ public class VisitasVistaPreviaAltaTests : BunitContext
         await GuardarAsync(cut);
 
         mediator.Creaciones.Should().ContainSingle().Which.AsignarYCrearGestiones.Should().BeTrue();
+    }
+
+    /// <summary>Crea la Visita desde una sugerencia, como al abrirla desde la conversación, y devuelve los avisos que quedan en pantalla.</summary>
+    private async Task<IReadOnlyList<ToastMensaje>> CrearDesdeLaSugerenciaAsync(MediatorAlta mediator)
+    {
+        var cut = Renderizar(mediator, $"visitas?sugerenciaId={mediator.Sugerencia!.Id}");
+        await cut.WaitForElement(".drawer-panel .lista-seleccion-multiple input").ChangeAsync(new ChangeEventArgs { Value = true });
+
+        await GuardarAsync(cut);
+
+        mediator.Creaciones.Should().ContainSingle().Which.SugerenciaVisitaCorreoId.Should().Be(mediator.Sugerencia.Id, "control: parte de la sugerencia");
+        cut.FindAll(".drawer-panel").Should().BeEmpty("la Visita está creada: el formulario se cierra");
+        return Services.GetRequiredService<ToastService>().Mensajes.ToList();
+    }
+
+    private static MediatorAlta DesdeUnaSugerencia(OrigenVisita origen, bool fallaElDetalle = false) => new()
+    {
+        Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true),
+        Sugerencia = new SugerenciaVisitaPrefillDto(Guid.NewGuid(), Centro, Hoy, Hoy, "Piden visita"),
+        OrigenDeLaCreada = origen,
+        FallaElDetalle = fallaElDetalle,
+    };
+
+    [Theory]
+    [InlineData("es-ES", "Visita creada: no hace falta crearla otra vez. La sugerencia sigue pendiente porque la conversación ha cambiado.")]
+    [InlineData("ca-ES", "Visita creada: no cal tornar-la a crear. El suggeriment continua pendent perquè la conversa ha canviat.")]
+    public async Task Si_la_sugerencia_no_se_resolvio_el_aviso_dice_que_la_visita_ya_esta_creada(string cultura, string texto)
+    {
+        var (culturaAnterior, formatoAnterior) = (System.Globalization.CultureInfo.CurrentUICulture, System.Globalization.CultureInfo.CurrentCulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo(cultura);
+
+            var avisos = await CrearDesdeLaSugerenciaAsync(DesdeUnaSugerencia(OrigenVisita.Manual));
+
+            var aviso = avisos.Should().ContainSingle("no se dice además que todo fue bien").Subject;
+            aviso.Mensaje.Should().Be(texto);
+            aviso.Tono.Should().Be(TonoToast.Advertencia);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = culturaAnterior;
+            System.Globalization.CultureInfo.CurrentCulture = formatoAnterior;
+        }
+    }
+
+    [Theory]
+    [InlineData(OrigenVisita.Correo, false)]
+    [InlineData(OrigenVisita.WhatsApp, false)]
+    [InlineData(OrigenVisita.Manual, true)]
+    public async Task Con_la_sugerencia_resuelta_o_si_no_se_puede_comprobar_la_visita_consta_como_creada(OrigenVisita origen, bool fallaElDetalle)
+    {
+        var mediator = DesdeUnaSugerencia(origen, fallaElDetalle);
+
+        var avisos = await CrearDesdeLaSugerenciaAsync(mediator);
+
+        mediator.DetallesPedidos.Should().ContainSingle("control: se comprobó");
+        var aviso = avisos.Should().ContainSingle().Subject;
+        aviso.Mensaje.Should().Be("Visita creada correctamente.");
+        aviso.Tono.Should().Be(TonoToast.Exito);
+    }
+
+    [Fact]
+    public async Task Sin_sugerencia_no_se_comprueba_nada_y_consta_como_creada()
+    {
+        var mediator = new MediatorAlta
+        {
+            Previa = new PlanAltaVisitaPreviaDto(PlanConAsignacionYGestiones(), PuedeAsignar: true), OrigenDeLaCreada = OrigenVisita.Manual,
+        };
+        var cut = await NuevaVisitaConTrabajadoraAsync(mediator);
+
+        await GuardarAsync(cut);
+
+        mediator.DetallesPedidos.Should().BeEmpty();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be("Visita creada correctamente.");
     }
 
     private static IElement BotonGuardar(IRenderedComponent<Visitas> cut) => cut.Find(".drawer-pie .boton-primario");

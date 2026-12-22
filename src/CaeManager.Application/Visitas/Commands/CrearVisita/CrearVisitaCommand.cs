@@ -293,8 +293,10 @@ public class CrearVisitaCommandHandler(
     /// ya la tenía cargada, EF devuelve esa instancia, quizá desfasada; no se sustituye por lo guardado, porque entonces una
     /// reasignación ya hecha pasaría por autorizada. Por eso, antes de devolverla para resolverla, el destino se compara con lo
     /// guardado (<see cref="IPaqueteDocumentalVisitaService.MotivoParaNoUsarDestinoAsync"/>): si difiere, no hay sugerencia ni
-    /// destino, y queda pendiente para quien lleve ahora la Conversación. Una reasignación entre esta comprobación y el
-    /// guardado de la Visita no se detecta aquí: la sugerencia queda resuelta, y sin paquete ni evento.
+    /// destino, y queda pendiente para quien lleve ahora la Conversación. Esa comprobación deja cargado lo guardado, también
+    /// cuando con lo cargado no se alcanzaba: otro intento desde el mismo circuito autoriza la Conversación actual. Una
+    /// reasignación entre esta comprobación y el guardado de la Visita no se detecta aquí: la sugerencia queda resuelta, y sin
+    /// paquete ni evento.
     /// </summary>
     private async Task<(SugerenciaVisitaCorreo? Sugerencia, DestinoPaqueteVisita? Destino)> ObtenerSugerenciaDentroDeAlcanceAsync(
         Guid sugerenciaId, CancellationToken cancellationToken)
@@ -318,9 +320,8 @@ public class CrearVisitaCommandHandler(
 
         // Se autoriza la copia, no la instancia rastreada: lo que se devuelve es exactamente lo que se autorizó.
         var destino = DestinoPaqueteVisita.De(conversacion, id);
-        if (!await alcanceDatos.ConversacionVisibleAsync(
-                destino.ClienteEmpresarialId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken))
-            return (null, null);
+        var alcanzada = await alcanceDatos.ConversacionVisibleAsync(
+            destino.ClienteEmpresarialId, destino.EmpresaId, destino.ConexionIntegracionId, cancellationToken);
 
         // La comprobación va la última, lo más cerca posible de resolver la sugerencia.
         var sugerencia = await sugerenciaRepositorio.ObtenerPorIdAsync(sugerenciaId, cancellationToken);
@@ -332,7 +333,7 @@ public class CrearVisitaCommandHandler(
             return (null, null);
         }
 
-        return (sugerencia, destino);
+        return alcanzada ? (sugerencia, destino) : (null, null);
     }
 
     private static Result<Guid> CentroNoEncontrado() =>
