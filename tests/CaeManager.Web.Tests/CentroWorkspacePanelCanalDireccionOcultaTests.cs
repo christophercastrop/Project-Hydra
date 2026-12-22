@@ -349,21 +349,83 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         comando.ProveedorPlataformaCaeId.Should().Be(ultima.Id);
     }
 
+    /// <summary>El segundo guardado espera a que acabe la consulta del formulario cerrado: comparten el contexto de datos.</summary>
     [Fact]
-    public async Task Cerrar_con_una_identificacion_que_no_acaba_deja_guardar_el_siguiente_formulario()
+    public async Task Cerrar_mientras_se_identifica_libera_guardar_y_el_siguiente_espera_a_que_acabe_la_consulta()
     {
+        var respuesta = Pendiente();
         var (cut, mediador) = await AbrirEdicionAsync(null, oculta: true);
-        _resolucion.PorUrl = Pendiente().Task;
+        _resolucion.PorUrl = respuesta.Task;
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        Boton(cut, "Guardar").HasAttribute("disabled").Should().BeTrue("barrera: el guardado espera");
+        DrawerDeEdicion(cut).Guardando.Should().BeTrue("barrera: el guardado espera");
 
         await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
         await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        DrawerDeEdicion(cut).Guardando.Should().BeFalse();
 
-        Boton(cut, "Guardar").HasAttribute("disabled").Should().BeFalse();
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty();
+        var segundo = cut.InvokeAsync(() => DrawerDeEdicion(cut).OnGuardar.InvokeAsync());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().BeEmpty("la consulta anterior sigue en curso");
+        respuesta.SetResult([Candidata()]);
+        await segundo.WaitAsync(TimeSpan.FromSeconds(10));
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle()
+            .Which.ProveedorPlataformaCaeId.Should().Be(_plataformaGuardada, "lo identificado era del formulario cerrado");
+    }
+
+    [Fact]
+    public async Task Salir_del_campo_con_un_guardado_enviado_no_identifica_hasta_que_acaba()
+    {
+        var respuesta = new TaskCompletionSource<Result>();
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        mediador.RespuestaAlEditar = respuesta.Task;
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
+        var salida = Control(cut, "URL de acceso").BlurAsync(new FocusEventArgs());
+
+        _resolucion.Consultas.Should().BeEmpty("el guardado usa el contexto de datos");
+        respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
+        await Task.WhenAll(guardado, salida).WaitAsync(TimeSpan.FromSeconds(10));
+
+        _resolucion.Consultas.Should().ContainSingle();
+    }
+
+    /// <summary>Ir a configurar el segundo factor sale de la página sin avisar: con otro formulario abierto, perdería lo escrito en él.</summary>
+    [Fact]
+    public async Task Pedir_el_segundo_factor_tras_cerrar_el_formulario_no_saca_del_siguiente()
+    {
+        var respuesta = new TaskCompletionSource<Result>();
+        var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
+        mediador.RespuestaAlEditar = respuesta.Task;
+        var direccion = Services.GetRequiredService<NavigationManager>().Uri;
+        var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+
+        respuesta.SetException(new SegundoFactorRequeridoParaCredencialesException());
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().Be(direccion);
+        DrawerDeEdicion(cut).Visible.Should().BeTrue();
+        DrawerDeEdicion(cut).MensajeError.Should().BeNull();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().StartWith("No se guardó el acceso.");
+    }
+
+    [Fact]
+    public async Task El_alta_va_al_centro_en_el_que_se_abrio()
+    {
+        var (cut, mediador) = Pintar(null, oculta: true);
+        var centro = cut.Instance.EntidadId;
+        await Boton(cut, "Añadir acceso").ClickAsync(new MouseEventArgs());
+        await EscribirDireccionAsync(cut, Otra);
+        cut.Render(p => p.Add(c => c.EntidadId, Guid.NewGuid()));
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle().Which.CentroId.Should().Be(centro);
     }
 
     /// <summary>La respuesta de un guardado llega con su formulario cerrado y otro abierto: ese otro no se cierra ni enseña su error.</summary>
@@ -543,14 +605,19 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
 
     /// <summary>La plataforma elegida a mano es de la dirección que había escrita: la del principio recupera la suya.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Volver_a_la_direccion_del_principio_no_le_pone_la_elegida_a_mano_para_otra(bool conPlataforma)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    // Vaciar antes el campo deja puesta la elegida a mano.
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Volver_a_la_direccion_del_principio_no_le_pone_la_elegida_a_mano_para_otra(bool conPlataforma, bool vaciandoAntes)
     {
         var (cut, mediador) = Pintar(Guardada, oculta: false, conPlataforma);
         await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
         await EscribirDireccionAsync(cut, Otra);
         await ElegirPlataformaAsync(cut, "Del catálogo");
+        if (vaciandoAntes)
+            await EscribirDireccionAsync(cut, "");
 
         await EscribirDireccionAsync(cut, Guardada);
         await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());

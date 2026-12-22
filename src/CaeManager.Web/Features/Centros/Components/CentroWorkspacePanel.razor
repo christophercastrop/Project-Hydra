@@ -1296,6 +1296,8 @@ else
     private TaskCompletionSource _formularioCanal = new();
     /// <summary>«Guardar» espera a la plataforma y aún no ha enviado nada: cerrar el formulario lo deja libre.</summary>
     private bool _guardadoCanalSinEnviar;
+    /// <summary>El último guardado enviado; acaba con su respuesta y la recarga posterior, también si falla.</summary>
+    private Task _envioCanal = Task.CompletedTask;
     /// <summary>El Centro en el que se abrió el alta: es donde se crea, aunque el panel haya pasado a otro.</summary>
     private Guid _centroDelAltaDeCanal;
     /// <summary>La plataforma de partida aún espera a que se identifique la dirección con la que se abrió el formulario.</summary>
@@ -2094,7 +2096,8 @@ else
             if (!vacia)
                 _proveedorDePartida = _proveedorDeLaDireccionInicial;
             _mensajeResolucionProveedor = null;
-            if (_proveedorPuestoPorLaUrl)
+            // La del principio recupera siempre la suya: al vaciar antes el campo pudo quedar la elegida a mano para otra.
+            if (!vacia || _proveedorPuestoPorLaUrl)
             {
                 (_proveedorPlataformaCaeIdEdicion, _proveedorNombreDetectadoEdicion, _mostrarSelectorManualProveedor, _opcionesSelectorProveedor) = _proveedorDePartida;
                 _proveedorPuestoPorLaUrl = false;
@@ -2178,10 +2181,11 @@ else
 
         bool Obsoleta() => decision.IsCancellationRequested || _urlAccesoEdicion != url;
 
-        // De una en una: comparten el contexto de datos del circuito, que no admite dos consultas a la vez.
+        // De una en una, y nunca durante un guardado: comparten el contexto de datos del circuito, que no admite dos operaciones a la vez.
         async Task<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>> ConsultarTrasLaAnteriorAsync(Task anterior)
         {
             await anterior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            await _envioCanal;
             decision.ThrowIfCancellationRequested();
             return await ResolucionProveedor.ResolverPorUrlAsync(url, decision);
         }
@@ -2337,6 +2341,8 @@ else
         if (!await EsperarPlataformaDeLaDireccionAsync(cierre))
             return;
         _guardadoCanalSinEnviar = false;
+        var envio = new TaskCompletionSource();
+        _envioCanal = envio.Task;
 
         try
         {
@@ -2400,7 +2406,11 @@ else
         // P1-I2: guardar un usuario o una contraseña del acceso exige 2FA activo.
         catch (SegundoFactorRequeridoParaCredencialesException)
         {
-            await IrAConfigurarSegundoFactorSinAvisoAsync();
+            // Salir sin aviso solo descarta lo escrito en el formulario que se guardó, no en otro abierto después.
+            if (cierre.IsCompleted)
+                MostrarErrorCanal(Textos["ErrorAccesoSinSegundoFactor360"].Value);
+            else
+                await IrAConfigurarSegundoFactorSinAvisoAsync();
         }
         catch (Exception)
         {
@@ -2409,6 +2419,7 @@ else
         finally
         {
             _guardandoCanal = false;
+            envio.SetResult();
         }
 
         // Si el formulario ya se cerró, el error no es del que esté abierto ahora, pero quien guardó tiene que saberlo.
