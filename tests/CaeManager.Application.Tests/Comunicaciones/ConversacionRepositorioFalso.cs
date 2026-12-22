@@ -58,7 +58,8 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public Task<AnclaGuardadaConversacion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        AlLeerAncla?.Invoke(++VecesLeidaAncla);
+        VecesLeidaAncla++;
+        AlLeerAncla?.Invoke(VecesLeidaAncla);
         return Task.FromResult(Conversaciones.Where(c => c.Id == id)
             .Select(c => new AnclaGuardadaConversacion(
                 c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, c.Version, c.Estado, c.EstadoDesdeUtc, Absorbidas.Contains(c.Id)))

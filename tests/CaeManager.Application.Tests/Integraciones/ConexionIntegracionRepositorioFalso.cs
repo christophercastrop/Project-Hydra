@@ -55,7 +55,8 @@ public class ConexionIntegracionRepositorioFalso : IConexionIntegracionRepositor
 
     public Task<AnclaGuardadaConexion?> ObtenerAnclaGuardadaAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        AlLeerAncla?.Invoke(++VecesLeidaAncla);
+        VecesLeidaAncla++;
+        AlLeerAncla?.Invoke(VecesLeidaAncla);
         return Task.FromResult(Conexiones.Where(c => c.Id == id)
             .Select(c => new AnclaGuardadaConexion(c.ClienteId, c.GestorPropietarioId)).FirstOrDefault());
     }

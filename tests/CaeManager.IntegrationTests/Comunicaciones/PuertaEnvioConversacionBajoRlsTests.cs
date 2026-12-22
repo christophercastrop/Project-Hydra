@@ -394,7 +394,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
     {
         await using var propietario = CrearPropietario();
         using var ambito = AmbitoTenantExplicito.Establecer(tenant);
-        var conexion = new ConexionIntegracion(telefono, "Línea dedicada", clienteEmpresarial, ProveedorIntegracion.WhatsApp);
+        var conexion = new ConexionIntegracion(telefono, $"Línea dedicada {telefono}", clienteEmpresarial, ProveedorIntegracion.WhatsApp);
         propietario.ConexionesIntegracion.Add(conexion);
         propietario.LineasWhatsApp.Add(new LineaWhatsApp(
             conexion.Id, $"phone-{telefono}", $"waba-{telefono}", telefono, "token-de-prueba", ModoAsignacionLinea.GestorFijo, Guid.NewGuid()));
