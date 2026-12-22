@@ -8,6 +8,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -23,7 +24,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public partial class AnthropicDeteccionGestionCorreoService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicDeteccionGestionCorreoService> logger) : IDeteccionGestionCorreoService
+    ILogger<AnthropicDeteccionGestionCorreoService> logger,
+    TimeProvider? reloj = null) : IDeteccionGestionCorreoService
 {
     private const int LongitudMaximaCuerpo = 8000;
 
@@ -179,7 +181,8 @@ public partial class AnthropicDeteccionGestionCorreoService(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.GestionCorreo);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -190,7 +193,7 @@ public partial class AnthropicDeteccionGestionCorreoService(
                     "DeteccionGestionCorreo.ErrorApi", "No pudimos analizar el correo automáticamente."));
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
@@ -202,7 +205,7 @@ public partial class AnthropicDeteccionGestionCorreoService(
                     "DeteccionGestionCorreo.RespuestaIncompleta", "No pudimos analizar el correo automáticamente."));
             }
 
-            var texto = cuerpo?.Content.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
@@ -211,6 +214,22 @@ public partial class AnthropicDeteccionGestionCorreoService(
             }
 
             return ParsearDeteccion(texto, candidatos, tiposDocumentoDisponibles, correo);
+        }
+        catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            logger.LogWarning(
+                "Tiempo agotado al detectar gestión en correo con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
+                "DeteccionGestionCorreo.TiempoAgotado", "No pudimos analizar el correo automáticamente."));
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(
+                "Respuesta ilegible de la API de Anthropic al detectar gestión en correo (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
+                "DeteccionGestionCorreo.RespuestaInvalida", "No pudimos analizar el correo automáticamente."));
         }
         catch (HttpRequestException ex)
         {
@@ -257,6 +276,9 @@ public partial class AnthropicDeteccionGestionCorreoService(
                 return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
                     "DeteccionGestionCorreo.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático."));
             }
+
+            if (detectado.Items?.Any(item => item is null) == true)
+                throw new JsonException("La lista de elementos tiene un elemento nulo.");
 
             var items = (detectado.Items ?? [])
                 .Select(item =>
@@ -377,7 +399,7 @@ public partial class AnthropicDeteccionGestionCorreoService(
         [property: JsonPropertyName("content")] string Content);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("stop_reason")] string? StopReason = null);
 
     private sealed record BloqueContenidoAnthropic(

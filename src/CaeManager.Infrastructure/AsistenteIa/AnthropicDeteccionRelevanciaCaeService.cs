@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.Integraciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -20,7 +21,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 public class AnthropicDeteccionRelevanciaCaeService(
     HttpClient httpClient,
     IOptions<AnthropicOptions> opciones,
-    ILogger<AnthropicDeteccionRelevanciaCaeService> logger) : IDeteccionRelevanciaCaeService
+    ILogger<AnthropicDeteccionRelevanciaCaeService> logger,
+    TimeProvider? reloj = null) : IDeteccionRelevanciaCaeService
 {
     private const string SystemPrompt =
         """
@@ -89,7 +91,8 @@ public class AnthropicDeteccionRelevanciaCaeService(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
+                peticion, reloj ?? TimeProvider.System, cancellationToken, plazo: PlazosAnthropic.RelevanciaCae);
 
             if (!respuesta.IsSuccessStatusCode)
             {
@@ -100,7 +103,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
                     "DeteccionRelevanciaCae.ErrorApi", "No pudimos analizar la conversación automáticamente."));
             }
 
-            var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
+            var cuerpo = await respuesta.Content.LeerJsonAsync<RespuestaAnthropic>(cancellationToken);
 
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
@@ -112,7 +115,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
                     "DeteccionRelevanciaCae.RespuestaIncompleta", "No pudimos analizar la conversación automáticamente."));
             }
 
-            var texto = cuerpo?.Content.FirstOrDefault(c => c.Type == "text")?.Text;
+            var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
             if (string.IsNullOrWhiteSpace(texto))
             {
@@ -121,6 +124,22 @@ public class AnthropicDeteccionRelevanciaCaeService(
             }
 
             return ParsearDeteccion(texto, correo);
+        }
+        catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
+        {
+            logger.LogWarning(
+                "Tiempo agotado al detectar relevancia CAE con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
+                "DeteccionRelevanciaCae.TiempoAgotado", "No pudimos analizar la conversación automáticamente."));
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(
+                "Respuesta ilegible de la API de Anthropic al detectar relevancia CAE (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
+                "DeteccionRelevanciaCae.RespuestaInvalida", "No pudimos analizar la conversación automáticamente."));
         }
         catch (HttpRequestException ex)
         {
@@ -189,7 +208,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
         [property: JsonPropertyName("content")] string Content);
 
     private sealed record RespuestaAnthropic(
-        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic> Content,
+        [property: JsonPropertyName("content")] IReadOnlyList<BloqueContenidoAnthropic?>? Content,
         [property: JsonPropertyName("stop_reason")] string? StopReason = null);
 
     private sealed record BloqueContenidoAnthropic(

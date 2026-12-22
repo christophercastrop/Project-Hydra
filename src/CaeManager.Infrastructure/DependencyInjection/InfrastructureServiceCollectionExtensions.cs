@@ -583,7 +583,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.Configure<CaeManager.Application.Comunicaciones.Deteccion.AlertasCriticasOptions>(configuration.GetSection(CaeManager.Application.Comunicaciones.Deteccion.AlertasCriticasOptions.Seccion));
         services.AddHttpClient<CaeManager.Application.Comunicaciones.Deteccion.ISegundaOpinionCriticaIa, AnthropicSegundaOpinionCriticaIa>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(60));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.SegundaOpinionCritica);
         services.AddScoped<CaeManager.Domain.Comunicaciones.IPropuestaRecordatorioConversacionRepository, PropuestaRecordatorioConversacionRepository>();
         services.AddScoped<CaeManager.Domain.AsistenteIa.ITareaAsistenteRepository, TareaAsistenteRepository>();
         services.AddScoped<CaeManager.Domain.Telemetria.IRegistroTiempoGestionRepository, RegistroTiempoGestionRepository>();
@@ -615,12 +615,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Comunicaciones.Deteccion.IIntencionConversacionService, CaeManager.Application.Comunicaciones.Deteccion.IntencionConversacionService>();
         services.AddHttpClient<CaeManager.Application.Comunicaciones.Deteccion.IDeteccionIntencionCaeService, AnthropicDeteccionIntencionCaeService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(30));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.IntencionCae);
         services.AddScoped<CaeManager.Domain.Comunicaciones.IRespuestaSugeridaRepository, RespuestaSugeridaRepository>();
         services.AddScoped<CaeManager.Domain.Comunicaciones.ILecturaVegaAdjuntoRepository, LecturaVegaAdjuntoRepository>();
         services.AddHttpClient<CaeManager.Application.Comunicaciones.IRedaccionRespuestaIa, AnthropicRedaccionRespuestaIaService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(30));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.RedaccionRespuesta);
         services.AddScoped<CaeManager.Domain.Comunicaciones.IClasificacionRelevanciaCaeRepository, ClasificacionRelevanciaCaeRepository>();
         services.AddScoped<CaeManager.Domain.Gestiones.IGestionRepository, GestionRepository>();
         services.AddScoped<CaeManager.Domain.Gestiones.IGestionAutomaticaRepository, GestionAutomaticaRepository>();
@@ -1214,14 +1214,14 @@ public static class InfrastructureServiceCollectionExtensions
             .ValidateOnStart();
         services.AddHttpClient<IAsistenteIaService, AnthropicAsistenteIaService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(60));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.Asistente);
         services.AddAsistenteDePruebas(configuration, entorno);
         // El cliente de Anthropic es ahora el respaldo: el servicio que ve Application es el compositor
         // que prueba primero el parser local (ITA/RNT/TC2 con texto digital) y solo si el documento no
         // cuadra llama a este cliente. Por eso se registra por su tipo concreto, no por la interfaz.
         services.AddHttpClient<AnthropicExtraccionTrabajadoresIaService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(120));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.Trabajadores);
         services.AddTransient<IExtraccionTrabajadoresIaService>(proveedor =>
             new CaeManager.Application.Trabajadores.Extraccion.ExtraccionTrabajadoresConParserLocalService(
                 proveedor.GetRequiredService<CaeManager.Application.Trabajadores.Extraccion.IExtractorTrabajadoresLocal>(),
@@ -1229,17 +1229,17 @@ public static class InfrastructureServiceCollectionExtensions
                 proveedor.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CaeManager.Application.Trabajadores.Extraccion.ExtraccionTrabajadoresConParserLocalService>>()));
         services.AddHttpClient<IDeteccionVisitaCorreoService, AnthropicDeteccionVisitaCorreoService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(60));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.VisitaCorreo);
         services.AddHttpClient<CaeManager.Application.Comunicaciones.Deteccion.IDeteccionGestionCorreoService, AnthropicDeteccionGestionCorreoService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(60));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.GestionCorreo);
         services.AddHttpClient<CaeManager.Application.Comunicaciones.Deteccion.IDeteccionRelevanciaCaeService, AnthropicDeteccionRelevanciaCaeService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(60));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.RelevanciaCae);
         // Las decisiones cerradas usan la misma configuración de Anthropic.
         services.AddHttpClient<CaeManager.Application.AsistenteIa.Decisiones.IDecisionesCerradasAsistenteService, AnthropicDecisionesCerradasService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(30));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.DecisionesCerradas);
         // IExtraccionMetadatosDocumentoIaService (Fase 38) ya no tiene una
         // implementación directa de Anthropic aquí — RouterExtraccionMetadatosDocumentoIaService
         // (Application) la satisface delegando en IDocumentAIRouterService,
@@ -1251,7 +1251,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddHttpClient<AnthropicDocumentAIProvider>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
-            .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(120));
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.Documentos);
         services.AddScoped<IDocumentAIProvider>(sp => sp.GetRequiredService<AnthropicDocumentAIProvider>());
 
         // Horizonte 1.7 ("Billing mínimo viable") — StripePaymentProvider es
