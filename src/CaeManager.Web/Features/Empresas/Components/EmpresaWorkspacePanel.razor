@@ -130,7 +130,7 @@ else
                     </div>
                     @if (_urlAccesoOculta)
                     {
-                        <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["CredencialDireccionOcultaAyuda"]</p>
+                        <p class="texto-ayuda-campo" data-direccion-oculta="">Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña.</p>
                         <label class="campo-checkbox">
                             <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["CredencialQuitarDireccion"]
                         </label>
@@ -322,9 +322,7 @@ else
     private bool _quitarDireccionGuardada;
 
     /// <summary>Con una dirección oculta, el campo vacío o con solo espacios la conserva: se cambia escribiendo otra o marcando quitarla.</summary>
-    private bool CambiaLaDireccion => _urlAccesoOculta
-        ? _quitarDireccionGuardada || !string.IsNullOrWhiteSpace(_credencialUrl)
-        : _credencialUrl != _credencialUrlCargada;
+    private bool CambiaLaDireccion => _credencialUrl != _credencialUrlCargada || (_urlAccesoOculta && _quitarDireccionGuardada);
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -710,7 +708,8 @@ else
                 _quitarDireccionGuardada = false;
             }
             if (_credencialContrasena == contrasenaEscrita) _credencialContrasena = string.Empty;
-            _instantaneaCredenciales.Fijar(guardado);
+            _credencialContrasena = string.Empty;
+            _instantaneaCredenciales.Fijar(ValoresCredenciales());
         }
         // P1-I2: escribir la credencial exige el mismo 2FA que leerla.
         catch (SegundoFactorRequeridoParaCredencialesException)
@@ -722,7 +721,7 @@ else
         catch (ValidationException ex)
         {
             var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["CredencialRevisaDatos"].Value;
-            var motivo = mensaje == CredencialesEnUrl.MensajeDeRechazo ? Textos["CredencialDireccionRechazada"].Value : mensaje;
+            var motivo = mensaje;
             if (generacion == _generacion)
                 _mensajeErrorCredenciales = motivo;
             else

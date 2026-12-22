@@ -177,7 +177,7 @@ else
                     }
                     <div class="campo-con-boton">
                         <CampoTexto Etiqueta="@Textos["RotuloUrl"]" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
-                        @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                        @if (_urlAccesoOculta && _credencialUrl == "no")
                         {
                             <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CopiarLaUrlGuardada"]" />
                         }
@@ -760,9 +760,7 @@ else
     private bool _quitarDireccionGuardada;
 
     /// <summary>Con una dirección oculta, el campo vacío o con solo espacios la conserva: se cambia escribiendo otra o marcando quitarla.</summary>
-    private bool CambiaLaDireccion => _urlAccesoOculta
-        ? _quitarDireccionGuardada || !string.IsNullOrWhiteSpace(_credencialUrl)
-        : _credencialUrl != _credencialUrlCargada;
+    private bool CambiaLaDireccion => _credencialUrl != _credencialUrlCargada || (_urlAccesoOculta && _quitarDireccionGuardada);
     private string _credencialCampoEmpresa = string.Empty;
     private string _credencialUsuario = string.Empty;
 
@@ -1813,7 +1811,8 @@ else
                 _urlAccesoOculta = false;
                 _quitarDireccionGuardada = false;
             }
-            _instantaneaCredenciales.Fijar(guardado);
+            _credencialContrasena = string.Empty;
+            _instantaneaCredenciales.Fijar(ValoresCredenciales());
             // La tarjeta de lectura tenía la versión anterior: se suelta.
             OcultarCredencial();
         }
@@ -1829,7 +1828,7 @@ else
             if (generacion == _generacion)
             {
                 var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorRevisaFormulario"].Value;
-                _mensajeErrorCredenciales = mensaje == CredencialesEnUrl.MensajeDeRechazo ? Textos["ErrorDireccionRechazada"].Value : mensaje;
+                _mensajeErrorCredenciales = mensaje;
             }
         }
         catch (Exception)

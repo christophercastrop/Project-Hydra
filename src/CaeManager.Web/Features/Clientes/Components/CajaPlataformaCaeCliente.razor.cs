@@ -72,7 +72,7 @@ public partial class CajaPlataformaCaeCliente : IDisposable
 
     /// <summary>Con una dirección oculta, el campo vacío o con solo espacios la conserva: se cambia escribiendo otra o marcando quitarla.</summary>
     private bool CambiaLaDireccion => _direccionOcultaAlAbrir
-        ? _quitarDireccionGuardada || !string.IsNullOrWhiteSpace(_bUrl)
+        ? _quitarDireccionGuardada || _bUrl != _bUrlCargada
         : _bUrl != _bUrlCargada;
     private string _bCodigo = string.Empty;
     private Guid? _versionPlataforma;
@@ -308,7 +308,7 @@ public partial class CajaPlataformaCaeCliente : IDisposable
         {
             var mensaje = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["PlataformaCaeRevisaDatos"].Value;
             // El mensaje común manda escribir las credenciales «en sus campos», que aquí no están: van en el acceso de cada Empresa.
-            _errorModal = mensaje == CredencialesEnUrl.MensajeDeRechazo ? Textos["PlataformaCaeDireccionRechazada"].Value : mensaje;
+            _errorModal = mensaje;
         }
         finally
         {
