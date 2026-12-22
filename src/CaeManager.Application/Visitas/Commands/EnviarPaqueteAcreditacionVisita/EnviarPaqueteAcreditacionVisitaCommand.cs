@@ -119,7 +119,7 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
             logger.LogWarning(
                 "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada. {Diagnostico}",
                 visita.Id, DiagnosticoExcepcion.Describir(ex));
-            descarteCambios.DescartarTrasEnviar(logger);
+            descarteCambios.DescartarCambiosPendientes();
         }
 
         return envio;

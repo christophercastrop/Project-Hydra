@@ -34,7 +34,7 @@ public class RegistrarEventoReclamacionEnviadaHandler(
             logger.LogWarning(
                 "No se pudo registrar el evento de reclamación enviada en la conversación {ConversacionId}. {Diagnostico}",
                 notification.ConversacionId, DiagnosticoExcepcion.Describir(ex));
-            descarteCambios.DescartarTrasEnviar(logger);
+            descarteCambios.DescartarCambiosPendientes();
         }
     }
 }
