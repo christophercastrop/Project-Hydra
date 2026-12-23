@@ -567,19 +567,21 @@ public class RecordatorioPropuestoTests : BunitContext
     }
 
     /// <summary>
-    /// Mientras se envía desde aquí la propuesta no consta. Si otra lectura del hilo lo ve, ni se cierra ni se suelta lo escrito: el envío
-    /// puede fallar.
+    /// Mientras se envía o se descarta desde aquí la propuesta no consta. Si otra lectura del hilo lo ve, ni se cierra ni se suelta lo
+    /// escrito: la acción puede fallar.
     /// </summary>
-    [Fact]
-    public async Task Una_consulta_vacia_durante_el_envio_propio_no_suelta_lo_escrito()
+    [Theory]
+    [InlineData("Aprobar y enviar")]
+    [InlineData("Descartar")]
+    public async Task Una_consulta_vacia_durante_la_accion_propia_no_suelta_lo_escrito(string accion)
     {
         var vista = Proponer();
         var respuesta = new TaskCompletionSource<Result>();
-        _mediator.EnvioPendiente = respuesta;
+        _mediator.EnvioPendiente = _mediator.DescartePendiente = respuesta;
         var (componente, escrito) = RenderizarConBorradorDeLaPagina();
         Revisar(componente);
         componente.Find("textarea").Input("Texto mío");
-        Pulsar(componente, "Aprobar y enviar");
+        Pulsar(componente, accion);
         var version = Guid.NewGuid();
         _mediator.Propuesta = null;
 
@@ -622,6 +624,56 @@ public class RecordatorioPropuestoTests : BunitContext
         if (yaAbierto) ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
         else Revisar(componente);
         Borrador(componente).Should().Be("Texto mío");
+    }
+
+    /// <summary>Lo que se escribe en la propuesta restaurada antes de que «Deshacer» acabe se queda, también si otra sesión la está enviando.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deshacer_no_toca_lo_escrito_despues_en_la_propuesta_restaurada(bool siguePropuesta)
+    {
+        var vista = Proponer();
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina();
+        var version = Guid.NewGuid();
+        componente.Render(p => p.Add(c => c.OnDescartadoORestaurado, () =>
+        {
+            if (!_mediator.Enviados.OfType<RestaurarRecordatorioConversacionCommand>().Any()) return;
+            _mediator.Propuesta = vista with { VersionConversacion = version };
+            componente.Render(q => q.Add(c => c.Version, version));
+            Revisar(componente);
+            componente.Find("textarea").Input("Texto nuevo");
+            if (!siguePropuesta) _mediator.Propuesta = null;
+        }));
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+        Pulsar(componente, "Descartar");
+
+        await componente.InvokeAsync(() => Toasts.Mensajes.Single(t => t.Mensaje == "Recordatorio descartado.").OnAccion!());
+
+        Borrador(componente).Should().Be("Texto nuevo");
+        escrito.Texto(_conversacionId).Should().Be("Texto nuevo");
+    }
+
+    /// <summary>El texto era para la propuesta descartada: si al deshacer consta otra, esa empieza con el texto de partida.</summary>
+    [Fact]
+    public async Task Deshacer_no_pasa_el_texto_a_otra_propuesta()
+    {
+        var vista = Proponer();
+        var componente = Renderizar();
+        componente.Render(p => p.Add(c => c.OnDescartadoORestaurado, () =>
+        {
+            if (_mediator.Enviados.OfType<RestaurarRecordatorioConversacionCommand>().Any())
+                _mediator.Propuesta = vista with { PropuestaId = Guid.NewGuid() };
+        }));
+        Revisar(componente);
+        var inicial = Borrador(componente);
+        componente.Find("textarea").Input("Texto mío");
+        Pulsar(componente, "Descartar");
+
+        await componente.InvokeAsync(() => Toasts.Mensajes.Single(t => t.Mensaje == "Recordatorio descartado.").OnAccion!());
+
+        Revisar(componente);
+        Borrador(componente).Should().Be(inicial);
     }
 
     /// <summary>Un envío que falla con el formulario retirado deja lo escrito para el que se monte después.</summary>

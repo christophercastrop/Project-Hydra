@@ -546,8 +546,10 @@
         try
         {
             var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(conversacionId));
-            if (_desechado || ConversacionId != conversacionId) return;
-            var esLaDescartada = propuesta?.PropuestaId == propuestaId;
+            // Si no consta, no hay nada que devolver, y lo que otra lectura haya pintado ya (quizá con texto nuevo) se queda como en ConsultarAsync:
+            // otra sesión puede estar enviándolo, y aprobar vuelve a comprobarlo.
+            if (_desechado || ConversacionId != conversacionId || propuesta is null) return;
+            var esLaDescartada = propuesta.PropuestaId == propuestaId;
             var yaCargadaSinEditar = esLaDescartada && _propuesta?.PropuestaId == propuestaId
                 && string.Equals(_borrador, _borradorInicial, StringComparison.Ordinal);
             AplicarPropuesta(propuesta, esLaDescartada ? borrador : null);
