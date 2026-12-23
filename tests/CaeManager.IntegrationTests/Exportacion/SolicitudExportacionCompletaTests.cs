@@ -373,6 +373,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     }
 
     // ---- El COMMIT del reclamo se guarda y se pierde la respuesta ----
+    // Con EnableRetryOnFailure, como en producción: sin él no hay segundo intento que pueda reconocer la solicitud.
 
     [Fact]
     public async Task Si_el_reclamo_se_confirma_y_se_pierde_la_respuesta_la_exportacion_se_genera_en_la_misma_vuelta()
@@ -382,16 +383,21 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var reloj = new RelojAjustable(new DateTimeOffset(t0));
         var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
         // El reloj avanza entre el COMMIT y el reintento: la solicitud recuperada tiene que renovar su inicio.
-        var perdida = new PerdidaDeRespuestaDelCommit(() =>
+        var commits = new CommitsDelReclamo
         {
-            reloj.Avanzar(TimeSpan.FromMinutes(1));
-            return Task.CompletedTask;
-        });
-        var (servicio, _) = CrearServicio(protector, reloj, interceptor: perdida);
+            TrasConfirmar = intento =>
+            {
+                if (intento != 1) return Task.CompletedTask;
+                reloj.Avanzar(TimeSpan.FromMinutes(1));
+                return SinRespuesta();
+            },
+        };
+        var (servicio, _) = CrearServicio(protector, reloj, interceptor: commits, conReintentos: true);
 
         await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
 
-        perdida.Provocada.Should().BeTrue();
+        commits.Perdidos.Should().Equal(1);
+        commits.Intentos.Should().Equal(EstadoSolicitudExportacionCompleta.EnCurso, EstadoSolicitudExportacionCompleta.EnCurso);
         var lista = await LeerAsync(_tenantA, id);
         lista.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
         lista.IniciadaEnUtc.Should().Be(t0.AddMinutes(1));
@@ -406,12 +412,23 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var t0 = InstanteRedondo();
         var reloj = new RelojAjustable(new DateTimeOffset(t0));
         var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
-        var perdida = new PierdeRespuestasDelCommit(2, () => reloj.Avanzar(TimeSpan.FromMinutes(1)));
-        var (servicio, _) = CrearServicio(protector, reloj, interceptor: perdida);
+        var commits = new CommitsDelReclamo
+        {
+            TrasConfirmar = intento =>
+            {
+                if (intento > 2) return Task.CompletedTask;
+                reloj.Avanzar(TimeSpan.FromMinutes(1));
+                return SinRespuesta();
+            },
+        };
+        var (servicio, _) = CrearServicio(protector, reloj, interceptor: commits, conReintentos: true);
 
         await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
 
-        perdida.Perdidas.Should().Be(2);
+        commits.Perdidos.Should().Equal(1, 2);
+        commits.Intentos.Should().Equal(
+            EstadoSolicitudExportacionCompleta.EnCurso, EstadoSolicitudExportacionCompleta.EnCurso,
+            EstadoSolicitudExportacionCompleta.EnCurso);
         var lista = await LeerAsync(_tenantA, id);
         lista.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
         lista.IniciadaEnUtc.Should().Be(t0.AddMinutes(2));
@@ -423,12 +440,22 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
         var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("Contrasena-1234"));
-        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: true);
-        var (servicio, _) = CrearServicio(protector, interceptor: perdida);
+        var commits = new CommitsDelReclamo
+        {
+            AntesDeConfirmar = intento =>
+            {
+                if (intento == 1) throw new TimeoutException("Fallo transitorio antes de enviar el primer COMMIT.");
+            },
+            TrasConfirmar = intento => intento == 2 ? SinRespuesta() : Task.CompletedTask,
+        };
+        var (servicio, _) = CrearServicio(protector, interceptor: commits, conReintentos: true);
 
         await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
 
-        perdida.Provocada.Should().BeTrue();
+        commits.Perdidos.Should().Equal(2);
+        commits.Intentos.Should().Equal(
+            EstadoSolicitudExportacionCompleta.EnCurso, EstadoSolicitudExportacionCompleta.EnCurso,
+            EstadoSolicitudExportacionCompleta.EnCurso);
         (await LeerAsync(_tenantA, id)).Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
         FicherosDe(_tenantA).Should().ContainSingle();
     }
@@ -440,11 +467,18 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var protegida = protector.Proteger("Contrasena-1234");
         var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protegida);
         // Un fallo que la estrategia de ejecución no reintenta, ya confirmado el reclamo.
-        var (servicio, _) = CrearServicio(protector, interceptor: new PerdidaDeRespuestaDelCommit(
-            () => throw new InvalidOperationException("Fallo no transitorio tras confirmar.")));
+        var commits = new CommitsDelReclamo
+        {
+            TrasConfirmar = intento => intento == 1
+                ? throw new InvalidOperationException("Fallo no transitorio tras confirmar.")
+                : Task.CompletedTask,
+        };
+        var (servicio, _) = CrearServicio(protector, interceptor: commits, conReintentos: true);
 
         await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
 
+        commits.Perdidos.Should().Equal(1);
+        commits.Intentos.Should().Equal(EstadoSolicitudExportacionCompleta.EnCurso, EstadoSolicitudExportacionCompleta.Pendiente);
         var devuelta = await LeerAsync(_tenantA, id);
         devuelta.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Pendiente);
         devuelta.IniciadaEnUtc.Should().BeNull();
@@ -463,15 +497,22 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
         var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("Contrasena-1234"));
         using var parada = new CancellationTokenSource();
-        var (servicio, _) = CrearServicio(protector, interceptor: new PerdidaDeRespuestaDelCommit(() =>
+        var commits = new CommitsDelReclamo
         {
-            parada.Cancel();
-            throw new OperationCanceledException(parada.Token);
-        }));
+            TrasConfirmar = intento =>
+            {
+                if (intento != 1) return Task.CompletedTask;
+                parada.Cancel();
+                throw new OperationCanceledException(parada.Token);
+            },
+        };
+        var (servicio, _) = CrearServicio(protector, interceptor: commits, conReintentos: true);
 
         var vuelta = () => servicio.ProcesarTenantAsync(_tenantA, parada.Token);
 
         await vuelta.Should().ThrowAsync<OperationCanceledException>();
+        commits.Perdidos.Should().Equal(1);
+        commits.Intentos.Should().Equal(EstadoSolicitudExportacionCompleta.EnCurso, EstadoSolicitudExportacionCompleta.Pendiente);
         var devuelta = await LeerAsync(_tenantA, id);
         devuelta.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Pendiente);
         devuelta.ContrasenaProtegida.Should().NotBeNull();
@@ -485,21 +526,61 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
         // Sigue EnCurso, pero escrita por otra transacción: solo xmin la distingue del reclamo propio.
         var reescritas = 0;
-        var (servicio, _) = CrearServicio(protector, new RelojAjustable(new DateTimeOffset(t0)),
-            interceptor: new PerdidaDeRespuestaDelCommit(async () =>
+        var commits = new CommitsDelReclamo
+        {
+            TrasConfirmar = async intento =>
             {
+                if (intento != 1) return;
                 await using var otro = CrearPropietario(_tenantA);
                 reescritas = await otro.Database.ExecuteSqlAsync(
                     $"UPDATE \"SolicitudesExportacionCompleta\" SET \"IniciadaEnUtc\" = \"IniciadaEnUtc\" WHERE \"Id\" = {id}");
-            }));
+                await SinRespuesta();
+            },
+        };
+        var (servicio, _) = CrearServicio(
+            protector, new RelojAjustable(new DateTimeOffset(t0)), interceptor: commits, conReintentos: true);
 
         await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
 
         reescritas.Should().Be(1);
+        commits.Perdidos.Should().Equal(1);
+        // El segundo intento es el que la reconoce por xmin: no la tiene, así que no queda ninguna que entregar.
+        commits.Intentos.Should().Equal(EstadoSolicitudExportacionCompleta.EnCurso, null);
         var ajena = await LeerAsync(_tenantA, id);
         ajena.Estado.Should().Be(EstadoSolicitudExportacionCompleta.EnCurso);
         ajena.IniciadaEnUtc.Should().Be(t0);
         FicherosDe(_tenantA).Should().BeEmpty();
+    }
+
+    // ---- El barrido de estancadas decide sobre la fila bloqueada ----
+
+    [Fact]
+    public async Task Si_el_reclamo_se_renueva_entre_la_lectura_del_barrido_y_su_guardado_no_falla_ni_pierde_la_contrasena()
+    {
+        var t0 = InstanteRedondo();
+        var renovadaEn = t0 + GeneradorExportacionCompletaHostedService.UmbralEstancada + TimeSpan.FromSeconds(1);
+        var id = await SembrarAsync(_tenantA, t0, s => s.MarcarEnCurso(t0));
+        var (servicio, _) = CrearServicio(
+            new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider()),
+            new RelojAjustable(new DateTimeOffset(renovadaEn)));
+
+        // La renovación está escrita y sin confirmar cuando el barrido lee: la ve todavía estancada.
+        await using var otro = CrearPropietario(_tenantA);
+        await using var renovacion = await otro.Database.BeginTransactionAsync();
+        var solicitud = await otro.SolicitudesExportacionCompleta.SingleAsync(s => s.Id == id);
+        solicitud.RenovarReclamo(renovadaEn);
+        await otro.SaveChangesAsync();
+
+        var vuelta = servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+        (await EsperaUnBloqueoDeFilaAsync(vuelta)).Should().BeTrue("el barrido la leyó estancada y quiere bloquearla");
+        await renovacion.CommitAsync();
+        await vuelta;
+
+        var enCurso = await LeerAsync(_tenantA, id);
+        enCurso.Estado.Should().Be(EstadoSolicitudExportacionCompleta.EnCurso);
+        enCurso.IniciadaEnUtc.Should().Be(renovadaEn);
+        enCurso.ContrasenaProtegida.Should().Be("protegida");
+        (await FasesAsync(_tenantA, id)).Should().NotContain(f => f.Contains(AuditoriaExportacionCompleta.FaseFallida));
     }
 
     // ---- Dos líderes a la vez: el estado es el token de concurrencia (ASVS 4.0.3 V1.11.3 y V11.1.6) ----
@@ -517,9 +598,8 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         // Antiguo: si la fila no fuera Lista, el barrido de huérfanos de la misma vuelta lo borraría.
         File.SetLastWriteTimeUtc(fichero, t0 - TimeSpan.FromHours(1));
 
-        // El barrido del líder nuevo ya leyó la fila EnCurso; justo antes de su guardado, el anterior confirma Lista.
-        var competidor = new CompiteAntesDelGuardado(
-            s => s.Id == id && s.Estado == EstadoSolicitudExportacionCompleta.Fallida,
+        // El barrido del líder nuevo ya leyó la fila EnCurso; antes de que la bloquee, el anterior confirma Lista.
+        var competidor = new CompiteAntesDeLaTransaccion(
             async () =>
             {
                 await using var anterior = CrearRuntime();
@@ -532,7 +612,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
 
         await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
 
-        competidor.Compitio.Should().BeTrue("la prueba solo vale si el guardado del barrido llegó a intercalarse");
+        competidor.Compitio.Should().BeTrue("la prueba solo vale si el barrido llegó a leerla como estancada");
         var lista = await LeerAsync(_tenantA, id);
         lista.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista, "gana el primer guardado");
         lista.UbicacionFichero.Should().Be(ubicacion);
@@ -910,7 +990,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
 
     private (GeneradorExportacionCompletaHostedService, AlmacenExportacionesCompletasEnDisco) CrearServicio(
         IProtectorContrasenaExportacion protector, TimeProvider? reloj = null, long espacioLibreMinimo = 1,
-        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null, bool conReintentos = false)
     {
         // Mínimo de 1 byte por defecto: la comprobación de espacio mide el volumen real sin depender de cuánto
         // disco tenga el ejecutor de CI.
@@ -919,7 +999,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
             Options.Create(new DiskFileStorageServiceOptions()),
             new EntornoDePrueba(_carpetaZips));
         var servicios = new ServiceCollection()
-            .AddScoped(_ => interceptor is null ? CrearRuntime() : CrearRuntime(interceptor))
+            .AddScoped(_ => CrearRuntimeCon(conReintentos, interceptor is null ? [] : [interceptor]))
             .AddScoped<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>())
             .AddSingleton(almacen)
             .AddSingleton<IFileStorageService, AlmacenSinDocumentos>()
@@ -982,11 +1062,19 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     }
 
     /// <summary>Como el servicio de fondo: <c>cae_app_runtime</c>, sin usuario; el Tenant sale del ámbito explícito.</summary>
-    private CaeManagerDbContext CrearRuntime(params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] adicionales)
+    private CaeManagerDbContext CrearRuntime(params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] adicionales) =>
+        CrearRuntimeCon(conReintentos: false, adicionales);
+
+    /// <param name="conReintentos">Con la estrategia de ejecución de ConfiguracionDeContexto, que repite tras un fallo transitorio.</param>
+    private CaeManagerDbContext CrearRuntimeCon(bool conReintentos, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] adicionales)
     {
         var tenant = new TenantActualPorAmbito();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql =>
+            {
+                if (conReintentos)
+                    npgsql.EnableRetryOnFailure();
+            })
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
                 new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(), new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
@@ -1043,26 +1131,82 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
             throw new NotSupportedException();
     }
 
-    /// <summary>Hace fallar el guardado que caduca una exportación lista por sustitución, antes de confirmarlo.</summary>
-    /// <summary>Pierde la respuesta de los primeros <paramref name="veces"/> COMMIT, ya confirmados.</summary>
-    private sealed class PierdeRespuestasDelCommit(int veces, Action alPerder)
-        : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
-    {
-        public int Perdidas { get; private set; }
+    private static Task SinRespuesta() => throw new TimeoutException("Respuesta del COMMIT perdida después de confirmar.");
 
-        public override Task TransactionCommittedAsync(
+    /// <summary>
+    /// Apunta los COMMIT del contexto que reclama, que es el primero que confirma en la vuelta, y deja provocar fallos en
+    /// ellos. De cada intento guarda en qué estado dejaba la solicitud, o <c>null</c> si no tenía ninguna.
+    /// </summary>
+    private sealed class CommitsDelReclamo : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
+    {
+        private Guid? _contexto;
+
+        public List<EstadoSolicitudExportacionCompleta?> Intentos { get; } = [];
+        /// <summary>Los intentos cuyo COMMIT se guardó y acabó en excepción, contados desde 1.</summary>
+        public List<int> Perdidos { get; } = [];
+        public Action<int> AntesDeConfirmar { get; init; } = _ => { };
+        public Func<int, Task> TrasConfirmar { get; init; } = _ => Task.CompletedTask;
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult> TransactionCommittingAsync(
+            System.Data.Common.DbTransaction transaction,
+            Microsoft.EntityFrameworkCore.Diagnostics.TransactionEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            var contexto = eventData.Context!.ContextId.InstanceId;
+            if ((_contexto ??= contexto) == contexto)
+            {
+                Intentos.Add(eventData.Context.ChangeTracker.Entries<SolicitudExportacionCompleta>().SingleOrDefault()?.Entity.Estado);
+                AntesDeConfirmar(Intentos.Count);
+            }
+            return ValueTask.FromResult(result);
+        }
+
+        public override async Task TransactionCommittedAsync(
             System.Data.Common.DbTransaction transaction,
             Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
         {
-            if (Perdidas >= veces) return Task.CompletedTask;
-            Perdidas++;
-            alPerder();
-            throw new TimeoutException("Respuesta del COMMIT perdida después de confirmar.");
+            if (eventData.Context!.ContextId.InstanceId != _contexto) return;
+            var intento = Intentos.Count;
+            try
+            {
+                await TrasConfirmar(intento);
+            }
+            catch
+            {
+                Perdidos.Add(intento);
+                throw;
+            }
         }
     }
 
-    private sealed class FallaAlGuardarUnaSustitucion: Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    /// <summary>
+    /// Deja que otro escriba justo antes de la primera transacción del servicio: en el barrido, entre la lectura de las
+    /// candidatas y el bloqueo de la fila.
+    /// </summary>
+    private sealed class CompiteAntesDeLaTransaccion(Func<Task> competidor)
+        : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
+    {
+        public bool Compitio { get; private set; }
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbTransaction>> TransactionStartingAsync(
+            System.Data.Common.DbConnection connection,
+            Microsoft.EntityFrameworkCore.Diagnostics.TransactionStartingEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Compitio)
+            {
+                Compitio = true;
+                await competidor();
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Hace fallar el guardado que caduca una exportación lista por sustitución, antes de confirmarlo.</summary>
+    private sealed class FallaAlGuardarUnaSustitucion : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
     {
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
             Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,

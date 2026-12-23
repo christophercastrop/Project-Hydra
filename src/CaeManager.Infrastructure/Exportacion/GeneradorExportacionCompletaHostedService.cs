@@ -33,7 +33,9 @@ namespace CaeManager.Infrastructure.Exportacion;
 /// <para>
 /// Dos procesos pueden creerse líderes a la vez (el anterior perdió la conexión que retenía el liderazgo y su
 /// generación sigue). Por eso cada transición de estado se guarda con el estado leído como token de concurrencia
-/// (ASVS 4.0.3 V1.11.3 y V11.1.6): gana el primer guardado y el segundo no se aplica ni se audita. Fuera del barrido
+/// (ASVS 4.0.3 V1.11.3 y V11.1.6): gana el primer guardado y el segundo no se aplica ni se audita. El token no ve
+/// que un reclamo EnCurso se haya renovado, así que los barridos que dan por estancada comprueban además su condición
+/// con la fila bloqueada. Fuera del barrido
 /// de huérfanos y del descarte de un temporal fallido, un zip de exportación solo se borra después de confirmar la
 /// transición que lo deja sin fila que lo nombre, o después de leer ya confirmada una fila que no lo nombra
 /// (<c>BorrarSiLaFilaNoLoNombra</c>, en las dos ramas de <c>FallarAsync</c>; decide por la ubicación y no por el
@@ -201,19 +203,45 @@ public class GeneradorExportacionCompletaHostedService(
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var ahora = Ahora();
 
-        var estancadas = await contexto.SolicitudesExportacionCompleta.Where(criterio).ToListAsync(cancellationToken);
+        var candidatas = await contexto.SolicitudesExportacionCompleta.Where(criterio)
+            .Select(s => s.Id).ToListAsync(cancellationToken);
 
-        // Una a una, cada transición con su auditoría en su propio guardado: si otro proceso la cambió desde que se
-        // leyó (p. ej. el líder anterior acaba de marcarla Lista), esa no se aplica ni se audita y las demás siguen.
-        foreach (var solicitud in estancadas)
+        // Una a una, cada transición con su auditoría en su propia transacción y con la fila bloqueada. El token de
+        // concurrencia es solo el estado, y un reclamo renovado, o devuelto y vuelto a hacer, sigue EnCurso: por eso el
+        // criterio se vuelve a comprobar sobre lo que haya en la fila al bloquearla. Si ya no lo cumple (p. ej. el líder
+        // anterior acaba de marcarla Lista), no se toca ni se audita y las demás siguen.
+        foreach (var id in candidatas)
         {
-            SeguirSiSeDescarto(contexto, solicitud);
-            solicitud.MarcarFallida(MotivoEstancada, ahora);
-            contexto.RegistrosAuditoria.Add(AuditoriaExportacionCompleta.DelSistema(
-                solicitud.Id, AuditoriaExportacionCompleta.FaseFallida, new { motivo = MotivoEstancada }));
-            await GuardarTransicionAsync(contexto, solicitud.Id, cancellationToken);
+            await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                contexto.ChangeTracker.Clear();
+                await using var transaccion = await contexto.Database.BeginTransactionAsync(cancellationToken);
+
+                var solicitud = await ConLaFilaBloqueada(contexto, id).Where(criterio).SingleOrDefaultAsync(cancellationToken);
+                if (solicitud is not null)
+                {
+                    solicitud.MarcarFallida(MotivoEstancada, ahora);
+                    contexto.RegistrosAuditoria.Add(AuditoriaExportacionCompleta.DelSistema(
+                        solicitud.Id, AuditoriaExportacionCompleta.FaseFallida, new { motivo = MotivoEstancada }));
+                    await contexto.SaveChangesAsync(cancellationToken);
+                }
+
+                await transaccion.CommitAsync(cancellationToken);
+            });
         }
     }
+
+    /// <summary>
+    /// La solicitud por su Id, con la fila bloqueada hasta que acabe la transacción en curso. Quien la tenga escrita sin
+    /// confirmar hace esperar, y se lee lo que deje.
+    /// </summary>
+    private static IQueryable<SolicitudExportacionCompleta> ConLaFilaBloqueada(CaeManagerDbContext contexto, Guid id) =>
+        contexto.SolicitudesExportacionCompleta
+            .FromSqlInterpolated($"""
+                SELECT * FROM "SolicitudesExportacionCompleta"
+                WHERE "Id" = {id}
+                FOR UPDATE
+                """);
 
     /// <summary>
     /// Guarda una transición de estado junto con su fila de auditoría. El estado es el token de concurrencia de la
@@ -578,7 +606,7 @@ public class GeneradorExportacionCompletaHostedService(
     /// llama, que puede ser lo que cortó la confirmación, y no lanza, para no tapar el fallo original: si tampoco se puede,
     /// la solicitud queda EnCurso y la da por fallida <see cref="FallarEnCursoEstancadasAsync"/>.
     /// </summary>
-    private static async Task DevolverReclamoSinEntregarAsync(
+    private async Task DevolverReclamoSinEntregarAsync(
         CaeManagerDbContext contexto, Guid id, IReadOnlySet<string> filasReclamadas)
     {
         try
@@ -598,9 +626,12 @@ public class GeneradorExportacionCompletaHostedService(
                 await transaccion.CommitAsync();
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Ver el resumen: quien llama relanza el fallo del reclamo.
+            logger.LogWarning(
+                "No se pudo devolver a la cola la exportación completa {SolicitudId}; si quedó en curso, la dará por fallida el barrido de estancadas. {Diagnostico}",
+                id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -612,13 +643,7 @@ public class GeneradorExportacionCompletaHostedService(
     private static async Task<SolicitudExportacionCompleta?> BloquearSiConservaElReclamoAsync(
         CaeManagerDbContext contexto, Guid id, IReadOnlySet<string> filasReclamadas, CancellationToken cancellationToken)
     {
-        var solicitud = await contexto.SolicitudesExportacionCompleta
-            .FromSqlInterpolated($"""
-                SELECT * FROM "SolicitudesExportacionCompleta"
-                WHERE "Id" = {id}
-                FOR UPDATE
-                """)
-            .SingleOrDefaultAsync(cancellationToken);
+        var solicitud = await ConLaFilaBloqueada(contexto, id).SingleOrDefaultAsync(cancellationToken);
 
         return solicitud is { Estado: EstadoSolicitudExportacionCompleta.EnCurso }
             && filasReclamadas.Contains(await LeerVersionDeLaFilaAsync(contexto, id, cancellationToken))
