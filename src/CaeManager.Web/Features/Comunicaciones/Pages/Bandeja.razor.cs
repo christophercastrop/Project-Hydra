@@ -2869,7 +2869,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // Mientras carga otra conversación, el detalle aún es el de la anterior: no se envía con un canal que no es el suyo.
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
 
-        // Revisión Codex r1 (#2163, ALTO 3): destino, canal, texto y adjuntos se fijan aquí, antes de cualquier espera. Si
+        // Revisión Codex r1 (#2163, ALTO 3): destino, canal, versión vista (la de detalle), texto y adjuntos se fijan aquí, antes de cualquier espera. Si
         // durante la confirmación de la sugerencia o el envío se abre otra conversación, sale lo que se pidió enviar en esta
         // y a esta, nunca el borrador de la otra; y lo de la otra no se borra al terminar (LimpiarLoEnviado).
         var esWhatsApp = detalle.Canal == CanalConversacion.WhatsApp;
@@ -2888,7 +2888,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = esWhatsApp
                 ? await Mediator.Send(new ResponderConversacionWhatsAppCommand(conversacionId, enviado.Texto.Trim(), sugerenciaDeVega), _ciclo.Token)
                 : await Mediator.Send(new ResponderConversacionCommand(
-                    conversacionId, enviado.Texto, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega),
+                    conversacionId, enviado.Texto, detalle.Version, enviado.Adjuntos.Count > 0 ? enviado.Adjuntos.ToList() : null, sugerenciaDeVega),
                     _ciclo.Token);
 
             if (resultado.EsFallido)
@@ -2898,6 +2898,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
                 await RechazarAsync(resultado.Error, enviado.Vigencia);
+                // Ha cambiado: se enseña lo nuevo sin desmontar lo escrito. No se vuelve a enviar solo: lo decide quien lo lea.
+                if (resultado.Error.Codigo == PuertaEnvioConversacion.CambioAntesDeEnviar.Codigo && MismaApertura(enviado.Vigencia))
+                    await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
                 return;
             }
 

@@ -4240,6 +4240,37 @@ public partial class ComunicacionesGen2Tests : BunitContext
                 "el segundo intento sale con lo mismo que se escribió: no hubo que reescribirlo");
     }
 
+    /// <summary>Entró un mensaje que el hilo no enseñaba: se vuelve a leer, lo escrito se queda y solo lo manda otro clic.</summary>
+    [Fact]
+    public async Task Responder_sobre_una_version_anterior_ensena_lo_nuevo_y_no_reenvia_solo()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var vista = FijarVersion(escenario);
+        var nueva = Guid.NewGuid();
+        escenario.AlResponder = c => c.VersionVista == nueva
+            ? Result.Exito()
+            : Result.Fallo(CaeManager.Application.Comunicaciones.PuertaEnvioConversacion.CambioAntesDeEnviar);
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        FijarVersion(escenario, nueva);
+        var detallesAntes = DetallesPedidos(mediador, conversacion.Id);
+
+        await Enviar(cut);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista);
+        DetallesPedidos(mediador, conversacion.Id).Should().Be(detallesAntes + 1, "el hilo se vuelve a leer");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be("La conversación ha cambiado y el mensaje no ha salido. Revísala y vuelve a enviarlo.");
+
+        await Enviar(cut);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => (c.CuerpoHtml, c.VersionVista))
+            .Should().Equal(("Recibido, gracias.", vista), ("Recibido, gracias.", nueva));
+    }
+
     [Fact]
     public async Task Una_validacion_al_enviar_se_distingue_del_fallo_generico()
     {

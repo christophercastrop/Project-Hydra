@@ -51,7 +51,7 @@ public class AlcanceEscrituraConversacionTests
         var handler = CrearHandlerResponder(repositorio, AlcanceSinElClienteAjeno(), unitOfWork);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Me meto en tu hilo</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Me meto en tu hilo</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         // "No encontrada", no "no autorizado": no se confirma que el hilo exista.
@@ -144,7 +144,7 @@ public class AlcanceEscrituraConversacionTests
         var handler = CrearHandlerResponder(repositorio, alcance, unitOfWork, permitirRemitenteSimulado: true);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respondo lo mío</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respondo lo mío</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         conversacion.Mensajes.Should().ContainSingle();
@@ -166,7 +166,7 @@ public class AlcanceEscrituraConversacionTests
         var handler = CrearHandlerResponder(repositorio, alcance, unitOfWork, permitirRemitenteSimulado: true);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Pido datos</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Pido datos</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().Be(triajeVisible);
     }

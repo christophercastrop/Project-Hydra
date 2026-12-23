@@ -83,7 +83,7 @@ public partial class EnviosConCambiosPendientesTests
 
 
         var resultado = await EnviarAceptadoAsync(
-            new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf"), Pdf("nombre-que-falla.pdf"), Pdf("tres.pdf")]), circuito,
+            new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("nombre-que-falla.pdf"), Pdf("tres.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen));
 
         resultado.EsExitoso.Should().BeTrue();

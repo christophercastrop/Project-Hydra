@@ -204,7 +204,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }), circuito,
                 NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito, MemoriasSinNadaQueDescartar(),
                 new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion, new TransaccionDeComando(circuito))
-            .Handle(new ResponderConversacionCommand(id, "<p>Hola</p>"), CancellationToken.None);
+            .Handle(new ResponderConversacionCommand(id, "<p>Hola</p>", Guid.NewGuid()), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
         (await MensajesGuardadosAsync(id)).Should().Be(1);

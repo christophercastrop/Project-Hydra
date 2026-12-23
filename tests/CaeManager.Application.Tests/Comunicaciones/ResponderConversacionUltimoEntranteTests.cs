@@ -127,7 +127,7 @@ public class ResponderConversacionUltimoEntranteTests
             NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         graphClient.UltimoMensajeExternoIdRespondido.Should().Be("ext-mayor@x.com");

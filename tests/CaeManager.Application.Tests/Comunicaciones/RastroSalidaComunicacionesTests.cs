@@ -151,7 +151,7 @@ public class RastroSalidaComunicacionesTests
 
         var resultado = await HandlerRespuesta(registro).Handle(
             new ResponderConversacionCommand(
-                conversacion.Id, "<p>respuesta</p>", [new AdjuntoParaEnviarDto("a.pdf", "application/pdf", new byte[4])]),
+                conversacion.Id, "<p>respuesta</p>", conversacion.Version, [new AdjuntoParaEnviarDto("a.pdf", "application/pdf", new byte[4])]),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -167,7 +167,7 @@ public class RastroSalidaComunicacionesTests
         var conversacion = ConversacionConEntrante();
 
         var acto = () => HandlerRespuesta(new RegistroExportacionFalso { Falla = true }).Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>", conversacion.Version), CancellationToken.None);
 
         await acto.Should().ThrowAsync<InvalidOperationException>();
         _graph.VecesEnviado.Should().Be(0);
@@ -180,7 +180,7 @@ public class RastroSalidaComunicacionesTests
         var registro = new RegistroExportacionFalso();
 
         var resultado = await HandlerRespuesta(registro, remitenteSimulado: true).Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         registro.Filas.Should().BeEmpty();
@@ -193,7 +193,7 @@ public class RastroSalidaComunicacionesTests
         var unitOfWork = new UnitOfWorkFalso { ExcepcionAlGuardar = new InvalidOperationException("Fallo simulado de guardado.") };
 
         var resultado = await HandlerRespuesta(new RegistroExportacionFalso(), unitOfWork: unitOfWork).Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>respuesta</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _descarte.VecesDescartado.Should().Be(3, "se intenta registrar tres veces y cada fallo suelta lo suyo");

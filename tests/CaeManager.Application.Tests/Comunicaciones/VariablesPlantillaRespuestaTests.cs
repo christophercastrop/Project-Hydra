@@ -48,7 +48,7 @@ public class VariablesPlantillaRespuestaTests
     public void Ningun_canal_envia_variables_pendientes(string texto, bool valido)
     {
         var id = Guid.NewGuid();
-        new ResponderConversacionCommandValidator().Validate(new ResponderConversacionCommand(id, texto)).IsValid.Should().Be(valido);
+        new ResponderConversacionCommandValidator().Validate(new ResponderConversacionCommand(id, texto, Guid.NewGuid())).IsValid.Should().Be(valido);
         new ResponderConversacionWhatsAppCommandValidator().Validate(new ResponderConversacionWhatsAppCommand(id, texto)).IsValid.Should().Be(valido);
         new MigrarConversacionACorreoCommandValidator().Validate(new MigrarConversacionACorreoCommand(id, "equipo@example.com", texto)).IsValid.Should().Be(valido);
     }
