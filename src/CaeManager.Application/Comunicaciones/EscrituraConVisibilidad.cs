@@ -12,13 +12,13 @@ namespace CaeManager.Application.Comunicaciones;
 /// <para>
 /// <b>En cada intento</b>, dentro de una sola transacción (<see cref="ITransaccionDeComando"/>) y por este orden:
 /// <list type="number">
-/// <item>retiene lo que da acceso a la cuenta (<see cref="IBloqueoAccesoEfectivo"/>). Si alguien lo está retirando, espera, con
-/// un tope;</item>
+/// <item>retiene las delegaciones y asignaciones que dan acceso a la cuenta (<see cref="IBloqueoAccesoEfectivo"/>). Si alguien
+/// las está retirando, espera, con un tope;</item>
 /// <item>descarta lo memoizado sobre quién ve qué y vuelve a acotar Comunicaciones si el Tenant activo es solo Inbound
 /// (<see cref="MemoriasDeAutorizacion"/>). Va después de retener: lo leído antes de la espera es de antes de la retirada;</item>
 /// <item>relee cada conversación y comprueba su visibilidad (<see cref="AlcanceDeMensajesDeConversacion.CargarActualAsync"/>),
 /// y deja pedida la comparación de su versión al guardar;</item>
-/// <item>ejecuta la escritura y confirma. Quien fuera a retirar el acceso espera hasta aquí.</item>
+/// <item>ejecuta la escritura y confirma. Quien fuera a retirarlas espera hasta aquí.</item>
 /// </list>
 /// Al salir, también con excepción, vuelve a descartar lo memoizado.
 /// </para>
@@ -38,8 +38,6 @@ namespace CaeManager.Application.Comunicaciones;
 /// <see cref="ConfirmacionDeComandoInciertaException"/>: quien llama no debe decir que no se guardó. Unida a una transacción
 /// exterior, todo esto corresponde a quien la abrió.
 /// </para>
-///
-/// <para><b>Lo que no cubre</b> es lo que no retiene <see cref="IBloqueoAccesoEfectivo"/>.</para>
 /// </summary>
 public sealed class EscrituraConVisibilidad(
     ITransaccionDeComando transaccion, IBloqueoAccesoEfectivo bloqueo, MemoriasDeAutorizacion memorias,

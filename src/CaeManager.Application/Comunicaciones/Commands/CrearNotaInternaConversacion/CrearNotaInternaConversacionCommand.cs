@@ -37,7 +37,7 @@ public class CrearNotaInternaConversacionCommandValidator : AbstractValidator<Cr
 ///
 /// Las delegaciones y asignaciones que dan el acceso se retienen hasta confirmar (<see cref="EscrituraConVisibilidad"/>): si
 /// alguna se retira antes y sin ella no se alcanza la conversación, la nota no se guarda; si la nota va primero, la retirada
-/// espera a que se confirme. Lo que queda fuera lo dice <see cref="IBloqueoAccesoEfectivo"/>.
+/// espera a que se confirme.
 ///
 /// La conversación se relee (<see cref="AlcanceDeMensajesDeConversacion.CargarActualAsync"/>): la nota no
 /// la modifica, así que una copia antigua del circuito no es un conflicto. Su versión sí se compara al

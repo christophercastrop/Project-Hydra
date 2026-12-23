@@ -54,10 +54,11 @@ public class BloqueoAccesoEfectivo(
             throw new InvalidOperationException(
                 "El bloqueo del acceso solo dura lo que su transacción: tómalo dentro de ITransaccionDeComando.");
 
+        var cuenta = await usuarioActual.ObtenerUsuarioActualIdAsync();
         if (await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null
-            || await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+            || cuenta is not { } usuarioId
             || tenantActual.TenantId is not { } propietario)
-            return new EquipoBloqueado(new HashSet<Guid>());
+            return new EquipoBloqueado(cuenta, new HashSet<Guid>());
 
         var origen = await usuarioActual.ObtenerTenantOrigenIdAsync() ?? Guid.Empty;
         try
@@ -66,7 +67,7 @@ public class BloqueoAccesoEfectivo(
             var cuentas = await BloquearCuentasAsync(usuarioId, cancellationToken);
             await BloquearFilasAsync(usuarioId, [.. cuentas], propietario, origen, cancellationToken);
             await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(dbContext, topeAnterior);
-            return new EquipoBloqueado(cuentas);
+            return new EquipoBloqueado(usuarioId, cuentas);
         }
         catch (Exception ex) when (EsEsperaAgotada(ex))
         {

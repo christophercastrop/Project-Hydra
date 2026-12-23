@@ -781,7 +781,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private sealed class SinRetenerElAcceso : IBloqueoAccesoEfectivo
     {
         public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Exito(new EquipoBloqueado(new HashSet<Guid>())));
+            Task.FromResult(Result.Exito(new EquipoBloqueado(null, new HashSet<Guid>())));
     }
 
     /// <summary>

@@ -28,7 +28,7 @@ public class EscrituraConVisibilidadTests
     private readonly TransaccionDeComandoFalsa _transaccion = new();
     private readonly DescarteCambiosPendientesFalso _descarte = new();
     private readonly Conversacion _hilo = new("Documentación", Guid.NewGuid());
-    private Result<EquipoBloqueado> _bloqueo = new EquipoBloqueado(new HashSet<Guid>());
+    private Result<EquipoBloqueado> _bloqueo = new EquipoBloqueado(null, new HashSet<Guid>());
     private Func<bool> _cierraPorSoloInbound = () => false;
 
     public EscrituraConVisibilidadTests()
@@ -177,8 +177,8 @@ public class EscrituraConVisibilidadTests
     [Fact]
     public void El_marco_del_equipo_restaura_el_anterior_y_no_sobrevive_a_su_cierre()
     {
-        var exterior = new EquipoBloqueado(new HashSet<Guid>());
-        var interior = new EquipoBloqueado(new HashSet<Guid>());
+        var exterior = new EquipoBloqueado(null, new HashSet<Guid>());
+        var interior = new EquipoBloqueado(null, new HashSet<Guid>());
 
         using (AmbitoEquipoBloqueado.Fijar(exterior))
         {

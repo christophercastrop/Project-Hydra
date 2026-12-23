@@ -19,6 +19,6 @@ public static class EscrituraConVisibilidadPruebas
     private sealed class SinRetenerNada : IBloqueoAccesoEfectivo
     {
         public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Exito(new EquipoBloqueado(new HashSet<Guid>())));
+            Task.FromResult(Result.Exito(new EquipoBloqueado(null, new HashSet<Guid>())));
     }
 }

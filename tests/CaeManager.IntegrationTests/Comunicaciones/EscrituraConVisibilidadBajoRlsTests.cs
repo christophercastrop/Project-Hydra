@@ -119,7 +119,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         var guardado = new GuardadoQueEspera(runtime);
 
         var anotar = AnotarAsync(runtime, usuario, _hilo, guardado: guardado);
-        await await Task.WhenAny(guardado.Escrita.Task, anotar);
+        await await Task.WhenAny(guardado.Escrita.Task, anotar).WaitAsync(Tope);
         guardado.Escrita.Task.IsCompletedSuccessfully.Should().BeTrue("control: la nota está escrita y sin confirmar");
         var retirar = RetirarAsync(retirada, acceso);
         await EsperarBloqueadoPorAsync(runtime, retirar);
@@ -171,7 +171,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         await using var segunda = CrearRuntime(usuario);
         var guardado = new GuardadoQueEspera(primera);
         var anotar = AnotarAsync(primera, usuario, _hiloSinAncla, guardado: guardado);
-        await await Task.WhenAny(guardado.Escrita.Task, anotar);
+        await await Task.WhenAny(guardado.Escrita.Task, anotar).WaitAsync(Tope);
 
         (await AnotarAsync(segunda, usuario, _hilo).WaitAsync(Tope)).EsExitoso.Should().BeTrue("la primera sigue sin confirmar");
         anotar.IsCompleted.Should().BeFalse("control del instrumento");
@@ -234,6 +234,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         var resultado = await AnotarAsync(runtime, usuario, _hilo, bloqueo: bloqueo).WaitAsync(Tope);
 
         perdida.Provocada.Should().BeTrue("control del instrumento");
+        perdida.IntercaladaTerminada.Should().Be(seRetiraDespues, "control: la retirada terminó antes de perder la respuesta");
         perdida.IntentosDeConfirmacion.Should().Be(1);
         bloqueo.Llamadas.Should().Be(1, "la escritura no se repite");
         resultado.EsExitoso.Should().BeTrue("la nota quedó confirmada en PostgreSQL");
@@ -622,7 +623,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
 
         public async Task EsperarAplicadaAsync(Task transaccion)
         {
-            await await Task.WhenAny(_aplicada.Task, transaccion);
+            await await Task.WhenAny(_aplicada.Task, transaccion).WaitAsync(Tope);
             _aplicada.Task.IsCompletedSuccessfully.Should().BeTrue("control: los cambios están escritos y sin confirmar");
         }
     }
