@@ -34,7 +34,8 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
     public async Task DisposeAsync() =>
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
-    private CaeManagerDbContext CrearContexto(Guid? tenantId, bool conReintentos = true, params IInterceptor[] delante)
+    private CaeManagerDbContext CrearContexto(
+        Guid? tenantId, bool conReintentos = true, string? cadenaConexion = null, params IInterceptor[] delante)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -42,7 +43,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
             // — ver TrabajoAnalisisDocumentoRepositoryReclamoTests para el
             // porqué: sin esto el test no detecta que una transacción abierta
             // a mano revienta bajo NpgsqlRetryingExecutionStrategy.
-            .UseNpgsql(_cadenaConexion, npgsql =>
+            .UseNpgsql(cadenaConexion ?? _cadenaConexion, npgsql =>
             {
                 npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
                 if (conReintentos)
@@ -431,6 +432,235 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         guardado.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5), "antes llevaba diez minutos");
     }
 
+    /// <summary>
+    /// El reclamo se confirma y se pierde la respuesta: lo recibe quien lo hizo. Darlo por estancado gastaría su último intento.
+    /// Entre medias, otra réplica no lo puede reclamar.
+    /// </summary>
+    [Fact]
+    public async Task ReclamarSiguientePendienteAsync_repetido_tras_perder_la_confirmacion_entrega_el_mismo_evento()
+    {
+        const int Intentos = EventoWebhook.MaximoIntentos - 1;
+        var id = await SembrarPendienteAsync(Intentos);
+        EventoWebhook? deOtra = null;
+        (EstadoEventoWebhook Estado, int Intentos, DateTime? IniciadoEnUtc)? confirmado = null;
+        var confirmacion = new SePierdeLaPrimeraConfirmacion(async () =>
+        {
+            confirmado = await LeerAsync(id);
+            await using var otra = CrearContexto(_tenantA);
+            deOtra = await new EventoWebhookRepository(otra).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365);
+        });
+
+        await using (var contexto = CrearContexto(
+                         _tenantA, delante: [new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid()))), confirmacion]))
+        {
+            var evento = await new EventoWebhookRepository(contexto).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365);
+            evento!.Id.Should().Be(id);
+            (evento.Estado, evento.Intentos).Should().Be((EstadoEventoWebhook.Procesando, Intentos));
+        }
+
+        confirmacion.Confirmadas.Should().Be(2, "control: se repite");
+        deOtra.Should().BeNull();
+        var guardado = await LeerAsync(id);
+        confirmado!.Value.Estado.Should().Be(EstadoEventoWebhook.Procesando, "control: el primer reclamo se confirmó");
+        (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Procesando, Intentos));
+        await using var lectura = CrearContexto(_tenantA);
+        (await lectura.RegistrosAuditoria.CountAsync(r => r.EntidadId == id)).Should().Be(2, "el reclamo y su renovación");
+    }
+
+    /// <summary>
+    /// Al repetir el reclamo su plazo ya ha vencido, y otra réplica lo da por estancado y espera la fila. Sale con un plazo nuevo,
+    /// así que ni ella ni ninguna otra se lo quitan a quien lo recibe, ni gastan su último intento.
+    /// </summary>
+    [Fact]
+    public async Task ReclamarSiguientePendienteAsync_repetido_con_el_plazo_vencido_lo_renueva_antes_de_entregarlo()
+    {
+        const int Intentos = EventoWebhook.MaximoIntentos - 1;
+        var umbral = TimeSpan.FromMinutes(15);
+        var id = await SembrarPendienteAsync(Intentos);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var otra = CrearContexto(_tenantA);
+        var repositorio = new EventoWebhookRepository(otra);
+        Task<EventoWebhook?>? recuperacion = null;
+        var confirmaciones = 0;
+        var alRenovar = new AntesDeConfirmar(async () =>
+        {
+            if (++confirmaciones != 2)
+                return;
+            (await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.Microsoft365, umbral, maximo: 10, excluidos: [], limite.Token))
+                .Should().Equal([id], "control: el reclamo se confirmó y su plazo ha vencido");
+            recuperacion = repositorio.RecuperarEstancadoAsync(id, umbral, cancellationToken: limite.Token);
+            await using var observador = CrearContexto(_tenantA);
+            while (!recuperacion.IsCompleted && !await observador.Database.SqlQuery<bool>(
+                       $"SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0) AS \"Value\"")
+                       .SingleAsync(limite.Token))
+                await Task.Delay(20, limite.Token);
+            recuperacion.IsCompleted.Should().BeFalse("control: espera a que se suelte la fila");
+        });
+
+        await using (var contexto = CrearContexto(
+                         _tenantA, delante: [new ElPrimerGuardadoEsDeHaceUnaHora(), new SePierdeLaPrimeraConfirmacion(() => Task.CompletedTask), alRenovar]))
+        {
+            var evento = await new EventoWebhookRepository(contexto).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365, limite.Token);
+            evento!.Id.Should().Be(id);
+            evento.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5));
+        }
+
+        confirmaciones.Should().Be(2, "control: se repite");
+        (await recuperacion!).Should().BeNull("al soltarse la fila, su plazo es nuevo");
+        (await repositorio.RecuperarEstancadoAsync(id, umbral, cancellationToken: limite.Token)).Should().BeNull();
+        var guardado = await LeerAsync(id);
+        (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Procesando, Intentos));
+        guardado.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5));
+    }
+
+    /// <summary>
+    /// Se corta la conexión con la confirmación aún en curso en el servidor: la fila sigue bloqueada y, para los demás, en
+    /// Pendiente. Repetir el reclamo espera a ver en qué queda, en vez de darla por ajena, y entrega el evento.
+    /// </summary>
+    [Fact]
+    public async Task ReclamarSiguientePendienteAsync_repetido_con_la_confirmacion_en_curso_la_espera_y_entrega_el_evento()
+    {
+        const int Intentos = EventoWebhook.MaximoIntentos - 1;
+        var id = await SembrarPendienteAsync(Intentos);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        // Un disparador diferido se ejecuta dentro del COMMIT, que no termina hasta que se suelte el cerrojo.
+        await using var freno = CrearContexto(_tenantA, conReintentos: false);
+        await freno.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION frenar_confirmacion() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN PERFORM pg_advisory_xact_lock_shared(849); RETURN NULL; END $$;
+            CREATE CONSTRAINT TRIGGER frenar_confirmacion AFTER UPDATE ON "EventosWebhook"
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION frenar_confirmacion();
+            """, limite.Token);
+        await using var cerrojo = await freno.Database.BeginTransactionAsync(limite.Token);
+        await freno.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(849)", limite.Token);
+
+        await using var corte = new CorteDeRespuestaDelCommit(_cadenaConexion);
+        await using var contexto = CrearContexto(
+            _tenantA, cadenaConexion: corte.Cadena, delante: [new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid()))), corte]);
+        var reclamo = new EventoWebhookRepository(contexto).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365, limite.Token);
+
+        await using var observador = CrearContexto(_tenantA);
+        List<int> confirmando = [];
+        while (!reclamo.IsCompleted && confirmando.Count == 0)
+        {
+            await Task.Delay(20, limite.Token);
+            confirmando = await observador.Database.SqlQuery<int>($"""
+                SELECT pid AS "Value" FROM pg_locks
+                WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                """).ToListAsync(limite.Token);
+        }
+
+        var primero = confirmando.Should().ContainSingle("control: el servidor está confirmando el primer reclamo").Subject;
+        corte.CortarSinEsperarRespuesta();
+
+        while (!reclamo.IsCompleted && !await observador.Database.SqlQuery<bool>(
+                   $"SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND {primero} = ANY(pg_blocking_pids(pid))) AS \"Value\"")
+                   .SingleAsync(limite.Token))
+            await Task.Delay(20, limite.Token);
+        reclamo.IsCompleted.Should().BeFalse("espera a que termine la primera confirmación");
+        corte.FalloDeTransporte.Should().BeTrue("control: el primer intento perdió la conexión");
+        (await LeerAsync(id)).Estado.Should().Be(EstadoEventoWebhook.Pendiente, "control: sigue sin confirmarse");
+
+        await cerrojo.CommitAsync(limite.Token);
+
+        var evento = await reclamo;
+        evento!.Id.Should().Be(id);
+        corte.IntentosDeConfirmacion.Should().Be(2, "control: se repite una vez");
+        var guardado = await LeerAsync(id);
+        (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Procesando, Intentos));
+        await using var lectura = CrearContexto(_tenantA);
+        (await lectura.RegistrosAuditoria.CountAsync(r => r.EntidadId == id)).Should()
+            .Be(2, "la primera confirmación llegó a guardarse y la segunda la renueva; si se hubiera deshecho, solo quedaría la segunda");
+    }
+
+    /// <summary>
+    /// Sin respuesta del reclamo, otra réplica lo devuelve y lo reclama con los mismos intentos y, por el desfase de los relojes,
+    /// la misma marca de inicio. Solo xmin los distingue: ni se entrega dos veces ni, si el apagado impide repetirlo, se le quita.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReclamarSiguientePendienteAsync_sin_confirmacion_no_quita_el_reclamo_a_otra_replica(bool apagado)
+    {
+        var id = await SembrarPendienteAsync(intentos: 0);
+        (EstadoEventoWebhook, int, DateTime?)? deOtra = null;
+        var confirmacion = new SePierdeLaPrimeraConfirmacion(async () =>
+        {
+            var delPrimero = await LeerAsync(id);
+            await using var otra = CrearContexto(_tenantA);
+            var repositorio = new EventoWebhookRepository(otra);
+            (await repositorio.DevolverAPendienteAsync(id, intentosAlReclamar: 0)).Should().NotBeNull("control: el primer reclamo se confirmó");
+            (await repositorio.ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365))!.Id.Should().Be(id);
+            await otra.EventosWebhook.Where(e => e.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.IniciadoEnUtc, delPrimero.IniciadoEnUtc));
+            deOtra = await LeerAsync(id);
+            deOtra.Should().Be(delPrimero, "control: por sus datos, los dos reclamos son iguales");
+            if (apagado)
+                throw new OperationCanceledException();
+        });
+
+        await using (var contexto = CrearContexto(_tenantA, delante: confirmacion))
+        {
+            var reclamar = () => new EventoWebhookRepository(contexto).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365);
+            if (apagado)
+                await reclamar.Should().ThrowAsync<OperationCanceledException>();
+            else
+                (await reclamar()).Should().BeNull();
+        }
+
+        confirmacion.Confirmadas.Should().Be(2, "control: se vuelve a mirar");
+        (await LeerAsync(id)).Should().Be(deOtra!.Value);
+    }
+
+    /// <summary>La transacción se deshace: el reintento lee la base, no lo que el primer intento dejó rastreado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReclamarSiguientePendienteAsync_repetido_tras_fallar_antes_de_confirmar_deja_una_sola_auditoria(bool alConfirmar)
+    {
+        var id = await SembrarPendienteAsync(intentos: 0);
+        var fallos = 0;
+        IInterceptor fallo = alConfirmar
+            ? new AntesDeConfirmar(() => ++fallos == 1 ? throw new TimeoutException("No se pudo confirmar.") : Task.CompletedTask)
+            : new FallaElPrimerGuardado();
+
+        await using (var contexto = CrearContexto(
+                         _tenantA, delante: [new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid()))), fallo]))
+            (await new EventoWebhookRepository(contexto).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365))!.Id.Should().Be(id);
+
+        (fallo is FallaElPrimerGuardado guardado ? guardado.Guardados : fallos).Should().Be(2, "control: el primero falla y se repite");
+        var evento = await LeerAsync(id);
+        (evento.Estado, evento.Intentos).Should().Be((EstadoEventoWebhook.Procesando, 0));
+        await using var lectura = CrearContexto(_tenantA);
+        (await lectura.RegistrosAuditoria.CountAsync(r => r.EntidadId == id)).Should().Be(1);
+    }
+
+    /// <summary>El apagado corta la respuesta de un reclamo confirmado: nadie lo va a ingerir, así que vuelve a la cola.</summary>
+    [Fact]
+    public async Task ReclamarSiguientePendienteAsync_cortado_al_confirmar_lo_devuelve_sin_gastar_un_intento()
+    {
+        const int Intentos = EventoWebhook.MaximoIntentos - 1;
+        var id = await SembrarPendienteAsync(Intentos);
+        using var parada = new CancellationTokenSource();
+        var confirmacion = new SePierdeLaPrimeraConfirmacion(() =>
+        {
+            parada.Cancel();
+            throw new OperationCanceledException(parada.Token);
+        });
+
+        await using (var contexto = CrearContexto(_tenantA, delante: confirmacion))
+        {
+            var reclamar = () => new EventoWebhookRepository(contexto)
+                .ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365, parada.Token);
+            await reclamar.Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        (await LeerAsync(id)).Should().Be((EstadoEventoWebhook.Pendiente, Intentos, null));
+        await using var otra = CrearContexto(_tenantA);
+        (await new EventoWebhookRepository(otra).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365))!.Id.Should().Be(id);
+    }
+
     [Fact]
     public async Task RecuperarEstancadoAsync_no_descarta_cambios_ajenos_sin_guardar()
     {
@@ -495,6 +725,21 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
             ++Guardados == 1 ? throw new TimeoutException("Fallo transitorio simulado.") : ValueTask.FromResult(result);
     }
 
+    /// <summary>El primer reclamo queda guardado con el plazo ya vencido, como si se retomara mucho después de escribirlo.</summary>
+    private sealed class ElPrimerGuardadoEsDeHaceUnaHora : SaveChangesInterceptor
+    {
+        private bool _guardado;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!_guardado)
+                eventData.Context!.ChangeTracker.Entries<EventoWebhook>().Single().Property(e => e.IniciadoEnUtc).CurrentValue = DateTime.UtcNow.AddHours(-1);
+            _guardado = true;
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
     {
         public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
@@ -513,6 +758,17 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         await using var lectura = CrearContexto(_tenantA);
         var evento = await lectura.EventosWebhook.SingleAsync(e => e.Id == id);
         return (evento.Estado, evento.Intentos, evento.IniciadoEnUtc);
+    }
+
+    private async Task<Guid> SembrarPendienteAsync(int intentos)
+    {
+        await using var contexto = CrearContexto(_tenantA);
+        var conexion = new ConexionIntegracion("buzon@ejemplo.com", "Buzón M365");
+        var evento = new EventoWebhook(conexion.Id, "{}");
+        contexto.AddRange(conexion, evento);
+        await contexto.SaveChangesAsync();
+        await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, intentos));
+        return evento.Id;
     }
 
     private async Task<Guid> SembrarReclamadoHaceUnRatoAsync()

@@ -67,6 +67,7 @@ internal sealed class CorteDeRespuestaDelCommit : DbTransactionInterceptor, IAsy
     private readonly CancellationTokenSource _fin = new();
     private readonly Task _reenvio;
     private volatile bool _cortarRespuesta;
+    private volatile CancellationTokenSource? _sesion;
 
     public string Cadena { get; }
     public bool RespuestaDescartada { get; private set; }
@@ -83,6 +84,16 @@ internal sealed class CorteDeRespuestaDelCommit : DbTransactionInterceptor, IAsy
         destino.Port = ((IPEndPoint)_escucha.LocalEndpoint).Port;
         destino.Pooling = false;
         Cadena = destino.ConnectionString;
+    }
+
+    /// <summary>
+    /// Corta la conexión abierta sin esperar a que el servidor responda. Si está confirmando, no se entera y sigue con ello:
+    /// PostgreSQL solo mira si el cliente sigue ahí al leer de él o escribirle.
+    /// </summary>
+    public void CortarSinEsperarRespuesta()
+    {
+        _cortarRespuesta = false;
+        _sesion!.Cancel();
     }
 
     public override ValueTask<InterceptionResult> TransactionCommittingAsync(
@@ -118,6 +129,7 @@ internal sealed class CorteDeRespuestaDelCommit : DbTransactionInterceptor, IAsy
             using var servidor = new TcpClient { NoDelay = true };
             await servidor.ConnectAsync(host, puerto, ct);
             using var sesion = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _sesion = sesion;
             var ida = origen.GetStream().CopyToAsync(servidor.GetStream(), sesion.Token);
             var vuelta = DevolverAsync(servidor.GetStream(), origen.GetStream(), sesion.Token);
             await Task.WhenAny(ida, vuelta);

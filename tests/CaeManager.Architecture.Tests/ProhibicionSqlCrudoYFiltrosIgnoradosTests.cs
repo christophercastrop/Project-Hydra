@@ -800,10 +800,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // esto, dos réplicas podían reclamar la misma fila si el advisory
         // lock de elección de líder se perdía a mitad de un lote.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/TrabajoAnalisisDocumentoRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
-        // Dos en la de webhooks. La segunda bloquea con FOR UPDATE la fila de un evento en proceso antes de decidir sobre
+        // Tres en la de webhooks. La última bloquea con FOR UPDATE la fila de un evento en proceso antes de decidir sobre
         // ella, y la comparten la renovación del reclamo al repetir una ingesta que chocó y la recuperación de un estancado.
-        // Compuesta por EF con el filtro global.
-        [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 2,
+        // La otra bloquea por Id la fila de un reclamo cuya confirmación quedó sin respuesta, para ver si sigue siendo el mismo.
+        // Las tres, compuestas por EF con el filtro global.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 3,
         // Y la versión de esa misma fila (xmin), que no está en el modelo de EF: distingue el reclamo que se leyó de otro posterior.
         // No lleva el filtro global, pero el Id va parametrizado y es el de la fila que la consulta anterior ya leyó con él y dejó
         // bloqueada en la misma transacción; la RLS del Tenant propietario sigue aplicando. Solo devuelve ese identificador.

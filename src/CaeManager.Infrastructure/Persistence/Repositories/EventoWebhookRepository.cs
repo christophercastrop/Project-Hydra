@@ -5,11 +5,20 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 
 public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IEventoWebhookRepository
 {
-    public Task<EventoWebhook?> ReclamarSiguientePendienteAsync(
+    public async Task<EventoWebhook?> ReclamarSiguientePendienteAsync(
         ProveedorIntegracion proveedor, CancellationToken cancellationToken = default)
     {
+        ExigirContextoSinCambios();
+
         var ahoraUtc = DateTime.UtcNow;
         var proveedorValor = (int)proveedor;
+
+        // El reclamo ya escrito cuya confirmación se ha intentado y no consta. Lo identifica xmin, como en
+        // DevolverAPendienteAsync: si la fila conserva la que escribió este reclamo, se confirmó y nadie la ha tocado después.
+        // Puede haber varias: al reconocerlo se renueva, y esa confirmación también puede perderse: la fila lleva entonces la
+        // anterior o la nueva, según si llegó a guardarse, y las dos son suyas. Límite: tras un ROLLBACK, PostgreSQL no repite la
+        // de la transacción deshecha, pero podría dársela a otra si el servidor cae sin haber volcado su WAL.
+        (Guid Id, HashSet<string> Filas)? sinRespuesta = null;
 
         // Ver TrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync:
         // la transacción explícita tiene que ir envuelta en la estrategia de
@@ -18,42 +27,139 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
         // código abrió sin pasar por CreateExecutionStrategy().
         var estrategia = dbContext.Database.CreateExecutionStrategy();
 
-        return estrategia.ExecuteAsync(async () =>
+        try
         {
-            // Transacción corta — el lock de fila de FOR UPDATE SKIP LOCKED
-            // solo protege mientras esta transacción sigue abierta, y se
-            // libera al hacer commit más abajo, justo tras confirmar el
-            // cambio a "Procesando". "FOR UPDATE OF eventos" (no de toda la
-            // consulta): ConexionesIntegracion solo participa como filtro,
-            // bloquear esa fila también no aportaría nada y competiría
-            // innecesariamente con quien esté editando la conexión.
-            await using var transaccion = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-            var evento = await dbContext.EventosWebhook
-                .FromSqlInterpolated($"""
-                    SELECT eventos.* FROM "EventosWebhook" eventos
-                    JOIN "ConexionesIntegracion" conexion ON eventos."ConexionIntegracionId" = conexion."Id"
-                    WHERE eventos."Estado" = 'Pendiente'
-                      AND conexion."Proveedor" = {proveedorValor}
-                      AND (eventos."SiguienteIntentoEnUtc" IS NULL OR eventos."SiguienteIntentoEnUtc" <= {ahoraUtc})
-                    ORDER BY eventos."FechaRecepcionUtc"
-                    LIMIT 1
-                    FOR UPDATE OF eventos SKIP LOCKED
-                    """)
-                .SingleOrDefaultAsync(cancellationToken);
-
-            if (evento is null)
+            return await estrategia.ExecuteAsync(async () =>
             {
+                // Sin esto, un reintento encontraría rastreado en Procesando el evento de la transacción deshecha: solo
+                // guardaría su marca de inicio, sin sacarlo de Pendiente en la base, y repetiría su auditoría.
+                dbContext.ChangeTracker.Clear();
+
+                // Transacción corta — el lock de fila de FOR UPDATE SKIP LOCKED
+                // solo protege mientras esta transacción sigue abierta, y se
+                // libera al hacer commit más abajo, justo tras confirmar el
+                // cambio a "Procesando". "FOR UPDATE OF eventos" (no de toda la
+                // consulta): ConexionesIntegracion solo participa como filtro,
+                // bloquear esa fila también no aportaría nada y competiría
+                // innecesariamente con quien esté editando la conexión.
+                await using var transaccion = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+                if (sinRespuesta is { } anterior)
+                {
+                    if (await BloquearSiConservaElReclamoAsync(anterior.Id, anterior.Filas, cancellationToken) is { } propio)
+                    {
+                        // Pudo pasar mucho desde que se reclamó. Con la marca vencida, otra réplica que ya espere esta fila lo
+                        // daría por estancado en cuanto se suelte, mientras quien lo recibe empieza a ingerirlo.
+                        propio.MarcarEnProceso();
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                        anterior.Filas.Add(await LeerVersionDeLaFilaAsync(propio.Id, cancellationToken));
+                        await transaccion.CommitAsync(cancellationToken);
+                        return propio;
+                    }
+
+                    // No se confirmó, y vuelve a ser candidato abajo, o ya lo ha escrito otro: entonces no se toca.
+                    sinRespuesta = null;
+                    dbContext.ChangeTracker.Clear();
+                }
+
+                var evento = await dbContext.EventosWebhook
+                    .FromSqlInterpolated($"""
+                        SELECT eventos.* FROM "EventosWebhook" eventos
+                        JOIN "ConexionesIntegracion" conexion ON eventos."ConexionIntegracionId" = conexion."Id"
+                        WHERE eventos."Estado" = 'Pendiente'
+                          AND conexion."Proveedor" = {proveedorValor}
+                          AND (eventos."SiguienteIntentoEnUtc" IS NULL OR eventos."SiguienteIntentoEnUtc" <= {ahoraUtc})
+                        ORDER BY eventos."FechaRecepcionUtc"
+                        LIMIT 1
+                        FOR UPDATE OF eventos SKIP LOCKED
+                        """)
+                    .SingleOrDefaultAsync(cancellationToken);
+
+                if (evento is null)
+                {
+                    await transaccion.CommitAsync(cancellationToken);
+                    return null;
+                }
+
+                evento.MarcarEnProceso();
+                await dbContext.SaveChangesAsync(cancellationToken);
+                sinRespuesta = (evento.Id, [await LeerVersionDeLaFilaAsync(evento.Id, cancellationToken)]);
                 await transaccion.CommitAsync(cancellationToken);
-                return null;
-            }
 
-            evento.MarcarEnProceso();
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await transaccion.CommitAsync(cancellationToken);
+                return evento;
+            });
+        }
+        catch when (sinRespuesta is not null)
+        {
+            // Nadie va a recibirlo: se agotaron los reintentos o el fallo no se reintenta, como un apagado al confirmar.
+            await DevolverReclamoSinEntregarAsync(sinRespuesta.Value.Id, sinRespuesta.Value.Filas);
+            throw;
+        }
+    }
 
-            return evento;
-        });
+    /// <summary>
+    /// Devuelve a la cola, sin gastar un intento, un reclamo que quizá se confirmó y que no se ha entregado a nadie. No atiende
+    /// al token de quien llama, que puede ser lo que cortó la confirmación, y no lanza, para no tapar el fallo original: si
+    /// tampoco se puede, el evento lo recupera <see cref="RecuperarEstancadoAsync"/>, que sí gasta un intento.
+    /// </summary>
+    private async Task DevolverReclamoSinEntregarAsync(Guid id, IReadOnlySet<string> filasReclamadas)
+    {
+        try
+        {
+            await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
+                await using var transaccion = await dbContext.Database.BeginTransactionAsync();
+
+                // Repetirlo no puede quitárselo a otro: devolverlo ya cambia la fila.
+                if (await BloquearSiConservaElReclamoAsync(id, filasReclamadas, CancellationToken.None) is { } evento)
+                {
+                    evento.DevolverAPendienteTrasCancelacion();
+                    await dbContext.SaveChangesAsync();
+                }
+
+                await transaccion.CommitAsync();
+            });
+        }
+        catch (Exception)
+        {
+            // Ver el resumen: quien llama relanza el fallo del reclamo.
+        }
+    }
+
+    /// <summary>
+    /// Bloquea la fila y devuelve el evento solo si sigue como lo dejó el reclamo que escribió <paramref name="filasReclamadas"/>.
+    /// Busca solo por Id: si la confirmación aún está en curso en el servidor, la fila visible sigue en Pendiente, y filtrar por
+    /// Procesando la descartaría en vez de esperar a ver en qué queda.
+    /// </summary>
+    private async Task<EventoWebhook?> BloquearSiConservaElReclamoAsync(
+        Guid id, IReadOnlySet<string> filasReclamadas, CancellationToken cancellationToken)
+    {
+        var evento = await dbContext.EventosWebhook
+            .FromSqlInterpolated($"""
+                SELECT eventos.* FROM "EventosWebhook" eventos
+                WHERE eventos."Id" = {id}
+                FOR UPDATE OF eventos
+                """)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return evento is { Estado: EstadoEventoWebhook.Procesando }
+            && filasReclamadas.Contains(await LeerVersionDeLaFilaAsync(id, cancellationToken))
+                ? evento
+                : null;
+    }
+
+    /// <summary>xmin: la transacción que escribió la fila. Cambia con cada escritura, y no por bloquearla.</summary>
+    private Task<string> LeerVersionDeLaFilaAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.Database
+            .SqlQuery<string>($"""SELECT eventos.xmin::text AS "Value" FROM "EventosWebhook" eventos WHERE eventos."Id" = {id}""")
+            .SingleAsync(cancellationToken);
+
+    /// <summary>Cada intento empieza vaciando el contexto, así que no puede llevar nada de quien llama.</summary>
+    private void ExigirContextoSinCambios()
+    {
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Hay otros cambios pendientes antes de bloquear el evento de webhook.");
     }
 
     public Task<EventoWebhook?> RenovarReclamoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
@@ -95,9 +201,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
             if (evento.Intentos != intentosAlReclamar)
                 return false;
 
-            var fila = await dbContext.Database
-                .SqlQuery<string>($"""SELECT eventos.xmin::text AS "Value" FROM "EventosWebhook" eventos WHERE eventos."Id" = {id}""")
-                .SingleAsync(cancellationToken);
+            var fila = await LeerVersionDeLaFilaAsync(id, cancellationToken);
             if (confirmacionIntentada && fila != filaLeida)
                 return false;
 
@@ -116,9 +220,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     private Task<EventoWebhook?> CambiarEnProcesoConLaFilaBloqueadaAsync(
         Guid id, Func<EventoWebhook, Task<bool>> cambiar, CancellationToken cancellationToken, Action? antesDeConfirmar = null)
     {
-        // Cada intento empieza vaciando el contexto, así que no puede llevar nada de quien llama.
-        if (dbContext.ChangeTracker.HasChanges())
-            throw new InvalidOperationException("Hay otros cambios pendientes antes de bloquear el evento de webhook.");
+        ExigirContextoSinCambios();
 
         // Misma transacción corta que el reclamo, dentro de la estrategia de ejecución por el mismo motivo. Sin SKIP LOCKED: si
         // otro tiene la fila, hay que esperar a que confirme y decidir sobre lo que dejó.
