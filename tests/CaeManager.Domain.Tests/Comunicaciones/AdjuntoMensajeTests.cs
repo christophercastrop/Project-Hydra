@@ -46,6 +46,78 @@ public class AdjuntoMensajeTests
     }
 
     [Fact]
+    public void Un_nombre_que_supera_el_limite_se_sigue_rechazando_si_nadie_lo_acorta()
+    {
+        var accion = () => new AdjuntoMensaje(Guid.NewGuid(), new string('a', 257) + ".pdf", "application/pdf", 100, "storage-key-1");
+
+        accion.Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("informe.pdf")]
+    [InlineData(" informe.pdf ")]
+    [InlineData("sin extensión. Con un punto en medio del nombre y mucho texto detrás")]
+    public void Un_nombre_que_cabe_no_se_toca(string nombre)
+    {
+        AdjuntoMensaje.AcortarNombreArchivo(nombre).Should().Be(nombre);
+    }
+
+    [Fact]
+    public void Un_nombre_en_el_limite_exacto_no_se_toca_y_con_uno_mas_pierde_solo_un_caracter()
+    {
+        var enElLimite = new string('a', 256) + ".pdf";
+
+        AdjuntoMensaje.AcortarNombreArchivo(enElLimite).Should().Be(enElLimite);
+        AdjuntoMensaje.AcortarNombreArchivo("a" + enElLimite).Should().Be(enElLimite);
+    }
+
+    [Fact]
+    public void Un_nombre_que_solo_pasa_del_limite_por_los_espacios_de_los_extremos_no_pierde_nada_mas()
+    {
+        AdjuntoMensaje.AcortarNombreArchivo("informe.pdf" + new string(' ', 300)).Should().Be("informe.pdf");
+    }
+
+    [Fact]
+    public void Conserva_la_extension_mas_larga_admitida_y_descarta_la_que_la_pasa()
+    {
+        var admitida = "." + new string('x', AdjuntoMensaje.LongitudMaximaExtensionConservada - 1);
+
+        AdjuntoMensaje.AcortarNombreArchivo(new string('a', 300) + admitida)
+            .Should().HaveLength(AdjuntoMensaje.LongitudMaximaNombreArchivo).And.EndWith("a" + admitida);
+        Path.GetExtension(AdjuntoMensaje.AcortarNombreArchivo(new string('a', 300) + admitida + "x")).Should().BeEmpty();
+    }
+
+    /// <summary>En todos, cortar sin más por el carácter 260 dejaría un nombre acabado en «.pdf», que el original no declaraba.</summary>
+    [Theory]
+    [InlineData(".pdf", 'x', "")]
+    [InlineData(".pdf", ' ', "z")]
+    [InlineData(".pdf", '.', "")]
+    [InlineData(".pdf/", 'x', "")]
+    [InlineData(".pdf.", 'x', "")]
+    public void Acortar_no_da_una_extension_que_el_nombre_recibido_no_tenia(string trozo, char relleno, string final)
+    {
+        var recibido = new string('a', 256) + trozo + new string(relleno, 100) + final;
+
+        var acortado = AdjuntoMensaje.AcortarNombreArchivo(recibido);
+
+        acortado.Should().HaveLength(AdjuntoMensaje.LongitudMaximaNombreArchivo).And.EndWith("a_pdf");
+        Path.GetExtension(acortado).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(".pdf")]
+    [InlineData("")]
+    public void Acortar_no_parte_un_par_sustituto(string extension)
+    {
+        // El emoji ocupa dos posiciones y la primera cae justo en la última que cabe: se quita entero.
+        var antes = new string('a', AdjuntoMensaje.LongitudMaximaNombreArchivo - extension.Length - 1);
+
+        AdjuntoMensaje.AcortarNombreArchivo(antes + "😀" + new string('b', 50) + extension).Should().Be(antes + extension);
+        AdjuntoMensaje.AcortarNombreArchivo(antes[1..] + "😀" + new string('b', 50) + extension)
+            .Should().Be(antes[1..] + "😀" + extension, "el par que cabe entero se conserva");
+    }
+
+    [Fact]
     public void Rechaza_un_adjunto_sin_archivo_guardado()
     {
         var accion = () => new AdjuntoMensaje(Guid.NewGuid(), "formato.pdf", "application/pdf", 100, "");

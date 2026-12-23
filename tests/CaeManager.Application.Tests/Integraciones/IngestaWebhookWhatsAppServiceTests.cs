@@ -266,6 +266,31 @@ public class IngestaWebhookWhatsAppServiceTests
         adjunto.FechaIngestaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la ventana de la lectura por Vega se mide con la hora de ingesta (DN-K)");
     }
 
+    [Theory]
+    [MemberData(nameof(NombresDeAdjuntoRecibidos.Casos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
+    public async Task Un_documento_de_nombre_demasiado_largo_se_conserva_con_el_nombre_acortado(string recibido, string esperado)
+    {
+        _whatsApp.MediaADevolver = new MediaDescargadoWhatsAppDto([1, 2, 3], "application/pdf");
+        var conexion = CrearLinea(ModoAsignacionLinea.GestorFijo, comercialId: Guid.NewGuid());
+        ConfigurarNotificacion([
+            new MensajeEntranteWhatsAppDto(
+                "wamid.doc", Telefono, "Chris", "document", null, "media-1", recibido, "application/pdf", DateTime.UtcNow),
+        ]);
+        var servicio = CrearServicio();
+        var evento = new EventoWebhook(conexion.Id, "{}");
+
+        await servicio.ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        var adjunto = _conversaciones.Conversaciones.Single().Mensajes.Single().Adjuntos.Should().ContainSingle().Subject;
+        adjunto.NombreArchivo.Should().Be(esperado);
+        adjunto.TipoContenido.Should().Be("application/pdf");
+        adjunto.TamanoBytes.Should().Be(3);
+        adjunto.FechaIngestaUtc.Should().NotBeNull();
+        servicio.ArchivosGuardados.Should().ContainSingle().Which.Should().Be(adjunto.ArchivoUrl);
+        adjunto.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre acortado");
+    }
+
     [Fact]
     public async Task Registra_en_ArchivosGuardados_el_media_descargado_para_poder_compensarlo_si_falla_el_guardado()
     {

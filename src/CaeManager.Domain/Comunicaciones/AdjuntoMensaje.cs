@@ -13,6 +13,10 @@ namespace CaeManager.Domain.Comunicaciones;
 public class AdjuntoMensaje : EntidadConTenant, IVersionable
 {
     public const int LongitudMaximaNombreArchivo = 260;
+
+    /// <summary>Con el punto. Lo que pasa de aquí tras el último punto es texto, no la extensión de un fichero.</summary>
+    public const int LongitudMaximaExtensionConservada = 20;
+
     public const int LongitudMaximaTipoContenido = 150;
     public const int LongitudMaximaArchivoUrl = 500;
     public const int LongitudMaximaMotivoRechazo = 500;
@@ -105,6 +109,34 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
         ArchivoUrl = archivoUrl;
         IsInline = isInline;
     }
+
+    /// <summary>
+    /// Nombre con el que la ingesta guarda un adjunto que llega: el recibido si cabe en
+    /// <see cref="LongitudMaximaNombreArchivo"/>; si no, acortado por el final de la parte anterior a la extensión, que se
+    /// conserva entera. Quien envía un adjunto no pasa por aquí: su nombre demasiado largo se sigue rechazando.
+    /// Un nombre sin extensión, o con una de más de <see cref="LongitudMaximaExtensionConservada"/> caracteres, queda sin
+    /// ninguna: sus puntos pasan a «_» antes de cortar, para que el corte no convierta «….pdfxxxx» en «….pdf» y lo dé por
+    /// un tipo admitido que el original no declaraba.
+    /// </summary>
+    public static string AcortarNombreArchivo(string nombreArchivo)
+    {
+        if (nombreArchivo.Length <= LongitudMaximaNombreArchivo)
+            return nombreArchivo;
+
+        var nombre = nombreArchivo.Trim();
+        if (nombre.Length <= LongitudMaximaNombreArchivo)
+            return nombre;
+
+        var extension = Path.GetExtension(nombre);
+        if (extension.Length is 0 or > LongitudMaximaExtensionConservada)
+            return CortarSinPartirCaracter(nombre.Replace('.', '_'), LongitudMaximaNombreArchivo);
+
+        return CortarSinPartirCaracter(nombre[..^extension.Length], LongitudMaximaNombreArchivo - extension.Length) + extension;
+    }
+
+    /// <summary>Corta un texto más largo que <paramref name="maximo"/> sin dejar suelta la primera mitad de un par sustituto.</summary>
+    private static string CortarSinPartirCaracter(string texto, int maximo) =>
+        texto[..(char.IsHighSurrogate(texto[maximo - 1]) ? maximo - 1 : maximo)];
 
     public void FijarDestino(Guid? trabajadorId, Guid? empresaId, Guid? tipoDocumentoId)
     {

@@ -228,8 +228,10 @@ public class IngestaWebhookWhatsAppService(
             return;
         }
 
-        var nombreArchivo = mensaje.NombreArchivo
-                            ?? $"whatsapp-{mensaje.Tipo}-{DateTime.UtcNow:yyyyMMddHHmmss}{ExtensionPorMime(descarga.Valor.TipoContenido)}";
+        // El nombre lo pone quien envía: uno demasiado largo se acorta, porque rechazarlo aquí perdería el archivo.
+        var nombreArchivo = AdjuntoMensaje.AcortarNombreArchivo(
+            mensaje.NombreArchivo
+            ?? $"whatsapp-{mensaje.Tipo}-{DateTime.UtcNow:yyyyMMddHHmmss}{ExtensionPorMime(descarga.Valor.TipoContenido)}");
 
         using var flujo = new MemoryStream(descarga.Valor.Contenido);
         var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);

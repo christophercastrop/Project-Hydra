@@ -1049,6 +1049,43 @@ public class IngestaWebhookServiceTests
             .Which.FechaIngestaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la ventana de la lectura por Vega se mide con la hora de ingesta (DN-K)");
     }
 
+    [Theory]
+    [MemberData(nameof(NombresDeAdjuntoRecibidos.Casos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
+    public async Task Un_adjunto_de_nombre_demasiado_largo_se_conserva_con_el_nombre_acortado(string recibido, string esperado)
+    {
+        var conexion = ConexionHabilitada();
+        var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
+        conexionRepositorio.Agregar(conexion);
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        var graphClient = new Microsoft365GraphClientFalso
+        {
+            MensajeIdsADevolver = ["graph-msg-1"],
+            MensajeADevolver = new MensajeGraphDto(
+                "graph-msg-1", "graph-thread-1", "Duda sobre CAE", "cliente@ejemplo.com", "<p>hola</p>", DateTime.UtcNow,
+                [], [
+                    new AdjuntoGraphDto("adjunto-1", recibido, "application/pdf", 3),
+                    new AdjuntoGraphDto("adjunto-2", "segundo.pdf", "application/pdf", 3),
+                ]),
+            ContenidoAdjuntoADevolver = [1, 2, 3],
+        };
+        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
+        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio);
+        var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
+
+        await servicio.ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
+        adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo([esperado, "segundo.pdf"], "el largo no arrastra al que va detrás");
+        var largo = adjuntos.Single(a => a.NombreArchivo == esperado);
+        largo.TipoContenido.Should().Be("application/pdf");
+        largo.TamanoBytes.Should().Be(3);
+        largo.FechaIngestaUtc.Should().NotBeNull();
+        servicio.ArchivosGuardados.Should().HaveCount(2).And.Contain(largo.ArchivoUrl);
+        largo.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre acortado");
+    }
+
     [Fact]
     public async Task Guarda_la_imagen_en_linea_como_adjunto_con_su_marca_y_el_adjuntado_sin_ella()
     {
