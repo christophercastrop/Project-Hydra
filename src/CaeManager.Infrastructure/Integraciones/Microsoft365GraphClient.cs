@@ -866,8 +866,8 @@ public class Microsoft365GraphClient(
             var asunto = string.IsNullOrWhiteSpace(mensaje.Subject) ? "(sin asunto)" : mensaje.Subject;
 
             var adjuntos = (mensaje.Attachments ?? [])
-                .Where(a => !string.IsNullOrWhiteSpace(a?.Id) && !string.IsNullOrWhiteSpace(a.Name))
-                .Select(a => new AdjuntoGraphDto(a!.Id!, a.Name!, a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline ?? false, a.ContentId))
+                .Where(a => !string.IsNullOrWhiteSpace(a?.Id))
+                .Select(a => new AdjuntoGraphDto(a!.Id!, string.IsNullOrWhiteSpace(a.Name) ? NombreAdjuntoSinNombre : a.Name, a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline ?? false, a.ContentId))
                 .ToList();
 
             return Result.Exito(new MensajeGraphDto(
@@ -953,10 +953,16 @@ public class Microsoft365GraphClient(
             return "body.content";
         if (mensaje.Attachments is null)
             return "attachments";
-        if (mensaje.Attachments.Any(a => a is null || string.IsNullOrWhiteSpace(a.Id) || string.IsNullOrWhiteSpace(a.Name)))
-            return "attachments[].id/name";
+        if (mensaje.Attachments.Any(a => string.IsNullOrWhiteSpace(a?.Id)))
+            return "attachments[].id";
         return null;
     }
+
+    /// <summary>
+    /// El que se da a un adjunto que llega sin nombre. Es de quien lo envió y no va a cambiar al volver a leerlo, así que no
+    /// retiene el correo. No lleva extensión: no se declara un tipo que el remitente no declaró.
+    /// </summary>
+    private const string NombreAdjuntoSinNombre = "(adjunto sin nombre)";
 
     private const string CodigoMensajeNoEncontrado = CodigosErrorMicrosoft365.MensajeNoEncontrado;
 

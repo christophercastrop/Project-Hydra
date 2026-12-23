@@ -312,8 +312,8 @@ public static class CodigosErrorMicrosoft365
     /// Graph respondió 200 al leer un mensaje, pero sin alguno de los campos obligatorios: remitente
     /// (<c>from.emailAddress.address</c>), fecha de recepción, <c>conversationId</c>, cuerpo (<c>body.content</c>, que
     /// puede ser vacío pero no faltar) y la lista de adjuntos pedida con <c>$expand</c> (vacía si no hay), con
-    /// <c>id</c> y <c>name</c> en cada adjunto. No se inventa ninguno: el evento espera, sin gastar intentos, y no se
-    /// marca procesado.
+    /// <c>id</c> en cada adjunto. No se inventa ninguno: el evento espera, sin gastar intentos, y no se marca procesado.
+    /// Un adjunto sin <c>name</c> no hace incompleto el mensaje: se lee con un nombre por defecto.
     /// </summary>
     public const string MensajeIncompleto = "Integraciones.Microsoft365.MensajeIncompleto";
 
