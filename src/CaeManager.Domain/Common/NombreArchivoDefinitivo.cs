@@ -29,7 +29,10 @@ public static class NombreArchivoDefinitivo
     /// <summary>En minúsculas y con el punto; vacía si no tiene o si pasa de <see cref="LongitudMaximaExtension"/>.</summary>
     public static string Extension(string nombre)
     {
-        var extension = Path.GetExtension(SinSufijosTemporales(nombre));
-        return extension.Length > LongitudMaximaExtension ? string.Empty : extension.ToLowerInvariant();
+        var extension = ExtensionCompleta(nombre);
+        return extension.Length > LongitudMaximaExtension ? string.Empty : extension;
     }
+
+    /// <summary>La que declara el nombre, en minúsculas y con el punto, aunque sea tan larga que el almacén no la guarde.</summary>
+    public static string ExtensionCompleta(string nombre) => Path.GetExtension(SinSufijosTemporales(nombre)).ToLowerInvariant();
 }

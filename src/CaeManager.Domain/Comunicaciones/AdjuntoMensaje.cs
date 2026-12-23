@@ -156,12 +156,14 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     /// <see cref="TipoContenidoPorDefecto"/> si falta, no cabe en <see cref="LongitudMaximaTipoContenido"/> o lleva el
     /// carácter nulo. No se recorta: medio tipo de contenido es otro tipo.
     /// </summary>
-    public static string NormalizarTipoContenidoRecibido(string? tipoContenido)
+    /// <param name="alternativo">El que vale, con las mismas condiciones, si el recibido no se puede guardar.</param>
+    public static string NormalizarTipoContenidoRecibido(string? tipoContenido, string? alternativo = null)
     {
+        return Guardable(tipoContenido) ?? Guardable(alternativo) ?? TipoContenidoPorDefecto;
+
         // La longitud se mira en lo recibido, como en el constructor: recortarlo antes daría por bueno uno que no cabía.
-        return string.IsNullOrWhiteSpace(tipoContenido) || tipoContenido.Length > LongitudMaximaTipoContenido || tipoContenido.Contains('\0')
-            ? TipoContenidoPorDefecto
-            : tipoContenido.Trim();
+        static string? Guardable(string? tipo) =>
+            string.IsNullOrWhiteSpace(tipo) || tipo.Length > LongitudMaximaTipoContenido || tipo.Contains('\0') ? null : tipo.Trim();
     }
 
     /// <summary>El texto si cabe; si no, cortado sin dejar suelta la primera mitad de un par sustituto.</summary>

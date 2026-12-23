@@ -313,6 +313,14 @@ public class IngestaWebhookWhatsAppServiceTests
         mensaje.Adjuntos.Should().ContainSingle().Which.TipoContenido.Should().Be("application/pdf");
     }
 
+    [Fact]
+    public async Task El_tipo_valido_del_mensaje_manda_sobre_el_de_la_descarga_aunque_sea_el_de_un_archivo_desconocido()
+    {
+        var mensaje = await IngerirDocumentoAsync("informe.pdf", "application/octet-stream", tipoDescargado: "application/pdf");
+
+        mensaje.Adjuntos.Should().ContainSingle().Which.TipoContenido.Should().Be("application/octet-stream");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

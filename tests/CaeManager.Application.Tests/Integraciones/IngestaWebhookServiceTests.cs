@@ -1182,6 +1182,9 @@ public class IngestaWebhookServiceTests
     [InlineData(false, "image/png", "firma001@01D9", CuerpoConFirma, false)]
     [InlineData(true, "application/pdf", "firma001@01D9", CuerpoConFirma, false)]
     [InlineData(true, "image/png", "otra-imagen@01D9", CuerpoConFirma, false)]
+    // Sin subtipo no se sabe que sea una imagen: puede ser un documento mal declarado.
+    [InlineData(true, "image/", "firma001@01D9", CuerpoConFirma, false)]
+    [InlineData(true, "image/; name=informe.pdf", "firma001@01D9", CuerpoConFirma, false)]
     // contentId ausente o vacío, o cuerpo ausente o vacío: no es en línea.
     [InlineData(true, "image/png", null, CuerpoConFirma, false)]
     [InlineData(true, "image/png", "", CuerpoConFirma, false)]

@@ -149,33 +149,30 @@ public sealed class ReparacionAdjuntosTemporales
                 var nombre = Path.GetFileName(anterior);
                 while (Path.GetExtension(nombre).StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase))
                     nombre = nombre[..^Path.GetExtension(nombre).Length];
-                // Un nombre original con una extensión que no se guarda cuenta como «sin extensión», no como nombre ausente: si
-                // se omitiera, el archivo tomaría la de la referencia, que ese nombre no declara.
+                // Se comparan enteras, también las que no se guardan por largas: dos distintas discrepan igual, y una sola manda
+                // sobre la de la referencia aunque el archivo acabe sin extensión.
                 var extensionesOriginales = grupo.Select(p => NombreOriginal(p.EntityEntry)).OfType<string>()
-                    .Where(n => Path.HasExtension(NombreArchivoDefinitivo.SinSufijosTemporales(n)))
-                    .Select(NombreArchivoDefinitivo.Extension).Distinct(StringComparer.Ordinal).ToArray();
+                    .Select(NombreArchivoDefinitivo.ExtensionCompleta)
+                    .Where(e => e.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
                 if (extensionesOriginales.Length > 1)
                     throw new InvalidOperationException($"Las referencias a {anterior} discrepan sobre la extensión original.");
-                var extension = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.Extension(anterior);
-                nombre = Path.GetFileNameWithoutExtension(nombre) + extension;
+                var declarada = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.ExtensionCompleta(anterior);
+                var extension = declarada.Length > NombreArchivoDefinitivo.LongitudMaximaExtension ? string.Empty : declarada;
+                var sinExtension = Path.GetFileNameWithoutExtension(nombre);
+                nombre = sinExtension + extension;
                 var nueva = anterior[..^(Path.GetFileName(anterior).Length)] + nombre;
                 var origen = Resolver(raiz, anterior);
                 var destino = Resolver(raiz, nueva);
                 var existeOrigen = File.Exists(origen);
                 var existeDestino = File.Exists(destino);
-                if (!existeOrigen && !existeDestino)
+                if (!existeOrigen && !existeDestino && extension != declarada)
                 {
                     // Una reparación anterior a LongitudMaximaExtension pudo renombrarlo con la extensión entera y quedar sin
-                    // confirmar: el archivo se deja donde está y la referencia pasa a apuntarle.
-                    foreach (var entera in grupo.Select(p => NombreOriginal(p.EntityEntry)).Append(anterior).OfType<string>()
-                        .Select(n => Path.GetExtension(NombreArchivoDefinitivo.SinSufijosTemporales(n)).ToLowerInvariant())
-                        .Where(e => e.Length > NombreArchivoDefinitivo.LongitudMaximaExtension).Distinct(StringComparer.Ordinal))
-                    {
-                        var rutaEntera = anterior[..^(Path.GetFileName(anterior).Length)] + nombre[..^extension.Length] + entera;
-                        if (!File.Exists(Resolver(raiz, rutaEntera))) continue;
-                        (extension, nueva, destino, existeDestino) = (entera, rutaEntera, Resolver(raiz, rutaEntera), true);
-                        break;
-                    }
+                    // confirmar: el archivo se deja donde está y la referencia pasa a apuntarle. Solo se mira el destino que
+                    // aquella calculaba; otro archivo parecido puede ser ajeno.
+                    var rutaEntera = anterior[..^(Path.GetFileName(anterior).Length)] + sinExtension + declarada;
+                    if (File.Exists(Resolver(raiz, rutaEntera)))
+                        (extension, nueva, destino, existeDestino) = (declarada, rutaEntera, Resolver(raiz, rutaEntera), true);
                 }
                 resultado.Add(new(anterior, nueva, existeOrigen)
                 {
