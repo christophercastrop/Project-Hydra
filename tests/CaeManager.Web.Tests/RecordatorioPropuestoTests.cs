@@ -202,7 +202,9 @@ public class RecordatorioPropuestoTests : BunitContext
 
         componente.Markup.Should().Contain("La conversación ha cambiado y el mensaje no ha salido.");
         Borrador(componente).Should().Be("Texto mío");
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
 
+        ConfirmarDestinatario(componente);
         Pulsar(componente, "Aprobar y enviar");
 
         _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Select(a => a.VersionVista).Should()
@@ -250,6 +252,22 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.FindAll(".recordatorio-propuesto-cambio").Should().BeEmpty();
     }
 
+    /// <summary>Dos clics seguidos en «Revisar»: el segundo llega con el drawer abierto y el destinatario ya cambiado.</summary>
+    [Fact]
+    public async Task Un_segundo_clic_en_Revisar_no_confirma_el_destinatario_nuevo()
+    {
+        var vista = Proponer();
+        var componente = Renderizar();
+        var clicEnCamino = componente.FindComponents<Boton>().Single(b => b.Markup.Contains("Revisar")).Instance.OnClick;
+        Revisar(componente);
+        _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "otro@mnorte.example" };
+        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
+
+        await componente.InvokeAsync(() => clicEnCamino.InvokeAsync());
+
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para otro@mnorte.example.");
+    }
+
     /// <summary>Lo escrito para una propuesta y descartado al cerrar no reaparece al revisar la siguiente.</summary>
     [Fact]
     public async Task Lo_descartado_al_cerrar_no_vuelve_al_revisar_otra_propuesta()
@@ -285,6 +303,8 @@ public class RecordatorioPropuestoTests : BunitContext
 
         _mediator.Propuesta = vista with { VersionConversacion = version };
         componente.Render(p => p.Add(c => c.Version, version));
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
+        ConfirmarDestinatario(componente);
         Pulsar(componente, "Aprobar y enviar");
 
         _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle()

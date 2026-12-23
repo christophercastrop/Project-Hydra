@@ -96,8 +96,8 @@
     private bool _abierto;
 
     /// <summary>
-    /// Con el drawer abierto cambió el destinatario o la propuesta: no se aprueba hasta confirmar el que se ve ahora. Cada cambio pide una
-    /// confirmación distinta, para que un clic hecho sobre el anterior no valga para el siguiente.
+    /// Con el drawer abierto cambió la conversación, el destinatario o la propuesta: no se aprueba hasta confirmar lo que se ve ahora, que
+    /// es lo que se envía como versión vista. Cada cambio pide una confirmación distinta, para que un clic hecho antes no valga después.
     /// </summary>
     private Guid? _porConfirmarId;
     private bool _enviando;
@@ -170,7 +170,8 @@
     private void AplicarPropuesta(RecordatorioPropuestoDto? propuesta, string? borrador = null)
     {
         var otra = propuesta?.PropuestaId != _propuesta?.PropuestaId;
-        if (_abierto && propuesta is not null && (otra || propuesta.Destinatario != _propuesta?.Destinatario))
+        if (_abierto && propuesta is not null
+            && (otra || propuesta.Destinatario != _propuesta?.Destinatario || propuesta.VersionConversacion != _propuesta?.VersionConversacion))
             // El drawer sigue abierto, con el texto escrito y su aviso de cambios sin guardar, pero «Aprobar y enviar» espera a que se
             // confirme: el segundo clic de un doble clic no aprueba a quien nadie ha visto ni un recordatorio que es otro.
             _porConfirmarId = Guid.NewGuid();
@@ -192,6 +193,9 @@
 
     private void Abrir()
     {
+        // Un segundo clic en «Revisar» que llega con el drawer ya abierto no confirma lo que haya cambiado entretanto.
+        if (_abierto) return;
+
         // «Revisar» ya enseña el destinatario de ahora: no hay nada más que confirmar.
         _porConfirmarId = null;
         _mensajeError = null;
