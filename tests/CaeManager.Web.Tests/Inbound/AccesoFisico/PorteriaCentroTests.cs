@@ -656,16 +656,11 @@ public class PorteriaCentroTests : BunitContext
         // El lector que no termina con Intro: el código de la segunda persona se queda en el campo.
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
 
-        var resultado = cut.Find("[data-pieza=porteria-resultado]");
-        resultado.GetAttribute("data-anterior").Should().Be("si");
-        resultado.QuerySelector(".porteria-veredicto")!.TextContent.Should().StartWith("Credencial anterior: ");
-        resultado.ClassList.Should().NotContain("porteria-verde", "un «Puede entrar» anterior no se pinta como el actual");
-        if (anterior == ResultadoComprobacionCredencial.NoAutorizado)
-            resultado.ClassList.Should().Contain("porteria-rojo", "el rojo anterior sigue sin dejar pasar");
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("al leer otro código se retira el veredicto anterior");
         cut.FindAll("[data-pieza=porteria-codigo-sin-comprobar]").Should().ContainSingle();
-        cut.FindAll("[data-accion^=registrar-]").Should().NotBeEmpty().And.OnlyContain(b => b.HasAttribute("disabled"));
+        cut.FindAll("[data-accion^=registrar-]").Should().BeEmpty();
 
-        // El clic que llega igualmente, antes de que el navegador pinte el botón deshabilitado.
+        // El clic que llega igualmente, antes de que el navegador retire el botón.
         var registrar = typeof(PorteriaCentro).GetMethod(manejador, BindingFlags.NonPublic | BindingFlags.Instance)!;
         await cut.InvokeAsync(() => (Task)registrar.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
@@ -731,7 +726,7 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync();
         await LeerAsync(cut);
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
-        cut.Find("[data-accion=registrar-entrada]").HasAttribute("disabled").Should().BeTrue("control: con el código escrito estaba bloqueado");
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion=registrar-entrada]").Should().BeEmpty("control: con el código escrito estaba retirado");
         cut.Find("[data-pieza=porteria-codigo]").Input(campo);
 
         cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().Contain("porteria-verde");
@@ -740,7 +735,7 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
-    public async Task Mientras_se_comprueba_otra_credencial_el_resultado_pintado_se_marca_como_anterior()
+    public async Task Mientras_se_comprueba_otra_credencial_no_queda_a_la_vista_el_resultado_anterior()
     {
         var cut = await AbrirAsync();
         await LeerAsync(cut);
@@ -749,8 +744,10 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RetenerPrimeraComprobacion = retenida;
         var enVuelo = Intro(cut, Siguiente);
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("si"), Plazo);
-        cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().NotContain("porteria-verde");
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-comprobando]").Should().ContainSingle(), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion^=registrar-]").Should().BeEmpty();
+        cut.Find("[data-pieza=porteria-anuncio]").GetAttribute("aria-live").Should().Be("polite",
+            "la región viva no se retira con el resultado: el veredicto siguiente se anuncia");
 
         retenida.SetResult();
         await enVuelo;
@@ -874,8 +871,8 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RetenerPrimeraComprobacion = retenida;
         var enVuelo = Intro(cut, Siguiente);
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
-        cut.Find("[data-accion=registrar-salida]").HasAttribute("disabled").Should().BeTrue(
-            "con otra lectura en vuelo no se registra sobre lo que está a punto de cambiar");
+        cut.WaitForAssertion(() => cut.FindAll("[data-accion^=registrar-]").Should().BeEmpty(
+            "con otra lectura en vuelo no se registra sobre lo que está a punto de cambiar"), Plazo);
 
         await Intro(cut, Tercera);
         // El clic que llega igualmente (el botón se deshabilita en el navegador tras el render): no envía nada.
