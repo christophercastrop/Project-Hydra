@@ -523,9 +523,9 @@
     <value>Com funcionen les regles d’avís</value>
   </data>
   <data name="PausarRegla" xml:space="preserve">
-    <value>Pausar regla</value>
+    <value>Posa en pausa la regla</value>
   </data>
   <data name="ReanudarRegla" xml:space="preserve">
-    <value>Reprendre regla</value>
+    <value>Reprèn la regla</value>
   </data>
 </root>
