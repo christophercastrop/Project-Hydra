@@ -429,7 +429,7 @@ public class Microsoft365BuzonCompartidoRutasTests
 
     /// <summary>
     /// Ronda 10: un 200 sin un campo obligatorio (CodigosErrorMicrosoft365.MensajeIncompleto) no se ingiere con datos
-    /// inventados: remitente, fecha, hilo, cuerpo y lista de adjuntos (con id y nombre en cada uno).
+    /// inventados: remitente, fecha, hilo, cuerpo y lista de adjuntos (con id en cada uno).
     /// </summary>
     [Theory]
     [InlineData("\"from\":null,")]
@@ -439,7 +439,7 @@ public class Microsoft365BuzonCompartidoRutasTests
     [InlineData("\"body\":null,")]
     [InlineData("\"attachments\":null,")]
     [InlineData("\"attachments\":[null],")]
-    [InlineData("\"attachments\":[{\"id\":\"a-1\",\"name\":null}],")]
+    [InlineData("\"attachments\":[{\"id\":null,\"name\":\"informe.pdf\"}],")]
     public async Task Un_200_sin_un_campo_obligatorio_es_un_mensaje_incompleto(string sustitucion)
     {
         var campo = sustitucion[..(sustitucion.IndexOf(':') + 1)];
@@ -458,6 +458,24 @@ public class Microsoft365BuzonCompartidoRutasTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+    }
+
+    /// <summary>Un adjunto sin nombre no retiene el correo ni se pierde: los dos llegan, y él con un nombre por defecto.</summary>
+    [Theory]
+    [InlineData("\"name\":null,")]
+    [InlineData("\"name\":\"  \",")]
+    [InlineData("")]
+    public async Task Un_adjunto_sin_nombre_se_lee_con_un_nombre_por_defecto(string nombre)
+    {
+        var cuerpo = "{\"from\":{\"emailAddress\":{\"address\":\"remitente@tenant.com\"}},\"receivedDateTime\":\"2026-11-09T10:00:00Z\","
+            + "\"conversationId\":\"hilo-1\",\"body\":{\"contentType\":\"html\",\"content\":\"\"},\"subject\":\"Asunto\",\"attachments\":["
+            + "{\"id\":\"a-1\"," + nombre + "\"contentType\":\"application/pdf\",\"size\":10},{\"id\":\"a-2\",\"name\":\"informe.pdf\"}]}";
+
+        var resultado = await Cliente(new RespuestaFijaHandler(cuerpo, "application/json")).ObtenerMensajeAsync("token", Compartido, "mensaje-1", CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Adjuntos.Select(a => a.NombreArchivo).Should().Equal("(adjunto sin nombre)", "informe.pdf");
+        resultado.Valor.Adjuntos[0].TipoContenido.Should().Be("application/pdf");
     }
 
     /// <summary>
