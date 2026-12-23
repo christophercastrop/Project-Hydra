@@ -3383,9 +3383,9 @@ public partial class ComunicacionesGen2Tests : BunitContext
     public async Task Asignar_el_Cliente_en_triage_con_otra_conversacion_abierta_solo_recarga_la_lista(bool cambiaApertura)
     {
         var efecto = await LiberarAccionEnVueloAsync(p => p is AsignarClienteConversacionCommand, Result.Exito(),
-            (cut, _, _) =>
+            (cut, a, _) =>
             {
-                FijarCampoPrivado(cut, "_eleccionDeCliente", EleccionClienteEmpresarial.Leer(ValorDeLaOpcionPintada(cut)));
+                FijarCampoPrivado(cut, "_eleccionDeCliente", new EleccionClienteEmpresarial(a.Id, VersionPintada(cut), ClienteEbroId));
                 return InvocarPrivado(cut, "AsignarClienteTriageAsync");
             }, cambiaApertura);
 
