@@ -501,10 +501,10 @@ public partial class EnviosConCambiosPendientesTests
     }
 
     /// <summary>Hace chocar los tres intentos que comparan la versión; el que no la compara ejecuta <paramref name="enElUltimo"/>.</summary>
-    private AlGuardarLoAceptado ChocanLosQueComparan(Func<Task> choque, Func<Task>? enElUltimo = null)
+    private AlGuardarLoAceptado ChocanLosQueComparan(Func<Task> choque, Func<Task>? enElUltimo = null, string via = Correo)
     {
         var guardados = 0;
-        return new AlGuardarLoAceptado(ProveedorDe(Correo), (_, _) =>
+        return new AlGuardarLoAceptado(ProveedorDe(via), (_, _) =>
             ++guardados <= 3 ? choque() : enElUltimo?.Invoke() ?? Task.CompletedTask);
     }
 
@@ -540,12 +540,7 @@ public partial class EnviosConCambiosPendientesTests
         CaeManagerDbContext circuito, IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos = null, Action<IServiceCollection>? ademas = null,
         CancellationToken cancellationToken = default) =>
         (Result<Guid>)await EnviarAceptadoAsync(
-            new EnviarMensajeNuevoCommand(_buzonId, [Destinatario], "Documentación", Texto, Adjuntos: adjuntos), circuito, servicios =>
-            {
-                // La real: el último intento bloquea la conversación, y eso solo vale dentro de una transacción de verdad.
-                servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(circuito));
-                ademas?.Invoke(servicios);
-            }, cancellationToken);
+            new EnviarMensajeNuevoCommand(_buzonId, [Destinatario], "Documentación", Texto, Adjuntos: adjuntos), circuito, ademas, cancellationToken);
 
     private async Task ConstaUnaVezAsync(Guid conversacionId)
     {

@@ -14,14 +14,11 @@ public partial class ConversacionRepository
     /// </summary>
     public async Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default)
     {
-        if (dbContext.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("El bloqueo de la conversación necesita una transacción abierta.");
-
         var version = Guid.NewGuid();
-        var bloqueada = await dbContext.Conversaciones
-            .Where(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId && c.EmpresaId == conversacion.EmpresaId
-                && c.Estado != EstadoConversacion.Cerrada)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Version, version), cancellationToken) == 1;
+        var bloqueada = await BloquearAsync(
+            dbContext.Conversaciones.Where(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId
+                && c.EmpresaId == conversacion.EmpresaId && c.Estado != EstadoConversacion.Cerrada),
+            version, cancellationToken);
 
         // La sentencia no pasa por el ChangeTracker: la copia rastreada seguiría con la versión que ya no está en la base, y
         // cualquier guardado posterior de su fila en esta transacción chocaría consigo mismo.
@@ -34,5 +31,17 @@ public partial class ConversacionRepository
         }
 
         return bloqueada;
+    }
+
+    /// <summary>La misma sentencia que <see cref="BloquearSiConservaTitularAsync"/>, solo por Id.</summary>
+    public Task<bool> BloquearYRenovarVersionAsync(Guid conversacionId, CancellationToken cancellationToken = default) =>
+        BloquearAsync(dbContext.Conversaciones.Where(c => c.Id == conversacionId), Guid.NewGuid(), cancellationToken);
+
+    private async Task<bool> BloquearAsync(IQueryable<Conversacion> conversacion, Guid version, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El bloqueo de la conversación necesita una transacción abierta.");
+
+        return await conversacion.ExecuteUpdateAsync(s => s.SetProperty(c => c.Version, version), cancellationToken) == 1;
     }
 }

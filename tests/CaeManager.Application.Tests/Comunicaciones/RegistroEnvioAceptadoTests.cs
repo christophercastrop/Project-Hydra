@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
@@ -16,6 +17,7 @@ public class RegistroEnvioAceptadoTests
 
     private readonly ConversacionRepositorioFalso _conversaciones = new();
     private readonly List<IntentoDeRegistro> _intentos = [];
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
     private readonly Conversacion _conversacion = new("Hilo", Guid.NewGuid());
 
     [Fact]
@@ -39,6 +41,8 @@ public class RegistroEnvioAceptadoTests
         laBase.Guardados.Should().Be(4);
         _conversaciones.ConVersionExigida.Should().HaveCount(3);
         _conversaciones.SoloConLoAnadido.Should().ContainSingle();
+        _conversaciones.Bloqueadas.Should().Equal([_conversacion.Id], "solo el que no compara la bloquea");
+        _transaccion.Ejecutadas.Should().Be(1, "y lo hace en una transacción");
         _intentos.Select(i => i.SoloElMensaje).Should().Equal(false, false, false, true);
         _intentos.Select(i => i.MensajeId).Distinct().Should().ContainSingle().Which.Should().NotBe(Guid.Empty);
         _intentos.Should().OnlyContain(i => i.AceptadoEnUtc == AceptadoEnUtc);
@@ -53,6 +57,7 @@ public class RegistroEnvioAceptadoTests
 
         laBase.Guardados.Should().Be(RegistroEnvioAceptado.MaximoIntentos);
         _conversaciones.SoloConLoAnadido.Should().BeEmpty();
+        _conversaciones.Bloqueadas.Should().BeEmpty();
     }
 
     private Task<ResultadoRegistro> RegistrarAsync(BaseFalsa laBase, TimeSpan? tope = null)
@@ -71,7 +76,7 @@ public class RegistroEnvioAceptadoTests
                         mensajeId: intento.MensajeId);
                     return Task.CompletedTask;
                 },
-                tope);
+                _transaccion, tope);
     }
 
     private sealed class BaseFalsa(Func<CancellationToken, Task> alGuardar) : IUnitOfWork

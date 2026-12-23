@@ -147,13 +147,66 @@ public class BloqueoDelTitularDeLaConversacionTests : IAsyncLifetime
         concedido.Should().BeFalse("la conversación ya es de otro titular");
     }
 
+    /// <summary>
+    /// Para un mensaje que ya salió de la propia conversación: espera a quien la está reasignando, se concede aunque haya cambiado
+    /// de titular o esté cerrada, y lo que se lee después es lo confirmado.
+    /// </summary>
     [Fact]
-    public async Task Sin_transaccion_no_se_puede_bloquear()
+    public async Task El_bloqueo_por_Id_espera_a_la_reasignacion_y_despues_lee_lo_confirmado()
+    {
+        await using var registro = CrearContexto();
+        await using var otraPersona = CrearContexto();
+        var escrita = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var versionDeLaReasignacion = Guid.Empty;
+        var reasignacion = new TransaccionDeComando(otraPersona).EjecutarAsync(async ct =>
+        {
+            var suya = await otraPersona.Conversaciones.SingleAsync(c => c.Id == _hiloId, ct);
+            suya.AsignarCliente(_otroTitular);
+            suya.CambiarEstado(EstadoConversacion.Cerrada, DateTime.UtcNow).EsExitoso.Should().BeTrue();
+            await otraPersona.SaveChangesAsync(ct);
+            versionDeLaReasignacion = suya.Version;
+            escrita.TrySetResult();
+            await confirmar.Task.WaitAsync(Tope, ct);
+            return Result.Exito();
+        });
+        await await Task.WhenAny(escrita.Task, reasignacion);
+
+        var intento = new TransaccionDeComando(registro).EjecutarAsync(async ct =>
+        {
+            var repositorio = new ConversacionRepository(registro);
+            (await repositorio.BloquearYRenovarVersionAsync(_hiloId, ct)).Should().BeTrue();
+            var hilo = await registro.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == _hiloId, ct);
+            hilo.ClienteId.Should().Be(_otroTitular, "se lee después de esperar");
+            hilo.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.Correo, "cae@ejemplo.es", "Hola", mensajeExternoId: "externo-1");
+            repositorio.GuardarSoloLoAnadido(hilo);
+            await registro.SaveChangesAsync(ct);
+            return Result.Exito();
+        });
+        (await Task.WhenAny(intento, Task.Delay(Margen))).Should().NotBe(intento, "la otra transacción tiene la fila");
+        confirmar.SetResult();
+
+        (await reasignacion.WaitAsync(Tope)).EsExitoso.Should().BeTrue("control del instrumento");
+        (await intento.WaitAsync(Tope)).EsExitoso.Should().BeTrue("un mensaje ya enviado consta en la conversación de la que salió");
+        await using var lectura = CrearContexto();
+        (await lectura.Mensajes.SingleAsync()).ConversacionId.Should().Be(_hiloId);
+        var guardada = await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId);
+        guardada.ClienteId.Should().Be(_otroTitular);
+        guardada.Estado.Should().Be(EstadoConversacion.Cerrada);
+        versionDeLaReasignacion.Should().NotBeEmpty("control del instrumento");
+        guardada.Version.Should().NotBe(versionDeLaReasignacion, "quien cargó la conversación reasignada tiene que chocar: no conoce el mensaje");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_transaccion_no_se_puede_bloquear(bool porId)
     {
         await using var contexto = CrearContexto();
         var hilo = await contexto.Conversaciones.SingleAsync(c => c.Id == _hiloId);
+        var repositorio = new ConversacionRepository(contexto);
 
-        var bloquear = () => new ConversacionRepository(contexto).BloquearSiConservaTitularAsync(hilo);
+        var bloquear = () => porId ? repositorio.BloquearYRenovarVersionAsync(_hiloId) : repositorio.BloquearSiConservaTitularAsync(hilo);
 
         await bloquear.Should().ThrowAsync<InvalidOperationException>("el bloqueo se soltaría al terminar la sentencia");
     }

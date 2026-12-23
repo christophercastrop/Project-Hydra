@@ -65,7 +65,7 @@ public partial class EnviosConCambiosPendientesTests
                 .Should().Be(EstadoPropuestaRecordatorio.Aprobada, "el recordatorio ya salió: no se vuelve a proponer");
     }
 
-    /// <summary>Entre el último choque y el guardado del mensaje llega otro con fecha posterior: es la que queda.</summary>
+    /// <summary>Con el último choque llega otro mensaje con fecha posterior: es la que queda.</summary>
     [Fact]
     public async Task Si_todos_los_guardados_chocan_la_fecha_del_ultimo_mensaje_no_retrocede()
     {
@@ -82,7 +82,7 @@ public partial class EnviosConCambiosPendientesTests
 
         (await EnviarAceptadoAsync(Peticion(Correo), circuito)).EsExitoso.Should().BeTrue();
 
-        choques.Ejecutivos.Should().HaveCount(4, "control del instrumento: el mensaje se guardó sin la fila de la conversación");
+        choques.Guardados.Should().Be(4, "control del instrumento: el mensaje se guardó sin la fila de la conversación");
         await using var lectura = CrearContexto(_tenant);
         (await SalientesAsync(lectura)).Should().Be(1);
         (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).FechaUltimoMensajeUtc.Should().Be(posterior);

@@ -203,7 +203,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), null!,
                 Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }), circuito,
                 NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito, MemoriasSinNadaQueDescartar(),
-                new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion)
+                new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion, new TransaccionDeComando(circuito))
             .Handle(new ResponderConversacionCommand(id, "<p>Hola</p>"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
@@ -629,7 +629,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         MemoriasDeAutorizacion? memorias = null) => new(
         new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), new LineaWhatsAppRepository(circuito),
         alcance ?? AlcanceAcotado(), _whatsApp, circuito, NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
-        registro ?? new RegistroSalidaDePrueba(), circuito, memorias ?? MemoriasSinNadaQueDescartar(), new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion);
+        registro ?? new RegistroSalidaDePrueba(), circuito, memorias ?? MemoriasSinNadaQueDescartar(), new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion,
+        new TransaccionDeComando(circuito));
 
     /// <summary>Otra persona, con acceso a los dos Clientes empresariales, lo cambia con el comando real y en su propio contexto.</summary>
     private async Task ReasignarDesdeOtroContextoAsync(Guid conversacionId)

@@ -542,7 +542,7 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
         }
     }
 
-    private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
+    internal sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
     {
         public Type ElementType => typeof(T);
         public Expression Expression => interna.Expression;

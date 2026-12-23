@@ -42,7 +42,8 @@ public class AcuseAutomaticoBuzonServiceTests
         new(_conversaciones, _conexiones, _graph, new AccesoGraphService(_credenciales, _graph), registro ?? new RegistroExportacionFalso(),
             unitOfWork ?? _unitOfWork, new ActorAuditoriaFijoFalso(),
             new RegistroAcuseEnviado(_conversaciones, new ComunicacionesQueryContextFalso(), unitOfWork ?? _unitOfWork, descarte ?? _descarte,
-                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), NullLogger<RegistroAcuseEnviado>.Instance), _log);
+                new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(),
+                NullLogger<RegistroAcuseEnviado>.Instance), _log);
 
     private AcusePendiente Pendiente(string mensajeExternoId = "msg-1", string hilo = "hilo-1", string remitente = Destinatario)
     {

@@ -271,7 +271,7 @@ public class AcuseAutomaticoBuzonBajoRlsTests : IAsyncLifetime
             new AccesoGraphService(new CredencialIntegracionRepository(runtime), _graph), registro, runtime,
             new ActorFijo(ActorAuditoria.SinResolver),
             new RegistroAcuseEnviado(repositorio, runtime, runtime, new DescarteSinDescartar(), new ActorFijo(ActorAuditoria.SinResolver),
-                tenant, NullLogger<RegistroAcuseEnviado>.Instance),
+                tenant, new TransaccionDeComando(runtime), NullLogger<RegistroAcuseEnviado>.Instance),
             NullLogger<AcuseAutomaticoBuzonService>.Instance);
 
         await servicio.EnviarAsync([pendiente], CancellationToken.None);

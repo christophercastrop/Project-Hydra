@@ -57,7 +57,10 @@ public interface IConversacionRepository
     /// <summary>
     /// El guardado siguiente inserta lo que se haya añadido a la conversación (sus mensajes) y no escribe su fila ni compara su
     /// versión: lo que otra persona haya guardado en ella se conserva, y los cambios de esta copia en sus propios datos se
-    /// pierden, también la versión que renovó <see cref="Conversacion.AgregarMensaje"/>. Solo para dejar constancia de un mensaje que ya ha salido cuando los guardados que sí comparan chocan una y otra vez.
+    /// pierden, también la versión que renovó <see cref="Conversacion.AgregarMensaje"/>. Por eso se bloquea antes
+    /// (<see cref="BloquearSiConservaTitularAsync"/> o <see cref="BloquearYRenovarVersionAsync"/>), que la renueva en la base:
+    /// sin ello, quien la tenga cargada no chocaría. Solo para dejar constancia de un mensaje que ya ha salido cuando los
+    /// guardados que sí comparan chocan una y otra vez.
     /// </summary>
     void GuardarSoloLoAnadido(Conversacion conversacion);
 
@@ -70,6 +73,13 @@ public interface IConversacionRepository
     /// Para añadir un mensaje sin comparar la versión (<see cref="GuardarSoloLoAnadido"/>). Exige una transacción abierta.
     /// </summary>
     Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Como <see cref="BloquearSiConservaTitularAsync"/>, sea de quien sea y aunque esté cerrada: para un mensaje que ya ha salido
+    /// de esa misma conversación. False si no se ve desde este contexto. Se lee después: la copia que ya estuviera cargada no
+    /// recibe la versión nueva. Exige una transacción abierta.
+    /// </summary>
+    Task<bool> BloquearYRenovarVersionAsync(Guid conversacionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado. De la

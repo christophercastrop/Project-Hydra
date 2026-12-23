@@ -54,10 +54,11 @@ internal enum ResultadoRegistro
 /// conversación y, si el mensaje no consta, lo vuelve a añadir sobre lo guardado con el mismo identificador. Los
 /// <see cref="MaximoIntentos"/> primeros intentos comparan la versión de la conversación, para que
 /// lo que se calcula a partir de ella (el participante de una migración) sea de lo guardado. Si el último de ellos también
-/// choca, uno más guarda solo el mensaje, sin compararla ni escribir su fila: que el mensaje conste manda sobre lo accesorio.
-/// Si el mensaje no salió de una conversación, sino que el proveedor lo agrupó en una, ese intento la bloquea antes de escribir
-/// y solo escribe si sigue siendo de quien envía. Ahí todos los intentos renuevan además su versión: quien la cargó antes de que
-/// constara el mensaje choca al reasignarla, y el mensaje no acaba en la cartera de otro Cliente empresarial.
+/// choca, uno más guarda solo el mensaje, sin compararla: que el mensaje conste manda sobre lo accesorio. Ese intento bloquea
+/// antes la conversación, en una transacción. Si el mensaje salió de ella, escribe aunque entre medias haya cambiado de titular o
+/// se haya cerrado, como los anteriores: el mensaje es de ese hilo. Si el proveedor lo agrupó en una, solo si sigue siendo de
+/// quien envía. Todos los intentos renuevan su versión: quien la cargó antes de que constara el mensaje choca al guardarla, y lo
+/// que decidió sin conocerlo no prospera.
 /// Con él guardado, la fecha del último mensaje de la conversación se adelanta aparte, sin tocar nada más de ella.
 /// Cuando no se consigue queda una traza para reconciliarlo a mano, sin datos personales.
 /// </para>
@@ -96,9 +97,11 @@ internal sealed class RegistroEnvioAceptado(
     /// Añade el mensaje a la conversación que recibe, con el identificador y la fecha del intento. Se ejecuta una vez por
     /// intento, sobre la conversación recién leída, así que no puede tener efectos fuera de ella.
     /// </param>
+    /// <param name="transaccion">Para el intento que no compara la versión, que bloquea la conversación antes de leerla.</param>
     /// <param name="tope">Solo para pruebas: por defecto, <see cref="Tope"/>.</param>
     public async Task<ResultadoRegistro> RegistrarAsync(
-        Conversacion conversacion, EnvioAceptado envio, Func<Conversacion, IntentoDeRegistro, Task> anadirMensaje, TimeSpan? tope = null)
+        Conversacion conversacion, EnvioAceptado envio, Func<Conversacion, IntentoDeRegistro, Task> anadirMensaje,
+        ITransaccionDeComando transaccion, TimeSpan? tope = null)
     {
         async Task<DestinoDelRegistro?> BuscarAsync(int intento, CancellationToken cancellationToken)
         {
@@ -106,7 +109,7 @@ internal sealed class RegistroEnvioAceptado(
             return destino is null || (intento > 1 && destino.TenantId != envio.TenantPropietarioId) ? null : new(destino, EsNueva: false);
         }
 
-        return (await IntentarAsync(conversacion.Id, BuscarAsync, envio, anadirMensaje, tope)).Resultado;
+        return (await IntentarAsync(conversacion.Id, BuscarAsync, envio, anadirMensaje, transaccion, tope)).Resultado;
     }
 
     /// <summary>
@@ -131,7 +134,7 @@ internal sealed class RegistroEnvioAceptado(
         Func<CancellationToken, Task<DestinoDelRegistro?>> buscarDestino, EnvioAceptado envio,
         Func<Conversacion, IntentoDeRegistro, Task> anadirMensaje, ITransaccionDeComando transaccion) =>
         IntentarAsync(
-            conversacionFija: null, (_, cancellationToken) => buscarDestino(cancellationToken), envio, anadirMensaje, tope: null, transaccion);
+            conversacionFija: null, (_, cancellationToken) => buscarDestino(cancellationToken), envio, anadirMensaje, transaccion, tope: null);
 
     /// <summary>Hasta dónde llegó un intento que no falló.</summary>
     private enum Paso
@@ -143,10 +146,9 @@ internal sealed class RegistroEnvioAceptado(
     }
 
     /// <param name="conversacionFija">La conversación de la que salió el mensaje; null si cada intento busca la suya.</param>
-    /// <param name="transaccion">Solo si cada intento busca la suya: ver <see cref="RegistrarEnHiloAsync"/>.</param>
     private async Task<(ResultadoRegistro Resultado, Guid? ConversacionId)> IntentarAsync(
         Guid? conversacionFija, Func<int, CancellationToken, Task<DestinoDelRegistro?>> buscarDestino, EnvioAceptado envio,
-        Func<Conversacion, IntentoDeRegistro, Task> anadirMensaje, TimeSpan? tope, ITransaccionDeComando? transaccion = null)
+        Func<Conversacion, IntentoDeRegistro, Task> anadirMensaje, ITransaccionDeComando transaccion, TimeSpan? tope)
     {
         var conversacionId = conversacionFija;
         var esNueva = false;
@@ -187,8 +189,13 @@ internal sealed class RegistroEnvioAceptado(
             if (intento > 1 && await DondeConstaAsync(ElMensaje, cancellationToken) is { } donde)
                 return (Paso.YaConstaba, donde);
 
+            // Se bloquea antes de leerla: así lo leído, también de qué Tenant propietario es, vale hasta confirmar. Sin exigir que
+            // conserve el titular ni que siga abierta: el mensaje ya salió de este hilo y tiene que constar en él.
+            if (bloqueando && conversacionFija is { } fija && !await repositorio.BloquearYRenovarVersionAsync(fija, cancellationToken))
+                return (Paso.SinDestino, null);
+
             var destino = await buscarDestino(intento, cancellationToken);
-            for (var vuelta = 1; bloqueando && destino is { EsNueva: false }; vuelta++)
+            for (var vuelta = 1; bloqueando && conversacionFija is null && destino is { EsNueva: false }; vuelta++)
             {
                 // Desde aquí y hasta confirmar, nadie más puede cambiarla de titular ni cerrarla.
                 if (await repositorio.BloquearSiConservaTitularAsync(destino.Conversacion, cancellationToken))
@@ -209,9 +216,7 @@ internal sealed class RegistroEnvioAceptado(
             var soloElMensaje = intento > MaximoIntentos && !esNueva;
             await anadirMensaje(destino.Conversacion, new IntentoDeRegistro(mensajeId, envio.AceptadoEnUtc, soloElMensaje, cancellationToken));
             // Añadir el mensaje renueva la versión, y ese UPDATE chocaría como los anteriores: el último intento lo deshace y no
-            // escribe la fila. Bloqueando, la versión ya la renovó el bloqueo. Sin bloquear, si además la fecha guardada es
-            // posterior, nada delata este mensaje a quien tenga la conversación cargada; se acepta porque ya salió y tiene que
-            // constar.
+            // escribe la fila. La versión ya la renovó el bloqueo, que es lo que delata este mensaje a quien la tenga cargada.
             if (soloElMensaje)
                 repositorio.GuardarSoloLoAnadido(destino.Conversacion);
             else if (!esNueva && conversacionFija is null)
@@ -232,7 +237,7 @@ internal sealed class RegistroEnvioAceptado(
         async Task<(Paso Paso, Guid? Donde)> DarPasoBloqueandoAsync(int intento, CancellationToken cancellationToken)
         {
             (Paso Paso, Guid? Donde) dado = default;
-            await transaccion!.EjecutarAsync(async ct =>
+            await transaccion.EjecutarAsync(async ct =>
             {
                 dado = await DarPasoAsync(intento, bloqueando: true, ct);
                 // Sin nada guardado se deshace: no hay nada que confirmar y el bloqueo se suelta.
@@ -251,7 +256,7 @@ internal sealed class RegistroEnvioAceptado(
             guardando = false;
             try
             {
-                var (paso, donde) = intento > MaximoIntentos && transaccion is not null
+                var (paso, donde) = intento > MaximoIntentos
                     ? await DarPasoBloqueandoAsync(intento, reloj.Token)
                     : await DarPasoAsync(intento, bloqueando: false, reloj.Token);
                 if (paso == Paso.OtraIdentidad)

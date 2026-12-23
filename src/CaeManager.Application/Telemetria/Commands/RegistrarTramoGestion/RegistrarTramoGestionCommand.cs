@@ -66,16 +66,21 @@ public class RegistrarTramoGestionCommandHandler(
             return Result.Fallo(Error.Crear("TiempoGestion.SinUsuario", "No pudimos identificar de quién es este tramo."));
 
         // Otro correo en el hilo, o una reasignación, no pueden perder el tramo: con un choque de versión se repite una vez
-        // desde el principio, así que el acceso y el Cliente empresarial se vuelven a decidir con lo guardado. El descarte solo
-        // suelta lo de este Command, porque con otros cambios sin guardar no se habría llegado al guardado.
+        // desde el principio, así que el acceso y el Cliente empresarial se vuelven a decidir con lo guardado. El choque salta al
+        // guardar o, si el cambio cae entre las dos lecturas de la carga, llega como resultado. El descarte solo suelta lo de
+        // este Command, porque con otros cambios sin guardar no se habría llegado al guardado.
         try
         {
-            return await RegistrarAsync(request, usuarioId.Value, cancellationToken);
+            var resultado = await RegistrarAsync(request, usuarioId.Value, cancellationToken);
+            if (resultado.EsExitoso || resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                return resultado;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return await RegistrarAsync(request, usuarioId.Value, cancellationToken);
+            // Se repite abajo, igual que el choque que llega como resultado.
         }
+
+        return await RegistrarAsync(request, usuarioId.Value, cancellationToken);
     }
 
     private async Task<Result> RegistrarAsync(RegistrarTramoGestionCommand request, Guid usuarioId, CancellationToken cancellationToken)
