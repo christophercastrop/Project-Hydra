@@ -83,25 +83,26 @@
                                     <th scope="col">@Textos["Documento"]</th>
                                     <th scope="col">@Textos["Centro"]</th>
                                     <th scope="col">@Textos["Version"]</th>
-                                    <th scope="col">@Textos["Empresas"]</th>
+                                    <th scope="col" class="col-estado">@Textos["Empresas"]</th>
                                 </tr></thead>
                                 <tbody>
                                 @foreach (var d in _visibles)
                                 {
-                                    <tr @key="d.Id" data-documento="@d.Id" aria-selected="@(d.Id == Seleccionado?.Id ? "true" : "false")" class="@(d.Id == Seleccionado?.Id ? "icn-fila-sel" : null)">
+                                    <tr @key="d.Id" data-documento="@d.Id" aria-selected="@(d.Id == Seleccionado?.Id ? "true" : "false")" class="@(d.Id == Seleccionado?.Id ? "fila-pulsable icn-fila-sel" : "fila-pulsable")">
                                         <td>
-                                            <button type="button" class="icn-nombre" title="@d.Nombre" @onclick="() => Elegir(d)">@d.Nombre</button>
+                                            <button type="button" class="icn-nombre nombre-abre-vista-rapida" title="@d.Nombre" @onclick="() => Elegir(d)">@d.Nombre</button>
                                             <div class="inbound-secundario">@d.Tipo · @EtiquetaModalidad(d.Modalidad)</div>
                                         </td>
                                         <td>@d.Centro</td>
                                         <td>@d.Version<div class="inbound-secundario">@MascaraFecha.Formatear(d.Fecha)</div></td>
-                                        <td><Badge Tono="@(d.Pendiente ? TonoBadge.Advertencia : TonoBadge.Exito)" Tamano="TamanoBadge.Pequeno">@TextoAcuse(d)</Badge></td>
+                                        <td class="col-estado"><EstadoFila Tono="TonoBadge.Advertencia" Correcto="@(!d.Pendiente)" Texto="@TextoAcuse(d)" /></td>
                                     </tr>
                                 }
                                 </tbody>
                             </table>
                         </Contenido>
                     </TarjetaListado>
+                    <AtajosListaTeclado />
                 </div>
 
                 @if (Seleccionado is { } sel)
@@ -126,7 +127,7 @@
                             @foreach (var e in sel.Empresas)
                             {
                                 <div class="icn-it">
-                                    <div class="icn-it-t"><span class="icn-trunc">@e.Empresa</span><Badge Tono="@(e.AlDia ? TonoBadge.Exito : TonoBadge.Advertencia)" Tamano="TamanoBadge.Pequeno">@e.Estado</Badge></div>
+                                    <div class="icn-it-t"><span class="icn-trunc">@e.Empresa</span><EstadoFila Tono="TonoBadge.Advertencia" Correcto="@e.AlDia" Texto="@e.Estado" /></div>
                                     @if (e.Quien.Length > 0)
                                     {
                                         <div class="icn-it-d">@e.Quien</div>
