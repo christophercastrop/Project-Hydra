@@ -117,6 +117,22 @@ public class RecordatorioPropuestoTests : BunitContext
     }
 
     [Fact]
+    public void Enviado_el_recordatorio_una_recarga_que_falla_avisa_de_la_carga_y_no_del_envio()
+    {
+        Proponer();
+        var componente = Renderizar(() => throw new InvalidOperationException("La recarga falla."));
+        Revisar(componente);
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        Toasts.Mensajes.Select(t => t.Mensaje).Should().Equal(
+            "Recordatorio enviado a cae@mnorte.example.", "No se han podido cargar los últimos cambios.");
+        componente.FindAll(".recordatorio-propuesto").Should().BeEmpty("no queda nada que volver a aprobar");
+        componente.Markup.Should().NotContain("No se ha enviado");
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
     public void Si_el_envio_falla_el_error_se_ve_en_el_drawer_y_la_propuesta_sigue()
     {
         Proponer();
