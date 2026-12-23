@@ -199,7 +199,9 @@ public class EventoWebhook : EntidadConTenant
     /// Un evento que quedó "Procesando" cuando el proceso se cayó o se
     /// redesplegó a mitad de ingesta no vuelve solo — ver
     /// <see cref="TrabajoAnalisisDocumento.RecuperarSiEstancado"/> para el
-    /// mismo razonamiento.
+    /// mismo razonamiento. <c>IEventoWebhookRepository.RecuperarEstancadoAsync</c>
+    /// lo llama con la fila bloqueada, para no decidir sobre un plazo que otro
+    /// proceso acaba de renovar.
     /// </summary>
     public void RecuperarSiEstancado(TimeSpan umbral, DateTime ahoraUtc)
     {

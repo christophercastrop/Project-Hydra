@@ -12,8 +12,12 @@ public sealed class EventoWebhookRepositorioFalso : IEventoWebhookRepository
     public Task<EventoWebhook?> RenovarReclamoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task<IReadOnlyList<EventoWebhook>> ObtenerEstancadosAsync(
+    public Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
         ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<EventoWebhook?> RecuperarEstancadoAsync(
+        Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<EventoWebhook>> ObtenerParaRedactarAsync(

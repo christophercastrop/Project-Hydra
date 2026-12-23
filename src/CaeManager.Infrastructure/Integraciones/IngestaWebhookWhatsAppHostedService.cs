@@ -259,18 +259,16 @@ public class IngestaWebhookWhatsAppHostedService(
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
         var repositorio = ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>();
-        var estancados = await repositorio.ObtenerEstancadosAsync(ProveedorIntegracion.WhatsApp, UmbralEstancado, stoppingToken);
-        if (estancados.Count == 0) return;
-
-        var ahora = DateTime.UtcNow;
-        foreach (var evento in estancados)
+        var candidatos = await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.WhatsApp, UmbralEstancado, stoppingToken);
+        foreach (var eventoId in candidatos)
         {
+            // La lista se leyó sin bloqueo: si otro proceso renovó el reclamo entre medias, no se recupera.
+            var recuperado = await repositorio.RecuperarEstancadoAsync(eventoId, UmbralEstancado, cancellationToken: stoppingToken);
+            if (recuperado is null) continue;
+
             logger.LogWarning(
                 "Evento de webhook de WhatsApp {EventoId} (tenant {TenantId}) llevaba más de {Umbral} en \"Procesando\" — se recupera.",
-                evento.Id, tenantId, UmbralEstancado);
-            evento.RecuperarSiEstancado(UmbralEstancado, ahora);
+                eventoId, tenantId, UmbralEstancado);
         }
-
-        await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
     }
 }

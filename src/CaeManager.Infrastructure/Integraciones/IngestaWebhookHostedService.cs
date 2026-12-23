@@ -239,22 +239,24 @@ public class IngestaWebhookHostedService(
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
         var repositorio = ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>();
-        var estancados = await repositorio.ObtenerEstancadosAsync(ProveedorIntegracion.Microsoft365, UmbralEstancado, stoppingToken);
-        if (estancados.Count == 0) return;
+        var candidatos = await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.Microsoft365, UmbralEstancado, stoppingToken);
+        if (candidatos.Count == 0) return;
 
         var conexionRepositorio = ambito.ServiceProvider.GetRequiredService<IConexionIntegracionRepository>();
-        var ahora = DateTime.UtcNow;
-        foreach (var evento in estancados)
+        foreach (var eventoId in candidatos)
         {
+            // La lista se leyó sin bloqueo: si otro proceso renovó el reclamo entre medias, no se recupera.
+            // Recuperarlo puede agotar sus intentos: entonces se pierde y marca el hueco (disparador a), en el mismo guardado.
+            var recuperado = await repositorio.RecuperarEstancadoAsync(
+                eventoId, UmbralEstancado,
+                evento => IngestaWebhookService.RegistrarHuecoSiDescartadoAsync(evento, conexionRepositorio, stoppingToken),
+                stoppingToken);
+            if (recuperado is null) continue;
+
             logger.LogWarning(
                 "Evento de webhook {EventoId} (tenant {TenantId}) llevaba más de {Umbral} en \"Procesando\" — se recupera.",
-                evento.Id, tenantId, UmbralEstancado);
-            evento.RecuperarSiEstancado(UmbralEstancado, ahora);
-            // Recuperarlo puede agotar sus intentos: entonces se pierde y marca el hueco (disparador a).
-            await IngestaWebhookService.RegistrarHuecoSiDescartadoAsync(evento, conexionRepositorio, stoppingToken);
+                eventoId, tenantId, UmbralEstancado);
         }
-
-        await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
     }
 
     private async Task RegistrarEjecucionAsync(

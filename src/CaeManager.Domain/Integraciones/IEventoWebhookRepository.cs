@@ -25,17 +25,28 @@ public interface IEventoWebhookRepository
     ///
     /// Null, sin escribir nada, si otro lo resolvió o lo recuperó, aunque ya lo haya vuelto a reclamar: repetirlo lo
     /// procesaría dos veces. <paramref name="intentosAlReclamar"/> identifica el reclamo, porque recuperar un evento ajeno
-    /// siempre suma uno a los intentos.
+    /// siempre suma uno a los intentos. Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
     /// </summary>
     Task<EventoWebhook?> RenovarReclamoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Eventos del proveedor indicado que llevan más de <paramref name="umbral"/>
-    /// en <see cref="EstadoEventoWebhook.Procesando"/> — candidatos a
-    /// <see cref="EventoWebhook.RecuperarSiEstancado"/>.
+    /// Los Ids de los eventos del proveedor indicado que llevan más de <paramref name="umbral"/>
+    /// en <see cref="EstadoEventoWebhook.Procesando"/> — candidatos a <see cref="RecuperarEstancadoAsync"/>. Se leen sin
+    /// bloqueo: sirven para localizarlos, no para decidir, porque otro proceso puede estar renovando su reclamo.
     /// </summary>
-    Task<IReadOnlyList<EventoWebhook>> ObtenerEstancadosAsync(
+    Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
         ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Recupera un evento estancado (<see cref="EventoWebhook.RecuperarSiEstancado"/>): con la fila bloqueada comprueba que
+    /// sigue en <see cref="EstadoEventoWebhook.Procesando"/> desde hace más de <paramref name="umbral"/> y lo guarda. Null,
+    /// sin escribir nada, si otro lo resolvió, lo recuperó o renovó su reclamo (<see cref="RenovarReclamoAsync"/>) entre
+    /// medias. Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
+    /// </summary>
+    /// <param name="antesDeGuardar">Lo que debe guardarse con la recuperación, en su misma transacción y por el mismo
+    /// contexto. Solo se llama si se recupera, y otra vez si un fallo transitorio obliga a repetirla.</param>
+    Task<EventoWebhook?> RecuperarEstancadoAsync(
+        Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Eventos en un estado terminal (Completado/DescartadoDefinitivo), sin

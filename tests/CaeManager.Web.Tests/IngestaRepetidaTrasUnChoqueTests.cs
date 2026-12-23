@@ -44,6 +44,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     private readonly List<EstadoEventoWebhook> _guardados = [];
     private int _avisosDeWhatsApp;
     private Func<Task> _alGuardarLoIngerido = () => Task.CompletedTask;
+    private Action<DbCommand> _antesDeBloquearElEvento = _ => { };
 
     private DosCorreos Graph => (DosCorreos)(object)_graph;
 
@@ -100,6 +101,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
                 .SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
         }
 
+        _alGuardarLoIngerido = () => Task.CompletedTask;
         await EjecutarUnCicloAsync(ServicioDeCorreo);
 
         await using var descartado = CrearContexto(_tenant);
@@ -210,6 +212,63 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         evento.Estado.Should().Be(EstadoEventoWebhook.Procesando);
         evento.Intentos.Should().Be(1, "el que sumó al recuperarlo");
         evento.IniciadoEnUtc.Should().Be(reclamadoPorOtro, "no se renueva el reclamo de otro");
+    }
+
+    /// <summary>Un proceso caído dejó dos eventos a medias. En su propio ciclo no se ingieren: esperan a su siguiente intento.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Los_eventos_estancados_vuelven_a_la_cola_gastando_un_intento(bool deWhatsApp)
+    {
+        await SembrarDosEstancadosAsync(deWhatsApp);
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        (deWhatsApp ? Meta.Recibidos : Graph.Recibidos).Should().Be(0);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.EventosWebhook.ToListAsync()).Should().HaveCount(2).And.OnlyContain(e =>
+            e.Estado == EstadoEventoWebhook.Pendiente && e.Intentos == 1 && e.IniciadoEnUtc == null && e.SiguienteIntentoEnUtc != null);
+    }
+
+    /// <summary>Quien lo tenía renueva su reclamo cuando este proceso ya lo ha dado por candidato, pero aún no lo ha bloqueado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_estancado_que_se_renueva_antes_de_bloquearlo_no_se_recupera_y_el_otro_si(bool deWhatsApp)
+    {
+        var renovadoId = await SembrarDosEstancadosAsync(deWhatsApp);
+        var renovadoEn = DateTime.UtcNow;
+        var bloqueos = 0;
+        _antesDeBloquearElEvento = bloqueo =>
+        {
+            if (++bloqueos > 1)
+                return;
+            // Por la misma conexión y transacción: SQLite no admite otra a la vez.
+            using var renovacion = bloqueo.Connection!.CreateCommand();
+            renovacion.Transaction = bloqueo.Transaction;
+            renovacion.CommandText = """UPDATE "EventosWebhook" SET "IniciadoEnUtc" = @ahora WHERE "Id" = @id""";
+            foreach (var (nombre, valor) in new (string, object)[] { ("@ahora", renovadoEn), ("@id", renovadoId) })
+            {
+                var parametro = renovacion.CreateParameter();
+                (parametro.ParameterName, parametro.Value) = (nombre, valor);
+                renovacion.Parameters.Add(parametro);
+            }
+
+            renovacion.ExecuteNonQuery().Should().Be(1, "control: lo renueva");
+        };
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        bloqueos.Should().Be(2, "control: los dos eran candidatos");
+        _guardados.Should().Equal([EstadoEventoWebhook.Pendiente], "solo se guarda el otro");
+        await using var lectura = CrearContexto(_tenant);
+        var renovado = await lectura.EventosWebhook.SingleAsync(e => e.Id == renovadoId);
+        renovado.Estado.Should().Be(EstadoEventoWebhook.Procesando);
+        renovado.Intentos.Should().Be(0);
+        renovado.IniciadoEnUtc.Should().Be(renovadoEn);
+        var otro = await lectura.EventosWebhook.SingleAsync(e => e.Id != renovadoId);
+        otro.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        otro.Intentos.Should().Be(1);
     }
 
     [Fact]
@@ -330,6 +389,23 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         await siembra.SaveChangesAsync();
     }
 
+    /// <summary>Dos eventos reclamados hace una hora. Devuelve el Id de uno.</summary>
+    private async Task<Guid> SembrarDosEstancadosAsync(bool deWhatsApp)
+    {
+        if (deWhatsApp)
+            await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        else
+            await SembrarBuzonAsync();
+        await using var siembra = CrearContexto(_tenant);
+        var otro = new EventoWebhook(_conexionDelHiloId, "{}");
+        siembra.Add(otro);
+        await siembra.SaveChangesAsync();
+        await siembra.EventosWebhook.ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.Estado, EstadoEventoWebhook.Procesando)
+            .SetProperty(e => e.IniciadoEnUtc, DateTime.UtcNow.AddHours(-1)));
+        return otro.Id;
+    }
+
     private static BackgroundService ServicioDeCorreo(IServiceScopeFactory ambitos, IEleccionLiderService lider) =>
         new IngestaWebhookHostedService(ambitos, lider, TimeProvider.System, NullLogger<IngestaWebhookHostedService>.Instance);
 
@@ -372,7 +448,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             }))
             .AddScoped<ITenantActual>(_ => new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual })
             .AddScoped(_ => CrearContexto(
-                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync), new SinBloqueoDeFila()], []))
+                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync), new SinBloqueoDeFila(_antesDeBloquearElEvento)], []))
             .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>())
             .AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(
                 sp => sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync)
@@ -406,16 +482,17 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 
     /// <summary>
     /// SQLite no tiene FOR UPDATE: se quita de las consultas del repositorio, que por lo demás son las reales. El bloqueo se
-    /// prueba con PostgreSQL, en <c>EventoWebhookRepositoryReclamoTests</c>.
+    /// prueba con PostgreSQL, en <c>EventoWebhookRepositoryReclamoTests</c>. Avisa antes de bloquear un evento concreto.
     /// </summary>
-    private sealed class SinBloqueoDeFila : DbCommandInterceptor
+    private sealed class SinBloqueoDeFila(Action<DbCommand> antesDeBloquearElEvento) : DbCommandInterceptor
     {
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            command.CommandText = command.CommandText
-                .Replace("FOR UPDATE OF eventos SKIP LOCKED", string.Empty, StringComparison.Ordinal)
-                .Replace("FOR UPDATE OF eventos", string.Empty, StringComparison.Ordinal);
+            var sinReclamo = command.CommandText.Replace("FOR UPDATE OF eventos SKIP LOCKED", string.Empty, StringComparison.Ordinal);
+            if (sinReclamo.Contains("FOR UPDATE OF eventos", StringComparison.Ordinal))
+                antesDeBloquearElEvento(command);
+            command.CommandText = sinReclamo.Replace("FOR UPDATE OF eventos", string.Empty, StringComparison.Ordinal);
             return ValueTask.FromResult(result);
         }
     }

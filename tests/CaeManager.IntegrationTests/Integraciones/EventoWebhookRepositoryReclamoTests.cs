@@ -1,10 +1,14 @@
+using System.Data.Common;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Integraciones;
@@ -30,7 +34,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
     public async Task DisposeAsync() =>
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
-    private CaeManagerDbContext CrearContexto(Guid? tenantId, bool conReintentos = true)
+    private CaeManagerDbContext CrearContexto(Guid? tenantId, bool conReintentos = true, params IInterceptor[] delante)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -44,7 +48,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
                 if (conReintentos)
                     npgsql.EnableRetryOnFailure();
             })
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
+            .AddInterceptors([.. delante, new TenantSelladoInterceptor(tenantActual)])
             .Options;
 
         return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
@@ -167,6 +171,116 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         (await LeerAsync(id)).Intentos.Should().Be(1);
     }
 
+    /// <summary>
+    /// El orden inverso: la recuperación ya tenía el evento por candidato cuando quien lo ingiere renueva su reclamo. Espera a
+    /// que la renovación confirme y decide sobre el plazo nuevo, no sobre el que leyó al listarlo.
+    /// </summary>
+    [Fact]
+    public async Task RecuperarEstancadoAsync_espera_a_quien_lo_esta_renovando_y_no_se_lo_quita()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        var umbral = TimeSpan.FromMinutes(5);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var contexto = CrearContexto(_tenantA);
+        var repositorio = new EventoWebhookRepository(contexto);
+        (await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.Microsoft365, umbral, limite.Token))
+            .Should().Equal([id], "control: es candidato");
+
+        var sinConfirmar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var quienLoIngiere = CrearContexto(_tenantA, delante: new AntesDeConfirmar(async () =>
+        {
+            sinConfirmar.TrySetResult();
+            await confirmar.Task.WaitAsync(limite.Token);
+        }));
+        var renovacion = new EventoWebhookRepository(quienLoIngiere).RenovarReclamoAsync(id, intentosAlReclamar: 0, limite.Token);
+        await sinConfirmar.Task.WaitAsync(limite.Token);
+
+        var recuperacion = repositorio.RecuperarEstancadoAsync(id, umbral, cancellationToken: limite.Token);
+        await using var observador = CrearContexto(_tenantA);
+        while (!recuperacion.IsCompleted && !await observador.Database.SqlQuery<bool>(
+                   $"SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0) AS \"Value\"")
+                   .SingleAsync(limite.Token))
+            await Task.Delay(20, limite.Token);
+        recuperacion.IsCompleted.Should().BeFalse("control: espera a que se suelte la fila");
+
+        confirmar.SetResult();
+
+        (await renovacion).Should().NotBeNull("control: el reclamo se renueva");
+        (await recuperacion).Should().BeNull("al soltarse la fila, su plazo es nuevo");
+        var guardado = await LeerAsync(id);
+        guardado.Estado.Should().Be(EstadoEventoWebhook.Procesando);
+        guardado.Intentos.Should().Be(0);
+        guardado.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5), "conserva el plazo renovado; antes llevaba diez minutos");
+    }
+
+    /// <summary>El contexto se reutiliza en el reintento: sin vaciarlo, guardaría también la auditoría del intento revertido.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_fallo_transitorio_al_guardar_se_reintenta_y_deja_una_sola_auditoria(bool renovar)
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        var fallo = new FallaElPrimerGuardado();
+
+        await using (var contexto = CrearContexto(
+                         _tenantA, delante: [new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid()))), fallo]))
+        {
+            var repositorio = new EventoWebhookRepository(contexto);
+            (renovar
+                ? await repositorio.RenovarReclamoAsync(id, intentosAlReclamar: 0)
+                : await repositorio.RecuperarEstancadoAsync(id, TimeSpan.FromMinutes(5))).Should().NotBeNull();
+        }
+
+        fallo.Guardados.Should().Be(2, "control: el primero falla y se reintenta");
+        var guardado = await LeerAsync(id);
+        guardado.Estado.Should().Be(renovar ? EstadoEventoWebhook.Procesando : EstadoEventoWebhook.Pendiente);
+        guardado.Intentos.Should().Be(renovar ? 0 : 1, "el intento revertido no cuenta");
+        await using var lectura = CrearContexto(_tenantA);
+        (await lectura.RegistrosAuditoria.CountAsync(r => r.EntidadId == id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RecuperarEstancadoAsync_no_descarta_cambios_ajenos_sin_guardar()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        await using var contexto = CrearContexto(_tenantA);
+        contexto.ConexionesIntegracion.Add(new ConexionIntegracion("otro@ejemplo.com", "Otro buzón"));
+
+        var recuperar = () => new EventoWebhookRepository(contexto).RecuperarEstancadoAsync(id, TimeSpan.FromMinutes(5));
+
+        await recuperar.Should().ThrowAsync<InvalidOperationException>();
+        contexto.ChangeTracker.HasChanges().Should().BeTrue("lo ajeno sigue pendiente");
+        (await LeerAsync(id)).Estado.Should().Be(EstadoEventoWebhook.Procesando);
+    }
+
+    private sealed class AntesDeConfirmar(Func<Task> aviso) : DbTransactionInterceptor
+    {
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            await aviso();
+            return result;
+        }
+    }
+
+    /// <summary>Un fallo que la estrategia de ejecución considera transitorio, después de que la auditoría añada su registro.</summary>
+    private sealed class FallaElPrimerGuardado : SaveChangesInterceptor
+    {
+        public int Guardados { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            ++Guardados == 1 ? throw new TimeoutException("Fallo transitorio simulado.") : ValueTask.FromResult(result);
+    }
+
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
     private static void RecuperarYReclamar(EventoWebhook evento)
     {
         evento.RecuperarSiEstancado(TimeSpan.Zero, DateTime.UtcNow);
@@ -196,7 +310,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ObtenerEstancadosAsync_devuelve_los_que_llevan_procesando_mas_del_umbral()
+    public async Task ObtenerIdsEstancadosAsync_devuelve_los_que_llevan_procesando_mas_del_umbral()
     {
         await using var contexto = CrearContexto(_tenantA);
         var conexion = new ConexionIntegracion("buzon@ejemplo.com", "Buzón M365");
@@ -214,9 +328,9 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
 
         await contexto.SaveChangesAsync();
 
-        var estancados = await repositorio.ObtenerEstancadosAsync(ProveedorIntegracion.Microsoft365, TimeSpan.Zero);
+        var estancados = await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.Microsoft365, TimeSpan.Zero);
 
-        estancados.Should().ContainSingle().Which.Id.Should().Be(estancado.Id);
+        estancados.Should().Equal(estancado.Id);
     }
 
     /// <summary>Auditoría módulo 6: candidatos a redacción — terminados, sin redactar todavía y recibidos antes del límite de retención.</summary>
