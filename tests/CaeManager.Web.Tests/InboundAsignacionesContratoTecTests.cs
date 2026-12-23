@@ -380,6 +380,17 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(EstadoContratoTec.Finalizado, false)]
+    [InlineData(EstadoContratoTec.Activo, true)]
+    public void Sin_Trabajadores_asignados_lo_dice_en_lugar_de_una_tabla_vacia(EstadoContratoTec estado, bool ofreceAsignar)
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle(estado, asignaciones: [])));
+
+        cut.FindAll("table").Should().BeEmpty();
+        cut.Markup.Should().Contain("No hay Trabajadores asignados a este contrato");
+        cut.Markup.Contains("para añadirlos").Should().Be(ofreceAsignar, "solo se invita a asignar cuando el contrato lo admite");
+    }
     [Fact]
     public void Finalizado_deshabilita_el_primario_sin_pedir_que_se_acepte()
     {

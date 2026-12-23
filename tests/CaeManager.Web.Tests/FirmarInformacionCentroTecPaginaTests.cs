@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -105,6 +106,18 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         return cut;
     }
 
+    [Fact]
+    public async Task Dice_para_que_sirve_y_la_miga_devuelve_a_Requerimientos()
+    {
+        var cut = Mostrar();
+
+        cut.Find("[data-pieza=para-que-sirve]").TextContent.Should().Contain("cada Centro ha publicado");
+
+        var miga = cut.FindComponent<Breadcrumb>();
+        miga.Instance.Elementos.Select(e => e.Etiqueta).Should().Equal("Requerimientos", "Firmar información del Centro");
+        await cut.InvokeAsync(() => miga.Instance.ElementoSeleccionadoChanged.InvokeAsync(0));
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/requerimientos");
+    }
     // CampoTexto aplica lo escrito con retardo o al perder el foco, como al pulsar un botón.
     private static async Task EscribirAsync(IRenderedComponent<FirmarInformacionCentro> cut, string selector, string texto)
     {
