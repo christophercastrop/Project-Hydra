@@ -6,6 +6,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace CaeManager.Web.Tests;
 
