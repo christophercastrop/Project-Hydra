@@ -191,6 +191,14 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         return cut;
     }
 
+    // El buscador no devuelve al árbol lo que se teclea (CampoTexto lo deja en el DOM para no pisar pulsaciones), así que su atributo
+    // value no dice si ya ha filtrado: se espera el efecto del filtro en la pantalla.
+    private static void FiltrarSinCoincidencias(IRenderedComponent<PlantillasRequisitos> cut, string texto)
+    {
+        cut.Find("input[data-filtro-pantalla]").Input(texto);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ninguna plantilla coincide con el filtro."));
+    }
+
     private static IRenderedComponent<PlantillasRequisitos> ConVistaAbierta(IRenderedComponent<PlantillasRequisitos> cut)
     {
         cut.WaitForElement("tr[data-plantilla].fila-pulsable .nombre-abre-vista-rapida").Click();
@@ -225,8 +233,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<PlantillasRequisitos>());
         cut.Find("tr[data-plantilla] td.col-estado").TextContent.Should().Contain("Sin requisitos").And.Contain("No pide ningún documento");
 
-        cut.Find("input[data-filtro-pantalla]").Input("nada que coincida");
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ninguna plantilla coincide con el filtro."));
+        FiltrarSinCoincidencias(cut, "nada que coincida");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar filtros").Click();
         cut.FindAll("tr[data-plantilla]").Should().ContainSingle();
     }
@@ -239,8 +246,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Centros = [new(centro, "Planta Norte", "Delta", "Delta")];
         mediador.Altas = new(true, null, null);
         var cut = Cargada(Render<PlantillasRequisitos>());
-        cut.Find("input[data-filtro-pantalla]").Input("Mantenimiento");
-        cut.WaitForAssertion(() => cut.Find("input[data-filtro-pantalla]").GetAttribute("value").Should().Be("Mantenimiento"));
+        FiltrarSinCoincidencias(cut, "nada que coincida");
 
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
         await cut.FindAll("input[name=alta-nivel]").Single(r => r.ParentElement!.TextContent.Trim() == "Centro")
