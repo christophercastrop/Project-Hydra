@@ -11,6 +11,7 @@ else
     <button type="@Type"
             class="@ClaseCompleta"
             disabled="@(Deshabilitado || Cargando)"
+            data-una-pulsacion="@FijarAlPintar"
             @onclick="ManejadorClic"
             @attributes="AtributosSinClase">
         @if (Cargando)
@@ -43,7 +44,9 @@ else
     /// El clic ejecuta el <see cref="OnClick"/> del pintado sobre el que se hizo, no el que haya al llegar al servidor. Solo para acciones
     /// que llevan dentro lo que la persona veía (la versión que contesta): un clic hecho antes de recibir el pintado siguiente
     /// ejecutaría, si no, la acción de algo que aún no se ha visto. Si está deshabilitado se sigue decidiendo al llegar el clic, y el
-    /// segundo clic de un doble clic no cuenta: caería sobre lo que haya pintado el primero.
+    /// segundo clic de un doble clic no cuenta: caería sobre lo que haya pintado el primero. Lo mismo pasa con Intro
+    /// mantenido sobre el botón, pero ese clic llega sin nada que lo distinga: lo corta en el navegador
+    /// <c>js/boton-una-pulsacion.js</c>, por el atributo <c>data-una-pulsacion</c>.
     /// </summary>
     [Parameter] public bool FijarAlPintar { get; set; }
 
