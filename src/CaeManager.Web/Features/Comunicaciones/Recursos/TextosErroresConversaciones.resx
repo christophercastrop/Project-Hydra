@@ -40,7 +40,10 @@
     <value>La hemos cerrado y su contenido ya no se muestra.</value>
   </data>
   <data name="SinAccesoDescartes" xml:space="preserve">
-    <value>Lo demás que tenías a medias en ella (archivos, dirección de correo, notas del contacto, formularios o una sugerencia sin editar) no se ha conservado.</value>
+    <value>Lo demás que tenías a medias en ella (archivos, dirección de correo, notas del contacto, formularios o cambios en el recordatorio y en el reparto de adjuntos) no se ha conservado.</value>
+  </data>
+  <data name="SinAccesoRespuestaAutomatica" xml:space="preserve">
+    <value>Tu respuesta no se ha conservado porque incluía texto añadido automáticamente (una plantilla, los formatos de un centro o una sugerencia).</value>
   </data>
   <data name="SinAccesoRespuesta" xml:space="preserve">
     <value>Tu respuesta sin enviar</value>

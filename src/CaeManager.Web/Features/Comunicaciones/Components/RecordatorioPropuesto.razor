@@ -85,13 +85,14 @@
     [Parameter] public EventCallback OnDescartadoORestaurado { get; set; }
 
     /// <summary>
-    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
-    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
     /// </summary>
-    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
-    private Task AvisarSiAccesoDudosoAsync(Error error, Guid conversacionId) =>
-        PerdidaDeAcceso.HayQueComprobarla(error) ? OnAccesoDudoso.InvokeAsync(conversacionId) : Task.CompletedTask;
+    /// <summary>El recordatorio está abierto y la persona ha cambiado su texto: se pierde si la página cierra la Conversación.</summary>
+    public bool HayCambiosSinGuardar =>
+        !_desechado && _abierto && _propuesta is not null && !string.Equals(_borrador, _borradorInicial, StringComparison.Ordinal);
 
     private RecordatorioPropuestoDto? _propuesta;
     private string _borrador = string.Empty;
@@ -181,6 +182,7 @@
         // El aviso a la página es el de cuando se aprobó: la página lo pinta con su apertura y, si mientras se envía se pinta otro
         // (otra conversación abierta), recargaría la que no era (revisión Codex r7 de la #2167, MEDIO 3).
         var alEnviar = OnEnviado;
+        var alRechazar = OnAccesoRechazado;
         _enviando = true;
         _mensajeError = null;
         try
@@ -189,12 +191,10 @@
                 new AprobarRecordatorioConversacionCommand(conversacionId, _propuesta.PropuestaId, _borrador));
             if (resultado.EsFallido)
             {
-                await RecargarAsync();
-                if (_propuesta is null)
+                if (!await AvisarYRecargarAsync(alRechazar, conversacionId, resultado.Error) || _propuesta is null)
                     ToastService.MostrarError(resultado.Error);
                 else
                     _mensajeError = $"{Textos["ErrorNoEnviado"]} {resultado.Error.Mensaje}";
-                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
                 return;
             }
 
@@ -240,6 +240,7 @@
         var propuestaId = _propuesta.PropuestaId;
         var borrador = _borrador;
         var alCambiar = OnDescartadoORestaurado;
+        var alRechazar = OnAccesoRechazado;
         _descartando = true;
         _mensajeError = null;
         try
@@ -247,18 +248,16 @@
             var resultado = await Mediator.Send(new DescartarRecordatorioConversacionCommand(conversacionId, propuestaId));
             if (resultado.EsFallido)
             {
-                await RecargarAsync();
-                if (_propuesta is null)
+                if (!await AvisarYRecargarAsync(alRechazar, conversacionId, resultado.Error) || _propuesta is null)
                     ToastService.MostrarError(resultado.Error);
                 else
                     _mensajeError = resultado.Error.Mensaje;
-                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
                 return;
             }
 
             AplicarPropuesta(null);
             ToastService.Mostrar(Textos["ToastDescartado"], TonoToast.Exito, Textos["ToastDeshacer"],
-                () => DeshacerDescarteAsync(conversacionId, propuestaId, borrador, alCambiar));
+                () => DeshacerDescarteAsync(conversacionId, propuestaId, borrador, alCambiar, alRechazar));
             await alCambiar.InvokeAsync();
         }
         catch (Exception ex)
@@ -277,7 +276,8 @@
     /// descarte igualmente, pero la fila solo vuelve a pintarse (con el texto que tenía) si este componente sigue mostrando esa
     /// conversación; si no, la verá al volver a ella.
     /// </summary>
-    private async Task DeshacerDescarteAsync(Guid conversacionId, Guid propuestaId, string borrador, EventCallback alCambiar)
+    private async Task DeshacerDescarteAsync(
+        Guid conversacionId, Guid propuestaId, string borrador, EventCallback alCambiar, EventCallback<RechazoDeAcceso> alRechazar)
     {
         try
         {
@@ -285,7 +285,7 @@
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
                 return;
             }
         }
@@ -313,6 +313,17 @@
             // Ya está restaurado: solo falló repintar la fila, que aparecerá al recargar el hilo.
             Logger.LogError(ex, "Error al recargar el recordatorio restaurado de la conversación {ConversacionId}.", conversacionId);
         }
+    }
+
+    /// <summary>
+    /// Tras un rechazo, primero se avisa a la página y después se vuelve a preguntar por la propuesta: si esa lectura falla, la página
+    /// ya sabe que puede haberse perdido el acceso. Devuelve si esta fila sigue enseñando esa Conversación.
+    /// </summary>
+    private async Task<bool> AvisarYRecargarAsync(EventCallback<RechazoDeAcceso> alRechazar, Guid conversacionId, Error error)
+    {
+        if (await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, error) || _desechado || ConversacionId != conversacionId) return false;
+        await RecargarAsync();
+        return true;
     }
 
     /// <summary>Tras un fallo de negocio (ya resuelto, ya no aplica): se vuelve a preguntar si sigue habiendo propuesta.</summary>

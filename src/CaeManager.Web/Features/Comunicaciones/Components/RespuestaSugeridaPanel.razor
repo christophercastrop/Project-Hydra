@@ -233,13 +233,16 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
     }
 
     /// <summary>
-    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
-    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
     /// </summary>
-    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
-    private Task AvisarSiAccesoDudosoAsync(Error error, Guid conversacionId) =>
-        PerdidaDeAcceso.HayQueComprobarla(error) ? OnAccesoDudoso.InvokeAsync(conversacionId) : Task.CompletedTask;
+    /// <summary>Primero la página, que puede tener que cerrar la Conversación, y solo si sigue abierta se relee la sugerencia.</summary>
+    private async Task AvisarYRecargarAsync(EventCallback<RechazoDeAcceso> alRechazar, Guid conversacionId, Error error)
+    {
+        if (!await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, error)) await CargarAsync(ConversacionId);
+    }
 
     private async Task CargarAsync(Guid conversacionId)
     {
@@ -291,6 +294,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         if (_generando || _resolviendo) return;
 
         var conversacionId = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         _generando = true;
         _error = null;
         try
@@ -300,7 +304,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             if (resultado.EsFallido)
             {
                 _error = TextoDeError(resultado.Error);
-                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
                 return;
             }
 
@@ -362,6 +366,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         // responde, la página no lo pisa (revisión Codex r3, MEDIO).
         var seleccion = Seleccion;
         var textoAlPedir = TextoRedactor;
+        var alRechazar = OnAccesoRechazado;
         _resolviendo = true;
         try
         {
@@ -369,8 +374,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                await CargarAsync(ConversacionId);
-                await AvisarSiAccesoDudosoAsync(resultado.Error, sugerencia.ConversacionId);
+                await AvisarYRecargarAsync(alRechazar, sugerencia.ConversacionId, resultado.Error);
                 return;
             }
 
@@ -397,6 +401,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         if (accion == AccionRespuestaSugerida.Confirmar && !EstaEnElRedactor(sugerencia)) return;
 
         var seleccion = Seleccion;
+        var alRechazar = OnAccesoRechazado;
         _resolviendo = true;
         try
         {
@@ -404,8 +409,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                await CargarAsync(ConversacionId);
-                await AvisarSiAccesoDudosoAsync(resultado.Error, sugerencia.ConversacionId);
+                await AvisarYRecargarAsync(alRechazar, sugerencia.ConversacionId, resultado.Error);
                 return;
             }
 
@@ -448,14 +452,14 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         }
         if (!RevisionRespuestaSugerida.EditadaLoSuficiente(textoDelRedactor, sugerencia.Texto)) return false;
 
+        var alRechazar = OnAccesoRechazado;
         try
         {
             var resultado = await Mediator.Send(new ResolverRespuestaSugeridaCommand(sugerencia.Id, AccionRespuestaSugerida.Confirmar));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                await CargarAsync(ConversacionId);
-                await AvisarSiAccesoDudosoAsync(resultado.Error, sugerencia.ConversacionId);
+                await AvisarYRecargarAsync(alRechazar, sugerencia.ConversacionId, resultado.Error);
                 return false;
             }
 

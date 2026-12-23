@@ -11,6 +11,7 @@
 @using FluentValidation
 @using MediatR
 @using Microsoft.Extensions.Localization
+@implements IDisposable
 @inject IMediator Mediator
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosNotasInternas> Textos
@@ -35,8 +36,17 @@
 @code {
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
 
-    /// <summary>La página recarga las notas del timeline al recibirlo.</summary>
-    [Parameter] public EventCallback OnNotaCreada { get; set; }
+    /// <summary>
+    /// La página recarga las notas del timeline al recibirlo. Lleva el texto guardado: si este editor se desmontó mientras se
+    /// guardaba, la página retira la copia que tuviera de él, que si no volvería a ofrecerse como nota sin guardar.
+    /// </summary>
+    [Parameter] public EventCallback<string> OnNotaCreada { get; set; }
+
+    /// <summary>
+    /// La nota que la persona tenía a medias en el editor anterior de esta Conversación, desmontado por una recarga. Se pide una vez,
+    /// al montarse, y quien la da deja de tenerla: desde ahí la nota es la de este editor. Opcional.
+    /// </summary>
+    [Parameter] public Func<string?>? TomarNotaPendiente { get; set; }
 
     /// <summary>
     /// P1-E2b: cada cambio del texto. Invocarlo re-renderiza a quien monta el composer, que
@@ -45,10 +55,10 @@
     [Parameter] public EventCallback OnTextoCambiado { get; set; }
 
     /// <summary>
-    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
-    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
     /// </summary>
-    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
     private string _texto = string.Empty;
     private bool _guardando;
@@ -63,8 +73,28 @@
     /// <summary>La nota a medias, para que esa página la conserve si tiene que cerrar la conversación por falta de acceso.</summary>
     public string TextoSinGuardar => _texto;
 
+    /// <summary>
+    /// Este editor sigue en pantalla. La referencia de la página sobrevive al componente: sin él, su texto es el de cuando se retiró
+    /// y no dice nada de lo que la persona escribió o borró después.
+    /// </summary>
+    public bool Montado { get; private set; }
+
+    protected override void OnInitialized()
+    {
+        Montado = true;
+        _texto = TomarNotaPendiente?.Invoke() ?? string.Empty;
+    }
+
+    public void Dispose() => Montado = false;
+
     /// <summary>Lo llama esa página al confirmar la salida descartando.</summary>
     public void Descartar() => _texto = string.Empty;
+
+    /// <summary>Ese texto ya está guardado (lo guardó el editor anterior): si es lo que hay aquí sin tocar, no queda nada a medias.</summary>
+    public void RetirarSiEs(string guardado)
+    {
+        if (string.Equals(_texto, guardado, StringComparison.Ordinal)) _texto = string.Empty;
+    }
 
     private Task CambiarTextoAsync(string texto)
     {
@@ -77,20 +107,23 @@
         if (_guardando || string.IsNullOrWhiteSpace(_texto)) return;
 
         var conversacionId = ConversacionId;
+        var texto = _texto;
+        var alCrear = OnNotaCreada;
+        var alRechazar = OnAccesoRechazado;
         _guardando = true;
         try
         {
-            var resultado = await Mediator.Send(new CrearNotaInternaConversacionCommand(conversacionId, _texto));
+            var resultado = await Mediator.Send(new CrearNotaInternaConversacionCommand(conversacionId, texto));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
-                if (PerdidaDeAcceso.HayQueComprobarla(resultado.Error)) await OnAccesoDudoso.InvokeAsync(conversacionId);
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
                 return;
             }
 
             _texto = string.Empty;
             ToastService.Mostrar(Textos["ToastNotaGuardada"], TonoToast.Exito);
-            await OnNotaCreada.InvokeAsync();
+            await alCrear.InvokeAsync(texto);
         }
         catch (ValidationException ex)
         {

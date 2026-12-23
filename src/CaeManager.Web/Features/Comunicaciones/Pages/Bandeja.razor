@@ -432,7 +432,7 @@
                    escribió, con la respuesta y la nota interna por separado para que una nota no acabe enviada fuera. *@
                 <div @ref="_avisoSinAcceso" class="bandeja-sin-acceso" role="alert" tabindex="-1">
                     <EstadoVacio SinIcono="true" Titulo="@ErroresTextos["SinAccesoTitulo"]"
-                                 Descripcion="@(cierre.ConDescartes ? $"{ErroresTextos["SinAccesoAyuda"]} {ErroresTextos["SinAccesoDescartes"]}" : ErroresTextos["SinAccesoAyuda"].Value)" />
+                                 Descripcion="@TextoDelCierre(cierre)" />
                 </div>
                 @if (cierre.Respuesta is not null)
                 {
@@ -530,15 +530,15 @@
                                       OnCambiarEstado="CambiarEstadoDesdeSelectorAsync"
                                       CambiandoPrioridad="_cambiandoPrioridad" OnCambiarPrioridad="CambiarPrioridadAsync">
                     <Herramientas>
-                        <PanelIntencionConversacion @key="_detalle.Id" ConversacionId="_detalle.Id" OnAccesoDudoso="ComprobarAccesoAsync" />
-                        <MedidorTiempoGestion @ref="_medidorTiempo" ConversacionId="_detalle.Id" />
+                        <PanelIntencionConversacion @key="_detalle.Id" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                        <MedidorTiempoGestion @ref="_medidorTiempo" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                     </Herramientas>
                 </CabeceraConversacion>
 
-                <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" />
+                <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
-                <RepartoAdjuntosPanel ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" OnAccesoDudoso="ComprobarAccesoAsync" />
+                <RepartoAdjuntosPanel @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <UnifiedTimeline Mensajes="_detalle.Mensajes" Participantes="_detalle.Participantes" Eventos="_detalle.Eventos"
                                   NotasInternas="_notasInternas" AutoresNotas="_autoresNotas" AvataresNotas="_avataresNotas"
                                   OnActualizarDocumentoDesdeAdjunto="AbrirActualizarDocumentoAsync" OnConfirmarRuido="ConfirmarRuidoAsync" />
@@ -552,10 +552,10 @@
                                             TextoRedactor="@_textoRespuesta" EsWhatsApp="_detalle.Canal == CanalConversacion.WhatsApp" Seleccion="_aperturaVigente"
                                             SugerenciaEnRedactorId="SugerenciaEnRedactorVigente"
                                             OnInsertar="InsertarSugerenciaAsync" OnDescartada="SugerenciaDescartadaAsync" OnEstadoCambiado="() => StateHasChanged()"
-                                            OnAccesoDudoso="ComprobarAccesoAsync" />
+                                            OnAccesoRechazado="@RechazoEnEstaApertura()" />
 
                   <SoloConEscritura>
-                    <RecordatorioPropuesto ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" OnEnviado="@RecargaHiloYListaDeEstaApertura()" OnDescartadoORestaurado="@RecargaListaCallback" OnAccesoDudoso="ComprobarAccesoAsync" />
+                    <RecordatorioPropuesto @ref="_recordatorio" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" OnEnviado="@RecargaHiloYListaDeEstaApertura()" OnDescartadoORestaurado="@RecargaListaCallback" OnAccesoRechazado="@RechazoEnEstaApertura()" />
 
                     <div class="hilo-editor-cabecera">
                         <div class="bandeja-editor-tabs" role="group" aria-label="@TextosLista["TipoMensaje"]">
@@ -575,8 +575,8 @@
 
                     </div>
                     <div class="bandeja-editor-nota" hidden="@(!_notaInternaActiva)">
-                    <ComposerNotaInterna @key="_detalle.Id" @ref="_composerNota" ConversacionId="_detalle.Id" OnNotaCreada="RecargarNotasInternasAsync"
-                                         OnTextoCambiado="AlCambiarNotaInterna" OnAccesoDudoso="ComprobarAccesoAsync" />
+                    <ComposerNotaInterna @key="_detalle.Id" @ref="_composerNota" ConversacionId="_detalle.Id" OnNotaCreada="@NotaCreadaEnEstaApertura()" TomarNotaPendiente="TomarNotaPendiente"
+                                         OnTextoCambiado="AlCambiarNotaInterna" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                     </div>
                   </SoloConEscritura>
 
@@ -645,7 +645,7 @@
                         @if (InterlocutorNotaFijaActual is { } interlocutor)
                         {
                             <NotaFijaContacto @ref="_notaFija" OnTextoCambiado="AlCambiarNotaInterna" Tipo="interlocutor.Tipo" PropietarioId="interlocutor.PropietarioId"
-                                              Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" />
+                                              Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                         }
                         @if (contextoVigente)
                         {

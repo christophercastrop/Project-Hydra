@@ -21,10 +21,10 @@
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
 
     /// <summary>
-    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
-    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
     /// </summary>
-    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
     private IntencionConversacionDto? _intencion;
     private bool _guardando;
@@ -42,6 +42,7 @@
     {
         if (_guardando) return;
         var conversacionId = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         _guardando = true;
         _error = null;
         try
@@ -51,7 +52,7 @@
             {
                 _error = resultado.Error.Mensaje;
                 // IntencionConversacion.NoEncontrada solo dice que aún no hay propuesta: no habla del acceso.
-                if (PerdidaDeAcceso.EsDeLaConversacion(resultado.Error)) await OnAccesoDudoso.InvokeAsync(conversacionId);
+                if (PerdidaDeAcceso.EsDeLaConversacion(resultado.Error)) await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
             }
             else _intencion = await Mediator.Send(new ObtenerIntencionConversacionQuery(ConversacionId));
         }

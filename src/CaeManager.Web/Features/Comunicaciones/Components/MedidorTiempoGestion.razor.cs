@@ -38,6 +38,12 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
 
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
     private const string ModuloReloj = "./Features/Comunicaciones/Components/MedidorTiempoGestion.razor.js";
 
     private IJSObjectReference? _modulo;
@@ -250,6 +256,8 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         Congelar();
         await CerrarTramoAsync(MotivoCierreSesionGestion.AccionCompletada, reiniciar: true);
 
+        // Si el rechazo del tramo cerró la conversación, el módulo ya está soltado.
+        if (_retirado) return;
         if (_modulo is not null)
         {
             try { await _modulo.InvokeVoidAsync("marcarInteraccion", ClaveJs); }
@@ -263,6 +271,10 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     {
         if (!_medicionActiva || _conversacionMedida == Guid.Empty || _tramoInicioUtc is not { } inicio) return;
 
+        // Lo que sigue es de la conversación medida y de la apertura en que se midió, aunque al volver el componente enseñe otra.
+        var conversacionId = _conversacionMedida;
+        var alRechazar = OnAccesoRechazado;
+
         Congelar();
         var segundos = Math.Min(_segundosAcumuladosDelTramo, RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo);
         var fin = Time.GetUtcNow().UtcDateTime;
@@ -274,19 +286,28 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
         if (segundos == 0) return;
 
+        Error? rechazo = null;
         try
         {
-            await Mediator.Send(new RegistrarTramoGestionCommand(_conversacionMedida, inicio, fin, segundos, motivo));
+            var resultado = await Mediator.Send(new RegistrarTramoGestionCommand(conversacionId, inicio, fin, segundos, motivo));
+            if (resultado.EsFallido) rechazo = resultado.Error;
         }
         catch (Exception)
         {
             // Mejor esfuerzo: perder un tramo de telemetría nunca debe romper la
             // pantalla ni bloquear la gestión que el usuario está haciendo.
         }
+
+        // El tramo que se cierra al irse de la conversación o de la pantalla no avisa: ya no hay nada suyo que cerrar.
+        if (rechazo is not null && motivo is not (MotivoCierreSesionGestion.NavegacionFuera or MotivoCierreSesionGestion.CierreCircuito))
+            await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, rechazo);
     }
+
+    private bool _retirado;
 
     public async ValueTask DisposeAsync()
     {
+        _retirado = true;
         await CerrarTramoAsync(MotivoCierreSesionGestion.CierreCircuito);
 
         if (_moduloReloj is not null)

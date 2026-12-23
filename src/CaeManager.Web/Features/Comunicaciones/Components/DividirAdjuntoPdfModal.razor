@@ -99,6 +99,16 @@
     /// <summary>Se cierra el asistente. <c>true</c> si se llegó a crear algún Documento: el reparto y el hilo han cambiado.</summary>
     [Parameter] public EventCallback<bool> OnCerrar { get; set; }
 
+    /// <summary>La Conversación del adjunto: solo viaja en <see cref="OnAccesoRechazado"/>.</summary>
+    [Parameter] public Guid ConversacionId { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
+
     private EstadoDivisionPdf? _division;
     private List<(AsignacionTramo Asignacion, ResultadoTramoCreado Resultado)>? _resultado;
     private Guid? _empresaId;
@@ -158,6 +168,8 @@
         _leyendo = true;
         LimpiarAviso();
         _lecturaReintentable = true;
+        var conversacionId = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         try
         {
             var preparacion = await Mediator.Send(new PrepararDivisionAdjuntoQuery(AdjuntoId, empresaId));
@@ -165,6 +177,7 @@
             {
                 _error = MensajeDeLectura(preparacion.Error);
                 _lecturaReintentable = !EsFalloPermanente(preparacion.Error);
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, preparacion.Error);
                 return;
             }
 
@@ -326,7 +339,7 @@
     // ---------- Cambios sin guardar ----------
 
     // Lo editado: los cortes (por la clave de cada rango) y lo asignado a cada tramo. Sin resultado (los documentos ya creados no se descartan).
-    private bool HayCambiosSinGuardar() => _resultado is null && _instantanea.Difiere(Firma());
+    public bool HayCambiosSinGuardar() => _resultado is null && _instantanea.Difiere(Firma());
 
     private object?[] Firma()
     {
@@ -380,12 +393,15 @@
 
         _creando = true;
         LimpiarAviso();
+        var conversacionId = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         try
         {
             var resultado = await Mediator.Send(new DividirAdjuntoPdfCommand(AdjuntoId, empresaId, tramos));
             if (resultado.EsFallido)
             {
                 _error = resultado.Error.Mensaje;
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
                 return;
             }
 

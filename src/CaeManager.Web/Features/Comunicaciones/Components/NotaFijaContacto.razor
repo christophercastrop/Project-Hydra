@@ -165,7 +165,17 @@ else if (_errorCarga)
         _texto = string.Empty;
     }
 
+    /// <summary>La Conversación abierta en cuyo contexto se enseña la nota: solo viaja en <see cref="OnAccesoRechazado"/>.</summary>
+    [Parameter] public Guid ConversacionId { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
     /// <summary>Cada cambio del texto en edición: re-renderiza la página, que calcula con él el aviso del navegador.</summary>
+
     [Parameter] public EventCallback OnTextoCambiado { get; set; }
 
     private Task CambiarTextoAsync(string texto)
@@ -275,16 +285,20 @@ else if (_errorCarga)
         // Entidad y contacto salen de la misma carga (la nota pintada es la de la clave vigente): nunca uno de cada contacto.
         var (tipo, propietarioId, _) = clave;
         var guardado = _texto.Trim();
+        var conversacionId = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         _guardando = true;
         try
         {
             var resultado = await Mediator.Send(new FijarNotaContactoAgendaCommand(tipo, propietarioId, nota.ContactoId, guardado));
-            if (_cargada != clave) return;
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                if (_cargada == clave) ToastService.MostrarError(resultado.Error);
+                // Aunque ya se enseñe otro contacto: el rechazo es de la conversación, y la página sabe de qué apertura.
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
                 return;
             }
+            if (_cargada != clave) return;
 
             // Si aun así llegó texto nuevo mientras se guardaba (un evento en cola), no se pierde: la edición sigue abierta
             // con él y cuenta como cambio sin guardar. Solo se sale de la edición si lo guardado es lo que hay.

@@ -40,7 +40,10 @@
     <value>L'hem tancada i el seu contingut ja no es mostra.</value>
   </data>
   <data name="SinAccesoDescartes" xml:space="preserve">
-    <value>La resta del que hi tenies a mitges (fitxers, adreça de correu, notes del contacte, formularis o un suggeriment sense editar) no s'ha conservat.</value>
+    <value>La resta del que hi tenies a mitges (fitxers, adreça de correu, notes del contacte, formularis o canvis en el recordatori i en el repartiment d'adjunts) no s'ha conservat.</value>
+  </data>
+  <data name="SinAccesoRespuestaAutomatica" xml:space="preserve">
+    <value>La teva resposta no s'ha conservat perquè incloïa text afegit automàticament (una plantilla, els formats d'un centre o un suggeriment).</value>
   </data>
   <data name="SinAccesoRespuesta" xml:space="preserve">
     <value>La teva resposta sense enviar</value>

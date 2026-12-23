@@ -227,6 +227,27 @@
 
     [Parameter, EditorRequired] public RevisionAdjuntos Revision { get; set; } = default!;
 
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
+    // El rechazo de la acción en curso: _ocupado solo deja una a la vez.
+    private Error? _rechazo;
+
+    private string MotivoDelRechazo(Error error)
+    {
+        _rechazo = error;
+        return error.Mensaje;
+    }
+
+    /// <summary>Hay un destino, un tipo o un motivo elegidos aquí que el servidor aún no tiene.</summary>
+    public bool HayCambiosSinGuardar => _borradores.Values.Any(b =>
+        b.Tipo != b.Fijado.TipoDocumentoId || !string.IsNullOrWhiteSpace(b.Motivo)
+        || (b.Destino is { } d && d.Id != (d.EsEmpresa ? b.Fijado.EmpresaId : b.Fijado.TrabajadorId)));
+
+
     private AdjuntoVisor Adjunto => Contexto.Adjunto;
 
     /// <summary>Adjuntos sin resolver de la cola, contando el actual: con ellos el aviso dice cuántos quedan.</summary>
@@ -374,13 +395,13 @@
             if (b.Fijado != pedido)
             {
                 var fijado = await Mediator.Send(new FijarDestinoAdjuntoCommand(adjuntoId, trabajadorId, empresaId, tipoId));
-                if (fijado.EsFallido) return fijado.Error.Mensaje;
+                if (fijado.EsFallido) return MotivoDelRechazo(fijado.Error);
                 b.Fijado = pedido;
             }
 
             var lote = await Mediator.Send(new AsignarAdjuntosLoteCommand(Revision.ConversacionId,
                 [new AdjuntoAAsignar(adjuntoId, tipoId, trabajadorId, empresaId, propuesta.FechaEmision!.Value, propuesta.FechaVencimiento, propuesta.NoCaduca)]));
-            if (lote.EsFallido) return lote.Error.Mensaje;
+            if (lote.EsFallido) return MotivoDelRechazo(lote.Error);
 
             var resultado = lote.Valor.FirstOrDefault(r => r.AdjuntoId == adjuntoId);
             return resultado is { Estado: EstadoAsignacionAdjunto.Asignado } ? null : resultado?.Detalle ?? Textos["Rev_Error"].Value;
@@ -395,7 +416,7 @@
         return EjecutarAsync(b, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(adjuntoId, ResolucionAdjunto.Rechazar, motivo));
-            return resultado.EsFallido ? resultado.Error.Mensaje : null;
+            return resultado.EsFallido ? MotivoDelRechazo(resultado.Error) : null;
         }, EstadoAdjuntoVisor.Rechazado, Textos["Rev_Toast_Rechazado"].Value);
     }
 
@@ -406,7 +427,7 @@
         return EjecutarAsync(b, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(adjuntoId, ResolucionAdjunto.Reabrir));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             b.Rechazando = false;
             b.Motivo = string.Empty;
             return null;
@@ -433,6 +454,9 @@
         var adjuntoId = contexto.Adjunto.Id;
         var quedan = contexto.Pendientes - 1;
         var total = contexto.Total;
+        var conversacionId = Revision.ConversacionId;
+        var alRechazar = OnAccesoRechazado;
+        _rechazo = null;
         _ocupado = true;
         b.Aviso = null;
         string? fallo;
@@ -460,6 +484,7 @@
             // Con el visor ya en otro adjunto el aviso en línea no se ve: el fallo se dice aparte y con el nombre del archivo.
             if (Adjunto.Id != adjuntoId)
                 ToastService.Mostrar(Textos["Rev_Toast_ErrorOtro", contexto.Adjunto.NombreArchivo, fallo].Value, TonoToast.Error);
+            if (_rechazo is { } rechazo) await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, rechazo);
             return;
         }
 
