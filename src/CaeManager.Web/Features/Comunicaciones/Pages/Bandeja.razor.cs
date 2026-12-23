@@ -3318,13 +3318,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _empresasSelector = empresas;
 
             var deteccion = await Mediator.Send(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjuntoId), _ciclo.Token);
-            if (!Vigente()) return;
             if (deteccion.EsFallido)
             {
-                _errorActualizarDocumento = deteccion.Error.Mensaje;
+                if (Vigente()) _errorActualizarDocumento = deteccion.Error.Mensaje;
+                // También con el modal ya cerrado: el rechazo es de la conversación abierta.
                 await ComprobarAccesoTrasRechazoAsync(deteccion.Error, vigencia);
                 return;
             }
+            if (!Vigente()) return;
 
             var valor = deteccion.Valor;
             _confianzaDeteccionDocumento = valor.ConfianzaGeneral;
