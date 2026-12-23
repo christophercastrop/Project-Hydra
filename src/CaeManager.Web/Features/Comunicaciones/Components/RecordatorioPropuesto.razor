@@ -246,6 +246,9 @@
         // la que había se queda, desfasada, y no se aprueba hasta volver a leerla con «Revisar» o «Actualizar conversación».
         if (propuesta is null && _propuesta is not null && soloCambioLaVersion) return;
 
+        // Tampoco consta mientras se envía o se descarta desde aquí: lo escrito se suelta, o se queda, con ese resultado.
+        if (propuesta is null && !cambioDeHilo && (_enviando || _descartando)) return;
+
         // El mismo hilo cambió (llegó la respuesta, otro cambió el estado) con el drawer abierto: se cierra porque ya no toca, y
         // se dice, para que el texto editado no desaparezca sin explicación.
         var escrito = BorradorDeLaPagina?.Texto(ConversacionId);
@@ -264,6 +267,19 @@
         _borrador = texto;
         _porConfirmarId = Guid.NewGuid();
         _abierto = true;
+    }
+
+    /// <summary>
+    /// Otra lectura del hilo cargó la propuesta restaurada antes que «Deshacer», con el texto de partida. Si el formulario ya está abierto,
+    /// el texto cambia a la vista de quien iba a aprobar: hay que confirmar.
+    /// </summary>
+    private void ReponerTexto(string texto)
+    {
+        if (string.Equals(_borrador, texto, StringComparison.Ordinal)) return;
+        _borrador = texto;
+        if (!_abierto) return;
+        _porConfirmarId = Guid.NewGuid();
+        AnotarEnLaPagina();
     }
 
     private void Escribir(string texto)
@@ -531,7 +547,11 @@
         {
             var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(conversacionId));
             if (_desechado || ConversacionId != conversacionId) return;
-            AplicarPropuesta(propuesta, borrador);
+            var esLaDescartada = propuesta?.PropuestaId == propuestaId;
+            var yaCargadaSinEditar = esLaDescartada && _propuesta?.PropuestaId == propuestaId
+                && string.Equals(_borrador, _borradorInicial, StringComparison.Ordinal);
+            AplicarPropuesta(propuesta, esLaDescartada ? borrador : null);
+            if (yaCargadaSinEditar) ReponerTexto(borrador);
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)

@@ -326,7 +326,7 @@ public partial class ComunicacionesGen2Tests
         var recupera = escenario.Interceptar;
         await RecargarElHiloAsync(cut);
         cut.WaitForAssertion(() => cut.FindComponents<RecordatorioPropuesto>().Should().ContainSingle());
-        escenario.Interceptar = p => p is ObtenerNotasInternasConversacionQuery
+        escenario.Interceptar = p => p is ObtenerClientePorIdQuery { Id: var ficha } && ficha == ClienteRefrielectric.Id
             ? Task.FromException<object?>(new InvalidOperationException("boom")) : recupera!(p);
         var detalle = escenario.Detalle;
         escenario.Detalle = id => detalle(id) is { } leido ? leido with { ClienteId = ClienteRefrielectric.Id, ClienteRazonSocial = ClienteRefrielectric.RazonSocial } : null;
@@ -350,9 +350,15 @@ public partial class ComunicacionesGen2Tests
     [Fact]
     public async Task El_texto_retenido_de_un_recordatorio_ya_resuelto_se_suelta_diciendolo()
     {
-        var (cut, _, _, _) = await FallarLaRecargaConElRecordatorioAMediasAsync(siguePropuesto: false);
+        var (cut, escenario, _, _) = await FallarLaRecargaConElRecordatorioAMediasAsync(siguePropuesto: false);
+        var consulta = new TaskCompletionSource<object?>();
+        var recupera = escenario.Interceptar;
+        escenario.Interceptar = p => p is ObtenerRecordatorioPropuestoConversacionQuery ? consulta.Task : recupera!(p);
 
         await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => cut.FindComponents<RecordatorioPropuesto>().Should().ContainSingle());
+        AvisaAlCerrarLaPestana(cut).Should().BeTrue("control: aún no se sabe si sigue propuesto");
+        await cut.InvokeAsync(() => consulta.SetResult(null));
 
         cut.WaitForAssertion(() => HayCambiosEnLaPagina(cut).Should().BeFalse());
         cut.WaitForAssertion(() => AvisaAlCerrarLaPestana(cut).Should().BeFalse("la página se ha vuelto a pintar sin nada que perder"));
