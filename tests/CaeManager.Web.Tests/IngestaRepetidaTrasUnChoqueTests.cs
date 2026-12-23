@@ -1085,6 +1085,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         await reclamar.Should().ThrowAsync<InvalidOperationException>();
         contexto.ChangeTracker.HasChanges().Should().BeTrue("lo ajeno sigue pendiente");
     }
+
     /// <summary>
     /// Con el apagado ya pedido se corta una conexión y lo que sale no es una cancelación. La ingesta lo anota como un fallo del
     /// evento o, si ni eso puede, deja salir la excepción: en los dos casos vuelve a la cola sin gastar un intento. En correo no

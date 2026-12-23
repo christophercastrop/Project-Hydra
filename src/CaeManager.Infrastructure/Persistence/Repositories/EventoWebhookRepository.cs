@@ -152,6 +152,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
         if (dbContext.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Hay otros cambios pendientes antes de bloquear el evento de webhook.");
     }
+
     public Task<EventoWebhook?> RenovarReclamoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
         CambiarEnProcesoConLaFilaBloqueadaAsync(id, evento =>
         {
