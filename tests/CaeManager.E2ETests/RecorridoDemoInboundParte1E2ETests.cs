@@ -1,4 +1,6 @@
-﻿using System.Text.RegularExpressions;
+﻿using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using ZXing;
 using ZXing.Common;
@@ -318,19 +320,56 @@ public partial class AccesoFisicoRecorridoE2ETests
             "El CIF o NIF de la empresa contratista participante queda pendiente de registrar. Al registrarlo se comprobará que no conste en otra organización.");
         var enlace = alta.Locator(".alta-enlace");
         var copiado = string.Empty;
-        await SinExponerDatosAsync("la entrega del enlace de activación", async () =>
-        {
-            await enlace.WaitForAsync();
-            await concedente.BringToFrontAsync();
-            await BotonExacto(concedente, "Copiar").ClickAsync();
-            await EsperarAvisoAsync(concedente, "Se ha copiado el enlace de activación.");
-            copiado = await concedente.EvaluateAsync<string>("navigator.clipboard.readText()");
-            Assert.True(copiado == (await enlace.InnerTextAsync()).Trim(), "El portapapeles no contiene el enlace mostrado.");
-            await BotonExacto(concedente, "Ocultar").ClickAsync();
-            await enlace.WaitForAsync(new() { State = WaitForSelectorState.Detached });
-        });
+        Task Subpaso(string nombre, Func<Task> accion) => EnSubpasoDeEntregaAsync(concedente, nombre, accion);
+        await Subpaso("esperar el enlace en pantalla", () => enlace.WaitForAsync());
+        await Subpaso("traer la pestaña al frente", concedente.BringToFrontAsync);
+        await Subpaso("pulsar Copiar", () => BotonExacto(concedente, "Copiar").ClickAsync());
+        await Subpaso("esperar el aviso de copia", () => EsperarAvisoAsync(concedente, "Se ha copiado el enlace de activación."));
+        await Subpaso("leer el portapapeles", async () => copiado = await concedente.EvaluateAsync<string>("navigator.clipboard.readText()"));
+        await Subpaso("comparar el portapapeles con el enlace mostrado", async () =>
+            Assert.True(copiado == (await enlace.InnerTextAsync()).Trim(), "El portapapeles no contiene el enlace mostrado."));
+        await Subpaso("pulsar Ocultar", () => BotonExacto(concedente, "Ocultar").ClickAsync());
+        await Subpaso("esperar a que el enlace se oculte", () => enlace.WaitForAsync(new() { State = WaitForSelectorState.Detached }));
         return copiado;
     }
+
+    /// <summary>
+    /// Del fallo original solo quedan el subpaso, el tipo de excepción, lo que tardó y cuántos avisos hay: su mensaje, la
+    /// dirección y el texto de la página pueden llevar el enlace de activación, así que ni se citan ni viaja la excepción interna.
+    /// </summary>
+    private static async Task EnSubpasoDeEntregaAsync(IPage pagina, string subpaso, Func<Task> accion)
+    {
+        var reloj = Stopwatch.StartNew();
+        try
+        {
+            await accion();
+        }
+        catch (Exception ex)
+        {
+            var milisegundos = reloj.ElapsedMilliseconds;
+            var estados = await ContarAsync(pagina.GetByRole(AriaRole.Status));
+            var alertas = await ContarAsync(pagina.GetByRole(AriaRole.Alert));
+            throw new FalloDeSubpaso(
+                $"Falló la entrega del enlace de activación en el subpaso «{subpaso}»: {ex.GetType().Name} " +
+                $"a los {milisegundos} ms; avisos status: {estados}, alert: {alertas}.");
+        }
+
+        static async Task<string> ContarAsync(ILocator avisos)
+        {
+            try
+            {
+                return (await avisos.CountAsync()).ToString(CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+            {
+                // Con la página cerrada no hay qué contar, y el fallo que importa es el del subpaso.
+                return "sin dato";
+            }
+        }
+    }
+
+    /// <summary>Su mensaje no lleva datos de la página, así que un recorrido puede anotarlo entero.</summary>
+    private sealed class FalloDeSubpaso(string mensaje) : InvalidOperationException(mensaje);
 
     private static async Task IntentarVincularPorCifAsync(IPage tce, string cif)
     {
