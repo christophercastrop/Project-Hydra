@@ -230,6 +230,8 @@ public class AprobarRecordatorioConversacionCommandHandler(
     /// El envío no salió: se sueltan los cambios a medias del envío y la propuesta vuelve a Pendiente. Si la espera terminó mientras
     /// se enviaba, la descarta después <see cref="DescartarSiTerminoLaEsperaAsync"/>. Sin el token del
     /// comando a propósito: si el Gestor CAE cerró la pantalla, la propuesta no puede quedarse Aprobada sin correo enviado.
+    /// Son dos guardados: si el proceso cae entre liberar y descartar, la propuesta queda Pendiente sin espera; no se puede
+    /// aprobar, y la descarta el proceso de fondo que propone los recordatorios.
     /// </summary>
     private async Task LiberarAsync(Guid propuestaId)
     {

@@ -1,9 +1,10 @@
 namespace CaeManager.Application.Common;
 
 /// <summary>
-/// Para volver a autorizar dentro de un Command, justo antes de un efecto que no se deshace (un mensaje que sale hacia el
-/// proveedor): descarta todo lo que el ámbito tiene memoizado sobre quién ve qué, para que la comprobación siguiente lea la
-/// base y no repita la respuesta de la primera.
+/// Para volver a autorizar dentro de un Command: justo antes de un efecto que no se deshace (un mensaje que sale hacia el
+/// proveedor) y al reabrir la puerta para descartar un recordatorio cuya espera terminó
+/// (<see cref="Comunicaciones.PuertaEnvioConversacion.ReabrirAsync"/>). Descarta todo lo que el ámbito tiene memoizado sobre
+/// quién ve qué, para que la comprobación siguiente lea la base y no repita la respuesta de la primera.
 ///
 /// <para>
 /// Descarta lo mismo que <see cref="InvalidacionAlcanceBehavior{TRequest,TResponse}"/> hace una vez, antes del handler: el

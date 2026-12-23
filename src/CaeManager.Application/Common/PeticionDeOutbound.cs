@@ -164,7 +164,9 @@ public static class PeticionDeOutbound
 /// alrededor de cada petición acotada (<see cref="PeticionDeOutbound.AcotadaAlSoloInbound"/>) cuando
 /// <see cref="ICriterioDeOutbound.CierraPorSoloInboundAsync"/> lo dice; no lo decide el cliente. Dentro de una petición lo
 /// vuelven a fijar, y solo para estrecharlo (<see cref="MemoriasDeAutorizacion.VolverAAcotarComunicacionesAsync"/>), cada
-/// <see cref="Comunicaciones.LecturaConVisibilidad"/> con lo que hay en su instantánea y cada envío justo antes de salir.
+/// <see cref="Comunicaciones.LecturaConVisibilidad"/> con lo que hay en su instantánea, cada envío justo antes de salir y
+/// cada reapertura de la puerta para descartar un recordatorio cuya espera terminó
+/// (<see cref="Comunicaciones.PuertaEnvioConversacion.ReabrirAsync"/>).
 /// Mientras está activo:
 /// <list type="bullet">
 /// <item><see cref="VisibilidadConversacion"/> solo deja pasar los hilos anclados a una Empresa (sin Cliente empresarial):
