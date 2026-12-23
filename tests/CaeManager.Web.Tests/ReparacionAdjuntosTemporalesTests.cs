@@ -119,6 +119,40 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
     }
 
     [Fact]
+    public async Task ConUnaExtensionOriginalQueNoSeGuardaNoTomaLaDeLaReferencia()
+    {
+        await using var db = await CrearContexto(Temporal);
+        db.Entry(await db.Adjuntos.SingleAsync()).Property("NombreArchivo").CurrentValue = "informe." + new string('x', 20);
+        using (AmbitoTenantExplicito.Establecer((await db.Adjuntos.SingleAsync()).TenantId))
+            await db.SaveChangesAsync();
+        await Escribir(Temporal);
+
+        var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
+
+        Assert.Equal("tenant/documento", reparado.RutaNueva);
+        Assert.False(reparado.ExtensionRecuperada);
+        Assert.True(File.Exists(Ruta("tenant/documento")));
+    }
+
+    [Fact]
+    public async Task RechazaReferenciasCompartidasSiSoloUnaTieneUnaExtensionQueSeGuarda()
+    {
+        await using var db = await CrearContexto(Temporal, Temporal);
+        var adjuntos = await db.Adjuntos.ToListAsync();
+        foreach (var (adjunto, nombre) in adjuntos.Zip(["informe.pdf", "informe." + new string('x', 20)]))
+        {
+            db.Entry(adjunto).Property("NombreArchivo").CurrentValue = nombre;
+            using (AmbitoTenantExplicito.Establecer(adjunto.TenantId))
+                await db.SaveChangesAsync();
+        }
+        await Escribir(Temporal);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
+
+        Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta(Temporal)));
+    }
+
+    [Fact]
     public async Task ReparaTambienUnaReferenciaEliminadaSinNingunaVigente()
     {
         // La papelera puede restaurarla: su blob tiene que entrar en la copia de seguridad.

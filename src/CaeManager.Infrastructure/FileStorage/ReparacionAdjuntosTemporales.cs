@@ -149,9 +149,11 @@ public sealed class ReparacionAdjuntosTemporales
                 var nombre = Path.GetFileName(anterior);
                 while (Path.GetExtension(nombre).StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase))
                     nombre = nombre[..^Path.GetExtension(nombre).Length];
-                var extensionesOriginales = grupo.Select(p => NombreOriginal(p.EntityEntry))
-                    .Where(n => n is not null).Select(n => NombreArchivoDefinitivo.Extension(n!))
-                    .Where(e => e.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+                // Un nombre original con una extensión que no se guarda cuenta como «sin extensión», no como nombre ausente: si
+                // se omitiera, el archivo tomaría la de la referencia, que ese nombre no declara.
+                var extensionesOriginales = grupo.Select(p => NombreOriginal(p.EntityEntry)).OfType<string>()
+                    .Where(n => Path.HasExtension(NombreArchivoDefinitivo.SinSufijosTemporales(n)))
+                    .Select(NombreArchivoDefinitivo.Extension).Distinct(StringComparer.Ordinal).ToArray();
                 if (extensionesOriginales.Length > 1)
                     throw new InvalidOperationException($"Las referencias a {anterior} discrepan sobre la extensión original.");
                 var extension = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.Extension(anterior);

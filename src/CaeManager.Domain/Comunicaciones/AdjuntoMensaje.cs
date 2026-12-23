@@ -158,10 +158,10 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     /// </summary>
     public static string NormalizarTipoContenidoRecibido(string? tipoContenido)
     {
-        var tipo = tipoContenido?.Trim();
-        return string.IsNullOrEmpty(tipo) || tipo.Length > LongitudMaximaTipoContenido || tipo.Contains('\0')
+        // La longitud se mira en lo recibido, como en el constructor: recortarlo antes daría por bueno uno que no cabía.
+        return string.IsNullOrWhiteSpace(tipoContenido) || tipoContenido.Length > LongitudMaximaTipoContenido || tipoContenido.Contains('\0')
             ? TipoContenidoPorDefecto
-            : tipo;
+            : tipoContenido.Trim();
     }
 
     /// <summary>El texto si cabe; si no, cortado sin dejar suelta la primera mitad de un par sustituto.</summary>

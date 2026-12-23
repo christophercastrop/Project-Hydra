@@ -34,5 +34,7 @@ public static class NombresDeAdjuntoRecibidos
         "   ",
         "image/png\0",
         "image/" + new string('x', AdjuntoMensaje.LongitudMaximaTipoContenido),
+        // Pasa del límite solo por los espacios: tampoco cuenta como imagen.
+        "image/png" + new string(' ', AdjuntoMensaje.LongitudMaximaTipoContenido),
     };
 }
