@@ -202,7 +202,9 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
 
         var cut = Cargada();
 
-        await cut.Find("tbody[data-empresa] tr.fila-pulsable").ClickAsync(new MouseEventArgs());
+        // La fila la pulsa atajos-lista.js sobre el botón marcado; aquí se fija ese contrato de marcado.
+        await cut.Find("tbody[data-empresa] tr.fila-pulsable .nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+        cut.HasComponent<CaeManager.Web.Components.DesignSystem.AtajosListaTeclado>().Should().BeTrue();
 
         cut.Find("tr[data-detalle]").Should().NotBeNull();
         cut.Find("tbody[data-empresa] button").GetAttribute("aria-expanded").Should().Be("true");

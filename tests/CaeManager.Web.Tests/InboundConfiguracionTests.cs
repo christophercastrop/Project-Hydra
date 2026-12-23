@@ -151,7 +151,7 @@ public class InboundConfiguracionTests : BunitContext
             .And.Contain("Caduca un documento o se acerca su vencimiento");
         var filas = cut.FindAll("tbody tr");
         filas[0].TextContent.Should().Contain("Sin avisos de vencimiento");
-        filas[0].QuerySelector("[role=switch]")!.TextContent.Should().NotContain("Activa");
+        filas[0].QuerySelector("td.col-estado")!.TextContent.Should().Contain("Sin avisos").And.NotContain("Activa");
         filas[1].TextContent.Should().Contain("Activa").And.NotContain("Sin avisos");
         filas[3].TextContent.Should().Contain("Pausada").And.Contain("Sin avisos de vencimiento");
     }
@@ -1207,6 +1207,28 @@ public class InboundConfiguracionTests : BunitContext
         {
             CultureInfo.CurrentUICulture = anterior;
         }
+    }
+
+    [Fact]
+    public void Sin_cambios_en_el_registro_lo_dice_sin_pintar_una_tabla_vacia()
+    {
+        _gobierno.Datos = GobiernoEjemplo() with { Registro = [] };
+
+        var cut = GobiernoConGuardado();
+
+        cut.Find("[data-pieza=registro-vacio]").TextContent.Should().Contain("Todavía no se ha cambiado ningún ajuste.");
+        cut.FindAll("[data-pieza=registro] table").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_tabla_de_reglas_se_desplaza_dentro_de_la_tarjeta_y_cada_fila_tiene_su_accion()
+    {
+        _reglas.Datos = ReglasEjemplo();
+
+        var cut = Render<ReglasAvisoInbound>();
+
+        cut.Find(".tarjeta-listado .ra-desplazable > table.ra-tabla").Should().NotBeNull();
+        cut.FindAll("tr[data-regla].fila-pulsable .nombre-abre-vista-rapida").Should().NotBeEmpty();
     }
 
     [Fact]

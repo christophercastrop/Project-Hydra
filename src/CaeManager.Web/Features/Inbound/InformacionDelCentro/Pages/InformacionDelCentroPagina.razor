@@ -88,9 +88,9 @@
                                 <tbody>
                                 @foreach (var d in _visibles)
                                 {
-                                    <tr @key="d.Id" data-documento="@d.Id" aria-selected="@(d.Id == Seleccionado?.Id ? "true" : "false")" class="@(d.Id == Seleccionado?.Id ? "fila-pulsable icn-fila-sel" : "fila-pulsable")" @onclick="() => Elegir(d)">
+                                    <tr @key="d.Id" data-documento="@d.Id" aria-selected="@(d.Id == Seleccionado?.Id ? "true" : "false")" class="@(d.Id == Seleccionado?.Id ? "fila-pulsable icn-fila-sel" : "fila-pulsable")">
                                         <td>
-                                            <button type="button" class="icn-nombre" title="@d.Nombre" @onclick="() => Elegir(d)" @onclick:stopPropagation="true">@d.Nombre</button>
+                                            <button type="button" class="icn-nombre nombre-abre-vista-rapida" title="@d.Nombre" @onclick="() => Elegir(d)">@d.Nombre</button>
                                             <div class="inbound-secundario">@d.Tipo · @EtiquetaModalidad(d.Modalidad)</div>
                                         </td>
                                         <td>@d.Centro</td>
@@ -102,6 +102,7 @@
                             </table>
                         </Contenido>
                     </TarjetaListado>
+                    <AtajosListaTeclado />
                 </div>
 
                 @if (Seleccionado is { } sel)

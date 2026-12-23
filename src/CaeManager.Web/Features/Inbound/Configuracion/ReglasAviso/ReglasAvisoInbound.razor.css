@@ -11,14 +11,15 @@
 .ra-historial { padding: var(--space-4); overflow-wrap: anywhere; }
 .ra-historial h2 { margin: 0 0 var(--space-3); font: var(--font-body-md); font-weight: 600; }
 .ra-historial p { margin: var(--space-2) 0; font: var(--font-body-sm); }
-.ra-tabla { width: 100%; min-width: 1080px; table-layout: fixed; }
+.ra-desplazable { overflow-x: auto; }
+.ra-tabla { width: 100%; min-width: 1180px; table-layout: fixed; }
 .ra-configuracion { display: flex; flex-direction: column; gap: var(--space-4); border: 0; padding: 0; margin: 0; min-width: 0; }
 .ra-tabla td { overflow-wrap: anywhere; }
 .ra-tabla th:nth-child(2) { width: 150px; }
 .ra-tabla th:nth-child(3) { width: 210px; }
 .ra-tabla th:nth-child(4) { width: 120px; }
 .ra-tabla th:nth-child(5) { width: 110px; }
-.ra-tabla th:nth-child(6) { width: 104px; }
+.ra-tabla th:nth-child(6) { width: 150px; }
 .ra-tabla th:nth-child(7) { width: 240px; }
 .ra-pausada { opacity: .72; }
 .ra-nombre { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

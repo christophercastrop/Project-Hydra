@@ -78,7 +78,7 @@
                             var nombre = NombreEmpresa(empresa);
                             var idDetalle = IdDetalle(empresa.EmpresaContratistaId);
                             <tbody @key="empresa.EmpresaContratistaId" data-empresa="@empresa.EmpresaContratistaId">
-                                <tr class="fila-pulsable" @onclick="() => Alternar(empresa.EmpresaContratistaId)">
+                                <tr class="fila-pulsable">
                                     <th scope="row" class="dpe-cabecera-fila"><span class="dpe-empresa">@nombre</span></th>
                                     <td data-celda="pendientes">
                                         @if (empresa.Pendientes.Count == 0)
@@ -100,9 +100,9 @@
                                             @TextoProximos(empresa)
                                         }
                                     </td>
-                                    <td @onclick:stopPropagation="true">
+                                    <td>
                                         <div class="dpe-acciones">
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(abierta ? "true" : "false")"
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="nombre-abre-vista-rapida" aria-expanded="@(abierta ? "true" : "false")"
                                                    aria-controls="@idDetalle" aria-label="@(abierta ? Textos["OcultarDocumentosDe", nombre].Value : Textos["VerDocumentosDe", nombre].Value)"
                                                    OnClick="() => Alternar(empresa.EmpresaContratistaId)">@(abierta ? Textos["OcultarDocumentos"] : Textos["VerDocumentos"])</Boton>
                                         </div>
@@ -150,6 +150,8 @@
                     </table>
                 </Contenido>
             </TarjetaListado>
+            @* La fila entera despliega: atajos-lista.js pulsa el botón, salvo que el clic cierre una selección de texto. *@
+            <AtajosListaTeclado />
         }
     }
 </div>

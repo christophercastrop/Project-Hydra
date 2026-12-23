@@ -291,7 +291,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         var filas = cut.FindAll("tbody tr.fila-pulsable");
         filas[0].QuerySelector("td.col-estado [data-pieza=estado-correcto]").Should().BeNull("lo pendiente pide acción");
         filas[1].QuerySelector("td.col-estado [data-pieza=estado-correcto]").Should().NotBeNull();
-        await filas[1].ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await filas[1].QuerySelector(".nombre-abre-vista-rapida")!.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.Find("[data-pieza=detalle-documento] h2").TextContent.Should().Be("Riesgos de la zona de muelles");
     }
 

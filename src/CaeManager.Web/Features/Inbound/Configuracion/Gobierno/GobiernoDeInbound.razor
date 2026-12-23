@@ -274,7 +274,7 @@
             <h2 id="gb-t-reg">Registro de cambios</h2>
             @if (_datos.Registro.Count == 0)
             {
-                <div data-pieza="registro-vacio"><EstadoVacio NombreIcono="vacio" Titulo="Todavía no se ha cambiado ningún ajuste." /></div>
+                <div data-pieza="registro-vacio"><EstadoVacio NombreIcono="vacio" Titulo="@Textos["RegistroVacio"]" /></div>
             }
             else
             {
