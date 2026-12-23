@@ -125,7 +125,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         var cut = Pintar(new ContratosDoble(Datos()));
         var franja = cut.FindComponent<FranjaEstado>();
-        var antes = franja.Instance.Recuentos.Values.Sum();
+        var antes = franja.Instance.Recuentos!.Values.Sum();
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
 
         cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones.First().Valor));
@@ -133,7 +133,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         var porEstado = cut.FindAll("tbody tr[data-contrato]").GroupBy(f => f.GetAttribute("data-estado")!)
             .ToDictionary(g => g.Key, g => g.Count());
         franja.Instance.Recuentos.Should().BeEquivalentTo(porEstado);
-        franja.Instance.Recuentos.Values.Sum().Should().BeLessThan(antes);
+        franja.Instance.Recuentos!.Values.Sum().Should().BeLessThan(antes);
 
         cut.Find("input[type=search]").Input("nadie");
         cut.WaitForAssertion(() => franja.Instance.Recuentos.Should().BeEmpty(), TimeSpan.FromSeconds(3));
