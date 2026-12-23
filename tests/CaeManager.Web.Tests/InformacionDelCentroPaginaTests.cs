@@ -288,6 +288,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
         var cut = await CargadaAsync();
 
+        cut.HasComponent<CaeManager.Web.Components.DesignSystem.AtajosListaTeclado>().Should().BeTrue();
         var filas = cut.FindAll("tbody tr.fila-pulsable");
         filas[0].QuerySelector("td.col-estado [data-pieza=estado-correcto]").Should().BeNull("lo pendiente pide acción");
         filas[1].QuerySelector("td.col-estado [data-pieza=estado-correcto]").Should().NotBeNull();

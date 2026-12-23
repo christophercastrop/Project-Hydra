@@ -13,6 +13,8 @@
 .ra-historial p { margin: var(--space-2) 0; font: var(--font-body-sm); }
 .ra-desplazable { overflow-x: auto; }
 .ra-tabla { width: 100%; min-width: 1180px; table-layout: fixed; }
+/* Con 900 px o menos ya desplaza la tarjeta (lista-design.css): sin esto quedan dos barras anidadas. */
+@media (max-width: 900px) { .ra-desplazable { overflow-x: visible; } }
 .ra-configuracion { display: flex; flex-direction: column; gap: var(--space-4); border: 0; padding: 0; margin: 0; min-width: 0; }
 .ra-tabla td { overflow-wrap: anywhere; }
 .ra-tabla th:nth-child(2) { width: 150px; }

@@ -1229,6 +1229,7 @@ public class InboundConfiguracionTests : BunitContext
 
         cut.Find(".tarjeta-listado .ra-desplazable > table.ra-tabla").Should().NotBeNull();
         cut.FindAll("tr[data-regla].fila-pulsable .nombre-abre-vista-rapida").Should().NotBeEmpty();
+        cut.HasComponent<CaeManager.Web.Components.DesignSystem.AtajosListaTeclado>().Should().BeTrue();
     }
 
     [Fact]
