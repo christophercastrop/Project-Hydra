@@ -4,6 +4,7 @@ using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -94,7 +95,7 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
         {
             var tenant = new TenantActualAmbiental { TenantId = _tenantA };
             var servicio = new AlertaCriticaService(new AlertaCriticaRepository(db, tenant), new NotificacionUsuarioRepository(db),
-                new Directorio(), tenant, new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
+                new Directorio(), new CoordinadoresQueVenConversacion(db, tenant), tenant, new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
             // La Descartada queda rastreada en Local, como en una ingesta que ya la leyó: tampoco ahí cuenta para deduplicar.
             (await db.AlertasCriticasConversacion.SingleAsync()).Estado.Should().Be(EstadoAlertaCritica.Descartada);
             foreach (var texto in new[] { "Nos notifican una sanción", "Requerimiento oficial de la Inspección de Trabajo" })
@@ -189,7 +190,7 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
         var directorio = new Directorio();
         var acceso = new AccesoAlertaCritica(new CurrentUserServiceFalso(_persona, rol, tenantId), new Sesion(), tenant,
             db, alcance ?? new AlcanceDatosServiceFalso(), directorio);
-        var avisos = new AlertaCriticaService(repositorio, new NotificacionUsuarioRepository(db), directorio, tenant,
+        var avisos = new AlertaCriticaService(repositorio, new NotificacionUsuarioRepository(db), directorio, new CoordinadoresQueVenConversacion(db, tenant), tenant,
             new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
         return new(repositorio, acceso, avisos, new IncidenciaRepository(db), alcance ?? new AlcanceDatosServiceFalso(),
             new ConversacionRepository(db), db, db);

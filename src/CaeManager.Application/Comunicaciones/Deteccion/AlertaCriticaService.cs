@@ -30,6 +30,16 @@ public interface IAlertaCriticaRepository
     void Agregar(AlertaCriticaConversacion alerta);
 }
 
+/// <summary>
+/// De unos Coordinadores CAE del Tenant activo, los que ven la conversación con su Asignación de Cartera o la de su equipo.
+/// Aplica a cada uno la regla de la bandeja (<c>ConversacionVisibleAsync</c>), no el alcance de la sesión que actúa.
+/// </summary>
+public interface ICoordinadoresQueVenConversacion
+{
+    Task<IReadOnlyList<Guid>> FiltrarAsync(
+        Guid conversacionId, IReadOnlyCollection<Guid> coordinadores, CancellationToken cancellationToken);
+}
+
 public interface IAlertaCriticaService
 {
     Task ProcesarAsync(Mensaje mensaje, CancellationToken cancellationToken);
@@ -40,6 +50,7 @@ public class AlertaCriticaService(
     IAlertaCriticaRepository repositorio,
     INotificacionUsuarioRepository notificaciones,
     IDirectorioUsuariosService directorio,
+    ICoordinadoresQueVenConversacion coordinadoresQueVen,
     ITenantActual tenantActual,
     IOptionsMonitor<AlertasCriticasOptions> opciones,
     ISegundaOpinionCriticaIa segundaOpinion,
@@ -89,18 +100,30 @@ public class AlertaCriticaService(
         await AvisarAsync(alerta, false, cancellationToken);
     }
 
+    /// <summary>
+    /// Avisa a la Dirección CAE y a los Coordinadores CAE que ven la conversación: el aviso ya dice que hay un caso crítico y
+    /// enlaza el hilo. La Dirección CAE va primero, para que un fallo al calcular el alcance no la deje sin aviso.
+    /// </summary>
     public async Task AvisarAsync(AlertaCriticaConversacion alerta, bool confirmada, CancellationToken cancellationToken)
     {
         if (tenantActual.TenantId is not { } tenantId || alerta.OperadorCaeTenantId != tenantId)
             throw new InvalidOperationException("La alerta debe permanecer en el Tenant propietario del buzón.");
-        var destinatarios = new HashSet<Guid>();
-        foreach (var rol in new[] { "DireccionCae", "CoordinadorCae" })
-            destinatarios.UnionWith(await directorio.ObtenerCuentasActivasConRolAsync(tenantId, rol, cancellationToken));
+
+        var direccion = (await directorio.ObtenerCuentasActivasConRolAsync(tenantId, "DireccionCae", cancellationToken)).ToHashSet();
+        AgregarAvisos(direccion, alerta, confirmada);
+
+        var coordinadores = (await directorio.ObtenerCuentasActivasConRolAsync(tenantId, "CoordinadorCae", cancellationToken))
+            .Except(direccion).ToList();
+        AgregarAvisos(await coordinadoresQueVen.FiltrarAsync(alerta.ConversacionId, coordinadores, cancellationToken), alerta, confirmada);
+    }
+
+    private void AgregarAvisos(IEnumerable<Guid> destinatarios, AlertaCriticaConversacion alerta, bool confirmada)
+    {
         foreach (var persona in destinatarios)
             notificaciones.Agregar(new NotificacionUsuario(persona,
                 confirmada ? "Caso crítico confirmado y derivado" : "Posible caso crítico",
                 confirmada ? "La Dirección CAE o el Coordinador CAE ha confirmado el caso para su atención." : "Hay una conversación que requiere revisión de la Dirección CAE o del Coordinador CAE.",
-                $"/comunicaciones?conversacion={alerta.ConversacionId}", "Revisar conversación",
+                EnlaceAConversacion.Para(alerta.ConversacionId), "Revisar conversación",
                 // El aviso «derivado» lleva como evento de origen la Incidencia registrada: el Deshacer lo retira por ella.
                 eventoOrigenId: confirmada ? alerta.IncidenciaId : null));
     }

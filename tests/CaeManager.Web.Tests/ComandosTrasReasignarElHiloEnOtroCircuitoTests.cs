@@ -131,7 +131,8 @@ public class ComandosTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEnOt
         Task<Result> ConfirmarYDerivarAsync(CaeManagerDbContext circuito) => new ResolverAlertaCriticaCommandHandler(
                 new AlertaCriticaRepository(circuito, Tenant), AccesoDeDireccion(circuito),
                 new AlertaCriticaService(null!, new NotificacionUsuarioRepository(circuito),
-                    Doble.De<IDirectorioUsuariosService>((IReadOnlyList<Guid>)new[] { avisado }), Tenant, null!, null!, null!, null!),
+                    Doble.De<IDirectorioUsuariosService>((IReadOnlyList<Guid>)new[] { avisado }),
+                    new CaeManager.Infrastructure.Comunicaciones.CoordinadoresQueVenConversacion(circuito, Tenant), Tenant, null!, null!, null!, null!),
                 new IncidenciaRepository(circuito), Cartera, new ConversacionRepository(circuito), circuito, circuito)
             .Handle(new(_conversacionId, alerta.Id, ConfirmarYDerivar: true), CancellationToken.None);
 

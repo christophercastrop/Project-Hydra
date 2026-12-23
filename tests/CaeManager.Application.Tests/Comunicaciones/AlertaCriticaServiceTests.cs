@@ -26,11 +26,12 @@ public class AlertaCriticaServiceTests
     private readonly NotificacionUsuarioRepositorioFalso _avisos = new();
     private readonly Opciones _opciones = new();
     private readonly Opinion _opinion = new();
+    private readonly QueVen _queVen = new();
 
     private bool _nivel0 = true;
 
     private AlertaCriticaService Crear(ILogger<AlertaCriticaService>? registro = null) =>
-        new(_repositorio, _avisos, new Directorio(_direccion, _coordinador), new Tenant(_tenant),
+        new(_repositorio, _avisos, new Directorio(_direccion, _coordinador), _queVen, new Tenant(_tenant),
             _opciones, _opinion, new Instruccion(_nivel0), registro ?? NullLogger<AlertaCriticaService>.Instance);
 
     [Fact]
@@ -42,6 +43,32 @@ public class AlertaCriticaServiceTests
         _opinion.Llamadas.Should().Be(0);
         _repositorio.Alertas.Should().ContainSingle().Which.ConfianzaIa.Should().BeNull();
         _avisos.Notificaciones.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Coordinador_CAE_solo_recibe_el_aviso_si_ve_la_conversacion_y_la_Direccion_CAE_siempre(bool confirmada)
+    {
+        var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow);
+        await Crear().ProcesarAsync(mensaje, default);
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion, _coordinador], "control: la ve");
+        _queVen.Preguntadas.Should().Equal([mensaje.ConversacionId]);
+
+        _avisos.Notificaciones.Clear();
+        _queVen.FueraDeCartera.Add(_coordinador);
+        await Crear().AvisarAsync(_repositorio.Alertas.Single(), confirmada, default);
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion]);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_calculo_del_alcance_no_se_avisa_al_Coordinador_CAE_pero_si_a_la_Direccion_CAE()
+    {
+        _queVen.Lanza = true;
+        var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow);
+        await Crear().ProcesarAsync(mensaje, default);
+        _repositorio.Alertas.Should().ContainSingle();
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion]);
     }
 
     [Fact]
@@ -290,6 +317,18 @@ public class AlertaCriticaServiceTests
             Task.FromResult(Alertas.Where(a => a.ConversacionId == id).OrderByDescending(a => a.Estado == EstadoAlertaCritica.Pendiente)
                 .ThenByDescending(a => a.DetectadaEnUtc).FirstOrDefault());
         public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken ct) => Task.FromResult(Alertas.FirstOrDefault(a => a.Id == id));
+    }
+    private sealed class QueVen : ICoordinadoresQueVenConversacion
+    {
+        public HashSet<Guid> FueraDeCartera { get; } = [];
+        public List<Guid> Preguntadas { get; } = [];
+        public bool Lanza { get; set; }
+        public Task<IReadOnlyList<Guid>> FiltrarAsync(Guid conversacionId, IReadOnlyCollection<Guid> coordinadores, CancellationToken ct)
+        {
+            if (Lanza) throw new InvalidOperationException("Alcance no disponible.");
+            Preguntadas.Add(conversacionId);
+            return Task.FromResult<IReadOnlyList<Guid>>(coordinadores.Where(c => !FueraDeCartera.Contains(c)).ToList());
+        }
     }
     private sealed class Tenant(Guid id) : ITenantActual { public Guid? TenantId => id; }
     private sealed class Opinion : ISegundaOpinionCriticaIa

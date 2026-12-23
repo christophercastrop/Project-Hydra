@@ -11,7 +11,7 @@ public record NotificacionDto(Guid Id, string Titulo, string Mensaje, string? Ur
 public record ObtenerNotificacionesPendientesQuery : IRequest<IReadOnlyList<NotificacionDto>>;
 
 public class ObtenerNotificacionesPendientesQueryHandler(
-    INotificacionUsuarioRepository repositorio, ICurrentUserService currentUserService)
+    INotificacionUsuarioRepository repositorio, ICurrentUserService currentUserService, IAvisosVisibles avisosVisibles)
     : IRequestHandler<ObtenerNotificacionesPendientesQuery, IReadOnlyList<NotificacionDto>>
 {
     public async Task<IReadOnlyList<NotificacionDto>> Handle(ObtenerNotificacionesPendientesQuery request, CancellationToken cancellationToken)
@@ -19,7 +19,8 @@ public class ObtenerNotificacionesPendientesQueryHandler(
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null) return [];
 
-        var notificaciones = await repositorio.ObtenerPendientesPorUsuarioAsync(usuarioId.Value, cancellationToken);
-        return notificaciones.Select(n => new NotificacionDto(n.Id, n.Titulo, n.Mensaje, n.UrlAccion, n.TextoAccion)).ToList();
+        var pendientes = await repositorio.ObtenerPendientesPorUsuarioAsync(usuarioId.Value, cancellationToken);
+        var visibles = await avisosVisibles.FiltrarAsync(pendientes, cancellationToken);
+        return visibles.Select(n => new NotificacionDto(n.Id, n.Titulo, n.Mensaje, n.UrlAccion, n.TextoAccion)).ToList();
     }
 }
