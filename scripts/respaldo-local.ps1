@@ -65,12 +65,13 @@ param(
     [string]$Destino = "G:\Mi unidad\Hydra-Respaldos",
     [string]$RaizNegocio = "C:\Users\chris\Project-Hydra-Negocio",
     [int]$Conservar = 14,
-    [switch]$IncluirDatosSubidos
+    [switch]$IncluirDatosSubidos,
+    # Repositorio que se respalda; permite usar este guion desde otro worktree.
+    [string]$Raiz = (Split-Path -Parent $PSScriptRoot)
 )
 
 $ErrorActionPreference = "Stop"
 
-$raiz = Split-Path -Parent $PSScriptRoot
 $marca = Get-Date -Format "yyyy-MM-dd_HHmm"
 $temporal = Join-Path $env:TEMP "hydra-respaldo-$marca"
 
@@ -126,10 +127,17 @@ function Capturar-Local([string]$RaizRepo, [string]$AreaDestino, [string[]]$Patr
         }
     }
 
+    # git escribe los nombres en UTF-8 y Windows PowerShell 5.1 los lee con la pagina de
+    # codigos de la consola: sin esto, un nombre con acentos no se encuentra al copiarlo.
+    $codificacionPrevia = [Console]::OutputEncoding
     Push-Location $RaizRepo
     try {
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
         $parche = Join-Path $AreaDestino "cambios-sin-commitear.patch"
-        git diff HEAD > $parche
+        # Lo escribe git y no una redireccion de PowerShell, que recodificaria el texto y
+        # dejaria un parche que `git apply` no acepta.
+        git diff --binary "--output=$parche" HEAD
+        if ($LASTEXITCODE -ne 0) { throw "git diff fallo con codigo $LASTEXITCODE en $RaizRepo" }
         # El parche cuenta como elemento respaldado. Sin esto el guion decia
         # "0 elementos" mientras publicaba un zip con trabajo real dentro — un
         # mensaje asi invita a creer que el artefacto esta vacio y a ignorarlo.
@@ -137,17 +145,27 @@ function Capturar-Local([string]$RaizRepo, [string]$AreaDestino, [string[]]$Patr
         else { $copiados++ }
 
         # Los ficheros nuevos todavia sin `git add` no salen en `git diff HEAD`.
-        $nuevos = git ls-files --others --exclude-standard
+        # core.quotepath=false: por defecto git entrecomilla y escapa los nombres con
+        # acentos, y Test-Path aborta el guion con "Caracteres no validos en la ruta".
+        $nuevos = git -c core.quotepath=false ls-files --others --exclude-standard
+        if ($LASTEXITCODE -ne 0) { throw "git ls-files fallo con codigo $LASTEXITCODE en $RaizRepo" }
         foreach ($n in $nuevos) {
             $origen = Join-Path $RaizRepo $n
-            if (-not (Test-Path $origen)) { continue }
+            # LiteralPath: un corchete en el nombre no es un comodin.
+            if (-not (Test-Path -LiteralPath $origen)) {
+                Write-Warning "No se pudo leer y queda fuera de la copia: $origen"
+                continue
+            }
             $destinoN = Join-Path (Join-Path $AreaDestino "sin-seguimiento") $n
             New-Item -ItemType Directory -Path (Split-Path -Parent $destinoN) -Force | Out-Null
-            Copy-Item $origen $destinoN -Force
+            Copy-Item -LiteralPath $origen -Destination $destinoN -Force
             $copiados++
         }
     }
-    finally { Pop-Location }
+    finally {
+        Pop-Location
+        [Console]::OutputEncoding = $codificacionPrevia
+    }
 
     return $copiados
 }
@@ -231,7 +249,9 @@ try {
         if (-not (Test-Path $rutaWt)) { continue }   # worktree registrado pero borrado
         $nombreWt = Split-Path -Leaf $rutaWt
         $areaWt = Join-Path $raizWorktrees $nombreWt
-        $n = Capturar-Local -RaizRepo $rutaWt -AreaDestino $areaWt -Patrones @()
+        # Un worktree danado no puede dejar sin copia a todo lo demas.
+        try { $n = Capturar-Local -RaizRepo $rutaWt -AreaDestino $areaWt -Patrones @() }
+        catch { Write-Warning "Worktree sin respaldar: $rutaWt ($($_.Exception.Message))"; continue }
         if ($n -gt 0) { $conPendiente++; $copiados += $n }
         else { Remove-Item $areaWt -Recurse -Force -ErrorAction SilentlyContinue }
     }
