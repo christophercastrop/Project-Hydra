@@ -15,10 +15,11 @@ public interface IEventoWebhookRepository
     /// bloqueo de fila cuya única exclusión real era el advisory lock de
     /// elección de líder (frágil si esa conexión se cae a mitad de un lote).
     ///
-    /// Si al confirmar se pierde la respuesta, se repite: devuelve el mismo evento si consta que se confirmó y nadie ha vuelto a
-    /// escribir su fila; si no se confirmó, reclama el siguiente, que puede ser él; y si lo ha escrito otro, no lo toca. Si al
-    /// final no puede entregarlo, lo devuelve a la cola sin gastar un intento antes de lanzar el fallo. Si tampoco puede
-    /// devolverlo, sigue en <see cref="EstadoEventoWebhook.Procesando"/> y <see cref="RecuperarEstancadoAsync"/> gasta uno.
+    /// Si al confirmar se pierde la respuesta, se repite: devuelve el mismo evento si consta que se confirmó y nadie más ha vuelto
+    /// a escribir su fila, con un <see cref="EventoWebhook.IniciadoEnUtc"/> nuevo, para que quien lo recibe tenga el plazo entero
+    /// aunque la respuesta tardara; si no se confirmó, reclama el siguiente, que puede ser él; y si lo ha escrito otro, no lo
+    /// toca. Si al final no puede entregarlo, lo devuelve a la cola sin gastar un intento antes de lanzar el fallo. Si tampoco
+    /// puede devolverlo, sigue en <see cref="EstadoEventoWebhook.Procesando"/> y <see cref="RecuperarEstancadoAsync"/> gasta uno.
     /// Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
     /// </summary>
     Task<EventoWebhook?> ReclamarSiguientePendienteAsync(ProveedorIntegracion proveedor, CancellationToken cancellationToken = default);

@@ -15,7 +15,9 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
 
         // El reclamo ya escrito cuya confirmación se ha intentado y no consta. Lo identifica xmin, como en
         // DevolverAPendienteAsync: si la fila conserva la que escribió este reclamo, se confirmó y nadie la ha tocado después.
-        (Guid Id, string Fila)? sinRespuesta = null;
+        // Puede haber varias: al reconocerlo se renueva, y esa confirmación también puede perderse: la fila lleva entonces la
+        // anterior o la nueva, según si llegó a guardarse, y las dos son suyas. PostgreSQL no repite la de una transacción deshecha.
+        (Guid Id, HashSet<string> Filas)? sinRespuesta = null;
 
         // Ver TrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync:
         // la transacción explícita tiene que ir envuelta en la estrategia de
@@ -43,8 +45,13 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
 
                 if (sinRespuesta is { } anterior)
                 {
-                    if (await BloquearSiConservaElReclamoAsync(anterior.Id, anterior.Fila, cancellationToken) is { } propio)
+                    if (await BloquearSiConservaElReclamoAsync(anterior.Id, anterior.Filas, cancellationToken) is { } propio)
                     {
+                        // Pudo pasar mucho desde que se reclamó. Con la marca vencida, otra réplica que ya espere esta fila lo
+                        // daría por estancado en cuanto se suelte, mientras quien lo recibe empieza a ingerirlo.
+                        propio.MarcarEnProceso();
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                        anterior.Filas.Add(await LeerVersionDeLaFilaAsync(propio.Id, cancellationToken));
                         await transaccion.CommitAsync(cancellationToken);
                         return propio;
                     }
@@ -75,7 +82,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
 
                 evento.MarcarEnProceso();
                 await dbContext.SaveChangesAsync(cancellationToken);
-                sinRespuesta = (evento.Id, await LeerVersionDeLaFilaAsync(evento.Id, cancellationToken));
+                sinRespuesta = (evento.Id, [await LeerVersionDeLaFilaAsync(evento.Id, cancellationToken)]);
                 await transaccion.CommitAsync(cancellationToken);
 
                 return evento;
@@ -84,7 +91,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
         catch when (sinRespuesta is not null)
         {
             // Nadie va a recibirlo: se agotaron los reintentos o el fallo no se reintenta, como un apagado al confirmar.
-            await DevolverReclamoSinEntregarAsync(sinRespuesta.Value.Id, sinRespuesta.Value.Fila);
+            await DevolverReclamoSinEntregarAsync(sinRespuesta.Value.Id, sinRespuesta.Value.Filas);
             throw;
         }
     }
@@ -94,7 +101,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     /// al token de quien llama, que puede ser lo que cortó la confirmación, y no lanza, para no tapar el fallo original: si
     /// tampoco se puede, el evento lo recupera <see cref="RecuperarEstancadoAsync"/>, que sí gasta un intento.
     /// </summary>
-    private async Task DevolverReclamoSinEntregarAsync(Guid id, string filaReclamada)
+    private async Task DevolverReclamoSinEntregarAsync(Guid id, IReadOnlySet<string> filasReclamadas)
     {
         try
         {
@@ -104,7 +111,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
                 await using var transaccion = await dbContext.Database.BeginTransactionAsync();
 
                 // Repetirlo no puede quitárselo a otro: devolverlo ya cambia la fila.
-                if (await BloquearSiConservaElReclamoAsync(id, filaReclamada, CancellationToken.None) is { } evento)
+                if (await BloquearSiConservaElReclamoAsync(id, filasReclamadas, CancellationToken.None) is { } evento)
                 {
                     evento.DevolverAPendienteTrasCancelacion();
                     await dbContext.SaveChangesAsync();
@@ -120,11 +127,12 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     }
 
     /// <summary>
-    /// Bloquea la fila y devuelve el evento solo si sigue como lo dejó el reclamo que escribió <paramref name="filaReclamada"/>.
+    /// Bloquea la fila y devuelve el evento solo si sigue como lo dejó el reclamo que escribió <paramref name="filasReclamadas"/>.
     /// Busca solo por Id: si la confirmación aún está en curso en el servidor, la fila visible sigue en Pendiente, y filtrar por
     /// Procesando la descartaría en vez de esperar a ver en qué queda.
     /// </summary>
-    private async Task<EventoWebhook?> BloquearSiConservaElReclamoAsync(Guid id, string filaReclamada, CancellationToken cancellationToken)
+    private async Task<EventoWebhook?> BloquearSiConservaElReclamoAsync(
+        Guid id, IReadOnlySet<string> filasReclamadas, CancellationToken cancellationToken)
     {
         var evento = await dbContext.EventosWebhook
             .FromSqlInterpolated($"""
@@ -135,7 +143,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
             .SingleOrDefaultAsync(cancellationToken);
 
         return evento is { Estado: EstadoEventoWebhook.Procesando }
-            && await LeerVersionDeLaFilaAsync(id, cancellationToken) == filaReclamada
+            && filasReclamadas.Contains(await LeerVersionDeLaFilaAsync(id, cancellationToken))
                 ? evento
                 : null;
     }
