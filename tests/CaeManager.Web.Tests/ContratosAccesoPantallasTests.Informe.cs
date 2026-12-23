@@ -10,6 +10,14 @@ public partial class ContratosAccesoPantallasTests
 {
     private const string Informe = "[data-pieza=informe-cumplimiento]";
 
+    /// <summary>El informe se abre y se cierra desde el menú de la cabecera de la pantalla.</summary>
+    private static async Task AlternarInformeAsync(IRenderedComponent<ContratosAccesoLista> cut)
+    {
+        await cut.Find(".cabecera-pagina .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Contains("informe de cumplimiento"))
+            .ClickAsync(new MouseEventArgs());
+    }
+
     [Fact]
     public async Task El_informe_conserva_las_dos_Empresas_contratistas_y_distingue_los_totales_de_Centro_y_general()
     {
@@ -24,7 +32,8 @@ public partial class ContratosAccesoPantallasTests
 
         var cut = Cargada(Render<ContratosAccesoLista>());
         mediador.Enviadas.OfType<ObtenerInformeCumplimientoInboundQuery>().Should().BeEmpty();
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        cut.FindAll(Informe).Should().BeEmpty("cerrado no ocupa sitio en la lista");
+        await AlternarInformeAsync(cut);
 
         cut.Find(Informe).TextContent.Should().Contain("confirmada y vigente").And.Contain("no se recalculan")
             .And.Contain("requisitos obligatorios").And.Contain("por contrato")
@@ -48,7 +57,7 @@ public partial class ContratosAccesoPantallasTests
         var mediador = Preparar(Contrato());
         mediador.LeerInforme = () => throw new InvalidOperationException("detalle interno");
         var cut = Cargada(Render<ContratosAccesoLista>());
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut);
         cut.Find(Informe).TextContent.Should().Contain("No se ha podido leer").And.NotContain("detalle interno");
         mediador.LeerInforme = () => null;
         await cut.FindAll($"{Informe} button").Single(b => b.TextContent.Contains("Reintentar")).ClickAsync(new MouseEventArgs());
@@ -56,8 +65,9 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Informe} table").Should().BeEmpty();
 
         mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut);
+        cut.FindAll(Informe).Should().BeEmpty();
+        await AlternarInformeAsync(cut);
         cut.Find(Informe).TextContent.Should().Contain("No hay datos que mostrar").And.NotContain("no disponible");
     }
 
@@ -67,7 +77,7 @@ public partial class ContratosAccesoPantallasTests
         var mediador = Preparar(Contrato());
         mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;
         var cut = Cargada(Render<ContratosAccesoLista>());
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut);
 
         cut.Find(Informe).TextContent.Should().Contain("Los totales solo incluyen los datos que puedes consultar")
             .And.Contain("No hay datos que mostrar en el informe de hoy.")

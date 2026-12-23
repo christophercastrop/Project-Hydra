@@ -54,18 +54,39 @@ public partial class ContratosAccesoPantallasTests
     [InlineData(EstadoContratoAcceso.Finalizado, false, false, true)]
     [InlineData(EstadoContratoAcceso.Cancelado, false, false, false)]
     [InlineData(EstadoContratoAcceso.Rechazado, false, false, false)]
-    public void Cada_estado_ofrece_sus_acciones_de_fila(EstadoContratoAcceso estado, bool editar, bool renovar, bool darDeAlta)
+    public async Task Cada_estado_ofrece_sus_acciones_de_fila(EstadoContratoAcceso estado, bool editar, bool renovar, bool darDeAlta)
     {
         Preparar(ContratoNuevo(estado));
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
+        // Un solo botón a la vista y el resto en el menú, que solo existe si hay algo que meter en él.
+        cut.FindAll("tbody tr td:last-child button.boton").Should().ContainSingle();
+        var conMenu = editar || renovar || darDeAlta;
+        cut.FindAll("tbody tr .menu-acciones-disparador").Should().HaveCount(conMenu ? 1 : 0);
+        if (conMenu) await AbrirMenuDeFilaAsync(cut);
+
         var acciones = cut.Find("tbody tr").QuerySelectorAll("td").Last().TextContent;
         acciones.Should().Contain("Vista rápida");
         acciones.Contains("Editar").Should().Be(editar);
         acciones.Contains("Renovar").Should().Be(renovar);
-        acciones.Contains("Dar de alta").Should().Be(darDeAlta);
+        acciones.Contains("Dar de alta de nuevo").Should().Be(darDeAlta);
     }
+
+    [Fact]
+    public async Task Un_Activo_que_superó_su_fin_ofrece_Renovar_a_la_vista_y_la_Vista_rápida_en_el_menú()
+    {
+        Preparar(Contrato(fin: new DateOnly(2000, 1, 31)) with { VencidoSinCierre = true });
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        cut.FindAll("tbody tr td:last-child button.boton").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Renovar");
+        await AbrirMenuDeFilaAsync(cut);
+        cut.FindAll("tbody tr [role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal("Vista rápida", "Editar");
+    }
+
+    private static Task AbrirMenuDeFilaAsync(IRenderedComponent<ContratosAccesoLista> cut) =>
+        cut.Find("tbody tr .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
 
     // ------------------------------------------------------------ Estado de la fila (EstadoFila)
 

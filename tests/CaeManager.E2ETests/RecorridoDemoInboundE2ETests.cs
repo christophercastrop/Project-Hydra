@@ -182,7 +182,7 @@ public partial class AccesoFisicoRecorridoE2ETests
                     await Expect(gestora.Locator("[data-pieza=datos-contrato]")).ToContainTextAsync("Finalizado", new() { Timeout = EsperaMs });
             });
 
-            var buscador = gestora.GetByLabel("Buscar por Empresa contratista, CIF o Centro", new() { Exact = true });
+            var buscador = gestora.GetByLabel("Empresa contratista, CIF o Centro", new() { Exact = true });
             var otras = gestora.Locator("tr[data-contrato]").Filter(new()
             {
                 HasNot = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }),

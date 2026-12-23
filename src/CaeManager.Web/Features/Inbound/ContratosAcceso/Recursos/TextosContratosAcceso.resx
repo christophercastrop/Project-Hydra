@@ -25,7 +25,7 @@
     <value>Dar de alta</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Buscar por Empresa contratista, CIF o Centro</value>
+    <value>Empresa contratista, CIF o Centro</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centro</value>
@@ -1637,5 +1637,11 @@
   </data>
   <data name="GrupoVariosFinSuperado" xml:space="preserve">
     <value>{0} con el fin superado</value>
+  </data>
+  <data name="MasAccionesDelContrato" xml:space="preserve">
+    <value>Más acciones del contrato de {0} en {1}</value>
+  </data>
+  <data name="AccionDarDeAltaDeNuevo" xml:space="preserve">
+    <value>Dar de alta de nuevo</value>
   </data>
 </root>

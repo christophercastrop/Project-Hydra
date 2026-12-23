@@ -1,4 +1,4 @@
-@page "/inbound/contratos"
+﻿@page "/inbound/contratos"
 @* Tarjeta 13 · Contratos de acceso (Inbound). Sin prerender, como el resto de listados interactivos: carga en el ciclo de
    vida y no persiste su estado. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -19,13 +19,16 @@
 
 <div class="contenedor-pagina lista-design">
     @* Sin exportación a Excel: no hay endpoint de descarga de contratos de acceso (shortcut: cablear cuando exista). *@
-    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todas.Count : null)">
+    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todas.Count : null)" Menu="@(_puedeEscribir ? MenuDePantalla : null)">
         <Primaria>
             <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
     <p class="inbound-secundario" data-pieza="subtitulo-contratos">@Textos["Subtitulo"]</p>
-    <SoloConEscritura><InformeCumplimientoContrato /></SoloConEscritura>
+    @if (_puedeEscribir)
+    {
+        <InformeCumplimientoContrato @ref="_informe" />
+    }
 
     @if (_indiceDisponible || !_errorCarga)
     {
@@ -94,7 +97,7 @@
     {
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos" aria-label="@Textos["TituloPagina"]" aria-busy="@(_actualizacion is not null ? "true" : "false")">
+                <table class="tabla-datos tabla-apilada-movil" aria-label="@Textos["TituloPagina"]" aria-busy="@(_actualizacion is not null ? "true" : "false")">
                     <thead><tr>
                         <th scope="col">@Textos["ColEmpresa"]</th>
                         <th scope="col">@Textos["ColCentro"]</th>
@@ -129,12 +132,12 @@
                                     <div class="inbound-secundario">@fila.EmpresaCif</div>
                                 }
                             </td>
-                            <td>@(fila.CentroNombre ?? Textos["CentroNoDisponible"].Value)</td>
-                            <td>
+                            <td data-rotulo="@Textos["ColCentro"]">@(fila.CentroNombre ?? Textos["CentroNoDisponible"].Value)</td>
+                            <td data-rotulo="@Textos["ColVigencia"]">
                                 <div>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</div>
                                 <div class="inbound-secundario">@VigenciaDe(contrato)</div>
                             </td>
-                            <td>
+                            <td data-rotulo="@Textos["KpiTrabajadores"]">
                                 @if (_actividad.TryGetValue(contrato.Id, out var actividad))
                                 {
                                     <div>@Textos["TrabajadoresDeCupo", actividad.TrabajadoresAsignados, ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, Textos)]</div>
@@ -145,7 +148,7 @@
                                     <div class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, Textos)</div>
                                 }
                             </td>
-                            <td>
+                            <td data-rotulo="@Textos["ColPendiente"]">
                                 @if (_actividad.TryGetValue(contrato.Id, out var pendiente)
                                     && pendiente.SolicitudesPendientes is int solicitudes && pendiente.RequerimientosPendientes is int requerimientos)
                                 {
@@ -170,28 +173,47 @@
                                     <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
                                 }
                             </td>
-                            <td class="col-estado">
+                            <td class="col-estado" data-rotulo="@Textos["ColEstado"]">
                                 <EstadoFila Tono="TonoDelEstado(contrato)" Texto="@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value"
                                             Correcto="EsCorrecto(contrato)" Motivo="@MotivoDelEstado(contrato)" />
                             </td>
                             <td @onclick:stopPropagation="true">
-                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["VistaRapida"]</Boton>
-                                <SoloConEscritura>
-                                    @if (PuedeEditar(contrato))
+                                @* Un botón, el de lo que toca (renovar un contrato que superó su fin sin cerrarse; si no, mirarlo), y el
+                                   resto en el menú de la fila. *@
+                                @{ var renovarToca = _puedeEscribir && PuedeRenovar(contrato) && contrato.VencidoSinCierre; }
+                                @{ var empresa = fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value; }
+                                <div class="acciones-fila-contrato">
+                                    @if (renovarToca)
                                     {
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/contratos/{contrato.Id}?editar=true")" aria-label="@Textos["AccionEditarAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["AccionEditar"]</Boton>
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</Boton>
                                     }
-                                    @if (PuedeRenovar(contrato))
+                                    else
                                     {
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</Boton>
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", empresa]">@Textos["VistaRapida"]</Boton>
                                     }
-                                    @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
+                                    @if (_puedeEscribir && (PuedeEditar(contrato) || PuedeRenovar(contrato) || contrato.Estado == EstadoContratoAcceso.Finalizado))
                                     {
-                                        @* Dar de alta de nuevo desde un Finalizado: el alta precarga Empresa contratista y Centro (la copia completa de las
-                                           condiciones es B-06). *@
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirAltaAsync(fila)">@Textos["BotonDarDeAlta"]</Boton>
+                                        <MenuAcciones EtiquetaAccesible="@Textos["MasAccionesDelContrato", empresa, fila.CentroNombre ?? Textos["CentroNoDisponible"].Value]">
+                                            @if (renovarToca)
+                                            {
+                                                <ItemMenuAccion OnClick="() => AbrirVistaRapidaAsync(fila)">@Textos["VistaRapida"]</ItemMenuAccion>
+                                            }
+                                            @if (PuedeEditar(contrato))
+                                            {
+                                                <ItemMenuAccion Href="@($"/inbound/contratos/{contrato.Id}?editar=true")" EtiquetaAccesible="@Textos["AccionEditarAria", empresa]">@Textos["AccionEditar"]</ItemMenuAccion>
+                                            }
+                                            @if (PuedeRenovar(contrato) && !renovarToca)
+                                            {
+                                                <ItemMenuAccion OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</ItemMenuAccion>
+                                            }
+                                            @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
+                                            {
+                                                @* El alta precarga Empresa contratista y Centro (la copia completa de las condiciones es B-06). *@
+                                                <ItemMenuAccion OnClick="() => AbrirAltaAsync(fila)">@Textos["AccionDarDeAltaDeNuevo"]</ItemMenuAccion>
+                                            }
+                                        </MenuAcciones>
                                     }
-                                </SoloConEscritura>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -230,3 +252,11 @@
 <AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Origen="_origenAlta"
                           OnCreado="AltaCreadaAsync" OnCreados="AltaAgrupadaCreadaAsync" OnConfirmacionIncierta="CargarAsync" />
 </LimiteDeErrores>
+
+@code {
+    // Acción secundaria de la pantalla, en el menú de la cabecera como en las listas de Outbound.
+    private RenderFragment MenuDePantalla => __builder =>
+    {
+        <ItemMenuAccion OnClick="AlternarInformeAsync">@Textos[_informe?.Abierto == true ? "InformeOcultar" : "InformeVer"]</ItemMenuAccion>
+    };
+}

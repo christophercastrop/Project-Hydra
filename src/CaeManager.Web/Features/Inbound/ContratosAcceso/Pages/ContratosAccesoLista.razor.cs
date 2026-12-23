@@ -1,12 +1,14 @@
-using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+﻿using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
@@ -28,6 +30,10 @@ public partial class ContratosAccesoLista
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private ContextWorkspaceService WorkspaceService { get; set; } = default!;
 
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+
+    private bool _puedeEscribir;
+    private InformeCumplimientoContrato? _informe;
     private IReadOnlyList<ContratoAccesoFila> _todas = [];
     private HashSet<Guid>? _proximosAVencer;
     private IReadOnlyDictionary<Guid, ActividadDeContrato> _actividad = new Dictionary<Guid, ActividadDeContrato>();
@@ -74,6 +80,7 @@ public partial class ContratosAccesoLista
     protected override async Task OnInitializedAsync()
     {
         WorkspaceService.OnCambio += AlCambiarVistaRapida;
+        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         _opcionesEstado = ContratoAccesoUi.Franja(Textos);
         _opcionesTipo = Enum.GetValues<TipoContratoAcceso>()
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
@@ -331,6 +338,8 @@ public partial class ContratosAccesoLista
     }
 
     private Task CambiarTamanoPagina(int tamano) => Cambiar(() => _tamanoPagina = tamano);
+
+    private Task AlternarInformeAsync() => _informe?.AlternarAsync() ?? Task.CompletedTask;
 
     private void AbrirRenovar(ContratoAccesoFila fila) => _renovando = fila;
 

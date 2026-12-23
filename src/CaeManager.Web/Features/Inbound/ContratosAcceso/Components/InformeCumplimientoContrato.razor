@@ -1,18 +1,18 @@
-@using CaeManager.Application.Inbound.ContratosAcceso.Informes
+﻿@using CaeManager.Application.Inbound.ContratosAcceso.Informes
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject MediatR.IMediator Mediator
 
-<section data-pieza="informe-cumplimiento" aria-label="@Textos["InformeTitulo"]">
-    <Boton Variante="VarianteBoton.Secundario" OnClick="AlternarAsync" Deshabilitado="_cargando"
-           aria-expanded="@(_abierto ? "true" : "false")">@Textos[_abierto ? "InformeOcultar" : "InformeVer"]</Boton>
-    @if (_abierto)
-    {
+@* Se abre desde el menú de la cabecera de la pantalla; cerrado no pinta nada. *@
+@if (Abierto)
+{
+    <section data-pieza="informe-cumplimiento" aria-label="@Textos["InformeTitulo"]">
         <h2>@Textos["InformeTitulo"]</h2>
         <p class="inbound-secundario">@Textos["InformePoblacion"]</p>
         <p class="inbound-secundario">@Textos["InformeRecuento"]</p>
         <p class="inbound-secundario">@Textos["InformeActualizacion"]</p>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="AlternarAsync">@Textos["InformeOcultar"]</Boton>
         @if (_cargando)
         {
             <EstadoCargando Filas="3" />
@@ -68,12 +68,14 @@
                 </table>
             </div>
         }
-    }
-</section>
+    </section>
+}
 
 @code {
     private InformeCumplimientoInboundDto? _informe;
-    private bool _abierto;
+
+    public bool Abierto { get; private set; }
+
     private bool _cargando;
     private bool _error;
 
@@ -83,10 +85,16 @@
         <td>@recuento.TotalAlDia</td><td>@recuento.TotalNoAlDia</td>
     </text>;
 
-    private async Task AlternarAsync()
+    public async Task AlternarAsync()
     {
-        _abierto = !_abierto;
-        if (_abierto) await CargarAsync();
+        Abierto = !Abierto;
+        if (Abierto && !_cargando)
+        {
+            var carga = CargarAsync();
+            StateHasChanged();
+            await carga;
+        }
+        StateHasChanged();
     }
 
     private async Task CargarAsync()

@@ -293,7 +293,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     // ------------------------------------------------------------ Listado (tarjeta 13)
 
     [Fact]
-    public void El_listado_enseña_la_Empresa_contratista_el_Centro_el_estado_y_las_acciones()
+    public async Task El_listado_enseña_la_Empresa_contratista_el_Centro_el_estado_y_las_acciones()
     {
         Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
 
@@ -303,7 +303,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().Contain("Montajes Moncayo S.L.").And.Contain("B12345674");
         cut.Markup.Should().Contain("Planta Zaragoza Norte");
         cut.Markup.Should().Contain("Activo");
-        cut.Markup.Should().Contain("Dar de alta").And.Contain("Renovar").And.Contain("Editar");
+        cut.Markup.Should().Contain("Dar de alta");
+        await AbrirMenuDeFilaAsync(cut);
+        cut.Markup.Should().Contain("Renovar").And.Contain("Editar");
         cut.Markup.Should().Contain("Pendiente de confirmar", "la franja de estados ofrece los estados de la maqueta");
         cut.Find("a.enlace-nombre-fila").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
     }

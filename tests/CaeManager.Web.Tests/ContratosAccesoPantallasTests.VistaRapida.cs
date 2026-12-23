@@ -450,7 +450,9 @@ public partial class ContratosAccesoPantallasTests
         var lista = ListadoInteractivo(new MediadorDePrueba { Contratos = [Contrato(EstadoContratoAcceso.Finalizado, fin: FinFuturo)] });
         var marco = await MarcoDesdeElListadoAsync(lista);
 
-        await lista.FindAll(desdeLaFila ? "tr[data-contrato] button" : "button").First(b => b.TextContent.Trim() == "Dar de alta")
+        if (desdeLaFila) await AbrirMenuDeFilaAsync(lista);
+        await lista.FindAll(desdeLaFila ? "tr[data-contrato] [role=menuitem]" : "button")
+            .First(b => b.TextContent.Trim() == (desdeLaFila ? "Dar de alta de nuevo" : "Dar de alta"))
             .ClickAsync(new MouseEventArgs());
 
         lista.WaitForAssertion(() => lista.FindAll("[role=dialog]").Should().ContainSingle());

@@ -25,7 +25,7 @@
     <value>Donar d&apos;alta</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Cercar per Empresa contractista, CIF o Centre</value>
+    <value>Empresa contractista, CIF o Centre</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centre</value>
@@ -1637,5 +1637,11 @@
   </data>
   <data name="GrupoVariosFinSuperado" xml:space="preserve">
     <value>{0} amb la fi superada</value>
+  </data>
+  <data name="MasAccionesDelContrato" xml:space="preserve">
+    <value>Més accions del contracte de {0} a {1}</value>
+  </data>
+  <data name="AccionDarDeAltaDeNuevo" xml:space="preserve">
+    <value>Tornar a donar d'alta</value>
   </data>
 </root>
