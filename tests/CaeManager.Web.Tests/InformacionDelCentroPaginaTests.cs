@@ -282,6 +282,21 @@ public class InformacionDelCentroPaginaTests : BunitContext
     }
 
     [Fact]
+    public async Task La_fila_entera_abre_el_detalle_y_solo_lo_pendiente_lleva_pastilla()
+    {
+        _servicio.Documentos = [Documento("Riesgos de la zona de muelles", alDia: true), Documento("Normas de seguridad del Centro", alDia: false)];
+
+        var cut = await CargadaAsync();
+
+        cut.HasComponent<CaeManager.Web.Components.DesignSystem.AtajosListaTeclado>().Should().BeTrue();
+        var filas = cut.FindAll("tbody tr.fila-pulsable");
+        filas[0].QuerySelector("td.col-estado [data-pieza=estado-correcto]").Should().BeNull("lo pendiente pide acción");
+        filas[1].QuerySelector("td.col-estado [data-pieza=estado-correcto]").Should().NotBeNull();
+        await filas[1].QuerySelector(".nombre-abre-vista-rapida")!.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.Find("[data-pieza=detalle-documento] h2").TextContent.Should().Be("Riesgos de la zona de muelles");
+    }
+
+    [Fact]
     public async Task Sin_documentos_publicados_muestra_el_estado_vacio_sin_aviso_de_vista_previa()
     {
         _servicio.Documentos = [];

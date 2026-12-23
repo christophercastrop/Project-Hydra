@@ -108,7 +108,7 @@
             <h2 id="gb-t-historial">@Textos["Historial"]</h2>
             @if (datos.Historial.Count == 0)
             {
-                <div class="gb-mut">@Textos["SinCambios"]</div>
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCambios"]" />
             }
             else
             {
@@ -272,18 +272,21 @@
 
         <section class="gb-sec gb-sec-tabla" aria-labelledby="gb-t-reg" data-pieza="registro">
             <h2 id="gb-t-reg">Registro de cambios</h2>
-            <table class="tabla-datos gb-tabla" aria-label="Registro de cambios de estos ajustes">
-                <thead><tr><th scope="col">Cuándo</th><th scope="col">Quién</th><th scope="col">Cambio</th></tr></thead>
-                <tbody>
-                @foreach (var c in _datos.Registro.OrderByDescending(x => x.CuandoUtc))
-                {
-                    <tr><td class="gb-cifras">@Cuando(c.CuandoUtc)</td><td>@c.Quien</td><td>@c.Cambio</td></tr>
-                }
-                </tbody>
-            </table>
             @if (_datos.Registro.Count == 0)
             {
-                <p class="gb-vacio" data-pieza="registro-vacio">Todavía no se ha cambiado ningún ajuste.</p>
+                <div data-pieza="registro-vacio"><EstadoVacio NombreIcono="vacio" Titulo="@Textos["RegistroVacio"]" /></div>
+            }
+            else
+            {
+                <table class="tabla-datos gb-tabla" aria-label="Registro de cambios de estos ajustes">
+                    <thead><tr><th scope="col">Cuándo</th><th scope="col">Quién</th><th scope="col">Cambio</th></tr></thead>
+                    <tbody>
+                    @foreach (var c in _datos.Registro.OrderByDescending(x => x.CuandoUtc))
+                    {
+                        <tr><td class="gb-cifras">@Cuando(c.CuandoUtc)</td><td>@c.Quien</td><td>@c.Cambio</td></tr>
+                    }
+                    </tbody>
+                </table>
             }
         </section>
 

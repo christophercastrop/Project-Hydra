@@ -75,7 +75,15 @@
             }
         </section>
 
-        <div class="ra-tarjeta">
+        @if (_datos.Reglas.Count == 0)
+        {
+            <div data-pieza="sin-reglas"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinReglas"]" /></div>
+        }
+        else
+        {
+        <TarjetaListado>
+            <Contenido>
+            <div class="ra-desplazable">
             <table class="tabla-datos ra-tabla" aria-label="@T["Titulo"]">
                 <thead><tr>
                     <th scope="col">@T["Regla"]</th><th scope="col">@T["Destino"]</th><th scope="col">@T["Cuando"]</th><th scope="col">@T["Canal"]</th>
@@ -90,7 +98,7 @@
                     var bloqueada = r.SoloLectura || _guardando || _conflicto;
                     var sinCaducidades = a.Disparador == DisparadorAvisoInbound.Vencimiento && !_datos.DocumentoCaducadoActivo;
                     var estadoFila = !r.Activa ? T["Pausada"] : sinCaducidades ? T["SinAvisos"] : T["Activa"];
-                    <tr @key="claves.De(r.Referencia)" class="@(r.Activa ? null : "ra-pausada")" data-regla="@r.Referencia.Id">
+                    <tr @key="claves.De(r.Referencia)" class="@(ClaseFila(r))" data-regla="@r.Referencia.Id">
                         <td>
                             <span class="ra-nombre" title="@nombre">@nombre</span>
                             <div class="inbound-secundario">@T[a.Disparador.ToString()]</div>
@@ -115,28 +123,28 @@
                                 <div class="inbound-secundario">@T["SoloLectura"]</div>
                             }
                         </td>
-                        <td>
+                        <td class="col-estado">
                             @* Quien no puede escribir ve el estado como texto, no un interruptor que fallaría al pulsarlo. *@
                             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
                                 <Authorized>
                                     <button type="button" class="ra-sw @(sinCaducidades ? "ra-sin-avisos" : null)" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
                                             aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])" disabled="@bloqueada"
                                             @onclick="() => CambiarEstadoAsync(r)">
-                                        <span class="ra-sw-pista"></span>@estadoFila
+                                        <span class="ra-sw-pista"></span>
                                     </button>
                                 </Authorized>
-                                <NotAuthorized>@estadoFila</NotAuthorized>
                             </AuthorizeView>
+                            <EstadoFila Tono="@(r.Activa && sinCaducidades ? TonoBadge.Advertencia : TonoBadge.Neutro)" Correcto="@(r.Activa && !sinCaducidades)" Texto="@estadoFila" />
                         </td>
                         <td class="ra-acciones">
                             @if (r.SoloLectura)
                             {
-                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["VerNombre", nombre]" Deshabilitado="@(_guardando || _conflicto)" OnClick="() => Editar(r)">@T["Ver"]</Boton>
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["VerNombre", nombre]" class="nombre-abre-vista-rapida" Deshabilitado="@(_guardando || _conflicto)" OnClick="() => Editar(r)">@T["Ver"]</Boton>
                             }
                             else
                             {
                                 <SoloConEscritura>
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EditarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => Editar(r)">@T["Editar"]</Boton>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EditarNombre", nombre]" class="nombre-abre-vista-rapida" Deshabilitado="@bloqueada" OnClick="() => Editar(r)">@T["Editar"]</Boton>
                                     @if (!a.DeSerie)
                                     {
                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EliminarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => _aEliminar = r">@T["Eliminar"]</Boton>
@@ -148,23 +156,21 @@
                 }
                 </tbody>
             </table>
+            </div>
             @if (Visibles.Count == 0)
             {
-                @if (HayFiltrosActivos && _datos.Reglas.Count != 0)
-                {
-                    <div data-pieza="sin-coincidencias"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinResultados"]" /></div>
-                }
-                else
-                {
-                    <p class="ra-vacio" data-pieza="sin-reglas">@T["SinReglas"]</p>
-                }
+                <div data-pieza="sin-coincidencias"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinResultados"]" /></div>
             }
-        </div>
+            </Contenido>
+        </TarjetaListado>
+        @* La fila entera pulsa Ver o Editar: atajos-lista.js respeta los controles de la fila y la selección de texto. *@
+        <AtajosListaTeclado />
+        }
         <section class="ra-tarjeta ra-historial" aria-label="@T["Historial"]">
             <h2>@T["Historial"]</h2>
             @if (_datos.Historial.Count == 0)
             {
-                <p>@T["SinCambios"]</p>
+                <EstadoVacio NombreIcono="vacio" Titulo="@T["SinCambios"]" />
             }
             @foreach (var cambio in _datos.Historial)
             {
@@ -425,13 +431,21 @@
         return nombre is null ? $"{fecha} · {accion}" : $"{fecha} · {accion} · {nombre}";
     }
 
-    protected override Task OnInitializedAsync()
+    [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
+    private bool _puedeEscribir;
+
+    // Sin nada que pulsar en la fila (quien no escribe, regla editable) no se pinta como pulsable.
+    private string ClaseFila(ReglaAvisoDto r) =>
+        string.Join(' ', new[] { r.Activa ? null : "ra-pausada", r.SoloLectura || _puedeEscribir ? "fila-pulsable" : null }.Where(c => c is not null));
+
+    protected override async Task OnInitializedAsync()
     {
         Logica = new(T);
         _tenantId = Tenant.TenantId;
         if (Tenant is IAvisoSeleccionRetirada seleccion)
             seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
-        return CargarAsync();
+        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
+        await CargarAsync();
     }
 
     private void AlRetirarSeleccion(Guid tenantId)
