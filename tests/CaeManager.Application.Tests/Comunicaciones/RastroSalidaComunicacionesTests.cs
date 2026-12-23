@@ -43,7 +43,8 @@ public class RastroSalidaComunicacionesTests
         var (conexiones, acceso) = Dependencias();
         return new EnviarMensajeNuevoCommandHandler(
             conexiones, _conversaciones, new ComunicacionesQueryContextFalso(), new AlcanceDatosServiceFalso(), new CaeManager.Application.Common.InvalidadorAlcanceInerte(), MemoriasDePrueba.Crear(), _graph, acceso,
-            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), registro);
+            new FileStorageServiceFalso(), new ResolucionParticipanteConversacionServiceFalso(), new UnitOfWorkFalso(), registro,
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new TransaccionDeComandoFalsa());
     }
 
     private ResponderConversacionCommandHandler HandlerRespuesta(
@@ -53,7 +54,7 @@ public class RastroSalidaComunicacionesTests
         return new ResponderConversacionCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), conexiones, new AlcanceDatosServiceFalso(), _graph, acceso, new FileStorageServiceFalso(),
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = remitenteSimulado }),
-            unitOfWork ?? new UnitOfWorkFalso(), NullLogger<ResponderConversacionCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
+            unitOfWork ?? new UnitOfWorkFalso(), NullLogger<ResponderConversacionCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
     }
 
     private Conversacion ConversacionConEntrante(bool conBuzon = true)
@@ -209,7 +210,7 @@ public class RastroSalidaComunicacionesTests
         lineas.Agregar(new LineaWhatsApp(_conexion.Id, "111222333", "waba", "+34900000000", "token", ModoAsignacionLinea.GestorFijo, Guid.NewGuid()));
         var handler = new ResponderConversacionWhatsAppCommandHandler(
             _conversaciones, new ComunicacionesQueryContextFalso(), conexiones, lineas, new AlcanceDatosServiceFalso(), _whatsApp, unitOfWork ?? new UnitOfWorkFalso(),
-            NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
+            NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance, registro, _descarte, MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
         return (handler, conversacion);
     }
 

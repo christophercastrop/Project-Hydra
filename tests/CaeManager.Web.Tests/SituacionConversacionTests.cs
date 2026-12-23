@@ -24,7 +24,7 @@ public class SituacionConversacionTests : BunitContext
 
     private static ConversacionDetalleDto Detalle(EstadoConversacion estado = EstadoConversacion.Abierta) =>
         new(Guid.NewGuid(), Guid.NewGuid(), "Empresa de prueba", "Acceso", estado,
-            null, null, Recibido, [], [], [], [], EstadoDesdeUtc: Recibido.AddDays(1));
+            null, null, Recibido, [], [], [], [], Guid.NewGuid(), EstadoDesdeUtc: Recibido.AddDays(1));
 
     private static MensajeDetalleDto Mensaje(DireccionMensaje direccion, DateTime fecha) =>
         new(Guid.NewGuid(), direccion, CanalConversacion.Correo, "persona@example.test", "", fecha, [], null, []);

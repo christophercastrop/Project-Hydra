@@ -237,7 +237,7 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
             conversacion.Estado, null, null, conversacion.FechaUltimoMensajeUtc,
             [new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Saliente, CanalConversacion.Correo,
                 conversacion.RemitentePrincipal, "<p>Reclamación de documentos.</p>", conversacion.FechaUltimoMensajeUtc, [], null, [])],
-            [], [], []);
+            [], [], [], Guid.NewGuid());
 
     // ---------------------------------------------------------------- arnés
 
@@ -443,6 +443,46 @@ public class HistorialReclamacionesEnComunicacionesTests : BunitContext
         toast.Mensaje.Should().Be("Reclamación enviada a Contacto Refri.");
         toast.Tono.Should().Be(TonoToast.Exito);
         toast.TextoAccion.Should().BeNull("el correo ya ha salido: no hay «Deshacer»");
+    }
+
+    /// <summary>
+    /// La reclamación quedó guardada, pero se perdió la respuesta y no se pudo comprobar: con la lista anterior al envío en
+    /// pantalla parecería que no consta y se mandaría otra vez. Se vuelve a pedir desde la primera página, que es donde sale la más
+    /// reciente, y el aviso sigue a la vista aunque esa carga falle.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_no_se_sabe_si_quedo_registrada_el_historial_se_recarga_y_el_aviso_no_se_pierde(bool fallaLaRecarga)
+    {
+        var enviada = false;
+        var mediador = new MediadorDePrueba
+        {
+            Historial = q => enviada && fallaLaRecarga
+                ? throw new InvalidOperationException("fallo de prueba")
+                : new ResultadoPaginado<ReclamacionEnviadaDto>(
+                    [ReclamacionEnviada(enviada && q.Pagina == 1 ? "Recién registrada SL" : "Anterior SL")], 40, q.Pagina, q.TamanoPagina),
+            AlEnviar = _ =>
+            {
+                enviada = true;
+                return Result.Fallo<EnvioReclamacionResultado>(Error.Crear(
+                    RegistroEnvioReclamacionService.CodigoRegistroFallido, "No hemos podido comprobar si quedó registrada."));
+            }
+        };
+        var (cut, _, _) = Renderizar(mediador);
+        await cut.InvokeAsync(() => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+        mediador.Enviadas.OfType<ObtenerReclamacionesEnviadasQuery>().Last().Pagina.Should().Be(2, "control: se reenvía desde otra página");
+
+        await BotonPorTexto(cut, "Reclamar de nuevo").ClickAsync(new MouseEventArgs());
+        await BotonPorTexto(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
+
+        if (fallaLaRecarga)
+            cut.Find(".estado-vacio h3").TextContent.Should().Be("No se ha podido cargar el historial.");
+        else
+            cut.Markup.Should().Contain("Recién registrada SL").And.NotContain("Anterior SL");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Should().Match<ToastMensaje>(
+            t => t.Tono == TonoToast.Error && t.Mensaje == "No hemos podido comprobar si quedó registrada.");
+        mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle();
     }
 
     [Fact]

@@ -318,7 +318,6 @@ src/CaeManager.Application/Subcontratas/Queries/ObtenerSubcontratasParaSelector/
 # Relación Empresarial vigente; no introduce una entidad ni cambia propiedad o autorización.
 src/CaeManager.Application/Subcontratas/Queries/ObtenerSubcontratas/ObtenerSubcontratasQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Subcontratas/Queries/ObtenerSupervisionSubcontrata/ObtenerSupervisionSubcontrataQuery.cs :: ClienteId = 3
-src/CaeManager.Application/Telemetria/Commands/RegistrarTramoGestion/RegistrarTramoGestionCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Tenants/Commands/AbrirAccesoSoporte/AbrirAccesoSoporteCommand.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/Commands/CerrarAccesoSoporte/CerrarAccesoSoporteCommand.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/Commands/CrearAsignacionOperadorDelegado/CrearAsignacionOperadorDelegadoCommand.cs :: TenantClienteId = 3
@@ -465,6 +464,7 @@ src/CaeManager.Infrastructure/Persistence/Repositories/CentroRepository.cs :: cl
 src/CaeManager.Infrastructure/Persistence/Repositories/ConexionIntegracionRepository.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Persistence/Repositories/ConfiguracionIaDocumentoClienteRepository.cs :: ClienteId = 3
 src/CaeManager.Infrastructure/Persistence/Repositories/ConfiguracionIaDocumentoClienteRepository.cs :: clienteId = 6
+src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.BloqueoDelTitular.cs :: ClienteId = 2
 src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.cs :: ClienteId = 2
 src/CaeManager.Infrastructure/Persistence/Repositories/ConversacionRepository.cs :: clienteId = 2
 src/CaeManager.Infrastructure/Persistence/Repositories/DelegacionTenantRepository.cs :: TenantClienteId = 1
@@ -549,7 +549,7 @@ src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: _clienteIdFiltro = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: ClienteId = 8
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: _clienteIdFiltro = 6
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: clienteId = 4
+src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: clienteId = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Macros.razor :: ClienteId = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Macros.razor :: _clienteIdFormulario = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Macros.razor.cs :: ClienteId = 8

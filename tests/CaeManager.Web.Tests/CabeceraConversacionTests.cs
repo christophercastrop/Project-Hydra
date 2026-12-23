@@ -34,7 +34,7 @@ public class CabeceraConversacionTests : BunitContext
         CanalConversacion canal = CanalConversacion.Correo, PrioridadConversacion prioridad = PrioridadConversacion.Normal,
         long ticket = 0, bool informativa = false) =>
         new(Guid.NewGuid(), clienteId, razonSocial, "Rechazo del portal", estado, null, null, DateTime.UtcNow,
-            [], [], [], [], canal, null, null, null, informativa, null, prioridad, ticket);
+            [], [], [], [], Guid.NewGuid(), canal, null, null, null, informativa, null, prioridad, ticket);
 
     private IRenderedComponent<CabeceraConversacion> Render(
         ConversacionDetalleDto? detalle = null, bool conAcciones = true, Action<ComponentParameterCollectionBuilder<CabeceraConversacion>>? mas = null) =>
@@ -145,19 +145,41 @@ public class CabeceraConversacionTests : BunitContext
     [Fact]
     public async Task Asignar_Cliente_empresarial_se_habilita_con_una_eleccion_y_avisa_a_la_pagina()
     {
-        var asignado = 0;
-        var cut = Render(Detalle(null, razonSocial: null), mas: ps => ps
+        var pulsaciones = 0;
+        var pintado = Detalle(null, razonSocial: null);
+        var cut = Render(pintado, mas: ps => ps
             .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")])
-            .Add(p => p.ClienteTriage, ClienteId.ToString())
-            .Add(p => p.OnAsignarCliente, Llamada(() => asignado++)));
+            .Add(p => p.ClienteTriage, new EleccionClienteEmpresarial(pintado.Id, pintado.Version, ClienteId).Valor)
+            .Add(p => p.OnAsignarCliente, EventCallback.Factory.Create(this, () => pulsaciones++)));
 
         await cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim() == "Asignar").ClickAsync(new());
 
-        asignado.Should().Be(1);
+        pulsaciones.Should().Be(1);
     }
 
     [Fact]
-    public async Task Elegir_un_Cliente_empresarial_entrega_su_Id_a_la_pagina_y_habilita_Asignar_solo_con_eleccion()
+    public void Cada_opcion_de_Cliente_empresarial_lleva_la_version_del_detalle_pintado()
+    {
+        var pintado = Detalle(null, razonSocial: null) with { Version = Guid.NewGuid() };
+        var cut = Render(pintado, mas: ps => ps
+            .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")]));
+
+        cut.FindAll(".bandeja-centro-acciones select")[0].QuerySelectorAll("option")
+            .Select(o => EleccionClienteEmpresarial.Leer(o.GetAttribute("value")))
+            .Should().Equal(null, new EleccionClienteEmpresarial(pintado.Id, pintado.Version, ClienteId));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("5b1c2d4e-0000-4000-8000-000000000001")]
+    [InlineData("5b1c2d4e-0000-4000-8000-000000000001:5b1c2d4e-0000-4000-8000-000000000001")]
+    [InlineData("::5b1c2d4e-0000-4000-8000-000000000001")]
+    public void Un_valor_al_que_le_falta_una_parte_no_es_una_eleccion(string? valor) =>
+        EleccionClienteEmpresarial.Leer(valor).Should().BeNull();
+
+    [Fact]
+    public async Task Elegir_un_Cliente_empresarial_entrega_el_valor_de_la_opcion_a_la_pagina_y_habilita_Asignar_solo_con_eleccion()
     {
         string? elegido = null;
         var sinEleccion = Render(Detalle(null, razonSocial: null), mas: ps => ps
@@ -184,6 +206,7 @@ public class CabeceraConversacionTests : BunitContext
             .Add(p => p.AsignandoCliente, true));
 
         cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim().StartsWith("Asignar")).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll(".bandeja-centro-acciones select")[0].HasAttribute("disabled").Should().BeTrue("elegir otro mientras se envía no cambia lo enviado");
     }
 
     [Fact]

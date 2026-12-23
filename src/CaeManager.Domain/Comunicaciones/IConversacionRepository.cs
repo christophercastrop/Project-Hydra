@@ -48,11 +48,38 @@ public interface IConversacionRepository
     void ExigirMismaVersionAlGuardar(Conversacion conversacion);
 
     /// <summary>
+    /// Como <see cref="ExigirMismaVersionAlGuardar"/>, y además el guardado renueva siempre la <c>Version</c>, aunque de su fila no
+    /// cambie nada más: quien la cargó antes choca también al guardarla después. Para añadir algo que una reasignación decidida
+    /// sin conocerlo se llevaría a otra cartera.
+    /// </summary>
+    void RenovarVersionAlGuardar(Conversacion conversacion);
+
+    /// <summary>
     /// El guardado siguiente inserta lo que se haya añadido a la conversación (sus mensajes) y no escribe su fila ni compara su
     /// versión: lo que otra persona haya guardado en ella se conserva, y los cambios de esta copia en sus propios datos se
-    /// pierden. Solo para dejar constancia de un mensaje que ya ha salido cuando los guardados que sí comparan chocan una y otra vez.
+    /// pierden, también la versión que renovó <see cref="Conversacion.AgregarMensaje"/>. Por eso se bloquea antes
+    /// (<see cref="BloquearSiConservaTitularAsync"/> o <see cref="BloquearYRenovarVersionAsync"/>), que la renueva en la base:
+    /// sin ello, quien la tenga cargada no chocaría. Solo para dejar constancia de un mensaje que ya ha salido cuando los
+    /// guardados que sí comparan chocan una y otra vez.
     /// </summary>
     void GuardarSoloLoAnadido(Conversacion conversacion);
+
+    /// <summary>
+    /// Bloquea la fila de la conversación hasta que termine la transacción en curso, solo si en la base sigue abierta y con el
+    /// titular (Cliente empresarial y Empresa) de esta copia. False si no: no la bloquea y no se debe escribir en ella sin
+    /// volver a leerla. Hasta entonces nadie más puede reasignarla ni cerrarla. Solo renueva su <c>Version</c>, en la base y en
+    /// esta copia: lo que esperaba el bloqueo, y todo lo que se cargó antes, choca al guardarse en vez de llevarse a otra cartera
+    /// lo que se añada. Si la transacción se deshace, la versión vuelve a ser la de antes y esta copia deja de valer.
+    /// Para añadir un mensaje sin comparar la versión (<see cref="GuardarSoloLoAnadido"/>). Exige una transacción abierta.
+    /// </summary>
+    Task<bool> BloquearSiConservaTitularAsync(Conversacion conversacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Como <see cref="BloquearSiConservaTitularAsync"/>, sea de quien sea y aunque esté cerrada: para un mensaje que ya ha salido
+    /// de esa misma conversación. False si no se ve desde este contexto. Se lee después: la copia que ya estuviera cargada no
+    /// recibe la versión nueva. Exige una transacción abierta.
+    /// </summary>
+    Task<bool> BloquearYRenovarVersionAsync(Guid conversacionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Adelanta la fecha del último mensaje si la guardada es anterior, en el acto y sin esperar a ningún guardado. De la
@@ -132,8 +159,8 @@ public interface IConversacionRepository
 /// </summary>
 /// <param name="Absorbida">
 /// Se vinculó a otra conversación, que se quedó con sus mensajes, y desde entonces no le ha escrito nadie: lo que se enviara
-/// desde ella no se vería en la de destino. No sale de la versión ni del estado, porque vincular una conversación que ya
-/// estaba Cerrada no la modifica, y una Cerrada que no se vinculó no es una absorbida.
+/// desde ella no se vería en la de destino. No sale de la versión ni del estado: la versión cambia al vincularla, pero también
+/// con cualquier otra escritura, y una Cerrada que no se vinculó no es una absorbida.
 /// </param>
 public sealed record AnclaGuardadaConversacion(
     Guid? ClienteEmpresarialId, Guid? EmpresaId, Guid? ConexionIntegracionId, Guid Version,

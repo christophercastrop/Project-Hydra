@@ -13,6 +13,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Comunicaciones;
@@ -129,7 +130,8 @@ public class PedirPrioridadValidacionCommandTests : IAsyncLifetime
         var handler = new PedirPrioridadValidacionCommandHandler(
             contexto, contexto, new SolicitudPrioridadDocumentoRepository(contexto),
             new AlcanceDatosServiceFalso(centroIds: [_centroAjenoId]),
-            new CurrentUserServiceFalso(_usuarioId), new MediatorDeUnSoloComandoFalso(Result.Exito(Guid.NewGuid())), contexto);
+            new CurrentUserServiceFalso(_usuarioId), new MediatorDeUnSoloComandoFalso(Result.Exito(Guid.NewGuid())), contexto, contexto,
+            NullLogger<PedirPrioridadValidacionCommandHandler>.Instance);
 
         var resultado = await handler.Handle(
             new PedirPrioridadValidacionCommand(_centroId, ["prl@centro.com"], "Asunto", "<p>Cuerpo</p>"), CancellationToken.None);
@@ -140,7 +142,7 @@ public class PedirPrioridadValidacionCommandTests : IAsyncLifetime
 
     private PedirPrioridadValidacionCommandHandler CrearHandler(CaeManagerDbContext contexto, IMediator mediator) =>
         new(contexto, contexto, new SolicitudPrioridadDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(_usuarioId), mediator, contexto);
+            new CurrentUserServiceFalso(_usuarioId), mediator, contexto, contexto, NullLogger<PedirPrioridadValidacionCommandHandler>.Instance);
 
     private CaeManagerDbContext CrearContexto()
     {

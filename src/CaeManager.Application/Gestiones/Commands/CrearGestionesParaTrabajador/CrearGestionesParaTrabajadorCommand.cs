@@ -87,15 +87,17 @@ public class CrearGestionesParaTrabajadorCommandHandler(
         // Gestión de esta cartera no puede quedar atada a un hilo de otra. Fuera de alcance, o si no
         // existe, la Gestión nace sin origen.
         var hiloDeOrigenId = await HiloDelMensajeAsync(request.MensajeOrigenId, cancellationToken);
-        var hiloDeOrigen = await CargarHiloAsync(hiloDeOrigenId, cancellationToken);
+        var hiloDeOrigen = await CargarHiloAsync(hiloDeOrigenId, request.MensajeOrigenId, cancellationToken);
         if (hiloDeOrigen.EsFallido)
             return Result.Fallo<ResultadoCrearGestionesDto>(hiloDeOrigen.Error);
 
         // El hilo del ítem sugerido se carga también antes de agregar nada: con cambios pendientes no se puede releer. Si es el
         // mismo, no se carga otra vez: releerlo suelta la instancia anterior, y su versión ya no se podría exigir.
-        var hiloDelItemId = await HiloDelMensajeAsync(
-            await MensajeDelDetalleAsync(request.DetalleSugerenciaGestionCorreoId, cancellationToken), cancellationToken);
-        var hiloDelItem = hiloDelItemId == hiloDeOrigenId ? hiloDeOrigen : await CargarHiloAsync(hiloDelItemId, cancellationToken);
+        var mensajeDelItemId = await MensajeDelDetalleAsync(request.DetalleSugerenciaGestionCorreoId, cancellationToken);
+        var hiloDelItemId = await HiloDelMensajeAsync(mensajeDelItemId, cancellationToken);
+        var hiloDelItem = hiloDelItemId == hiloDeOrigenId
+            ? SiConservaElMensaje(hiloDeOrigen, mensajeDelItemId)
+            : await CargarHiloAsync(hiloDelItemId, mensajeDelItemId, cancellationToken);
         if (hiloDelItem.EsFallido)
             return Result.Fallo<ResultadoCrearGestionesDto>(hiloDelItem.Error);
 
@@ -159,13 +161,27 @@ public class CrearGestionesParaTrabajadorCommandHandler(
             .Select(m => (Guid?)m.ConversacionId)
             .FirstOrDefaultAsync(cancellationToken);
 
-    /// <summary>La Conversación con lo guardado; <c>null</c> si no hay, no existe o no está al alcance.</summary>
-    private async Task<Result<Conversacion?>> CargarHiloAsync(Guid? conversacionId, CancellationToken cancellationToken)
+    /// <summary>El hilo ya cargado para el mensaje de origen, comprobando que también conserva el del ítem.</summary>
+    private static Result<Conversacion?> SiConservaElMensaje(Result<Conversacion?> hilo, Guid? mensajeId)
     {
-        if (conversacionId is not { } id)
+        if (hilo.Valor is not { } conversacion || mensajeId is not { } id)
+            return hilo;
+
+        var comprobado = conversacion.SiConservaElMensaje(id);
+        return comprobado.EsExitoso ? hilo : Result.Fallo<Conversacion?>(comprobado.Error);
+    }
+
+    /// <summary>
+    /// La Conversación del mensaje con lo guardado; <c>null</c> si no hay, no existe o no está al alcance, y el conflicto de
+    /// concurrencia si el mensaje ya no está en ella.
+    /// </summary>
+    private async Task<Result<Conversacion?>> CargarHiloAsync(
+        Guid? conversacionId, Guid? mensajeId, CancellationToken cancellationToken)
+    {
+        if (conversacionId is not { } id || mensajeId is not { } mensaje)
             return Result.Exito<Conversacion?>(null);
 
-        var carga = await alcanceDatos.CargarActualAsync(conversaciones, id, FueraDeAlcance, cancellationToken);
+        var carga = await alcanceDatos.CargarActualDelMensajeAsync(conversaciones, id, mensaje, FueraDeAlcance, cancellationToken);
         if (carga.EsExitoso)
             return Result.Exito<Conversacion?>(carga.Valor);
         return carga.Error.Equals(FueraDeAlcance)

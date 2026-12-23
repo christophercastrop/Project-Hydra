@@ -74,7 +74,8 @@ public class CrearVisitaCommandTests : IAsyncLifetime
             contexto, contexto, contexto,
             new SugerenciaVisitaCorreoRepository(contexto), contexto,
             new PaqueteDocumentalDeMentira(), new EvaluadorExpedienteDeMentira(), new CurrentUserServiceFalso(), publicador, contexto,
-            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso());
+            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso(),
+            new ConversacionRepository(contexto), contexto);
 
         var comando = new CrearVisitaCommand(
             centro.Id, DiaDeNegocio.Hoy().AddDays(1), DiaDeNegocio.Hoy().AddDays(1),
@@ -125,7 +126,8 @@ public class CrearVisitaCommandTests : IAsyncLifetime
             contexto, contexto, contexto,
             new SugerenciaVisitaCorreoRepository(contexto), contexto,
             new PaqueteDocumentalDeMentira(), new EvaluadorExpedienteDeMentira(), new CurrentUserServiceFalso(), publicador, contexto,
-            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso());
+            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso(),
+            new ConversacionRepository(contexto), contexto);
 
         var comando = new CrearVisitaCommand(
             centro.Id, DiaDeNegocio.Hoy().AddDays(1), DiaDeNegocio.Hoy().AddDays(1),
@@ -203,7 +205,8 @@ public class CrearVisitaCommandTests : IAsyncLifetime
             contexto, contexto, contexto,
             new SugerenciaVisitaCorreoRepository(contexto), contexto,
             new PaqueteDocumentalDeMentira(), new EvaluadorExpedienteDeMentira(), new CurrentUserServiceFalso(), new PublicadorDeMentira(), contexto,
-            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso());
+            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso(),
+            new ConversacionRepository(contexto), contexto);
 
         var resultado = await handler.Handle(new CrearVisitaCommand(
             centro.Id, DiaDeNegocio.Hoy().AddDays(1), DiaDeNegocio.Hoy().AddDays(1),
@@ -237,7 +240,8 @@ public class CrearVisitaCommandTests : IAsyncLifetime
             contexto, contexto, contexto,
             new SugerenciaVisitaCorreoRepository(contexto), contexto,
             new PaqueteDocumentalDeMentira(), new EvaluadorExpedienteDeMentira(), new CurrentUserServiceFalso(), publicador, contexto,
-            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso());
+            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso(),
+            new ConversacionRepository(contexto), contexto);
 
         var comando = new CrearVisitaCommand(
             centro.Id, DiaDeNegocio.Hoy().AddDays(1), DiaDeNegocio.Hoy().AddDays(1),
@@ -277,7 +281,8 @@ public class CrearVisitaCommandTests : IAsyncLifetime
             contexto, contexto, contexto,
             new SugerenciaVisitaCorreoRepository(contexto), contexto,
             new PaqueteDocumentalDeMentira(), new EvaluadorExpedienteDeMentira(), new CurrentUserServiceFalso(), new PublicadorDeMentira(), contexto,
-            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso());
+            NullLogger<CrearVisitaCommandHandler>.Instance, new AlcanceDatosServiceFalso(),
+            new ConversacionRepository(contexto), contexto);
 
         var resultado = await handler.Handle(new CrearVisitaCommand(
             centro.Id, DiaDeNegocio.Hoy().AddDays(1), DiaDeNegocio.Hoy().AddDays(1), [trabajador.Id], Notas: null), CancellationToken.None);

@@ -455,8 +455,9 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Si el envío falla, el diálogo sigue abierto para reintentar o cancelar,
-    /// y el lote no se recarga: nada cambió.
+    /// Si el envío falla, el diálogo sigue abierto y el lote no se recarga. Que falle
+    /// no significa que nada cambiara: el correo pudo salir a una parte o a todos sin
+    /// que la reclamación quedara registrada, y es el aviso el que dice si se puede repetir.
     /// </summary>
     private async Task ConfirmarEnvioAsync()
     {

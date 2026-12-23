@@ -70,6 +70,7 @@ public class MigrarConversacionACorreoCommandHandler(
     IActorAuditoria actorAuditoria,
     ITenantActual tenantActual,
     IDescarteCambiosPendientes descarteCambios,
+    ITransaccionDeComando transaccion,
     ILogger<MigrarConversacionACorreoCommandHandler>? logger = null)
     : IRequestHandler<MigrarConversacionACorreoCommand, Result>
 {
@@ -184,7 +185,7 @@ public class MigrarConversacionACorreoCommandHandler(
                     mensajeId: intento.MensajeId);
                 OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
                 destino.AgregarParticipante(request.EmailDestino, RolParticipante.Para, tipoOrigen, entidadRelacionadaId);
-            });
+            }, transaccion);
         return Result.Exito();
     }
 

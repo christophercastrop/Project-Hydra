@@ -53,7 +53,7 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
 
     public DateTime IniciadoEnUtc { get; private set; }
 
-    /// <summary>Hilo creado al enviar por el buzón conectado. Con él, el correo ya salió y no se vuelve a mandar.</summary>
+    /// <summary>Hilo creado al enviar por el buzón conectado. Con él, el correo ya salió y no se vuelve a mandar. <see cref="Guid.Empty"/> si salió pero su conversación no consta.</summary>
     public Guid? ConversacionId { get; private set; }
 
     /// <summary>La reclamación registrada. Con valor, el envío está completo y no se reutiliza nunca.</summary>

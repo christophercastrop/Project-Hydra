@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Integraciones;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Integraciones;
@@ -18,18 +19,27 @@ namespace CaeManager.Application.Integraciones;
 /// </para>
 ///
 /// <para>
+/// El acuse que ya salió lo registra <see cref="RegistroAcuseEnviado"/>, que ante un choque relee la conversación y repite
+/// el registro, nunca el envío. Tanto ese registro como un fallo de aquí pueden soltar todo el contexto, y con él las
+/// conversaciones y conexiones de los acuses siguientes: uno suyo saldría sin quedar registrado. Por eso desde el segundo
+/// cada acuse vuelve a cargar las suyas, en el mismo Tenant propietario. El que no se puede recargar no sale. Solo se
+/// abandona el resto del lote si no se puede soltar lo que dejó a medias uno que falló.
+/// </para>
+///
+/// <para>
 /// Nada de lo que falle aquí vuelve a la ingesta, ya confirmada. Los registros llevan solo Ids, el código del error
 /// y el tipo de la excepción, nunca su mensaje: no es seguro que no repita una dirección.
 /// </para>
 /// </summary>
 public class AcuseAutomaticoBuzonService(
     IConversacionRepository conversacionRepositorio,
-    Domain.Integraciones.IConexionIntegracionRepository conexionRepositorio,
+    IConexionIntegracionRepository conexionRepositorio,
     IMicrosoft365GraphClient graphClient,
     AccesoGraphService accesoGraph,
     IRegistroExportacionService registroSalida,
     IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios,
+    IActorAuditoria actorAuditoria,
+    RegistroAcuseEnviado registroAcuse,
     ILogger<AcuseAutomaticoBuzonService> logger)
 {
     /// <summary>
@@ -40,11 +50,22 @@ public class AcuseAutomaticoBuzonService(
 
     public async Task EnviarAsync(IReadOnlyList<AcusePendiente> pendientes, CancellationToken cancellationToken)
     {
-        foreach (var acuse in pendientes)
+        for (var i = 0; i < pendientes.Count; i++)
         {
+            var acuse = pendientes[i];
             try
             {
-                await EnviarUnoAsync(acuse, cancellationToken);
+                // La instancia que cargó la ingesta solo vale para el primero: ver el comentario de la clase.
+                var vigente = i == 0 ? acuse : await RecargarAsync(acuse, cancellationToken);
+                if (vigente is null)
+                {
+                    logger.LogWarning(
+                        "La conversación {ConversacionId} no lleva acuse: al releerla, ella o su conexión ya no lo admiten.",
+                        acuse.Conversacion.Id);
+                    continue;
+                }
+
+                await EnviarUnoAsync(vigente, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -57,16 +78,43 @@ public class AcuseAutomaticoBuzonService(
                     "Falló el acuse de la conversación {ConversacionId} ({TipoExcepcion}): si ya había salido, queda sin registrar.",
                     acuse.Conversacion.Id, ex.GetType().Name);
 
-                // Descartar suelta también las conversaciones del resto del lote: un acuse suyo saldría sin quedar registrado.
-                descarteCambios.DescartarCambiosPendientes();
-                return;
+                // Lo que quedara a medias saldría en el guardado del acuse siguiente. Si no se puede soltar, el contexto no
+                // sirve para nada más: un acuse del resto del lote saldría sin quedar registrado.
+                if (!registroAcuse.SoltarPendiente())
+                {
+                    logger.LogError(
+                        "Quedan sin enviar {Acuses} acuses del lote: no se pudo soltar lo pendiente del anterior.", pendientes.Count - i - 1);
+                    return;
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// El mismo acuse con la conversación y la conexión que hay guardadas; <c>null</c> si alguna ya no existe en el Tenant
+    /// propietario del acuse, si la conversación ya no es de ese buzón o si el buzón ya no envía acuses. El resto de puertas
+    /// son las de todos los acuses, en <see cref="EnviarUnoAsync"/>.
+    /// </summary>
+    private async Task<AcusePendiente?> RecargarAsync(AcusePendiente acuse, CancellationToken cancellationToken)
+    {
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(acuse.Conexion.Id, cancellationToken);
+        if (conexion is null || conexion.TenantId != acuse.Conexion.TenantId || !ReglaAcuseBuzon.LoEnviaElBuzon(conexion))
+            return null;
+
+        var conversacion = await conversacionRepositorio.ObtenerActualPorIdAsync(acuse.Conversacion.Id, cancellationToken);
+        return conversacion is not null
+            && conversacion.TenantId == conexion.TenantId
+            && conversacion.ConexionIntegracionId == conexion.Id
+            ? acuse with { Conexion = conexion, Conversacion = conversacion }
+            : null;
     }
 
     private async Task EnviarUnoAsync(AcusePendiente acuse, CancellationToken cancellationToken)
     {
         var (conexion, conversacion, mensajeExternoId, destinatario) = acuse;
+
+        // Antes de enviar nada: el registro del acuse exige que siga siendo la misma.
+        var autorizadoPor = await actorAuditoria.ObtenerAsync();
 
         // La ingesta solo deja acuses de una conexión verificada, pero la verificación puede caducar entre medias.
         if (!conexion.OperativaVerificada(DateTime.UtcNow))
@@ -100,8 +148,9 @@ public class AcuseAutomaticoBuzonService(
             return;
         }
 
-        // Antes de enviar: el token puede haberse renovado, Graph invalida el refresh token anterior, y una excepción del
-        // envío descarta todo lo pendiente. Sin el token de parada, por lo mismo: la renovación ya ocurrió.
+        // Antes de enviar: el token puede haberse renovado, el refresh token nuevo tiene que sustituir al anterior (Microsoft
+        // no lo revoca al usarlo, pero caduca), y una excepción del envío descarta todo lo pendiente. Sin el token de parada,
+        // por lo mismo: la renovación ya ocurrió.
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
         // Puerta justo antes de enviar: la conexión del acuse es la instancia que cargó la ingesta. Si entre medias
@@ -125,11 +174,7 @@ public class AcuseAutomaticoBuzonService(
             return;
         }
 
-        // Automático: no cuenta como respuesta de una persona ni para el plazo ni para la respuesta sugerida.
-        conversacion.AgregarMensaje(
-            DireccionMensaje.Saliente, conversacion.Canal, conexion.BuzonEmail, PlantillaAcuseBuzon.CuerpoHtml, esAutomatico: true);
-
-        // Sin el token de parada porque el correo ya salió y este registro es el que lo muestra en la conversación.
-        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        // El correo ya salió: el registro no atiende al token de parada.
+        await registroAcuse.RegistrarAsync(conversacion, conexion.BuzonEmail, PlantillaAcuseBuzon.CuerpoHtml, autorizadoPor);
     }
 }

@@ -89,19 +89,15 @@ public class GenerarRespuestaSugeridaCommandHandler(
         if (conversacion.Estado is EstadoConversacion.Resuelta or EstadoConversacion.Cerrada)
             return Result.Fallo<Guid>(NoProcede);
 
-        // Copiados ahora: la instancia se relee al guardar. El texto se prepara para este Cliente empresarial, Empresa y canal.
+        // Copiados ahora: la instancia se relee al guardar. El texto se prepara para este Cliente empresarial, Empresa, canal y
+        // destinatario.
         var preparadaPara = (conversacion.Anclas(), conversacion.Canal);
+        var destinatario = DestinatarioDelCorreo(conversacion);
 
         // Antes de elegir el último: un mensaje que entre entre las dos lecturas hace que el recuento no cuadre al guardar.
         var mensajesAlEmpezar = await ContarMensajesAsync(conversacion.Id, cancellationToken);
 
-        // Con la misma fecha, que Graph da al segundo, gana la salida: el hilo puede estar ya contestado.
-        var ultimoMensaje = await comunicaciones.Mensajes
-            .Where(m => m.ConversacionId == conversacion.Id && !m.EsAutomatico)
-            .OrderByDescending(m => m.FechaUtc)
-            .ThenBy(m => m.Direccion == DireccionMensaje.Entrante)
-            .ThenByDescending(m => m.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var ultimoMensaje = await DelUltimoAlPrimero(conversacion.Id).FirstOrDefaultAsync(cancellationToken);
         if (ultimoMensaje is null || ultimoMensaje.Direccion != DireccionMensaje.Entrante)
             return Result.Fallo<Guid>(NoProcede);
 
@@ -135,11 +131,13 @@ public class GenerarRespuestaSugeridaCommandHandler(
                 var alGuardar = await alcanceDatos.CargarActualAsync(conversaciones, conversacion.Id, NoEncontrada, ct);
                 if (alGuardar.EsFallido)
                     return Result.Fallo(alGuardar.Error);
-                if (!await SigueProcediendoAsync(conversacion.Id, mensajesAlEmpezar, ct))
+                if (!await SigueProcediendoAsync(conversacion.Id, ultimoMensaje.Id, mensajesAlEmpezar, ct))
                     return Result.Fallo(NoProcede);
                 // Reasignada a otro Cliente empresarial de la misma cartera, el acceso sigue, pero el texto es para el anterior.
-                // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado.
-                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara)
+                // Las anclas y no la versión: un mensaje automático también la cambia y no estropea lo redactado, salvo que
+                // llegue de otra dirección: el correo responde al último entrante, automático o no, y saldría hacia ella.
+                if ((alGuardar.Valor.Anclas(), alGuardar.Valor.Canal) != preparadaPara
+                    || !string.Equals(DestinatarioDelCorreo(alGuardar.Valor), destinatario, StringComparison.OrdinalIgnoreCase))
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta conversación"));
 
                 if (await respuestas.ObtenerActivaPorConversacionAsync(conversacion.Id, ct) is { } anterior)
@@ -179,11 +177,18 @@ public class GenerarRespuestaSugeridaCommandHandler(
         }
     }
 
-    // Proyecciones y no la entidad ya cargada: tienen que leer de la base lo que haya ahora. Se cuenta en vez de mirar el
-    // último porque un mensaje nuevo puede empatar en fecha con el de origen. Sin candado a propósito: un mensaje que entra
-    // justo después deja la propuesta igual de atrasada que cualquiera ya guardada, y una propuesta solo se envía si una
-    // persona la revisa.
-    private async Task<bool> SigueProcediendoAsync(Guid conversacionId, int mensajesAlEmpezar, CancellationToken cancellationToken)
+    /// <summary>A quién iría la respuesta, con la misma regla que el envío; en WhatsApp es siempre el contacto del hilo.</summary>
+    private static string? DestinatarioDelCorreo(Conversacion conversacion) =>
+        conversacion.Canal == CanalConversacion.Correo
+            ? UltimoMensajeEntrante.Elegir(conversacion.Mensajes.AsQueryable().AQuienResponderia())?.Remitente
+            : null;
+
+    // Proyecciones y no la entidad ya cargada: tienen que leer de la base lo que haya ahora. Hacen falta las dos comprobaciones.
+    // El recuento no ve que el mensaje de origen se fue a otra conversación al vincularla y que otro ocupa su lugar. El último
+    // no ve un mensaje nuevo que se ordena detrás del de origen: el que llega con retraso, con la fecha de su envío. Sin candado
+    // a propósito: lo que cambie en la conversación desde que se releyó lo frena su versión al guardar.
+    private async Task<bool> SigueProcediendoAsync(
+        Guid conversacionId, Guid mensajeOrigenId, int mensajesAlEmpezar, CancellationToken cancellationToken)
     {
         var estado = await comunicaciones.Conversaciones
             .Where(c => c.Id == conversacionId)
@@ -192,8 +197,20 @@ public class GenerarRespuestaSugeridaCommandHandler(
         if (estado is null or EstadoConversacion.Resuelta or EstadoConversacion.Cerrada)
             return false;
 
-        return await ContarMensajesAsync(conversacionId, cancellationToken) == mensajesAlEmpezar;
+        return await DelUltimoAlPrimero(conversacionId).Select(m => m.Id).FirstOrDefaultAsync(cancellationToken) == mensajeOrigenId
+            && await ContarMensajesAsync(conversacionId, cancellationToken) == mensajesAlEmpezar;
     }
+
+    /// <summary>
+    /// Los mensajes no automáticos de la conversación, el último primero. Con la misma fecha, que Graph da al segundo, gana la
+    /// salida: el hilo puede estar ya contestado.
+    /// </summary>
+    private IQueryable<Mensaje> DelUltimoAlPrimero(Guid conversacionId) =>
+        comunicaciones.Mensajes
+            .Where(m => m.ConversacionId == conversacionId && !m.EsAutomatico)
+            .OrderByDescending(m => m.FechaUtc)
+            .ThenBy(m => m.Direccion == DireccionMensaje.Entrante)
+            .ThenByDescending(m => m.Id);
 
     private Task<int> ContarMensajesAsync(Guid conversacionId, CancellationToken cancellationToken) =>
         comunicaciones.Mensajes.CountAsync(m => m.ConversacionId == conversacionId && !m.EsAutomatico, cancellationToken);

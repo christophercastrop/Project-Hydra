@@ -365,8 +365,8 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
     }
 
     /// <summary>
-    /// Con un entrante de fecha futura, registrar la respuesta no cambia la fila de la conversación, pero compara su versión: el
-    /// primer guardado choca y el siguiente lo registra sobre lo que guardó la otra persona, sin renovar la versión.
+    /// Con un entrante de fecha futura, registrar la respuesta no cambia ningún otro dato de la conversación, pero renueva su
+    /// versión: el primer guardado choca y el siguiente lo registra sobre lo que guardó la otra persona.
     /// </summary>
     [Theory]
     [InlineData(Correo)]
@@ -397,7 +397,7 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
         await using var lectura = CrearContexto(_tenant);
         (await SalientesAsync(lectura)).Should().Be(1);
         (await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId)).EjecutivoAsignadoId.Should().Be(ejecutivo);
-        (await VersionAsync()).Should().Be(alAceptar!.Value, "el registro compara la versión y no la renueva");
+        (await VersionAsync()).Should().NotBe(alAceptar!.Value, "quien decidió sin ver el mensaje registrado no debe poder guardar");
     }
 
     private async Task RenovarDesdeOtroCircuitoAsync(bool caducado = false)

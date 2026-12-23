@@ -94,6 +94,100 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         (await MensajesGuardadosAsync(id)).Should().Be(1, "solo el entrante sembrado");
     }
 
+    /// <summary>
+    /// Dos personas asignan a la vez y el teléfono aún no tiene contacto: con PostgreSQL, a la segunda la para el índice único del
+    /// teléfono antes que la versión. El conflicto solo se responde si cambió su conversación.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_telefono_registrado_a_la_vez_solo_hay_conflicto_si_cambio_esta_conversacion(bool enLaMisma)
+    {
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        var laOtra = enLaMisma ? id : await SembrarAsync(horasDesdeElEntrante: 2);
+        var version = await VersionGuardadaAsync(id);
+        await using var circuito = CrearRuntime();
+        var guardado = new GuardadoTrasOtraPersona(circuito, () => ReasignarDesdeOtroContextoAsync(laOtra));
+
+        var resultado = await new AsignarClienteConversacionCommandHandler(
+                new ConversacionRepository(circuito), new EmpresaRepository(circuito), new ContactoWhatsAppRepository(circuito),
+                new AlcanceDatosServiceFalso(), guardado, circuito, new TransaccionDeComando(circuito))
+            .Handle(new AsignarClienteConversacionCommand(id, _clientePropio, version), CancellationToken.None);
+
+        guardado.Rechazo.Should().BeOfType<DbUpdateException>("lo para el índice, no la versión");
+        resultado.EsExitoso.Should().Be(!enLaMisma);
+        if (enLaMisma) resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        await using var propietario = CrearPropietario();
+        var queda = enLaMisma ? _otroCliente : _clientePropio;
+        (await propietario.Conversaciones.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == id)).ClienteId.Should().Be(queda);
+        (await propietario.ContactosWhatsApp.IgnoreQueryFilters().AsNoTracking().ToListAsync())
+            .Should().ContainSingle(c => c.Telefono == Telefono).Which.ClienteId.Should().Be(queda);
+    }
+
+    /// <summary>
+    /// El mismo choque con la Asignación de Cartera leída de la base. Si se revoca antes del segundo intento, lo que se resolvió
+    /// para el primero ya no autoriza.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_la_cartera_real_revocada_entre_los_dos_intentos_no_se_asigna(bool revocada)
+    {
+        var gestor = await OtorgarCarteraAsync(_tenant, _clientePropio);
+        var id = await SembrarAsync(horasDesdeElEntrante: 1);
+        var laOtra = await SembrarAsync(horasDesdeElEntrante: 2);
+        var version = await VersionGuardadaAsync(id);
+        await using var circuito = CrearRuntime(gestor, Roles.GestorCae);
+        var alcance = new AlcanceDatosService(
+            circuito, new CurrentUserServiceFalso(gestor, Roles.GestorCae, tenantOrigenId: _tenant), _tenantDeLaPeticion,
+            new SesionPrivilegiadaAusente());
+        var guardado = new GuardadoTrasOtraPersona(circuito, async () =>
+        {
+            await ReasignarDesdeOtroContextoAsync(laOtra);
+            if (revocada) await RevocarCarteraAsync(gestor);
+        });
+
+        var resultado = await new AsignarClienteConversacionCommandHandler(
+                new ConversacionRepository(circuito), new EmpresaRepository(circuito), new ContactoWhatsAppRepository(circuito),
+                alcance, guardado, circuito, new TransaccionDeComando(circuito, alcance))
+            .Handle(new AsignarClienteConversacionCommand(id, _clientePropio, version), CancellationToken.None);
+
+        guardado.Rechazo.Should().BeOfType<DbUpdateException>("la prueba necesita un segundo intento");
+        resultado.EsExitoso.Should().Be(!revocada);
+        if (revocada) resultado.Error.Codigo.Should().Be("Cliente.NoEncontrado");
+        // El contacto y no la conversación: la siembra ya la deja con ese Cliente empresarial, así que asignarla no la modifica.
+        await using var propietario = CrearPropietario();
+        (await propietario.ContactosWhatsApp.IgnoreQueryFilters().AsNoTracking().ToListAsync())
+            .Should().ContainSingle(c => c.Telefono == Telefono).Which.ClienteId.Should().Be(revocada ? _otroCliente : _clientePropio);
+    }
+
+    /// <summary>Guarda en el circuito después de que otra persona haya guardado lo suyo, solo la primera vez, y anota el rechazo.</summary>
+    private sealed class GuardadoTrasOtraPersona(CaeManagerDbContext circuito, Func<Task> otraPersona) : IUnitOfWork
+    {
+        private bool _hecho;
+
+        public Exception? Rechazo { get; private set; }
+
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (!_hecho)
+            {
+                _hecho = true;
+                await otraPersona();
+            }
+
+            try
+            {
+                return await circuito.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception excepcion)
+            {
+                Rechazo ??= excepcion;
+                throw;
+            }
+        }
+    }
+
     [Fact]
     public async Task Reasignada_a_otro_Cliente_empresarial_entre_la_carga_y_el_envio_no_sale_por_correo()
     {
@@ -109,7 +203,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), null!,
                 Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = true }), circuito,
                 NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroSalidaDePrueba(), circuito, MemoriasSinNadaQueDescartar(),
-                new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion)
+                new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion, new TransaccionDeComando(circuito))
             .Handle(new ResponderConversacionCommand(id, "<p>Hola</p>"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
@@ -535,7 +629,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         MemoriasDeAutorizacion? memorias = null) => new(
         new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), new LineaWhatsAppRepository(circuito),
         alcance ?? AlcanceAcotado(), _whatsApp, circuito, NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
-        registro ?? new RegistroSalidaDePrueba(), circuito, memorias ?? MemoriasSinNadaQueDescartar(), new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion);
+        registro ?? new RegistroSalidaDePrueba(), circuito, memorias ?? MemoriasSinNadaQueDescartar(), new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion,
+        new TransaccionDeComando(circuito));
 
     /// <summary>Otra persona, con acceso a los dos Clientes empresariales, lo cambia con el comando real y en su propio contexto.</summary>
     private async Task ReasignarDesdeOtroContextoAsync(Guid conversacionId)
@@ -543,8 +638,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using var otra = CrearRuntime();
         (await new AsignarClienteConversacionCommandHandler(
                 new ConversacionRepository(otra), new EmpresaRepository(otra), new ContactoWhatsAppRepository(otra),
-                new AlcanceDatosServiceFalso(), otra)
-            .Handle(new AsignarClienteConversacionCommand(conversacionId, _otroCliente), CancellationToken.None))
+                new AlcanceDatosServiceFalso(), otra, otra, new TransaccionDeComando(otra))
+            .Handle(new AsignarClienteConversacionCommand(conversacionId, _otroCliente, await VersionGuardadaAsync(conversacionId)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
     }
 

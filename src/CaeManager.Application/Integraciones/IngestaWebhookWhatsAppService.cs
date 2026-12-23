@@ -51,6 +51,12 @@ public class IngestaWebhookWhatsAppService(
     /// </summary>
     public IReadOnlyList<string> ArchivosGuardados => _archivosGuardados;
 
+    /// <summary>
+    /// En ESTE <see cref="ProcesarAsync"/> se pidió a Meta enviar la respuesta automática de triaje, saliera o no. Un envío no se
+    /// deshace: el llamador no repite enseguida la ingesta aunque su guardado choque.
+    /// </summary>
+    public bool RespuestaAutomaticaIntentada { get; private set; }
+
     public async Task<IReadOnlyList<MensajeWhatsAppRecibidoEvent>> ProcesarAsync(
         EventoWebhook evento, CancellationToken cancellationToken)
     {
@@ -242,6 +248,7 @@ public class IngestaWebhookWhatsAppService(
     private async Task EnviarAutoTriageAsync(
         LineaWhatsApp linea, Conversacion conversacion, string autoMensaje, CancellationToken cancellationToken)
     {
+        RespuestaAutomaticaIntentada = true;
         var envio = await whatsAppClient.EnviarTextoAsync(
             linea.TokenAcceso, linea.PhoneNumberId, conversacion.TelefonoContacto!, autoMensaje, cancellationToken);
         if (envio.EsFallido)

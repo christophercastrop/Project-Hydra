@@ -20,9 +20,10 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// circuito (<c>AlcanceDeMensajesDeConversacion.CargarParaModificarAsync</c>). El
 /// Command no lleva la <c>Version</c> que se vio en pantalla. Entre esa
 /// comprobación y el guardado, el token frena cualquier cambio ajeno en una de las
-/// dos: su versión se compara aunque su fila no cambie. Sin otro cambio en la fila no
-/// se renueva: el registro de una respuesta que el proveedor ya aceptó también la
-/// compara, y chocaría y tendría que repetirse sin que nada de la fila hubiera cambiado.
+/// dos. Trasladar los mensajes renueva siempre la versión de las dos, aunque nada más
+/// cambie en sus filas: quien tuviera una cargada decidió con otros mensajes y choca al
+/// guardar. El registro de una respuesta que el proveedor ya aceptó también choca, y se
+/// repite sobre lo guardado (<c>RegistroEnvioAceptado</c>).
 ///
 /// Repetir la vinculación, con doble clic o desde otro circuito que aún tenga cargado
 /// el origen con sus mensajes, no escribe nada: el origen se relee y ya no los tiene.
@@ -102,9 +103,9 @@ public class VincularConversacionCommandHandler(
         if (!TransicionesEstadoConversacion.EsVivo(destino.Estado))
             return Result.Fallo(Error.Crear("Conversacion.DestinoNoDisponible", "La conversación de destino ya no está abierta."));
 
-        // Bloquea la fila del origen hasta confirmar y después lo relee. Vincular mensajes antiguos no renueva ninguna de las
-        // dos versiones, así que comparar la del origen no basta: la copia del circuito puede ser de esta versión y no tener
-        // los que otra persona le vinculó, o seguir teniendo los que ya se llevó, o se está llevando ahora, a otro hilo.
+        // Compara la versión del origen, bloquea su fila hasta confirmar y después lo relee: se absorben los mensajes que
+        // constan en la base, no los de la copia del circuito. Toda alta de mensaje renueva la versión, también la del último
+        // intento de registrar un envío aceptado, así que una que se adelante hace chocar este guardado y las demás esperan.
         repositorio.ExigirMismaVersionAlGuardar(origen);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);

@@ -227,11 +227,60 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         await ComprobarNadaCreadoAsync(circuito, await IntentarAsync(circuito), "fuera del alcance");
     }
 
-    [Fact]
-    public async Task Reasignada_mientras_se_guarda_la_Visita_a_otro_Cliente_empresarial_que_tambien_alcanza_ni_se_arma_el_paquete()
+    /// <summary>ConcurrenciaBehavior convierte la excepción en el conflicto de siempre.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reasignada_en_el_propio_guardado_de_la_Visita_no_se_crea_nada_y_el_intento_siguiente_crea_una(bool asignando)
     {
-        // El alta autorizó el envío al primero. Ya estaba decidido: la sugerencia queda resuelta, pero nada más.
         await using var circuito = CrearContexto(new AntesDeGuardar<Visita>(() => ReasignarAsync(_otroClienteVisible)));
+
+        await circuito.Invoking(c => IntentarAsync(c, asignando: asignando)).Should().ThrowAsync<DbUpdateConcurrencyException>(
+            "la autorizó con el Cliente empresarial anterior");
+
+        (await LeerConversacionAsync()).ClienteId.Should().Be(_otroClienteVisible.Id, "control: la reasignación consta");
+        await ComprobarNadaGuardadoAsync(circuito, motivo: null);
+
+        var visitaId = await CrearVisitaAsync(circuito, asignando);
+        await ComprobarResueltaEnAsync(_conversacion.Id, visitaId);
+        await ComprobarAsignacionYGestionAsync(asignando, _sugerencia.MensajeId);
+    }
+
+    /// <summary>
+    /// El margen de la Visita se cuenta desde el primer entrante del hilo. Si en el propio guardado le llegan los mensajes de
+    /// otra conversación, más antiguos que los suyos, ese primer entrante ya es otro y ningún otro dato del hilo cambia.
+    /// </summary>
+    [Fact]
+    public async Task Con_mensajes_mas_antiguos_trasladados_en_el_propio_guardado_no_se_crea_la_Visita_con_la_fecha_anterior()
+    {
+        var antigua = Conversacion.CrearWhatsApp("+34600000000", Guid.NewGuid(), _clienteEmpresarial.Id, null);
+        var primera = antigua.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600000000", "Necesitamos una visita", DateTime.UtcNow.AddHours(-5));
+        antigua.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
+        await using (var siembra = CrearContexto())
+        {
+            siembra.Add(antigua);
+            await siembra.SaveChangesAsync();
+        }
+        await using var circuito = CrearContexto(new AntesDeGuardar<Visita>(() => VincularAsync(antigua.Id, _conversacion.Id)));
+
+        await circuito.Invoking(c => IntentarAsync(c)).Should().ThrowAsync<DbUpdateConcurrencyException>(
+            "la fecha de la solicitud se calculó sin los mensajes trasladados");
+
+        (await LeerConversacionAsync()).Mensajes.Should().HaveCount(2, "control: el traslado consta");
+        await ComprobarNadaGuardadoAsync(circuito, motivo: null);
+
+        var visitaId = await CrearVisitaAsync(circuito);
+        await ComprobarResueltaEnAsync(_conversacion.Id, visitaId);
+        await using var comprobacion = CrearContexto();
+        (await comprobacion.Visitas.SingleAsync()).FechaHoraSolicitudUtc.Should().Be(primera.FechaUtc);
+    }
+
+    [Fact]
+    public async Task Reasignada_nada_mas_guardar_la_Visita_a_otro_Cliente_empresarial_que_tambien_alcanza_ni_se_arma_el_paquete()
+    {
+        // El alta autorizó el envío al primero. Ya estaba guardada: la sugerencia queda resuelta, pero nada más.
+        await using var circuito = CrearContexto(new TrasGuardar<Visita>(() => ReasignarAsync(_otroClienteVisible)));
 
         await CrearVisitaAsync(circuito);
 
@@ -256,7 +305,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     public async Task Con_un_correo_de_fecha_futura_una_reasignacion_en_el_reintento_tampoco_deja_el_paquete()
     {
         // La fecha la pone el proveedor. Con el último mensaje en el futuro, el del paquete no mueve la fecha de la
-        // Conversación; aun así el guardado tiene que comparar su versión y chocar con la reasignación.
+        // Conversación; aun así renueva su versión, y el guardado choca con la reasignación.
         var intento = 0;
         await using var circuito = CrearContexto(new AntesDeGuardar<Mensaje>(
             () => ++intento == 1 ? EntraOtroCorreoAsync(DateTime.UtcNow.AddDays(1)) : ReasignarAsync(_otroClienteVisible), veces: 2));
@@ -306,7 +355,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Absorbida_mientras_se_arma_no_se_adjunta_ni_en_ella_ni_en_la_de_destino(bool yaCerrada)
     {
-        // Vincular una que ya estaba cerrada no cambia su fila: la versión no lo delata.
+        // Vincular una que ya estaba cerrada no cambia su estado, solo su versión.
         await using var circuito = CrearContexto();
         if (yaCerrada)
             await CambiarConversacionAsync(c => c.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue());
@@ -328,7 +377,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         // Reabierta y con un correo nuevo vuelve a parecer una Conversación cualquiera, pero la solicitud ya está en la otra.
         IInterceptor[] alGuardar = momento switch
         {
-            Momento.AntesDeArmar => [new AntesDeGuardar<Visita>(VincularReabrirYRecibirAsync)],
+            Momento.AntesDeArmar => [new TrasGuardar<Visita>(VincularReabrirYRecibirAsync)],
             Momento.EnElPropioGuardado => [new AntesDeGuardar<Mensaje>(VincularReabrirYRecibirAsync)],
             _ => [],
         };
@@ -807,7 +856,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             new SugerenciasConGancho(new SugerenciaVisitaCorreoRepository(circuito), alCargarLaSugerencia), circuito,
             new PaqueteConGancho(paquete, _trasDecidirElEvento), Doble.De<IEvaluadorExpedienteVisitaService>(),
             gestora, new PublicadorDelTimeline(circuito, _avisos, _pendienteAlPublicar, _alPublicar), circuito,
-            new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance,
+            new RegistroDeAvisos<CrearVisitaCommandHandler>(_avisos), alcance, new ConversacionRepository(circuito), circuito,
             altaConAsignaciones: new AltaDeVisitaConAsignaciones(
                 Doble.De<IPlanAltaVisitaService>(PlanConUnaAsignacionYUnaGestion()),
                 Doble.De<IAutoridadAsignacionesService>((IReadOnlyList<Guid>)[_trabajador.Id]),
@@ -840,6 +889,11 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
         resultado.Error.Codigo.Should().Be("Visita.ConversacionCambiada");
         resultado.Error.Mensaje.Should().StartWith(
             "No se ha creado la visita porque no hemos podido confirmar su conversación. Revisa los datos y vuelve a guardar.");
+        await ComprobarNadaGuardadoAsync(circuito, motivo);
+    }
+
+    private async Task ComprobarNadaGuardadoAsync(CaeManagerDbContext circuito, string? motivo)
+    {
         circuito.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).Should().BeEmpty();
         (await circuito.SaveChangesAsync()).Should().Be(0, "otro guardado del circuito no escribe nada del alta rechazada");
 
@@ -962,12 +1016,14 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
     }
 
     /// <summary>Lo que guarda <c>VincularConversacionCommand</c>, que solo admite WhatsApp como origen.</summary>
-    private async Task VincularALaDeDestinoAsync()
+    private Task VincularALaDeDestinoAsync() => VincularAsync(_conversacion.Id, _conversacionDeDestino.Id);
+
+    private async Task VincularAsync(Guid origenId, Guid destinoId)
     {
         await using var otro = CrearContexto();
         var repositorio = new ConversacionRepository(otro);
-        var origen = (await repositorio.ObtenerPorIdAsync(_conversacion.Id))!;
-        var destino = (await repositorio.ObtenerPorIdAsync(_conversacionDeDestino.Id))!;
+        var origen = (await repositorio.ObtenerPorIdAsync(origenId))!;
+        var destino = (await repositorio.ObtenerPorIdAsync(destinoId))!;
         if (origen.Estado != EstadoConversacion.Cerrada)
             origen.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
         destino.AbsorberMensajesDe(origen);

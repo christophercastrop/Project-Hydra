@@ -73,13 +73,21 @@ public sealed class ObtenerAlertaCriticaQueryHandler(
 public sealed class ResolverAlertaCriticaCommandHandler(
     IAlertaCriticaRepository repositorio, AccesoAlertaCritica acceso,
     AlertaCriticaService avisos, IIncidenciaRepository incidencias, IAlcanceDatosService alcance,
-    IUnitOfWork unitOfWork) : IRequestHandler<ResolverAlertaCriticaCommand, Result>
+    IConversacionRepository conversaciones, IUnitOfWork unitOfWork, IDescarteCambiosPendientes descarteCambios)
+    : IRequestHandler<ResolverAlertaCriticaCommand, Result>
 {
+    private static readonly Error SinPermiso = Error.Crear(
+        "AlertaCritica.SinPermiso", "Solo la Dirección CAE o el Coordinador CAE con acceso a la conversación pueden resolver la alerta.");
+
     public async Task<Result> Handle(ResolverAlertaCriticaCommand request, CancellationToken cancellationToken)
     {
         if (await acceso.PersonaQuePuedeResolverAsync(cancellationToken) is not { } persona
             || !await acceso.PuedeLeerAsync(request.ConversacionId, cancellationToken))
-            return Result.Fallo(Error.Crear("AlertaCritica.SinPermiso", "Solo la Dirección CAE o el Coordinador CAE con acceso a la conversación pueden resolver la alerta."));
+            return Result.Fallo(SinPermiso);
+        // La decisión se guarda en la alerta, no en la conversación: su versión se compara aparte al guardar.
+        var conversacion = await alcance.CargarActualAsync(conversaciones, request.ConversacionId, SinPermiso, cancellationToken);
+        if (conversacion.EsFallido)
+            return Result.Fallo(conversacion.Error);
         var alerta = await repositorio.ObtenerPorIdAsync(request.AlertaId, cancellationToken);
         if (alerta is null || alerta.ConversacionId != request.ConversacionId || alerta.Estado != EstadoAlertaCritica.Pendiente)
             return Result.Fallo(Error.Crear("AlertaCritica.NoPendiente", "La alerta ya está resuelta o no está disponible."));
@@ -90,7 +98,17 @@ public sealed class ResolverAlertaCriticaCommandHandler(
             return Result.Fallo(Error.Crear("AlertaCritica.IncidenciaNoDisponible", "La incidencia no está disponible para esta alerta."));
         alerta.Resolver(request.ConfirmarYDerivar, persona, DateTime.UtcNow, request.IncidenciaId);
         if (request.ConfirmarYDerivar) await avisos.AvisarAsync(alerta, true, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Si otra persona la reasigna entre medias, no se guarda nada.
+        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
+        }
         return Result.Exito();
     }
 }
@@ -102,14 +120,21 @@ public sealed class ResolverAlertaCriticaCommandHandler(
 /// </summary>
 public sealed class DeshacerDerivacionAlertaCriticaCommandHandler(
     IAlertaCriticaRepository repositorio, AccesoAlertaCritica acceso, IIncidenciaRepository incidencias,
-    IAlcanceDatosService alcance, INotificacionUsuarioRepository notificaciones, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcance, INotificacionUsuarioRepository notificaciones, IConversacionRepository conversaciones,
+    IUnitOfWork unitOfWork, IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<DeshacerDerivacionAlertaCriticaCommand, Result>
 {
+    private static readonly Error SinPermiso = Error.Crear(
+        "AlertaCritica.SinPermiso", "Solo la Dirección CAE o el Coordinador CAE con acceso a la conversación pueden deshacer la decisión.");
+
     public async Task<Result> Handle(DeshacerDerivacionAlertaCriticaCommand request, CancellationToken cancellationToken)
     {
         if (await acceso.PersonaQuePuedeResolverAsync(cancellationToken) is not { } persona
             || !await acceso.PuedeLeerAsync(request.ConversacionId, cancellationToken))
-            return Result.Fallo(Error.Crear("AlertaCritica.SinPermiso", "Solo la Dirección CAE o el Coordinador CAE con acceso a la conversación pueden deshacer la decisión."));
+            return Result.Fallo(SinPermiso);
+        var conversacion = await alcance.CargarActualAsync(conversaciones, request.ConversacionId, SinPermiso, cancellationToken);
+        if (conversacion.EsFallido)
+            return Result.Fallo(conversacion.Error);
         var alerta = await repositorio.ObtenerPorIdAsync(request.AlertaId, cancellationToken);
         if (alerta is null || alerta.ConversacionId != request.ConversacionId || alerta.Estado != EstadoAlertaCritica.ConfirmadaYDerivada
             || alerta.IncidenciaId != request.IncidenciaId || alerta.DecisionPorUsuarioId != persona)
@@ -125,7 +150,17 @@ public sealed class DeshacerDerivacionAlertaCriticaCommandHandler(
         // Las notificaciones no tienen estado «anulada»: marcarlas como leídas las quita del aviso emergente de quien aún no las vio.
         foreach (var aviso in await notificaciones.ObtenerPorEventoOrigenAsync(request.IncidenciaId, cancellationToken))
             aviso.MarcarComoLeida();
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Si otra persona la reasigna entre medias, no se guarda nada.
+        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            throw;
+        }
         return Result.Exito();
     }
 }

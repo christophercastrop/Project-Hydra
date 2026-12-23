@@ -73,9 +73,10 @@ public static class AlcanceDeMensajesDeConversacion
     }
 
     /// <summary>
-    /// Como <see cref="CargarParaModificarAsync"/>, para el Command que solo escribe en otra tabla: relee la conversación en
-    /// vez de partir de la copia del circuito, así que una copia antigua no da conflicto. Solo lo da un cambio de otra
-    /// persona durante el Command, que al guardar se comprueba con <see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>.
+    /// Como <see cref="CargarParaModificarAsync"/>, para el Command que solo escribe en otra tabla o que recibe la versión que
+    /// se veía y la compara él: relee la conversación en vez de partir de la copia del circuito, así que una copia antigua no da
+    /// conflicto. Solo lo da un cambio de otra persona durante el Command, que al guardar frena el token si la conversación
+    /// cambia y, si no, se comprueba con <see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>.
     /// </summary>
     internal static async Task<Result<Conversacion>> CargarActualAsync(
         this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Error noEncontrada,
@@ -93,6 +94,42 @@ public static class AlcanceDeMensajesDeConversacion
         return conversacion.Version == guardada.Version
             ? Result.Exito(conversacion)
             : Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
+    }
+
+    /// <summary>
+    /// Como <see cref="CargarActualAsync"/>, cuando el Id de la conversación se ha obtenido de uno de sus mensajes en una
+    /// lectura anterior. Vincular la conversación a otra se lleva los mensajes: si ocurre entre las dos lecturas, el acceso se
+    /// decidiría sobre un hilo que ya no es el del mensaje, y la versión de ese hilo, leída después, no lo delataría al guardar.
+    /// </summary>
+    internal static async Task<Result<Conversacion>> CargarActualDelMensajeAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Guid mensajeId,
+        Error noEncontrada, CancellationToken cancellationToken)
+    {
+        var carga = await alcance.CargarActualAsync(conversaciones, conversacionId, noEncontrada, cancellationToken);
+        return carga.EsExitoso ? carga.Valor.SiConservaElMensaje(mensajeId) : carga;
+    }
+
+    /// <summary>La misma conversación, o el conflicto de concurrencia si el mensaje ya no está en ella.</summary>
+    internal static Result<Conversacion> SiConservaElMensaje(this Conversacion conversacion, Guid mensajeId) =>
+        conversacion.Mensajes.Any(m => m.Id == mensajeId)
+            ? Result.Exito(conversacion)
+            : Result.Fallo<Conversacion>(ConcurrenciaOptimista.Conflicto("esta conversación"));
+
+    /// <summary>
+    /// Para el Command de otro módulo que anota algo sobre la conversación y de ella solo necesita su Cliente empresarial: lo
+    /// lee como <see cref="CargarActualAsync"/> y deja pedida la comparación de versión para el guardado siguiente. Se llama
+    /// justo antes de guardar, con el resto ya comprobado.
+    /// </summary>
+    internal static async Task<Result<Guid?>> ClienteEmpresarialComparandoVersionAsync(
+        this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Error noEncontrada,
+        CancellationToken cancellationToken)
+    {
+        var conversacion = await alcance.CargarActualAsync(conversaciones, conversacionId, noEncontrada, cancellationToken);
+        if (conversacion.EsFallido)
+            return Result.Fallo<Guid?>(conversacion.Error);
+
+        conversaciones.ExigirMismaVersionAlGuardar(conversacion.Valor);
+        return Result.Exito(conversacion.Valor.Anclas().ClienteEmpresarial);
     }
 
     /// <summary><see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> sobre una conversación leída sin rastreo.</summary>

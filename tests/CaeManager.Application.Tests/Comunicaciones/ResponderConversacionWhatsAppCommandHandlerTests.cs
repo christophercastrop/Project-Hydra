@@ -26,7 +26,7 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
         new(_conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, unitOfWork ?? _unitOfWork,
             registro ?? NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
             new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(),
-            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
+            new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
     private Conversacion CrearConversacionConLinea(DateTime? ultimoEntranteUtc)
     {

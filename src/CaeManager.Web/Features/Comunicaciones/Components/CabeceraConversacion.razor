@@ -60,11 +60,14 @@
           <SoloConEscritura>
             @if (Detalle.ClienteId is null)
             {
-                <CampoSelect Valor="@ClienteTriage" ValorChanged="ClienteTriageChanged">
+                var claves = new ClavesDeHermanos();
+                @* Otra versión, otro selector, aunque pierda el foco del teclado: sin recrearlo, una lista que estuviera desplegada
+                   pasaría a llevar la versión nueva bajo la misma opción y elegir la daría por vista. *@
+                <CampoSelect @key="claves.De(Detalle.Version)" Valor="@ClienteTriage" ValorChanged="ClienteTriageChanged" Deshabilitado="AsignandoCliente">
                     <option value="">Asignar Cliente empresarial…</option>
                     @foreach (var cliente in ClientesSelector)
                     {
-                        <option value="@cliente.Id">@cliente.RazonSocial</option>
+                        <option value="@(new EleccionClienteEmpresarial(Detalle.Id, Detalle.Version, cliente.Id).Valor)">@cliente.RazonSocial</option>
                     }
                 </CampoSelect>
                 <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
@@ -119,6 +122,7 @@
     [Parameter] public EventCallback OnSiguiente { get; set; }
 
     [Parameter] public IReadOnlyList<ClienteSelectorDto> ClientesSelector { get; set; } = [];
+    /// <summary>La elección vigente, con el formato de <see cref="EleccionClienteEmpresarial.Valor"/>; vacía si no la hay.</summary>
     [Parameter] public string ClienteTriage { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ClienteTriageChanged { get; set; }
     [Parameter] public bool AsignandoCliente { get; set; }

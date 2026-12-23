@@ -356,6 +356,11 @@ else
                 // Envío parcial: el fallo nombra a quien no la recibió, pero la parte entregada ya está en el historial y tiene que verse.
                 if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoEnvioParcial)
                     await CargarAsync();
+                // El correo salió y no se sabe si la reclamación quedó guardada: la lista en pantalla es anterior al envío y
+                // haría creer que no. Si se guardó es la más reciente, así que se busca en la primera página. El aviso de error
+                // no se descarta solo: sigue a la vista también si esta carga falla.
+                else if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoRegistroFallido)
+                    await CambiarPaginaAsync(1);
                 return;
             }
 

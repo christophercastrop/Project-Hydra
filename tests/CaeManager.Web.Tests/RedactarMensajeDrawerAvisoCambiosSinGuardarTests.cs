@@ -79,11 +79,13 @@ public class RedactarMensajeDrawerAvisoCambiosSinGuardarTests : BunitContext
             where TNotification : INotification => Task.CompletedTask;
     }
 
-    private (IRenderedComponent<RedactarMensajeDrawer> Cut, NavigationManager Navegacion) Renderizar(Action? alEnviar = null, Action<bool>? visibleChanged = null)
+    private (IRenderedComponent<RedactarMensajeDrawer> Cut, NavigationManager Navegacion) Renderizar(
+        Action? alEnviar = null, Action<bool>? visibleChanged = null, Func<EnviarMensajeNuevoCommand, Task<Result<Guid>>>? enviarCon = null)
     {
         var navegacion = Services.GetRequiredService<NavigationManager>();
         var cut = Render<RedactarMensajeDrawer>(p => p
             .Add(x => x.Visible, true)
+            .Add(x => x.EnviarCon, enviarCon)
             .Add(x => x.VisibleChanged, v => visibleChanged?.Invoke(v))
             .Add(x => x.AsuntoInicial, "Informe de cumplimiento")
             .Add(x => x.CuerpoInicial, "Adjunto el informe del mes.")
@@ -146,6 +148,38 @@ public class RedactarMensajeDrawerAvisoCambiosSinGuardarTests : BunitContext
 
         nav.Uri.Should().EndWith("/reportes", "lo escrito ya se envió: la navegación del llamador no pregunta");
         cut.FindAll(".modal-pie button").Should().NotContain(b => b.TextContent.Trim() == "Salir y descartar");
+    }
+
+    /// <summary>El correo ya ha salido: que el llamador no pueda releer no es un fallo de envío, y no deja nada que reenviar.</summary>
+    [Fact]
+    public async Task Enviado_el_mensaje_una_recarga_que_falla_cierra_y_no_se_anuncia_como_fallo_de_envio()
+    {
+        var cierres = new List<bool>();
+        var (cut, _) = Renderizar(() => throw new InvalidOperationException("La recarga falla."), v => cierres.Add(v));
+        await EscribirDestinatarioAsync(cut);
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<ToastService>().Mensajes.Select(t => t.Mensaje)
+            .Should().Equal("Mensaje enviado.", "No se han podido cargar los últimos cambios.");
+        cierres.Should().Equal(false);
+        cut.Markup.Should().NotContain("No pudimos enviar el mensaje");
+        _enviados.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_envio_que_lanza_deja_el_formulario_abierto_con_su_error_y_no_avisa_al_llamador()
+    {
+        var cierres = new List<bool>();
+        var avisado = false;
+        var (cut, _) = Renderizar(() => avisado = true, v => cierres.Add(v), _ => throw new InvalidOperationException("Sin conexión."));
+        await EscribirDestinatarioAsync(cut);
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-aviso [role=alert]").TextContent.Should().Be("No pudimos enviar el mensaje. Intenta nuevamente.");
+        cierres.Should().BeEmpty();
+        avisado.Should().BeFalse();
     }
 
     /// <summary>«Cancelar» cierra como la X (D-05): con el mensaje a medias pregunta «¿Descartar cambios?» y no lo tira en silencio.</summary>

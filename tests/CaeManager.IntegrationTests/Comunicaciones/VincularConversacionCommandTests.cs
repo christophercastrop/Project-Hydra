@@ -106,8 +106,8 @@ public class VincularConversacionCommandTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// El origen ya está Cerrado, así que ninguna de las dos cambia su fila y comparar la versión no las enfrenta. La segunda
-    /// carga el origen con sus mensajes, espera a que la primera confirme y no puede llevárselos a otro hilo.
+    /// El origen ya está Cerrado, así que la primera solo le quita los mensajes y le renueva la versión. La segunda carga el
+    /// origen con ellos, espera a que la primera confirme y choca: no puede llevárselos a otro hilo.
     /// </summary>
     [Fact]
     public async Task Dos_vinculaciones_simultaneas_del_mismo_origen_dejan_los_mensajes_en_un_solo_destino()
@@ -144,9 +144,11 @@ public class VincularConversacionCommandTests : IAsyncLifetime
         var vinculacionSegunda = VincularAsync(segunda, origen.Id, segundoDestino.Id);
 
         (await vinculacionPrimera).EsExitoso.Should().BeTrue();
-        var resultado = await vinculacionSegunda;
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        // Sin el pipeline, que la convierte en el conflicto de siempre.
+        var terminarSegunda = () => vinculacionSegunda;
+        await terminarSegunda.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        await using (var repeticion = CrearContexto())
+            (await VincularAsync(repeticion, origen.Id, segundoDestino.Id)).Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
         await using var verificacion = CrearContexto();
         (await verificacion.Mensajes.SingleAsync()).ConversacionId.Should().Be(primerDestino.Id);
         (await verificacion.EventosConversacion.SingleAsync()).ConversacionId.Should().Be(primerDestino.Id);
