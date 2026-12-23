@@ -28,7 +28,7 @@ public static class RolDentroDeLaInstantanea
     public static async Task<T> ResolverAsync<T>(object clave, Func<Task<T>> resolver)
     {
         if (_actual.Value is not { } marco) return await resolver();
-        if (marco.Buscar(clave) is T resuelto) return resuelto;
+        if (marco.TryBuscar(clave, out var resuelto)) return (T)resuelto!;
 
         var valor = await resolver();
         marco.Guardar(clave, valor);
@@ -48,9 +48,10 @@ public static class RolDentroDeLaInstantanea
         private readonly Dictionary<object, object?> _resuelto = [];
         private bool _cerrado;
 
-        public object? Buscar(object clave)
+        /// <summary>Un nulo guardado también cuenta como resuelto: «sin rol» es una respuesta, no una falta.</summary>
+        public bool TryBuscar(object clave, out object? valor)
         {
-            lock (_cerrojo) return _resuelto.GetValueOrDefault(clave);
+            lock (_cerrojo) return _resuelto.TryGetValue(clave, out valor);
         }
 
         public void Guardar(object clave, object? valor)

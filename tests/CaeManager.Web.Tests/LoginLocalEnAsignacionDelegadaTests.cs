@@ -227,6 +227,7 @@ public partial class LoginLocalEnAsignacionDelegadaTests
         public List<AsignacionOperadorDelegado> Asignaciones { get; } = [];
         public CurrentUserService Servicio { get; private set; } = null!;
         public ClienteActivoSeleccionado Seleccion { get; private set; } = null!;
+        public CircuitoFijo Circuito { get; private set; } = null!;
         private ServiceProvider proveedor = null!;
         private AsignacionOperacion operacion = null!;
 
@@ -292,7 +293,8 @@ public partial class LoginLocalEnAsignacionDelegadaTests
             escenario.Seleccion = new ClienteActivoSeleccionado(accesor, escenario.Protector);
             escenario.proveedor = new ServiceCollection().AddSingleton<ITenantsQueryContext>(escenario)
                 .AddSingleton<IOperacionesQueryContext>(escenario).BuildServiceProvider();
-            escenario.Servicio = new CurrentUserService(new CircuitoFijo(escenario.Contexto.User), accesor,
+            escenario.Circuito = new CircuitoFijo(escenario.Contexto.User);
+            escenario.Servicio = new CurrentUserService(escenario.Circuito, accesor,
                 escenario.Seleccion, escenario.proveedor);
             return escenario;
         }
@@ -306,7 +308,9 @@ public partial class LoginLocalEnAsignacionDelegadaTests
 
     private sealed class CircuitoFijo(ClaimsPrincipal principal) : AuthenticationStateProvider
     {
-        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(principal));
+        public ClaimsPrincipal Principal { get; set; } = principal;
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(Principal));
     }
 
     private sealed class AccesorFijo(HttpContext contexto) : IHttpContextAccessor
