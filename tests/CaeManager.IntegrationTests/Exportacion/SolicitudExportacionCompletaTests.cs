@@ -20,7 +20,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -32,7 +31,7 @@ namespace CaeManager.IntegrationTests.Exportacion;
 /// parcial de respaldo y el servicio de fondo que genera el zip bajo la RLS del Tenant propietario y borra la
 /// contraseña en el mismo guardado que la marca lista.
 /// </summary>
-public class SolicitudExportacionCompletaTests : IAsyncLifetime
+public class SolicitudExportacionCompletaTests(Xunit.Abstractions.ITestOutputHelper salida) : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly string _carpetaZips = Path.Combine(Path.GetTempPath(), "exportaciones-" + Guid.NewGuid().ToString("N"));
@@ -370,6 +369,54 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         fallida.MotivoFallo.Should().Be(GeneradorExportacionCompletaHostedService.MotivoEstancada);
         fallida.ContrasenaProtegida.Should().BeNull();
         (await FasesAsync(_tenantA, id)).Should().ContainSingle(f => f.Contains(AuditoriaExportacionCompleta.FaseFallida));
+    }
+
+    // ---- Diagnóstico ----
+
+    [Theory]
+    [InlineData(false, "Contrasena-1234")]
+    [InlineData(true, "Contrasena-1234")]
+    [InlineData(false, "contrasena-de-prueba-del-diagnostico")]
+    [InlineData(true, "contrasena-de-prueba-del-diagnostico")]
+    public async Task Diagnostico_generar_sin_ningun_COMMIT_perdido(bool conReintentos, string contrasena)
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger(contrasena));
+        var (servicio, _) = CrearServicio(protector, conReintentos: conReintentos);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        (await LeerAsync(_tenantA, id)).Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        FicherosDe(_tenantA).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("Contrasena-1234")]
+    [InlineData("contrasena-de-prueba-del-diagnostico")]
+    public async Task Diagnostico_generar_con_el_primer_COMMIT_perdido(string contrasena)
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger(contrasena));
+        var commits = new CommitsDelReclamo { TrasConfirmar = intento => intento == 1 ? SinRespuesta() : Task.CompletedTask };
+        var (servicio, _) = CrearServicio(protector, interceptor: commits, conReintentos: true);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        commits.Perdidos.Should().Equal(1);
+        (await LeerAsync(_tenantA, id)).Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        FicherosDe(_tenantA).Should().ContainSingle();
+    }
+
+    /// <summary>Lo que registra el servicio: tipo, SqlState y traza de llamadas (DiagnosticoExcepcion), sin mensajes ni datos.</summary>
+    private sealed class RegistroEnLaSalida(Xunit.Abstractions.ITestOutputHelper salida)
+        : Microsoft.Extensions.Logging.ILogger<GeneradorExportacionCompletaHostedService>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            salida.WriteLine($"DIAGNOSTICO {logLevel}: {formatter(state, exception)}");
     }
 
     // ---- El COMMIT del reclamo se guarda y se pierde la respuesta ----
@@ -1007,7 +1054,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
             .BuildServiceProvider();
         return (new GeneradorExportacionCompletaHostedService(
             servicios.GetRequiredService<IServiceScopeFactory>(), new SinEleccion(), reloj ?? TimeProvider.System,
-            NullLogger<GeneradorExportacionCompletaHostedService>.Instance), almacen);
+            new RegistroEnLaSalida(salida)), almacen);
     }
 
     private static SolicitarExportacionCompletaCommandHandler Solicitud(CaeManagerDbContext contexto, Guid tenantId)
