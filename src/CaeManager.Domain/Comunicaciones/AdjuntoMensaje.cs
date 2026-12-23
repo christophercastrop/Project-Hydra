@@ -30,7 +30,7 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
 
     /// <summary>
     /// Imagen del cuerpo del correo (una firma, una captura pegada), no un adjunto que el remitente adjuntó. Solo lo es si
-    /// se cumplen las tres a la vez: Graph lo marca con <c>isInline</c>, su tipo es una imagen (<c>image/*</c>) y el HTML
+    /// se cumplen las tres a la vez: Graph lo marca con <c>isInline</c>, su tipo es una imagen (<c>image/</c> y un subtipo bien escrito) y el HTML
     /// del cuerpo del mismo mensaje cita su <c>contentId</c> como <c>cid:</c>. Ante la duda, el adjunto se muestra: el
     /// <c>isInline</c> de Graph por sí solo no basta, porque también marca así un PDF de un correo en RTF o las fotos del
     /// iPhone que el cuerpo no cita. Quien lo decide es la ingesta de correo, no esta entidad, que solo guarda el

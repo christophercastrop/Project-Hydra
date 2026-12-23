@@ -119,20 +119,7 @@ public sealed class ReparacionAdjuntosTemporales
             ? new FileStream(Path.Combine(raiz, ".reparar-adjuntos-temporales.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)
             : null;
         await using var transaccion = aplicar ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
-        var referencias = new List<PropertyEntry>();
-        await RecogerAsync<Documento>("ArchivoUrl", referencias, cancellationToken);
-        await RecogerAsync<AdjuntoMensaje>("ArchivoUrl", referencias, cancellationToken);
-        await RecogerAsync<TipoDocumentoCentro>("ArchivoUrl", referencias, cancellationToken);
-        // Los campos aportados se recogen donde se recogía la evidencia Inbound antes de ADR-013 M2 (K-17): el orden de
-        // recogida fija el del informe, que así no cambia.
-        foreach (var campo in CamposAportados)
-            await campo.Recoger(this, referencias, cancellationToken);
-        await RecogerAsync<PlantillaDocumentoVersion>("ArchivoOriginalUrl", referencias, cancellationToken);
-        await RecogerAsync<SolicitudCertificacionTgss>("EvidenciaArchivoRuta", referencias, cancellationToken);
-        await RecogerAsync<VerificacionExternaSubcontrata>("EvidenciaArchivoRuta", referencias, cancellationToken);
-        await RecogerAsync<FirmaGuardadaUsuario>("ImagenUrl", referencias, cancellationToken);
-        await RecogerAsync<SelloEmpresa>("ImagenUrl", referencias, cancellationToken);
-        await RecogerAsync<Tenant>("LogoArchivoClave", referencias, cancellationToken);
+        var referencias = await RecogerTodasAsync(cancellationToken);
 
         var resultado = new List<AdjuntoTemporalDefinitivo>();
         var movidos = new List<(string Origen, string Destino)>();
@@ -140,51 +127,40 @@ public sealed class ReparacionAdjuntosTemporales
         var confirmacionIniciada = false;
         try
         {
-            foreach (var grupo in referencias.GroupBy(p => (string)p.CurrentValue!, StringComparer.Ordinal))
+            var planes = Planificar(referencias);
+            var ajenos = await DestinosQuePuedenSerAjenosAsync(raiz, planes, cancellationToken);
+            foreach (var (grupo, anterior, nuevaPrevista, rutaEntera, conExtensionPrevista) in planes)
             {
-                // También las referencias eliminadas o sustituidas: la papelera puede restaurarlas
-                // y su blob debe entrar en la copia de seguridad igual que el de una vigente.
-                var anterior = grupo.Key;
-                if (!Sufijo.IsMatch(anterior)) continue;
-                var nombre = Path.GetFileName(anterior);
-                while (Path.GetExtension(nombre).StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase))
-                    nombre = nombre[..^Path.GetExtension(nombre).Length];
-                // Se comparan enteras, también las que no se guardan por largas: dos distintas discrepan igual, y una sola manda
-                // sobre la de la referencia aunque el archivo acabe sin extensión.
-                var extensionesOriginales = grupo.Select(p => NombreOriginal(p.EntityEntry)).OfType<string>()
-                    .Select(NombreArchivoDefinitivo.ExtensionCompleta)
-                    .Where(e => e.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
-                if (extensionesOriginales.Length > 1)
-                    throw new InvalidOperationException($"Las referencias a {anterior} discrepan sobre la extensión original.");
-                var declarada = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.ExtensionCompleta(anterior);
-                var extension = declarada.Length > NombreArchivoDefinitivo.LongitudMaximaExtension ? string.Empty : declarada;
-                var sinExtension = Path.GetFileNameWithoutExtension(nombre);
-                nombre = sinExtension + extension;
-                var nueva = anterior[..^(Path.GetFileName(anterior).Length)] + nombre;
+                var nueva = nuevaPrevista;
                 var origen = Resolver(raiz, anterior);
-                var destino = Resolver(raiz, nueva);
                 var existeOrigen = File.Exists(origen);
+                var existeCorto = File.Exists(Resolver(raiz, nueva));
+                var existeEntero = rutaEntera is not null && File.Exists(Resolver(raiz, rutaEntera));
+                // Una reparación anterior a LongitudMaximaExtension pudo renombrarlo con la extensión entera y quedar sin
+                // confirmar: el archivo se deja donde está y la referencia pasa a apuntarle. Solo se mira el destino que
+                // aquella calculaba; otro archivo parecido puede ser ajeno.
+                if (!existeOrigen && !existeCorto && existeEntero) nueva = rutaEntera!;
+                var destino = Resolver(raiz, nueva);
                 var existeDestino = File.Exists(destino);
-                if (!existeOrigen && !existeDestino && extension != declarada)
-                {
-                    // Una reparación anterior a LongitudMaximaExtension pudo renombrarlo con la extensión entera y quedar sin
-                    // confirmar: el archivo se deja donde está y la referencia pasa a apuntarle. Solo se mira el destino que
-                    // aquella calculaba; otro archivo parecido puede ser ajeno.
-                    var rutaEntera = anterior[..^(Path.GetFileName(anterior).Length)] + sinExtension + declarada;
-                    if (File.Exists(Resolver(raiz, rutaEntera)))
-                        (extension, nueva, destino, existeDestino) = (declarada, rutaEntera, Resolver(raiz, rutaEntera), true);
-                }
+                var conExtension = conExtensionPrevista || nueva == rutaEntera;
                 resultado.Add(new(anterior, nueva, existeOrigen)
                 {
-                    ExtensionRecuperada = extension.Length > 0,
+                    ExtensionRecuperada = conExtension,
                     DestinoOcupado = existeDestino,
                 });
-                if (extension.Length == 0)
+                if (!conExtension)
                     Avisar(grupo, "Adjunto definitivo sin extensión original recuperable: {Entidad} {Id}. Se deja sin extensión.");
                 if (!existeOrigen && !existeDestino)
                 {
                     // Sin fichero que renombrar: la referencia no se toca y el resto sigue.
                     Avisar(grupo, "Adjunto definitivo sin fichero en disco: {Entidad} {Id}. No se modifica la referencia.");
+                    continue;
+                }
+                if (!existeOrigen && ((existeCorto && existeEntero) || ajenos.Contains(nueva)))
+                {
+                    // Sin el origen no hay contenido con el que comprobar que el archivo del destino es el suyo, y apuntar a uno
+                    // ajeno enseñaría el documento de otro: la referencia se queda como está.
+                    Avisar(grupo, "Adjunto definitivo con un destino que puede ser de otro archivo: {Entidad} {Id}. No se modifica la referencia.");
                     continue;
                 }
                 if (!aplicar) continue;
@@ -243,13 +219,94 @@ public sealed class ReparacionAdjuntosTemporales
         }
     }
 
+    private async Task<List<PropertyEntry>> RecogerTodasAsync(CancellationToken cancellationToken)
+    {
+        var referencias = new List<PropertyEntry>();
+        await RecogerAsync<Documento>("ArchivoUrl", referencias, cancellationToken);
+        await RecogerAsync<AdjuntoMensaje>("ArchivoUrl", referencias, cancellationToken);
+        await RecogerAsync<TipoDocumentoCentro>("ArchivoUrl", referencias, cancellationToken);
+        // Los campos aportados se recogen donde se recogía la evidencia Inbound antes de ADR-013 M2 (K-17): el orden de
+        // recogida fija el del informe, que así no cambia.
+        foreach (var campo in CamposAportados)
+            await campo.Recoger(this, referencias, cancellationToken);
+        await RecogerAsync<PlantillaDocumentoVersion>("ArchivoOriginalUrl", referencias, cancellationToken);
+        await RecogerAsync<SolicitudCertificacionTgss>("EvidenciaArchivoRuta", referencias, cancellationToken);
+        await RecogerAsync<VerificacionExternaSubcontrata>("EvidenciaArchivoRuta", referencias, cancellationToken);
+        await RecogerAsync<FirmaGuardadaUsuario>("ImagenUrl", referencias, cancellationToken);
+        await RecogerAsync<SelloEmpresa>("ImagenUrl", referencias, cancellationToken);
+        await RecogerAsync<Tenant>("LogoArchivoClave", referencias, cancellationToken);
+        return referencias;
+    }
+
+    private sealed record Plan(IGrouping<string, PropertyEntry> Grupo, string Anterior, string Nueva, string? RutaEntera, bool ConExtension);
+
+    /// <summary>A dónde va cada archivo temporal. No mira el disco.</summary>
+    private static List<Plan> Planificar(List<PropertyEntry> referencias)
+    {
+        var planes = new List<Plan>();
+        foreach (var grupo in referencias.GroupBy(p => (string)p.CurrentValue!, StringComparer.Ordinal))
+        {
+            // También las referencias eliminadas o sustituidas: la papelera puede restaurarlas
+            // y su blob debe entrar en la copia de seguridad igual que el de una vigente.
+            var anterior = grupo.Key;
+            if (!Sufijo.IsMatch(anterior)) continue;
+            // Se comparan enteras, también las que no se guardan por largas: dos distintas discrepan igual, y una sola manda
+            // sobre la de la referencia aunque el archivo acabe sin extensión.
+            var extensionesOriginales = grupo.Select(p => NombreOriginal(p.EntityEntry)).OfType<string>()
+                .Select(NombreArchivoDefinitivo.ExtensionCompleta)
+                .Where(e => e.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+            if (extensionesOriginales.Length > 1)
+                throw new InvalidOperationException($"Las referencias a {anterior} discrepan sobre la extensión original.");
+            var declarada = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.ExtensionCompleta(anterior);
+            var carpeta = anterior[..^Path.GetFileName(anterior).Length];
+            var sinExtension = Path.GetFileNameWithoutExtension(NombreArchivoDefinitivo.SinSufijosTemporales(Path.GetFileName(anterior)));
+            var seGuarda = declarada.Length is > 0 and <= NombreArchivoDefinitivo.LongitudMaximaExtension;
+            // Al quitar una extensión larga puede quedar al final otro sufijo temporal, y la copia de seguridad los excluye.
+            var nueva = carpeta + (seGuarda ? sinExtension + declarada : NombreArchivoDefinitivo.SinSufijosTemporales(sinExtension));
+            planes.Add(new(grupo, anterior, nueva, seGuarda || declarada.Length == 0 ? null : carpeta + sinExtension + declarada, seGuarda));
+        }
+        return planes;
+    }
+
+    /// <summary>
+    /// Los destinos que otro archivo también reclama: el de otro temporal de esta ejecución, o uno al que ya apunta una referencia
+    /// reparada. Una reparación confirma todas las referencias de un archivo a la vez, así que esa otra no es de este.
+    /// </summary>
+    private async Task<HashSet<string>> DestinosQuePuedenSerAjenosAsync(string raiz, List<Plan> planes, CancellationToken cancellationToken)
+    {
+        var ajenos = planes.SelectMany(p => p.RutaEntera is null ? [p.Nueva] : new[] { p.Nueva, p.RutaEntera })
+            .GroupBy(r => r, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sinOrigen = planes.Where(p => !File.Exists(Resolver(raiz, p.Anterior)))
+            .SelectMany(p => p.RutaEntera is null ? [p.Nueva] : new[] { p.Nueva, p.RutaEntera })
+            .Where(r => File.Exists(Resolver(raiz, r))).Distinct(StringComparer.Ordinal).ToArray();
+        if (sinOrigen.Length == 0) return ajenos;
+
+        _rutasBuscadas = sinOrigen;
+        try
+        {
+            ajenos.UnionWith((await RecogerTodasAsync(cancellationToken)).Select(p => (string)p.CurrentValue!));
+        }
+        finally
+        {
+            _rutasBuscadas = null;
+        }
+        return ajenos;
+    }
+
+    /// <summary>Con valor, <see cref="RecogerAsync{T}"/> busca estas rutas exactas en vez de los temporales.</summary>
+    private string[]? _rutasBuscadas;
+
     internal async Task RecogerAsync<T>(string campo, List<PropertyEntry> referencias, CancellationToken ct) where T : class
     {
         if (db.Model.FindEntityType(typeof(T)) is null) return;
         // Solo este comando administrativo usa el contexto de bootstrap; los filtros
         // de la aplicación no deben ocultar referencias de otros Tenants propietarios.
-        var filas = await db.Set<T>().IgnoreQueryFilters()
-            .Where(e => EF.Property<string>(e, campo) != null && EF.Property<string>(e, campo).ToLower().Contains(".tmp-"))
+        var todas = db.Set<T>().IgnoreQueryFilters();
+        var buscadas = _rutasBuscadas;
+        var filas = await (buscadas is null
+                ? todas.Where(e => EF.Property<string>(e, campo) != null && EF.Property<string>(e, campo).ToLower().Contains(".tmp-"))
+                : todas.Where(e => buscadas.Contains(EF.Property<string>(e, campo))))
             .ToListAsync(ct);
         referencias.AddRange(filas.Select(e => db.Entry(e).Property(campo)));
     }

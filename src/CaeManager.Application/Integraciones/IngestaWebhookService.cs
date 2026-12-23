@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
@@ -477,16 +478,19 @@ public class IngestaWebhookService(
 
     /// <summary>
     /// Imagen del cuerpo del correo (la firma, una captura pegada). Solo lo es si se cumplen las tres a la vez: Graph la marca
-    /// con <c>isInline</c>, es una imagen (<c>image/*</c>, con subtipo) y el HTML del cuerpo del mismo mensaje cita su <c>contentId</c> como
+    /// con <c>isInline</c>, es una imagen (<c>image/</c> y un subtipo bien escrito, con o sin parámetros) y el HTML del cuerpo del mismo mensaje cita su <c>contentId</c> como
     /// <c>cid:</c>. Ante la duda cuenta como adjunto, porque esconder un archivo real lo dejaría fuera de la lista y del reparto:
     /// Graph marca en línea un PDF de un correo en RTF o enviado con disposición inline, y las fotos del iPhone llegan con
     /// <c>isInline</c> sin que el cuerpo las cite. Sin <c>contentId</c> o sin cuerpo, tampoco es en línea.
     /// </summary>
     internal static bool EsImagenEnLinea(AdjuntoGraphDto adjunto, string? cuerpoHtml) =>
         adjunto.IsInline
-        && adjunto.TipoContenido.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-        && adjunto.TipoContenido.Length > "image/".Length && char.IsAsciiLetterOrDigit(adjunto.TipoContenido["image/".Length])
+        && TipoDeImagen.IsMatch(adjunto.TipoContenido)
         && CuerpoCitaContentId(cuerpoHtml, adjunto.ContentId);
+
+    // El tipo entero, no solo su principio: «image/png/pdf» no es una imagen, es un tipo mal escrito que puede llevar un documento.
+    private static readonly Regex TipoDeImagen = new(
+        @"\Aimage/[a-z0-9][a-z0-9!#$&^_.+-]*[ \t]*(?:;|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// El cuerpo contiene <c>cid:&lt;contentId&gt;</c>. El <c>contentId</c> se compara sin los ángulos <c>&lt;</c> <c>&gt;</c> y sin
