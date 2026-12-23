@@ -238,8 +238,10 @@ public class IngestaWebhookWhatsAppService(
             string.IsNullOrWhiteSpace(mensaje.NombreArchivo)
                 ? $"whatsapp-{mensaje.Tipo}-{DateTime.UtcNow:yyyyMMddHHmmss}{ExtensionPorMime(descarga.Valor.TipoContenido)}"
                 : mensaje.NombreArchivo);
-        var tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(
-            string.IsNullOrWhiteSpace(mensaje.TipoContenido) ? descarga.Valor.TipoContenido : mensaje.TipoContenido);
+        // Si el tipo del mensaje falta o no se puede guardar, el de la descarga.
+        var tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(mensaje.TipoContenido);
+        if (tipoContenido == AdjuntoMensaje.TipoContenidoPorDefecto)
+            tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(descarga.Valor.TipoContenido);
 
         using var flujo = new MemoryStream(descarga.Valor.Contenido);
         var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);

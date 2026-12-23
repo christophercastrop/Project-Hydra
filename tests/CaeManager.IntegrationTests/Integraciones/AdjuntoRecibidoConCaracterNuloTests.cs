@@ -137,7 +137,7 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
         mensaje.CuerpoHtml.Should().Be(cuerpo);
         var adjunto = mensaje.Adjuntos.Should().ContainSingle().Subject;
         adjunto.NombreArchivo.Should().Be("infor_me.pdf");
-        adjunto.TipoContenido.Should().Be("application/octet-stream");
+        adjunto.TipoContenido.Should().Be("application/pdf", "el tipo del mensaje no se puede guardar y el de la descarga sí");
     }
 
     private CaeManagerDbContext CrearContexto()

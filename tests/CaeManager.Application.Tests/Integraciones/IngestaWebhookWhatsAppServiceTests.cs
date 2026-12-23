@@ -305,7 +305,8 @@ public class IngestaWebhookWhatsAppServiceTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
-    public async Task Un_documento_sin_tipo_en_el_mensaje_se_queda_con_el_de_la_descarga(string? tipo)
+    [InlineData("application/\0pdf")]
+    public async Task Un_documento_sin_un_tipo_valido_en_el_mensaje_se_queda_con_el_de_la_descarga(string? tipo)
     {
         var mensaje = await IngerirDocumentoAsync("informe.pdf", tipo, tipoDescargado: "application/pdf");
 

@@ -161,6 +161,20 @@ public sealed class ReparacionAdjuntosTemporales
                 var destino = Resolver(raiz, nueva);
                 var existeOrigen = File.Exists(origen);
                 var existeDestino = File.Exists(destino);
+                if (!existeOrigen && !existeDestino)
+                {
+                    // Una reparación anterior a LongitudMaximaExtension pudo renombrarlo con la extensión entera y quedar sin
+                    // confirmar: el archivo se deja donde está y la referencia pasa a apuntarle.
+                    foreach (var entera in grupo.Select(p => NombreOriginal(p.EntityEntry)).Append(anterior).OfType<string>()
+                        .Select(n => Path.GetExtension(NombreArchivoDefinitivo.SinSufijosTemporales(n)).ToLowerInvariant())
+                        .Where(e => e.Length > NombreArchivoDefinitivo.LongitudMaximaExtension).Distinct(StringComparer.Ordinal))
+                    {
+                        var rutaEntera = anterior[..^(Path.GetFileName(anterior).Length)] + nombre[..^extension.Length] + entera;
+                        if (!File.Exists(Resolver(raiz, rutaEntera))) continue;
+                        (extension, nueva, destino, existeDestino) = (entera, rutaEntera, Resolver(raiz, rutaEntera), true);
+                        break;
+                    }
+                }
                 resultado.Add(new(anterior, nueva, existeOrigen)
                 {
                     ExtensionRecuperada = extension.Length > 0,

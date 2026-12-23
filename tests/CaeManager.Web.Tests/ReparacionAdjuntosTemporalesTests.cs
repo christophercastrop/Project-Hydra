@@ -153,6 +153,21 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
     }
 
     [Fact]
+    public async Task ReanudaSiElArchivoYaSeRenombroConUnaExtensionQueHoyNoSeGuarda()
+    {
+        const string renombrado = "tenant/documento.extension-de-mas-de-veinte";
+        await using var db = await CrearContexto("tenant/documento.EXTENSION-de-mas-de-veinte.tmp-0123456789abcdef0123456789abcdef");
+        await Escribir(renombrado);
+
+        var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
+
+        Assert.Equal(renombrado, reparado.RutaNueva);
+        Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta(renombrado)));
+        db.ChangeTracker.Clear();
+        Assert.Equal(renombrado, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
+    }
+
+    [Fact]
     public async Task ReanudaConAmbasRutasDelMismoContenidoSinBorrarNinguna()
     {
         await using var db = await CrearContexto(Temporal);
