@@ -110,8 +110,8 @@ public partial class InicioGen2Tests
     [Theory]
     [InlineData(EstadoDocumento.Vencido, "es-ES", "Vencido")]
     [InlineData(EstadoDocumento.Vencido, "ca-ES", "Vençut")]
-    [InlineData(EstadoDocumento.EnTolerancia, "es-ES", "Vencido")]
-    [InlineData(EstadoDocumento.EnTolerancia, "ca-ES", "Vençut")]
+    [InlineData(EstadoDocumento.EnTolerancia, "es-ES", "Vencido · en tolerancia")]
+    [InlineData(EstadoDocumento.EnTolerancia, "ca-ES", "Vençut · en tolerància")]
     public void Inicio_avisa_del_documento_validado_ya_vencido(EstadoDocumento estado, string cultura, string texto)
     {
         var fila = Validado(estado);

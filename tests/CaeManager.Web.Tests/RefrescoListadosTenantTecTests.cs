@@ -394,7 +394,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.DosEmpresas = true;
         var vista = Render<Requerimientos>();
         await vista.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
-        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Inicial"));
         await vista.Find("[data-estado=Rechazado]").ClickAsync(new MouseEventArgs());
         vista.FindAll("tbody tr").Should().BeEmpty();
@@ -403,7 +403,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         await Minuto(vista);
         vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
         vista.Find("[data-estado=Rechazado]").GetAttribute("aria-pressed").Should().Be("true");
-        vista.FindComponent<BuscadorLista>().Instance.Should().BeSameAs(buscador);
+        vista.FindComponent<CampoTexto>().Instance.Should().BeSameAs(buscador);
         buscador.Valor.Should().Be("Inicial");
         vista.FindAll("tbody tr").Should().ContainSingle();
         vista.Find(".req-nombre").TextContent.Should().Be("Inicial");
@@ -418,7 +418,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.Historial = [anterior];
         var vista = Render<Requerimientos>();
         await vista.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
-        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
         var fila = vista.Find("tbody tr").GetAttribute("data-requerimiento");
         fila.Should().NotBeNullOrEmpty();
@@ -435,7 +435,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         await Minuto(vista);
 
         vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
-        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.FindComponent<CampoTexto>().Instance.Valor.Should().Be("Otro");
         vista.FindAll("tbody tr").Should().ContainSingle().Which.GetAttribute("data-requerimiento").Should().Be(fila);
         await vista.Find(".req-nombre").ClickAsync(new MouseEventArgs());
         vista.Find(".det-historial li").TextContent.Should().Contain("Documento ilegible").And.NotContain("Falta la firma");
@@ -482,7 +482,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.DosEmpresas = true;
         var vista = Render<Requerimientos>();
         await vista.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
-        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
         string[] valores = ["Empresa", nameof(EntidadRequerimientoTec.Empresa), "Nave", nameof(VigenciaRequerimientoTec.Vigente)];
         foreach (var (filtro, valor) in vista.FindComponents<PastillaFiltro>().Zip(valores))
@@ -501,7 +501,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         filtroSinFilas.Opciones.Should().Contain(o => o.Valor == valores[indice]);
         vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Segunda");
         vista.Find("[data-estado=PendienteDeValidar]").GetAttribute("aria-pressed").Should().Be("true");
-        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.FindComponent<CampoTexto>().Instance.Valor.Should().Be("Otro");
         vista.FindAll("tbody").Should().BeEmpty();
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("Ningún requerimiento coincide");
         await vista.InvokeAsync(() => filtroSinFilas.ValorChanged.InvokeAsync(string.Empty));
@@ -512,17 +512,17 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
     public async Task Al_desaparecer_todos_los_requerimientos_muestra_el_listado_vacio_y_conserva_la_busqueda()
     {
         var vista = Render<Requerimientos>();
-        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
 
         _datos.SinRequerimientos = true;
         await Minuto(vista);
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("No tienes requerimientos");
-        vista.FindAll(".req-limpiar").Should().BeEmpty();
+        vista.FindAll(".limpiar-filtros-barra").Should().BeEmpty();
 
         _datos.SinRequerimientos = false;
         await Minuto(vista);
-        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.FindComponent<CampoTexto>().Instance.Valor.Should().Be("Otro");
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("Ningún requerimiento coincide");
     }
 
@@ -532,7 +532,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.DosEmpresas = true;
         var vista = Render<Requerimientos>();
         await vista.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
-        var buscador = vista.FindComponent<BuscadorLista>().Instance;
+        var buscador = vista.FindComponent<CampoTexto>().Instance;
         await vista.InvokeAsync(() => buscador.ValorChanged.InvokeAsync("Otro"));
         string[] valores = ["Empresa", nameof(EntidadRequerimientoTec.Empresa), "Nave", nameof(VigenciaRequerimientoTec.Vigente)];
         foreach (var (filtro, valor) in vista.FindComponents<PastillaFiltro>().Zip(valores))
@@ -548,12 +548,12 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         await Minuto(vista);
         vista.FindAll("[role=tab]").Should().HaveCount(2);
         vista.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Primera");
-        vista.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("Otro");
+        vista.FindComponent<CampoTexto>().Instance.Valor.Should().Be("Otro");
         vista.FindComponents<PastillaFiltro>().Should().HaveCount(4).And.OnlyContain(f => f.Instance.Valor == string.Empty);
         vista.Find("[data-estado=PendienteDeValidar]").GetAttribute("aria-pressed").Should().Be("false");
         vista.FindAll("tbody").Should().BeEmpty();
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("Ningún requerimiento coincide");
-        await vista.Find(".req-limpiar").ClickAsync(new MouseEventArgs());
+        await vista.Find(".limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
         vista.Find(".req-nombre").TextContent.Should().Be("Inicial");
     }
 

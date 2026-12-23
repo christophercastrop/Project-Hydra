@@ -124,23 +124,27 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
 
         // El documento ya está guardado: si la segunda lectura falla, la respuesta sigue siendo «Subido», sin siguiente.
-        var siguiente = await SiguientePendienteAsync(solicitud.RequerimientoId, ct);
+        var siguiente = await SiguientePendienteAsync(solicitud.RequerimientoId, requerimiento.ContratoAccesoId, ct);
         return new RespuestaSubidaTec(
-            ResultadoSubidaTec.Subido, siguiente?.Id, siguiente is null ? null : $"{siguiente.TipoDocumentoNombre} · {siguiente.SujetoNombre}");
+            ResultadoSubidaTec.Subido, siguiente?.Id, siguiente is null ? null : $"{siguiente.TipoDocumentoNombre} · {siguiente.SujetoNombre} · {siguiente.CentroNombre}");
     }
 
     /// <summary>
     /// La lista vuelve a leerse para ofrecer el siguiente pendiente, ya sin el que se acaba de subir. Es solo una ayuda para
-    /// encadenar: un fallo aquí (también una cancelación) no deshace ni oculta que el documento se guardó.
+    /// encadenar: un fallo aquí (también una cancelación) no deshace ni oculta que el documento se guardó. Primero los del
+    /// mismo contrato de acceso, para no saltar de Centro mientras quede algo en el que se está.
     /// </summary>
-    private async Task<RequerimientoTecDto?> SiguientePendienteAsync(Guid subidoId, CancellationToken ct)
+    private async Task<RequerimientoTecDto?> SiguientePendienteAsync(Guid subidoId, Guid contratoId, CancellationToken ct)
     {
         try
         {
             return (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
-                .FirstOrDefault(f => f.Id != subidoId && f.AdmiteSubida
+                .Where(f => f.Id != subidoId && f.AdmiteSubida
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
-                        or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso);
+                        or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso)
+                // Orden estable: dentro y fuera del contrato se respeta el de la lectura.
+                .OrderByDescending(f => f.ContratoAccesoId == contratoId)
+                .FirstOrDefault();
         }
         catch (Exception excepcion)
         {

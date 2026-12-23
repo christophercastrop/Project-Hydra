@@ -150,6 +150,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         EstadoDocumento.Proximo => VigenciaRequerimientoTec.Proximo,
         EstadoDocumento.Urgente => VigenciaRequerimientoTec.Urgente,
         EstadoDocumento.Vencido => VigenciaRequerimientoTec.Vencido,
+        EstadoDocumento.EnTolerancia => VigenciaRequerimientoTec.VencidoEnTolerancia,
         _ => VigenciaRequerimientoTec.SinVigencia,
     };
 }

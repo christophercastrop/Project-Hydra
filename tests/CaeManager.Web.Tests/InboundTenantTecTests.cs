@@ -266,7 +266,7 @@ public sealed class InboundTenantTecTests : BunitContext
             franja.Should().Contain(estado);
         }
 
-        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Contain(["Requerimiento", "Empresa", "Entidad", "Centro", "Estado", "Vigencia"]);
+        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Contain(["Requerimiento", "Empresa", "Entidad", "Centro", "Estado"]).And.NotContain("Vigencia", "cada fila tiene un solo estado");
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(3);
         filas.Single(f => f.TextContent.Contains("Aptitud médica")).TextContent.Should().Contain("Cubre 2 niveles: Legal, Riesgo");
