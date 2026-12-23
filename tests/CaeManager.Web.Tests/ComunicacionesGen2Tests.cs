@@ -4453,7 +4453,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
     /// <summary>
     /// El botón pulsado desaparece: sin mover el foco, lo que se teclea después acciona los atajos de la lista. Se compara con la referencia
-    /// que tiene el campo, no con la del marcado, que bUnit puede dejar vacía al repintar un campo que sigue siendo el mismo.
+    /// que tiene el campo porque la del marcado llegó vacía en CI; que esa referencia es la del área de texto lo fija <see cref="CampoTextareaTests"/>.
     /// </summary>
     private void ElFocoFueAlTexto(IRenderedComponent<Bandeja> cut, int focosAntes)
     {
@@ -4461,7 +4461,10 @@ public partial class ComunicacionesGen2Tests : BunitContext
         focos.Should().HaveCount(focosAntes + 1);
         cut.FindAll(".composer-correo textarea").Should().ContainSingle();
         var campo = cut.FindComponent<ComposerBar>().FindComponent<CampoTextarea>().Instance;
-        var area = (ElementReference)typeof(CampoTextarea).GetField("_refArea", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(campo)!;
+        var referencia = typeof(CampoTextarea).GetField("_refArea", BindingFlags.Instance | BindingFlags.NonPublic);
+        referencia.Should().NotBeNull("CampoTextarea guarda en «_refArea» la referencia de su área de texto");
+        var area = (ElementReference)referencia!.GetValue(campo)!;
+        area.Id.Should().NotBeNullOrEmpty();
         focos[^1].Arguments[0].Should().BeOfType<ElementReference>().Which.Id.Should().Be(area.Id);
     }
 

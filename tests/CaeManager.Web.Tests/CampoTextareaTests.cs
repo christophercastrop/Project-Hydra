@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
@@ -18,6 +19,18 @@ public class CampoTextareaTests : BunitContext
             marco.FrameType == RenderTreeFrameType.Element && marco.ElementName == "textarea").ElementKey;
     }
 #pragma warning restore BL0006
+
+    [Fact]
+    public async Task Enfocar_lleva_el_foco_al_area_de_texto_y_no_a_su_contenedor()
+    {
+        var cut = Render<CampoTextarea>(p => p.Add(x => x.Etiqueta, "Respuesta").Add(x => x.Valor, "Borrador"));
+        var enfocar = typeof(CampoTextarea).GetMethod("EnfocarAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+        enfocar.Should().NotBeNull();
+
+        await cut.InvokeAsync(() => (Task)enfocar!.Invoke(cut.Instance, null)!);
+
+        JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(cut.Find("textarea"));
+    }
 
     [Fact]
     public async Task Al_habilitar_tras_descartar_una_pulsacion_se_repone_el_mismo_Valor_una_sola_vez_sin_notificarla()
