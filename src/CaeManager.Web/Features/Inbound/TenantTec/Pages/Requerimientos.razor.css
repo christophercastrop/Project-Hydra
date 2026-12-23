@@ -53,3 +53,10 @@
         min-height: 44px;
     }
 }
+
+/* El motivo de no poder subir es una frase larga: en una columna estrecha disparaba el alto de la fila. */
+@media (min-width: 641px) {
+    .req-tabla [data-sin-subida] {
+        min-width: 16rem;
+    }
+}

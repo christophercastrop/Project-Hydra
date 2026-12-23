@@ -5,6 +5,10 @@
     color: var(--color-text-muted);
 }
 
+[data-pieza="para-que-sirve"] {
+    margin: 0 0 16px;
+}
+
 .det-sub {
     color: var(--color-text-muted);
     font-size: 13px;

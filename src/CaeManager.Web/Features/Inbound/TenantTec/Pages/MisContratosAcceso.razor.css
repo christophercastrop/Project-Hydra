@@ -105,9 +105,27 @@
 
 /* Ficha apilada: el motivo del estado se lee entero y «Confirmar cliente» baja a su propia línea, a lo ancho. */
 @media (max-width: 640px) {
+    /* La fila del Cliente es una sola celda: sin esto el botón, que no parte línea, ensancha la ficha y se corta. */
+    .mc-grupo-fila {
+        min-width: 0;
+    }
+
     .mc-der {
         width: 100%;
+        min-width: 0;
         margin-left: 0;
+    }
+
+    .mc-der ::deep .boton {
+        white-space: normal;
+    }
+
+    .mc-tabla tr.mc-grupo {
+        background: var(--color-surface-subtle, var(--color-surface));
+    }
+
+    .mc-grupo td {
+        background: transparent;
     }
 
     .mc-tabla ::deep .estado-fila-motivo {
