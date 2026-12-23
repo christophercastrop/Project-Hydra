@@ -4451,12 +4451,18 @@ public partial class ComunicacionesGen2Tests : BunitContext
     private List<JSRuntimeInvocation> FocosPedidos() =>
         JSInterop.Invocations.Where(i => i.Identifier == "Blazor._internal.domWrapper.focus").ToList();
 
-    /// <summary>El botón pulsado desaparece: sin mover el foco, lo que se teclea después acciona los atajos de la lista.</summary>
+    /// <summary>
+    /// El botón pulsado desaparece: sin mover el foco, lo que se teclea después acciona los atajos de la lista. Se compara con la referencia
+    /// que tiene el campo, no con la del marcado: bUnit la deja vacía en cuanto el campo se repinta sin recrearse.
+    /// </summary>
     private void ElFocoFueAlTexto(IRenderedComponent<Bandeja> cut, int focosAntes)
     {
         var focos = FocosPedidos();
         focos.Should().HaveCount(focosAntes + 1);
-        focos[^1].Arguments[0].ShouldBeElementReferenceTo(cut.Find(".composer-correo textarea"));
+        cut.FindAll(".composer-correo textarea").Should().ContainSingle();
+        var campo = cut.FindComponent<ComposerBar>().FindComponent<CampoTextarea>().Instance;
+        var area = (ElementReference)typeof(CampoTextarea).GetField("_refArea", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(campo)!;
+        focos[^1].Arguments[0].Should().BeOfType<ElementReference>().Which.Id.Should().Be(area.Id);
     }
 
     /// <summary>
