@@ -308,7 +308,7 @@ public class BloqueoRespuestaSugeridaPorBuzonConCarteraTests : IAsyncLifetime
         var sesion = new SesionPrivilegiadaAusente();
         return new ObtenerRespuestaSugeridaQueryHandler(
                 circuito, alcance, PoliticaNotaInternaPruebas.Con(Roles.GestorCae), sesion,
-                new LecturaConVisibilidad(circuito, alcance, [], sesion, sesion))
+                new LecturaConVisibilidad(circuito, alcance, [], sesion, sesion, MemoriasDePrueba.Crear()))
             .Handle(new(hilo.ConversacionId), CancellationToken.None);
     }
 

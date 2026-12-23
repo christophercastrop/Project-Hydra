@@ -39,7 +39,7 @@ public class ObtenerConversacionesFiltroCanalTests
         var handler = new ObtenerConversacionesQueryHandler(
             new EmpresasQueryContextFalso(), comunicaciones, new IntegracionesQueryContextFalso(), new CentrosQueryContextFalso(),
             new GestionesVacias(), new VisitasVacias(), new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
-            new SinTenant());
+            new SinTenant(), LecturaConVisibilidadPruebas.Sobre(comunicaciones));
         return (handler, correoA.Id, correoB.Id, whatsApp.Id);
     }
 

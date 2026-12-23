@@ -216,6 +216,7 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
     public async Task<IReadOnlyList<Conversacion>> ObtenerAbiertasPorClienteAsync(
         Guid clienteId, Guid excluirConversacionId, CancellationToken cancellationToken = default) =>
         await dbContext.Conversaciones
+            .AsNoTracking()
             .Where(c => c.ClienteId == clienteId && c.Id != excluirConversacionId
                         && TransicionesEstadoConversacion.EstadosVivos.Contains(c.Estado))
             .OrderByDescending(c => c.FechaUltimoMensajeUtc)

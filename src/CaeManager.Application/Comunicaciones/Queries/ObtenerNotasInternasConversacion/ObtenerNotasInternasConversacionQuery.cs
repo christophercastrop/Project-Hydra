@@ -36,12 +36,17 @@ public record NotaInternaDetalleDto(Guid Id, Guid AutorUsuarioId, string Texto, 
 /// </list>
 /// Se deniega devolviendo lista vacía, igual que un hilo sin notas: la
 /// respuesta no delata si las hay.
+///
+/// El alcance del hilo y sus notas se leen en la misma instantánea
+/// (<see cref="LecturaConVisibilidad"/>): una nota escrita después de que el
+/// hilo salga de la Asignación de Cartera de quien lee no se devuelve.
 /// </summary>
 public class ObtenerNotasInternasConversacionQueryHandler(
     IComunicacionesQueryContext comunicacionesContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    ISesionPrivilegiadaActual sesionPrivilegiadaActual)
+    ISesionPrivilegiadaActual sesionPrivilegiadaActual,
+    LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerNotasInternasConversacionQuery, IReadOnlyList<NotaInternaDetalleDto>>
 {
     // Mismos literales que AutorizacionEscrituraBehavior, mismo motivo:
@@ -49,7 +54,11 @@ public class ObtenerNotasInternasConversacionQueryHandler(
     private static readonly string[] RolesQueVenNotasInternas =
         ["Administrador", "DireccionCae", "CoordinadorCae", "GestorCae"];
 
-    public async Task<IReadOnlyList<NotaInternaDetalleDto>> Handle(
+    public Task<IReadOnlyList<NotaInternaDetalleDto>> Handle(
+        ObtenerNotasInternasConversacionQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: [], cancellationToken);
+
+    private async Task<IReadOnlyList<NotaInternaDetalleDto>> LeerAsync(
         ObtenerNotasInternasConversacionQuery request, CancellationToken cancellationToken)
     {
         if (await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null)

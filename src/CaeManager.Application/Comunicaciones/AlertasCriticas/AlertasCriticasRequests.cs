@@ -52,13 +52,18 @@ public sealed class AccesoAlertaCritica(
     }
 }
 
-public sealed class ObtenerAlertaCriticaQueryHandler(IAlertaCriticaRepository repositorio, AccesoAlertaCritica acceso)
+public sealed class ObtenerAlertaCriticaQueryHandler(
+    IAlertaCriticaRepository repositorio, AccesoAlertaCritica acceso, LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerAlertaCriticaQuery, AlertaCriticaDto?>
 {
-    public async Task<AlertaCriticaDto?> Handle(ObtenerAlertaCriticaQuery request, CancellationToken cancellationToken)
+    // El texto de la alerta sale de un mensaje: quién puede leerla y la alerta se leen en la misma instantánea.
+    public Task<AlertaCriticaDto?> Handle(ObtenerAlertaCriticaQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request.ConversacionId, dentro), sinAcceso: null, cancellationToken);
+
+    private async Task<AlertaCriticaDto?> LeerAsync(Guid conversacionId, CancellationToken cancellationToken)
     {
-        if (!await acceso.PuedeLeerAsync(request.ConversacionId, cancellationToken)) return null;
-        var alerta = await repositorio.ObtenerVigentePorConversacionAsync(request.ConversacionId, cancellationToken);
+        if (!await acceso.PuedeLeerAsync(conversacionId, cancellationToken)) return null;
+        var alerta = await repositorio.ObtenerVigentePorConversacionAsync(conversacionId, cancellationToken);
         return alerta is null ? null : new(alerta.Id, alerta.TextoDisparador, alerta.Estado,
             alerta.Estado == EstadoAlertaCritica.Pendiente && await acceso.PersonaQuePuedeResolverAsync(cancellationToken) is not null,
             alerta.SegundaOpinionIa, alerta.ConfianzaIa);

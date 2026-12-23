@@ -31,11 +31,21 @@ public interface IEventoWebhookRepository
 
     /// <summary>
     /// Los Ids de los eventos del proveedor indicado que llevan más de <paramref name="umbral"/>
-    /// en <see cref="EstadoEventoWebhook.Procesando"/> — candidatos a <see cref="RecuperarEstancadoAsync"/>. Se leen sin
+    /// en <see cref="EstadoEventoWebhook.Procesando"/>, como mucho <paramref name="maximo"/> y primero los de
+    /// <see cref="EventoWebhook.IniciadoEnUtc"/> más antiguo — candidatos a <see cref="RecuperarEstancadoAsync"/>. Se leen sin
     /// bloqueo: sirven para localizarlos, no para decidir, porque otro proceso puede estar renovando su reclamo.
     /// </summary>
+    /// <param name="excluidos">Los que no se devuelven ni ocupan sitio en <paramref name="maximo"/>.</param>
     Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
-        ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default);
+        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, IReadOnlyCollection<Guid> excluidos,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// De <paramref name="ids"/>, los que siguen estancados con el mismo criterio que <see cref="ObtenerIdsEstancadosAsync"/>,
+    /// sin orden. También sin bloqueo.
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> FiltrarEstancadosAsync(
+        ProveedorIntegracion proveedor, TimeSpan umbral, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Recupera un evento estancado (<see cref="EventoWebhook.RecuperarSiEstancado"/>): con la fila bloqueada comprueba que
@@ -47,6 +57,38 @@ public interface IEventoWebhookRepository
     /// contexto. Solo se llama si se recupera, y otra vez si un fallo transitorio obliga a repetirla.</param>
     Task<EventoWebhook?> RecuperarEstancadoAsync(
         Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Para un evento estancado cuya recuperación (<see cref="RecuperarEstancadoAsync"/>) falló: solo adelanta
+    /// <see cref="EventoWebhook.IniciadoEnUtc"/>, de modo que no vuelva a intentarse hasta dentro de <paramref name="umbral"/>.
+    /// No escribe nada si ya no estaba estancado. Es una escritura directa y mínima, sin cargar la entidad ni auditarla:
+    /// guardarla es justo lo que falló.
+    ///
+    /// No cambia el estado ni <see cref="EventoWebhook.Intentos"/>: no se ha vuelto a ingerir, y sumarlos lo descartaría sin
+    /// hacerlo. La marca adelantada no es un reclamo nuevo, solo un plazo: nadie más lo está ingiriendo, y si quien lo reclamó
+    /// sigue vivo, el reclamo continúa siendo suyo.
+    /// </summary>
+    Task AplazarRecuperacionAsync(Guid id, TimeSpan umbral, DateTime ahoraUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Devuelve a la cola, sin gastar un intento, un evento cuya ingesta cortó el apagado
+    /// (<see cref="EventoWebhook.DevolverAPendienteTrasCancelacion"/>). Con la fila bloqueada comprueba que sigue en
+    /// <see cref="EstadoEventoWebhook.Procesando"/> por el mismo reclamo, igual que <see cref="RenovarReclamoAsync"/>: si la
+    /// ingesta llegó a confirmarse o el evento ya es de otro, devuelve null y no escribe nada. Exige un contexto sin cambios
+    /// pendientes, así que no puede guardar lo que la ingesta dejó a medias en el suyo.
+    ///
+    /// Si un fallo transitorio obliga a repetirla, depende de cuándo llegó. Antes de intentar confirmar, consta que no se guardó
+    /// nada y se vuelve a decidir igual, aunque entre medias se haya aplazado (<see cref="AplazarRecuperacionAsync"/>).
+    /// Después, pudo confirmarse sin que llegara la respuesta, y otro haberlo reclamado con los mismos intentos: solo se repite si
+    /// nadie ha vuelto a escribir la fila desde que se leyó, prueba de que no se guardó. La
+    /// <see cref="EventoWebhook.IniciadoEnUtc"/> no basta: dos réplicas con los relojes desfasados pueden dejar la misma. Si se
+    /// escribió, devuelve null sin tocarla; si fue un aplazamiento, lo recupera <see cref="RecuperarEstancadoAsync"/>.
+    ///
+    /// Los intentos solo identifican el reclamo mientras el evento no haya podido salir de
+    /// <see cref="EstadoEventoWebhook.Procesando"/> sin sumar uno. No se llama tras empezar un guardado que lo deje en espera de
+    /// verificación o <see cref="EstadoEventoWebhook.Retenido"/>: si se confirmó, otro pudo reclamarlo con los mismos.
+    /// </summary>
+    Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Eventos en un estado terminal (Completado/DescartadoDefinitivo), sin

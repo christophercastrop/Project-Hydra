@@ -30,39 +30,43 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
         }
     }
     public List<ParticipanteConversacion> ListaParticipantesConversacion { get; } = [];
-    public IQueryable<ParticipanteConversacion> ParticipantesConversacion => new TestAsyncQueryable<ParticipanteConversacion>(ListaParticipantesConversacion.AsQueryable());
+    public IQueryable<ParticipanteConversacion> ParticipantesConversacion => Contada(ListaParticipantesConversacion);
     public List<MacroRespuesta> ListaMacrosRespuesta { get; } = [];
     public IQueryable<MacroRespuesta> MacrosRespuesta => new TestAsyncQueryable<MacroRespuesta>(ListaMacrosRespuesta.AsQueryable());
     public List<AdjuntoMensaje> ListaAdjuntosMensaje { get; } = [];
-    public IQueryable<AdjuntoMensaje> AdjuntosMensaje => new TestAsyncQueryable<AdjuntoMensaje>(ListaAdjuntosMensaje.AsQueryable());
+    public IQueryable<AdjuntoMensaje> AdjuntosMensaje => Contada(ListaAdjuntosMensaje);
     public List<SugerenciaVisitaCorreo> ListaSugerenciasVisitaCorreo { get; } = [];
-    public IQueryable<SugerenciaVisitaCorreo> SugerenciasVisitaCorreo => new TestAsyncQueryable<SugerenciaVisitaCorreo>(ListaSugerenciasVisitaCorreo.AsQueryable());
+    public IQueryable<SugerenciaVisitaCorreo> SugerenciasVisitaCorreo => Contada(ListaSugerenciasVisitaCorreo);
     public List<SugerenciaGestionCorreo> ListaSugerenciasGestionCorreo { get; } = [];
-    public IQueryable<SugerenciaGestionCorreo> SugerenciasGestionCorreo => new TestAsyncQueryable<SugerenciaGestionCorreo>(ListaSugerenciasGestionCorreo.AsQueryable());
+    public IQueryable<SugerenciaGestionCorreo> SugerenciasGestionCorreo => Contada(ListaSugerenciasGestionCorreo);
     public List<DetalleSugerenciaGestionCorreo> ListaDetallesSugerenciaGestionCorreo { get; } = [];
-    public IQueryable<DetalleSugerenciaGestionCorreo> DetallesSugerenciaGestionCorreo => new TestAsyncQueryable<DetalleSugerenciaGestionCorreo>(ListaDetallesSugerenciaGestionCorreo.AsQueryable());
+    public IQueryable<DetalleSugerenciaGestionCorreo> DetallesSugerenciaGestionCorreo => Contada(ListaDetallesSugerenciaGestionCorreo);
     public List<ClasificacionRuidoDetalleGestion> ListaClasificacionesRuidoDetalleGestion { get; } = [];
-    public IQueryable<ClasificacionRuidoDetalleGestion> ClasificacionesRuidoDetalleGestion => new TestAsyncQueryable<ClasificacionRuidoDetalleGestion>(ListaClasificacionesRuidoDetalleGestion.AsQueryable());
+    public IQueryable<ClasificacionRuidoDetalleGestion> ClasificacionesRuidoDetalleGestion => Contada(ListaClasificacionesRuidoDetalleGestion);
     public List<ContactoWhatsApp> ListaContactosWhatsApp { get; } = [];
     public IQueryable<ContactoWhatsApp> ContactosWhatsApp => new TestAsyncQueryable<ContactoWhatsApp>(ListaContactosWhatsApp.AsQueryable());
     public List<SolicitudPrioridadDocumento> ListaSolicitudesPrioridadDocumento { get; } = [];
     public IQueryable<SolicitudPrioridadDocumento> SolicitudesPrioridadDocumento => new TestAsyncQueryable<SolicitudPrioridadDocumento>(ListaSolicitudesPrioridadDocumento.AsQueryable());
     public List<EventoConversacion> ListaEventosConversacion { get; } = [];
-    public IQueryable<EventoConversacion> EventosConversacion => new TestAsyncQueryable<EventoConversacion>(ListaEventosConversacion.AsQueryable());
+    public IQueryable<EventoConversacion> EventosConversacion => Contada(ListaEventosConversacion);
     public List<NotaInternaConversacion> ListaNotasInternasConversacion { get; } = [];
-    public IQueryable<NotaInternaConversacion> NotasInternasConversacion => new TestAsyncQueryable<NotaInternaConversacion>(ListaNotasInternasConversacion.AsQueryable());
+    public IQueryable<NotaInternaConversacion> NotasInternasConversacion => Contada(ListaNotasInternasConversacion);
     public List<PropuestaRecordatorioConversacion> ListaPropuestasRecordatorioConversacion { get; } = [];
-    public IQueryable<PropuestaRecordatorioConversacion> PropuestasRecordatorioConversacion => new TestAsyncQueryable<PropuestaRecordatorioConversacion>(ListaPropuestasRecordatorioConversacion.AsQueryable());
+    public IQueryable<PropuestaRecordatorioConversacion> PropuestasRecordatorioConversacion => Contada(ListaPropuestasRecordatorioConversacion);
     public List<RespuestaSugerida> ListaRespuestasSugeridas { get; } = [];
     public List<LecturaVegaAdjunto> ListaLecturasVegaAdjunto { get; } = [];
-    public IQueryable<LecturaVegaAdjunto> LecturasVegaAdjunto => new TestAsyncQueryable<LecturaVegaAdjunto>(ListaLecturasVegaAdjunto.AsQueryable());
+    public IQueryable<LecturaVegaAdjunto> LecturasVegaAdjunto => Contada(ListaLecturasVegaAdjunto);
 
     /// <summary>Instantáneas de lectura abiertas (<see cref="EnInstantaneaDeLecturaAsync{T}"/>).</summary>
     public int InstantaneasAbiertas { get; private set; }
 
     public bool DentroDeInstantanea { get; private set; }
 
-    /// <summary>Consultas a Conversaciones, Mensajes o RespuestasSugeridas hechas sin instantánea abierta.</summary>
+    /// <summary>
+    /// Consultas hechas sin instantánea abierta a las conversaciones o a lo que sale de ellas: mensajes, adjuntos, participantes,
+    /// notas, propuestas, sugerencias, clasificaciones, eventos, lecturas de Vega e intenciones. No cuenta las macros, los
+    /// contactos de WhatsApp ni las solicitudes de prioridad, que no cuelgan de una conversación.
+    /// </summary>
     public int ConsultasFueraDeInstantanea { get; private set; }
 
     /// <summary>Veces que se ejecuta la lectura estricta: más de una modela la repetición de la estrategia de reintentos.</summary>
@@ -74,6 +78,12 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
     {
         if (!DentroDeInstantanea)
             ConsultasFueraDeInstantanea++;
+    }
+
+    private TestAsyncQueryable<T> Contada<T>(List<T> lista)
+    {
+        ContarConsultaFueraDeInstantanea();
+        return new TestAsyncQueryable<T>(lista.AsQueryable());
     }
 
     /// <summary>
@@ -128,9 +138,9 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
         }
     }
     public List<ClasificacionRuidoMensaje> ListaClasificacionesRuidoMensaje { get; } = [];
-    public IQueryable<ClasificacionRuidoMensaje> ClasificacionesRuidoMensaje => new TestAsyncQueryable<ClasificacionRuidoMensaje>(ListaClasificacionesRuidoMensaje.AsQueryable());
+    public IQueryable<ClasificacionRuidoMensaje> ClasificacionesRuidoMensaje => Contada(ListaClasificacionesRuidoMensaje);
     public List<ClasificacionRelevanciaCae> ListaClasificacionesRelevanciaCae { get; } = [];
-    public IQueryable<ClasificacionRelevanciaCae> ClasificacionesRelevanciaCae => new TestAsyncQueryable<ClasificacionRelevanciaCae>(ListaClasificacionesRelevanciaCae.AsQueryable());
+    public IQueryable<ClasificacionRelevanciaCae> ClasificacionesRelevanciaCae => Contada(ListaClasificacionesRelevanciaCae);
     public List<IntencionConversacion> ListaIntencionesConversacion { get; } = [];
-    public IQueryable<IntencionConversacion> IntencionesConversacion => new TestAsyncQueryable<IntencionConversacion>(ListaIntencionesConversacion.AsQueryable());
+    public IQueryable<IntencionConversacion> IntencionesConversacion => Contada(ListaIntencionesConversacion);
 }

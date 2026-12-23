@@ -10,7 +10,8 @@ namespace CaeManager.Application.Common;
 /// alcance (<see cref="IInvalidadorAlcance"/>) y todas las memorias por contexto (<see cref="IMemoPorContexto"/>), entre
 /// ellas la de <see cref="CriterioDeOutbound"/>. <see cref="AmbitoComunicacionesSoloInbound"/> no es una memoria sino el
 /// marco que <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/> fija para todo el Command:
-/// <see cref="VolverAAcotarComunicacionesAsync"/> lo recalcula, y solo puede estrecharlo.
+/// <see cref="VolverAAcotarComunicacionesAsync"/> lo recalcula, y solo puede estrecharlo. También lo pide
+/// <see cref="Comunicaciones.LecturaConVisibilidad"/> en una consulta, dentro de su instantánea.
 /// </para>
 ///
 /// <para>
@@ -34,7 +35,7 @@ public sealed class MemoriasDeAutorizacion(
 
     /// <summary>
     /// ¿Hay que acotar Comunicaciones a los hilos con Empresa contratista, según lo guardado ahora? Sí si el marco ya la
-    /// acotaba (nunca se abre a mitad de un Command) o si el Tenant activo ha pasado a ser solo Inbound desde que empezó.
+    /// acotaba (nunca se abre a mitad de una petición) o si el Tenant activo ha pasado a ser solo Inbound desde que empezó.
     /// Quien llama fija el resultado con <see cref="AmbitoComunicacionesSoloInbound.Fijar"/> alrededor de su comprobación.
     /// </summary>
     public async Task<bool> VolverAAcotarComunicacionesAsync(CancellationToken cancellationToken) =>

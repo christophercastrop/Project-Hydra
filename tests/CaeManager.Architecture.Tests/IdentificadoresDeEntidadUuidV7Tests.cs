@@ -132,6 +132,10 @@ public class IdentificadoresDeEntidadUuidV7Tests
         // Claves locales de UI: toasts y filas de la subida masiva.
         ["src/CaeManager.Web/Components/DesignSystem/ToastService.cs"] = 1,
         ["src/CaeManager.Web/Features/Documentos/Pages/SubidaMasiva.razor.cs"] = 1,
+        // Clave de cada medidor de tiempo en su módulo JS, que comparten todos los de la página.
+        ["src/CaeManager.Web/Features/Comunicaciones/Components/MedidorTiempoGestion.razor.cs"] = 1,
+        // Qué confirmación de destinatario enseña el recordatorio: clave de sus botones, para que un clic atrasado no confirme otra.
+        ["src/CaeManager.Web/Features/Comunicaciones/Components/RecordatorioPropuesto.razor"] = 3,
         // Atributos id de HTML únicos por instancia de componente.
         ["src/CaeManager.Web/Components/DesignSystem/CampoSelect.razor"] = 1,
         ["src/CaeManager.Web/Components/DesignSystem/CampoSelectAvanzado.razor"] = 1,

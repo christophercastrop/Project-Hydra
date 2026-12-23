@@ -85,7 +85,7 @@ public class ObtenerConversacionesRendimientoTests : IAsyncLifetime
         var plazos = new PlazosConversacionService(resolucion,
             Microsoft.Extensions.Options.Options.Create(new CalendariosOperadorCaeOptions()));
         var handler = new ObtenerConversacionesQueryHandler(lectura, lectura, lectura, lectura, lectura, lectura, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, plazos);
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(lectura), plazos);
 
         var resultado = await handler.Handle(new ObtenerConversacionesQuery(TamanoPagina: 20), CancellationToken.None);
 
@@ -105,7 +105,7 @@ public class ObtenerConversacionesRendimientoTests : IAsyncLifetime
         await using var contexto = CrearContexto();
         var handler = new ObtenerConversacionesQueryHandler(
             contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(rol: "GestorCae"),
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(contexto));
 
         return await handler.Handle(query, CancellationToken.None);
     }

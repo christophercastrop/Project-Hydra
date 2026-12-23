@@ -20,9 +20,10 @@ public class AlertaCriticaRepository(CaeManagerDbContext db, ITenantActual tenan
     }
 
     // Con el índice único parcial solo se crea una alerta cuando no queda ninguna Pendiente, así que la Pendiente es además la más
-    // reciente; el orden la pone primero igualmente para no depender de los relojes.
+    // reciente; el orden la pone primero igualmente para no depender de los relojes. Sin rastreo: solo la usa la consulta del
+    // panel, y en un circuito la instancia rastreada conservaría el texto y el estado anteriores.
     public Task<AlertaCriticaConversacion?> ObtenerVigentePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken) =>
-        db.AlertasCriticasConversacion.Where(a => a.ConversacionId == conversacionId)
+        db.AlertasCriticasConversacion.AsNoTracking().Where(a => a.ConversacionId == conversacionId)
             .OrderByDescending(a => a.Estado == EstadoAlertaCritica.Pendiente)
             .ThenByDescending(a => a.DetectadaEnUtc)
             .ThenByDescending(a => a.Id)
