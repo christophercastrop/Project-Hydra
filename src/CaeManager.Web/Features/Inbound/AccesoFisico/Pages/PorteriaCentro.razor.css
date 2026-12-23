@@ -20,6 +20,21 @@
 .porteria-codigo {
     flex: 1 1 280px;
     min-width: 0;
+    min-height: var(--space-12);
+    font: var(--font-body-lg);
+}
+
+/* Se usa en tableta y de pie: objetivos de toque grandes y veredicto legible a distancia. */
+.porteria-fila ::deep .boton,
+.porteria-acciones ::deep .boton {
+    min-height: var(--space-12);
+    padding-inline: var(--space-6);
+    font: var(--font-heading-sm);
+}
+
+.porteria-comprobando {
+    margin: var(--space-4) 0;
+    font: var(--font-heading-md);
 }
 
 .porteria-confirmacion {
@@ -54,14 +69,9 @@
     border-color: color-mix(in srgb, var(--color-danger-700) 35%, transparent);
 }
 
-.porteria-anterior {
-    background-color: var(--color-surface-subtle);
-    color: var(--color-text);
-}
-
 .porteria-veredicto {
     margin: 0;
-    font: var(--font-heading-lg);
+    font: var(--font-heading-xl);
 }
 
 .porteria-datos {
@@ -77,6 +87,7 @@
 
 .porteria-datos dd {
     margin: 0;
+    font: var(--font-heading-sm);
 }
 
 .porteria-pendientes-titulo {

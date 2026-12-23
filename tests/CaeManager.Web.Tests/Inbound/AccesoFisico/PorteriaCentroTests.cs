@@ -656,16 +656,11 @@ public class PorteriaCentroTests : BunitContext
         // El lector que no termina con Intro: el código de la segunda persona se queda en el campo.
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
 
-        var resultado = cut.Find("[data-pieza=porteria-resultado]");
-        resultado.GetAttribute("data-anterior").Should().Be("si");
-        resultado.QuerySelector(".porteria-veredicto")!.TextContent.Should().StartWith("Credencial anterior: ");
-        resultado.ClassList.Should().NotContain("porteria-verde", "un «Puede entrar» anterior no se pinta como el actual");
-        if (anterior == ResultadoComprobacionCredencial.NoAutorizado)
-            resultado.ClassList.Should().Contain("porteria-rojo", "el rojo anterior sigue sin dejar pasar");
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("al leer otro código se retira el veredicto anterior");
         cut.FindAll("[data-pieza=porteria-codigo-sin-comprobar]").Should().ContainSingle();
-        cut.FindAll("[data-accion^=registrar-]").Should().NotBeEmpty().And.OnlyContain(b => b.HasAttribute("disabled"));
+        cut.FindAll("[data-accion^=registrar-]").Should().BeEmpty();
 
-        // El clic que llega igualmente, antes de que el navegador pinte el botón deshabilitado.
+        // El clic que llega igualmente, antes de que el navegador retire el botón.
         var registrar = typeof(PorteriaCentro).GetMethod(manejador, BindingFlags.NonPublic | BindingFlags.Instance)!;
         await cut.InvokeAsync(() => (Task)registrar.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
@@ -731,7 +726,7 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync();
         await LeerAsync(cut);
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
-        cut.Find("[data-accion=registrar-entrada]").HasAttribute("disabled").Should().BeTrue("control: con el código escrito estaba bloqueado");
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion=registrar-entrada]").Should().BeEmpty("control: con el código escrito estaba retirado");
         cut.Find("[data-pieza=porteria-codigo]").Input(campo);
 
         cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().Contain("porteria-verde");
@@ -740,7 +735,7 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
-    public async Task Mientras_se_comprueba_otra_credencial_el_resultado_pintado_se_marca_como_anterior()
+    public async Task Mientras_se_comprueba_otra_credencial_no_queda_a_la_vista_el_resultado_anterior()
     {
         var cut = await AbrirAsync();
         await LeerAsync(cut);
@@ -749,8 +744,10 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RetenerPrimeraComprobacion = retenida;
         var enVuelo = Intro(cut, Siguiente);
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("si"), Plazo);
-        cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().NotContain("porteria-verde");
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-comprobando]").Should().ContainSingle(), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion^=registrar-]").Should().BeEmpty();
+        cut.Find("[data-pieza=porteria-anuncio]").GetAttribute("aria-live").Should().Be("polite",
+            "la región viva no se retira con el resultado: el veredicto siguiente se anuncia");
 
         retenida.SetResult();
         await enVuelo;
@@ -874,8 +871,8 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RetenerPrimeraComprobacion = retenida;
         var enVuelo = Intro(cut, Siguiente);
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
-        cut.Find("[data-accion=registrar-salida]").HasAttribute("disabled").Should().BeTrue(
-            "con otra lectura en vuelo no se registra sobre lo que está a punto de cambiar");
+        cut.WaitForAssertion(() => cut.FindAll("[data-accion^=registrar-]").Should().BeEmpty(
+            "con otra lectura en vuelo no se registra sobre lo que está a punto de cambiar"), Plazo);
 
         await Intro(cut, Tercera);
         // El clic que llega igualmente (el botón se deshabilita en el navegador tras el render): no envía nada.
@@ -892,7 +889,7 @@ public class PorteriaCentroTests : BunitContext
     [Theory]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado)]
     [InlineData(ResultadoComprobacionCredencial.CredencialNoValida)]
-    public async Task Una_lectura_en_cola_no_tapa_un_veredicto_rojo_y_espera_en_el_campo_a_otro_Intro(ResultadoComprobacionCredencial rojo)
+    public async Task Un_rojo_con_otra_lectura_en_cola_sigue_a_la_vista_hasta_que_se_comprueba_la_siguiente(ResultadoComprobacionCredencial rojo)
     {
         _mediador.Comprobacion = Result.Exito(rojo == ResultadoComprobacionCredencial.CredencialNoValida
             ? ComprobacionCredencialDto.NoValida
@@ -913,8 +910,61 @@ public class PorteriaCentroTests : BunitContext
         Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("tras un veredicto rojo no se encadena la lectura siguiente");
         cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(Siguiente);
 
+        // Una tercera lectura escrita encima no retira el rojo que nadie ha podido ver, y se dice que es de la anterior.
+        cut.Find("[data-pieza=porteria-codigo]").Input(Tercera);
+        var aLaVista = cut.Find("[data-pieza=porteria-resultado]");
+        aLaVista.GetAttribute("data-estado").Should().Be("rojo");
+        aLaVista.GetAttribute("data-anterior").Should().Be("si");
+        aLaVista.QuerySelector("h2")!.TextContent.Should().StartWith("Credencial anterior: ");
+        if (rojo == ResultadoComprobacionCredencial.NoAutorizado)
+            aLaVista.QuerySelector("[data-accion=registrar-salida]")!.HasAttribute("disabled").Should().BeTrue();
+        else
+            aLaVista.QuerySelectorAll("button").Should().BeEmpty();
+
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Tercera), Plazo);
+    }
+
+    [Theory]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia)]
+    public async Task Un_verde_o_un_ambar_que_llega_con_otro_codigo_a_medio_escribir_no_se_pinta(ResultadoComprobacionCredencial resultado)
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(resultado));
+        var retenida = Retencion();
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        retenida.SetResult();
+        await primera;
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-comprobando]").Should().BeEmpty(), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-codigo-sin-comprobar]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_rojo_de_solo_salida_no_se_retira_si_la_lectura_siguiente_llega_antes_de_terminar_de_comprobarlo()
+    {
+        _mediador.Comprobacion = Result.Exito(
+            ComprobacionCredencialDto.NoValida with { SoloSalida = true, Nombre = "Lucía Ferrer Gil" });
+        var cut = await AbrirAsync();
+        var recarga = Retencion();
+        _mediador.RetenerPrimeraCarga = recarga;
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]"), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo");
+        recarga.SetResult();
+        await primera;
+
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("si");
     }
 
     [Fact]

@@ -48,6 +48,9 @@
   <data name="VeredictoAnterior" xml:space="preserve">
     <value>Credencial anterior: {0}</value>
   </data>
+  <data name="Comprobando" xml:space="preserve">
+    <value>Comprobando la credencial…</value>
+  </data>
   <data name="CodigoSinComprobar" xml:space="preserve">
     <value>Hay otro código sin comprobar. Pulsa Comprobar o bórralo.</value>
   </data>
