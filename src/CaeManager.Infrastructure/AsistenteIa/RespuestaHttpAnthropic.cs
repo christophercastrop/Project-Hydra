@@ -13,6 +13,9 @@ internal static class PlazosAnthropic
     internal static readonly TimeSpan SegundaOpinionCritica = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan IntencionCae = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan RedaccionRespuesta = TimeSpan.FromSeconds(30);
+
+    /// <summary>Un paso del agente de la extensión: la persona lo está viendo y puede haber hasta tres intentos.</summary>
+    internal static readonly TimeSpan AgenteExtension = TimeSpan.FromSeconds(20);
     internal static readonly TimeSpan Asistente = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan Trabajadores = TimeSpan.FromSeconds(120);
     internal static readonly TimeSpan VisitaCorreo = TimeSpan.FromSeconds(60);
