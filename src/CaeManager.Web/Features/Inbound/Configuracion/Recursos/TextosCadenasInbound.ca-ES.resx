@@ -198,4 +198,7 @@
   <data name="Reintentar" xml:space="preserve">
     <value>Torna-ho a provar</value>
   </data>
+  <data name="RegistroVacio" xml:space="preserve">
+    <value>Encara no s'ha canviat cap ajust.</value>
+  </data>
 </root>

@@ -24,9 +24,6 @@
   <data name="Resumen" xml:space="preserve">
     <value>Documentos pendientes: {0} · Próximos a vencer: {1}</value>
   </data>
-  <data name="AvisoSinEnvio" xml:space="preserve">
-    <value>El envío de la reclamación por correo llegará más adelante.</value>
-  </data>
   <data name="SinValorarUna" xml:space="preserve">
     <value>La revisión de tu cartera está incompleta. Queda 1 Participación de Empresa contratista sin valorar.</value>
   </data>
@@ -77,12 +74,6 @@
   </data>
   <data name="OcultarDocumentosDe" xml:space="preserve">
     <value>Ocultar documentos de {0}</value>
-  </data>
-  <data name="ReclamarA" xml:space="preserve">
-    <value>Reclamar documentación a {0}</value>
-  </data>
-  <data name="Reclamar" xml:space="preserve">
-    <value>Reclamar documentación</value>
   </data>
   <data name="DetallePendientes" xml:space="preserve">
     <value>Documentos pendientes</value>

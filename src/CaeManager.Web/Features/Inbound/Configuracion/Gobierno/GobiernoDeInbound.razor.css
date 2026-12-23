@@ -8,7 +8,6 @@
 .gb-sec h2 { margin: 0; font: var(--font-heading-sm); }
 .gb-sec-tabla { padding: var(--space-5) 0 0; overflow: hidden; }
 .gb-sec-tabla h2 { padding: 0 var(--space-6); }
-.gb-sec-tabla .gb-vacio { margin: 0; padding: var(--space-4) var(--space-6); color: var(--color-text-muted); }
 .gb-tabla { width: 100%; table-layout: fixed; }
 .gb-desplazable { overflow-x: auto; }
 .gb-desplazable table { width: 100%; }
