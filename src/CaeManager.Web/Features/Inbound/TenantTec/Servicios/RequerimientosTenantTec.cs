@@ -114,7 +114,15 @@ public sealed record RequerimientoTec(
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
     bool OtroOriginalVigente = false,
-    ProblemaTipoPropioTec? ProblemaTipo = null);
+    ProblemaTipoPropioTec? ProblemaTipo = null,
+    DocumentoEspecificoTec? DocumentoEspecifico = null);
+
+/// <summary>El requisito pide un documento específico, que un documento propio general no cubre y que todavía no se puede subir.</summary>
+public enum DocumentoEspecificoTec
+{
+    DelCentro,
+    DelClienteEmpresarial,
+}
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

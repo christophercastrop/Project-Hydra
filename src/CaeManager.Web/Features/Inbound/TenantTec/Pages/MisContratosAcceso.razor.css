@@ -102,3 +102,15 @@
     background: var(--color-info-50);
     color: var(--color-text);
 }
+
+/* Ficha apilada: el motivo del estado se lee entero y «Confirmar cliente» baja a su propia línea, a lo ancho. */
+@media (max-width: 640px) {
+    .mc-der {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    .mc-tabla ::deep .estado-fila-motivo {
+        white-space: normal;
+    }
+}

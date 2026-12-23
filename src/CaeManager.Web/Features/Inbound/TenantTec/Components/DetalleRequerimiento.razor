@@ -64,6 +64,10 @@
                     {
                         <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
                     }
+                    @if (PresentacionTenantTec.SinSubida(Textos, r) is { } sinSubida)
+                    {
+                        <p role="note" data-sin-subida>@sinSubida</p>
+                    }
                     @if (sinNingunDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)

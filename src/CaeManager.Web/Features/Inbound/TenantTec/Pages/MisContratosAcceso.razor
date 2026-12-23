@@ -76,7 +76,7 @@
             }
             else
             {
-                <table class="tabla-datos mc-tabla">
+                <table class="tabla-datos tabla-apilada-movil mc-tabla">
                     <thead>
                         <tr>
                             <th scope="col">@Textos["McColCentro"]</th>
@@ -112,7 +112,7 @@
                                 <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado" class="@ClaseFila(c.ContratoAccesoId)">
                                     @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
                                     <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato>@c.Centro</a></td>
-                                    <td class="mc-cifras">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
+                                    <td class="mc-cifras" data-rotulo="@Textos["McColVigencia"]">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
                                     <td class="col-estado">
                                         @* Todos en tono neutro (n.º 14), también el Activo: sin punto verde. El motivo va además en el title: la columna puede cortarlo. *@
                                         @{ var motivo = ContratoRecibidoUi.Motivo(c, cliente.Confirmacion, !_soloLectura, _hoy, Textos, Vista); }

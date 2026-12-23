@@ -678,8 +678,11 @@
   <data name="ReqGrupo" xml:space="preserve">
     <value>Contractes d&apos;accés</value>
   </data>
-  <data name="ReqHasta" xml:space="preserve">
-    <value>fins al {0}</value>
+  <data name="ReqVence" xml:space="preserve">
+    <value>el document venç el {0}</value>
+  </data>
+  <data name="ReqVencio" xml:space="preserve">
+    <value>el document va vèncer el {0}</value>
   </data>
   <data name="ReqLimpiar" xml:space="preserve">
     <value>Neteja els filtres</value>
@@ -693,8 +696,17 @@
   <data name="ReqNoDisponibleTitulo" xml:space="preserve">
     <value>Els requeriments encara no estan disponibles</value>
   </data>
-  <data name="ReqPestanaGlosa" xml:space="preserve">
-    <value>pendents</value>
+  <data name="ReqPestanaUnPendiente" xml:space="preserve">
+    <value>{0} · 1 pendent</value>
+  </data>
+  <data name="ReqPestanaPendientes" xml:space="preserve">
+    <value>{0} · {1} pendents</value>
+  </data>
+  <data name="ReqSinSubidaCentro" xml:space="preserve">
+    <value>Es demana un document específic d’aquest Centre i encara no es pot pujar des d’aquí. Pregunta a {0} com fer-los-el arribar.</value>
+  </data>
+  <data name="ReqSinSubidaCliente" xml:space="preserve">
+    <value>Es demana un document específic de {0} i encara no es pot pujar des d’aquí. Pregunta’ls com fer-los-el arribar.</value>
   </data>
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
@@ -727,7 +739,7 @@
     <value>No tens requeriments</value>
   </data>
   <data name="ReqVigencias" xml:space="preserve">
-    <value>{0} vigències</value>
+    <value>{0} documents vigents</value>
   </data>
   <data name="Revocar" xml:space="preserve">
     <value>Revoca</value>
@@ -1222,6 +1234,12 @@
   <data name="AcAsignar1" xml:space="preserve">
     <value>Assignar 1 Treballador</value>
   </data>
+  <data name="AcSinAsignadosTitulo" xml:space="preserve">
+    <value>No hi ha Treballadors assignats a aquest contracte</value>
+  </data>
+  <data name="AcSinAsignadosTexto" xml:space="preserve">
+    <value>Fes servir «Assigna Treballadors» per afegir-los.</value>
+  </data>
   <data name="AcVacioTitulo" xml:space="preserve">
     <value>No hi ha Treballadors per assignar</value>
   </data>
@@ -1239,6 +1257,9 @@
   </data>
   <data name="AcCerrar" xml:space="preserve">
     <value>Tancar</value>
+  </data>
+  <data name="IcParaQueSirve" xml:space="preserve">
+    <value>Llegeix el que cada Centre ha publicat per a la teva empresa i deixa constància que ho has signat o llegit.</value>
   </data>
   <data name="IcTitulo" xml:space="preserve">
     <value>Signar informació del Centre</value>

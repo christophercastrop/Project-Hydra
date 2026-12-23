@@ -19,6 +19,7 @@
 @inject IStringLocalizer<TextosValidacionInbound> TextosDescarga
 @inject IJSRuntime JS
 @inject ILogger<FirmarInformacionCentro> Registro
+@inject NavigationManager Navegacion
 
 @* Tarjeta 24 · Firmar información del Centro (Inbound, B-29 PR 4): el Tenant TEC lee la versión vigente de cada documento que el
    Tenant TCE publicó y registra su acuse (firmado con nombre y cargo, o de lectura). Textos de la maqueta FirmarInfo con el recorte
@@ -29,7 +30,10 @@
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["IcTitulo"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design">
+    @* La pantalla no está en el menú: se llega desde Requerimientos, y la miga lleva de vuelta. *@
+    <Breadcrumb Elementos="Migas" ElementoSeleccionadoChanged="_ => Navegacion.NavigateTo(RutaRequerimientos)" />
     <CabeceraListado Titulo="@Textos["IcTitulo"]" />
+    <p class="det-sub" data-pieza="para-que-sirve">@Textos["IcParaQueSirve"]</p>
 
     @if (_cargando)
     {
@@ -119,6 +123,10 @@
 </LimiteDeErrores>
 
 @code {
+    private const string RutaRequerimientos = "/inbound/requerimientos";
+
+    private IReadOnlyList<BreadcrumbElemento> Migas => [new(Textos["ReqTitulo"]), new(Textos["IcTitulo"])];
+
     private IReadOnlyList<InformacionCentroTecFilaDto>? _filas;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private bool _cargando = true;

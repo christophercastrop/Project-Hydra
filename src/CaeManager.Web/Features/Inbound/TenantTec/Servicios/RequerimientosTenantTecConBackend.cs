@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using MediatR;
 using Microsoft.Extensions.Localization;
@@ -111,8 +112,15 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             RevisionParaElPago: revision,
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
-            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null);
+            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null,
+            DocumentoEspecifico: puedeSubir ? EspecificoDe(f) : null);
     }
+
+    // El mismo ámbito por el que la consulta no ofrece subir (y la orden lo rechaza): aquí solo se dice cuál es.
+    private static DocumentoEspecificoTec? EspecificoDe(RequerimientoTecDto f) =>
+        f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoCentro)) ? DocumentoEspecificoTec.DelCentro
+        : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoTce)) ? DocumentoEspecificoTec.DelClienteEmpresarial
+        : null;
 
     /// <summary>
     /// Con una evidencia Aceptada, <see cref="RequerimientoTecDto.PendienteDeValidacion"/> es el único original vigente y sin

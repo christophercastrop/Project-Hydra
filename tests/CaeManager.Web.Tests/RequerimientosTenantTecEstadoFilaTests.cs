@@ -136,8 +136,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     });
 
     [Theory]
-    [InlineData("es-ES", "Vigente · hasta 04/03/2027 · 2 vigencias")]
-    [InlineData("ca-ES", "Vigent · fins al 04/03/2027 · 2 vigències")]
+    [InlineData("es-ES", "Vigente · el documento vence el 04/03/2027 · 2 documentos vigentes")]
+    [InlineData("ca-ES", "Vigent · el document venç el 04/03/2027 · 2 documents vigents")]
     public void La_fecha_de_fin_acompaña_a_la_vigencia_y_sale_una_sola_vez(string cultura, string linea) => EnCultura(cultura, () =>
     {
         var cut = Pantalla(Fila(hasta: new DateOnly(2027, 3, 4)));
@@ -160,7 +160,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.Vencido, hasta: new DateOnly(2026, 3, 4)));
 
         DebePintar(CeldaEstado(cut), "Pendiente de subir", "advertencia");
-        CeldaEstado(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be("Vencido · hasta 04/03/2026 · 2 vigencias");
+        CeldaEstado(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be("Vencido · el documento venció el 04/03/2026 · 2 documentos vigentes");
     }
 
     [Theory]

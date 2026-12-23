@@ -76,7 +76,10 @@ public static class PresentacionTenantTec
         : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia
         : TonoVigencia(r.Vigencia);
 
-    /// <summary>La vigencia en una línea, bajo el estado: «Próximo · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
+    /// <summary>
+    /// La vigencia en una línea, bajo el estado: «Próximo · el documento vence el 04/03/2027». El recuento de documentos solo se
+    /// añade cuando hay más de uno. Nula si no hay nada que decir.
+    /// </summary>
     public static string? LineaVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
     {
         if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)
@@ -84,10 +87,24 @@ public static class PresentacionTenantTec
 
         // Lo que el rótulo ya dice no se repite debajo: en un vencido, la línea conserva que el documento estaba validado.
         var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
-        return r.Hasta is { } hasta
-            ? $"{rotulo} · {textos["ReqHasta", Fecha(hasta)]} · {textos["ReqVigencias", r.Vigencias]}"
-            : rotulo;
+        if (r.Hasta is not { } hasta)
+            return rotulo;
+
+        var vencido = r.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia;
+        var linea = $"{rotulo} · {textos[vencido ? "ReqVencio" : "ReqVence", Fecha(hasta)]}";
+        return r.Vigencias > 1 ? $"{linea} · {textos["ReqVigencias", r.Vigencias]}" : linea;
     }
+
+    /// <summary>
+    /// Por qué una fila que espera documento no ofrece subirlo cuando el requisito pide uno específico del Centro o del Cliente,
+    /// y qué hacer. Nulo en el resto.
+    /// </summary>
+    public static string? SinSubida(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r) => r.DocumentoEspecifico switch
+    {
+        DocumentoEspecificoTec.DelCentro => textos["ReqSinSubidaCentro", r.ClienteEmpresarial].Value,
+        DocumentoEspecificoTec.DelClienteEmpresarial => textos["ReqSinSubidaCliente", r.ClienteEmpresarial].Value,
+        _ => null,
+    };
 
     /// <summary>
     /// Qué pasa con el documento Validado al subir otro (decisión del 2026-12-18): el nuevo no cuenta hasta que se valide.

@@ -87,62 +87,70 @@
         }
 
         <section class="ct-lista" aria-label="@Textos["AcSeccionAsignados"]">
-            <table class="tabla-datos">
-                <thead>
-                    <tr>
-                        <th scope="col">@Textos["AcColTrabajador"]</th>
-                        <th scope="col">@Textos["AcColDocumento"]</th>
-                        <th scope="col">@Textos["AcColAsignacion"]</th>
-                        <th scope="col">@Textos["McColAcciones"]</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var a in d.Asignaciones)
-                    {
-                        <tr @key="a.AsignacionId" data-asignacion="@a.AsignacionId">
-                            <td class="ct-principal">@a.Trabajador
-                                @if (!string.IsNullOrWhiteSpace(a.Puesto))
-                                {
-                                    <span class="ct-secundaria">@a.Puesto</span>
-                                }
-                            </td>
-                            <td class="ct-cifras">@Documento(a)</td>
-                            <td>
-                                @if (a.Rechazada)
-                                {
-                                    <Badge Tono="TonoBadge.Peligro">@Textos["RaRechazada"]</Badge>
-                                    @if (a.RechazadaEl is { } rechazadaEl)
-                                    {
-                                        <span class="ct-secundaria">@Textos["RaRechazadaEl", PresentacionTenantTec.Fecha(rechazadaEl)]</span>
-                                    }
-                                }
-                                else if (a.Confirmada)
-                                {
-                                    <span class="ct-secundaria">@Textos["AcAsignado"]</span>
-                                }
-                                else
-                                {
-                                    <Badge Tono="TonoBadge.Neutro">@Textos["AcPendienteConfirmar"]</Badge>
-                                }
-                            </td>
-                            <td class="ct-acciones">
-                                @if (a.Rechazada)
-                                {
-                                    @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar. *@
-                                    <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
-                                }
-                                else
-                                {
-                                    <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-retirar"
-                                           Deshabilitado="@(_cargando || !_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
-                                           aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
-                                           OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
-                                }
-                            </td>
+            @if (d.Asignaciones.Count == 0)
+            {
+                <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["AcSinAsignadosTitulo"]"
+                             Descripcion="@(d.PuedeAsignar && d.Estado == EstadoContratoTec.Activo ? Textos["AcSinAsignadosTexto"].Value : null)" />
+            }
+            else
+            {
+                <table class="tabla-datos">
+                    <thead>
+                        <tr>
+                            <th scope="col">@Textos["AcColTrabajador"]</th>
+                            <th scope="col">@Textos["AcColDocumento"]</th>
+                            <th scope="col">@Textos["AcColAsignacion"]</th>
+                            <th scope="col">@Textos["McColAcciones"]</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach (var a in d.Asignaciones)
+                        {
+                            <tr @key="a.AsignacionId" data-asignacion="@a.AsignacionId">
+                                <td class="ct-principal">@a.Trabajador
+                                    @if (!string.IsNullOrWhiteSpace(a.Puesto))
+                                    {
+                                        <span class="ct-secundaria">@a.Puesto</span>
+                                    }
+                                </td>
+                                <td class="ct-cifras">@Documento(a)</td>
+                                <td>
+                                    @if (a.Rechazada)
+                                    {
+                                        <Badge Tono="TonoBadge.Peligro">@Textos["RaRechazada"]</Badge>
+                                        @if (a.RechazadaEl is { } rechazadaEl)
+                                        {
+                                            <span class="ct-secundaria">@Textos["RaRechazadaEl", PresentacionTenantTec.Fecha(rechazadaEl)]</span>
+                                        }
+                                    }
+                                    else if (a.Confirmada)
+                                    {
+                                        <span class="ct-secundaria">@Textos["AcAsignado"]</span>
+                                    }
+                                    else
+                                    {
+                                        <Badge Tono="TonoBadge.Neutro">@Textos["AcPendienteConfirmar"]</Badge>
+                                    }
+                                </td>
+                                <td class="ct-acciones">
+                                    @if (a.Rechazada)
+                                    {
+                                        @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar. *@
+                                        <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
+                                    }
+                                    else
+                                    {
+                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-retirar"
+                                               Deshabilitado="@(_cargando || !_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
+                                               aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
+                                               OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
             @if (_cargadoA is { } hora)
             {
                 <div class="ct-pie"><span>@Textos["McDatosDeLas", hora.ToString("HH:mm")]</span></div>

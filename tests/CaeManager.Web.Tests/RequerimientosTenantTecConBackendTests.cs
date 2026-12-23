@@ -853,6 +853,45 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData("EspecificoCentro", "es", "Se pide un documento específico de este Centro y todavía no se puede subir desde aquí. Pregunta a {0} cómo hacérselo llegar.")]
+    [InlineData("EspecificoTce", "es", "Se pide un documento específico de {0} y todavía no se puede subir desde aquí. Pregúntales cómo hacérselo llegar.")]
+    [InlineData("GeneralTec", "es", null)]
+    public async Task Si_el_requisito_pide_un_documento_especifico_la_fila_y_el_detalle_dicen_por_que_no_se_sube(
+        string ambito, string cultura, string? plantilla)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = Fila("Entrega de EPI", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false);
+            dto = dto with
+            {
+                Niveles = [dto.Niveles[0] with { AmbitoDocumento = ambito }],
+                AdmiteSubida = plantilla is null,
+            };
+            Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+            Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+            Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+            string[] esperado = plantilla is null ? [] : [string.Format(plantilla, dto.ClienteEmpresarialNombre)];
+
+            var cut = Render<Requerimientos>();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.FindAll("tbody [data-sin-subida]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+            cut.FindAll("tbody .req-accion button").Should().HaveCount(plantilla is null ? 1 : 0);
+            // Un pendiente se cuenta con la palabra a la vista: no se confunde con el total de la cabecera.
+            cut.Find("[role=tab]").TextContent.Trim().Should().Be($"{dto.ClienteEmpresarialNombre} · 1 pendiente");
+            cut.Find("tbody .req-nombre").Click();
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.FindAll("[role=dialog] [data-sin-subida]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
     [InlineData(true, "es", false)]
     [InlineData(true, "es", true)]
     [InlineData(true, "ca-ES", true)]

@@ -46,3 +46,10 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
 }
+
+/* En la ficha apilada el nombre es lo que abre el detalle: zona táctil de 44 px. */
+@media (max-width: 640px) {
+    .req-nombre {
+        min-height: 44px;
+    }
+}

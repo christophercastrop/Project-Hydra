@@ -678,8 +678,11 @@
   <data name="ReqGrupo" xml:space="preserve">
     <value>Contratos de acceso</value>
   </data>
-  <data name="ReqHasta" xml:space="preserve">
-    <value>hasta {0}</value>
+  <data name="ReqVence" xml:space="preserve">
+    <value>el documento vence el {0}</value>
+  </data>
+  <data name="ReqVencio" xml:space="preserve">
+    <value>el documento venció el {0}</value>
   </data>
   <data name="ReqLimpiar" xml:space="preserve">
     <value>Limpiar filtros</value>
@@ -693,8 +696,17 @@
   <data name="ReqNoDisponibleTitulo" xml:space="preserve">
     <value>Los requerimientos todavía no están disponibles</value>
   </data>
-  <data name="ReqPestanaGlosa" xml:space="preserve">
-    <value>pendientes</value>
+  <data name="ReqPestanaUnPendiente" xml:space="preserve">
+    <value>{0} · 1 pendiente</value>
+  </data>
+  <data name="ReqPestanaPendientes" xml:space="preserve">
+    <value>{0} · {1} pendientes</value>
+  </data>
+  <data name="ReqSinSubidaCentro" xml:space="preserve">
+    <value>Se pide un documento específico de este Centro y todavía no se puede subir desde aquí. Pregunta a {0} cómo hacérselo llegar.</value>
+  </data>
+  <data name="ReqSinSubidaCliente" xml:space="preserve">
+    <value>Se pide un documento específico de {0} y todavía no se puede subir desde aquí. Pregúntales cómo hacérselo llegar.</value>
   </data>
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Ningún requerimiento coincide con los filtros.</value>
@@ -727,7 +739,7 @@
     <value>No tienes requerimientos</value>
   </data>
   <data name="ReqVigencias" xml:space="preserve">
-    <value>{0} vigencias</value>
+    <value>{0} documentos vigentes</value>
   </data>
   <data name="Revocar" xml:space="preserve">
     <value>Revocar</value>
@@ -1222,6 +1234,12 @@
   <data name="AcAsignar1" xml:space="preserve">
     <value>Asignar 1 Trabajador</value>
   </data>
+  <data name="AcSinAsignadosTitulo" xml:space="preserve">
+    <value>No hay Trabajadores asignados a este contrato</value>
+  </data>
+  <data name="AcSinAsignadosTexto" xml:space="preserve">
+    <value>Usa «Asignar Trabajadores» para añadirlos.</value>
+  </data>
   <data name="AcVacioTitulo" xml:space="preserve">
     <value>No hay Trabajadores para asignar</value>
   </data>
@@ -1239,6 +1257,9 @@
   </data>
   <data name="AcCerrar" xml:space="preserve">
     <value>Cerrar</value>
+  </data>
+  <data name="IcParaQueSirve" xml:space="preserve">
+    <value>Lee lo que cada Centro ha publicado para tu empresa y deja constancia de que lo has firmado o leído.</value>
   </data>
   <data name="IcTitulo" xml:space="preserve">
     <value>Firmar información del Centro</value>

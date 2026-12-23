@@ -122,7 +122,7 @@
             }
             else
             {
-                <table class="tabla-datos req-tabla">
+                <table class="tabla-datos tabla-apilada-movil req-tabla">
                     <thead>
                         <tr>
                             <th scope="col">@Textos["ReqColRequerimiento"]</th>
@@ -148,21 +148,22 @@
                                         <div class="req-sub">@Textos["ReqFalta", r.Falta]</div>
                                     }
                                 </td>
-                                <td>
+                                <td data-rotulo="@Textos["ReqColEmpresa"]">
                                     @r.Empresa
                                     @if (!string.IsNullOrWhiteSpace(r.PapelEmpresa))
                                     {
                                         <div class="req-sub">@r.PapelEmpresa</div>
                                     }
                                 </td>
-                                <td>
-                                    @PresentacionTenantTec.Entidad(Textos, r.Entidad) · @r.ReferenciaEntidad
+                                <td data-rotulo="@Textos["ReqColEntidad"]">
+                                    @r.ReferenciaEntidad
+                                    <div class="req-sub">@PresentacionTenantTec.Entidad(Textos, r.Entidad)</div>
                                     @if (!string.IsNullOrWhiteSpace(r.AmbitoEntidad))
                                     {
                                         <div class="req-sub">@r.AmbitoEntidad</div>
                                     }
                                 </td>
-                                <td>@r.Centro</td>
+                                <td data-rotulo="@Textos["ReqColCentro"]">@r.Centro</td>
                                 <td class="col-estado" data-celda="estado">
                                     <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
                                                 Correcto="EstadoSinNadaQueAtender(r)" MotivoContenido="MotivoDelEstado(r)" />
@@ -177,6 +178,10 @@
                                     @if (r.ProblemaTipo is { } problema)
                                     {
                                         <div class="req-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</div>
+                                    }
+                                    @if (PresentacionTenantTec.SinSubida(Textos, r) is { } sinSubida)
+                                    {
+                                        <div class="req-sub" data-sin-subida>@sinSubida</div>
                                     }
                                 </td>
                                 <td class="req-accion">
@@ -230,6 +235,16 @@
 
     private string TextoCubre(RequerimientoTec r) =>
         Textos["ReqCubre", r.Niveles.Count, string.Join(", ", r.Niveles.Select(n => n.Nivel))];
+
+    // El contador de la cabecera cuenta todos los requerimientos del Cliente; la pestaña dice cuántos esperan algo, con la palabra
+    // a la vista para que las dos cifras no se confundan.
+    private string TituloDePestana(string cliente) =>
+        _todos.Count(r => r.ClienteEmpresarial == cliente && EsUrgente(r)) switch
+        {
+            0 => cliente,
+            1 => Textos["ReqPestanaUnPendiente", cliente],
+            var pendientes => Textos["ReqPestanaPendientes", cliente, pendientes],
+        };
 
     // Solo va sin pastilla el Validado y vigente que no pide nada: ni corrección para el pago, ni el otro documento devuelto,
     // ni un tipo que falte en el catálogo para poder sustituirlo.
@@ -394,11 +409,7 @@
     private void ActualizarOpciones(bool automatico)
     {
         _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct().Order().ThenBy(c => c, StringComparer.Ordinal)
-            .Select(c => new PestanaDefinicion(c, c)
-            {
-                Contador = new ContadorPestana(
-                    _todos.Count(r => r.ClienteEmpresarial == c && EsUrgente(r)), Textos["ReqPestanaGlosa"]),
-            })
+            .Select(c => new PestanaDefinicion(c, TituloDePestana(c)))
             .ToList();
         if (_pestanas.All(p => p.Id != _cliente))
         {
