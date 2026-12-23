@@ -9,6 +9,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.DocumentosIa;
@@ -74,7 +75,7 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
     }
 
     private CaeManagerDbContext CrearContexto(
-        Guid? tenantId, string? cadenaRuntime = null, params IInterceptor[] delante)
+        Guid? tenantId, string? cadenaRuntime = null, bool reintentosCortos = false, params IInterceptor[] delante)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -88,7 +89,11 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
             .UseNpgsql(cadenaRuntime ?? BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql =>
             {
                 npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
-                npgsql.EnableRetryOnFailure();
+                // Dos reintentos sin espera, donde la prueba necesita agotarlos.
+                if (reintentosCortos)
+                    npgsql.EnableRetryOnFailure(2, TimeSpan.FromMilliseconds(1), errorCodesToAdd: null);
+                else
+                    npgsql.EnableRetryOnFailure();
             })
             .AddInterceptors([
                 .. delante,
@@ -351,7 +356,7 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
         await freno.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(850)", limite.Token);
 
         await using var corte = new CorteDeRespuestaDelCommit(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion));
-        await using var contexto = CrearContexto(_tenantA, corte.Cadena, corte);
+        await using var contexto = CrearContexto(_tenantA, corte.Cadena, delante: [corte]);
         var reclamo = new TrabajoAnalisisDocumentoRepository(contexto).ReclamarSiguientePendienteAsync(limite.Token);
 
         await using var observador = CrearContextoPropietario(_tenantA);
@@ -424,19 +429,29 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
         (await LeerAsync(id)).Should().Be(deOtra!.Value);
     }
 
-    /// <summary>La transacción se deshace: el reintento lee la base, no lo que el primer intento dejó rastreado.</summary>
-    [Fact]
-    public async Task ReclamarSiguientePendienteAsync_repetido_tras_fallar_antes_de_confirmar_reclama_el_mismo_trabajo()
+    /// <summary>
+    /// El reclamo falla con el trabajo ya escrito, al confirmar o antes, y la transacción se deshace. El reintento lee la base,
+    /// no lo que el primer intento dejó rastreado.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReclamarSiguientePendienteAsync_repetido_tras_fallar_antes_de_confirmar_reclama_el_mismo_trabajo(bool alConfirmar)
     {
         var id = await SembrarPendienteAsync(intentos: 0);
         var confirmaciones = 0;
-        var fallo = new AntesDeConfirmar(() =>
-            ++confirmaciones == 1 ? throw new TimeoutException("No se pudo confirmar.") : Task.CompletedTask);
+        var alGuardar = new FallaTrasElPrimerGuardado();
+        IInterceptor fallo = alConfirmar
+            ? new AntesDeConfirmar(() => ++confirmaciones == 1 ? throw new TimeoutException("No se pudo confirmar.") : Task.CompletedTask)
+            : alGuardar;
 
         await using (var contexto = CrearContexto(_tenantA, delante: fallo))
+        {
             (await new TrabajoAnalisisDocumentoRepository(contexto).ReclamarSiguientePendienteAsync())!.Id.Should().Be(id);
+            contexto.ChangeTracker.HasChanges().Should().BeFalse();
+        }
 
-        confirmaciones.Should().Be(2, "control: la primera falla y se repite");
+        (alConfirmar ? confirmaciones : alGuardar.Guardados).Should().Be(2, "control: el primero falla y se repite");
         var guardado = await LeerAsync(id);
         (guardado.Estado, guardado.Intentos).Should().Be((EstadoTrabajoAnalisisDocumento.Procesando, 0));
     }
@@ -460,6 +475,94 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
             await reclamar.Should().ThrowAsync<OperationCanceledException>();
         }
 
+        (await LeerAsync(id)).Should().Be((EstadoTrabajoAnalisisDocumento.Pendiente, Intentos, null));
+        await using var otra = CrearContexto(_tenantA);
+        (await new TrabajoAnalisisDocumentoRepository(otra).ReclamarSiguientePendienteAsync())!.Id.Should().Be(id);
+    }
+
+    /// <summary>
+    /// Al repetir el reclamo se renueva, y tampoco consta esa confirmación. Llegara o no a guardarse, el trabajo sigue siendo de
+    /// quien lo reclamó: lo recibe una vez o, si el apagado impide repetirlo otra vez, vuelve a la cola.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Un_reclamo_cuya_renovacion_tambien_pierde_la_confirmacion_no_se_pierde_ni_gasta_un_intento(bool seGuarda, bool apagado)
+    {
+        const int Intentos = TrabajoAnalisisDocumento.MaximoIntentos - 1;
+        var id = await SembrarPendienteAsync(Intentos);
+        Exception alRenovar = apagado ? new OperationCanceledException() : new TimeoutException("Se perdió la confirmación de la renovación.");
+        var confirmacion = new SePierdenElReclamoYSuRenovacion(seGuarda, alRenovar);
+
+        await using (var contexto = CrearContexto(_tenantA, reintentosCortos: true, delante: [confirmacion]))
+        {
+            var reclamar = () => new TrabajoAnalisisDocumentoRepository(contexto).ReclamarSiguientePendienteAsync();
+            if (apagado)
+            {
+                (await reclamar.Should().ThrowAsync<OperationCanceledException>()).Which.Should().BeSameAs(alRenovar);
+            }
+            else
+            {
+                var trabajo = await reclamar();
+                (trabajo!.Id, trabajo.Intentos).Should().Be((id, Intentos));
+                trabajo.MarcarCompletado();
+                await contexto.SaveChangesAsync();
+            }
+        }
+
+        confirmacion.Confirmaciones.Should().BeGreaterThanOrEqualTo(3, "control: el reclamo, su renovación y repetirla o devolverlo");
+        var guardado = await LeerAsync(id);
+        (guardado.Estado, guardado.Intentos).Should().Be(
+            (apagado ? EstadoTrabajoAnalisisDocumento.Pendiente : EstadoTrabajoAnalisisDocumento.Completado, Intentos));
+        await using var otra = CrearContexto(_tenantA);
+        ((await new TrabajoAnalisisDocumentoRepository(otra).ReclamarSiguientePendienteAsync()) is not null)
+            .Should().Be(apagado, "se entrega una sola vez");
+    }
+
+    /// <summary>
+    /// El reclamo se confirma, pero no hay forma de entregarlo: se agotan los reintentos o el apagado corta la confirmación.
+    /// Vuelve a la cola con los mismos intentos, también si a la devolución se le pierde la respuesta, se repita después o no, y
+    /// sale el fallo original y no el de la devolución.
+    /// </summary>
+    /// <param name="apagado">Si el fallo del reclamo es un apagado, que no se reintenta.</param>
+    /// <param name="perdidas">Las confirmaciones de la devolución que se pierden.</param>
+    /// <param name="transitorias">Si esas pérdidas se reintentan.</param>
+    /// <param name="devoluciones">Las veces que se confirma la devolución.</param>
+    [Theory]
+    [InlineData(false, 0, false, 1)]
+    [InlineData(false, 1, true, 2)]
+    [InlineData(true, 0, false, 1)]
+    [InlineData(true, 1, false, 1)]
+    [InlineData(true, 1, true, 2)]
+    [InlineData(true, 3, true, 3)]
+    public async Task Un_reclamo_confirmado_que_no_se_puede_entregar_vuelve_a_la_cola_sin_gastar_un_intento(
+        bool apagado, int perdidas, bool transitorias, int devoluciones)
+    {
+        // El primer intento y los dos reintentos, salvo que el apagado impida repetirlo.
+        var delReclamo = apagado ? 1 : 3;
+        const int Intentos = TrabajoAnalisisDocumento.MaximoIntentos - 1;
+        var id = await SembrarPendienteAsync(Intentos);
+        var fallos = new List<Exception>();
+        var confirmacion = new SePierdenConfirmaciones(delReclamo + perdidas, () =>
+        {
+            var seReintenta = fallos.Count < delReclamo ? !apagado : transitorias;
+            fallos.Add(seReintenta ? new TimeoutException("Se perdió la confirmación.") : new OperationCanceledException());
+            return fallos[^1];
+        });
+
+        await using (var contexto = CrearContexto(_tenantA, reintentosCortos: true, delante: [confirmacion]))
+        {
+            var reclamar = () => new TrabajoAnalisisDocumentoRepository(contexto).ReclamarSiguientePendienteAsync();
+            var original = apagado
+                ? (await reclamar.Should().ThrowAsync<OperationCanceledException>()).Which
+                : (await reclamar.Should().ThrowAsync<RetryLimitExceededException>()).Which.InnerException;
+            original.Should().BeSameAs(fallos[delReclamo - 1], "el último del reclamo, no el de la devolución");
+        }
+
+        fallos.Should().HaveCount(delReclamo + perdidas, "control");
+        confirmacion.Confirmadas.Should().Be(delReclamo + devoluciones, "control: los intentos del reclamo y los de la devolución");
         (await LeerAsync(id)).Should().Be((EstadoTrabajoAnalisisDocumento.Pendiente, Intentos, null));
         await using var otra = CrearContexto(_tenantA);
         (await new TrabajoAnalisisDocumentoRepository(otra).ReclamarSiguientePendienteAsync())!.Id.Should().Be(id);
@@ -506,6 +609,47 @@ public class TrabajoAnalisisDocumentoRepositoryReclamoTests : IAsyncLifetime
         {
             await aviso();
             return result;
+        }
+    }
+
+    /// <summary>El primer guardado llega a escribir y falla sin confirmarse.</summary>
+    private sealed class FallaTrasElPrimerGuardado : SaveChangesInterceptor
+    {
+        public int Guardados { get; private set; }
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default) =>
+            ++Guardados == 1 ? throw new TimeoutException("Se cortó antes de confirmar.") : ValueTask.FromResult(result);
+    }
+
+    /// <summary>Se pierde la respuesta de las primeras confirmaciones, cada una con el fallo que se le dé.</summary>
+    private sealed class SePierdenConfirmaciones(int cuantas, Func<Exception> fallo) : DbTransactionInterceptor
+    {
+        public int Confirmadas { get; private set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            ++Confirmadas <= cuantas ? throw fallo() : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// El reclamo se confirma y se pierde la respuesta. Al repetirlo, su renovación también falla: tras confirmarse o antes de
+    /// llegar a la base, y entonces se deshace.
+    /// </summary>
+    private sealed class SePierdenElReclamoYSuRenovacion(bool seGuardaLaRenovacion, Exception alRenovar) : DbTransactionInterceptor
+    {
+        public int Confirmaciones { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            ++Confirmaciones == 2 && !seGuardaLaRenovacion ? throw alRenovar : ValueTask.FromResult(result);
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Confirmaciones == 1)
+                throw new TimeoutException("Se perdió la confirmación del reclamo.");
+            return Confirmaciones == 2 ? throw alRenovar : Task.CompletedTask;
         }
     }
 
