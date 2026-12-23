@@ -518,7 +518,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         _datos.SinRequerimientos = true;
         await Minuto(vista);
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("No tienes requerimientos");
-        vista.FindAll(".req-limpiar").Should().BeEmpty();
+        vista.FindAll(".limpiar-filtros-barra").Should().BeEmpty();
 
         _datos.SinRequerimientos = false;
         await Minuto(vista);
@@ -553,7 +553,7 @@ public sealed class RefrescoListadosTenantTecTests : BunitContext
         vista.Find("[data-estado=PendienteDeValidar]").GetAttribute("aria-pressed").Should().Be("false");
         vista.FindAll("tbody").Should().BeEmpty();
         vista.Find(".contenedor-pagina").TextContent.Should().Contain("Ningún requerimiento coincide");
-        await vista.Find(".req-limpiar").ClickAsync(new MouseEventArgs());
+        await vista.Find(".limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
         vista.Find(".req-nombre").TextContent.Should().Be("Inicial");
     }
 

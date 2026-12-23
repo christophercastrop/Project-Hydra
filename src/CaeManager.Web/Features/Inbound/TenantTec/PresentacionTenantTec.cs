@@ -51,6 +51,30 @@ public static class PresentacionTenantTec
         _ => textos["AvisoEntregaDesconocida"].Value,
     };
 
+    /// <summary>Un documento Validado cuya vigencia pide hacer algo: caducado o a punto de caducar.</summary>
+    private static bool VigenciaPideAtencion(RequerimientoTec r) =>
+        r.Estado == EstadoRequerimientoTec.Validado
+        && r.Vigencia is not (VigenciaRequerimientoTec.Vigente or VigenciaRequerimientoTec.SinVigencia);
+
+    /// <summary>
+    /// Un requerimiento tiene un solo estado: el rótulo es el de la validación (el mismo de la franja) y, con el documento ya
+    /// Validado, el color es el de su vigencia cuando esta pide atención.
+    /// </summary>
+    public static TonoBadge TonoRequerimiento(RequerimientoTec r) =>
+        VigenciaPideAtencion(r) ? TonoVigencia(r.Vigencia) : TonoEstado(r.Estado);
+
+    /// <summary>La vigencia en una línea, bajo el estado: «Próximo · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
+    public static string? LineaVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
+    {
+        if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)
+            return null;
+
+        var rotulo = Vigencia(textos, r.Vigencia);
+        return r.Hasta is { } hasta
+            ? $"{rotulo} · {textos["ReqHasta", Fecha(hasta)]} · {textos["ReqVigencias", r.Vigencias]}"
+            : rotulo;
+    }
+
     /// <summary>
     /// Qué pasa con el documento Validado al subir otro (decisión del 2026-12-18): el nuevo no cuenta hasta que se valide.
     /// Nulo si no hay un documento Validado. No promete un relevo: una corrección puede ser de un documento independiente.
