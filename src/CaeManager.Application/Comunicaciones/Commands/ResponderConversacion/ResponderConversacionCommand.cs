@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comunicaciones;
@@ -24,8 +25,11 @@ public record ResponderConversacionCommand(
     /// El recordatorio que se está enviando, si lo que sale es uno: solo lo pone <c>AprobarRecordatorioConversacionCommandHandler</c>,
     /// que llama al handler directamente. La puerta vuelve a comprobar su vigencia justo antes de enviar.
     /// </summary>
-    internal PropuestaRecordatorioConversacion? Recordatorio { get; init; }
+    internal RecordatorioAprobado? Recordatorio { get; init; }
 }
+
+/// <param name="VersionVista">La versión de la conversación con la que se aprobó: su último entrante es a quien se vio que se respondía.</param>
+internal sealed record RecordatorioAprobado(PropuestaRecordatorioConversacion Propuesta, Guid VersionVista);
 
 public class ResponderConversacionCommandValidator : AbstractValidator<ResponderConversacionCommand>
 {
@@ -98,6 +102,16 @@ public class ResponderConversacionCommandHandler(
             return Result.Fallo(puerta.Error);
         var conversacion = puerta.Valor;
 
+        // La conversación se acaba de releer: un entrante guardado después de aprobar el recordatorio estaría ya en esta copia, y se
+        // respondería a quien nadie vio. Con ella en la versión aprobada, cualquier cambio posterior lo ve la puerta antes de enviar.
+        if (request.Recordatorio is { } recordatorio)
+        {
+            if (!recordatorio.Propuesta.SigueVigentePara(conversacion))
+                return Result.Fallo(AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica);
+            if (conversacion.Version != recordatorio.VersionVista)
+                return Result.Fallo(PuertaEnvioConversacion.CambioAntesDeEnviar);
+        }
+
         var bloqueo = await comunicaciones.ComprobarEnvioAsync(conversacion.Id, request.CuerpoHtml, cancellationToken);
         if (bloqueo.EsFallido)
             return bloqueo;
@@ -113,7 +127,7 @@ public class ResponderConversacionCommandHandler(
         if (conversacion.ConexionIntegracionId is { } conexionId)
         {
             var envioResultado = await EnviarPorGraphAsync(
-                conversacion, conexionId, request.CuerpoHtml, request.Adjuntos, request.Recordatorio,
+                conversacion, conexionId, request.CuerpoHtml, request.Adjuntos, request.Recordatorio?.Propuesta,
                 contenidoIaRevisada: sugerencia?.Origen == OrigenRespuestaSugerida.Vega, cancellationToken);
             if (envioResultado.EsFallido)
                 return Result.Fallo(envioResultado.Error);

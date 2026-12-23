@@ -536,7 +536,7 @@ public partial class ComunicacionesGen2Tests
         ObtenerIntencionConversacionQuery => Ya(new IntencionConversacionDto(
             IntencionCae.ConsultaRequisitos, IntencionCae.ConsultaRequisitos, ConfianzaIntencion.Alta, false, null, null)),
         ObtenerRecordatorioPropuestoConversacionQuery => Ya(new RecordatorioPropuestoDto(
-            conversacionId, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddDays(-1), "carmen.ruiz@refrielectric.es")),
+            conversacionId, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddDays(-1), Guid.NewGuid(), "carmen.ruiz@refrielectric.es")),
         ObtenerRepartoAdjuntosQuery => Ya(new List<AdjuntoRepartoDto>
         {
             new(AdjuntoDelReparto, Guid.NewGuid(), "seguro.pdf", "application/pdf", 1234, EstadoRepartoAdjunto.Pendiente, null, null, null, null, null, null, null, null),

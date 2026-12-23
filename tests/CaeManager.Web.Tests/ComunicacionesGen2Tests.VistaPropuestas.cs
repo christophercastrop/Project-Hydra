@@ -260,7 +260,8 @@ public partial class ComunicacionesGen2Tests
         {
             ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == descartable.Id
                 && escenario.Conversaciones.Single(c => c.Id == descartable.Id).RecordatorioPropuesto => Ya(new RecordatorioPropuestoDto(
-                    Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), Destinatario)),
+                    Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
+                    Guid.NewGuid(), Destinatario)),
             DescartarRecordatorioConversacionCommand c => Ya(CambiarPropuesta(escenario, c.ConversacionId, pendiente: false)),
             RestaurarRecordatorioConversacionCommand c => Ya(CambiarPropuesta(escenario, c.ConversacionId, pendiente: true)),
             _ => null
