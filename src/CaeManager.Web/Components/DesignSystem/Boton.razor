@@ -42,7 +42,8 @@ else
     /// <summary>
     /// El clic ejecuta el <see cref="OnClick"/> del pintado sobre el que se hizo, no el que haya al llegar al servidor. Solo para acciones
     /// que llevan dentro lo que la persona veía (la versión que contesta): un clic hecho antes de recibir el pintado siguiente
-    /// ejecutaría, si no, la acción de algo que aún no se ha visto. Si está deshabilitado se sigue decidiendo al llegar el clic.
+    /// ejecutaría, si no, la acción de algo que aún no se ha visto. Si está deshabilitado se sigue decidiendo al llegar el clic, y el
+    /// segundo clic de un doble clic no cuenta: caería sobre lo que haya pintado el primero.
     /// </summary>
     [Parameter] public bool FijarAlPintar { get; set; }
 
@@ -80,7 +81,7 @@ else
         : EventCallback.Factory.Create(this, AlPulsarAsync);
 
     private EventCallback ManejadorDeEstePintado(EventCallback pintado) =>
-        EventCallback.Factory.Create(this, () => PulsarAsync(pintado));
+        new(this, (Func<MouseEventArgs, Task>)(e => e.Detail > 1 ? Task.CompletedTask : PulsarAsync(pintado)));
 
     private Task AlPulsarAsync() => PulsarAsync(OnClick);
 

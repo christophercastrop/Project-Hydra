@@ -4361,9 +4361,39 @@ public partial class ComunicacionesGen2Tests : BunitContext
         mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista, nueva);
     }
 
+    /// <summary>
+    /// El rechazo relee la conversación y deja el envío listo: ni la tecla que sigue pulsada ni el segundo clic de un doble clic lo aprovechan.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_un_rechazo_solo_una_pulsacion_nueva_envia(bool conAtajo)
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var vista = FijarVersion(escenario);
+        escenario.AlResponder = c => c.VersionVista == vista ? ConversacionCambiada() : Result.Exito();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        var nueva = FijarVersion(escenario, Guid.NewGuid());
+
+        await cut.InvokeAsync(EnvioPintado(cut, conAtajo));
+        ((ConversacionDetalleDto)Campo(cut, "_detalle")!).Version.Should().Be(nueva, "control: el rechazo ya ha releído el hilo");
+        await cut.InvokeAsync(EnvioPintado(cut, conAtajo, repetido: true));
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista);
+        Campo(cut, "_textoRespuesta").Should().Be("Recibido, gracias.");
+
+        await cut.InvokeAsync(EnvioPintado(cut, conAtajo));
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista, nueva);
+    }
+
     // bUnit despacha el clic al manejador vigente; el del pintado anterior solo se alcanza guardándolo del árbol.
 #pragma warning disable BL0006
-    private Func<Task> EnvioPintado(IRenderedComponent<Bandeja> cut, bool conAtajo)
+    private Func<Task> EnvioPintado(IRenderedComponent<Bandeja> cut, bool conAtajo, bool repetido = false)
     {
         var composer = cut.FindComponent<ComposerBar>();
         var componente = conAtajo
@@ -4374,7 +4404,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var valor = marcos.Array.Take(marcos.Count)
             .Single(m => m.FrameType == RenderTreeFrameType.Attribute && m.AttributeName == nombre).AttributeValue;
         var manejador = valor is EventCallback conReceptor ? conReceptor : new EventCallback(null, (MulticastDelegate)valor!);
-        object argumento = conAtajo ? new KeyboardEventArgs { Key = "Enter", CtrlKey = true } : new MouseEventArgs();
+        object argumento = conAtajo ? new KeyboardEventArgs { Key = "Enter", CtrlKey = true, Repeat = repetido } : new MouseEventArgs { Detail = repetido ? 2 : 1 };
         return () => manejador.InvokeAsync(argumento);
     }
 #pragma warning restore BL0006

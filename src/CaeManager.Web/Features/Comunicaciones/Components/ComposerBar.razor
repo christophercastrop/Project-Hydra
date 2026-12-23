@@ -235,7 +235,8 @@
     /// </summary>
     private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar)
     {
-        var puedeEnviar = !Enviando && !EnvioBloqueado && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
+        // Con la tecla mantenida, la repetición llegaría tras un rechazo a la conversación recién leída y la enviaría sin que nadie la vea.
+        var puedeEnviar = !e.Repeat && !Enviando && !EnvioBloqueado && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
         return e.Key == "Enter" && (e.CtrlKey || e.MetaKey) && puedeEnviar ? enviar.InvokeAsync() : Task.CompletedTask;
     }
 
