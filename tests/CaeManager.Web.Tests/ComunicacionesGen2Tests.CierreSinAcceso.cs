@@ -231,6 +231,62 @@ public partial class ComunicacionesGen2Tests
         if (borrador is not null) TextoRescatado(cut, borrador).Should().Be("A medias");
     }
 
+    /// <summary>
+    /// Con la nota fija en edición, el hilo sigue pintado sin su contexto tras una recarga fallida. Al terminar esa edición se retira sin
+    /// que haya otra carga: la nota interna a medias, también lo escrito después del fallo, tiene que llegar al reintento.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Terminar_la_nota_fija_tras_una_recarga_fallida_no_pierde_la_nota_interna(bool conAcceso)
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion), NotaContacto = NotaDeCarmen() };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        cut.WaitForAssertion(() => cut.FindAll(".nota-fija").Should().ContainSingle());
+        await Boton(cut, ".nota-fija button", "Editar").ClickAsync(new MouseEventArgs());
+        await EscribirNotaAsync(cut, "Antes");
+        escenario.Detalle = _ => DetalleDe(conversacion) with { ClienteId = ClienteEbro.Id, ClienteRazonSocial = ClienteEbro.RazonSocial };
+        escenario.Interceptar = p => p is ObtenerClientePorIdQuery { Id: var deFicha } && deFicha == ClienteEbro.Id
+            ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+        await RecargarElHiloAsync(cut);
+        cut.FindAll(".nota-fija-area").Should().ContainSingle("control: la nota fija en edición mantiene el hilo");
+        await EscribirNotaAsync(cut, "A medias");
+
+        await Boton(cut, ".nota-fija button", "Cancelar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
+
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery && !conAcceso ? Ya(null) : null;
+        await RecargarElHiloAsync(cut);
+
+        if (conAcceso)
+            cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("A medias"));
+        else
+            cut.WaitForAssertion(() => TextoRescatado(cut, "nota").Should().Be("A medias"));
+    }
+
+    /// <summary>El servidor dio el detalle, pero la apertura falló antes de pintar el hilo: el reintento denegado no anuncia una pérdida.</summary>
+    [Theory]
+    [InlineData("notas")]
+    [InlineData("contexto")]
+    public async Task Un_enlace_cuya_primera_carga_fallo_no_dice_que_se_ha_perdido_el_acceso(string queFalla)
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Interceptar = p => (queFalla == "notas" ? p is ObtenerNotasInternasConversacionQuery : p is ObtenerClientePorIdQuery)
+            ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+        var (cut, _) = Renderizar(escenario, $"comunicaciones?conversacion={conversacion.Id}");
+        cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
+
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
+        await RecargarElHiloAsync(cut);
+
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
+        CampoPrivado<Guid?>(cut, "_conversacionSeleccionadaId").Should().BeNull("control: el enlace se ignora en silencio");
+    }
+
     // ---------------------------------------------------------------- el sitio del aviso
 
     [Fact]
@@ -460,6 +516,32 @@ public partial class ComunicacionesGen2Tests
         List<Guid> Filas() => cut.FindComponents<FilaMensajeBuzonPersonal>().Select(f => f.Instance.Mensaje.ConversacionId).ToList();
     }
 
+    /// <summary>La recarga que sigue a un envío confirmado descubre la pérdida de acceso: lo enviado no es algo descartado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_aviso_no_cuenta_como_descartado_el_adjunto_que_ya_se_envio(bool conOtroAdjunto)
+    {
+        var (escenario, _, _) = HiloAbierto();
+        var hilo = escenario.Interceptar;
+        var envio = Retenida();
+        escenario.Interceptar = p => p is ResponderConversacionCommand ? envio.Task : hilo(p);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        await Escribir(cut, "En camino");
+        await AdjuntarAsync(cut, ArchivoListo("tc2.pdf"));
+        var operacion = Enviar(cut);
+        if (conOtroAdjunto) await AdjuntarAsync(cut, ArchivoListo("dni.pdf"));
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : hilo(p);
+
+        await cut.InvokeAsync(() => envio.SetResult(Result.Exito()));
+        await operacion;
+
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
+        TextoRescatado(cut, "respuesta").Should().BeNull();
+        TextoDelAviso(cut).Contains("no se ha conservado", StringComparison.Ordinal).Should().Be(conOtroAdjunto);
+    }
+
     // ---------------------------------------------------------------- el tramo que se guarda al retirar el medidor
 
     private static readonly Error TramoSinConversacion = Error.Crear("TiempoGestion.ConversacionNoEncontrada", "No encontramos esta conversación.");
@@ -505,6 +587,28 @@ public partial class ComunicacionesGen2Tests
         cut.Render();
 
         TituloAbierto(cut).Should().Be(otra.Asunto);
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_tramo_rechazado_de_una_apertura_anterior_no_cierra_la_misma_conversacion_reabierta()
+    {
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync("medidor");
+        var primera = escenario.Conversaciones.Single(c => c.Id == id);
+        var otra = Conversacion("Otra conversación", ClienteRefrielectric, "laura.gil@refrielectric.es");
+        escenario.Conversaciones.Add(otra);
+        escenario.Detalle = pedido => DetalleDe(escenario.Conversaciones.Single(c => c.Id == pedido));
+        AdelantarElReloj();
+        var tramo = Retenida();
+        escenario.Interceptar = p => p is RegistrarTramoGestionCommand ? tramo.Task : RespuestaDeComponente(p, id, "medidor");
+        await AbrirPorIdAsync(cut, otra);
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<RegistrarTramoGestionCommand>().Should().NotBeEmpty("control: el tramo de la primera apertura está en vuelo"));
+        await AbrirPorIdAsync(cut, primera);
+
+        await cut.InvokeAsync(() => tramo.SetResult(Result.Fallo(TramoSinConversacion)));
+        cut.Render();
+
+        CampoPrivado<Guid?>(cut, "_conversacionSeleccionadaId").Should().Be(id);
         cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
     }
 

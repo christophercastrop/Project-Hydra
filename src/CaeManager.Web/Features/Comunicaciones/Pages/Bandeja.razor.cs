@@ -447,7 +447,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _notaAntesDeLaCarga = null;
         _panelesAMediasAntesDeLaCarga = false;
         _respuestaConContenidoAutomatico = false;
-        _detalleLeidoEnEstaApertura = false;
+        _hiloPintadoEnEstaApertura = false;
         CambiarContexto(conAviso: false);
     }
 
@@ -1231,10 +1231,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     /// <summary>
-    /// El servidor ya dio el detalle en esta apertura. Una recarga que falla puede dejar <c>_detalle</c> a null con lo escrito aún en
-    /// memoria: si el reintento lo deniega es una pérdida de acceso, no un enlace que nunca se abrió.
+    /// El hilo llegó a pintarse en esta apertura (una carga terminó, con su contexto). Una recarga que falla puede dejar <c>_detalle</c>
+    /// a null con lo escrito aún en memoria: si el reintento lo deniega es una pérdida de acceso. Que el servidor diera el detalle no
+    /// basta: si después fallaron las notas o el contexto, la persona nunca vio nada que perder.
     /// </summary>
-    private bool _detalleLeidoEnEstaApertura;
+    private bool _hiloPintadoEnEstaApertura;
 
     // El recordatorio y el reparto de adjuntos, por lo que tengan a medias: si la conversación se cierra, el aviso dice que se pierde.
     private RecordatorioPropuesto? _recordatorio;
@@ -2336,7 +2337,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             // El hilo ya se alcanzó en esta apertura (aunque una recarga que falló lo haya retirado) y ahora no: se cierra diciéndolo.
             // Un enlace que nunca llegó a abrirse sigue el camino en silencio de más abajo.
-            if (detalle is null && (DetalleEsDeLaSeleccion || _detalleLeidoEnEstaApertura))
+            if (detalle is null && (DetalleEsDeLaSeleccion || _hiloPintadoEnEstaApertura))
             {
                 CerrarPorPerdidaDeAcceso(enfocarAviso: !enSitio);
                 return;
@@ -2344,7 +2345,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             if (detalle is not null)
             {
-                _detalleLeidoEnEstaApertura = true;
                 _cerradasDelBuzonPersonal.Remove(id);
             }
 
@@ -2425,6 +2425,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
             _contextoDe = (id, ClienteDelDetalle(_detalle));
+            _hiloPintadoEnEstaApertura = true;
         }
         catch (OperationCanceledException)
         {
@@ -3842,6 +3843,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     /// <summary>
+    /// Lo mismo con la nota fija, que además avisa al terminar su edición. Si era lo único que mantenía el hilo en pantalla tras una
+    /// recarga fallida, el pintado siguiente lo retira: antes se guarda la nota interna a medias, como al empezar una carga.
+    /// </summary>
+    private void AlCambiarNotaFija()
+    {
+        if (!_errorDetalle || !DetalleEsDeLaSeleccion || ContextoEsDelDetalle || NotaFijaEnEdicionDelDetalle) return;
+
+        GuardarNotaAntesDeDesmontar();
+        _panelesAMediasAntesDeLaCarga |= HayPanelesAMedias;
+    }
+
+    /// <summary>
     /// P1-E2b: único punto de verdad de «hay cambios» en la página, para
     /// AvisoCambiosSinGuardar: el modal de actualizar documentación, el drawer de redactar
     /// o el de pedir prioridad comparados con cómo se abrieron, o una respuesta o nota
@@ -3866,9 +3879,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     // El composer solo se pinta con una conversación abierta en la vista «Clientes». Si una recarga falla y retira el hilo, lo escrito
     // sigue en memoria para el reintento, y abandonarlo también se pregunta.
     private bool HayRespuestaONotaAMedias =>
-        (_detalle is not null || _detalleLeidoEnEstaApertura) && _vista == "clientes"
+        (_detalle is not null || _hiloPintadoEnEstaApertura) && _vista == "clientes"
         && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
-            || !string.IsNullOrWhiteSpace(_emailFallback) || _composerNota?.TieneTextoSinGuardar == true
+            || !string.IsNullOrWhiteSpace(_emailFallback) || _composerNota is { Montado: true, TieneTextoSinGuardar: true }
             || (_composerNota is not { Montado: true } && !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga))
             || _notaFija?.TieneTextoSinGuardar == true);
 
@@ -4018,6 +4031,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private void LimpiarLoEnviado(BorradorEnviado enviado)
     {
+        // Ya no está en vuelo: si la recarga posterior descubre la pérdida de acceso, lo enviado no cuenta como descartado.
+        _envioEnCurso = null;
+
         // Si la conversación se cerró por falta de acceso mientras viajaba, lo enviado no puede quedar en el aviso como «sin enviar».
         if (_cierreSinAcceso is { } cierre && cierre.Apertura == enviado.Vigencia.Apertura) cierre.EnvioConfirmado(enviado.Texto);
         if (!MismaApertura(enviado.Vigencia)) return;
