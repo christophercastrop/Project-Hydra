@@ -8,8 +8,11 @@
 @using CaeManager.Application.Inbound.CentrosPropios
 @using CaeManager.Web.Features.Inbound.CentroInbound.Components
 @using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
+@using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentroInbound> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
+@inject NavigationManager Navegacion
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["MisCentros"] — @Marca.Nombre</PageTitle>
@@ -36,29 +39,79 @@
     }
     else
     {
-        <TarjetaListado>
-            <Contenido>
-                <table class="tabla-datos" aria-label="@Textos["MisCentros"]">
-                    <thead><tr>
-                        <th scope="col">@Textos["Centro"]</th>
-                        <th scope="col">@Textos["Cliente"]</th>
-                        <th scope="col">@Textos["EmpresasContratistas"]</th>
-                        <th scope="col">@Textos["Contratos"]</th>
-                    </tr></thead>
-                    <tbody>
-                    @foreach (var fila in _filas)
+        @* Mismo marcado que BarraFiltros en modo pastillas (list-page.css), como en Contratos de acceso: sin «Filtros guardados»,
+           que esta pantalla todavía no admite. *@
+        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+            <div class="barra-filtros-pastillas-fila">
+                <div class="barra-filtros-buscador-pantalla">
+                    <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+                    <CampoTexto Placeholder="@Textos["BuscadorCentrosPlaceholder"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v ?? string.Empty"
+                                aria-label="@Textos["BuscadorCentrosPlaceholder"]" data-filtro-pantalla="" />
+                </div>
+                <PastillaFiltro Etiqueta="@Textos["Cliente"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_cliente"
+                                ValorChanged="v => _cliente = v" Opciones="OpcionesCliente" />
+            </div>
+
+            <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
+                          EtiquetaAccesible="@Textos["FiltroEstadoCentroAria"]" />
+
+            @if (HayFiltrosActivos)
+            {
+                <div class="chips-filtros barra-filtros-lista-chips">
+                    <span class="chips-filtros-indicador" aria-hidden="true"><Icono Nombre="filtro" Tamano="TamanoIcono.Pequeno" /></span>
+                    @if (!string.IsNullOrWhiteSpace(_busqueda))
                     {
-                        <tr @key="fila.CentroId" data-centro="@fila.CentroId">
-                            <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/centros/{fila.CentroId}")">@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)</a></td>
-                            <td>@(fila.Cliente ?? "—")</td>
-                            <td>@fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]</td>
-                            <td>@fila.Contratos</td>
-                        </tr>
+                        var chip = Textos["ChipCentrosBusqueda", _busqueda.Trim()].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltroCentros", chip]" OnQuitar="() => _busqueda = string.Empty" />
                     }
-                    </tbody>
-                </table>
-            </Contenido>
-        </TarjetaListado>
+                    @if (_cliente.Length > 0)
+                    {
+                        var chip = Textos["ChipCentrosCliente", _cliente].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltroCentros", chip]" OnQuitar="() => _cliente = string.Empty" />
+                    }
+                    <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltros">@Comunes["LimpiarTodo"]</button>
+                </div>
+            }
+        </section>
+
+        var visibles = Visibles;
+        @if (visibles.Count == 0)
+        {
+            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCentrosFiltrosTitulo"]" Descripcion="@Textos["SinCentrosFiltrosDescripcion"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["QuitarFiltrosCentros"]</Boton></Accion>
+            </EstadoVacio>
+        }
+        else
+        {
+            <TarjetaListado>
+                <Contenido>
+                    <table class="tabla-datos" aria-label="@Textos["MisCentros"]">
+                        <thead><tr>
+                            <th scope="col">@Textos["Centro"]</th>
+                            <th scope="col">@Textos["Cliente"]</th>
+                            <th scope="col">@Textos["EmpresasContratistas"]</th>
+                            <th scope="col">@Textos["Contratos"]</th>
+                            <th scope="col" class="col-estado">@Textos["Estado"]</th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var fila in visibles)
+                        {
+                            <tr @key="fila.CentroId" data-centro="@fila.CentroId" class="fila-pulsable" @onclick="() => Navegacion.NavigateTo(Ficha(fila))">
+                                <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@Ficha(fila)" @onclick:stopPropagation="true">@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)</a></td>
+                                <td>@(fila.Cliente ?? "—")</td>
+                                <td>@fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]</td>
+                                <td>@fila.Contratos</td>
+                                <td class="col-estado">
+                                    <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)"
+                                                Correcto="fila.Estado == EstadoCentro.ConContratoActivo" Motivo="@Motivo(fila)" />
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </Contenido>
+            </TarjetaListado>
+        }
     }
 </div>
 
@@ -69,7 +122,11 @@
 </LimiteDeErrores>
 
 @code {
-    private sealed record FilaCentro(Guid CentroId, string? Nombre, string? Cliente, int EmpresasConContratoActivo, int Contratos);
+    // En orden de atención: el listado sale primero con lo que pide trabajo, como los listados de gestión documental.
+    private enum EstadoCentro { PorRevisar, ConContratoActivo, SinContratoActivo }
+
+    private sealed record FilaCentro(Guid CentroId, string? Nombre, string? Cliente, int EmpresasConContratoActivo, int Contratos,
+        EstadoCentro Estado, int SinVincular = 0, int EsperanContratista = 0, int FinSuperado = 0, int Suspendidos = 0);
 
     [Inject] private MediatR.IMediator Mediator { get; set; } = default!;
     [Inject] private CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ResolutorContratosAcceso Resolutor { get; set; } = default!;
@@ -81,6 +138,80 @@
     private bool _altaAbierta;
     private bool _cargando = true;
     private bool _errorCarga;
+    // Búsqueda y Cliente, sin el estado: cada cifra de la franja dice cuántos Centros quedarían al marcar solo ese estado.
+    private IEnumerable<FilaCentro> SinFiltroDeEstado => _filas.Where(f =>
+        (_cliente.Length == 0 || f.Cliente == _cliente)
+        && (string.IsNullOrWhiteSpace(_busqueda) || Contiene(f.Nombre) || Contiene(f.Cliente)));
+
+    private IReadOnlyList<FilaCentro> Visibles
+    {
+        get
+        {
+            var estados = SeleccionEstados.Separar(_estado);
+            return SinFiltroDeEstado.Where(f => estados.Count == 0 || estados.Contains(f.Estado.ToString())).ToList();
+        }
+    }
+
+    private IReadOnlyDictionary<string, int> Recuentos =>
+        SinFiltroDeEstado.GroupBy(f => f.Estado.ToString()).ToDictionary(g => g.Key, g => g.Count());
+
+    private IReadOnlyList<OpcionEstado> OpcionesCliente => _filas.Where(f => f.Cliente is not null).Select(f => f.Cliente!).Distinct()
+        .Order(StringComparer.CurrentCultureIgnoreCase).Select(c => new OpcionEstado(c, c)).ToList();
+
+    private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
+        Enum.GetValues<EstadoCentro>().Select(e => new OpcionFranjaEstado(TextoEstado(e), Tono(e), e.ToString())).ToList();
+
+    private bool Contiene(string? texto) => texto?.Contains(_busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase) == true;
+
+    private static string Ficha(FilaCentro fila) => $"/inbound/centros/{fila.CentroId}";
+
+    private static TonoBadge Tono(EstadoCentro estado) => estado switch
+    {
+        EstadoCentro.PorRevisar => TonoBadge.Advertencia,
+        EstadoCentro.ConContratoActivo => TonoBadge.Exito,
+        _ => TonoBadge.Neutro,
+    };
+
+    private string TextoEstado(EstadoCentro estado) => Textos[$"EstadoCentro{estado}"].Value;
+
+    private string? Motivo(FilaCentro fila)
+    {
+        if (fila.Contratos == 0)
+            return Textos["MotivoCentroSinContratos"].Value;
+
+        var motivos = new List<string>(4);
+        Anotar(fila.SinVincular, "MotivoUnoSinVincular", "MotivoVariosSinVincular");
+        Anotar(fila.EsperanContratista, "MotivoUnoEsperaContratista", "MotivoVariosEsperanContratista");
+        Anotar(fila.FinSuperado, "MotivoUnoFinSuperado", "MotivoVariosFinSuperado");
+        Anotar(fila.Suspendidos, "MotivoUnoSuspendido", "MotivoVariosSuspendidos");
+        return motivos.Count == 0 ? null : string.Join(" · ", motivos);
+
+        void Anotar(int cuantos, string claveUno, string claveVarios)
+        {
+            if (cuantos > 0)
+                motivos.Add(Textos[cuantos == 1 ? claveUno : claveVarios, cuantos].Value);
+        }
+    }
+
+    // Solo con lo que ya trae cada contrato: nada de consultas ni datos nuevos.
+    private static FilaCentro Fila(Guid centroId, IReadOnlyCollection<CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ContratoAccesoFila> contratos)
+    {
+        var activos = contratos.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Activo).ToList();
+        var porConfirmar = contratos.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.PendienteDeConfirmar).ToList();
+        var sinVincular = porConfirmar.Count(f => !f.Contrato.Vinculado);
+        var esperanContratista = porConfirmar.Count - sinVincular;
+        var finSuperado = contratos.Count(f => f.Contrato.VencidoSinCierre);
+        // El suspendido que además tiene el fin superado ya se cuenta en ese motivo.
+        var suspendidos = contratos.Count(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Suspendido
+            && !f.Contrato.VencidoSinCierre);
+        var estado = porConfirmar.Count > 0 || finSuperado > 0 || suspendidos > 0 ? EstadoCentro.PorRevisar
+            : activos.Count > 0 ? EstadoCentro.ConContratoActivo
+            : EstadoCentro.SinContratoActivo;
+        var primero = contratos.First();
+        return new FilaCentro(centroId, primero.CentroNombre, primero.ClienteNombre,
+            activos.Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado,
+            sinVincular, esperanContratista, finSuperado, suspendidos);
+    }
 
     private RenderFragment BotonCrear => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["AltaCentroAbrir"]</Boton></SoloConEscritura>;
 
@@ -90,6 +221,8 @@
     {
         _altaAbierta = false;
         ToastService.Mostrar(Textos["AltaCentroCreado", nombre], TonoToast.Exito);
+        // Un Centro recién creado no tiene contratos ni Cliente: con un filtro puesto podría quedar oculto.
+        LimpiarFiltros();
         await CargarAsync();
     }
 
@@ -107,13 +240,11 @@
             // En un Centro propio el nombre del Cliente llega vacío: su titular es la misma organización (lo decide la consulta).
             _filas = resueltos
                 .GroupBy(f => f.Contrato.CentroId)
-                .Select(g => new FilaCentro(
-                    g.Key, g.First().CentroNombre, g.First().ClienteNombre,
-                    g.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Activo)
-                        .Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(),
-                    g.Count()))
-                .Concat(propios.Centros.Where(c => !conContrato.Contains(c.Id)).Select(c => new FilaCentro(c.Id, c.Nombre, null, 0, 0)))
-                .OrderBy(f => f.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => Fila(g.Key, g.ToList()))
+                .Concat(propios.Centros.Where(c => !conContrato.Contains(c.Id))
+                    .Select(c => new FilaCentro(c.Id, c.Nombre, null, 0, 0, EstadoCentro.SinContratoActivo)))
+                .OrderBy(f => f.Estado)
+                .ThenBy(f => f.Nombre, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
         catch (Exception)

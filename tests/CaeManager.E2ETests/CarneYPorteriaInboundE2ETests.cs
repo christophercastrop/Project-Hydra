@@ -356,7 +356,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
 
             _paso = "Comprobar que Mis Centros conserva únicamente Teruel";
             await AbrirAsync(porteria, "inbound/control-acceso");
-            await Expect(porteria.Locator("[data-pieza=mis-centros] li")).ToHaveTextAsync(new[] { Teruel }, new() { Timeout = EsperaMs });
+            await Expect(porteria.Locator("[data-pieza=mis-centros] tr[data-centro]")).ToHaveTextAsync(new[] { Teruel }, new() { Timeout = EsperaMs });
 
             _paso = "Denegar la apertura directa de la portería de Zaragoza";
             var centro = await fixture.LeerValorSqlAsync(
