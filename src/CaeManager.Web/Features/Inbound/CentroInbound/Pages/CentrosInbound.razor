@@ -138,12 +138,6 @@
     private bool _altaAbierta;
     private bool _cargando = true;
     private bool _errorCarga;
-    private string _busqueda = string.Empty;
-    private string _cliente = string.Empty;
-    private string? _estado;
-
-    private bool HayFiltrosActivos => !string.IsNullOrWhiteSpace(_busqueda) || _cliente.Length > 0 || !string.IsNullOrWhiteSpace(_estado);
-
     // Búsqueda y Cliente, sin el estado: cada cifra de la franja dice cuántos Centros quedarían al marcar solo ese estado.
     private IEnumerable<FilaCentro> SinFiltroDeEstado => _filas.Where(f =>
         (_cliente.Length == 0 || f.Cliente == _cliente)
@@ -168,12 +162,6 @@
         Enum.GetValues<EstadoCentro>().Select(e => new OpcionFranjaEstado(TextoEstado(e), Tono(e), e.ToString())).ToList();
 
     private bool Contiene(string? texto) => texto?.Contains(_busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase) == true;
-
-    private void LimpiarFiltros()
-    {
-        _busqueda = _cliente = string.Empty;
-        _estado = null;
-    }
 
     private static string Ficha(FilaCentro fila) => $"/inbound/centros/{fila.CentroId}";
 
