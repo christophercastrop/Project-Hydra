@@ -20,8 +20,7 @@ public sealed class EventoWebhookRepositorioFalso : IEventoWebhookRepository
         Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task<EstadoEventoWebhook?> AplazarRecuperacionAsync(
-        Guid id, TimeSpan umbral, EstadoEventoWebhook alAgotar, DateTime ahoraUtc, CancellationToken cancellationToken = default) =>
+    public Task AplazarRecuperacionAsync(Guid id, TimeSpan umbral, DateTime ahoraUtc, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>

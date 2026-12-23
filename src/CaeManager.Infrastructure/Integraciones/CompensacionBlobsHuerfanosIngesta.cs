@@ -65,23 +65,26 @@ internal static class CompensacionBlobsHuerfanosIngesta
     }
 
     /// <summary>
-    /// La ingesta se cortó (apagado o excepción) sin llegar a su guardado final. En correo no se guardó nada; en WhatsApp, el
-    /// guardado previo a la respuesta automática pudo confirmar parte, y la consulta de referencias lo ve. Si además la
-    /// ingesta ya había anotado un fallo, pudo ser el de ese guardado y su resultado es incierto: se conserva todo.
+    /// La ingesta de un correo se cortó (apagado o excepción) antes de su único guardado: consta que no se guardó nada, sea
+    /// cual sea el estado que la ingesta le hubiera puesto al evento en memoria.
     /// </summary>
-    public static async Task CompensarIngestaCortadaAsync(
+    public static async Task CompensarCorreoCortadoAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, IServiceScopeFactory ambitoFactory, ILogger logger)
     {
         if (archivosGuardados.Count == 0)
             return;
 
-        if (evento.Estado is not (EstadoEventoWebhook.Procesando or EstadoEventoWebhook.Completado))
-        {
-            AvisarConservacion(logger, evento.Id, "EventoNoCompletado", archivosGuardados.Count);
-            return;
-        }
-
         await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
+    }
+
+    /// <summary>
+    /// La ingesta de un mensaje de WhatsApp se cortó (apagado o excepción) sin llegar a su guardado final. El guardado previo a
+    /// la respuesta automática pudo confirmar adjuntos, o fallar con resultado incierto: no se borra nada.
+    /// </summary>
+    public static void ConservarWhatsAppCortado(EventoWebhook evento, IReadOnlyList<string> archivosGuardados, ILogger logger)
+    {
+        if (archivosGuardados.Count > 0)
+            AvisarConservacion(logger, evento.Id, "IngestaCortada", archivosGuardados.Count);
     }
 
     private static async Task EliminarNoReferenciadosAsync(

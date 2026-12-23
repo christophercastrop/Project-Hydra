@@ -173,15 +173,20 @@ public class IngestaWebhookHostedService(
                     // Con el apagado ya pedido no se confirma: el acuse, que sale después y atiende al apagado, se perdería.
                     stoppingToken.ThrowIfCancellationRequested();
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (stoppingToken.IsCancellationRequested)
                 {
                     // Apagado normal: se devuelve a Pendiente de inmediato en vez de dejarlo en "Procesando" hasta que
                     // RecuperarEstancadosAsync lo note. En otro contexto: guardar este confirmaría la ingesta a medias, y al
-                    // retomarla el mensaje ya estaría y no saldrían ni sus adjuntos ni su acuse.
+                    // retomarla el mensaje ya estaría y no saldrían ni sus adjuntos ni su acuse. También si lo que sale no es una
+                    // cancelación: el apagado puede cortar una conexión, y eso no debe gastar un intento.
+                    if (ex is not OperationCanceledException)
+                        logger.LogError(
+                            "La ingesta del evento de webhook {EventoId} del Tenant propietario {TenantId} falló durante el apagado; vuelve a la cola. {Diagnostico}",
+                            evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
                     await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
-                    await CompensacionBlobsHuerfanosIngesta.CompensarIngestaCortadaAsync(
+                    await CompensacionBlobsHuerfanosIngesta.CompensarCorreoCortadoAsync(
                         evento, ingesta.ArchivosGuardados, ambitoFactory, logger);
-                    throw;
+                    throw new OperationCanceledException(stoppingToken);
                 }
                 catch (Exception ex)
                 {
@@ -190,7 +195,7 @@ public class IngestaWebhookHostedService(
                     logger.LogError(
                         "No se pudo ingerir el evento de webhook {EventoId} del Tenant propietario {TenantId}; se sigue con los demás. {Diagnostico}",
                         evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
-                    await CompensacionBlobsHuerfanosIngesta.CompensarIngestaCortadaAsync(
+                    await CompensacionBlobsHuerfanosIngesta.CompensarCorreoCortadoAsync(
                         evento, ingesta.ArchivosGuardados, ambitoFactory, logger);
                     continue;
                 }
@@ -272,9 +277,9 @@ public class IngestaWebhookHostedService(
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
         // Recuperarlo puede agotar sus intentos: entonces se pierde y marca el hueco (disparador a), en el mismo guardado.
-        // Si lo que falla es ese guardado, el correo no se descarta sin su marca: queda Retenido.
+        // Si lo que falla es ese guardado, el correo no se descarta sin su marca: sigue en Procesando y se reintenta.
         return await EventosWebhookEnProceso.RecuperarEstancadosAsync(
-            ProveedorIntegracion.Microsoft365, tenantId, UmbralEstancado, alAgotar: EstadoEventoWebhook.Retenido,
+            ProveedorIntegracion.Microsoft365, tenantId, UmbralEstancado,
             (servicios, evento) => IngestaWebhookService.RegistrarHuecoSiDescartadoAsync(
                 evento, servicios.GetRequiredService<IConexionIntegracionRepository>(), stoppingToken),
             ambitoFactory, reloj, logger, stoppingToken);

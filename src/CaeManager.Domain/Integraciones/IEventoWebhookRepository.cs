@@ -49,14 +49,16 @@ public interface IEventoWebhookRepository
         Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Para un evento estancado cuya recuperación (<see cref="RecuperarEstancadoAsync"/>) falló: suma un intento y renueva su
-    /// plazo, de modo que no vuelva a intentarse hasta dentro de <paramref name="umbral"/>. Al llegar a
-    /// <see cref="EventoWebhook.MaximoIntentosConRecuperacionFallida"/> lo deja en <paramref name="alAgotar"/>, y ya no se
-    /// reintenta. Es una escritura directa y mínima, sin cargar la entidad ni auditarla: guardarla es justo lo que falló.
+    /// Para un evento estancado cuya recuperación (<see cref="RecuperarEstancadoAsync"/>) falló: solo adelanta
+    /// <see cref="EventoWebhook.IniciadoEnUtc"/>, de modo que no vuelva a intentarse hasta dentro de <paramref name="umbral"/>.
+    /// No escribe nada si ya no estaba estancado. Es una escritura directa y mínima, sin cargar la entidad ni auditarla:
+    /// guardarla es justo lo que falló.
+    ///
+    /// No cambia el estado ni <see cref="EventoWebhook.Intentos"/>: no se ha vuelto a ingerir, y sumarlos lo descartaría sin
+    /// hacerlo. La marca adelantada no es un reclamo nuevo, solo un plazo: nadie más lo está ingiriendo, y si quien lo reclamó
+    /// sigue vivo, el reclamo continúa siendo suyo.
     /// </summary>
-    /// <returns>El estado en que queda; null, sin escribir nada, si ya no estaba estancado.</returns>
-    Task<EstadoEventoWebhook?> AplazarRecuperacionAsync(
-        Guid id, TimeSpan umbral, EstadoEventoWebhook alAgotar, DateTime ahoraUtc, CancellationToken cancellationToken = default);
+    Task AplazarRecuperacionAsync(Guid id, TimeSpan umbral, DateTime ahoraUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Devuelve a la cola, sin gastar un intento, un evento cuya ingesta cortó el apagado

@@ -170,14 +170,17 @@ public class IngestaWebhookWhatsAppHostedService(
                     avisos = await ingesta.ProcesarAsync(evento, stoppingToken);
                     stoppingToken.ThrowIfCancellationRequested();
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (stoppingToken.IsCancellationRequested)
                 {
-                    // Apagado normal — ver IngestaWebhookHostedService para el mismo razonamiento. Lo que confirmó el guardado
-                    // previo a la respuesta automática se queda, y al retomarlo se reconoce por su wamid.
+                    // Apagado normal, salga o no una cancelación — ver IngestaWebhookHostedService para el mismo razonamiento. Lo
+                    // que confirmó el guardado previo a la respuesta automática se queda, y al retomarlo se reconoce por su wamid.
+                    if (ex is not OperationCanceledException)
+                        logger.LogError(
+                            "La ingesta del evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId} falló durante el apagado; vuelve a la cola. {Diagnostico}",
+                            evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
                     await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
-                    await CompensacionBlobsHuerfanosIngesta.CompensarIngestaCortadaAsync(
-                        evento, ingesta.ArchivosGuardados, ambitoFactory, logger);
-                    throw;
+                    CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
+                    throw new OperationCanceledException(stoppingToken);
                 }
                 catch (Exception ex)
                 {
@@ -186,8 +189,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     logger.LogError(
                         "No se pudo ingerir el evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId}; se sigue con los demás. {Diagnostico}",
                         evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
-                    await CompensacionBlobsHuerfanosIngesta.CompensarIngestaCortadaAsync(
-                        evento, ingesta.ArchivosGuardados, ambitoFactory, logger);
+                    CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
                     continue;
                 }
 
@@ -291,9 +293,8 @@ public class IngestaWebhookWhatsAppHostedService(
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
-        // WhatsApp no tiene marca de hueco: al agotarse, el evento se descarta igual que cuando sí se puede recuperar.
+        // WhatsApp no tiene marca de hueco: no hay nada más que guardar con la recuperación.
         return await EventosWebhookEnProceso.RecuperarEstancadosAsync(
-            ProveedorIntegracion.WhatsApp, tenantId, UmbralEstancado, alAgotar: EstadoEventoWebhook.DescartadoDefinitivo,
-            antesDeGuardar: null, ambitoFactory, reloj, logger, stoppingToken);
+            ProveedorIntegracion.WhatsApp, tenantId, UmbralEstancado, antesDeGuardar: null, ambitoFactory, reloj, logger, stoppingToken);
     }
 }

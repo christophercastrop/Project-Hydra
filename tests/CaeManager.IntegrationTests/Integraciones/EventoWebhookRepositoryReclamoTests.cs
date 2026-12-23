@@ -271,23 +271,46 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(0, EstadoEventoWebhook.Procesando)]
-    [InlineData(EventoWebhook.MaximoIntentosConRecuperacionFallida - 2, EstadoEventoWebhook.Procesando)]
-    [InlineData(EventoWebhook.MaximoIntentosConRecuperacionFallida - 1, EstadoEventoWebhook.Retenido)]
-    public async Task AplazarRecuperacionAsync_suma_un_intento_y_al_agotarlos_lo_deja_en_el_estado_pedido(int intentos, EstadoEventoWebhook esperado)
+    [InlineData(0)]
+    [InlineData(EventoWebhook.MaximoIntentos - 1)]
+    public async Task AplazarRecuperacionAsync_solo_adelanta_la_marca_de_inicio_de_un_estancado(int intentos)
     {
         var id = await SembrarReclamadoHaceUnRatoAsync();
-        var ahora = (await LeerAsync(id)).IniciadoEnUtc!.Value.AddMinutes(10);
+        var ahora = (await LeerAsync(id)).IniciadoEnUtc!.Value;
         await using var contexto = CrearContexto(_tenantA);
         await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, intentos));
         var repositorio = new EventoWebhookRepository(contexto);
 
-        (await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), EstadoEventoWebhook.Retenido, ahora)).Should().Be(esperado);
+        for (var vez = 0; vez < 30; vez++)
+        {
+            ahora = ahora.AddMinutes(10);
+            await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), ahora);
+            (await LeerAsync(id)).Should().Be((EstadoEventoWebhook.Procesando, intentos, ahora));
+        }
 
-        (await LeerAsync(id)).Should().Be((esperado, intentos + 1, esperado == EstadoEventoWebhook.Procesando ? ahora : null));
-        (await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), EstadoEventoWebhook.Retenido, ahora))
-            .Should().BeNull("ya no está estancado");
-        (await LeerAsync(id)).Intentos.Should().Be(intentos + 1);
+        await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), ahora.AddMinutes(1));
+        (await LeerAsync(id)).IniciadoEnUtc.Should().Be(ahora, "ya no está estancado");
+    }
+
+    /// <summary>Quien lo reclamó sigue vivo: nadie más lo ha reclamado, así que el aplazamiento no le quita el evento.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_aplazamiento_no_invalida_el_reclamo_ni_lo_deja_recuperable_antes_de_tiempo(bool renovar)
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        await using var contexto = CrearContexto(_tenantA);
+        var repositorio = new EventoWebhookRepository(contexto);
+
+        await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), DateTime.UtcNow);
+
+        (await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.Microsoft365, TimeSpan.FromMinutes(5))).Should().BeEmpty();
+        (await repositorio.RecuperarEstancadoAsync(id, TimeSpan.FromMinutes(5))).Should().BeNull();
+        (await repositorio.ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365)).Should().BeNull("no está en la cola");
+        (renovar
+            ? await repositorio.RenovarReclamoAsync(id, intentosAlReclamar: 0)
+            : await repositorio.DevolverAPendienteAsync(id, intentosAlReclamar: 0)).Should().NotBeNull();
+        (await LeerAsync(id)).Intentos.Should().Be(0);
     }
 
     /// <summary>El contexto se reutiliza en el reintento: sin vaciarlo, guardaría también la auditoría del intento revertido.</summary>

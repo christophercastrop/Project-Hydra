@@ -15,12 +15,12 @@ internal static class EventosWebhookEnProceso
 {
     /// <summary>
     /// Recupera los eventos estancados de un proveedor. El que falla no impide recuperar los demás ni ingerir la cola: se
-    /// registra y se aplaza (<see cref="IEventoWebhookRepository.AplazarRecuperacionAsync"/>), y al agotar sus ocasiones
-    /// queda en <paramref name="alAgotar"/>.
+    /// registra y se aplaza (<see cref="IEventoWebhookRepository.AplazarRecuperacionAsync"/>). Se reintenta cada
+    /// <paramref name="umbral"/>, sin tope y sin gastar intentos: darlo por perdido sin haberlo ingerido perdería el mensaje.
     /// </summary>
     /// <returns>Cuántos no se pudieron recuperar.</returns>
     public static async Task<int> RecuperarEstancadosAsync(
-        ProveedorIntegracion proveedor, Guid tenantId, TimeSpan umbral, EstadoEventoWebhook alAgotar,
+        ProveedorIntegracion proveedor, Guid tenantId, TimeSpan umbral,
         Func<IServiceProvider, EventoWebhook, Task>? antesDeGuardar,
         IServiceScopeFactory ambitoFactory, TimeProvider reloj, ILogger logger, CancellationToken stoppingToken)
     {
@@ -53,7 +53,7 @@ internal static class EventosWebhookEnProceso
             catch (Exception ex)
             {
                 logger.LogError(
-                    "No se pudo recuperar el evento de webhook {EventoId} de {Proveedor} (tenant {TenantId}); se sigue con los demás. {Diagnostico}",
+                    "No se pudo recuperar el evento de webhook {EventoId} de {Proveedor} del Tenant propietario {TenantId}; se reintentará y se sigue con los demás. {Diagnostico}",
                     eventoId, proveedor, tenantId, DiagnosticoExcepcion.Describir(ex));
                 fallidos++;
                 await AplazarAsync(eventoId);
@@ -67,12 +67,8 @@ internal static class EventosWebhookEnProceso
             try
             {
                 using var ambito = ambitoFactory.CreateScope();
-                var estado = await ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>().AplazarRecuperacionAsync(
-                    eventoId, umbral, alAgotar, reloj.GetUtcNow().UtcDateTime, stoppingToken);
-                if (estado == alAgotar)
-                    logger.LogError(
-                        "El evento de webhook {EventoId} de {Proveedor} (tenant {TenantId}) agotó sus recuperaciones: queda en {Estado} y no se reintenta.",
-                        eventoId, proveedor, tenantId, alAgotar);
+                await ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>().AplazarRecuperacionAsync(
+                    eventoId, umbral, reloj.GetUtcNow().UtcDateTime, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -82,7 +78,7 @@ internal static class EventosWebhookEnProceso
             {
                 // Sin aplazar, vuelve a ser candidato en el siguiente ciclo. Los demás siguen adelante igual.
                 logger.LogError(
-                    "Tampoco se pudo aplazar la recuperación del evento de webhook {EventoId} de {Proveedor} (tenant {TenantId}). {Diagnostico}",
+                    "Tampoco se pudo aplazar la recuperación del evento de webhook {EventoId} de {Proveedor} del Tenant propietario {TenantId}. {Diagnostico}",
                     eventoId, proveedor, tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
