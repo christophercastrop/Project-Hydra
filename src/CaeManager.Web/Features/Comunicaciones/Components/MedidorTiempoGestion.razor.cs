@@ -1,5 +1,6 @@
 using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
 using CaeManager.Application.Telemetria.Queries.ObtenerTiempoGestionConversacion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Telemetria;
 using MediatR;
 using Microsoft.AspNetCore.Components;
