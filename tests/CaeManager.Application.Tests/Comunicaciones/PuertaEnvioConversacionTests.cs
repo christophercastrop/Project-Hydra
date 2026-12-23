@@ -690,7 +690,7 @@ public class PuertaEnvioConversacionTests
         contexto.ListaConversaciones.Add(conversacion);
         contexto.ListaMensajes.AddRange(conversacion.Mensajes);
         contexto.ListaPropuestasRecordatorioConversacion.Add(propuesta);
-        return (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, Alcance())
+        return (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, Alcance(), LecturaConVisibilidadPruebas.Sobre(contexto))
             .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None))!;
     }
 

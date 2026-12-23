@@ -443,7 +443,246 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().BeNullOrEmpty();
     }
 
-IRenderedComponent<RecordatorioPropuesto> componente, string aviso)
+    private int _avisosDeTexto;
+
+    /// <summary>El recordatorio con el borrador de la página, como lo pinta la Bandeja.</summary>
+    private (IRenderedComponent<RecordatorioPropuesto> Componente, BorradorDeRecordatorio Escrito) RenderizarConBorradorDeLaPagina(string? texto = null)
+    {
+        var escrito = new BorradorDeRecordatorio(() => _avisosDeTexto++);
+        if (texto is not null) escrito.Guardar(_conversacionId, texto);
+        return (Montar(escrito), escrito);
+    }
+
+    private IRenderedComponent<RecordatorioPropuesto> Montar(BorradorDeRecordatorio escrito) =>
+        Render<RecordatorioPropuesto>(p => p
+            .Add(c => c.ConversacionId, _conversacionId)
+            .Add(c => c.Asunto, "Documentación de octubre")
+            .Add(c => c.Estado, EstadoConversacion.EsperandoRespuestaExterna)
+            .Add(c => c.Version, _versionPintada)
+            .Add(c => c.BorradorDeLaPagina, escrito));
+
+    /// <summary>
+    /// Dos consultas iniciales a la vez (otra lectura del hilo cambia la versión antes de la primera respuesta). Llegue antes una u otra,
+    /// solo cuenta la última, y lo escrito antes de retirarse el formulario vuelve con ella.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_dos_consultas_a_la_vez_solo_cuenta_la_ultima_y_lo_escrito_no_se_pierde(bool primeroLaAnterior)
+    {
+        var propuesta = Proponer();
+        var anterior = new TaskCompletionSource<RecordatorioPropuestoDto?>();
+        var ultima = new TaskCompletionSource<RecordatorioPropuestoDto?>();
+        _mediator.AlConsultar = () => anterior.Task;
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina("Texto mío");
+        _mediator.AlConsultar = () => ultima.Task;
+        var nueva = propuesta with { VersionConversacion = Guid.NewGuid() };
+        componente.Render(p => p.Add(c => c.Version, nueva.VersionConversacion));
+
+        if (primeroLaAnterior) await componente.InvokeAsync(() => anterior.SetResult(null));
+        await componente.InvokeAsync(() => ultima.SetResult(nueva));
+        if (!primeroLaAnterior) await componente.InvokeAsync(() => anterior.SetResult(null));
+
+        componente.WaitForAssertion(() => Borrador(componente).Should().Be("Texto mío"));
+        escrito.Texto(_conversacionId).Should().Be("Texto mío");
+        Toasts.Mensajes.Should().BeEmpty();
+        _mediator.Consultas.Should().Be(2);
+    }
+
+    /// <summary>Repintar la página con la misma conversación no repite la consulta que está en curso.</summary>
+    [Fact]
+    public void Un_repintado_con_la_consulta_en_curso_no_la_repite()
+    {
+        _mediator.AlConsultar = () => new TaskCompletionSource<RecordatorioPropuestoDto?>().Task;
+        var componente = Renderizar();
+
+        componente.Render(p => p.Add(c => c.Asunto, "Otro asunto"));
+
+        _mediator.Consultas.Should().Be(1);
+    }
+
+    /// <summary>
+    /// La consulta falla al volver a montar el formulario: el fallo se queda aquí, sin llevarse la página, y reintentar recupera lo escrito.
+    /// </summary>
+    [Fact]
+    public void Si_falla_la_consulta_se_puede_reintentar_y_lo_escrito_sigue()
+    {
+        Proponer();
+        _mediator.AlConsultar = () => Task.FromException<RecordatorioPropuestoDto?>(new InvalidOperationException("boom"));
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina("Texto mío");
+
+        componente.Find("[role=alert]").TextContent.Should().Contain("No se han podido cargar los últimos cambios.");
+        componente.FindAll("section.recordatorio-propuesto").Should().BeEmpty();
+        escrito.HayTexto.Should().BeTrue();
+        componente.Render(p => p.Add(c => c.Asunto, "Otro asunto"));
+        _mediator.Consultas.Should().Be(1, "una consulta fallida no se repite con cada repintado");
+
+        _mediator.AlConsultar = null;
+        componente.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+
+        componente.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
+        Borrador(componente).Should().Be("Texto mío");
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
+    }
+
+    /// <summary>La página se entera al empezar y al terminar de haber texto, no con cada tecla.</summary>
+    [Fact]
+    public void El_borrador_de_la_pagina_sigue_a_lo_escrito_y_avisa_solo_al_empezar_y_al_terminar()
+    {
+        Proponer();
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina();
+        Revisar(componente);
+        var inicial = Borrador(componente);
+        escrito.HayTexto.Should().BeFalse("abrir no es escribir");
+
+        componente.Find("textarea").Input("Texto");
+        componente.Find("textarea").Input("Texto mío");
+        escrito.Texto(_conversacionId).Should().Be("Texto mío");
+        _avisosDeTexto.Should().Be(1);
+
+        componente.Find("textarea").Input(inicial);
+        escrito.HayTexto.Should().BeFalse("vuelve a ser el texto de partida");
+        _avisosDeTexto.Should().Be(2);
+    }
+
+    /// <summary>Enviado o descartado con el formulario ya retirado, lo escrito ya no está a medias.</summary>
+    [Theory]
+    [InlineData("Aprobar y enviar")]
+    [InlineData("Descartar")]
+    public async Task Lo_resuelto_con_el_formulario_retirado_borra_lo_escrito(string accion)
+    {
+        Proponer();
+        var respuesta = new TaskCompletionSource<Result>();
+        _mediator.EnvioPendiente = _mediator.DescartePendiente = respuesta;
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+        Pulsar(componente, accion);
+
+        await componente.InvokeAsync(componente.Instance.Dispose);
+        escrito.HayTexto.Should().BeTrue("control: aún no ha respondido");
+        await componente.InvokeAsync(() => respuesta.SetResult(Result.Exito()));
+
+        componente.WaitForAssertion(() => escrito.HayTexto.Should().BeFalse());
+    }
+
+    /// <summary>
+    /// Mientras se envía desde aquí la propuesta no consta. Si otra lectura del hilo lo ve, ni se cierra ni se suelta lo escrito: el envío
+    /// puede fallar.
+    /// </summary>
+    [Fact]
+    public async Task Una_consulta_vacia_durante_el_envio_propio_no_suelta_lo_escrito()
+    {
+        var vista = Proponer();
+        var respuesta = new TaskCompletionSource<Result>();
+        _mediator.EnvioPendiente = respuesta;
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+        Pulsar(componente, "Aprobar y enviar");
+        var version = Guid.NewGuid();
+        _mediator.Propuesta = null;
+
+        componente.Render(p => p.Add(c => c.Version, version).Add(c => c.FechaUltimoMensajeUtc, new DateTime(2026, 10, 19, 8, 0, 0, DateTimeKind.Utc)));
+
+        _mediator.Consultas.Should().Be(2, "control: el cambio del hilo sí se ha consultado");
+        escrito.Texto(_conversacionId).Should().Be("Texto mío");
+        Toasts.Mensajes.Should().BeEmpty();
+
+        _mediator.Propuesta = vista with { VersionConversacion = version };
+        await componente.InvokeAsync(() => respuesta.SetResult(ConversacionCambiada));
+
+        componente.WaitForAssertion(() => ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example."));
+        Borrador(componente).Should().Be("Texto mío");
+    }
+
+    /// <summary>Otra lectura del hilo carga la propuesta restaurada antes que «Deshacer»: el texto editado vuelve igualmente.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deshacer_devuelve_el_texto_aunque_otra_lectura_se_adelante(bool yaAbierto)
+    {
+        var vista = Proponer();
+        var componente = Renderizar();
+        var version = Guid.NewGuid();
+        // Va puesto antes de descartar: «Deshacer» avisa a la página con el aviso de entonces.
+        componente.Render(p => p.Add(c => c.OnDescartadoORestaurado, () =>
+        {
+            if (!_mediator.Enviados.OfType<RestaurarRecordatorioConversacionCommand>().Any()) return;
+            _mediator.Propuesta = vista with { VersionConversacion = version };
+            componente.Render(q => q.Add(c => c.Version, version));
+            if (yaAbierto) Revisar(componente);
+        }));
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+        Pulsar(componente, "Descartar");
+
+        await componente.InvokeAsync(() => Toasts.Mensajes.Single(t => t.Mensaje == "Recordatorio descartado.").OnAccion!());
+
+        if (yaAbierto) ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
+        else Revisar(componente);
+        Borrador(componente).Should().Be("Texto mío");
+    }
+
+    /// <summary>Un envío que falla con el formulario retirado deja lo escrito para el que se monte después.</summary>
+    [Fact]
+    public async Task Un_envio_fallido_con_el_formulario_retirado_conserva_lo_escrito()
+    {
+        Proponer();
+        var respuesta = new TaskCompletionSource<Result>();
+        _mediator.EnvioPendiente = respuesta;
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+        Pulsar(componente, "Aprobar y enviar");
+        await componente.InvokeAsync(componente.Instance.Dispose);
+
+        await componente.InvokeAsync(() => respuesta.SetResult(ConversacionCambiada));
+
+        componente.WaitForAssertion(() => Toasts.Mensajes.Should().ContainSingle());
+        Borrador(Montar(escrito)).Should().Be("Texto mío");
+    }
+
+    /// <summary>Retirado con la consulta en curso, su respuesta no toca lo escrito, que es para el que se monte después.</summary>
+    [Fact]
+    public async Task Una_respuesta_que_llega_al_formulario_retirado_no_toca_lo_escrito()
+    {
+        var consulta = new TaskCompletionSource<RecordatorioPropuestoDto?>();
+        _mediator.AlConsultar = () => consulta.Task;
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina("Texto mío");
+        await componente.InvokeAsync(componente.Instance.Dispose);
+
+        await componente.InvokeAsync(() => consulta.SetResult(null));
+
+        escrito.Texto(_conversacionId).Should().Be("Texto mío");
+        Toasts.Mensajes.Should().BeEmpty();
+    }
+
+    /// <summary>Al volver ya no hay recordatorio que aprobar: se dice que lo escrito no se conserva, y la página deja de preguntar por ello.</summary>
+    [Fact]
+    public void Lo_escrito_de_un_recordatorio_que_ya_no_esta_propuesto_se_suelta_diciendolo()
+    {
+        var (_, escrito) = RenderizarConBorradorDeLaPagina("Texto mío");
+
+        escrito.HayTexto.Should().BeFalse();
+        Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje.Contains("lo que habías escrito no se ha conservado"));
+    }
+
+    /// <summary>Cerrar aceptando perder los cambios también los borra de la página.</summary>
+    [Fact]
+    public async Task Cerrar_el_formulario_aceptando_el_descarte_borra_lo_escrito()
+    {
+        Proponer();
+        var (componente, escrito) = RenderizarConBorradorDeLaPagina();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+
+        await componente.InvokeAsync(() => componente.FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
+
+        escrito.HayTexto.Should().BeFalse();
+    }
+
+    private static void ExigeConfirmar(IRenderedComponent<RecordatorioPropuesto> componente, string aviso)
     {
         componente.Find(".recordatorio-propuesto-cambio").TextContent.Should().Contain(aviso);
         var aprobar = componente.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Aprobar y enviar");
