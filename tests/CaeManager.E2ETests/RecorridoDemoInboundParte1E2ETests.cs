@@ -323,7 +323,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         Task Subpaso(string nombre, Func<Task> accion) => EnSubpasoDeEntregaAsync(concedente, nombre, accion);
         await Subpaso("esperar el enlace en pantalla", () => enlace.WaitForAsync());
         await Subpaso("traer la pestaña al frente", concedente.BringToFrontAsync);
-        await Subpaso("pulsar Copiar", () => BotonExacto(concedente, "Copiar").ClickAsync());
+        await Subpaso("pulsar Copiar", () => PulsarCopiarAsync(concedente));
         await Subpaso("esperar el aviso de copia", () => EsperarAvisoAsync(concedente, "Se ha copiado el enlace de activación."));
         await Subpaso("leer el portapapeles", async () => copiado = await concedente.EvaluateAsync<string>("navigator.clipboard.readText()"));
         await Subpaso("comparar el portapapeles con el enlace mostrado", async () =>
@@ -331,6 +331,25 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Subpaso("pulsar Ocultar", () => BotonExacto(concedente, "Ocultar").ClickAsync());
         await Subpaso("esperar a que el enlace se oculte", () => enlace.WaitForAsync(new() { State = WaitForSelectorState.Detached }));
         return copiado;
+    }
+
+    /// <summary>
+    /// El botón se pinta antes de que cargue su módulo. Si el clic llega antes, la pantalla pide volver a pulsar y
+    /// aquí se hace lo mismo que haría la persona.
+    /// </summary>
+    private static async Task PulsarCopiarAsync(IPage pagina)
+    {
+        const string sinCopiar = "No se ha copiado. Vuelve a pulsar.";
+        var aviso = pagina.GetByRole(AriaRole.Status).Filter(new() { Has = BotonExacto(pagina, "Cerrar") });
+        for (var intento = 0; intento < 10; intento++)
+        {
+            await BotonExacto(pagina, "Copiar").ClickAsync();
+            await Expect(aviso).ToHaveTextAsync(
+                new Regex("^(No se ha copiado|Se ha copiado el enlace de activación)"),
+                new() { UseInnerText = true, Timeout = EsperaMs });
+            if ((await aviso.InnerTextAsync()).Trim() != sinCopiar) return;
+            await EsperarYCerrarAvisoAsync(pagina, sinCopiar);
+        }
     }
 
     /// <summary>
