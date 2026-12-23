@@ -36,7 +36,8 @@
 // profundidad: el manifiesto ya filtra quién puede llegar a
 // `onMessageExternal`, pero no cuesta nada volver a comprobar el origen del
 // remitente dentro del propio manejador, por si alguna vez diverge).
-const ORIGENES_TALVEG_PERMITIDOS = ["https://app.talveg.es", "https://staging.talveg.es"];
+// La lista extra solo la rellena agente-config.js en la copia de prueba local; aquí va vacía.
+const ORIGENES_TALVEG_PERMITIDOS = ["https://app.talveg.es", "https://staging.talveg.es", ...(globalThis.TALVEG_AGENTE?.origenesTalveg ?? [])];
 
 async function obtenerConexion() {
   const { hydraUrl, token, expiraEnUtc } = await chrome.storage.session.get(["hydraUrl", "token", "expiraEnUtc"]);
@@ -855,3 +856,7 @@ chrome.runtime.onMessageExternal.addListener((mensaje, remitente, enviarRespuest
   );
   return true; // respuesta asíncrona
 });
+
+// El asistente (agente-bucle.js) reutiliza la conexión, el Tenant y la entrega de archivo de aquí.
+// En los arneses, que evalúan este fichero solo, no existe.
+globalThis.crearAgente?.({ peticionAutenticada, recogerArchivo, resolverSeleccion, anotarEnvioPendiente });

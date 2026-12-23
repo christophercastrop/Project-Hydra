@@ -49,11 +49,11 @@ test('MV3 arranca e inyecta el content script en el portal real', { timeout: 60_
       headless: false,
       args: ['--headless=new', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
-    const trabajador = contexto.serviceWorkers().find(w => w.url().endsWith('/background.js'))
+    const trabajador = contexto.serviceWorkers().find(w => w.url().endsWith('/agente-arranque.js'))
       ?? await contexto.waitForEvent('serviceworker', { timeout: 15_000 });
     // La `key` del manifiesto fija el ID: si Chromium no la respeta, el ID cambia.
     const idEsperado = idDeExtension(manifiesto.key);
-    assert.equal(trabajador.url(), `chrome-extension://${idEsperado}/background.js`);
+    assert.equal(trabajador.url(), `chrome-extension://${idEsperado}/agente-arranque.js`);
     assert.ok(contexto.serviceWorkers().includes(trabajador));
     const origenExtension = `chrome-extension://${idEsperado}`;
 

@@ -101,6 +101,9 @@ botonDesconectar.addEventListener("click", async () => {
 
 botonActualizar.addEventListener("click", cargarPendientesAsync);
 
+// El indicador lo decide el service worker: en el paquete normal el asistente está apagado.
+let asistenteActivo = false;
+
 async function cargarPendientesAsync() {
   mostrarError(errorLista, "");
   vacioLista.hidden = true;
@@ -108,6 +111,7 @@ async function cargarPendientesAsync() {
   botonActualizar.disabled = true;
 
   try {
+    asistenteActivo = Boolean((await enviarMensaje({ accion: "agenteDisponible" }))?.activo);
     const resultado = await enviarMensaje({ accion: "listarPendientes" });
 
     if (!resultado.ok) {
@@ -195,8 +199,31 @@ function renderizarDocumento(documento, proveedorActivo) {
   boton.disabled = !proveedorActivo;
   boton.addEventListener("click", () => subirAsync(documento, boton, fila));
   fila.appendChild(boton);
+  if (asistenteActivo) fila.appendChild(botonTramitar(documento, proveedorActivo, fila));
 
   return fila;
+}
+
+// El asistente hace la gestión en la pestaña activa y enseña allí el avance.
+function botonTramitar(documento, proveedorActivo, fila) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.textContent = "Tramitar";
+  boton.disabled = !proveedorActivo;
+  boton.addEventListener("click", async () => {
+    boton.disabled = true;
+    const resultado = await enviarMensaje({ accion: "agenteTramitar", acreditacionId: documento.acreditacionId });
+    if (resultado?.ok) {
+      window.close();
+      return;
+    }
+    boton.disabled = false;
+    const aviso = document.createElement("p");
+    aviso.className = "error";
+    aviso.textContent = resultado?.error ?? "No pudimos empezar la gestión.";
+    fila.appendChild(aviso);
+  });
+  return boton;
 }
 
 async function subirAsync(documento, boton, fila) {
