@@ -233,7 +233,9 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
 
         var cut = Cargada();
 
-        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("1 Participación de Empresa contratista sin valorar");
+        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("1 Empresa contratista tiene un contrato de acceso sin vincular").And.NotContain("Participación");
+        cut.Find(".banda-accion-enlace").Click();
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/contratos", "el aviso lleva a donde se arregla");
         cut.Markup.Should().NotContain("No hay documentación pendiente").And.NotContain("Aquí solo aparecen");
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
         cut.FindComponents<CampoTexto>().Should().BeEmpty();
@@ -246,12 +248,12 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.FindAll("tbody[data-empresa]").Should().ContainSingle();
-        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("3 Participaciones de Empresas contratistas sin valorar");
+        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("hay 3 casos de contratos de acceso sin vincular");
 
         await Buscar(cut, "zzz");
 
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
-        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("3 Participaciones de Empresas contratistas sin valorar");
+        cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain("hay 3 casos de contratos de acceso sin vincular");
     }
 
     [Fact]
@@ -581,8 +583,8 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
             Preparar(2, Moncayo());
             var cut = Cargada();
             cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain(cultura == "ca-ES"
-                ? "2 Participacions d'Empreses contractistes sense valorar"
-                : "2 Participaciones de Empresas contratistas sin valorar");
+                ? "hi ha 2 casos de contractes d'accés sense vincular"
+                : "hay 2 casos de contratos de acceso sin vincular");
             await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
 
             var pagina = cut.Find(".contenedor-pagina");

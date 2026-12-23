@@ -19,6 +19,7 @@ namespace CaeManager.Web.Features.Inbound.Reclamacion.Pages;
 public partial class DocumentacionPendiente
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private NavigationManager Navegacion { get; set; } = default!;
 
     private IReadOnlyList<ReclamacionEmpresaContratistaDto> _empresas = [];
     private int _participacionesSinValorar;
@@ -85,6 +86,8 @@ public partial class DocumentacionPendiente
 
     /// <summary>La fila de detalle de una Empresa contratista: la controla su botón de desplegar (aria-controls).</summary>
     private static string IdDetalle(Guid empresaId) => $"dpe-detalle-{empresaId:N}";
+
+    private void RevisarContratos() => Navegacion.NavigateTo("/inbound/contratos");
 
     private void Alternar(Guid empresaId)
     {

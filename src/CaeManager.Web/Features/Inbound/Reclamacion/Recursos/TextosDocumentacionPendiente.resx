@@ -25,10 +25,10 @@
     <value>Documentos pendientes: {0} · Próximos a vencer: {1}</value>
   </data>
   <data name="SinValorarUna" xml:space="preserve">
-    <value>La revisión de tu cartera está incompleta. Queda 1 Participación de Empresa contratista sin valorar.</value>
+    <value>Esta lista está incompleta: 1 Empresa contratista tiene un contrato de acceso sin vincular con su cuenta y no se ha podido revisar.</value>
   </data>
   <data name="SinValorarVarias" xml:space="preserve">
-    <value>La revisión de tu cartera está incompleta. Quedan {0} Participaciones de Empresas contratistas sin valorar.</value>
+    <value>Esta lista está incompleta: hay {0} casos de contratos de acceso sin vincular con la cuenta de la Empresa contratista, que no se han podido revisar.</value>
   </data>
   <data name="BuscadorEtiqueta" xml:space="preserve">
     <value>Buscar Empresa contratista</value>
@@ -152,5 +152,8 @@
   </data>
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Quitar los filtros</value>
+  </data>
+  <data name="RevisarContratos" xml:space="preserve">
+    <value>Revisar los contratos de acceso</value>
   </data>
 </root>

@@ -10,3 +10,9 @@
 .dpe-detalle li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .dpe-requisito { font-weight: 500; }
 .dpe-buscador { max-width: 24rem; margin-bottom: var(--space-3); }
+
+/* Fichas apiladas (lista-design.css): el detalle a una columna. */
+@media (max-width: 640px) {
+    .dpe-detalle ul { grid-template-columns: minmax(0, 1fr); }
+    .dpe-buscador { max-width: none; }
+}

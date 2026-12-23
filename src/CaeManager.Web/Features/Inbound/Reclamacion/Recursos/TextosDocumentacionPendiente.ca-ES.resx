@@ -25,10 +25,10 @@
     <value>Documents pendents: {0} · Propers a vèncer: {1}</value>
   </data>
   <data name="SinValorarUna" xml:space="preserve">
-    <value>La revisió de la teva cartera és incompleta. Queda 1 Participació d&apos;Empresa contractista sense valorar.</value>
+    <value>Aquesta llista és incompleta: 1 Empresa contractista té un contracte d'accés sense vincular amb el seu compte i no s'ha pogut revisar.</value>
   </data>
   <data name="SinValorarVarias" xml:space="preserve">
-    <value>La revisió de la teva cartera és incompleta. Queden {0} Participacions d&apos;Empreses contractistes sense valorar.</value>
+    <value>Aquesta llista és incompleta: hi ha {0} casos de contractes d'accés sense vincular amb el compte de l'Empresa contractista, que no s'han pogut revisar.</value>
   </data>
   <data name="BuscadorEtiqueta" xml:space="preserve">
     <value>Cercar Empresa contractista</value>
@@ -152,5 +152,8 @@
   </data>
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Treure els filtres</value>
+  </data>
+  <data name="RevisarContratos" xml:space="preserve">
+    <value>Revisar els contractes d'accés</value>
   </data>
 </root>

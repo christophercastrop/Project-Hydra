@@ -25,7 +25,8 @@
     <p class="inbound-secundario" data-pieza="subtitulo">@Textos["Subtitulo"]</p>
     @if (_participacionesSinValorar > 0)
     {
-        <BandaAccion Tono="TonoBanda.Advertencia">
+        @* La banda dice qué queda fuera de la lista y lleva a donde se arregla. *@
+        <BandaAccion Tono="TonoBanda.Advertencia" TextoEnlace="@Textos["RevisarContratos"]" OnEnlace="RevisarContratos">
             <span data-pieza="sin-valorar">
                 @(_participacionesSinValorar == 1 ? Textos["SinValorarUna"] : Textos["SinValorarVarias", _participacionesSinValorar])
             </span>
@@ -65,7 +66,7 @@
         {
             <TarjetaListado>
                 <Contenido>
-                    <table class="tabla-datos" aria-label="@Textos["TituloPagina"]">
+                    <table class="tabla-datos tabla-apilada-movil" aria-label="@Textos["TituloPagina"]">
                         <thead><tr>
                             <th scope="col">@Textos["ColEmpresa"]</th>
                             <th scope="col">@Textos["ColPendientes"]</th>
@@ -80,7 +81,7 @@
                             <tbody @key="empresa.EmpresaContratistaId" data-empresa="@empresa.EmpresaContratistaId">
                                 <tr class="fila-pulsable">
                                     <th scope="row" class="dpe-cabecera-fila"><span class="dpe-empresa">@nombre</span></th>
-                                    <td data-celda="pendientes">
+                                    <td data-celda="pendientes" data-rotulo="@Textos["ColPendientes"]">
                                         @if (empresa.Pendientes.Count == 0)
                                         {
                                             <span class="inbound-secundario">@Textos["Ninguno"]</span>
@@ -90,7 +91,7 @@
                                             <span class="dpe-urgente">@TextoPendientes(empresa)</span>
                                         }
                                     </td>
-                                    <td data-celda="proximos">
+                                    <td data-celda="proximos" data-rotulo="@Textos["ColProximos"]">
                                         @if (empresa.Avisos.Count == 0)
                                         {
                                             <span class="inbound-secundario">@Textos["Ninguno"]</span>
