@@ -18,6 +18,7 @@ using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Application.Comunicaciones.Commands.CambiarEstadoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
+using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacion;
@@ -4326,6 +4327,79 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await Task.WhenAll(recarga, envio);
         mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle("nada se reenvía solo");
         Campo(cut, "_textoRespuesta").Should().Be("Recibido, gracias.");
+    }
+
+    /// <summary>
+    /// El envío se hizo con la versión anterior en el navegador y llega cuando el servidor ya ha pintado la nueva: lleva la que se veía.
+    /// Se usa el manejador del pintado anterior, que Blazor conserva hasta que el navegador confirma el siguiente.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_envio_hecho_sobre_lo_pintado_antes_lleva_su_version_aunque_ya_se_haya_pintado_la_nueva(bool conAtajo)
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var vista = FijarVersion(escenario);
+        escenario.AlResponder = c => c.VersionVista == vista ? ConversacionCambiada() : Result.Exito();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        var pintadoAntes = EnvioPintado(cut, conAtajo);
+        var nueva = FijarVersion(escenario, Guid.NewGuid());
+        await RecibirMensajeAsync(cut, conversacion.Id);
+        ((ConversacionDetalleDto)Campo(cut, "_detalle")!).Version.Should().Be(nueva, "control: el hilo ya enseña la versión nueva");
+
+        await cut.InvokeAsync(pintadoAntes);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista);
+        Campo(cut, "_textoRespuesta").Should().Be("Recibido, gracias.");
+
+        await cut.InvokeAsync(EnvioPintado(cut, conAtajo));
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista, nueva);
+    }
+
+    // bUnit despacha el clic al manejador vigente; el del pintado anterior solo se alcanza guardándolo del árbol.
+#pragma warning disable BL0006
+    private Func<Task> EnvioPintado(IRenderedComponent<Bandeja> cut, bool conAtajo)
+    {
+        var composer = cut.FindComponent<ComposerBar>();
+        var componente = conAtajo
+            ? composer.ComponentId
+            : composer.FindComponents<CaeManager.Web.Components.DesignSystem.Boton>().Single(b => b.Instance.FijarAlPintar).ComponentId;
+        var nombre = conAtajo ? "onkeydown" : "onclick";
+        var marcos = ClavesDeRender.MarcosActuales(this, componente);
+        var valor = marcos.Array.Take(marcos.Count)
+            .Single(m => m.FrameType == RenderTreeFrameType.Attribute && m.AttributeName == nombre).AttributeValue;
+        var manejador = valor is EventCallback conReceptor ? conReceptor : new EventCallback(null, (MulticastDelegate)valor!);
+        object argumento = conAtajo ? new KeyboardEventArgs { Key = "Enter", CtrlKey = true } : new MouseEventArgs();
+        return () => manejador.InvokeAsync(argumento);
+    }
+#pragma warning restore BL0006
+
+    /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>
+    [Fact]
+    public async Task Un_rechazo_por_conversacion_cambiada_en_WhatsApp_conserva_el_texto_y_no_relee_el_hilo()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario
+        {
+            Detalle = _ => DetalleDe(conversacion) with { Canal = CanalConversacion.WhatsApp, FechaUltimoMensajeEntranteUtc = DateTime.UtcNow }
+        };
+        escenario.Conversaciones.Add(conversacion);
+        escenario.Interceptar = p => p is ResponderConversacionWhatsAppCommand ? Ya(ConversacionCambiada()) : null;
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await cut.Find(".composer-whatsapp-input").InputAsync(new ChangeEventArgs { Value = "Recibido." });
+        var antes = DetallesPedidos(mediador, conversacion.Id);
+
+        await cut.Find(".composer-boton-enviar-circular").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<ResponderConversacionWhatsAppCommand>().Should().ContainSingle();
+        DetallesPedidos(mediador, conversacion.Id).Should().Be(antes);
+        Campo(cut, "_textoRespuesta").Should().Be("Recibido.");
     }
 
     /// <summary>El rechazo por una conversación cambiada conserva también los adjuntos y la sugerencia de Vega: salen con el segundo clic.</summary>

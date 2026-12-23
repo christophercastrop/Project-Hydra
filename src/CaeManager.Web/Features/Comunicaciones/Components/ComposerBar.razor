@@ -72,9 +72,12 @@
     }
     else
     {
+        // El envío de este pintado, no el que haya al llegar el clic o la tecla: lleva la versión de la conversación que se veía.
+        var enviar = OnEnviar;
+
         @* Ctrl/Cmd+Intro envía (el keydown del textarea burbujea hasta aquí). Intro solo
            sigue siendo salto de línea: un correo es texto largo, no un chat. *@
-        <div class="composer-correo" @onkeydown="ManejarAtajoCorreoAsync">
+        <div class="composer-correo" @onkeydown="e => ManejarAtajoCorreoAsync(e, enviar)">
             <div class="composer-correo-prellenados">
                 @if (Centros.Count > 0)
                 {
@@ -114,7 +117,7 @@
                     <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
                     <InputFile OnChange="e => OnArchivosSeleccionados.InvokeAsync(e)" multiple />
                 </label>
-                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado)" OnClick="() => OnEnviar.InvokeAsync()">
+                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
                     Enviar
                 </Boton>
             </div>
@@ -230,10 +233,10 @@
     /// Ctrl+Intro (Cmd+Intro en Mac) envía el correo con las mismas condiciones que el botón Enviar:
     /// texto no vacío, variables resueltas y ningún envío en curso.
     /// </summary>
-    private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar)
     {
         var puedeEnviar = !Enviando && !EnvioBloqueado && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
-        return e.Key == "Enter" && (e.CtrlKey || e.MetaKey) && puedeEnviar ? OnEnviar.InvokeAsync() : Task.CompletedTask;
+        return e.Key == "Enter" && (e.CtrlKey || e.MetaKey) && puedeEnviar ? enviar.InvokeAsync() : Task.CompletedTask;
     }
 
     /// <summary>Enter envía, Shift+Enter hace salto de línea — convención de chat.</summary>
