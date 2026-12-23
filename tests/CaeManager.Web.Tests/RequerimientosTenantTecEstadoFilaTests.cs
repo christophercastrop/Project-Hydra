@@ -208,7 +208,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         cut.Find("tbody tr").Attributes.Should().NotContain(a => a.Name.StartsWith("blazor:onclick"));
         cut.Find("tbody .req-accion button").Click();
 
-        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}/subir");
         cut.FindAll("[role=dialog]").Should().BeEmpty("Subir navega a la subida; no abre el detalle");
     }
 
