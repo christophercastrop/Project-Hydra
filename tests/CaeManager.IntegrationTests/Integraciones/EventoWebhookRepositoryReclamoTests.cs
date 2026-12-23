@@ -366,19 +366,23 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
 
     /// <summary>
     /// La devolución se confirma, se pierde la respuesta y otra réplica reclama el evento, sin sumar intentos, antes de que se
-    /// repita: el reclamo nuevo se conserva.
+    /// repita: el reclamo nuevo se conserva, aunque por el desfase de los relojes lleve la misma marca de inicio que el anterior.
     /// </summary>
     [Fact]
     public async Task DevolverAPendienteAsync_repetida_tras_perder_la_confirmacion_no_quita_el_reclamo_a_otra_replica()
     {
         var id = await SembrarReclamadoHaceUnRatoAsync();
+        var delPrimero = await LeerAsync(id);
         (EstadoEventoWebhook, int, DateTime?)? deOtra = null;
         var confirmacion = new SePierdeLaPrimeraConfirmacion(async () =>
         {
             await using var otra = CrearContexto(_tenantA);
             (await new EventoWebhookRepository(otra).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365))!.Id
                 .Should().Be(id, "control: la devolución llegó a confirmarse");
+            await otra.EventosWebhook.Where(e => e.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.IniciadoEnUtc, delPrimero.IniciadoEnUtc));
             deOtra = await LeerAsync(id);
+            deOtra.Should().Be(delPrimero, "control: por sus datos, los dos reclamos son iguales");
         });
 
         await using (var contexto = CrearContexto(_tenantA, delante: confirmacion))
@@ -391,7 +395,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Falla la propia confirmación y no se guarda nada: el evento conserva la marca de inicio leída, y se devuelve al repetirla
+    /// Falla la propia confirmación y no se guarda nada: la fila sigue como se leyó, y se devuelve al repetirla
     /// en vez de esperar a que se dé por estancado, que gastaría su último intento.
     /// </summary>
     [Fact]

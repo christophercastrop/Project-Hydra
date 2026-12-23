@@ -59,6 +59,7 @@ internal static class EventosWebhookEnProceso
                 // La lista se leyó sin bloqueo: si otro proceso renovó el reclamo entre medias, no se recupera.
                 var recuperado = await servicios.GetRequiredService<IEventoWebhookRepository>().RecuperarEstancadoAsync(
                     eventoId, umbral, antesDeGuardar is null ? null : evento => antesDeGuardar(servicios, evento), stoppingToken);
+                sinAplazar.Olvidar(tenantId, eventoId);
                 if (recuperado is null) continue;
 
                 logger.LogWarning(
@@ -88,6 +89,7 @@ internal static class EventosWebhookEnProceso
                 using var ambito = ambitoFactory.CreateScope();
                 await ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>().AplazarRecuperacionAsync(
                     eventoId, umbral, reloj.GetUtcNow().UtcDateTime, stoppingToken);
+                sinAplazar.Olvidar(tenantId, eventoId);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

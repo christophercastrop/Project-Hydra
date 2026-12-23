@@ -83,20 +83,27 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     {
         // Fuera de lo que se reintenta. Si al confirmar la devolución se pierde la respuesta, la estrategia de ejecución la
         // repite sin saber si se guardó, y otra réplica pudo reclamar el evento entre medias con los mismos intentos. Los
-        // distingue la marca de inicio: devolver la borra y reclamar pone otra, así que, si sigue la que se leyó, no se guardó
-        // nada y el reclamo es el mismo. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde
+        // distingue xmin, la transacción que escribió la fila: si sigue siendo la que se leyó, nadie la ha tocado, así que no se
+        // guardó nada y el reclamo es el mismo. La marca de inicio no basta: con los relojes de dos réplicas desfasados, dos
+        // reclamos pueden llevar la misma. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde
         // otro solo lo saca sumando un intento; recuperar decide por el plazo.
         var confirmacionIntentada = false;
-        DateTime? marcaLeida = null;
+        string? filaLeida = null;
 
-        return CambiarEnProcesoConLaFilaBloqueadaAsync(id, evento =>
+        return CambiarEnProcesoConLaFilaBloqueadaAsync(id, async evento =>
         {
-            if (evento.Intentos != intentosAlReclamar || (confirmacionIntentada && evento.IniciadoEnUtc != marcaLeida))
-                return Task.FromResult(false);
+            if (evento.Intentos != intentosAlReclamar)
+                return false;
 
-            marcaLeida = evento.IniciadoEnUtc;
+            var fila = await dbContext.Database
+                .SqlQuery<string>($"""SELECT eventos.xmin::text AS "Value" FROM "EventosWebhook" eventos WHERE eventos."Id" = {id}""")
+                .SingleAsync(cancellationToken);
+            if (confirmacionIntentada && fila != filaLeida)
+                return false;
+
+            filaLeida = fila;
             evento.DevolverAPendienteTrasCancelacion();
-            return Task.FromResult(true);
+            return true;
         }, cancellationToken, antesDeConfirmar: () => confirmacionIntentada = true);
     }
 

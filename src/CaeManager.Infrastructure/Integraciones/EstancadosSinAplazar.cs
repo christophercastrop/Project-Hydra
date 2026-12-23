@@ -24,6 +24,16 @@ internal sealed class EstancadosSinAplazar
             _porTenant.Remove(tenantId);
     }
 
+    /// <summary>
+    /// Ya se recuperó o se aplazó: si vuelve a darse por estancado, su sitio lo da la marca de inicio que tenga entonces. De
+    /// seguir aquí, los que se aplazan siempre ocuparían los ciclos por delante de otros que hace más que esperan.
+    /// </summary>
+    public void Olvidar(Guid tenantId, Guid eventoId)
+    {
+        if (_porTenant.TryGetValue(tenantId, out var suyos) && suyos.Remove(eventoId) && suyos.Count == 0)
+            _porTenant.Remove(tenantId);
+    }
+
     public void MandarAlFinal(Guid tenantId, Guid eventoId)
     {
         if (!_porTenant.TryGetValue(tenantId, out var suyos))

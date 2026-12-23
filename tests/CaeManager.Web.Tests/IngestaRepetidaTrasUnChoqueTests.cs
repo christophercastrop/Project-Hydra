@@ -722,6 +722,60 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         }
     }
 
+    /// <summary>
+    /// Uno que no se pudo aplazar y al ciclo siguiente sí: deja de tener turno propio. Cuando vuelve a darse por estancado va
+    /// detrás de los que llevan más tiempo esperando, en vez de quitarles sitio en cada ciclo.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_estancado_que_por_fin_se_aplaza_vuelve_a_esperar_su_turno_como_los_demas(bool deWhatsApp)
+    {
+        const int Tope = EventosWebhookEnProceso.MaximoRecuperacionesPorCiclo;
+        if (deWhatsApp)
+            await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        else
+            await SembrarBuzonAsync();
+        var aplazado = (await SembrarEstancadosAsync(_tenant, _conexionDelHiloId, 1)).Single();
+        List<Guid> otros = [];
+        _alGuardarLoIngerido = () => _guardados[^1] == EstadoEventoWebhook.Pendiente
+            ? throw new DbUpdateException("No se puede guardar.")
+            : Task.CompletedTask;
+        _noSePuedeAplazar = true;
+
+        await EjecutarCiclosAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo, TrasElPrimeroAsync, TrasElSegundoAsync, TrasElTerceroAsync);
+
+        Task TrasElPrimeroAsync()
+        {
+            _errores.Should().HaveCount(2, "control: ni se recupera ni se aplaza");
+            _errores.Clear();
+            _noSePuedeAplazar = false;
+            return Task.CompletedTask;
+        }
+
+        async Task TrasElSegundoAsync()
+        {
+            _errores.Should().ContainSingle("control: tampoco se recupera, pero se aplaza");
+            _errores.Clear();
+            await using (var siembra = CrearContexto(_tenant))
+            {
+                var evento = await siembra.EventosWebhook.SingleAsync(e => e.Id == aplazado);
+                evento.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-10), "control: se aplazó");
+                siembra.Entry(evento).Property(e => e.IniciadoEnUtc).CurrentValue = DateTime.UtcNow.AddHours(-1);
+                await siembra.SaveChangesAsync();
+            }
+
+            otros = await SembrarEstancadosAsync(_tenant, _conexionDelHiloId, 2 * Tope);
+        }
+
+        Task TrasElTerceroAsync()
+        {
+            _errores.Select(e => otros.Append(aplazado).Single(id => e.Contains(id.ToString(), StringComparison.Ordinal)))
+                .Should().Equal(otros.Take(Tope), "todos llevan más tiempo estancados que él");
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public void Los_que_no_se_pueden_aplazar_se_recuerdan_por_Tenant_propietario_y_se_olvidan_al_dejar_de_estar_estancados()
     {
@@ -739,6 +793,12 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 
         memoria.Del(_tenant).Should().Equal(a);
         memoria.Del(otroTenant).Should().Equal([c], "es de otro Tenant propietario");
+
+        memoria.Olvidar(_tenant, c);
+        memoria.Olvidar(_tenant, a);
+
+        memoria.Del(_tenant).Should().BeEmpty();
+        memoria.Del(otroTenant).Should().Equal([c], "se olvida solo en el Tenant propietario indicado");
     }
 
     /// <summary>
@@ -804,14 +864,14 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     }
 
     /// <summary>
-    /// Falla la propia confirmación y no se guarda nada. El evento conserva la marca de inicio leída, así que se devuelve al
-    /// repetirla; darlo por estancado gastaría su último intento y lo descartaría. Si la marca ha cambiado, no consta de quién
-    /// es el reclamo y no se toca.
+    /// Falla la propia confirmación y no se guarda nada. La fila sigue como se leyó, así que se devuelve al repetirla; darlo por
+    /// estancado gastaría su último intento y lo descartaría. Si alguien la ha escrito, no consta de quién es el reclamo y no se
+    /// toca.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Una_devolucion_que_no_llega_a_confirmarse_se_repite_si_el_reclamo_conserva_su_marca(bool laAplazan)
+    public async Task Una_devolucion_que_no_llega_a_confirmarse_se_repite_si_nadie_ha_tocado_el_evento(bool laAplazan)
     {
         const int Intentos = EventoWebhook.MaximoIntentos - 1;
         await SembrarBuzonAsync();
@@ -1252,8 +1312,8 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     }
 
     /// <summary>
-    /// SQLite no tiene FOR UPDATE: se quita de las consultas del repositorio, que por lo demás son las reales. El bloqueo se
-    /// prueba con PostgreSQL, en <c>EventoWebhookRepositoryReclamoTests</c>. Avisa antes de bloquear un evento concreto.
+    /// SQLite no tiene FOR UPDATE ni xmin: el primero se quita de las consultas del repositorio, que por lo demás son las reales,
+    /// y en lugar del segundo se lee la marca de inicio, que aquí cambia con cada escritura. Los de verdad se prueban con PostgreSQL, en <c>EventoWebhookRepositoryReclamoTests</c>. Avisa antes de bloquear un evento concreto.
     /// </summary>
     private sealed class SinBloqueoDeFila(Action<DbCommand> antesDeBloquearElEvento) : DbCommandInterceptor
     {
@@ -1263,7 +1323,9 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             var sinReclamo = command.CommandText.Replace("FOR UPDATE OF eventos SKIP LOCKED", string.Empty, StringComparison.Ordinal);
             if (sinReclamo.Contains("FOR UPDATE OF eventos", StringComparison.Ordinal))
                 antesDeBloquearElEvento(command);
-            command.CommandText = sinReclamo.Replace("FOR UPDATE OF eventos", string.Empty, StringComparison.Ordinal);
+            command.CommandText = sinReclamo
+                .Replace("FOR UPDATE OF eventos", string.Empty, StringComparison.Ordinal)
+                .Replace("eventos.xmin::text", "eventos.\"IniciadoEnUtc\"", StringComparison.Ordinal);
             return ValueTask.FromResult(result);
         }
     }
