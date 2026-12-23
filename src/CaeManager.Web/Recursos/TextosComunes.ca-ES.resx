@@ -439,6 +439,9 @@
   <data name="ContraerTodo" xml:space="preserve">
     <value>Plegar-ho tot</value>
   </data>
+  <data name="AgruparNombre" xml:space="preserve">
+    <value>Agrupa</value>
+  </data>
   <data name="AgruparRotulo" xml:space="preserve">
     <value>Agrupa: {0}</value>
   </data>

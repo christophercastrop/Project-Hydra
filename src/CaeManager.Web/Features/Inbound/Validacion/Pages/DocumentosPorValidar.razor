@@ -67,15 +67,8 @@
                               Recuentos="@(_cola!.RecuentosTramo)" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
             </Estados>
             <Herramientas>
-                <div class="dpv-agrupar" role="group" aria-label="@TextosValidacion["AgruparPor"]">
-                    <span class="dpv-agrupar-rotulo">@TextosValidacion["AgruparPor"]</span>
-                    @foreach (var agrupacion in Agrupaciones)
-                    {
-                        var actual = agrupacion;
-                        <button type="button" class="@("dpv-agrupar-opcion" + (_agrupar == actual ? " dpv-agrupar-activa" : ""))"
-                                aria-pressed="@(_agrupar == actual ? "true" : "false")" @onclick="() => Cambiar(() => _agrupar = actual)">@TextoAgrupacion(actual)</button>
-                    }
-                </div>
+                <DesplegableAgrupar Opciones="OpcionesAgrupar" Valor="@ClaveAgrupacion" ValorChanged="CambiarAgrupacion" />
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cargando" OnClick="ActualizarAsync">@TextosValidacion["ActualizarLista"]</Boton>
             </Herramientas>
         </BarraFiltros>
 
@@ -118,7 +111,8 @@
                                     <td colspan="8">
                                         <div class="dpv-grupo-cabecera">
                                             <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(_cola!.Grupos[grupo.Titulo].Length)</span></span>
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])">@TextosValidacion["EmpezarValidacion"]</Boton>
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])"
+                                                   aria-label="@TextosValidacion["EmpezarGrupoAria", TituloGrupo(grupo.Titulo, grupo.Documentos[0])]">@TextosValidacion["EmpezarGrupo"]</Boton>
                                         </div>
                                     </td>
                                 </tr>

@@ -166,6 +166,23 @@ public partial class ValidacionDocumento : IDisposable
     private int Recuento(ResultadoLectura resultado) =>
         _doc is null ? 0 : _doc.DatosAVerificar.Count(d => d.Resultado == resultado) + _doc.Chequeos.Count(c => c.Resultado == resultado);
 
+    // Sin ningún dato leído (nada del documento y ningún chequeo) no hay lectura que resumir: cero afectados, «Sin lectura con IA».
+    private bool SinLectura => _doc is { Chequeos.Count: 0 } doc
+        && doc.DatosAVerificar.All(d => d.Resultado == ResultadoLectura.SinDetectar && d.ValorDocumento is null);
+
+    private int DatosAfectados => Lectura == ResultadoLectura.Correcto || SinLectura ? 0 : Recuento(Lectura);
+
+    private string? MotivoLectura
+    {
+        get
+        {
+            if (SinLectura) return null;
+            var correctos = TextosValidacion["Correctos", Recuento(ResultadoLectura.Correcto)].Value;
+            var sinDetectar = Lectura == ResultadoLectura.ConError ? Recuento(ResultadoLectura.SinDetectar) : 0;
+            return sinDetectar > 0 ? $"{correctos} · {TextosValidacion["SinDetectar", sinDetectar]}" : correctos;
+        }
+    }
+
     private bool FechaMala => TextoFechaMala is not null;
 
     private string? TextoFechaMala

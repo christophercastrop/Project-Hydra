@@ -380,7 +380,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         // materializa los veredictos. Su efecto se comprueba después en Aptos hoy y en portería.
         await Expect(aviso).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         await AbrirAsync(gestora, "validacion");
-        await Expect(gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }))
+        await Expect(Ayudas.DesplegableAgrupar(gestora))
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var aceptado = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(aceptado).ToContainTextAsync("Validado", new() { Timeout = EsperaMs });

@@ -272,8 +272,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     private async Task ValidarFormacionAsync(IPage gestora)
     {
         await AbrirAsync(gestora, "inbound/validacion");
-        var sinAgrupar = gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true });
-        await sinAgrupar.ClickAsync();
+        await Ayudas.ElegirAgrupacionAsync(gestora, "Sin agrupar", new System.Text.RegularExpressions.Regex("^Agrupar: no$"));
         var fila = gestora.GetByRole(AriaRole.Row, new() { Name = Formacion })
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = NombreCorregido, Exact = true }) })
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
@@ -287,7 +286,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         // Una lectura de la cola tras vencer «Deshacer» materializa el veredicto.
         await Expect(aviso).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         await AbrirAsync(gestora, "inbound/validacion");
-        await Expect(sinAgrupar).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(Ayudas.DesplegableAgrupar(gestora)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }
 
     [Fact]
