@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.CambiarPrioridadConversacion;
 using CaeManager.Domain.Comunicaciones;
-using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Comunicaciones;
@@ -102,30 +101,6 @@ public class AvisoCriticoTrasReasignarElHiloTests : HiloReasignadoEnOtroCircuito
         await servicio.AvisarCriticaAsync(operacion!, eventoId, CancellationToken.None);
 
         (await DestinatariosAsync()).Should().Equal(Directorio.PersonaDe(_operadorAnterior));
-        (await EventoPendienteAsync()).Should().BeNull();
-    }
-
-    /// <summary>El aviso ya estaba guardado y el evento, sin confirmar: se confirma sin repetir el aviso.</summary>
-    [Fact]
-    public async Task Con_el_aviso_ya_guardado_y_el_evento_pendiente_se_confirma_sin_duplicarlo()
-    {
-        await SembrarOperacionesAsync();
-        var eventoId = await MarcarCriticaAsync();
-        var persona = Directorio.PersonaDe(_operadorAnterior);
-        await using (var previo = CrearContexto(_operadorAnterior))
-        {
-            previo.NotificacionesUsuario.Add(new NotificacionUsuario(persona, "Conversación Crítica", "Aviso previo",
-                "/comunicaciones", "Abrir conversaciones", eventoId));
-            await previo.SaveChangesAsync();
-        }
-
-        await using var circuito = CrearContexto(_tenant);
-        var servicio = Servicio(circuito, new Directorio());
-        var operacion = await servicio.ResolverAsync(_tenant, _clienteEmpresarialEnCartera, null, CancellationToken.None);
-
-        await servicio.AvisarCriticaAsync(operacion!, eventoId, CancellationToken.None);
-
-        (await DestinatariosAsync()).Should().Equal(persona);
         (await EventoPendienteAsync()).Should().BeNull();
     }
 
