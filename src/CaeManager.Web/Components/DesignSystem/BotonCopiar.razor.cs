@@ -1,4 +1,6 @@
+using CaeManager.Web.Recursos;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Localization;
 using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Components.DesignSystem;
@@ -64,6 +66,8 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
 
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
+    // El texto localizado se pide solo al avisar: quien pinta el botón no necesita registrar la localización.
+    [Inject] private IServiceProvider Servicios { get; set; } = default!;
 
     private IJSObjectReference? _modulo;
     private bool _copiado;
@@ -80,7 +84,17 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
     private async Task CopiarAsync()
     {
         // Sin nada que copiar el botón sale deshabilitado; el clic de un botón al que le quitaron `disabled` en el DOM no copia (CWE-602).
-        if (_modulo is null || Deshabilitado) return;
+        if (Deshabilitado) return;
+
+        // El botón se pinta habilitado antes de que termine de cargar clipboard.js. Un clic tan temprano no copia,
+        // pero lo dice. No espera a la carga a propósito: durante la espera la pantalla puede cambiar de ficha y
+        // otro botón puede copiar después, y en el portapapeles acabaría un dato distinto del último pulsado.
+        if (_modulo is null)
+        {
+            var comunes = Servicios.GetRequiredService<IStringLocalizer<TextosComunes>>();
+            ToastService.Mostrar(comunes["CopiaSinHacer"], TonoToast.Advertencia);
+            return;
+        }
 
         try
         {
