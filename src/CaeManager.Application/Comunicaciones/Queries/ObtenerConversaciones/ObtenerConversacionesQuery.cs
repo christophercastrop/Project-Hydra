@@ -312,7 +312,7 @@ public class ObtenerConversacionesQueryHandler(
             // todos sus mensajes (los calendarios se resuelven agrupados, una lectura por Tenant propietario), y la pantalla de la
             // bandeja lo repite en cada refresco de plazos (un minuto) con «Fuera de plazo» como vista vigente; un filtro de plazos
             // vencidos en SQL (vencimiento persistido o calendario precalculado) cuando el volumen de conversaciones vivas lo note.
-            plazosFiltrados = await CalcularPlazosAsync(consulta, ahoraUtc, cancellationToken);
+            plazosFiltrados = await CalcularPlazosAsync(consulta, ahoraUtc, mensajesLeidos: null, cancellationToken);
             var vencidas = plazosFiltrados.Where(p => p.Value.Vence <= ahoraUtc).Select(p => p.Key).ToArray();
             consulta = consulta.Where(c => vencidas.Contains(c.Id));
         }
@@ -354,12 +354,14 @@ public class ObtenerConversacionesQueryHandler(
             .ToListAsync(cancellationToken);
 
         var conversacionIds = conversaciones.Select(c => c.Id).ToList();
-        var plazos = plazosFiltrados ?? await CalcularPlazosAsync(consulta.Where(c => conversacionIds.Contains(c.Id)), ahoraUtc, cancellationToken);
-
         var mensajes = await comunicacionesContext.Mensajes
             .Where(m => conversacionIds.Contains(m.ConversacionId))
             .Select(m => new { m.Id, m.ConversacionId, m.FechaUtc, m.Direccion, m.Remitente, m.EsAutomatico })
             .ToListAsync(cancellationToken);
+        // Con los mensajes de la página ya leídos: el plazo no los vuelve a pedir.
+        var plazos = plazosFiltrados ?? await CalcularPlazosAsync(
+            consulta.Where(c => conversacionIds.Contains(c.Id)), ahoraUtc,
+            mensajes.Select(m => new MensajeDePlazo(m.ConversacionId, m.Direccion, m.FechaUtc, m.EsAutomatico)), cancellationToken);
         var ultimoMensajePorConversacion = mensajes.GroupBy(m => m.ConversacionId).ToDictionary(g => g.Key, g => g
             .Where(m => !(m.Direccion == DireccionMensaje.Saliente && m.EsAutomatico))
             .OrderByDescending(m => m.FechaUtc).FirstOrDefault());
@@ -423,16 +425,19 @@ public class ObtenerConversacionesQueryHandler(
         return new ResultadoPaginado<ConversacionListaDto>(elementos, total, request.Pagina, request.TamanoPagina);
     }
 
+    private readonly record struct MensajeDePlazo(Guid ConversacionId, DireccionMensaje Direccion, DateTime FechaUtc, bool EsAutomatico);
+
+    /// <param name="mensajesLeidos">Todos los mensajes de las conversaciones de <paramref name="consulta"/>, si ya se leyeron.</param>
     private async Task<Dictionary<Guid, (DateTime Vence, TimeSpan Restante)>> CalcularPlazosAsync(
-        IQueryable<Conversacion> consulta, DateTime ahoraUtc, CancellationToken cancellationToken)
+        IQueryable<Conversacion> consulta, DateTime ahoraUtc, IEnumerable<MensajeDePlazo>? mensajesLeidos, CancellationToken cancellationToken)
     {
         var resultado = new Dictionary<Guid, (DateTime, TimeSpan)>();
         if (plazosService is null) return resultado;
         var candidatas = await consulta.Where(c => TransicionesEstadoConversacion.EstadosVivos.Contains(c.Estado))
             .AsNoTracking().ToListAsync(cancellationToken);
         var ids = candidatas.Select(c => c.Id).ToArray();
-        var fechas = await comunicacionesContext.Mensajes.Where(m => ids.Contains(m.ConversacionId))
-            .Select(m => new { m.ConversacionId, m.Direccion, m.FechaUtc, m.EsAutomatico }).ToListAsync(cancellationToken);
+        var fechas = mensajesLeidos ?? await comunicacionesContext.Mensajes.Where(m => ids.Contains(m.ConversacionId))
+            .Select(m => new MensajeDePlazo(m.ConversacionId, m.Direccion, m.FechaUtc, m.EsAutomatico)).ToListAsync(cancellationToken);
         var porConversacion = fechas.ToLookup(m => m.ConversacionId);
         var conPrimerEntrante = new List<(Conversacion Conversacion, DateTime Primero)>();
         foreach (var conversacion in candidatas)
