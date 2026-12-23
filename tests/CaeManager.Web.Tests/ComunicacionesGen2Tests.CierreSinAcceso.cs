@@ -1,13 +1,17 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
 using CaeManager.Application.Comunicaciones.Commands.CambiarPrioridadConversacion;
 using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerMacros;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerNotasInternasConversacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesEnviadas;
+using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
@@ -77,17 +81,32 @@ public partial class ComunicacionesGen2Tests
         cut.Markup.Should().NotContain("Lo reescribo entero con mis palabras");
     }
 
+    /// <summary>Con el campo vacío, deshacer o pegar lo cortado devuelve el texto del servidor: vaciarlo no lo convierte en propio.</summary>
     [Theory]
-    [InlineData("plantilla", false)]
-    [InlineData("formatos", false)]
-    [InlineData("sugerencia", false)]
-    [InlineData("plantilla", true)]
-    [InlineData("formatos", true)]
-    public async Task Tras_vaciar_o_enviar_la_respuesta_con_texto_automatico_lo_que_se_escribe_despues_si_se_conserva(string origen, bool enviando)
+    [InlineData("plantilla")]
+    [InlineData("formatos")]
+    [InlineData("sugerencia")]
+    public async Task Vaciar_la_respuesta_y_deshacer_no_convierte_el_texto_automatico_en_propio(string origen)
     {
         var (cut, escenario) = await AbrirConTextoAutomaticoAsync(origen);
-        if (enviando) await Enviar(cut);
-        else await Escribir(cut, string.Empty);
+        var automatico = cut.FindComponent<ComposerBar>().Instance.Texto;
+        await Escribir(cut, string.Empty);
+        cut.WaitForAssertion(() => cut.FindComponent<ComposerBar>().Instance.Texto.Should().BeNullOrEmpty());
+        await Escribir(cut, automatico);
+
+        await PerderElAccesoAsync(cut, escenario);
+
+        TextoRescatado(cut, "respuesta").Should().BeNull();
+        TextoDelAviso(cut).Should().Contain("incluía texto añadido automáticamente");
+    }
+
+    [Theory]
+    [InlineData("plantilla")]
+    [InlineData("formatos")]
+    public async Task Tras_enviar_la_respuesta_con_texto_automatico_lo_que_se_escribe_despues_si_se_conserva(string origen)
+    {
+        var (cut, escenario) = await AbrirConTextoAutomaticoAsync(origen);
+        await Enviar(cut);
         cut.WaitForAssertion(() => cut.FindComponent<ComposerBar>().Instance.Texto.Should().BeNullOrEmpty());
         await Escribir(cut, "Esto es solo mío");
 
@@ -95,6 +114,121 @@ public partial class ComunicacionesGen2Tests
 
         TextoRescatado(cut, "respuesta").Should().Be("Esto es solo mío");
         TextoDelAviso(cut).Should().NotContain("automáticamente");
+    }
+
+    [Fact]
+    public async Task El_texto_automatico_de_una_conversacion_no_cuenta_para_la_siguiente()
+    {
+        var (cut, escenario) = await AbrirConTextoAutomaticoAsync("plantilla");
+        var otra = Conversacion("Otra conversación", ClienteRefrielectric, "laura.gil@refrielectric.es");
+        escenario.Conversaciones.Add(otra);
+        escenario.Detalle = _ => DetalleDe(otra);
+        await AbrirPorIdAsync(cut, otra);
+        await Escribir(cut, "Esto es solo mío");
+
+        await PerderElAccesoAsync(cut, escenario);
+
+        TextoRescatado(cut, "respuesta").Should().Be("Esto es solo mío");
+    }
+
+    // ---------------------------------------------------------------- lo que la página deja de guardar
+
+    private static readonly string[] ReferenciasDelHilo =
+        ["_composerNota", "_notaFija", "_recordatorio", "_reparto", "_panelSugerencia", "_medidorTiempo"];
+
+    [Theory]
+    [InlineData("prioridad")]
+    [InlineData("documentacion")]
+    public async Task Al_cerrar_la_pagina_suelta_los_componentes_del_hilo_y_lo_que_tenian_sus_formularios(string formulario)
+    {
+        var (cut, escenario, _, id) = await AbrirConTodosLosComponentesAsync(formulario);
+        escenario.Interceptar = p => RespuestaDeComponente(p, id, formulario)
+            ?? (formulario == "prioridad" ? CentrosPorCliente(p) : InterceptarDocumento(p));
+        var conAcceso = escenario.Interceptar;
+        if (formulario == "prioridad")
+        {
+            await AccionarAsync(cut, formulario);
+            cut.WaitForAssertion(() => CampoPrivado<string>(cut, "_asuntoPrioridad").Should().NotBeEmpty("control: el borrador está cargado"));
+        }
+        else
+        {
+            await AbrirYRellenarModalDocumentoAsync(cut);
+            FijarCampoPrivado(cut, "_comentariosDocumentoFormulario", "Lo dice Carmen.");
+        }
+        foreach (var referencia in ReferenciasDelHilo.Where(r => r != "_medidorTiempo"))
+            CampoPrivado<object?>(cut, referencia).Should().NotBeNull($"control: {referencia} está montado");
+
+        await PerderElAccesoAsync(cut, escenario);
+
+        foreach (var referencia in ReferenciasDelHilo)
+            CampoPrivado<object?>(cut, referencia).Should().BeNull($"{referencia} guarda lo que recibió de la conversación");
+        foreach (var texto in new[] { "_destinatarioPrioridad", "_asuntoPrioridad", "_cuerpoPrioridad", "_tipoDocumentoIdFormulario",
+                     "_empresaDocumentoIdFormulario", "_trabajadorDocumentoIdFormulario", "_fechaEmisionDocumentoFormulario", "_comentariosDocumentoFormulario" })
+            CampoPrivado<string>(cut, texto).Should().BeEmpty($"{texto} es de la conversación cerrada");
+        CampoPrivado<object?>(cut, "_borradorPrioridad").Should().BeNull();
+        CampoPrivado<Guid>(cut, "_adjuntoParaActualizarDocumentoId").Should().BeEmpty();
+
+        escenario.Interceptar = conAcceso;
+        await AbrirPorIdAsync(cut, escenario.Conversaciones.Single(c => c.Id == id));
+        CampoPrivado<object?>(cut, "_composerNota").Should().NotBeNull("al volver a montarse, la página recupera la referencia");
+    }
+
+    // ---------------------------------------------------------------- tras una recarga que falló
+
+    /// <summary>La recarga trae otro Cliente empresarial y su contexto no se puede leer: el hilo se retira y queda «Reintentar».</summary>
+    private async Task<(IRenderedComponent<Bandeja> Cut, Escenario Escenario, ConversacionListaDto A, ConversacionListaDto B)> AbrirYFallarLaRecargaAsync(
+        string? borrador = null)
+    {
+        var (escenario, a, b, _) = TresConversaciones();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(a.Asunto));
+        if (borrador == "respuesta") await Escribir(cut, "A medias");
+        if (borrador == "nota") await EscribirNotaAsync(cut, "A medias");
+        escenario.Detalle = id => id == a.Id
+            ? DetalleDe(a) with { ClienteId = ClienteEbro.Id, ClienteRazonSocial = ClienteEbro.RazonSocial }
+            : DetalleDe(escenario.Conversaciones.Single(c => c.Id == id));
+        escenario.Interceptar = p => p is ObtenerCentrosParaSelectorQuery { ClienteId: var deCentros } && deCentros == ClienteEbro.Id
+                || p is ObtenerClientePorIdQuery { Id: var deFicha } && deFicha == ClienteEbro.Id
+            ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
+        CampoPrivado<object?>(cut, "_detalle").Should().BeNull("control: la recarga fallida retiró el hilo");
+        return (cut, escenario, a, b);
+    }
+
+    [Theory]
+    [InlineData("respuesta")]
+    [InlineData("nota")]
+    public async Task Con_el_hilo_retirado_por_una_recarga_fallida_abrir_otra_conversacion_pregunta_por_lo_escrito(string borrador)
+    {
+        var (cut, _, _, b) = await AbrirYFallarLaRecargaAsync(borrador);
+
+        var seleccion = InvocarPrivado(cut, "SeleccionarConversacionAsync", b.Id);
+
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie button").Should().Contain(x => x.TextContent.Trim() == "Salir y descartar"));
+        seleccion.IsCompleted.Should().BeFalse();
+        await cut.PulsarEnElAvisoAsync("Salir y descartar");
+        await seleccion;
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(b.Asunto));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("respuesta")]
+    [InlineData("nota")]
+    public async Task Si_el_reintento_tras_una_recarga_fallida_ya_no_alcanza_la_conversacion_se_dice_y_se_retira_su_fila(string? borrador)
+    {
+        var (cut, escenario, a, b) = await AbrirYFallarLaRecargaAsync(borrador);
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
+
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
+        AsuntosVisibles(cut).Should().Contain(b.Asunto).And.NotContain(a.Asunto);
+        if (borrador is not null) TextoRescatado(cut, borrador).Should().Be("A medias");
     }
 
     // ---------------------------------------------------------------- el sitio del aviso
@@ -298,7 +432,126 @@ public partial class ComunicacionesGen2Tests
         AsuntosVisibles(cut).Should().Contain(b.Asunto).And.NotContain(a.Asunto);
     }
 
+    /// <summary>La consulta del buzón personal no mira si la conversación aún se alcanza: puede seguir trayendo su fila.</summary>
+    [Fact]
+    public async Task En_el_buzon_personal_la_conversacion_cerrada_no_vuelve_hasta_que_su_detalle_se_lee()
+    {
+        var (escenario, a, b, _) = TresConversaciones();
+        foreach (var c in new[] { a, b })
+            escenario.BuzonPersonal.Add(new MensajeBuzonPersonalDto(Guid.NewGuid(), c.Id, c.Asunto, "plataforma@example.invalid",
+                "<p>Aviso.</p>", DateTime.UtcNow, true, null, default));
+        var (cut, mediador) = Renderizar(escenario, "comunicaciones?vista=personal");
+        var conAcceso = escenario.Interceptar;
+        await AbrirPorIdAsync(cut, a);
+        Filas().Should().Contain(a.Id, "control: se parte con su fila");
+        await PerderElAccesoAsync(cut, escenario);
+        var listas = mediador.Enviados.OfType<ObtenerMensajesBuzonPersonalQuery>().Count();
+
+        await InvocarPrivado(cut, "CargarListaAsync");
+
+        mediador.Enviados.OfType<ObtenerMensajesBuzonPersonalQuery>().Should().HaveCountGreaterThan(listas, "control: es una lista posterior al cierre");
+        Filas().Should().Contain(b.Id).And.NotContain(a.Id);
+
+        escenario.Interceptar = conAcceso;
+        await AbrirPorIdAsync(cut, a);
+        await InvocarPrivado(cut, "CargarListaAsync");
+        Filas().Should().Contain(a.Id, "su detalle se ha vuelto a leer");
+
+        List<Guid> Filas() => cut.FindComponents<FilaMensajeBuzonPersonal>().Select(f => f.Instance.Mensaje.ConversacionId).ToList();
+    }
+
+    // ---------------------------------------------------------------- el tramo que se guarda al retirar el medidor
+
+    private static readonly Error TramoSinConversacion = Error.Crear("TiempoGestion.ConversacionNoEncontrada", "No encontramos esta conversación.");
+
+    private void AdelantarElReloj() =>
+        ((RelojAdelantable)Services.GetRequiredService<TimeProvider>()).Adelanto = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task El_tramo_rechazado_al_retirar_el_medidor_en_una_recarga_fallida_cierra_la_conversacion()
+    {
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync("medidor");
+        AdelantarElReloj();
+        var lectura = Retenida();
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerConversacionPorIdQuery => lectura.Task,
+            RegistrarTramoGestionCommand => Ya(Result.Fallo(TramoSinConversacion)),
+            _ => RespuestaDeComponente(p, id, "medidor"),
+        };
+
+        var recarga = InvocarPrivado(cut, "CargarDetalleAsync");
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<RegistrarTramoGestionCommand>().Should().NotBeEmpty("control: el tramo se guarda al retirarlo"));
+        await cut.InvokeAsync(() => lectura.SetException(new InvalidOperationException("boom")));
+        await recarga;
+
+        DebeEstarCerradaSinContenido(cut);
+    }
+
+    [Fact]
+    public async Task El_tramo_rechazado_de_una_conversacion_que_ya_no_es_la_abierta_no_cierra_la_que_lo_es()
+    {
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync("medidor");
+        var otra = Conversacion("Otra conversación", ClienteRefrielectric, "laura.gil@refrielectric.es");
+        escenario.Conversaciones.Add(otra);
+        escenario.Detalle = pedido => DetalleDe(escenario.Conversaciones.Single(c => c.Id == pedido));
+        AdelantarElReloj();
+        var tramo = Retenida();
+        escenario.Interceptar = p => p is RegistrarTramoGestionCommand ? tramo.Task : RespuestaDeComponente(p, id, "medidor");
+        await AbrirPorIdAsync(cut, otra);
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<RegistrarTramoGestionCommand>().Should().NotBeEmpty("control: el tramo de la anterior está en vuelo"));
+
+        await cut.InvokeAsync(() => tramo.SetResult(Result.Fallo(TramoSinConversacion)));
+        cut.Render();
+
+        TituloAbierto(cut).Should().Be(otra.Asunto);
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
+    }
+
     // ---------------------------------------------------------------- la página ya no está
+
+    /// <summary>Al salir de Comunicaciones la página se retira antes que el medidor, que guarda su último tramo después.</summary>
+    [Fact]
+    public async Task El_tramo_rechazado_al_salir_de_la_pagina_no_cambia_la_URL()
+    {
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync("medidor");
+        var medidor = cut.FindComponent<MedidorTiempoGestion>().Instance;
+        AdelantarElReloj();
+        escenario.Interceptar = p => p is RegistrarTramoGestionCommand
+            ? Ya(Result.Fallo(TramoSinConversacion)) : RespuestaDeComponente(p, id, "medidor");
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var url = navegacion.Uri;
+        url.Should().Contain(id.ToString(), "control: la conversación está en la URL");
+
+        await cut.InvokeAsync(async () => await cut.Instance.DisposeAsync());
+        await cut.InvokeAsync(async () => await medidor.DisposeAsync());
+
+        mediador.Enviados.OfType<RegistrarTramoGestionCommand>().Should().NotBeEmpty("control: el tramo se guarda al salir");
+        navegacion.Uri.Should().Be(url);
+    }
+
+    [Fact]
+    public async Task Confirmar_el_abandono_al_elegir_otra_Empresa_gestionada_con_la_pagina_retirada_no_cambia_la_URL()
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, _) = RenderizarConEmpresas(escenario, Responde(ConjuntoDeEmpresas(EmpresaActiva, EmpresaOtra)));
+        cut.WaitForElement(".eg-boton");
+        await SeleccionarFila(cut, AsuntoPerdido);
+        await Escribir(cut, "A medias");
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var url = navegacion.Uri;
+        url.Should().Contain(conversacion.Id.ToString(), "control: la conversación está en la URL");
+        Elegir(cut, "Construcciones Ebro");
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie button").Should().Contain(x => x.TextContent.Trim() == "Salir y descartar"));
+
+        await cut.InvokeAsync(async () => await cut.Instance.DisposeAsync());
+        await cut.PulsarEnElAvisoAsync("Salir y descartar");
+
+        navegacion.Uri.Should().Be(url);
+        CampoPrivado<object?>(cut, "_eleccionEmpresa").Should().BeNull();
+    }
 
     /// <summary>Cambiar la URL desde una página retirada movería la que la ha sustituido.</summary>
     [Theory]

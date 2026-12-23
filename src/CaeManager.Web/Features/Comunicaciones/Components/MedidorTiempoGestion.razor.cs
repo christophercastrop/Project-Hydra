@@ -299,8 +299,9 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
             // pantalla ni bloquear la gestión que el usuario está haciendo.
         }
 
-        // El tramo que se cierra al irse de la conversación o de la pantalla no avisa: ya no hay nada suyo que cerrar.
-        if (rechazo is not null && motivo is not (MotivoCierreSesionGestion.NavegacionFuera or MotivoCierreSesionGestion.CierreCircuito))
+        // Al pasar a medir otra conversación no avisa: la anterior ya no es la abierta. Al retirarse sí, porque la página también retira el
+        // medidor para pintar una recarga de la misma conversación. Si lo retira por otra apertura o porque se va, el aviso lo descarta ella.
+        if (rechazo is not null && motivo is not MotivoCierreSesionGestion.NavegacionFuera)
             await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, rechazo);
     }
 

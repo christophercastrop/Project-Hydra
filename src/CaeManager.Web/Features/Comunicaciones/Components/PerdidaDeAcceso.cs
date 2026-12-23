@@ -24,11 +24,12 @@ internal static class PerdidaDeAcceso
 
     /// <summary>
     /// El rechazo es compatible con haberla perdido: se comprueba leyéndola. «Sin permiso» de una alerta crítica y «sin acceso» de un
-    /// contacto de la agenda también los da el rol, o el contacto, sin que la Conversación haya cambiado.
+    /// contacto de la agenda también los da el rol, o el contacto, sin que la Conversación haya cambiado. El Centro que no se encuentra
+    /// al registrar una Incidencia lo eligió la persona: puede haber salido él de su Asignación de Cartera, o los dos.
     /// </summary>
     public static bool HayQueComprobarla(Error error) =>
         EsDeLaConversacion(error)
-        || error.Codigo is "AlertaCritica.SinPermiso" or "ContactoAgenda.SinAcceso"
+        || error.Codigo is "AlertaCritica.SinPermiso" or "ContactoAgenda.SinAcceso" or "Incidencia.CentroNoEncontrado"
         || error.Codigo.EndsWith(".NoEncontrada", StringComparison.Ordinal)
         || error.Codigo.EndsWith(".NoEncontrado", StringComparison.Ordinal);
 

@@ -204,6 +204,7 @@
             if (creada.EsFallido)
             {
                 _error = creada.Error.Mensaje;
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, id, creada.Error);
                 return;
             }
 

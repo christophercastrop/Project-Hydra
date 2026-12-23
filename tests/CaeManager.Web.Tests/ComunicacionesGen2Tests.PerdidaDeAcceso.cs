@@ -14,6 +14,7 @@ using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Telemetria.Queries.ObtenerTiempoGestionConversacion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Incidencias;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
@@ -436,6 +437,7 @@ public partial class ComunicacionesGen2Tests
             datos.Add("visor", "Adjunto.NoEncontrado", conAcceso);
             datos.Add("division", "Adjunto.NoEncontrado", conAcceso);
             datos.Add("alerta", "AlertaCritica.SinPermiso", conAcceso);
+            datos.Add("incidencia", "Incidencia.CentroNoEncontrado", conAcceso);
             datos.Add("notafija", "ContactoAgenda.SinAcceso", conAcceso);
             datos.Add("prioridad", "Centro.NoEncontrado", conAcceso);
             datos.Add("documentacion", "Adjunto.NoEncontrado", conAcceso);
@@ -474,6 +476,7 @@ public partial class ComunicacionesGen2Tests
     [InlineData("visor")]
     [InlineData("division")]
     [InlineData("alerta")]
+    [InlineData("incidencia")]
     [InlineData("medidor")]
     [InlineData("notafija")]
     [InlineData("prioridad")]
@@ -540,7 +543,7 @@ public partial class ComunicacionesGen2Tests
             new(OtroAdjuntoDelReparto, Guid.NewGuid(), "dni.pdf", "application/pdf", 1234, EstadoRepartoAdjunto.Pendiente, null, null, null, null, null, null, null, null),
         }),
         ObtenerEmpresasParaSelectorQuery => Ya(new List<EmpresaSelectorDto> { new(Guid.NewGuid(), "Instalaciones Norte S.L.") }),
-        ObtenerAlertaCriticaQuery when componente == "alerta" => Ya(new AlertaCriticaDto(
+        ObtenerAlertaCriticaQuery when componente is "alerta" or "incidencia" => Ya(new AlertaCriticaDto(
             AlertaDelHilo, "Trabajador sin curso de altura en cubierta", EstadoAlertaCritica.Pendiente, true, null, null)),
         ObtenerTiempoGestionConversacionQuery when componente == "medidor" => Ya(new TiempoGestionConversacionDto(true, 0, 3600)),
         ObtenerCentrosParaSelectorQuery or ObtenerFormatosRequeridosCentroQuery when componente == "prioridad" => CentrosPorCliente(peticion),
@@ -608,6 +611,10 @@ public partial class ComunicacionesGen2Tests
                 break;
             case "alerta":
                 await cut.FindComponent<AlertaCriticaModal>().InvokeAsync(() => cut.FindComponent<AlertaCriticaModal>().Instance.OnNoEsCritica.InvokeAsync());
+                break;
+            case "incidencia":
+                await cut.FindComponent<AlertaCriticaModal>().InvokeAsync(() => cut.FindComponent<AlertaCriticaModal>().Instance.OnRegistrar.InvokeAsync(
+                    new AlertaCriticaModal.DatosIncidencia(CentroNorteId, null, TipoIncidencia.Accidente, GravedadIncidencia.Leve)));
                 break;
             case "medidor":
                 ((RelojAdelantable)Services.GetRequiredService<TimeProvider>()).Adelanto = TimeSpan.FromSeconds(30);
