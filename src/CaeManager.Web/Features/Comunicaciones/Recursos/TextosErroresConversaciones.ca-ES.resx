@@ -33,6 +33,33 @@
   <data name="AvisoAdjuntosContextoCambiado" xml:space="preserve">
     <value>La conversa s'ha actualitzat mentre es llegien els fitxers. Torna a adjuntar-los: la teva resposta no s'ha modificat.</value>
   </data>
+  <data name="SinAccesoTitulo" xml:space="preserve">
+    <value>Ja no tens accés a aquesta conversa</value>
+  </data>
+  <data name="SinAccesoAyuda" xml:space="preserve">
+    <value>L'hem tancada i el seu contingut ja no es mostra.</value>
+  </data>
+  <data name="SinAccesoDescartes" xml:space="preserve">
+    <value>La resta del que hi tenies a mitges (fitxers, adreça de correu, notes del contacte, formularis o un suggeriment sense editar) no s'ha conservat.</value>
+  </data>
+  <data name="SinAccesoRespuesta" xml:space="preserve">
+    <value>La teva resposta sense enviar</value>
+  </data>
+  <data name="SinAccesoCopiarRespuesta" xml:space="preserve">
+    <value>Copiar la resposta</value>
+  </data>
+  <data name="SinAccesoNotaInterna" xml:space="preserve">
+    <value>La teva nota interna sense desar (només per a l'equip)</value>
+  </data>
+  <data name="SinAccesoCopiarNota" xml:space="preserve">
+    <value>Copiar la nota interna</value>
+  </data>
+  <data name="SinAccesoDescartarTexto" xml:space="preserve">
+    <value>Descartar el text i tornar a la safata</value>
+  </data>
+  <data name="SinAccesoVolver" xml:space="preserve">
+    <value>Tornar a la safata</value>
+  </data>
   <data name="AvisoPrioridadCentroRetirado" xml:space="preserve">
     <value>El Centre triat ja no és d'aquesta conversa. Tanca i torna a triar-lo a «Compartir formats de centre».</value>
   </data>

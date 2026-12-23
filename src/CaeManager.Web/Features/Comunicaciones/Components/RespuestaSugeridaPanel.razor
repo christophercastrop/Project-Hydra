@@ -232,6 +232,15 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         await CargarAsync(ConversacionId);
     }
 
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
+    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+
+    private Task AvisarSiAccesoDudosoAsync(Error error, Guid conversacionId) =>
+        PerdidaDeAcceso.HayQueComprobarla(error) ? OnAccesoDudoso.InvokeAsync(conversacionId) : Task.CompletedTask;
+
     private async Task CargarAsync(Guid conversacionId)
     {
         var estadoAnterior = _sugerencia?.Estado;
@@ -291,6 +300,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             if (resultado.EsFallido)
             {
                 _error = TextoDeError(resultado.Error);
+                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
                 return;
             }
 
@@ -360,6 +370,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             {
                 ToastService.MostrarError(resultado.Error);
                 await CargarAsync(ConversacionId);
+                await AvisarSiAccesoDudosoAsync(resultado.Error, sugerencia.ConversacionId);
                 return;
             }
 
@@ -394,6 +405,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             {
                 ToastService.MostrarError(resultado.Error);
                 await CargarAsync(ConversacionId);
+                await AvisarSiAccesoDudosoAsync(resultado.Error, sugerencia.ConversacionId);
                 return;
             }
 
@@ -443,6 +455,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
             {
                 ToastService.MostrarError(resultado.Error);
                 await CargarAsync(ConversacionId);
+                await AvisarSiAccesoDudosoAsync(resultado.Error, sugerencia.ConversacionId);
                 return false;
             }
 

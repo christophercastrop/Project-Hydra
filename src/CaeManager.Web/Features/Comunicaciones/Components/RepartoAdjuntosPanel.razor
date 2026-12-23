@@ -32,6 +32,7 @@
 @using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector
 @using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
 @using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
+@using CaeManager.Domain.Common
 @using CaeManager.Domain.Comunicaciones
 @using CaeManager.Domain.Documentos
 @using CaeManager.Web.Features.Comunicaciones.Recursos
@@ -203,6 +204,20 @@ else if (_errorCarga is not null)
 
     /// <summary>Se rechazó, descartó, reabrió o asignó algo: la página relee el hilo (sus eventos y sus Documentos).</summary>
     [Parameter] public EventCallback OnCambiado { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
+    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+
+    private bool _accesoDudoso;
+
+    private string MotivoDelRechazo(Error error)
+    {
+        _accesoDudoso |= PerdidaDeAcceso.HayQueComprobarla(error);
+        return error.Mensaje;
+    }
 
     private sealed record GrupoUi(string Titulo, IReadOnlyList<FilaReparto> Filas, bool Plegable = false, bool Abierto = true, bool Conmuta = false);
 
@@ -1054,6 +1069,7 @@ else if (_errorCarga is not null)
 
         var conversacionId = ConversacionId;
         _ocupado = true;
+        _accesoDudoso = false;
         _filaSinAsignar = false;
         string? aviso;
         try
@@ -1079,6 +1095,8 @@ else if (_errorCarga is not null)
         if (sobre is not null) sobre.Aviso = aviso;
         else if (aviso is not null) ToastService.Mostrar(aviso, TonoToast.Error);
 
+        if (_accesoDudoso) await OnAccesoDudoso.InvokeAsync(conversacionId);
+
         await CargarAsync(conversacionId);
         // En «uno a uno» solo se pasa al siguiente si el actual salió del reparto: si el servidor lo dejó con un motivo, se queda.
         if (aviso is null && avanzar && _enFoco && !_filaSinAsignar) AvanzarUnoAUno();
@@ -1090,7 +1108,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new FijarDestinoAdjuntoCommand(f.Adjunto.Id, trabajadorId, empresaId, tipoId));
-            return resultado.EsFallido ? resultado.Error.Mensaje : null;
+            return resultado.EsFallido ? MotivoDelRechazo(resultado.Error) : null;
         }, notificar: false);
 
     private Task CambiarDestinoAsync(FilaReparto f, string? valor)
@@ -1128,7 +1146,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(f.Adjunto.Id, ResolucionAdjunto.Rechazar, f.Edicion.Motivo.Trim()));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             f.Edicion.PideMotivo = false;
             f.Edicion.Motivo = string.Empty;
             ToastService.Mostrar(Textos["ToastRechazado", f.Adjunto.NombreArchivo].Value, TonoToast.Exito);
@@ -1139,7 +1157,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(f.Adjunto.Id, ResolucionAdjunto.Descartar));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             f.Edicion.MenuAbierto = false;
             ToastService.Mostrar(Textos["ToastDescartado", f.Adjunto.NombreArchivo].Value, TonoToast.Exito);
             return null;
@@ -1149,7 +1167,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(f.Adjunto.Id, ResolucionAdjunto.Reabrir));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             ToastService.Mostrar(Textos["ToastReabierto", f.Adjunto.NombreArchivo].Value, TonoToast.Exito);
             return null;
         }, notificar: true);
@@ -1198,7 +1216,7 @@ else if (_errorCarga is not null)
                         AvisarAsignados(asignados);
                         await OnCambiado.InvokeAsync();
                     }
-                    return resultado.Error.Mensaje;
+                    return MotivoDelRechazo(resultado.Error);
                 }
 
                 foreach (var r in resultado.Valor)
