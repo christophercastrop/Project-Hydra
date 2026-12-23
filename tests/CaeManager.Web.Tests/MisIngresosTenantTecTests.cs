@@ -118,6 +118,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         cut.Find("input[type=search]").Input("marta");
         cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().ContainSingle(), TimeSpan.FromSeconds(3));
         cut.Find(".limpiar-filtros-barra").Click();
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2), TimeSpan.FromSeconds(3));
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
         var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
 
@@ -128,7 +129,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
 
         cut.Find(".chip-filtro-quitar").Click();
 
-        cut.FindAll("tr[data-ingreso]").Should().HaveCount(2);
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2), TimeSpan.FromSeconds(3));
         doble.Consultas.Should().ContainSingle();
     }
 

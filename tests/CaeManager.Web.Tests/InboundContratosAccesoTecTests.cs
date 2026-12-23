@@ -154,8 +154,11 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
         cut.Find(".limpiar-filtros-barra").Click();
 
-        cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(todos);
-        cut.FindAll(".chip-filtro").Should().BeEmpty();
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(todos);
+            cut.FindAll(".chip-filtro").Should().BeEmpty();
+        }, TimeSpan.FromSeconds(3));
     }
 
     [Fact]

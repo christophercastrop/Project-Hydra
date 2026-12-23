@@ -72,7 +72,7 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
 
         cut.Find(".limpiar-filtros-barra").Click();
 
-        cut.FindAll("tbody tr").Should().ContainSingle();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle(), TimeSpan.FromSeconds(3));
     }
 
     [Fact]
