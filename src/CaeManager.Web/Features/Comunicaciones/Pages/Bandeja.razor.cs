@@ -2180,15 +2180,20 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>
     /// Una nota se ha guardado en la apertura en que se pintó su editor. Ese editor puede haberse desmontado mientras: la copia que la
-    /// página guardaba de su texto, o la que recogió el editor nuevo, ya no es una nota a medias. Con otra apertura no se toca nada.
+    /// página guardaba de su texto, o la que recogió el editor nuevo, ya no es una nota a medias. Con otra apertura no se toca lo que se
+    /// esté escribiendo; si es de la misma Conversación (se salió y se volvió a ella), solo se recargan las notas para que se vea.
     /// </summary>
-    private async Task NotaCreadaAsync(int apertura, string texto)
+    private async Task NotaCreadaAsync(int apertura, Guid? conversacionId, string texto)
     {
         if (_cierreSinAcceso is { } cierre && cierre.Apertura == apertura) cierre.NotaGuardada(texto);
-        if (apertura != _aperturaVigente) return;
+        if (_ciclo.IsCancellationRequested || conversacionId is null || conversacionId != _conversacionSeleccionadaId) return;
 
-        if (string.Equals(_notaAntesDeLaCarga, texto, StringComparison.Ordinal)) _notaAntesDeLaCarga = null;
-        if (_composerNota is { Montado: true } editor) editor.RetirarSiEs(texto);
+        if (apertura == _aperturaVigente)
+        {
+            if (string.Equals(_notaAntesDeLaCarga, texto, StringComparison.Ordinal)) _notaAntesDeLaCarga = null;
+            if (_composerNota is { Montado: true } editor) editor.RetirarSiEs(texto);
+        }
+
         try
         {
             await RecargarNotasInternasAsync();
@@ -2202,7 +2207,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private EventCallback<string> NotaCreadaEnEstaApertura()
     {
         var apertura = _aperturaVigente;
-        return EventCallback.Factory.Create<string>(this, texto => NotaCreadaAsync(apertura, texto));
+        var conversacionId = _conversacionSeleccionadaId;
+        return EventCallback.Factory.Create<string>(this, texto => NotaCreadaAsync(apertura, conversacionId, texto));
     }
 
     /// <summary>Tras guardar una nota: solo se recargan las notas, no el hilo entero ni sus selectores.</summary>

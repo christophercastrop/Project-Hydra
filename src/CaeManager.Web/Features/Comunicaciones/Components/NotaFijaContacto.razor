@@ -175,7 +175,6 @@ else if (_errorCarga)
     [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
     /// <summary>Cada cambio del texto en edición: re-renderiza la página, que calcula con él el aviso del navegador.</summary>
-
     [Parameter] public EventCallback OnTextoCambiado { get; set; }
 
     private Task CambiarTextoAsync(string texto)

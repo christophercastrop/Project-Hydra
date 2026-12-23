@@ -247,7 +247,6 @@
         b.Tipo != b.Fijado.TipoDocumentoId || !string.IsNullOrWhiteSpace(b.Motivo)
         || (b.Destino is { } d && d.Id != (d.EsEmpresa ? b.Fijado.EmpresaId : b.Fijado.TrabajadorId)));
 
-
     private AdjuntoVisor Adjunto => Contexto.Adjunto;
 
     /// <summary>Adjuntos sin resolver de la cola, contando el actual: con ellos el aviso dice cuántos quedan.</summary>

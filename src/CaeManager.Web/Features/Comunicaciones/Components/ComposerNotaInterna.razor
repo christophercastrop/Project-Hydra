@@ -121,7 +121,8 @@
                 return;
             }
 
-            _texto = string.Empty;
+            // Lo que se haya escrito mientras se guardaba no es de esta nota: se queda en el editor.
+            RetirarSiEs(texto);
             ToastService.Mostrar(Textos["ToastNotaGuardada"], TonoToast.Exito);
             await alCrear.InvokeAsync(texto);
         }
