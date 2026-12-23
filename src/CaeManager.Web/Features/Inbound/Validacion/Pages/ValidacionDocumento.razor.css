@@ -110,3 +110,22 @@
     display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--color-border-strong); border-bottom-width: 2px;
     border-radius: 4px; font: 600 12px/18px var(--font-family); text-align: center; background: var(--color-surface);
 }
+
+/*
+  «Validar» y «Rechazar» a la vista sin desplazar en escritorio: la fila de botones se queda pegada al borde inferior mientras
+  se ve el panel del veredicto. display: contents saca la sección del flujo para que la fila pueda pegarse dentro de todo el
+  panel y no solo dentro de la sección; el orden de lectura y de tabulación no cambia.
+*/
+@media (min-width: 1101px) {
+    .vd-acciones { display: contents; }
+    .vd-botones {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        padding: var(--space-2) 0;
+        background: var(--color-surface);
+        border-top: 1px solid var(--color-border-strong);
+    }
+    /* Lo que recibe el foco no queda debajo de la fila pegada. */
+    .vd-lateral :focus-visible { scroll-margin-bottom: 7rem; }
+}
