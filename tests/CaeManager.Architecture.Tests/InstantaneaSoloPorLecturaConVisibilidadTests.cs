@@ -1,4 +1,5 @@
 using System.Reflection;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Architecture.Tests.Soporte;
 using FluentAssertions;
@@ -48,6 +49,18 @@ public class InstantaneaSoloPorLecturaConVisibilidadTests
             [nameof(IComunicacionesQueryContext.EnInstantaneaDeLecturaAsync), nameof(IComunicacionesQueryContext.EnInstantaneaDeLecturaEstrictaAsync)]);
         AbrenInstantanea().Should().Contain(m => !EsDeComunicaciones(m), "Inbound tiene sus propios puertos");
         Llamantes(new GrafoDeLlamadasIl([Application])).Select(l => l.Clase).Should().Contain(typeof(LecturaConVisibilidad));
+    }
+
+    /// <summary>Fuera de la pieza, una memoria del rol podría durar más que la instantánea y servir uno ya revocado.</summary>
+    [Fact]
+    public void Solo_la_pieza_abre_el_marco_que_recuerda_el_rol()
+    {
+        var abrir = typeof(RolDentroDeLaInstantanea).GetMethod("Abrir", BindingFlags.Static | BindingFlags.NonPublic);
+
+        abrir.Should().NotBeNull();
+        abrir!.IsAssembly.Should().BeTrue("fuera de Application nadie debe poder abrirlo");
+        new GrafoDeLlamadasIl([Application]).QueReferencian(abrir).Select(ClaseQueLoEscribe).Distinct()
+            .Should().Equal(typeof(LecturaConVisibilidad));
     }
 
     [Fact]

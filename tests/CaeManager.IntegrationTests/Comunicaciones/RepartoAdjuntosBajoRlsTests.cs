@@ -495,7 +495,8 @@ public class RepartoAdjuntosBajoRlsTests : IAsyncLifetime
     }
 
     private ObtenerRepartoAdjuntosQueryHandler Consulta(CaeManagerDbContext runtime) => new(
-        runtime, Alcance(runtime), PoliticaNotaInternaPruebas.Con(Roles.Administrador), runtime, runtime, new SesionPrivilegiadaAusente());
+        runtime, Alcance(runtime), PoliticaNotaInternaPruebas.Con(Roles.Administrador), runtime, runtime, new SesionPrivilegiadaAusente(),
+        LecturaConVisibilidadPruebas.Sobre(runtime));
 
     private FijarDestinoAdjuntoCommandHandler Fijar(CaeManagerDbContext runtime) => new(
         runtime, runtime, runtime, runtime, new AdjuntoMensajeRepository(runtime), Alcance(runtime), runtime);

@@ -804,6 +804,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // ella, y la comparten la renovación del reclamo al repetir una ingesta que chocó y la recuperación de un estancado.
         // Compuesta por EF con el filtro global.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 2,
+        // Y la versión de esa misma fila (xmin), que no está en el modelo de EF: distingue el reclamo que se leyó de otro posterior.
+        // No lleva el filtro global, pero el Id va parametrizado y es el de la fila que la consulta anterior ya leyó con él y dejó
+        // bloqueada en la misma transacción; la RLS del Tenant propietario sigue aplicando. Solo devuelve ese identificador.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".SqlQuery<string>($\"\"\"SELECT eventos.xmin::text AS \"Value\" FROM \"EventosWebhook\" eventos WHERE eventos.\"Id\" = {id}\"\"\")")] = 1,
         // Bandeja de salida (IN-41b): el reclamo del lote del despachador, por el mismo motivo (FOR UPDATE SKIP LOCKED),
         // con el TenantId explícito además de la RLS y dentro de la estrategia de ejecución; compuesto por EF con el
         // filtro global, sin IgnoreQueryFilters.

@@ -270,6 +270,7 @@ public class DetectorEstadoMaterializadoTests
             "CaeManagerDbContext.PurgaPerfilesTrabajador.cs", // purga de Retención: borra los PerfilesTrabajador del lote anonimizado (IN-43a2); el perfil no es entrada del cálculo (lista de arriba)
             "ConversacionRepository.FechaUltimoMensaje.cs", // solo la fecha del último mensaje de una Conversacion y su versión, si la guardada es anterior; no es entrada del cálculo (lista de arriba)
             "ConversacionRepository.BloqueoDelTitular.cs", // bloquea una Conversacion y renueva su versión para que choque lo cargado antes, sin cambiar ningún otro dato; no es entrada del cálculo (lista de arriba)
+            "EventoWebhookRepository.AplazarRecuperacion.cs", // solo la marca de inicio de un EventoWebhook que no se pudo recuperar por SaveChanges; no es entrada del cálculo
             "ProductoContratadoRepository.cs", // baja de la línea Inbound (ProductosContratados, plano comercial): el rol elevado no lee la fila entera; no es entrada del cálculo
         };
 

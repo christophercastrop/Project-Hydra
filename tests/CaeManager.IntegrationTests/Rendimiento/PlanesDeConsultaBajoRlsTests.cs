@@ -124,7 +124,7 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         {
             var handler = new ObtenerConversacionesQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto,
                 new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid(), rol: "GestorCae", tenantOrigenId: escenario.TenantSesion),
-                new TenantFijo(escenario.TenantSesion));
+                new TenantFijo(escenario.TenantSesion), LecturaConVisibilidadPruebas.Sobre(contexto));
             return handler.Handle(new ObtenerConversacionesQuery(), CancellationToken.None);
         });
 
