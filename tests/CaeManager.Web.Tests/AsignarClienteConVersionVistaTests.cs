@@ -1,5 +1,6 @@
 using System.Data.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
@@ -352,7 +353,8 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         var detalle = await new ObtenerConversacionPorIdQueryHandler(
                 circuito, circuito, circuito, circuito, circuito,
                 Doble.De<ILectorDocumentosLegibles>((IReadOnlyList<ResumenDocumentoLegible>)[]), circuito, circuito,
-                Cartera, new SinSanear(), Doble.De<IMotorCoincidenciaConversacionesService>(), Doble.De<IPoliticaNotaInterna>())
+                Cartera, new SinSanear(), Doble.De<IMotorCoincidenciaConversacionesService>(), Doble.De<IPoliticaNotaInterna>(),
+                Crear<LecturaConVisibilidad>(circuito))
             .Handle(new ObtenerConversacionPorIdQuery(id), CancellationToken.None);
         detalle.Should().NotBeNull();
         return detalle!;
