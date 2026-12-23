@@ -150,8 +150,8 @@ public class RecordatorioPropuestoTests : BunitContext
     }
 
     /// <summary>
-    /// Entró un correo de otro interlocutor: el rechazo relee la propuesta y cierra el drawer, así que para aprobar otra vez hay que
-    /// pasar por «Revisar», que ya enseña el destinatario nuevo. El texto escrito sigue ahí.
+    /// Entró un correo de otro interlocutor: el rechazo relee la propuesta y el drawer sigue abierto con el texto escrito, pero para
+    /// aprobar otra vez hay que confirmar el destinatario nuevo, que ya se ve.
     /// </summary>
     [Fact]
     public void Si_el_destinatario_cambio_no_se_envia_se_ve_el_nuevo_y_el_texto_escrito_sigue()
@@ -168,18 +168,15 @@ public class RecordatorioPropuestoTests : BunitContext
         Pulsar(componente, "Aprobar y enviar");
 
         avisada.Should().BeFalse("no ha salido nada");
-        componente.FindAll(".drawer-pie").Should().BeEmpty("no se aprueba otra vez sin haber visto a quién");
         componente.Find(".recordatorio-propuesto").TextContent.Should().Contain("A otro@mnorte.example").And.NotContain("cae@mnorte.example");
-        Toasts.Mensajes.Should().Contain(t => t.Mensaje == "El destinatario del recordatorio ha cambiado. Revísalo antes de aprobarlo.")
-            .And.Contain(t => t.Mensaje.Contains("La conversación ha cambiado y el mensaje no ha salido."));
-
-        Revisar(componente);
-
         componente.Find(".rejilla-datos").TextContent.Should().Contain("otro@mnorte.example").And.NotContain("cae@mnorte.example");
+        componente.Markup.Should().Contain("La conversación ha cambiado y el mensaje no ha salido.");
         componente.Find("textarea").TextContent.Should().Be("Texto mío");
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para otro@mnorte.example.");
 
         _mediator.ResultadoAprobar = Result.Exito();
         _mediator.AlAprobar = null;
+        ConfirmarDestinatario(componente);
         Pulsar(componente, "Aprobar y enviar");
 
         _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Select(a => (a.VersionVista, a.CuerpoHtml)).Should()
@@ -210,7 +207,7 @@ public class RecordatorioPropuestoTests : BunitContext
 
     /// <summary>La página recarga el hilo con el drawer abierto: el destinatario no cambia bajo el clic de «Aprobar y enviar».</summary>
     [Fact]
-    public void Si_al_recargar_el_hilo_cambia_el_destinatario_el_drawer_se_cierra_y_el_texto_escrito_sigue()
+    public void Si_al_recargar_el_hilo_cambia_el_destinatario_hay_que_confirmarlo_y_el_texto_escrito_sigue()
     {
         var vista = Proponer();
         var componente = Renderizar();
@@ -218,14 +215,68 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.Find("textarea").Input("Texto mío");
 
         _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "otro@mnorte.example" };
-        componente.Render(p => p.Add(c => c.FechaUltimoMensajeUtc, new DateTime(2026, 10, 15, 8, 0, 0, DateTimeKind.Utc)));
+        // El correo entró con retraso: ni el estado ni la fecha del último mensaje cambian, solo la versión.
+        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
 
-        componente.FindAll(".drawer-pie").Should().BeEmpty();
-        Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "El destinatario del recordatorio ha cambiado. Revísalo antes de aprobarlo.");
-        Revisar(componente);
         componente.Find("textarea").TextContent.Should().Be("Texto mío");
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para otro@mnorte.example.");
         _mediator.Enviados.Should().BeEmpty();
+        componente.FindComponent<DrawerFormulario>().Instance.HayCambios().Should().BeTrue("salir de la pantalla pregunta antes de perder el texto");
     }
+
+    /// <summary>La espera terminó y empezó otra: el texto se escribió para la anterior y no sale sin que se confirme.</summary>
+    [Fact]
+    public void Si_al_fallar_la_aprobacion_la_propuesta_ya_es_otra_no_sale_sin_confirmar()
+    {
+        var primera = Proponer();
+        var segunda = primera with { PropuestaId = Guid.NewGuid(), VersionConversacion = Guid.NewGuid() };
+        _mediator.ResultadoAprobar = ConversacionCambiada;
+        _mediator.AlAprobar = () => _mediator.Propuesta = segunda;
+        var componente = Renderizar();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
+        componente.Find("textarea").TextContent.Should().Be("Texto mío");
+        componente.FindComponent<DrawerFormulario>().Instance.HayCambios().Should().BeTrue("lo escrito no pasa a ser el texto de partida");
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle()
+            .Which.PropuestaId.Should().Be(primera.PropuestaId);
+    }
+
+    /// <summary>El rechazo llega cuando la fila ya enseña otra conversación: se avisa, sin tocar la propuesta de esta.</summary>
+    [Fact]
+    public async Task Un_rechazo_que_llega_con_otra_conversacion_abierta_se_avisa_y_no_toca_la_suya()
+    {
+        Proponer();
+        var envio = new TaskCompletionSource<Result>();
+        _mediator.EnvioPendiente = envio;
+        var componente = Renderizar();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto de la primera");
+        Pulsar(componente, "Aprobar y enviar");
+        Proponer();
+        componente.Render(p => p.Add(c => c.ConversacionId, Guid.NewGuid()));
+
+        await componente.InvokeAsync(() => envio.SetResult(ConversacionCambiada));
+
+        componente.WaitForAssertion(() => Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje.Contains("La conversación ha cambiado y el mensaje no ha salido.")));
+        Revisar(componente);
+        componente.Find("textarea").TextContent.Should().NotContain("Texto de la primera");
+        componente.Markup.Should().NotContain("No se ha enviado.");
+    }
+
+    private static void ExigeConfirmar(IRenderedComponent<RecordatorioPropuesto> componente, string aviso)
+    {
+        componente.Find(".recordatorio-propuesto-cambio").TextContent.Should().Contain(aviso);
+        var aprobar = componente.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Aprobar y enviar");
+        aprobar.HasAttribute("disabled").Should().BeTrue("el segundo clic de un doble clic no aprueba lo que nadie ha visto");
+        aprobar.GetAttribute("title").Should().Be("Confirma el destinatario antes de aprobar.");
+    }
+
+    private static void ConfirmarDestinatario(IRenderedComponent<RecordatorioPropuesto> componente) =>
+        componente.Find(".recordatorio-propuesto-cambio button").Click();
 
     private static Result ConversacionCambiada => Result.Fallo(Error.Crear(
         "Conversacion.CambioAntesDeEnviar", "La conversación ha cambiado y el mensaje no ha salido. Revísala y vuelve a enviarlo."));

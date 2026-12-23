@@ -41,6 +41,15 @@
     font: var(--font-body-sm);
 }
 
+.recordatorio-propuesto-cambio {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0;
+}
+
 /* «Descartar» del pie: texto en tono peligro, sin relleno (maqueta: botón de texto a la izquierda). */
 .recordatorio-propuesto-pie ::deep .recordatorio-propuesto-descartar:not(:disabled) {
     color: var(--color-danger-700);
