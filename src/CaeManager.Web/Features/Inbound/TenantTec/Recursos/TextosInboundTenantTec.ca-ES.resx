@@ -703,10 +703,10 @@
     <value>{0} · {1} pendents</value>
   </data>
   <data name="ReqSinSubidaCentro" xml:space="preserve">
-    <value>Es demana un document específic d’aquest Centre i encara no es pot pujar des d’aquí. Pregunta a {0} com fer-los-el arribar.</value>
+    <value>Es demana un document específic d’aquest Centre i encara no es pot pujar des d’aquí. Pregunta a {0} quina és la manera d’enviar el document.</value>
   </data>
   <data name="ReqSinSubidaCliente" xml:space="preserve">
-    <value>Es demana un document específic de {0} i encara no es pot pujar des d’aquí. Pregunta’ls com fer-los-el arribar.</value>
+    <value>Es demana un document específic de {0} i encara no es pot pujar des d’aquí. Pregunta’ls quina és la manera d’enviar el document.</value>
   </data>
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
@@ -1238,7 +1238,7 @@
     <value>No hi ha Treballadors assignats a aquest contracte</value>
   </data>
   <data name="AcSinAsignadosTexto" xml:space="preserve">
-    <value>Fes servir «Assigna Treballadors» per afegir-los.</value>
+    <value>Fes servir «Assignar Treballadors» per afegir-los.</value>
   </data>
   <data name="AcVacioTitulo" xml:space="preserve">
     <value>No hi ha Treballadors per assignar</value>
