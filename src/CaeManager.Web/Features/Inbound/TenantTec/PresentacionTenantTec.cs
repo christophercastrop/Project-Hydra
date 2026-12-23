@@ -55,6 +55,11 @@ public static class PresentacionTenantTec
         r.Estado == EstadoRequerimientoTec.Validado
         && r.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia;
 
+    public const string SituacionVencido = nameof(VigenciaRequerimientoTec.Vencido);
+
+    /// <summary>La situación que comparten la fila, la franja y su filtro: el estado de validación, o vencido si el Validado caducó.</summary>
+    public static string Situacion(RequerimientoTec r) => ValidadoVencido(r) ? SituacionVencido : r.Estado.ToString();
+
     /// <summary>
     /// Un requerimiento tiene un solo estado: el de la validación (el mismo de la franja), salvo que el documento Validado
     /// haya vencido; entonces se rotula como en Documentos, «Vencido».

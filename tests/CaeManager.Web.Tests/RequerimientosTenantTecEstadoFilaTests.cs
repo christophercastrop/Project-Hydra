@@ -7,6 +7,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Components;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -107,13 +108,9 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         var cut = Pantalla(Fila(estado));
 
         DebePintar(CeldaEstado(cut), rotulo, tono);
-        // Sin dato en la fila no hay motivo: bajo el estado solo cabe la línea de vigencia, y solo en un Validado.
-        var lineas = CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo .req-linea");
-        if (estado == EstadoRequerimientoTec.Validado)
-            lineas.Should().ContainSingle().Which.HasAttribute("data-vigencia").Should().BeTrue();
-        else
-            CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo").Should().ContainSingle()
-                .Which.QuerySelector("[data-vigencia]").Should().NotBeNull();
+        // La fila no trae motivo ni sustituta: bajo el estado solo cabe la línea de vigencia, en cualquier estado.
+        CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo > *").Should().ContainSingle()
+            .Which.HasAttribute("data-vigencia").Should().BeTrue();
     });
 
     [Theory]
@@ -187,17 +184,33 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     });
 
     [Fact]
+    public void La_franja_cuenta_y_filtra_como_Vencido_lo_que_la_fila_rotula_Vencido()
+    {
+        var cut = Pantalla(Fila(), Fila(vigencia: VigenciaRequerimientoTec.Vencido), Fila(vigencia: VigenciaRequerimientoTec.VencidoEnTolerancia));
+
+        cut.Find("[data-estado=Vencido]").Click();
+        cut.FindAll("tbody tr").Should().HaveCount(2);
+
+        cut.Find("[data-estado=Vencido]").Click();
+        cut.Find("[data-estado=Validado]").Click();
+
+        cut.FindAll("tbody tr").Should().ContainSingle();
+        CeldaEstado(cut).TextContent.Should().NotContain("Vencido");
+    }
+
+    [Fact]
     public void Pulsar_Subir_no_abre_ademas_el_detalle()
     {
-        var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia)
-            with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true });
+        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia)
+            with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
+        var cut = Pantalla(fila);
 
         // La fila no lleva manejador de Blazor: el clic de fila lo pone atajos-lista.js, que ignora los botones.
         cut.Find("tbody tr").Attributes.Should().NotContain(a => a.Name.StartsWith("blazor:onclick"));
         cut.Find("tbody .req-accion button").Click();
 
-        cut.FindAll("[role=dialog]").Should().ContainSingle();
-        cut.FindAll("[role=dialog] .seccion-lectura").Should().BeEmpty("lo que se abre es la subida, no el detalle");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}");
+        cut.FindAll("[role=dialog]").Should().BeEmpty("Subir navega a la subida; no abre el detalle");
     }
 
     [Fact]

@@ -83,7 +83,7 @@
                 <FranjaEstado Opciones="_opcionesFranja" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos"
                               EtiquetaAccesible="@Textos["EstadoFranja"]" />
 
-                @if (HayFiltros)
+                @if (HayFiltrosActivos)
                 {
                     <div class="chips-filtros barra-filtros-lista-chips">
                         <span class="chips-filtros-indicador" aria-hidden="true"><Icono Nombre="filtro" Tamano="TamanoIcono.Pequeno" /></span>
@@ -112,9 +112,13 @@
                 }
             </section>
 
-            @if (_visibles.Count == 0)
+            @if (_visibles.Count == 0 && HayFiltrosActivos)
             {
                 <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqSinCoincidencias"]" />
+            }
+            else if (_visibles.Count == 0)
+            {
+                <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqVacioTitulo"]" Descripcion="@Textos["ReqVacioDescripcion"]" />
             }
             else
             {
@@ -289,9 +293,6 @@
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
 
-    private bool HayFiltros => _busqueda.Length > 0 || _filtroEmpresa.Length > 0 || _filtroEntidad.Length > 0
-        || _filtroCentro.Length > 0 || _filtroVigencia.Length > 0 || !string.IsNullOrEmpty(_estado);
-
     [CascadingParameter] private Task<AuthenticationState>? EstadoDeAutenticacion { get; set; }
 
     private bool _encargoNoPleno;
@@ -411,6 +412,16 @@
             .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
             .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
             .ToList();
+        if (_todos.Any(r => PresentacionTenantTec.Situacion(r) == PresentacionTenantTec.SituacionVencido)
+            || automatico && SeleccionEstados.Separar(_estado).Contains(PresentacionTenantTec.SituacionVencido))
+        {
+            _opcionesFranja =
+            [
+                .. _opcionesFranja,
+                new(PresentacionTenantTec.Vigencia(Textos, VigenciaRequerimientoTec.Vencido),
+                    PresentacionTenantTec.TonoVigencia(VigenciaRequerimientoTec.Vencido), PresentacionTenantTec.SituacionVencido),
+            ];
+        }
         _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
             .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
     }
@@ -432,9 +443,9 @@
         _opcionesCentro = OpcionesConSeleccion(_delCliente.Select(r => r.Centro), _filtroCentro);
 
         var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
-        _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
+        _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => PresentacionTenantTec.Situacion(r) == c));
         var marcados = string.IsNullOrEmpty(_estado) ? [] : _estado.Split(SeleccionEstados.Separador);
-        _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(r.Estado.ToString())).ToList();
+        _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(PresentacionTenantTec.Situacion(r))).ToList();
     }
 
     private static List<OpcionEstado> OpcionesConSeleccion(IEnumerable<string> valores, string seleccion) =>
