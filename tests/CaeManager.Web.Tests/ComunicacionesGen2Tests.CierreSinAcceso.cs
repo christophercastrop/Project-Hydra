@@ -370,7 +370,7 @@ public partial class ComunicacionesGen2Tests
         cut.Render();
         cut.FindComponents<ComposerNotaInterna>().Should().BeEmpty("control: el pintado siguiente retira el hilo");
 
-        escenario.Interceptar = null;
+        escenario.Interceptar = _ => null;
         await RecargarElHiloAsync(cut);
 
         cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("A medias"));
