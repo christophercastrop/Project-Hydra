@@ -154,6 +154,12 @@ public class InboundConfiguracionTests : BunitContext
         filas[0].QuerySelector("td.col-estado")!.TextContent.Should().Contain("Sin avisos").And.NotContain("Activa");
         filas[1].TextContent.Should().Contain("Activa").And.NotContain("Sin avisos");
         filas[3].TextContent.Should().Contain("Pausada").And.Contain("Sin avisos de vencimiento");
+        // Una regla que hoy no envía no lleva interruptor, pero no pierde la acción: se pausa o se reanuda con su botón.
+        filas[0].QuerySelector("[role=switch]").Should().BeNull();
+        filas[0].QuerySelector("[data-accion=pausar-o-reanudar]")!.TextContent.Trim().Should().Be("Pausar regla");
+        filas[3].QuerySelector("[data-accion=pausar-o-reanudar]")!.TextContent.Trim().Should().Be("Reanudar regla");
+        filas[1].QuerySelector("[role=switch]").Should().NotBeNull();
+        filas[1].QuerySelector("[data-accion=pausar-o-reanudar]").Should().BeNull();
     }
 
     [Fact]

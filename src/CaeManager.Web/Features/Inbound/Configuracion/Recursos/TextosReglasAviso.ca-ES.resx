@@ -519,4 +519,13 @@
   <data name="SeguirEditando" xml:space="preserve">
     <value>Continua editant la regla</value>
   </data>
+  <data name="ComoFunciona" xml:space="preserve">
+    <value>Com funcionen les regles d’avís</value>
+  </data>
+  <data name="PausarRegla" xml:space="preserve">
+    <value>Pausar regla</value>
+  </data>
+  <data name="ReanudarRegla" xml:space="preserve">
+    <value>Reprendre regla</value>
+  </data>
 </root>

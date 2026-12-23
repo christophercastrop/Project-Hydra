@@ -1,5 +1,9 @@
-.ra-subtitulo { margin: 0 0 var(--space-2); font: var(--font-body-md); color: var(--color-text-muted); }
-.ra-notas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-bottom: var(--space-2); }
+.ra-aviso { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-2); }
+.ra-aviso p { margin: 0; }
+.ra-notas { margin-bottom: var(--space-3); font: var(--font-body-md); color: var(--color-text-muted); }
+.ra-notas summary { min-height: 44px; line-height: 44px; cursor: pointer; color: var(--color-primary-700); font-weight: 600; }
+.ra-notas summary:focus-visible { outline: var(--border-focus); outline-offset: 2px; }
+.ra-notas p { margin: 0 0 var(--space-2); max-width: 75ch; }
 .ra-nota { margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-subtle); font: var(--font-body-md); color: var(--color-text-muted); }
 .ra-nota b { color: var(--color-text); }
 .ra-nota-tol { background: var(--color-warning-50); color: var(--color-warning-700); }
@@ -12,17 +16,19 @@
 .ra-historial h2 { margin: 0 0 var(--space-3); font: var(--font-body-md); font-weight: 600; }
 .ra-historial p { margin: var(--space-2) 0; font: var(--font-body-sm); }
 .ra-desplazable { overflow-x: auto; }
-.ra-tabla { width: 100%; min-width: 1180px; table-layout: fixed; }
+.ra-tabla { width: 100%; min-width: 1100px; table-layout: fixed; }
 /* Con 900 px o menos ya desplaza la tarjeta (lista-design.css): sin esto quedan dos barras anidadas. */
 @media (max-width: 900px) { .ra-desplazable { overflow-x: visible; } }
 .ra-configuracion { display: flex; flex-direction: column; gap: var(--space-4); border: 0; padding: 0; margin: 0; min-width: 0; }
 .ra-tabla td { overflow-wrap: anywhere; }
-.ra-tabla th:nth-child(2) { width: 150px; }
-.ra-tabla th:nth-child(3) { width: 210px; }
+.ra-tabla th:nth-child(2) { width: 140px; }
+.ra-tabla th:nth-child(3) { width: 190px; }
 .ra-tabla th:nth-child(4) { width: 120px; }
 .ra-tabla th:nth-child(5) { width: 110px; }
-.ra-tabla th:nth-child(6) { width: 150px; }
-.ra-tabla th:nth-child(7) { width: 240px; }
+.ra-tabla th:nth-child(6) { width: 170px; }
+.ra-tabla th:nth-child(7) { width: 220px; }
+/* El estado no se parte letra a letra: la celda no hereda el corte en cualquier punto del resto. */
+.ra-tabla td.col-estado { overflow-wrap: normal; white-space: nowrap; }
 .ra-pausada { opacity: .72; }
 .ra-nombre { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ra-serie { display: block; width: fit-content; margin-top: var(--space-1); border-radius: var(--radius-full); padding: 1px var(--space-2); background: var(--color-primary-50); color: var(--color-primary-700); font: var(--font-body-sm); font-weight: 600; }
@@ -56,7 +62,13 @@
 .ra-opcion-d { display: block; font: var(--font-body-sm); font-weight: 400; color: var(--color-text-muted); }
 .ra-caja { flex: none; width: 18px; height: 18px; margin-top: 1px; border: 2px solid var(--color-border-control); border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; background: var(--color-surface); color: var(--color-text); font: var(--font-body-sm); font-weight: 700; line-height: 1; }
 [aria-pressed="true"] > .ra-caja { background: var(--color-primary-500); border-color: var(--color-primary-500); color: var(--color-surface); }
-.ra-acciones { text-align: right; white-space: nowrap; }
+.ra-acciones { text-align: right; }
+.ra-acciones ::deep .boton { margin: var(--space-1) 0 0 var(--space-1); white-space: nowrap; }
+@media (max-width: 640px) {
+    .ra-nombre { white-space: normal; }
+    .ra-sw { min-width: 44px; min-height: 44px; }
+    .ra-acciones ::deep .boton { margin: 0; }
+}
 
 .ra-catalogo { display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); overflow: hidden; }
 .ra-busca { height: 40px; padding: 0 var(--space-3); border: 0; border-bottom: 1px solid var(--color-border); font: inherit; background: var(--color-surface); color: var(--color-text); }

@@ -26,12 +26,14 @@
             <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null || _guardando || _conflicto)" OnClick="Anadir">@T["Anadir"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
-    <p class="ra-subtitulo">@(Servicio.AvisosInternosHabilitados ? T["NotaActivos"] : T["Nota"])</p>
-
-    @if (_datos is { DocumentoCaducadoActivo: false })
-    {
-        <p class="ra-nota" role="status">@AvisoVencimientos</p>
-    }
+    @* Un solo aviso a la vista: si se envía algo y si los vencimientos generan avisos. El resto de la ayuda, plegada. *@
+    <div class="ra-nota ra-aviso" role="status">
+        <p class="ra-subtitulo">@(Servicio.AvisosInternosHabilitados ? T["NotaActivos"] : T["Nota"])</p>
+        @if (_datos is { DocumentoCaducadoActivo: false })
+        {
+            <p>@AvisoVencimientos</p>
+        }
+    </div>
 
     @if (_cargando)
     {
@@ -45,11 +47,12 @@
     }
     else if (_datos is not null)
     {
-        <div class="ra-notas">
-            <p class="ra-nota">@T["Cobertura"]</p>
-            <p class="ra-nota">@T["SerieAyuda"]</p>
-            <p class="ra-nota">@T["NotaCentro"]</p>
-        </div>
+        <details class="ra-notas">
+            <summary>@T["ComoFunciona"]</summary>
+            <p>@T["Cobertura"]</p>
+            <p>@T["SerieAyuda"]</p>
+            <p>@T["NotaCentro"]</p>
+        </details>
         @if (_mensajeError is not null && _borrador is null)
         {
             <p role="alert">@_mensajeError</p>
@@ -84,10 +87,10 @@
         <TarjetaListado>
             <Contenido>
             <div class="ra-desplazable">
-            <table class="tabla-datos ra-tabla" aria-label="@T["Titulo"]">
+            <table class="tabla-datos ra-tabla tabla-apilada-movil" aria-label="@T["Titulo"]">
                 <thead><tr>
                     <th scope="col">@T["Regla"]</th><th scope="col">@T["Destino"]</th><th scope="col">@T["Cuando"]</th><th scope="col">@T["Canal"]</th>
-                    <th scope="col">@T["Ambito"]</th><th scope="col">@T["Estado"]</th><th scope="col"><span class="sr-only">@T["Acciones"]</span></th>
+                    <th scope="col">@T["Ambito"]</th><th scope="col">@T["Estado"]</th><th scope="col" class="ra-acciones">@T["Acciones"]</th>
                 </tr></thead>
                 <tbody>
                 @{ var claves = new ClavesDeHermanos(); }
@@ -107,16 +110,16 @@
                                 <span class="ra-serie" title="@T["SerieAyuda"]">@T["Serie"]</span>
                             }
                         </td>
-                        <td>@Destinatarios(a)</td>
-                        <td>
+                        <td data-rotulo="@T["Destino"]">@Destinatarios(a)</td>
+                        <td data-rotulo="@T["Cuando"]">
                             @Logica.Cuando(a)
                             @if (sinCaducidades)
                             {
                                 <div class="inbound-secundario">@T["MotivoSinAvisos"]</div>
                             }
                         </td>
-                        <td>@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</td>
-                        <td>
+                        <td data-rotulo="@T["Canal"]">@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</td>
+                        <td data-rotulo="@T["Ambito"]">
                             @Ambito(a)
                             @if (r.SoloLectura)
                             {
@@ -124,16 +127,20 @@
                             }
                         </td>
                         <td class="col-estado">
-                            @* Quien no puede escribir ve el estado como texto, no un interruptor que fallaría al pulsarlo. *@
-                            <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
-                                <Authorized>
-                                    <button type="button" class="ra-sw @(sinCaducidades ? "ra-sin-avisos" : null)" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
-                                            aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])" disabled="@bloqueada"
-                                            @onclick="() => CambiarEstadoAsync(r)">
-                                        <span class="ra-sw-pista"></span>
-                                    </button>
-                                </Authorized>
-                            </AuthorizeView>
+                            @* Quien no puede escribir ve el estado como texto, no un interruptor que fallaría al pulsarlo. Una regla que
+                               hoy no envía no lleva interruptor (parecería que envía): se pausa o se reanuda desde sus acciones. *@
+                            @if (!sinCaducidades)
+                            {
+                                <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
+                                    <Authorized>
+                                        <button type="button" class="ra-sw" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
+                                                aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])" disabled="@bloqueada"
+                                                @onclick="() => CambiarEstadoAsync(r)">
+                                            <span class="ra-sw-pista"></span>
+                                        </button>
+                                    </Authorized>
+                                </AuthorizeView>
+                            }
                             <EstadoFila Tono="@(r.Activa && sinCaducidades ? TonoBadge.Advertencia : TonoBadge.Neutro)" Correcto="@(r.Activa && !sinCaducidades)" Texto="@estadoFila" />
                         </td>
                         <td class="ra-acciones">
@@ -145,6 +152,11 @@
                             {
                                 <SoloConEscritura>
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EditarNombre", nombre]" class="nombre-abre-vista-rapida" Deshabilitado="@bloqueada" OnClick="() => Editar(r)">@T["Editar"]</Boton>
+                                    @if (sinCaducidades)
+                                    {
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])"
+                                               Deshabilitado="@bloqueada" data-accion="pausar-o-reanudar" OnClick="() => CambiarEstadoAsync(r)">@(r.Activa ? T["PausarRegla"] : T["ReanudarRegla"])</Boton>
+                                    }
                                     @if (!a.DeSerie)
                                     {
                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@T["EliminarNombre", nombre]" Deshabilitado="@bloqueada" OnClick="() => _aEliminar = r">@T["Eliminar"]</Boton>
@@ -645,7 +657,7 @@
 
     private Task CambiarEstadoAsync(ReglaAvisoDto regla)
     {
-        if (regla.SoloLectura) return Task.CompletedTask;
+        if (regla.SoloLectura || _guardando || _conflicto) return Task.CompletedTask;
         var nombre = Logica.Nombre(regla.Ajustes.Nombre, regla.Ajustes.DeSerie);
         return AplicarAsync(new(regla.Activa ? AccionReglaAviso.Pausar : AccionReglaAviso.Reanudar, regla.Referencia),
             regla.Activa ? T["Pausa", nombre] : T["Reanudacion", nombre]);
