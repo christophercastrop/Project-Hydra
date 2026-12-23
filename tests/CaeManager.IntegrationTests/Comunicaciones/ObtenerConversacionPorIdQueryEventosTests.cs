@@ -322,7 +322,8 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         new(contexto, contexto, contexto, contexto, contexto,
             ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con(rol));
+            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con(rol),
+            LecturaConVisibilidadPruebas.Sobre(contexto));
 
     private CaeManagerDbContext CrearContexto()
     {

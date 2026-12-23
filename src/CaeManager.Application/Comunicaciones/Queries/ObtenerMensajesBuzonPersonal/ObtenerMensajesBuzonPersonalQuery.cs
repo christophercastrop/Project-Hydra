@@ -24,6 +24,11 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPers
 /// por aquí. No se recorta por Asignación de Cartera: el buzón es del propio usuario, y por eso la
 /// Query no llama a la comprobación de cartera y sigue en la lista congelada de la red de lectura.
 /// </para>
+///
+/// <para>
+/// De quién es el buzón y sus mensajes se leen en la misma instantánea (<see cref="LecturaConVisibilidad"/>): si el buzón
+/// deja de ser suyo a mitad de la lectura, no sale el correo que entre después.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerMensajesBuzonPersonalQuery : IRequest<IReadOnlyList<MensajeBuzonPersonalDto>>;
@@ -34,11 +39,15 @@ public record MensajeBuzonPersonalDto(
 
 public class ObtenerMensajesBuzonPersonalQueryHandler(
     IIntegracionesQueryContext integracionesContext, IComunicacionesQueryContext comunicacionesContext,
-    IProveedoresPlataformaCaeQueryContext proveedoresContext, ICurrentUserService currentUserService)
+    IProveedoresPlataformaCaeQueryContext proveedoresContext, ICurrentUserService currentUserService,
+    LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerMensajesBuzonPersonalQuery, IReadOnlyList<MensajeBuzonPersonalDto>>
 {
-    public async Task<IReadOnlyList<MensajeBuzonPersonalDto>> Handle(
-        ObtenerMensajesBuzonPersonalQuery request, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<MensajeBuzonPersonalDto>> Handle(
+        ObtenerMensajesBuzonPersonalQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync<IReadOnlyList<MensajeBuzonPersonalDto>>(LeerAsync, sinAcceso: [], cancellationToken);
+
+    private async Task<IReadOnlyList<MensajeBuzonPersonalDto>> LeerAsync(CancellationToken cancellationToken)
     {
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId) return [];
         if (await currentUserService.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol)) return [];
@@ -72,7 +81,7 @@ public class ObtenerMensajesBuzonPersonalQueryHandler(
 
         var mensajeIds = mensajes.Select(m => m.Id).ToList();
 
-        var clasificaciones = await comunicacionesContext.ClasificacionesRuidoMensaje
+        var clasificaciones = await comunicacionesContext.ClasificacionesRuidoMensaje.AsNoTracking()
             .Where(c => mensajeIds.Contains(c.MensajeId))
             .ToDictionaryAsync(c => c.MensajeId, cancellationToken);
 
@@ -84,7 +93,7 @@ public class ObtenerMensajesBuzonPersonalQueryHandler(
 
         var nombresProveedor = proveedorIds.Count == 0
             ? new Dictionary<Guid, string>()
-            : await proveedoresContext.ProveedoresPlataformaCae
+            : await proveedoresContext.ProveedoresPlataformaCae.AsNoTracking()
                 .Where(p => proveedorIds.Contains(p.Id))
                 .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
 

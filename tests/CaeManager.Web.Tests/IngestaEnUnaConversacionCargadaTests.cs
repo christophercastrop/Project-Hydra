@@ -11,6 +11,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
@@ -122,21 +123,23 @@ public class IngestaEnUnaConversacionCargadaTests : HiloReasignadoEnOtroCircuito
 
     // La conversación no tiene Cliente empresarial: lo que solo se hace con él (sugerencias, relevancia) no se llama.
     internal static IngestaWebhookService IngestaDeCorreo(
-        CaeManagerDbContext contexto, IMicrosoft365GraphClient graph, IFileStorageService almacenamiento) => new(
+        CaeManagerDbContext contexto, IMicrosoft365GraphClient graph, IFileStorageService almacenamiento,
+        ILogger<IngestaWebhookService>? registro = null) => new(
         new ConexionIntegracionRepository(contexto), new ConversacionRepository(contexto), graph,
         new AccesoGraphService(new CredencialIntegracionRepository(contexto), graph), almacenamiento,
         Doble.De<ISugerenciaVisitaCorreoService>(), Doble.De<ISugerenciaGestionCorreoService>(),
         Doble.De<IResolucionParticipanteConversacionService>(),
         Doble.De<IResolucionProveedorPlataformaCaeService>((IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>)[]),
         new ClasificacionRuidoMensajeRepository(contexto), Doble.De<IClasificacionRuidoMensajeService>(), Doble.De<IRelevanciaCaeService>(),
-        SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
+        SinEfecto.De<IAlertaCriticaService>(), registro ?? NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
         elegibilidadResponsable: null!);
 
     internal static IngestaWebhookWhatsAppService IngestaDeWhatsApp(
-        CaeManagerDbContext contexto, IWhatsAppCloudApiClient meta, IFileStorageService almacenamiento) => new(
+        CaeManagerDbContext contexto, IWhatsAppCloudApiClient meta, IFileStorageService almacenamiento,
+        ILogger<IngestaWebhookWhatsAppService>? registro = null) => new(
         new ConexionIntegracionRepository(contexto), new LineaWhatsAppRepository(contexto), new ConversacionRepository(contexto),
         new ContactoWhatsAppRepository(contexto), Doble.De<IEmpresaRepository>(), meta, almacenamiento, contexto,
-        SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookWhatsAppService>.Instance,
+        SinEfecto.De<IAlertaCriticaService>(), registro ?? NullLogger<IngestaWebhookWhatsAppService>.Instance,
         SinEfecto.De<IIntencionConversacionService>());
 
     /// <summary>Una conversación con un mensaje y el evento, ya reclamado, que trae el segundo.</summary>

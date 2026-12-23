@@ -13,11 +13,22 @@ public sealed class EventoWebhookRepositorioFalso : IEventoWebhookRepository
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
-        ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default) =>
+        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, IReadOnlyCollection<Guid> excluidos,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyCollection<Guid>> FiltrarEstancadosAsync(
+        ProveedorIntegracion proveedor, TimeSpan umbral, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<EventoWebhook?> RecuperarEstancadoAsync(
         Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task AplazarRecuperacionAsync(Guid id, TimeSpan umbral, DateTime ahoraUtc, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<EventoWebhook>> ObtenerParaRedactarAsync(

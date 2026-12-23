@@ -166,7 +166,21 @@ public class CurrentUserService(
             : resolucion;
     }
 
-    private async Task<(RolEfectivoPorOperacion Efectivo, string? RolHeredado)> ResolverRolSegunContextoAsync(ClaimsPrincipal? usuario)
+    /// <summary>
+    /// Sin memoria, salvo dentro de una instantánea de lectura (<see cref="RolDentroDeLaInstantanea"/>): ahí la base contesta
+    /// siempre lo mismo y basta con preguntarle una vez. La clave lleva todo lo que decide la respuesta, y lee las mismas
+    /// coordenadas que la resolución: dentro de un ámbito explícito la selección no cuenta y no se consulta.
+    /// </summary>
+    private Task<(RolEfectivoPorOperacion Efectivo, string? RolHeredado)> ResolverRolSegunContextoAsync(ClaimsPrincipal? usuario)
+    {
+        var tenantAmbito = AmbitoTenantExplicito.TenantIdActual;
+        var clave = (this, usuario, clienteActivoSeleccionado.SesionPrivilegiadaIdSeleccionada, tenantAmbito, AmbitoSinViaHeredada.Activo,
+            tenantAmbito is null ? clienteActivoSeleccionado.TenantIdSeleccionado : null,
+            tenantAmbito is null ? clienteActivoSeleccionado.AsignacionOperacionIdSeleccionada : null);
+        return RolDentroDeLaInstantanea.ResolverAsync(clave, () => ConsultarRolSegunContextoAsync(usuario));
+    }
+
+    private async Task<(RolEfectivoPorOperacion Efectivo, string? RolHeredado)> ConsultarRolSegunContextoAsync(ClaimsPrincipal? usuario)
     {
         // Una sesión privilegiada de plataforma no tiene rol de negocio, y
         // decirlo aquí explícitamente es justamente el punto (ADR-011 § 4bis.3):

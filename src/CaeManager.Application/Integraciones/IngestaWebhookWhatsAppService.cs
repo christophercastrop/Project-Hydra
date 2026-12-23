@@ -148,8 +148,13 @@ public class IngestaWebhookWhatsAppService(
             // guardado intermedio, ExisteMensajeExternoAsync no vería nada
             // persistido y el reintento dispararía el auto-mensaje real por
             // segunda vez.
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await EnviarAutoTriageAsync(linea, conversacion, autoMensaje, cancellationToken);
+            //
+            // Desde aquí no se atiende al apagado: el mensaje ya consta y al
+            // retomar el evento se salta, así que cortar ahora dejaría la
+            // respuesta sin enviar, o enviada y sin registrar.
+            cancellationToken.ThrowIfCancellationRequested();
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            await EnviarAutoTriageAsync(linea, conversacion, autoMensaje, CancellationToken.None);
         }
 
         return conversacion.Id;

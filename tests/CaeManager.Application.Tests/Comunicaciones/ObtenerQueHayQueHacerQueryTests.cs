@@ -53,7 +53,7 @@ public class ObtenerQueHayQueHacerQueryTests
     private Task<IReadOnlyList<TareaPorHacerDto>?> Consultar(Guid? conversacionId = null, Guid? gestionId = null) =>
         new ObtenerQueHayQueHacerQueryHandler(
                 _emisor, _comunicaciones, _gestiones, new TenantFijo(), new SoloInboundFijo(false),
-                new LecturaConVisibilidad(_comunicaciones, _invalidador, [], _sesion, _sesion))
+                new LecturaConVisibilidad(_comunicaciones, _invalidador, [], _sesion, _sesion, MemoriasDePrueba.Crear()))
             .Handle(new ObtenerQueHayQueHacerQuery(conversacionId, gestionId), CancellationToken.None);
 
     private async Task<IReadOnlyList<TareaPorHacerDto>> DelHilo(ConversacionDetalleDto hilo)
@@ -459,6 +459,7 @@ public class ObtenerQueHayQueHacerQueryTests
         servicios.AddSingleton<ICriterioDeOutbound>(sp => new CriterioDeOutbound(sp));
         servicios.AddSingleton<IComunicacionesQueryContext>(_comunicaciones);
         servicios.AddSingleton<IGestionesQueryContext>(_gestiones);
+        servicios.AddSingleton<MemoriasDeAutorizacion>();
         servicios.AddSingleton<LecturaConVisibilidad>();
         // Las consultas de origen contestan como si el hilo y la Gestión fueran visibles: el cierre es de GD-21.
         servicios.AddSingleton<IRequestHandler<ObtenerConversacionPorIdQuery, ConversacionDetalleDto?>>(new Origen(_emisor));
@@ -705,7 +706,8 @@ public class ObtenerQueHayQueHacerQueryTests
             CaeManager.Application.DependencyInjection.ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
                 new DocumentosQueryContextFalso(), new Proyectos.ProyectosQueryContextFalso(), alcance),
             new EmpresasQueryContextFalso(), new Reclamaciones.ReclamacionesQueryContextFalso(), alcance,
-            new SanitizadorIdentidad(), null!, Common.PoliticaNotaInternaPruebas.Con("GestorCae"));
+            new SanitizadorIdentidad(), null!, Common.PoliticaNotaInternaPruebas.Con("GestorCae"),
+            Common.LecturaConVisibilidadPruebas.Sobre(_comunicaciones));
     }
 
     private sealed class MundoGestiones(GestionesEnMemoria almacen)

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Linq.Expressions;
+using System.Security.Claims;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Integraciones;
@@ -143,6 +144,111 @@ public partial class LoginLocalEnAsignacionDelegadaTests
             (await alcance.TieneAccesoTotalAsync()).Should().BeTrue("fuera de la marca, la entrada de antes sigue valiendo");
         }
     }
+
+    /// <summary>
+    /// Dentro de la instantánea de <c>LecturaConVisibilidad</c> el rol se lee una vez por contexto: la revocación confirmada
+    /// a mitad no la ve esa lectura (es la misma foto) y sí la siguiente. Cambiar de Tenant o abrir la marca «sin vía heredada»
+    /// se resuelve aparte, así que la memoria no lleva el rol de un contexto a otro.
+    /// </summary>
+    [Fact]
+    public async Task Dentro_de_la_instantanea_el_rol_se_recuerda_por_contexto_y_fuera_se_revalida()
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true);
+        await escenario.AplicarMiddlewareAsync();
+
+        using (AbrirInstantanea())
+        using (AmbitoTenantExplicito.Establecer(escenario.TenantVisitado))
+        {
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae);
+            escenario.Asignaciones.Clear();
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae, "es la misma foto");
+
+            using (MarcarSinViaHeredada())
+                (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("la marca es otro contexto");
+            using (AmbitoTenantExplicito.Establecer(Guid.NewGuid()))
+                (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("otro Tenant es otro contexto");
+            using (AbrirInstantanea())
+                (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("otra instantánea empieza vacía");
+        }
+
+        using (AmbitoTenantExplicito.Establecer(escenario.TenantVisitado))
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("fuera se vuelve a leer la base");
+    }
+
+    /// <summary>
+    /// La clave de la instantánea lleva el Tenant seleccionado: si la selección se retira a mitad (la revalidación del circuito),
+    /// el rol de la asignación en el Tenant beneficiario no se sirve para el Tenant de origen.
+    /// </summary>
+    [Fact]
+    public async Task Dentro_de_la_instantanea_retirar_la_seleccion_no_conserva_el_rol_del_Tenant_seleccionado()
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true);
+
+        using (AbrirInstantanea())
+        {
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae);
+            escenario.Seleccion.Invalidar();
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.GestorCae, "es el rol de la sesión en su Tenant de origen");
+            (await escenario.Servicio.ObtenerRolDeAsignacionHeredadaAsync()).Should().BeNull();
+        }
+    }
+
+    /// <summary>La clave lleva a quien pregunta: el rol recordado de una persona no se sirve a otra con la misma selección.</summary>
+    [Fact]
+    public async Task Dentro_de_la_instantanea_otro_usuario_no_recibe_el_rol_recordado()
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true);
+
+        using (AbrirInstantanea())
+        {
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae);
+
+            var claims = escenario.Circuito.Principal.Claims.Where(c => c.Type != ClaimTypes.NameIdentifier)
+                .Append(new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()));
+            escenario.Circuito.Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Prueba"));
+
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("la otra persona no tiene asignación en ese Tenant");
+        }
+    }
+
+    /// <summary>La clave lleva la Asignación de Operación: con otra sobre el mismo Tenant beneficiario, el rol se resuelve de nuevo.</summary>
+    [Fact]
+    public async Task Dentro_de_la_instantanea_otra_Asignacion_de_Operacion_del_mismo_Tenant_se_resuelve_aparte()
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.GestorCae, esSso: true, porOperacion: true, conCartera: true);
+
+        using (AbrirInstantanea())
+        {
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.GestorCae);
+            escenario.Seleccion.FijarDesdeExtension(escenario.TenantVisitado, Guid.NewGuid());
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("esa Asignación de Operación no existe");
+        }
+    }
+
+    /// <summary>
+    /// La clave lleva la Sesión Privilegiada: la respuesta «sin rol» de la sesión no se confunde con la del contexto de negocio.
+    /// Dentro de un ámbito explícito la clave no lleva el Tenant ni la Asignación de Operación seleccionados, así que entre las dos
+    /// preguntas solo cambia la Sesión Privilegiada.
+    /// </summary>
+    [Fact]
+    public async Task Dentro_de_la_instantanea_la_Sesion_Privilegiada_se_resuelve_aparte()
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true, privilegiada: true);
+
+        using (AbrirInstantanea())
+        using (AmbitoTenantExplicito.Establecer(escenario.TenantVisitado))
+        {
+            escenario.Seleccion.SesionPrivilegiadaIdSeleccionada.Should().NotBeNull("el escenario parte de una Sesión Privilegiada");
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("una Sesión Privilegiada no tiene rol de negocio");
+            escenario.Seleccion.FijarDesdeExtension(escenario.TenantVisitado, escenario.Operacion.Id);
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae);
+        }
+    }
+
+    private static IDisposable AbrirInstantanea() =>
+        (IDisposable)typeof(RolDentroDeLaInstantanea)
+            .GetMethod("Abrir", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(null, null)!;
 
     /// <summary><c>AmbitoSinViaHeredada.Marcar</c> es <c>internal</c> a Application; el test la abre por reflexión.</summary>
     private static IDisposable MarcarSinViaHeredada() =>

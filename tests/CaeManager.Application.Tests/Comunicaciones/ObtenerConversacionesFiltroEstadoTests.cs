@@ -60,7 +60,7 @@ public class ObtenerConversacionesFiltroEstadoTests
                 new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), new CentrosQueryContextFalso(),
                 new GestionesVacias(), new VisitasVacias(),
                 new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [_empresaVisible]),
-                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SinTenant())
+                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SinTenant(), LecturaConVisibilidadPruebas.Sobre(Comunicaciones))
                 .Handle(consulta, CancellationToken.None);
     }
 
