@@ -15,6 +15,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using CaeManager.Web.Components.DesignSystem;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -87,6 +88,24 @@ public sealed class MisIngresosTenantTecTests : BunitContext
             doble.Consultas.Should().ContainSingle();
             Mostrar(cut).HasAttribute("disabled").Should().BeFalse("el botón se habilita al terminar la primera carga");
         });
+
+    [Fact]
+    public void Buscar_y_elegir_Centro_filtran_lo_traido_sin_volver_a_consultar()
+    {
+        var doble = Registrar(Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel"));
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+
+        cut.InvokeAsync(() => cut.FindComponent<PastillaFiltro>().Instance.ValorChanged.InvokeAsync("Plataforma Teruel"));
+
+        cut.FindAll("tr[data-ingreso]").Should().ContainSingle().Which.TextContent.Should().Contain("Marta Ruiz");
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be("Centro: Plataforma Teruel");
+
+        cut.Find(".chip-filtro-quitar").Click();
+
+        cut.FindAll("tr[data-ingreso]").Should().HaveCount(2);
+        doble.Consultas.Should().ContainSingle();
+    }
 
     [Fact]
     public void Al_abrir_pide_los_ultimos_treinta_dias_en_dias_peninsulares_hasta_hoy()

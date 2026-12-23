@@ -948,6 +948,19 @@
   <data name="McSubtitulo" xml:space="preserve">
     <value>Els contractes amb què els teus Clients et donen accés als seus Centres. Només un Administrador de la teva Empresa contractista els pot acceptar.</value>
   </data>
+  <data name="CrBuscar" xml:space="preserve"><value>Filtra aquesta pantalla: Treballador, empresa, Client o Centre</value></data>
+  <data name="CrRevisarRequerimientos" xml:space="preserve"><value>Revisar requeriments</value></data>
+  <data name="CrSiguientePaso" xml:space="preserve"><value>Si un carnet no està disponible, revisa els requeriments d’aquest Treballador. Si no hi ha res pendent, pregunta al teu Client.</value></data>
+  <data name="FiltroCentro" xml:space="preserve"><value>Centre</value></data>
+  <data name="FiltroChip" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="FiltroChipBusqueda" xml:space="preserve"><value>Cerca: {0}</value></data>
+  <data name="FiltroCliente" xml:space="preserve"><value>Client</value></data>
+  <data name="FiltroQuitar" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
+  <data name="FiltroQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
+  <data name="FiltroSinCoincidencias" xml:space="preserve"><value>Res no coincideix amb els filtres.</value></data>
+  <data name="IcFirmaRecibida" xml:space="preserve"><value>Signatura rebuda</value></data>
+  <data name="IcLecturaRecibida" xml:space="preserve"><value>Lectura registrada</value></data>
+  <data name="MiBuscar" xml:space="preserve"><value>Filtra aquesta pantalla: Treballador, Centre o empresa</value></data>
   <data name="McBuscar" xml:space="preserve">
     <value>Cerca Client o Centre</value>
   </data>

@@ -948,6 +948,19 @@
   <data name="McSubtitulo" xml:space="preserve">
     <value>Los contratos con los que tus Clientes te dan acceso a sus Centros. Solo un Administrador de tu Empresa contratista puede aceptarlos.</value>
   </data>
+  <data name="CrBuscar" xml:space="preserve"><value>Filtrar esta pantalla: Trabajador, empresa, Cliente o Centro</value></data>
+  <data name="CrRevisarRequerimientos" xml:space="preserve"><value>Revisar requerimientos</value></data>
+  <data name="CrSiguientePaso" xml:space="preserve"><value>Si un carné no está disponible, revisa los requerimientos de ese Trabajador. Si no hay nada pendiente, pregunta a tu Cliente.</value></data>
+  <data name="FiltroCentro" xml:space="preserve"><value>Centro</value></data>
+  <data name="FiltroChip" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="FiltroChipBusqueda" xml:space="preserve"><value>Búsqueda: {0}</value></data>
+  <data name="FiltroCliente" xml:space="preserve"><value>Cliente</value></data>
+  <data name="FiltroQuitar" xml:space="preserve"><value>Quitar el filtro: {0}</value></data>
+  <data name="FiltroQuitarBusqueda" xml:space="preserve"><value>Quitar la búsqueda</value></data>
+  <data name="FiltroSinCoincidencias" xml:space="preserve"><value>Nada coincide con los filtros.</value></data>
+  <data name="IcFirmaRecibida" xml:space="preserve"><value>Firma recibida</value></data>
+  <data name="IcLecturaRecibida" xml:space="preserve"><value>Lectura registrada</value></data>
+  <data name="MiBuscar" xml:space="preserve"><value>Filtrar esta pantalla: Trabajador, Centro o empresa</value></data>
   <data name="McBuscar" xml:space="preserve">
     <value>Buscar Cliente o Centro</value>
   </data>

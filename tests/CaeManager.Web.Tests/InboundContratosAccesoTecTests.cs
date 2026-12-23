@@ -121,6 +121,25 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         elemento.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
 
     [Fact]
+    public void El_filtro_de_Cliente_sale_como_chip_y_Limpiar_todo_devuelve_la_lista()
+    {
+        var cut = Pintar(new ContratosDoble(Datos()));
+        var todos = cut.FindAll("tbody tr[data-contrato]").Count;
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        var cliente = pastilla.Opciones.First();
+
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(cliente.Valor));
+
+        cut.FindAll("tbody tr[data-cliente]").Should().ContainSingle();
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be($"Cliente: {cliente.Texto}");
+
+        cut.Find(".limpiar-filtros-barra").Click();
+
+        cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(todos);
+        cut.FindAll(".chip-filtro").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Lista_agrupa_por_Cliente_con_su_confirmacion_y_todos_los_estados_en_tono_neutro()
     {
         var cut = Pintar(new ContratosDoble(Datos()));
