@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
@@ -75,7 +76,7 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         var llegada = new AntesDeLeerLosMensajes(() => RecibirMensajeAsync(id));
         await using var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [llegada], []);
 
-        var visto = await LeerDetalleAsync(circuito, id);
+        var visto = await LeerDetalleAsync(circuito, id, SinInstantanea.Crear());
 
         llegada.Saltado.Should().BeTrue("el mensaje tiene que haber entrado entre las dos lecturas");
         visto.Mensajes.Should().HaveCount(2);
@@ -347,17 +348,29 @@ public class AsignarClienteConVersionVistaTests : HiloReasignadoEnOtroCircuito
         return await contexto.Conversaciones.AsNoTracking().SingleAsync(c => c.Id == id);
     }
 
-    private async Task<ConversacionDetalleDto> LeerDetalleAsync(CaeManagerDbContext circuito, Guid id)
+    private async Task<ConversacionDetalleDto> LeerDetalleAsync(
+        CaeManagerDbContext circuito, Guid id, IComunicacionesQueryContext? instantanea = null)
     {
         await CrearTablasAsync("SugerenciasVisitaCorreo", "TiposDocumento", "ClasificacionesRelevanciaCae");
         var detalle = await new ObtenerConversacionPorIdQueryHandler(
                 circuito, circuito, circuito, circuito, circuito,
                 Doble.De<ILectorDocumentosLegibles>((IReadOnlyList<ResumenDocumentoLegible>)[]), circuito, circuito,
                 Cartera, new SinSanear(), Doble.De<IMotorCoincidenciaConversacionesService>(), Doble.De<IPoliticaNotaInterna>(),
-                Crear<LecturaConVisibilidad>(circuito))
+                Crear<LecturaConVisibilidad>(circuito, instantanea ?? circuito))
             .Handle(new ObtenerConversacionPorIdQuery(id), CancellationToken.None);
         detalle.Should().NotBeNull();
         return detalle!;
+    }
+
+    /// <summary>La lectura sin transacción, porque aquí todos los contextos comparten una conexión SQLite y no admite que otro guarde a media lectura; la instantánea real se prueba en integración.</summary>
+    public class SinInstantanea : DispatchProxy
+    {
+        public static IComunicacionesQueryContext Crear() => Create<IComunicacionesQueryContext, SinInstantanea>();
+
+        protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos) =>
+            metodo!.Name == nameof(IComunicacionesQueryContext.EnInstantaneaDeLecturaEstrictaAsync)
+                ? ((Delegate)argumentos![0]!).DynamicInvoke(argumentos[1])
+                : throw new NotSupportedException($"El doble no responde a {metodo.Name}.");
     }
 
     private sealed class SinSanear : ISanitizadorHtmlService
