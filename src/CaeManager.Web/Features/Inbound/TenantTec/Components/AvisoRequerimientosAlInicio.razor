@@ -95,10 +95,8 @@
             partes.Add(Textos["ReqMotivo", motivo]);
         if (s.RevisionParaElPago is { } pago)
             partes.Add(Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]);
-        // SituacionDe no distingue todavía la tolerancia de un Centro en la fila de origen.
-        if (s.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia
-            || fila.EstadoDocumento == EstadoDocumento.EnTolerancia)
-            partes.Add(Textos["VigVencido"]);
+        if (s.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia)
+            partes.Add(PresentacionTenantTec.Vigencia(Textos, s.Vigencia));
         else if (s.Vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente)
             partes.Add(fila.DocumentoVencimiento is { } fecha ? Textos["AvVenceEl", PresentacionTenantTec.Fecha(fecha)] : Textos["AvVence"]);
         return string.Join(" · ", partes);

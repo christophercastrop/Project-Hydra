@@ -15,8 +15,12 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject IServiceProvider Servicios
 @inject ILogger<Requerimientos> Registro
+@inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
+@* El clic en la fila lo resuelve atajos-lista.js («fila-pulsable» + «nombre-abre-vista-rapida»), como en las listas de
+   gestión: no abre nada si el clic termina una selección de texto, lleva Ctrl o cae en un control de la fila. *@
+<AtajosListaTeclado />
 <PageTitle>@Textos["ReqTitulo"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["ReqTitulo"]} — {Marca.Nombre}")" />
 
@@ -61,23 +65,60 @@
     {
         <Pestanas Definiciones="_pestanas" PestanaActiva="@_cliente" PestanaActivaChanged="CambiarClienteAsync"
                   EtiquetaGrupo="@Textos["ReqEtiquetaClientes"]" Envolver="true">
-            <div class="req-barra">
-                <BuscadorLista Valor="@_busqueda" ValorChanged="CambiarBusqueda" Placeholder="@Textos["ReqBuscador"]" />
-                <PastillaFiltro Etiqueta="@Textos["ReqFiltroEmpresa"]" Valor="@_filtroEmpresa" ValorChanged="v => Filtrar(ref _filtroEmpresa, v)" Opciones="_opcionesEmpresa" />
-                <PastillaFiltro Etiqueta="@Textos["ReqFiltroEntidad"]" Valor="@_filtroEntidad" ValorChanged="v => Filtrar(ref _filtroEntidad, v)" Opciones="_opcionesEntidad" />
-                <PastillaFiltro Etiqueta="@Textos["ReqFiltroCentro"]" Valor="@_filtroCentro" ValorChanged="v => Filtrar(ref _filtroCentro, v)" Opciones="_opcionesCentro" />
-                <PastillaFiltro Etiqueta="@Textos["ReqFiltroVigencia"]" Valor="@_filtroVigencia" ValorChanged="v => Filtrar(ref _filtroVigencia, v)" Opciones="_opcionesVigencia" />
-                @if (HayFiltros)
-                {
-                    <button type="button" class="req-limpiar" @onclick="LimpiarFiltros">@Textos["ReqLimpiar"]</button>
-                }
-            </div>
-            <FranjaEstado Opciones="_opcionesFranja" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos"
-                          EtiquetaAccesible="@Textos["EstadoFranja"]" />
+            @* Mismo marcado y clases que BarraFiltros en modo pastillas (list-page.css), sin «Filtros guardados» ni vista
+               recordada: los dos necesitan dar de alta la pantalla fuera de este módulo. *@
+            <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+                <div class="barra-filtros-pastillas-fila">
+                    <div class="barra-filtros-buscador-pantalla">
+                        <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+                        <CampoTexto Type="search" Placeholder="@Textos["ReqBuscador"]" Valor="@_busqueda" ValorChanged="CambiarBusqueda"
+                                    aria-label="@Textos["ReqBuscador"]" data-filtro-pantalla="" />
+                    </div>
+                    <PastillaFiltro Etiqueta="@Textos["ReqFiltroEmpresa"]" Valor="@_filtroEmpresa" ValorChanged="v => Filtrar(ref _filtroEmpresa, v)" Opciones="_opcionesEmpresa" />
+                    <PastillaFiltro Etiqueta="@Textos["ReqFiltroEntidad"]" Valor="@_filtroEntidad" ValorChanged="v => Filtrar(ref _filtroEntidad, v)" Opciones="_opcionesEntidad" />
+                    <PastillaFiltro Etiqueta="@Textos["ReqFiltroCentro"]" Valor="@_filtroCentro" ValorChanged="v => Filtrar(ref _filtroCentro, v)" Opciones="_opcionesCentro" />
+                    <PastillaFiltro Etiqueta="@Textos["ReqFiltroVigencia"]" Valor="@_filtroVigencia" ValorChanged="v => Filtrar(ref _filtroVigencia, v)" Opciones="_opcionesVigencia" />
+                </div>
 
-            @if (_visibles.Count == 0)
+                <FranjaEstado Opciones="_opcionesFranja" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos"
+                              EtiquetaAccesible="@Textos["EstadoFranja"]" />
+
+                @if (HayFiltrosActivos)
+                {
+                    <div class="chips-filtros barra-filtros-lista-chips">
+                        <span class="chips-filtros-indicador" aria-hidden="true"><Icono Nombre="filtro" Tamano="TamanoIcono.Pequeno" /></span>
+                        @if (_busqueda.Length > 0)
+                        {
+                            <ChipFiltro Etiqueta="@Textos["ReqChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["ReqQuitarBusqueda"]" OnQuitar="() => CambiarBusqueda(string.Empty)" />
+                        }
+                        @if (_filtroEmpresa.Length > 0)
+                        {
+                            <ChipFiltro Etiqueta="@Chip("ReqFiltroEmpresa", _filtroEmpresa)" EtiquetaAccesible="@Quitar("ReqFiltroEmpresa")" OnQuitar="() => Filtrar(ref _filtroEmpresa, string.Empty)" />
+                        }
+                        @if (_filtroEntidad.Length > 0)
+                        {
+                            <ChipFiltro Etiqueta="@Chip("ReqFiltroEntidad", TextoDe(_opcionesEntidad, _filtroEntidad))" EtiquetaAccesible="@Quitar("ReqFiltroEntidad")" OnQuitar="() => Filtrar(ref _filtroEntidad, string.Empty)" />
+                        }
+                        @if (_filtroCentro.Length > 0)
+                        {
+                            <ChipFiltro Etiqueta="@Chip("ReqFiltroCentro", _filtroCentro)" EtiquetaAccesible="@Quitar("ReqFiltroCentro")" OnQuitar="() => Filtrar(ref _filtroCentro, string.Empty)" />
+                        }
+                        @if (_filtroVigencia.Length > 0)
+                        {
+                            <ChipFiltro Etiqueta="@Chip("ReqFiltroVigencia", TextoDe(_opcionesVigencia, _filtroVigencia))" EtiquetaAccesible="@Quitar("ReqFiltroVigencia")" OnQuitar="() => Filtrar(ref _filtroVigencia, string.Empty)" />
+                        }
+                        <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltros">@Comunes["LimpiarTodo"]</button>
+                    </div>
+                }
+            </section>
+
+            @if (_visibles.Count == 0 && HayFiltrosActivos)
             {
                 <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqSinCoincidencias"]" />
+            }
+            else if (_visibles.Count == 0)
+            {
+                <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqVacioTitulo"]" Descripcion="@Textos["ReqVacioDescripcion"]" />
             }
             else
             {
@@ -89,16 +130,15 @@
                             <th scope="col">@Textos["ReqColEntidad"]</th>
                             <th scope="col">@Textos["ReqColCentro"]</th>
                             <th scope="col" class="col-estado">@Textos["ReqColEstado"]</th>
-                            <th scope="col" class="col-estado">@Textos["ReqColVigencia"]</th>
                             <th scope="col"><span class="visually-hidden">@Textos["ReqColAccion"]</span></th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var r in _visibles)
                         {
-                            <tr @key="r.Id" data-requerimiento="@r.Id">
+                            <tr @key="r.Id" data-requerimiento="@r.Id" class="fila-pulsable">
                                 <td>
-                                    <button type="button" class="req-nombre" @onclick="() => AbrirDetalle(r)">@r.Nombre</button>
+                                    <button type="button" class="req-nombre nombre-abre-vista-rapida" @onclick="() => AbrirDetalle(r)">@r.Nombre</button>
                                     @if (r.Niveles.Count > 1)
                                     {
                                         <div class="req-sub">@TextoCubre(r)</div>
@@ -124,7 +164,7 @@
                                 </td>
                                 <td>@r.Centro</td>
                                 <td class="col-estado" data-celda="estado">
-                                    <EstadoFila Tono="PresentacionTenantTec.TonoEstado(r.Estado)" Texto="@PresentacionTenantTec.Estado(Textos, r.Estado)"
+                                    <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
                                                 Correcto="EstadoSinNadaQueAtender(r)" MotivoContenido="MotivoDelEstado(r)" />
                                     @if (r.RevisionParaElPago is { } pago)
                                     {
@@ -138,10 +178,6 @@
                                     {
                                         <div class="req-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</div>
                                     }
-                                </td>
-                                <td class="col-estado">
-                                    <EstadoFila Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)" Texto="@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)"
-                                                Correcto="@(r.Vigencia == VigenciaRequerimientoTec.Vigente)" Motivo="@MotivoDeVigencia(r)" />
                                 </td>
                                 <td class="req-accion">
                                     @switch (r.Accion)
@@ -201,16 +237,21 @@
         r is { Estado: EstadoRequerimientoTec.Validado, Vigencia: VigenciaRequerimientoTec.Vigente, RevisionParaElPago: null, ProblemaTipo: null }
         && r.Sustituta?.Estado is not (EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
 
-    // El motivo de rechazo y el otro documento subido. Sin ninguno de los dos, nulo: EstadoFila no pinta la línea.
+    // La vigencia, el motivo de rechazo y el otro documento subido. Sin ninguno, nulo: EstadoFila no pinta la línea.
     private RenderFragment? MotivoDelEstado(RequerimientoTec r)
     {
+        var vigencia = PresentacionTenantTec.LineaVigencia(Textos, r);
         var rechazo = r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
             && !string.IsNullOrWhiteSpace(r.Motivo) ? r.Motivo : null;
         var sustituta = r.Sustituta;
-        if (rechazo is null && sustituta is null)
+        if (vigencia is null && rechazo is null && sustituta is null)
             return null;
 
         return @<text>
+            @if (vigencia is not null)
+            {
+                <span class="req-linea" data-vigencia="@r.Vigencia">@vigencia</span>
+            }
             @if (rechazo is not null)
             {
                 <span class="req-linea req-motivo">@Textos["ReqMotivo", rechazo]</span>
@@ -226,10 +267,13 @@
         </text>;
     }
 
-    private string? MotivoDeVigencia(RequerimientoTec r) =>
-        r.Hasta is { } hasta
-            ? $"{Textos["ReqHasta", PresentacionTenantTec.Fecha(hasta)]} · {Textos["ReqVigencias", r.Vigencias]}"
-            : null;
+    private string Chip(string claveFiltro, string valor) => Textos["ReqChip", Textos[claveFiltro].Value, valor];
+
+    private string Quitar(string claveFiltro) => Textos["ReqQuitarFiltro", Textos[claveFiltro].Value];
+
+    private static string TextoDe(IReadOnlyList<OpcionEstado> opciones, string valor) =>
+        opciones.FirstOrDefault(o => o.Valor == valor)?.Texto ?? valor;
+
     private string _busqueda = string.Empty;
     private string _filtroEmpresa = string.Empty;
     private string _filtroEntidad = string.Empty;
@@ -248,9 +292,6 @@
         !_refresco.SinAcceso && RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
-
-    private bool HayFiltros => _busqueda.Length > 0 || _filtroEmpresa.Length > 0 || _filtroEntidad.Length > 0
-        || _filtroCentro.Length > 0 || _filtroVigencia.Length > 0 || !string.IsNullOrEmpty(_estado);
 
     [CascadingParameter] private Task<AuthenticationState>? EstadoDeAutenticacion { get; set; }
 
@@ -371,6 +412,16 @@
             .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
             .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
             .ToList();
+        if (_todos.Any(r => PresentacionTenantTec.Situacion(r) == PresentacionTenantTec.SituacionVencido)
+            || automatico && SeleccionEstados.Separar(_estado).Contains(PresentacionTenantTec.SituacionVencido))
+        {
+            _opcionesFranja =
+            [
+                .. _opcionesFranja,
+                new(PresentacionTenantTec.Vigencia(Textos, VigenciaRequerimientoTec.Vencido),
+                    PresentacionTenantTec.TonoVigencia(VigenciaRequerimientoTec.Vencido), PresentacionTenantTec.SituacionVencido),
+            ];
+        }
         _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
             .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
     }
@@ -392,9 +443,9 @@
         _opcionesCentro = OpcionesConSeleccion(_delCliente.Select(r => r.Centro), _filtroCentro);
 
         var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
-        _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => r.Estado.ToString() == c));
+        _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => PresentacionTenantTec.Situacion(r) == c));
         var marcados = string.IsNullOrEmpty(_estado) ? [] : _estado.Split(SeleccionEstados.Separador);
-        _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(r.Estado.ToString())).ToList();
+        _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(PresentacionTenantTec.Situacion(r))).ToList();
     }
 
     private static List<OpcionEstado> OpcionesConSeleccion(IEnumerable<string> valores, string seleccion) =>

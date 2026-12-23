@@ -910,6 +910,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(EstadoDocumento.SinCaducidad, VigenciaRequerimientoTec.Vigente)]
     [InlineData(EstadoDocumento.Proximo, VigenciaRequerimientoTec.Proximo)]
     [InlineData(EstadoDocumento.Urgente, VigenciaRequerimientoTec.Urgente)]
+    [InlineData(EstadoDocumento.EnTolerancia, VigenciaRequerimientoTec.VencidoEnTolerancia)]
     [InlineData(EstadoDocumento.SinConfirmar, VigenciaRequerimientoTec.SinVigencia)]
     public async Task Con_documento_vigente_propio_es_Pendiente_de_validar_sin_accion_y_con_su_vigencia(
         EstadoDocumento estado, VigenciaRequerimientoTec vigencia)
@@ -1032,7 +1033,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var validado = (await Adaptador(new MediadorDePrueba([sustituto])).ListarAsync()).Single();
         cut.Render(p => p.Add(x => x.Requerimiento, validado).Add(x => x.Visible, true));
 
-        cut.Find(".det-estado").TextContent.Should().Contain("Validado");
+        cut.Find("[role=dialog] .estado-fila").TextContent.Should().Contain("Validado");
         cut.Find("[role=dialog]").TextContent.Should().Contain("Último documento")
             .And.NotContainAny("Historial", "Sin documentos anteriores", "Falta la firma.");
     }
@@ -1063,7 +1064,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, r).Add(x => x.Visible, true));
 
-        cut.Find(".det-estado").TextContent.Should().Contain(PresentacionTenantTec.Fecha(vence));
+        cut.Find("[role=dialog] .estado-fila").TextContent.Should().Contain(PresentacionTenantTec.Fecha(vence));
         var niveles = cut.FindAll(".det-niveles li").Select(n => n.TextContent.Trim());
         niveles.Should().Equal("Actividad", "Centro");
         cut.Find(".det-historial li").TextContent.Should().Contain("Falta la firma.");

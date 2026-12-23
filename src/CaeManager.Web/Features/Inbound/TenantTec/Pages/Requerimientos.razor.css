@@ -1,24 +1,3 @@
-.req-barra {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 0;
-}
-
-.req-limpiar {
-    border: 0;
-    background: transparent;
-    padding: 4px 8px;
-    color: var(--color-primary-700);
-    font: inherit;
-    cursor: pointer;
-}
-
-.req-limpiar:hover {
-    text-decoration: underline;
-}
-
 .req-nombre {
     border: 0;
     background: transparent;
