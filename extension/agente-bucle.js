@@ -130,7 +130,7 @@ globalThis.crearAgente = function crearAgente(app) {
   }
 
   async function ejecutarEnPagina(idPestana, tarea, accion, leida, autorizacion) {
-    const mensaje = { accion: "agenteEjecutar", tareaId: tarea.tareaId, accion, autorizacion };
+    const mensaje = { accion: "agenteEjecutar", tareaId: tarea.tareaId, orden: accion, autorizacion };
 
     if (accion.tipo === "leer") {
       await esperar(pausaMs);

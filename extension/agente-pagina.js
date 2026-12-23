@@ -164,7 +164,7 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  async function ejecutar({ tareaId, accion, autorizacion, archivo }) {
+  async function ejecutar({ tareaId, orden: accion, autorizacion, archivo }) {
     const parada = () => tareaParada === tareaId;
     if (parada()) return fallo("La gestión está parada.");
 
