@@ -263,3 +263,112 @@
     color: var(--color-primary-600);
     text-decoration: underline;
 }
+/*
+  Tabla apilada en móvil (≤ 640 px): cada fila pasa a ser una ficha. Se activa con «tabla-apilada-movil» en la <table> y
+  «data-rotulo» (el texto de la cabecera, del .resx) en cada <td> cuyo valor no se entienda solo. El marcado de tabla no cambia:
+  solo se recoloca. Orden de la ficha: primera celda (nombre), celda «col-estado», el resto y, al final, la celda con botones.
+  La cabecera de columnas queda fuera de la vista pero en el árbol de accesibilidad: no pongas en ella una acción que solo
+  exista ahí. La clase va doblada para ganar al CSS aislado de cada pantalla.
+*/
+@media (max-width: 640px) {
+    .lista-design.lista-design .tarjeta-listado-contenido > table.tabla-apilada-movil,
+    .lista-design.lista-design .tarjeta-listado-contenido > *:has(table.tabla-apilada-movil) { min-width: 0; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil,
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody { display: block; width: 100%; min-width: 0; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        padding: var(--space-3) var(--space-4);
+        border-bottom: 1px solid var(--color-border-strong);
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody:last-of-type > tr:last-child { border-bottom: 0; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > :is(td, th) {
+        order: 2;
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        border: 0;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td:empty { display: none; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > :is(td, th):first-child,
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td:first-child:has(> input[type="checkbox"], > label > input[type="checkbox"]) + td { order: 0; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td.col-estado { order: 1; }
+
+    /* Rótulo de la columna a la izquierda y el valor a la derecha, aunque la celda tenga varias líneas. */
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td[data-rotulo]:not(:empty) {
+        display: grid;
+        grid-template-columns: 7.5rem minmax(0, 1fr);
+        column-gap: var(--space-2);
+        align-content: start;
+        justify-items: start;
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td[data-rotulo]::before {
+        content: attr(data-rotulo);
+        grid-column: 1;
+        grid-row: 1 / span 6;
+        font: var(--font-body-sm);
+        color: var(--color-text-muted);
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td[data-rotulo] > * { grid-column: 2; }
+
+    /* Zona táctil de 44 px: enlace del nombre, botones y menú de fila. */
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > :is(td, th):first-child > a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td .boton { min-height: 44px; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td .menu-acciones > button { min-width: 44px; min-height: 44px; }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td input[type="checkbox"] { width: 22px; height: 22px; }
+
+    /* La celda de acciones, al final y a lo ancho: el botón principal se estira y el menú conserva su tamaño. */
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td:last-child:has(.boton, .menu-acciones) {
+        order: 3;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+        padding-top: var(--space-2);
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td:last-child > div:has(.boton, .menu-acciones) {
+        display: flex;
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+    }
+
+    table.tabla-apilada-movil.tabla-apilada-movil > tbody > tr > td:last-child .boton {
+        flex: 1 1 8rem;
+        justify-content: center;
+    }
+}
