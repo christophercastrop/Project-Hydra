@@ -1,12 +1,17 @@
 using Bunit;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Comunicaciones.AlertasCriticas;
+using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerNotasInternasConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRespuestaSugerida;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
+using CaeManager.Application.Telemetria.Queries.ObtenerTiempoGestionConversacion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Web.Components.DesignSystem;
@@ -290,13 +295,17 @@ public partial class ComunicacionesGen2Tests
     public async Task Guardar_una_nota_y_no_ver_ninguna_vuelve_a_mirar_si_se_alcanza_la_conversacion()
     {
         var (escenario, _, cambiar) = HiloAbierto();
-        var (cut, _) = Renderizar(escenario);
+        var hilo = escenario.Interceptar;
+        escenario.Interceptar = p => p is CrearNotaInternaConversacionCommand ? Ya(Result.Exito(Guid.NewGuid())) : hilo(p);
+        var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, AsuntoPerdido);
         cambiar(null);
 
-        await InvocarPrivado(cut, "RecargarNotasInternasAsync");
+        await AccionarAsync(cut, "nota");
 
+        mediador.Enviados.OfType<CrearNotaInternaConversacionCommand>().Should().ContainSingle();
         DebeEstarCerradaSinContenido(cut);
+        TextoRescatado(cut, "nota").Should().BeNull("la nota se guardó: no está a medias");
     }
 
     [Fact]
@@ -374,30 +383,86 @@ public partial class ComunicacionesGen2Tests
 
     // ---------------------------------------------------------------- los componentes del hilo avisan; la página decide
 
-    public static TheoryData<string, string> RechazosDeLosComponentes() => new()
+    public static TheoryData<string, string> RechazosConcluyentes() => new()
     {
         { "nota", "Conversacion.NoEncontrada" },
         { "intencion", "Conversacion.NoEncontrada" },
         { "sugerencia", "Conversacion.NoEncontrada" },
-        { "sugerencia", "Sugerencia.NoEncontrada" },
         { "recordatorio", "Conversacion.NoEncontrada" },
-        { "recordatorio", "Recordatorio.NoEncontrado" },
-        { "reparto", "Adjunto.NoEncontrado" },
+        { "reparto", "Conversacion.NoEncontrada" },
+        { "visor", "Conversacion.NoEncontrada" },
+        { "division", "Conversacion.NoEncontrada" },
+        { "alerta", "Conversacion.NoEncontrada" },
+        { "medidor", "TiempoGestion.ConversacionNoEncontrada" },
+        { "notafija", "Conversacion.NoEncontrada" },
+        { "prioridad", "Conversacion.NoEncontrada" },
+        { "documentacion", "Conversacion.NoEncontrada" },
     };
 
+    /// <summary>El servidor ya lo ha dicho: se cierra aunque a partir del rechazo no responda ninguna lectura más.</summary>
     [Theory]
-    [MemberData(nameof(RechazosDeLosComponentes))]
-    public async Task Un_rechazo_en_un_componente_del_hilo_hace_que_la_pagina_lo_relea_y_lo_cierre_sin_acceso(string componente, string codigo)
+    [MemberData(nameof(RechazosConcluyentes))]
+    public async Task Un_rechazo_concluyente_en_el_hilo_lo_cierra_sin_leer_nada_mas(string componente, string codigo)
     {
-        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync();
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync(componente);
         var lecturas = DetallesPedidos(mediador, id);
-        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : RespuestaDeComponente(p, id) ?? Rechazar(p, Error.Crear(codigo, "No lo encontramos."));
+        var rechazada = false;
+        escenario.Interceptar = p =>
+        {
+            if (rechazada) return Task.FromException<object?>(new InvalidOperationException("sin conexión"));
+            if (RespuestaDeComponente(p, id, componente) is { } lectura) return lectura;
+            var rechazo = Rechazar(p, Error.Crear(codigo, "No lo encontramos."));
+            rechazada = rechazo is not null;
+            return rechazo;
+        };
 
         await AccionarAsync(cut, componente);
 
+        rechazada.Should().BeTrue("control: la operación se envió");
         DebeEstarCerradaSinContenido(cut);
-        DetallesPedidos(mediador, id).Should().Be(lecturas + 1);
+        cut.FindAll("[role='dialog']").Should().BeEmpty("el visor, el asistente y los formularios de la conversación se retiran con ella");
+        DetallesPedidos(mediador, id).Should().Be(lecturas);
         TextoRescatado(cut, "nota").Should().Be(componente == "nota" ? "Nota a medias" : null);
+    }
+
+    public static TheoryData<string, string, bool> RechazosAmbiguos()
+    {
+        var datos = new TheoryData<string, string, bool>();
+        foreach (var conAcceso in new[] { true, false })
+        {
+            datos.Add("sugerencia", "Sugerencia.NoEncontrada", conAcceso);
+            datos.Add("recordatorio", "Recordatorio.NoEncontrado", conAcceso);
+            datos.Add("reparto", "Adjunto.NoEncontrado", conAcceso);
+            datos.Add("visor", "Adjunto.NoEncontrado", conAcceso);
+            datos.Add("division", "Adjunto.NoEncontrado", conAcceso);
+            datos.Add("alerta", "AlertaCritica.SinPermiso", conAcceso);
+            datos.Add("notafija", "ContactoAgenda.SinAcceso", conAcceso);
+            datos.Add("prioridad", "Centro.NoEncontrado", conAcceso);
+            datos.Add("documentacion", "Adjunto.NoEncontrado", conAcceso);
+        }
+        return datos;
+    }
+
+    [Theory]
+    [MemberData(nameof(RechazosAmbiguos))]
+    public async Task Un_rechazo_ambiguo_en_el_hilo_lo_relee_una_vez_y_solo_lo_cierra_sin_acceso(string componente, string codigo, bool conAcceso)
+    {
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync(componente);
+        var lecturas = DetallesPedidos(mediador, id);
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery
+            ? conAcceso ? null : Ya(null)
+            : RespuestaDeComponente(p, id, componente) ?? Rechazar(p, Error.Crear(codigo, "No lo encontramos."));
+
+        await AccionarAsync(cut, componente);
+
+        cut.WaitForAssertion(() => DetallesPedidos(mediador, id).Should().Be(lecturas + 1));
+        if (conAcceso)
+        {
+            DebeSeguirAbierta(cut);
+            return;
+        }
+        DebeEstarCerradaSinContenido(cut);
+        cut.FindAll("[role='dialog']").Should().BeEmpty();
     }
 
     [Theory]
@@ -406,13 +471,20 @@ public partial class ComunicacionesGen2Tests
     [InlineData("sugerencia")]
     [InlineData("recordatorio")]
     [InlineData("reparto")]
+    [InlineData("visor")]
+    [InlineData("division")]
+    [InlineData("alerta")]
+    [InlineData("medidor")]
+    [InlineData("notafija")]
+    [InlineData("prioridad")]
+    [InlineData("documentacion")]
     public async Task Un_rechazo_que_no_habla_del_acceso_no_relee_la_conversacion(string componente)
     {
-        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync();
+        var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync(componente);
         var lecturas = DetallesPedidos(mediador, id);
         var enviados = mediador.Enviados.Count;
         var codigo = componente == "intencion" ? "IntencionConversacion.NoEncontrada" : "Prueba.NoValido";
-        escenario.Interceptar = p => RespuestaDeComponente(p, id) ?? Rechazar(p, Error.Crear(codigo, "No se puede."));
+        escenario.Interceptar = p => RespuestaDeComponente(p, id, componente) ?? Rechazar(p, Error.Crear(codigo, "No se puede."));
 
         await AccionarAsync(cut, componente);
 
@@ -427,19 +499,23 @@ public partial class ComunicacionesGen2Tests
         var (cut, escenario, mediador, id) = await AbrirConTodosLosComponentesAsync();
         var lecturas = mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Count();
         escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : RespuestaDeComponente(p, id);
-        EventCallback<Guid>[] avisos =
+        EventCallback<RechazoDeAcceso>[] avisos =
         [
-            cut.FindComponent<ComposerNotaInterna>().Instance.OnAccesoDudoso,
-            cut.FindComponent<PanelIntencionConversacion>().Instance.OnAccesoDudoso,
-            cut.FindComponent<RespuestaSugeridaPanel>().Instance.OnAccesoDudoso,
-            cut.FindComponent<RecordatorioPropuesto>().Instance.OnAccesoDudoso,
-            cut.FindComponent<RepartoAdjuntosPanel>().Instance.OnAccesoDudoso,
+            cut.FindComponent<ComposerNotaInterna>().Instance.OnAccesoRechazado,
+            cut.FindComponent<PanelIntencionConversacion>().Instance.OnAccesoRechazado,
+            cut.FindComponent<RespuestaSugeridaPanel>().Instance.OnAccesoRechazado,
+            cut.FindComponent<RecordatorioPropuesto>().Instance.OnAccesoRechazado,
+            cut.FindComponent<RepartoAdjuntosPanel>().Instance.OnAccesoRechazado,
+            cut.FindComponent<AlertaCriticaConversacionPanel>().Instance.OnAccesoRechazado,
+            cut.FindComponent<MedidorTiempoGestion>().Instance.OnAccesoRechazado,
+            cut.FindComponent<NotaFijaContacto>().Instance.OnAccesoRechazado,
         ];
 
         foreach (var aviso in avisos)
         {
             aviso.HasDelegate.Should().BeTrue();
-            await cut.InvokeAsync(() => aviso.InvokeAsync(Guid.NewGuid()));
+            await cut.InvokeAsync(() => aviso.InvokeAsync(new RechazoDeAcceso(Guid.NewGuid(), Concluyente: true)));
+            await cut.InvokeAsync(() => aviso.InvokeAsync(new RechazoDeAcceso(Guid.NewGuid(), Concluyente: false)));
         }
 
         mediador.Enviados.OfType<ObtenerConversacionPorIdQuery>().Should().HaveCount(lecturas);
@@ -448,8 +524,11 @@ public partial class ComunicacionesGen2Tests
 
     private static readonly Guid AdjuntoDelReparto = Guid.NewGuid();
 
-    /// <summary>Las lecturas de los cinco componentes, con algo que accionar en cada uno.</summary>
-    private static Task<object?>? RespuestaDeComponente(object peticion, Guid conversacionId) => peticion switch
+    /// <summary>
+    /// Las lecturas de los componentes del hilo, con algo que accionar en cada uno. La alerta (que abre su modal al entrar), el medidor
+    /// y los Centros solo están en el caso que los acciona.
+    /// </summary>
+    private static Task<object?>? RespuestaDeComponente(object peticion, Guid conversacionId, string? componente = null) => peticion switch
     {
         ObtenerIntencionConversacionQuery => Ya(new IntencionConversacionDto(
             IntencionCae.ConsultaRequisitos, IntencionCae.ConsultaRequisitos, ConfianzaIntencion.Alta, false, null, null)),
@@ -457,28 +536,46 @@ public partial class ComunicacionesGen2Tests
             conversacionId, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddDays(-1), "carmen.ruiz@refrielectric.es")),
         ObtenerRepartoAdjuntosQuery => Ya(new List<AdjuntoRepartoDto>
         {
-            new(AdjuntoDelReparto, Guid.NewGuid(), "seguro.pdf", "application/pdf", 1234, EstadoRepartoAdjunto.Pendiente, null, null, null, null, null, null, null, null)
+            new(AdjuntoDelReparto, Guid.NewGuid(), "seguro.pdf", "application/pdf", 1234, EstadoRepartoAdjunto.Pendiente, null, null, null, null, null, null, null, null),
+            new(OtroAdjuntoDelReparto, Guid.NewGuid(), "dni.pdf", "application/pdf", 1234, EstadoRepartoAdjunto.Pendiente, null, null, null, null, null, null, null, null),
         }),
         ObtenerEmpresasParaSelectorQuery => Ya(new List<EmpresaSelectorDto> { new(Guid.NewGuid(), "Instalaciones Norte S.L.") }),
+        ObtenerAlertaCriticaQuery when componente == "alerta" => Ya(new AlertaCriticaDto(
+            AlertaDelHilo, "Trabajador sin curso de altura en cubierta", EstadoAlertaCritica.Pendiente, true, null, null)),
+        ObtenerTiempoGestionConversacionQuery when componente == "medidor" => Ya(new TiempoGestionConversacionDto(true, 0, 3600)),
+        ObtenerCentrosParaSelectorQuery or ObtenerFormatosRequeridosCentroQuery when componente == "prioridad" => CentrosPorCliente(peticion),
         _ => null,
     };
 
-    private async Task<(IRenderedComponent<Bandeja> Cut, Escenario Escenario, MediadorControlado Mediador, Guid Id)> AbrirConTodosLosComponentesAsync()
+    private static readonly Guid OtroAdjuntoDelReparto = Guid.NewGuid();
+    private static readonly Guid AlertaDelHilo = Guid.NewGuid();
+
+    /// <summary>El reloj del sistema, adelantable: el medidor cuenta segundos enteros y no registra un tramo de cero.</summary>
+    private sealed class RelojAdelantable : TimeProvider
     {
-        var escenario = new Escenario();
+        public TimeSpan Adelanto { get; set; }
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Adelanto;
+    }
+
+    private async Task<(IRenderedComponent<Bandeja> Cut, Escenario Escenario, MediadorControlado Mediador, Guid Id)> AbrirConTodosLosComponentesAsync(
+        string? componente = null)
+    {
+        Services.AddSingleton<TimeProvider>(new RelojAdelantable());
+        var escenario = new Escenario { NotaContacto = NotaDeCarmen() };
         var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric, estado: EstadoConversacion.EsperandoRespuestaExterna);
         escenario.Conversaciones.Add(conversacion);
-        var detalle = DetalleDe(conversacion);
+        var detalle = componente == "documentacion" ? ConAdjuntoTc2(DetalleDe(conversacion)) : DetalleDe(conversacion);
         escenario.Detalle = _ => detalle;
         escenario.Sugerencia = PropuestaPara(detalle);
-        escenario.Interceptar = p => RespuestaDeComponente(p, conversacion.Id);
-        var (cut, mediador) = Renderizar(escenario);
+        escenario.Interceptar = p => RespuestaDeComponente(p, conversacion.Id, componente);
+        var (cut, mediador) = Renderizar(escenario, medidorActivo: componente == "medidor");
         await SeleccionarFila(cut, AsuntoPerdido);
         cut.WaitForAssertion(() => cut.FindAll("button[aria-label='Más acciones de seguro.pdf']").Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.FindAll(".nota-fija").Should().ContainSingle());
         return (cut, escenario, mediador, conversacion.Id);
     }
 
-    private static async Task AccionarAsync(IRenderedComponent<Bandeja> cut, string componente)
+    private async Task AccionarAsync(IRenderedComponent<Bandeja> cut, string componente)
     {
         switch (componente)
         {
@@ -497,9 +594,45 @@ public partial class ComunicacionesGen2Tests
                 await cut.FindComponent<RecordatorioPropuesto>().FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Aprobar y enviar").ClickAsync(new MouseEventArgs());
                 break;
             case "reparto":
-                await cut.Find("button[aria-label='Más acciones de seguro.pdf']").ClickAsync(new MouseEventArgs());
-                await cut.FindAll(".adjb-m button").Single(b => b.TextContent.Trim() == "Ignorar adjunto").ClickAsync(new MouseEventArgs());
+                await PulsarEnElMenuDelAdjuntoAsync(cut, "Ignorar adjunto");
                 break;
+            case "visor":
+                await Boton(cut, "button", "Revisar todos los adjuntos").ClickAsync(new MouseEventArgs());
+                await cut.FindComponent<PanelRevisionAdjunto>().FindAll("button").Single(b => b.TextContent.Trim() == "Rechazar documento").ClickAsync(new MouseEventArgs());
+                await cut.FindComponent<PanelRevisionAdjunto>().Find("textarea").InputAsync(new ChangeEventArgs { Value = "Está caducado." });
+                await cut.FindComponent<PanelRevisionAdjunto>().FindAll("button.vz-acc").First(b => b.TextContent.Trim() == "Rechazar documento").ClickAsync(new MouseEventArgs());
+                break;
+            case "division":
+                // El asistente lee el PDF al abrirse: el rechazo llega ahí.
+                await PulsarEnElMenuDelAdjuntoAsync(cut, "Dividir PDF");
+                break;
+            case "alerta":
+                await cut.FindComponent<AlertaCriticaModal>().InvokeAsync(() => cut.FindComponent<AlertaCriticaModal>().Instance.OnNoEsCritica.InvokeAsync());
+                break;
+            case "medidor":
+                ((RelojAdelantable)Services.GetRequiredService<TimeProvider>()).Adelanto = TimeSpan.FromSeconds(30);
+                await cut.FindComponent<MedidorTiempoGestion>().Find("button").ClickAsync(new MouseEventArgs());
+                break;
+            case "notafija":
+                await Boton(cut, ".nota-fija button", "Editar").ClickAsync(new MouseEventArgs());
+                await cut.Find(".nota-fija-area").InputAsync(new ChangeEventArgs { Value = "Llamar por la tarde." });
+                await Boton(cut, ".nota-fija button", "Guardar nota fija").ClickAsync(new MouseEventArgs());
+                break;
+            case "prioridad":
+                await cut.Find(".composer-correo-prellenados select").ChangeAsync(new ChangeEventArgs { Value = CentroNorteId.ToString() });
+                await Boton(cut, "button", "Pedir prioridad de validación").ClickAsync(new MouseEventArgs());
+                break;
+            case "documentacion":
+                await cut.Find(".timeline-adjunto-actualizar-documento").ClickAsync(new MouseEventArgs());
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(componente), componente, "Vía sin acción en esta prueba.");
         }
+    }
+
+    private static async Task PulsarEnElMenuDelAdjuntoAsync(IRenderedComponent<Bandeja> cut, string accion)
+    {
+        await cut.Find("button[aria-label='Más acciones de seguro.pdf']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll(".adjb-m button").Single(b => b.TextContent.Trim() == accion).ClickAsync(new MouseEventArgs());
     }
 }

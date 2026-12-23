@@ -1446,6 +1446,41 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cambios.Should().Be(1);
     }
 
+    /// <summary>
+    /// La primera tanda asignó y la segunda dice que la Conversación ya no se alcanza: se avisa una sola vez, antes de cualquier otra lectura,
+    /// y si el rechazo es concluyente no se pide releer un hilo que ya no hay.
+    /// </summary>
+    [Theory]
+    [InlineData("Conversacion.NoEncontrada", true)]
+    [InlineData("Adjunto.NoEncontrado", false)]
+    public void Si_una_tanda_pierde_el_acceso_tras_asignar_otras_se_avisa_una_vez_y_antes_de_releer(string codigo, bool concluyente)
+    {
+        var adjuntos = Enumerable.Range(1, 25).Select(i => Adj($"doc-{i}.pdf", trabajador: Marta, tipo: TipoDniTrabajador)).ToArray();
+        var mediador = Preparar(Roles.GestorCae, adjuntos);
+        var llamadas = 0;
+        mediador.Lote = c => ++llamadas == 1
+            ? mediador.Todos(c, EstadoAsignacionAdjunto.Asignado)
+            : Result.Fallo<IReadOnlyList<ResultadoAsignacionAdjunto>>(Error.Crear(codigo, "No lo encontramos."));
+        var rechazos = new List<(RechazoDeAcceso Rechazo, int LecturasDelReparto)>();
+        var cambios = 0;
+        var cut = Render<RepartoAdjuntosPanel>(p => p
+            .Add(x => x.ConversacionId, Conversacion)
+            .Add(x => x.Recarga, new object())
+            .Add(x => x.OnCambiado, EventCallback.Factory.Create(this, () => cambios++))
+            .Add(x => x.OnAccesoRechazado, EventCallback.Factory.Create<RechazoDeAcceso>(this,
+                r => rechazos.Add((r, mediador.De<ObtenerRepartoAdjuntosQuery>().Count())))));
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        foreach (var a in adjuntos) EscribirEmision(cut, a.NombreArchivo, "2026-03-01");
+        var lecturas = mediador.De<ObtenerRepartoAdjuntosQuery>().Count();
+
+        cut.Find(".adjb-p .adjb-g button").Click();
+
+        cut.WaitForAssertion(() => rechazos.Should().Equal((new RechazoDeAcceso(Conversacion, concluyente), lecturas)));
+        Services.GetRequiredService<ToastService>().Mensajes.Count(t => t.Mensaje.Contains("20 documentos asignados")).Should().Be(1);
+        cambios.Should().Be(concluyente ? 0 : 1);
+        if (concluyente) mediador.De<ObtenerRepartoAdjuntosQuery>().Should().HaveCount(lecturas);
+    }
+
     [Fact]
     public void Una_cadena_vacia_en_el_selector_quita_el_destino()
     {
