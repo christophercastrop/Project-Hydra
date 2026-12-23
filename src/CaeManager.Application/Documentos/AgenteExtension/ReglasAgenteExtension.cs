@@ -278,7 +278,7 @@ public static partial class ReglasAgenteExtension
         var titulo = clase switch
         {
             ClasesConfirmacionAgente.Alta => $"Dar de alta a {datos.Trabajador} en {datos.Plataforma}",
-            ClasesConfirmacionAgente.Asignacion => $"Asignar a {datos.Trabajador} al Centro {datos.Centro}",
+            ClasesConfirmacionAgente.Asignacion => $"Asignar a {datos.Trabajador} al Centro «{datos.Centro}»",
             _ => $"Enviar la documentación de {datos.Trabajador} a {datos.Plataforma}",
         };
         // El detalle cita el botón tal cual está en la página: la persona decide sobre lo que se va a pulsar, no sobre un resumen.

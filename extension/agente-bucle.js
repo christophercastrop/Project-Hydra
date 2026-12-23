@@ -125,7 +125,7 @@ globalThis.crearAgente = function crearAgente(app) {
     if (!envio || envio.pagina === leida.pagina) return;
     tarea.envio = null;
     if (leida.lectura.elementos.some((e) => e.tipo === "archivo")) return;
-    await app.anotarEnvioPendiente(idPestana, envio.acreditacionId, envio.documento, tarea.tenantId);
+    await app.anotarEnvioPendiente(idPestana, envio.acreditacionId, envio.documento, tarea.tenantId, true);
     await chrome.tabs.sendMessage(idPestana, { accion: "pedirConfirmacionEnvio" }).catch(() => {});
   }
 

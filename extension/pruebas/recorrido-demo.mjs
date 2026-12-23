@@ -17,16 +17,20 @@ const { values: opciones } = parseArgs({
   options: {
     codigo: { type: 'string' },
     trabajador: { type: 'string', default: '' },
+    empresa: { type: 'string', default: 'Conservas Albatros' },
     veces: { type: 'string', default: '1' },
     escena: { type: 'string', default: '' },
     capturas: { type: 'string', default: '' },
     visible: { type: 'boolean', default: false },
+    parar: { type: 'boolean', default: false },   // pulsa «Parar» a mitad y mide lo que tarda
+    dejar: { type: 'boolean', default: false },   // deja el envío anotado en TALVEG, sin «Deshacer»
   },
 });
 if (!opciones.codigo) throw new Error('Falta --codigo <fichero>.');
 
 const PORTAL = 'http://localhost:5190/agente';
-const TOPE_MS = 180_000;
+const TOPE_MS = 60_000;
+const PUERTO_CDP = 9333;
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const extension = join(raiz, 'extension/herramientas/demo-local');
 const codigo = (await readFile(opciones.codigo, 'utf8')).trim();
@@ -39,6 +43,7 @@ const contexto = await chromium.launchPersistentContext(perfil, {
   viewport: { width: 1280, height: 860 },
   args: [
     ...(opciones.visible ? [] : ['--headless=new']),
+    `--remote-debugging-port=${PUERTO_CDP}`,
     `--disable-extensions-except=${extension}`,
     `--load-extension=${extension}`,
   ],
@@ -48,24 +53,41 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // La barra vive en un Shadow DOM cerrado: se localiza por CDP y se pulsa con el
 // ratón, que es lo mismo que hace una persona.
-async function leerBarra(cdp) {
+// Hay dos barras con la misma clase (la del asistente y la de «Lo he enviado»): se elige por sus botones.
+async function leerBarra(cdp, conBoton = /^(Parar|Cerrar)$/) {
   const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
-  let caja = null;
+  const cajas = [];
   const buscar = (nodo) => {
-    if (nodo.attributes?.includes('barra')) caja ??= nodo;
-    for (const hijo of [...(nodo.shadowRoots ?? []), ...(nodo.children ?? [])]) if (!caja) buscar(hijo);
+    if (nodo.attributes?.includes('barra')) cajas.push(nodo);
+    for (const hijo of [...(nodo.shadowRoots ?? []), ...(nodo.children ?? [])]) buscar(hijo);
   };
   buscar(root);
-  if (!caja) return null;
   const textoDe = (n) => n.nodeType === 3 ? n.nodeValue : (n.children ?? []).map(textoDe).join(' ');
-  const botones = {};
-  const recoger = (n) => {
-    if (n.nodeName === 'BUTTON') botones[textoDe(n).trim()] = n.nodeId;
-    (n.children ?? []).forEach(recoger);
-  };
-  recoger(caja);
-  const texto = (caja.children ?? []).filter((n) => n.nodeName !== 'DIV').map(textoDe).join(' · ').trim();
-  return { texto, botones };
+  for (const caja of cajas) {
+    const botones = {};
+    const recoger = (n) => {
+      if (n.nodeName === 'BUTTON') botones[textoDe(n).trim()] = n.nodeId;
+      (n.children ?? []).forEach(recoger);
+    };
+    recoger(caja);
+    if (!Object.keys(botones).some((b) => conBoton.test(b))) continue;
+    const texto = (caja.children ?? []).filter((n) => n.nodeName !== 'DIV').map(textoDe).join(' · ').trim();
+    return { texto: texto || textoDe(caja).trim(), botones };
+  }
+  return null;
+}
+
+// Pulsa un botón de cualquiera de las barras; false si no aparece a tiempo.
+async function pulsarCuandoAparezca(pagina, cdp, nombre) {
+  for (let i = 0; i < 60; i++) {
+    const barra = await leerBarra(cdp, new RegExp(`^${nombre}$`)).catch(() => null);
+    if (barra) {
+      await pulsarEnBarra(pagina, cdp, barra.botones[nombre]);
+      return true;
+    }
+    await dormir(100);
+  }
+  return false;
 }
 
 async function pulsarEnBarra(pagina, cdp, nodeId) {
@@ -74,10 +96,52 @@ async function pulsarEnBarra(pagina, cdp, nodeId) {
   await pagina.mouse.click((x1 + x2) / 2, (y1 + y2) / 2);
 }
 
+// Playwright no entrega la ventana de la extensión como página: se maneja por CDP.
 async function abrirPopup(trabajadorServicio) {
-  const llega = contexto.waitForEvent('page', { timeout: 10_000, predicate: (p) => p.url().includes('popup.html') });
-  await trabajadorServicio.evaluate(() => chrome.action.openPopup());
-  return llega;
+  // La anterior puede estar cerrándose todavía.
+  for (let i = 0; ; i++) {
+    const error = await trabajadorServicio.evaluate(() => chrome.action.openPopup().then(() => null, (e) => String(e)));
+    if (!error) break;
+    if (i === 20) throw new Error(error);
+    await dormir(250);
+  }
+  let destino;
+  for (let i = 0; i < 50 && !destino; i++) {
+    const lista = await (await fetch(`http://127.0.0.1:${PUERTO_CDP}/json/list`)).json();
+    destino = lista.find((d) => d.url.endsWith('/popup.html'));
+    if (!destino) await dormir(100);
+  }
+  if (!destino) throw new Error('La ventana de la extensión no se abre.');
+  const ws = new WebSocket(destino.webSocketDebuggerUrl);
+  await new Promise((ok, mal) => { ws.onopen = ok; ws.onerror = () => mal(new Error('Sin conexión con la ventana.')); });
+  let n = 0;
+  const esperas = new Map();
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); esperas.get(m.id)?.(m); esperas.delete(m.id); };
+  ws.onclose = () => { for (const r of esperas.values()) r({ cerrada: true }); esperas.clear(); };
+  const evaluar = async (fn, ...args) => {
+    const id = ++n;
+    const r = await new Promise((ok) => {
+      esperas.set(id, ok);
+      ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: {
+        expression: `(${fn})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true, userGesture: true } }));
+    });
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'Fallo en la ventana.');
+    return r.result?.result?.value;
+  };
+  return {
+    evaluar,
+    async esperar(fn, args, aviso) {
+      for (let i = 0; i < 150; i++) {
+        if (await evaluar(fn, ...args)) return;
+        await dormir(100);
+      }
+      throw new Error(`${aviso}: ${String(await evaluar(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 500)}`);
+    },
+    async cerrar() {
+      await fetch(`http://127.0.0.1:${PUERTO_CDP}/json/close/${destino.id}`).catch(() => {});
+      ws.close();
+    },
+  };
 }
 
 async function recorrido(sw, numero) {
@@ -87,11 +151,15 @@ async function recorrido(sw, numero) {
   await pagina.bringToFront();
 
   const popup = await abrirPopup(sw);
-  const boton = opciones.trabajador
-    ? popup.locator('*', { hasText: opciones.trabajador }).getByRole('button', { name: 'Tramitar' }).last()
-    : popup.getByRole('button', { name: 'Tramitar' }).first();
-  await boton.click({ timeout: 15_000 });
-  if (!popup.isClosed()) await popup.close().catch(() => {});
+  const pulsarTramitar = (nombre) => {
+    const fila = [...document.querySelectorAll('.fila-documento')].find((f) => f.innerText.includes(nombre));
+    const boton = [...(fila?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Tramitar');
+    boton?.click();
+    return Boolean(boton);
+  };
+  await popup.esperar(pulsarTramitar, [opciones.trabajador], 'No hay nada que tramitar');
+  await dormir(500);
+  await popup.cerrar();
 
   const cdp = await contexto.newCDPSession(pagina);
   await cdp.send('DOM.enable');
@@ -99,11 +167,15 @@ async function recorrido(sw, numero) {
   const confirmaciones = [];
   let anterior = '';
   let foto = 0;
+  let cambios = 0;
+  let parada = 0;
   while (Date.now() - inicio < TOPE_MS) {
+    const segundosFin = (Date.now() - inicio) / 1000;
     // Durante una navegación el árbol desaparece: se vuelve a mirar.
     const barra = await leerBarra(cdp).catch(() => null);
     if (barra && barra.texto !== anterior) {
       anterior = barra.texto;
+      cambios++;
       console.log(`  [${((Date.now() - inicio) / 1000).toFixed(1)} s] ${barra.texto}`);
       if (opciones.capturas)
         await pagina.screenshot({ path: join(opciones.capturas, `${numero}-${String(++foto).padStart(2, '0')}.png`) }).catch(() => {});
@@ -112,10 +184,28 @@ async function recorrido(sw, numero) {
       confirmaciones.push(barra.texto);
       await pulsarEnBarra(pagina, cdp, barra.botones.Confirmar).catch(() => {});
       await dormir(300);
+    } else if (opciones.parar && !parada && barra?.botones.Parar && cambios >= 5) {
+      parada = Date.now();
+      await pulsarEnBarra(pagina, cdp, barra.botones.Parar).catch(() => {});
     } else if (barra?.botones.Cerrar) {
       const texto = barra.texto;
+      if (parada) {
+        const ms = Date.now() - parada;
+        const antes = await pagina.evaluate(() => location.href + document.body.innerText);
+        await dormir(3000);
+        const quieta = antes === await pagina.evaluate(() => location.href + document.body.innerText);
+        await pagina.close();
+        return { segundos: ms / 1000, confirmaciones: confirmaciones.length, fin: texto, quieta };
+      }
+      let anotado = await pulsarCuandoAparezca(pagina, cdp, 'Lo he enviado');
+      if (anotado && opciones.capturas) {
+        await dormir(800);
+        await pagina.screenshot({ path: join(opciones.capturas, `${numero}-final.png`) });
+      }
+      if (anotado && !opciones.dejar) anotado = await pulsarCuandoAparezca(pagina, cdp, 'Deshacer') && 'anotado y deshecho';
+      await dormir(700);
       await pagina.close();
-      return { segundos: (Date.now() - inicio) / 1000, confirmaciones: confirmaciones.length, fin: texto };
+      return { segundos: segundosFin, confirmaciones: confirmaciones.length, fin: texto, anotado };
     }
     await dormir(80);
   }
@@ -125,11 +215,21 @@ async function recorrido(sw, numero) {
 
 try {
   const sw = contexto.serviceWorkers()[0] ?? await contexto.waitForEvent('serviceworker', { timeout: 15_000 });
-  const popup = await contexto.newPage();
-  await popup.goto(`${new URL(sw.url()).origin}/popup.html`);
-  const conexion = await popup.evaluate((c) => chrome.runtime.sendMessage({ accion: 'conectarManual', codigo: c }), codigo);
-  await popup.close();
-  if (!conexion?.ok) throw new Error(`La extensión no conecta: ${conexion?.error ?? 'sin respuesta'}`);
+  // La conexión solo se admite desde la ventana de la extensión, nunca desde una pestaña.
+  const portada = contexto.pages()[0] ?? await contexto.newPage();
+  await portada.goto(`${PORTAL}/buscar`);
+  await portada.bringToFront();
+  const popup = await abrirPopup(sw);
+  await popup.evaluar((c) => {
+    document.getElementById('codigo-manual').value = c;
+    document.getElementById('boton-conectar-manual').click();
+  }, codigo);
+  await popup.esperar(() => chrome.runtime.sendMessage({ accion: 'obtenerConexion' }).then((r) => Boolean(r?.conectado)), [], 'La extensión no conecta');
+  await popup.esperar((nombre) => chrome.runtime.sendMessage({ accion: 'obtenerTenants' }).then(async (r) => {
+    const elegido = r?.tenants?.find((x) => x.nombre.includes(nombre));
+    return Boolean(elegido) && (await chrome.runtime.sendMessage({ accion: 'elegirTenant', tenantId: elegido.tenantId })).ok;
+  }), [opciones.empresa], 'No aparece la Empresa gestionada');
+  await popup.cerrar();
 
   const resultados = [];
   for (let i = 1; i <= Number(opciones.veces); i++) {

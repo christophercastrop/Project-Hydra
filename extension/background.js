@@ -652,10 +652,12 @@ function cambiarEnPestana(clave, idPestana, acreditacionId, valor) {
   });
 }
 
-async function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId) {
+// `pulsado`: el asistente ya pulsó Enviar con la confirmación de la persona.
+async function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId, pulsado = false) {
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, {
     documento,
     tenantId,
+    ...(pulsado ? { pulsado } : {}),
     caducaEn: Date.now() + CADUCIDAD_ENVIO_PENDIENTE_MS,
   });
 }
@@ -665,7 +667,9 @@ async function obtenerEnviosPendientes(idPestana) {
   const vigentes = await vigentesDePestana(CLAVE_ENVIOS_PENDIENTES, idPestana);
   return {
     ok: true,
-    pendientes: Object.entries(vigentes).map(([acreditacionId, v]) => ({ acreditacionId, documento: v.documento })),
+    pendientes: Object.entries(vigentes).map(([acreditacionId, v]) => ({
+      acreditacionId, documento: v.documento, ...(v.pulsado ? { pulsado: true } : {}),
+    })),
   };
 }
 

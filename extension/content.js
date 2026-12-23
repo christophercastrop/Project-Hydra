@@ -610,10 +610,12 @@ function boton(texto, principal, alPulsar) {
   return b;
 }
 
-function pintarPregunta(fila, { acreditacionId, documento }) {
+function pintarPregunta(fila, { acreditacionId, documento, pulsado }) {
   fila.replaceChildren();
   const texto = document.createElement("p");
-  texto.textContent = `«${documento}» está puesto en el formulario. Revísalo y pulsa Enviar en la plataforma; el estado en TALVEG no cambia hasta que lo confirmes.`;
+  texto.textContent = pulsado
+    ? `El asistente ha pulsado Enviar con «${documento}». Comprueba que la plataforma lo ha recibido; el estado en TALVEG no cambia hasta que lo confirmes.`
+    : `«${documento}» está puesto en el formulario. Revísalo y pulsa Enviar en la plataforma; el estado en TALVEG no cambia hasta que lo confirmes.`;
   const acciones = document.createElement("div");
   acciones.className = "acciones";
   const enviado = boton("Lo he enviado", true, () => confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado));
