@@ -448,6 +448,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _panelesAMediasAntesDeLaCarga = false;
         _respuestaConContenidoAutomatico = false;
         _hiloPintadoEnEstaApertura = false;
+        // Los de la apertura anterior pueden seguir en pantalla un momento, pero lo suyo no cuenta en esta.
+        _recordatorio = null;
+        _reparto = null;
         CambiarContexto(conAviso: false);
     }
 
@@ -1244,8 +1247,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     /// <summary>
-    /// El hilo, o su panel de contexto, llegó a pintarse en esta apertura: lo anota la propia rama que lo pinta, porque se llega a ella por varios caminos (una
-    /// carga que termina, o una que falla y conserva el contexto anterior). Una recarga que falla puede dejar <c>_detalle</c> a null
+    /// El hilo, o su panel de contexto, llegó a pintarse en esta apertura: lo anota la propia rama que lo pinta, porque se llega a ella
+    /// por varios caminos (una carga que termina, o una que falla y conserva el contexto anterior). Una recarga que falla puede dejar <c>_detalle</c> a null
     /// con lo escrito aún en memoria: si el reintento lo deniega es una pérdida de acceso. Sin haberse pintado, no hay nada que perder.
     /// </summary>
     private bool _hiloPintadoEnEstaApertura;
@@ -1257,10 +1260,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private RepartoAdjuntosPanel? _reparto;
     private bool _panelesAMediasAntesDeLaCarga;
 
-    // Los de otra Conversación pueden seguir en pantalla un momento: lo suyo ya se preguntó al salir de ella.
-    private bool HayPanelesAMedias =>
-        (_recordatorio is { HayCambiosSinGuardar: true } recordatorio && recordatorio.ConversacionId == _conversacionSeleccionadaId)
-        || (_reparto is { HayCambiosSinGuardar: true } reparto && reparto.ConversacionId == _conversacionSeleccionadaId);
+    private bool HayPanelesAMedias => _recordatorio?.HayCambiosSinGuardar == true || _reparto?.HayCambiosSinGuardar == true;
+
+    /// <summary>
+    /// Lo llaman las ramas que pintan la página sin el hilo: en ese pintado los paneles siguen montados, así que recoge también lo que
+    /// se cambió con la carga ya empezada o ya fallida.
+    /// </summary>
+    private void AnotarPanelesQueSeRetiran() => _panelesAMediasAntesDeLaCarga |= HayPanelesAMedias;
 
     /// <summary>
     /// Las conversaciones cerradas por falta de acceso y la última carga de la lista pedida hasta entonces: esa y las anteriores
@@ -3894,13 +3900,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _drawerPrioridadVisible && _borradorPrioridad is not null && _instantaneaPrioridad.Difiere(ValoresPrioridad());
 
     // El composer solo se pinta con una conversación abierta en la vista «Clientes». Si una recarga falla y retira el hilo, lo escrito
-    // sigue en memoria para el reintento, y abandonarlo también se pregunta.
+    // sigue en memoria para el reintento, y abandonarlo también se pregunta. De las dos notas cuenta cualquier editor que siga montado,
+    // también el de la conversación anterior: lo escrito en él no pasa a la nueva, pero no se pierde sin preguntar.
     private bool HayRespuestaONotaAMedias =>
-        (_detalle is not null || _hiloPintadoEnEstaApertura) && _vista == "clientes"
-        && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
-            || !string.IsNullOrWhiteSpace(_emailFallback) || EditorDeNotaVigente is { TieneTextoSinGuardar: true }
-            || (EditorDeNotaVigente is null && !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga))
-            || NotaFijaAMedias);
+        _vista == "clientes"
+        && (_composerNota is { Montado: true, TieneTextoSinGuardar: true } || _notaFija?.TieneTextoSinGuardar == true
+            || ((_detalle is not null || _hiloPintadoEnEstaApertura)
+                && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
+                    || !string.IsNullOrWhiteSpace(_emailFallback)
+                    || (EditorDeNotaVigente is null && !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga)))));
 
     private object?[] ValoresActualizarDocumento() =>
     [

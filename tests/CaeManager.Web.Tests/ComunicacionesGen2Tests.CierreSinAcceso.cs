@@ -397,6 +397,8 @@ public partial class ComunicacionesGen2Tests
 
         editorDeA.TextoSinGuardar.Should().Be("Solo para A", "control: el editor de A recibió el texto");
         CampoPrivado<string?>(cut, "_notaAntesDeLaCarga").Should().BeNull();
+        ((bool)typeof(Bandeja).GetProperty("HayCambiosSinGuardar", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!)
+            .Should().BeTrue("salir mientras el editor de A sigue con texto se pregunta");
         await RecargarElHiloAsync(cut);
         cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(b.Asunto));
         cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().BeEmpty();
@@ -514,6 +516,47 @@ public partial class ComunicacionesGen2Tests
         await PerderElAccesoAsync(cut, escenario);
 
         TextoDelAviso(cut).Should().Contain("cambios en el recordatorio y en el reparto de adjuntos");
+    }
+
+    /// <summary>Lo que se cambia en un panel con la recarga ya empezada se anota en el pintado que lo retira.</summary>
+    [Fact]
+    public async Task El_reparto_cambiado_durante_una_recarga_que_falla_tambien_se_anuncia_perdido()
+    {
+        var (cut, escenario, _, _) = await AbrirConTodosLosComponentesAsync();
+        CampoPrivado<bool>(cut, "_panelesAMediasAntesDeLaCarga").Should().BeFalse("control: al empezar no había nada a medias");
+        await cut.Find("input[aria-label='Fecha de emisión de seguro.pdf']").ChangeAsync(new ChangeEventArgs { Value = "2026-03-01" });
+        FijarCampoPrivado(cut, "_errorDetalle", true);
+        FijarCampoPrivado(cut, "_detalle", null);
+        cut.Render();
+        cut.FindComponents<RepartoAdjuntosPanel>().Should().BeEmpty("control: el hilo se ha retirado");
+
+        var antes = escenario.Interceptar;
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : antes(p);
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => TextoDelAviso(cut).Should().Contain("cambios en el recordatorio y en el reparto de adjuntos"));
+    }
+
+    /// <summary>
+    /// Tras un cierre la página suelta sus referencias. Si la siguiente apertura se pinta sin un pintado intermedio, los componentes
+    /// tienen que ser nuevos: reutilizados, Blazor no volvería a asignarlas y la página no sabría de sus cambios.
+    /// </summary>
+    [Fact]
+    public async Task Otra_apertura_sin_pintado_intermedio_recupera_las_referencias_de_sus_componentes()
+    {
+        var (cut, _, _, _) = await AbrirConTodosLosComponentesAsync();
+        var repartoAnterior = cut.FindComponent<RepartoAdjuntosPanel>().Instance;
+        foreach (var referencia in new[] { "_reparto", "_recordatorio", "_composerNota", "_notaFija", "_panelSugerencia" })
+            FijarCampoPrivado(cut, referencia, null);
+        await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
+        cut.FindComponent<RepartoAdjuntosPanel>().Instance.Should().BeSameAs(repartoAnterior, "control: aún no se ha vuelto a pintar");
+
+        cut.Render();
+
+        CampoPrivado<object?>(cut, "_reparto").Should().BeSameAs(cut.FindComponent<RepartoAdjuntosPanel>().Instance).And.NotBeSameAs(repartoAnterior);
+        CampoPrivado<object?>(cut, "_recordatorio").Should().BeSameAs(cut.FindComponent<RecordatorioPropuesto>().Instance);
+        CampoPrivado<object?>(cut, "_composerNota").Should().BeSameAs(cut.FindComponent<ComposerNotaInterna>().Instance);
+        CampoPrivado<object?>(cut, "_panelSugerencia").Should().BeSameAs(cut.FindComponent<RespuestaSugeridaPanel>().Instance);
     }
 
     [Fact]

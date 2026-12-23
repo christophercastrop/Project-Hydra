@@ -502,11 +502,13 @@
             }
             else if (_cargandoDetalle && !_relecturaEnSitio)
             {
+                AnotarPanelesQueSeRetiran();
                 <EstadoCargando Filas="4" />
                 <p class="bandeja-cargando-texto" role="status">@TextosLista["Cargando"]</p>
             }
             else if (HiloRetiradoPorError)
             {
+                AnotarPanelesQueSeRetiran();
                 @* Error al abrir una conversación (maqueta, E14): estado propio con «Reintentar». Sin él, el panel
                    mostraba el hilo de la conversación abierta antes bajo la selección nueva. Un detalle conservado sin contexto
                    (la nota fija en edición, revisión Codex r3 de la #2167, MEDIO 1) solo dura mientras se edita: al terminar la
@@ -518,6 +520,9 @@
             else if (_detalle is not null)
             {
                 AnotarHiloPintado();
+                // Los componentes a los que la página guarda referencia son de una apertura: con otra se crean de nuevo, aunque
+                // Blazor no haya llegado a pintar nada entre las dos. Si los reutilizara no volvería a asignar la referencia.
+                var clavesHilo = new ClavesDeHermanos();
                 <CabeceraConversacion Detalle="_detalle" ConAcciones="@(_vista == "clientes")"
                                       SlaRestante="FilaDeLaConversacionAbierta?.SlaRestante" VencimientoSlaUtc="FilaDeLaConversacionAbierta?.VencimientoSlaUtc"
                                       OnVolver="VolverABandejaAsync" OnCopiarEnlace="CopiarEnlaceAsync"
@@ -531,14 +536,15 @@
                                       CambiandoPrioridad="_cambiandoPrioridad" OnCambiarPrioridad="CambiarPrioridadAsync">
                     <Herramientas>
                         <PanelIntencionConversacion @key="_detalle.Id" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
-                        <MedidorTiempoGestion @ref="_medidorTiempo" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                        @{ var clavesHerramientas = new ClavesDeHermanos(); }
+                        <MedidorTiempoGestion @key="clavesHerramientas.De(_aperturaVigente)" @ref="_medidorTiempo" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                     </Herramientas>
                 </CabeceraConversacion>
 
                 <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
-                <RepartoAdjuntosPanel @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                <RepartoAdjuntosPanel @key="clavesHilo.De(_aperturaVigente)" @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <UnifiedTimeline Mensajes="_detalle.Mensajes" Participantes="_detalle.Participantes" Eventos="_detalle.Eventos"
                                   NotasInternas="_notasInternas" AutoresNotas="_autoresNotas" AvataresNotas="_avataresNotas"
                                   OnActualizarDocumentoDesdeAdjunto="AbrirActualizarDocumentoAsync" OnConfirmarRuido="ConfirmarRuidoAsync" />
@@ -547,7 +553,7 @@
                 {
                   @* Respuesta sugerida por Vega (E18): solo propone, el envío sigue siendo del Gestor CAE. Fuera de SoloConEscritura
                      para que el rol Consulta pueda leerla; el propio componente oculta las acciones a quien no escribe. *@
-                    <RespuestaSugeridaPanel @ref="_panelSugerencia" ConversacionId="_detalle.Id" PuedeSugerir="PuedeSugerirRespuesta"
+                    <RespuestaSugeridaPanel @key="clavesHilo.De(_aperturaVigente)" @ref="_panelSugerencia" ConversacionId="_detalle.Id" PuedeSugerir="PuedeSugerirRespuesta"
                                             UltimoEntranteId="UltimoMensajeEntranteId" Version="_detalle.FechaUltimoMensajeUtc"
                                             TextoRedactor="@_textoRespuesta" EsWhatsApp="_detalle.Canal == CanalConversacion.WhatsApp" Seleccion="_aperturaVigente"
                                             SugerenciaEnRedactorId="SugerenciaEnRedactorVigente"
@@ -555,7 +561,8 @@
                                             OnAccesoRechazado="@RechazoEnEstaApertura()" />
 
                   <SoloConEscritura>
-                    <RecordatorioPropuesto @ref="_recordatorio" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" OnEnviado="@RecargaHiloYListaDeEstaApertura()" OnDescartadoORestaurado="@RecargaListaCallback" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                    @{ var clavesEditor = new ClavesDeHermanos(); }
+                    <RecordatorioPropuesto @key="clavesEditor.De(_aperturaVigente)" @ref="_recordatorio" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" OnEnviado="@RecargaHiloYListaDeEstaApertura()" OnDescartadoORestaurado="@RecargaListaCallback" OnAccesoRechazado="@RechazoEnEstaApertura()" />
 
                     <div class="hilo-editor-cabecera">
                         <div class="bandeja-editor-tabs" role="group" aria-label="@TextosLista["TipoMensaje"]">
@@ -575,7 +582,7 @@
 
                     </div>
                     <div class="bandeja-editor-nota" hidden="@(!_notaInternaActiva)">
-                    <ComposerNotaInterna @key="_detalle.Id" @ref="_composerNota" ConversacionId="_detalle.Id" Apertura="_aperturaVigente" OnNotaCreada="@NotaCreadaEnEstaApertura()" TomarNotaPendiente="TomarNotaPendiente"
+                    <ComposerNotaInterna @key="clavesEditor.De(_aperturaVigente)" @ref="_composerNota" ConversacionId="_detalle.Id" Apertura="_aperturaVigente" OnNotaCreada="@NotaCreadaEnEstaApertura()" TomarNotaPendiente="TomarNotaPendiente"
                                          OnTextoCambiado="AlCambiarNotaInterna" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                     </div>
                   </SoloConEscritura>
@@ -645,7 +652,8 @@
                         @* Nota fija del contacto y notas del equipo (E21), como en la maqueta: lo primero del contexto. *@
                         @if (_detalle is { } detalleDeLaNota && InterlocutorNotaFijaActual is { } interlocutor)
                         {
-                            <NotaFijaContacto @ref="_notaFija" OnTextoCambiado="AlCambiarNotaFija" Tipo="interlocutor.Tipo" PropietarioId="interlocutor.PropietarioId"
+                            var clavesContexto = new ClavesDeHermanos();
+                            <NotaFijaContacto @key="clavesContexto.De(_aperturaVigente)" @ref="_notaFija" OnTextoCambiado="AlCambiarNotaFija" Tipo="interlocutor.Tipo" PropietarioId="interlocutor.PropietarioId"
                                               Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" ConversacionId="detalleDeLaNota.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                         }
                         @if (contextoVigente)
