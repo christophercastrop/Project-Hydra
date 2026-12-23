@@ -491,7 +491,14 @@ public partial class ComunicacionesGen2Tests
 
         await cut.InvokeAsync(() => alGuardarElAntiguo.InvokeAsync("X"));
 
-        TextoRescatado(cut, "nota").Should().Be("X");
+        ValorEnElAviso(cut, "nota").Should().Be("X");
+    }
+
+    /// <summary>Lo que vale el campo del aviso: en el DOM sigue el texto con el que se pintó, no lo tecleado después.</summary>
+    private static string ValorEnElAviso(IRenderedComponent<Bandeja> cut, string clase)
+    {
+        var id = cut.Find($".hilo-sin-acceso-{clase} textarea").Id;
+        return cut.FindComponents<CampoTextarea>().Single(c => c.Find("textarea").Id == id).Instance.Valor;
     }
 
     /// <summary>La carga de la vuelta falla en vez de denegarse: la nota espera al reintento y abandonarla se pregunta.</summary>
@@ -499,11 +506,14 @@ public partial class ComunicacionesGen2Tests
     public async Task Si_al_volver_falla_la_carga_antes_de_pintar_el_hilo_abandonar_la_nota_escrita_se_pregunta()
     {
         var (cut, escenario, _, _) = await VolverSinPintarYEscribirAsync("Escrita al volver");
+        // Salir de verdad retira el detalle; con él en memoria, la carga fallida volvería a pintar el hilo y su editor.
+        FijarCampoPrivado(cut, "_detalle", null);
         escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
 
         await InvocarPrivado(cut, "CargarDetalleAsync");
 
         cut.FindComponents<ComposerNotaInterna>().Should().BeEmpty("control: el hilo no se ha llegado a pintar");
+        CampoPrivado<bool>(cut, "_hiloPintadoEnEstaApertura").Should().BeFalse("control: esta apertura no se ha visto");
         PreguntaPorRespuestaONota(cut).Should().BeTrue();
     }
 
@@ -843,6 +853,39 @@ public partial class ComunicacionesGen2Tests
     }
 
     // ---------------------------------------------------------------- lo que estaba en vuelo al cerrar
+
+    /// <summary>Tocado en el aviso ya no es lo que estaba saliendo, aunque acabe con el mismo texto.</summary>
+    [Theory]
+    [InlineData("respuesta")]
+    [InlineData("nota")]
+    public async Task Lo_que_se_edita_en_el_aviso_no_lo_retira_lo_que_estaba_en_vuelo(string que)
+    {
+        var (escenario, _, _) = HiloAbierto();
+        var hilo = escenario.Interceptar;
+        var retenida = Retenida();
+        escenario.Interceptar = p => p is ResponderConversacionCommand or CrearNotaInternaConversacionCommand ? retenida.Task : hilo(p);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        Task operacion;
+        if (que == "respuesta")
+        {
+            await Escribir(cut, "En camino");
+            operacion = Enviar(cut);
+        }
+        else
+        {
+            await EscribirNotaAsync(cut, "En camino");
+            operacion = cut.Find(".composer-nota-interna .composer-acciones button").ClickAsync(new MouseEventArgs());
+        }
+        await PerderElAccesoAsync(cut, escenario);
+        cut.Find($".hilo-sin-acceso-{que} textarea").Input("Otra cosa");
+        cut.Find($".hilo-sin-acceso-{que} textarea").Input("En camino");
+
+        await cut.InvokeAsync(() => retenida.SetResult(que == "respuesta" ? Result.Exito() : Result.Exito(Guid.NewGuid())));
+        await operacion;
+
+        ValorEnElAviso(cut, que).Should().Be("En camino");
+    }
 
     [Theory]
     [InlineData("respuesta", true)]
