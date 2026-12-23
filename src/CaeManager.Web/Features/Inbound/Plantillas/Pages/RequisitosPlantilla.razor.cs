@@ -37,6 +37,7 @@ public partial class RequisitosPlantilla
         new Dictionary<Guid, string>(), new Dictionary<Guid, Application.TiposDocumento.Queries.ObtenerTiposDocumento.TipoDocumentoListaDto>());
 
     private bool _cargando = true;
+    private bool _puedeEscribir;
     private bool _errorCarga;
     private Guid _idConError;
     private bool _drawerVisible;
@@ -55,6 +56,9 @@ public partial class RequisitosPlantilla
             : _refs.NombreDe(_plantilla.Tipo, _plantilla.ReferenciaId) ?? Textos["ReferenciaNoDisponible"].Value;
 
     private string KickerPlantilla => _plantilla is null ? Textos["Kicker"].Value : Textos["KickerPlantilla", NombrePlantilla].Value;
+
+    protected override async Task OnInitializedAsync() =>
+        _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
 
     protected override async Task OnParametersSetAsync()
     {

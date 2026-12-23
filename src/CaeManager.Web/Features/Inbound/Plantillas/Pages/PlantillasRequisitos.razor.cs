@@ -292,8 +292,11 @@ public partial class PlantillasRequisitos
                 _retirando = false;
                 _errorRetirar = null;
                 ToastService.Mostrar(resultado.Error.Mensaje, TonoToast.Error);
+                // Se relee también la lista: si otra persona la retiró, deja de estar en ella y la vista rápida se cierra.
                 _detalle = null;
-                await CargarDetalleAsync();
+                await CargarAsync();
+                if (!_errorCarga && SeleccionVisible is null)
+                    CerrarVista(false);
                 return;
             }
 

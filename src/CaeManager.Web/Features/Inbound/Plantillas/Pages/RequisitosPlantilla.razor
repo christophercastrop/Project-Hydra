@@ -71,7 +71,7 @@
                     <tbody>
                     @foreach (var r in Activos)
                     {
-                        <tr @key="r.Id" data-requisito="@r.Id">
+                        <tr @key="r.Id" data-requisito="@r.Id" class="@(_puedeEscribir && PuedeEditar && r.Origen != OrigenRequisito.LegalN1 ? "fila-pulsable" : null)">
                             <td>
                                 <span class="pl-prin rq-trunc" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
                             </td>
@@ -95,7 +95,7 @@
                                     <SoloConEscritura>
                                         @if (PuedeEditar)
                                         {
-                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEditar(r)"
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="nombre-abre-vista-rapida" OnClick="() => AbrirEditar(r)"
                                                aria-label="@Textos["AccionEditarAria", NombreRequisito(r)]">@Textos["BotonEditar"]</Boton>
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _retirando = r"
                                                aria-label="@Textos["AccionRetirarAria", NombreRequisito(r)]">@Textos["BotonRetirar"]</Boton>
@@ -109,6 +109,7 @@
                 </table>
             </Contenido>
         </TarjetaListado>
+            <AtajosListaTeclado />
     }
 </div>
 

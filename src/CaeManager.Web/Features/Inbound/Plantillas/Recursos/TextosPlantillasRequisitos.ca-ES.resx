@@ -549,16 +549,13 @@
   <data name="EstadoActiva" xml:space="preserve">
     <value>Activa</value>
   </data>
-  <data name="EstadoRetirada" xml:space="preserve">
-    <value>Retirada</value>
-  </data>
   <data name="EstadoSinRequisitos" xml:space="preserve">
     <value>Sense requisits</value>
   </data>
-  <data name="MotivoRetirada" xml:space="preserve">
-    <value>Ja no admet canvis</value>
-  </data>
   <data name="MotivoSinRequisitos" xml:space="preserve">
     <value>No demana cap document</value>
+  </data>
+  <data name="AlcanceSinEleccion" xml:space="preserve">
+    <value>No es pot triar a quins contractes d'accés s'aplica aquest canvi.</value>
   </data>
 </root>

@@ -276,6 +276,10 @@
         <span class="cfg-cont cifras">@_criterio.Length / @AtributosRequisito.LongitudMaximaCriterio</span>
     </div>
 
+    @if (Requisito is not null)
+    {
+        <p class="cfg-ayuda" data-pieza="alcance-cambio">@Textos["AlcanceSinEleccion"]</p>
+    }
 </DrawerFormulario>
 
 @code {

@@ -63,7 +63,7 @@
             </Accion>
         </EstadoVacio>
     }
-    else if (_visibles.Count == 0)
+    else if (_visibles.Count == 0 && HayFiltrosActivos)
     {
         <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioFiltros"]">
             <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["BotonQuitarFiltros"]</Boton></Accion>
@@ -84,10 +84,9 @@
                     @foreach (var fila in _visibles)
                     {
                         <tr @key="fila.Plantilla.Id" data-plantilla="@fila.Plantilla.Id" aria-selected="@(fila.Plantilla.Id == _seleccion)"
-                            class="@(fila.Plantilla.Id == _seleccion ? "fila-pulsable pl-seleccionada" : "fila-pulsable")"
-                            @onclick="() => ElegirAsync(fila.Plantilla.Id)">
+                            class="@(fila.Plantilla.Id == _seleccion ? "fila-pulsable pl-seleccionada" : "fila-pulsable")">
                             <td>
-                                <button type="button" class="pl-fila" title="@NombreDe(fila)" @onclick="() => ElegirAsync(fila.Plantilla.Id)" @onclick:stopPropagation="true">
+                                <button type="button" class="pl-fila nombre-abre-vista-rapida" title="@NombreDe(fila)" @onclick="() => ElegirAsync(fila.Plantilla.Id)">
                                     <span class="pl-fila-t">@NombreDe(fila)</span>
                                     <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveNivel(fila.Plantilla.Tipo)]</span>
                                 </button>
@@ -104,13 +103,9 @@
                                 }
                             </td>
                             <td class="col-estado">
-                                @if (!fila.Plantilla.Activa)
+                                @if (fila.Plantilla.RequisitosActivos == 0)
                                 {
-                                    <EstadoFila Texto="@Textos["EstadoRetirada"]" Motivo="@Textos["MotivoRetirada"]" />
-                                }
-                                else if (fila.Plantilla.RequisitosActivos == 0)
-                                {
-                                    <EstadoFila Tono="TonoBadge.Aviso" Texto="@Textos["EstadoSinRequisitos"]" Motivo="@Textos["MotivoSinRequisitos"]" />
+                                    <EstadoFila Tono="TonoBadge.Advertencia" Texto="@Textos["EstadoSinRequisitos"]" Motivo="@Textos["MotivoSinRequisitos"]" />
                                 }
                                 else
                                 {
@@ -123,6 +118,8 @@
                 </table>
             </Contenido>
         </TarjetaListado>
+        @* La fila entera abre la vista rápida: atajos-lista.js pulsa el nombre, salvo que el clic cierre una selección de texto. *@
+        <AtajosListaTeclado />
     }
 </div>
 

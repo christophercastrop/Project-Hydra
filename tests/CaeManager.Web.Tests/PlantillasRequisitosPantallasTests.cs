@@ -193,7 +193,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
     private static IRenderedComponent<PlantillasRequisitos> ConVistaAbierta(IRenderedComponent<PlantillasRequisitos> cut)
     {
-        cut.WaitForElement("tr[data-plantilla]").Click();
+        cut.WaitForElement("tr[data-plantilla].fila-pulsable .nombre-abre-vista-rapida").Click();
         return cut;
     }
 
@@ -331,7 +331,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     // ------------------------------------------------------------ Editar requisito (tarjeta 9)
 
     [Fact]
-    public void Editar_requisito_lista_los_requisitos_y_el_panel_marca_lo_que_aun_no_tiene_backend()
+    public void Editar_requisito_lista_los_requisitos_y_el_panel_dice_lo_que_no_se_puede_elegir()
     {
         Preparar();
 
@@ -346,8 +346,10 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tolerancia tras el vencimiento"));
         cut.Markup.Should().Contain("Criterio de aceptación");
-        cut.Markup.Should().Contain("Formulario del Centro");
-        cut.Markup.Should().Contain("Contratos a los que se aplica");
+        cut.Markup.Should().NotContain("Formulario del Centro", "esa página no hace nada hoy y no se enlaza");
+        cut.Find("[data-pieza=alcance-cambio]").TextContent.Should().Be("No se puede elegir a qué contratos de acceso se aplica este cambio.");
+        cut.FindAll("tr[data-requisito].fila-pulsable .nombre-abre-vista-rapida").Should().NotBeEmpty("la fila entera abre la edición");
+        cut.Find($"tr[data-requisito='{ReqLegalId}']").ClassList.Should().NotContain("fila-pulsable", "lo pone TALVEG: no se edita");
         cut.FindAll("[data-pieza='insignia-proximamente']").Should().BeEmpty("no se anuncia nada que no funcione");
         cut.FindAll("a[href$='/formulario']").Should().BeEmpty();
     }
