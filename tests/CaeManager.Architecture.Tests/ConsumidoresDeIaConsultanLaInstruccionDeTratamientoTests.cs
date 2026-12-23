@@ -55,6 +55,7 @@ public class ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests
         "IDocumentAIProvider",
         "IDecisionesCerradasAsistenteService",
         "ISegundaOpinionCriticaIa",
+        "IDecisorAgenteExtension",
     ];
 
     /// <summary>
@@ -98,6 +99,7 @@ public class ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests
         "Comunicaciones/Commands/GenerarRespuestaSugerida/GenerarRespuestaSugeridaCommand.cs",
         "Comunicaciones/Deteccion/ISugerenciaVisitaCorreoService.cs",
         "Comunicaciones/Deteccion/SugerenciaGestionCorreoService.cs",
+        "Documentos/AgenteExtension/AgenteExtensionService.cs",
         "Documentos/Queries/DetectarCamposDocumento/DetectarCamposDocumentoQuery.cs",
         "Documentos/Verificacion/VerificacionIaDocumentoService.cs",
         "Plantillas/Queries/DetectarCamposPlantilla/DetectarCamposPlantillaQueryHandler.cs",

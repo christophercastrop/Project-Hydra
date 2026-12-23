@@ -72,6 +72,8 @@ public class AnthropicOptions
     private static readonly Dictionary<string, (string? Modelo, string? Esfuerzo)> PorDefectoDeRuta = new(StringComparer.OrdinalIgnoreCase)
     {
         [RutasAnthropic.RespuestaSugerida] = ("claude-haiku-5-5", "low"),
+        [RutasAnthropic.AgenteExtension] = ("claude-haiku-5-5", "low"),
+        [RutasAnthropic.AgenteExtensionRespaldo] = ("claude-sonnet-5-6", "low"),
     };
 
     /// <summary>
@@ -107,4 +109,10 @@ public static class RutasAnthropic
     public const string ExtraccionEstructurada = "ExtraccionEstructurada";
     public const string AlertaCritica = "AlertaCritica";
     public const string RespuestaSugerida = "RespuestaSugerida";
+
+    /// <summary>El siguiente paso del agente de la extensión de navegador.</summary>
+    public const string AgenteExtension = "AgenteExtension";
+
+    /// <summary>El mismo paso, tras dos fallos seguidos del modelo habitual.</summary>
+    public const string AgenteExtensionRespaldo = "AgenteExtensionRespaldo";
 }

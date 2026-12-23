@@ -49,6 +49,7 @@ public class ExcepcionesDelRegistroDeModulosAncladasTests
         { "Application.Documentos.Commands.MarcarAcreditacionSubida", Modulo.Outbound },
         { "Application.Documentos.Commands.RestaurarAnotacionAcreditacion", Modulo.Outbound },
         { "Application.Documentos.Commands.ResultadoAnotacionAcreditacionDto", Modulo.Outbound },
+        { "Application.Documentos.AgenteExtension", Modulo.Outbound },
         { "Application.Documentos.Queries.ObtenerAcreditacionesDelDocumento", Modulo.Outbound },
         { "Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor", Modulo.Outbound },
         { "Application.Documentos.Queries.ObtenerPlataformasEnUso", Modulo.Outbound },

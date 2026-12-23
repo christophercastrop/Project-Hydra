@@ -622,6 +622,14 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddHttpClient<CaeManager.Application.Comunicaciones.IRedaccionRespuestaIa, AnthropicRedaccionRespuestaIaService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
             .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.RedaccionRespuesta);
+        services.AddHttpClient<AnthropicDecisorAgenteExtension>(
+                cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
+            .AplicarResilienciaHttpIa(CaeManager.Infrastructure.AsistenteIa.PlazosAnthropic.AgenteExtension);
+        services.AddScoped<CaeManager.Application.Documentos.AgenteExtension.IDecisorAgenteExtension>(proveedor =>
+            CaeManager.Infrastructure.AsistenteIa.SeleccionDecisorAgenteExtension.UsaGuion(
+                proveedor.GetRequiredService<IConfiguration>(), proveedor.GetRequiredService<IHostEnvironment>())
+                ? new CaeManager.Application.Documentos.AgenteExtension.DecisorGuionAgenteExtension()
+                : proveedor.GetRequiredService<AnthropicDecisorAgenteExtension>());
         services.AddScoped<CaeManager.Domain.Comunicaciones.IClasificacionRelevanciaCaeRepository, ClasificacionRelevanciaCaeRepository>();
         services.AddScoped<CaeManager.Domain.Gestiones.IGestionRepository, GestionRepository>();
         services.AddScoped<CaeManager.Domain.Gestiones.IGestionAutomaticaRepository, GestionAutomaticaRepository>();

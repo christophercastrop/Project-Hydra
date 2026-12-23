@@ -49,6 +49,7 @@ src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs :: Asi
 src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs :: new AsignacionOperadorDelegado = 3
 src/CaeManager.Infrastructure/Operaciones/ResponsabilidadInbound.cs :: AsignacionCartera.Externa = 1
 src/CaeManager.Infrastructure/Persistence/Repositories/RelacionEmpresarialRepository.cs :: RelacionEmpresarial.Crear = 1
+src/CaeManager.Infrastructure/Persistence/Seed/AgenteExtensionDemoSeeder.cs :: new Centro = 1
 src/CaeManager.Infrastructure/Persistence/Seed/AsignacionesOperativasBackfillSeeder.cs :: AsignacionCartera.Externa = 1
 src/CaeManager.Infrastructure/Persistence/Seed/AsignacionesOperativasBackfillSeeder.cs :: AsignacionOperacion.Externa = 1
 src/CaeManager.Infrastructure/Persistence/Seed/CarterasDeSiembra.cs :: .AsegurarCarteraTenantEnteroAsync = 1

@@ -577,6 +577,7 @@ var rateLimitTokenPorMinuto = builder.Configuration.GetValue("ApiPublica:TokenPo
 // La entrega de archivos a la extensión: 30 peticiones al minuto son 15 documentos,
 // más de lo que una persona pone a mano en un formulario de una plataforma CAE.
 var rateLimitEntregaExtensionPorMinuto = builder.Configuration.GetValue("RateLimiting:Extension:LimitePorMinuto", 30);
+var rateLimitAgenteExtensionPorMinuto = builder.Configuration.GetValue("RateLimiting:Extension:AgentePorMinuto", 60);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -587,6 +588,9 @@ builder.Services.AddRateLimiter(options =>
         LimitadorApiPublica.ParticionToken(httpContext, rateLimitTokenPorMinuto));
     options.AddPolicy(LimitadorEntregaExtension.Politica, httpContext =>
         LimitadorEntregaExtension.ParticionPorUsuario(httpContext, rateLimitEntregaExtensionPorMinuto,
+            httpContext.RequestServices.GetRequiredService<IDataProtectionProvider>()));
+    options.AddPolicy(LimitadorAgenteExtension.Politica, httpContext =>
+        LimitadorAgenteExtension.ParticionPorUsuario(httpContext, rateLimitAgenteExtensionPorMinuto,
             httpContext.RequestServices.GetRequiredService<IDataProtectionProvider>()));
     // Inicios del alta autónoma: por IP, 5 por hora y 20 por día por defecto (ver LimitadorAlta). La política lleva su
     // propio rechazo, que impide que las páginas de estado reejecuten el 429 hacia /not-found.
@@ -1415,6 +1419,7 @@ using (var scope = app.Services.CreateScope())
         Fichas360DemoSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         PilotoOutboundSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         CoberturaPantallasSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
+        AgenteExtensionDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundVolumenSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
 
@@ -1466,6 +1471,12 @@ using (var scope = app.Services.CreateScope())
         // beneficiarios y un tercero fuera de ella, solo para su colección E2E —
         // inerte salvo DatosPrueba:GestorCaeCarteraMultiTenant, y lanza en Producción.
         await GestorCaeCarteraMultiTenantSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+
+        // Datos de la demostración local del agente de la extensión, encima de la rama anterior: inerte salvo
+        // DatosPrueba:AgenteExtension, y lanza fuera de Development.
+        await AgenteExtensionDemoSeeder.SeedAsync(dbContext,
+            scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
+            app.Configuration, app.Environment, logger);
 
         // Siembra del piloto del Servicio TALVEG Outbound: un Operador CAE externo de demostración
         // y seis Tenants propietarios con un estado objetivo declarado — inerte salvo
@@ -1762,6 +1773,8 @@ app.MapAcreditacionesPendientesEndpoints();
 app.MapTenantsBeneficiariosExtensionEndpoints();
 app.MapMarcarAcreditacionSubidaEndpoints();
 app.MapEntregaArchivoExtensionEndpoints();
+// El agente de la extensión, demostración local: 404 salvo con AgenteExtension:Activo en Development.
+app.MapAgenteExtensionEndpoints();
 // Inbound (demo P6): el archivo de un Documento del Tenant TEC desde la validación del Gestor CAE del Tenant TCE. Fuera del
 // grupo del Núcleo a propósito: es de Inbound y lo decide ObtenerArchivoParaValidarInboundQuery (ValidarInbound, cartera y
 // autorización de lectura del Tenant TEC).
