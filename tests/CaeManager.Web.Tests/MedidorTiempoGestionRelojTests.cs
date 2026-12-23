@@ -29,11 +29,12 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     private readonly RelojManual _reloj = new();
     private readonly MediatorFalso _mediador = new(SegundosPrevios);
     private readonly BunitJSModuleInterop _moduloReloj;
+    private readonly BunitJSModuleInterop _moduloEntorno;
 
     public MedidorTiempoGestionRelojTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        JSInterop.SetupModule("./js/medidor-tiempo.js");
+        _moduloEntorno = JSInterop.SetupModule("./js/medidor-tiempo.js");
         _moduloReloj = JSInterop.SetupModule(ModuloReloj);
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<TimeProvider>(_reloj);
@@ -65,6 +66,23 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     {
         var argumentos = _moduloReloj.Invocations["sincronizar"].Last().Arguments;
         return ((int)argumentos[1]!, (bool)argumentos[2]!, (int)argumentos[3]!);
+    }
+
+    /// <summary>
+    /// Al volver a abrir la Conversación, el medidor nuevo puede arrancar antes de que el anterior se retire: con la misma clave, el
+    /// «detener» del anterior dejaría al nuevo sin avisos de foco ni de inactividad.
+    /// </summary>
+    [Fact]
+    public async Task Retirar_un_medidor_no_detiene_el_de_otra_apertura_de_la_misma_conversacion()
+    {
+        var anterior = Montar();
+        Montar();
+
+        await anterior.InvokeAsync(async () => await anterior.Instance.DisposeAsync());
+
+        var iniciados = _moduloEntorno.Invocations["iniciar"].Select(i => (string)i.Arguments[0]!).ToList();
+        iniciados.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        _moduloEntorno.Invocations["detener"].Select(i => (string)i.Arguments[0]!).Should().Equal(iniciados[0]);
     }
 
     [Fact]

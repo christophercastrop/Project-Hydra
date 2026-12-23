@@ -42,7 +42,6 @@
 @using MediatR
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Localization
-@implements IDisposable
 @inject IMediator Mediator
 @inject IJSRuntime JS
 @inject ToastService ToastService
@@ -236,18 +235,16 @@ else if (_errorCarga is not null)
 
     private PanelRevisionAdjunto? _panelRevision;
     private DividirAdjuntoPdfModal? _division;
-    private bool _retirado;
-
-    public void Dispose() => _retirado = true;
 
     /// <summary>
-    /// Hay fechas, un motivo, una revisión en el visor o una división a medias que se pierden si la página cierra la Conversación.
+    /// Hay fechas, un motivo, una revisión en el visor o una división a medias que se pierden si la página cierra la Conversación. Vale
+    /// también tras retirarse el panel: es lo que se perdió con él.
     /// </summary>
-    public bool HayCambiosSinGuardar => !_retirado
-        && (_filas.Any(f => f.Pendiente && (f.Edicion.NoCaduca || !string.IsNullOrWhiteSpace(f.Edicion.FechaEmision)
-                                            || !string.IsNullOrWhiteSpace(f.Edicion.FechaVencimiento) || !string.IsNullOrWhiteSpace(f.Edicion.Motivo)))
-            || (_visorAbierto && _panelRevision?.HayCambiosSinGuardar == true)
-            || (_dividiendo is not null && _division?.HayCambiosSinGuardar() == true));
+    public bool HayCambiosSinGuardar =>
+        _filas.Any(f => f.Pendiente && (f.Edicion.NoCaduca || !string.IsNullOrWhiteSpace(f.Edicion.FechaEmision)
+                                        || !string.IsNullOrWhiteSpace(f.Edicion.FechaVencimiento) || !string.IsNullOrWhiteSpace(f.Edicion.Motivo)))
+        || (_visorAbierto && _panelRevision?.HayCambiosSinGuardar == true)
+        || (_dividiendo is not null && _division?.HayCambiosSinGuardar() == true);
 
     private sealed record GrupoUi(string Titulo, IReadOnlyList<FilaReparto> Filas, bool Plegable = false, bool Abierto = true, bool Conmuta = false);
 

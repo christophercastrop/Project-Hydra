@@ -18,6 +18,7 @@
 @inject IStringLocalizer<TextosNotaFijaContacto> Textos
 @inject IStringLocalizer<TextosNotasInternas> TextosNotas
 @inject ILogger<NotaFijaContacto> Logger
+@implements IDisposable
 
 @if (_nota is not null)
 {
@@ -125,6 +126,13 @@ else if (_errorCarga)
     /// clave y cada carga nueva suben el contador, y solo aplica su resultado la carga que aún es la última.
     /// </summary>
     private int _cargaVigente;
+
+    /// <summary>Sigue en pantalla. La página conserva la referencia después de retirarla, y lo que tuviera entonces ya no se puede perder.</summary>
+    public bool Montado { get; private set; }
+
+    protected override void OnInitialized() => Montado = true;
+
+    public void Dispose() => Montado = false;
 
     protected override async Task OnParametersSetAsync()
     {

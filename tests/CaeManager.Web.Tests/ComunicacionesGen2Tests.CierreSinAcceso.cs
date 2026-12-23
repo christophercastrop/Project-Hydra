@@ -391,17 +391,51 @@ public partial class ComunicacionesGen2Tests
         await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
         FijarCampoPrivado(cut, "_detalle", DetalleDe(b));
         FijarCampoPrivado(cut, "_cargandoDetalle", true);
+        // Sin pasar por su evento, que repinta la página y lo retira.
+        EscribirSinRepintar(editorDeA, "Solo para A");
         editorDeA.Montado.Should().BeTrue("control: su retirada sigue aplazada");
-
-        await EscribirNotaAsync(cut, "Solo para A");
-
-        editorDeA.TextoSinGuardar.Should().Be("Solo para A", "control: el editor de A recibió el texto");
-        CampoPrivado<string?>(cut, "_notaAntesDeLaCarga").Should().BeNull();
         ((bool)typeof(Bandeja).GetProperty("HayCambiosSinGuardar", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!)
             .Should().BeTrue("salir mientras el editor de A sigue con texto se pregunta");
+
+        await EscribirNotaAsync(cut, "Solo para A, y algo más");
+
+        editorDeA.TextoSinGuardar.Should().Be("Solo para A, y algo más", "control: el editor de A recibió el texto");
+        CampoPrivado<string?>(cut, "_notaAntesDeLaCarga").Should().BeNull();
         await RecargarElHiloAsync(cut);
         cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(b.Asunto));
         cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().BeEmpty();
+    }
+
+    private static void EscribirSinRepintar(ComposerNotaInterna editor, string texto) =>
+        typeof(ComposerNotaInterna).GetField("_texto", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(editor, texto);
+
+    /// <summary>
+    /// Se sale de A y se vuelve a A sin que Blazor llegue a pintar entre medias: el editor de la primera apertura sigue en pantalla y lo
+    /// que se escribe en él es de A. Pasa al editor nuevo, y si el antiguo llega a guardarlo deja de ser una nota a medias.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lo_que_se_escribe_en_el_editor_antiguo_tras_volver_a_la_misma_conversacion_pasa_al_nuevo(bool seGuarda)
+    {
+        var (escenario, a, _, _) = TresConversaciones();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        var antiguo = cut.FindComponent<ComposerNotaInterna>().Instance;
+        var alGuardarElAntiguo = antiguo.OnNotaCreada;
+        await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
+        EscribirSinRepintar(antiguo, "Escrita al volver");
+        antiguo.Montado.Should().BeTrue("control: su retirada sigue aplazada");
+
+        await RecargarElHiloAsync(cut);
+
+        cut.FindComponent<ComposerNotaInterna>().Instance.Should().NotBeSameAs(antiguo, "control: es otro editor");
+        cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("Escrita al volver");
+        if (!seGuarda) return;
+
+        await cut.InvokeAsync(() => alGuardarElAntiguo.InvokeAsync("Escrita al volver"));
+
+        cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().BeEmpty("la guardó el editor del que venía");
     }
 
     /// <summary>
@@ -518,15 +552,24 @@ public partial class ComunicacionesGen2Tests
         TextoDelAviso(cut).Should().Contain("cambios en el recordatorio y en el reparto de adjuntos");
     }
 
-    /// <summary>Lo que se cambia en un panel con la recarga ya empezada se anota en el pintado que lo retira.</summary>
-    [Fact]
-    public async Task El_reparto_cambiado_durante_una_recarga_que_falla_tambien_se_anuncia_perdido()
+    /// <summary>Lo que se cambia en un panel con la recarga ya empezada o ya fallida cuenta aunque un pintado lo haya retirado.</summary>
+    [Theory]
+    [InlineData("recargando")]
+    [InlineData("fallida")]
+    public async Task El_reparto_cambiado_durante_una_recarga_tambien_se_anuncia_perdido(string recarga)
     {
         var (cut, escenario, _, _) = await AbrirConTodosLosComponentesAsync();
-        CampoPrivado<bool>(cut, "_panelesAMediasAntesDeLaCarga").Should().BeFalse("control: al empezar no había nada a medias");
+        AvisaDePanelesAMedias(cut).Should().BeFalse("control: al empezar no había nada a medias");
         await cut.Find("input[aria-label='Fecha de emisión de seguro.pdf']").ChangeAsync(new ChangeEventArgs { Value = "2026-03-01" });
-        FijarCampoPrivado(cut, "_errorDetalle", true);
-        FijarCampoPrivado(cut, "_detalle", null);
+        if (recarga == "recargando")
+        {
+            FijarCampoPrivado(cut, "_cargandoDetalle", true);
+        }
+        else
+        {
+            FijarCampoPrivado(cut, "_errorDetalle", true);
+            FijarCampoPrivado(cut, "_detalle", null);
+        }
         cut.Render();
         cut.FindComponents<RepartoAdjuntosPanel>().Should().BeEmpty("control: el hilo se ha retirado");
 
@@ -537,6 +580,58 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForAssertion(() => TextoDelAviso(cut).Should().Contain("cambios en el recordatorio y en el reparto de adjuntos"));
     }
 
+    private static bool AvisaDePanelesAMedias(IRenderedComponent<Bandeja> cut) =>
+        (bool)typeof(Bandeja).GetProperty("HayPanelesAMedias", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
+
+    /// <summary>El recordatorio cambiado se aprueba, una recarga fallida retira el panel y el envío acaba bien: no se ha perdido nada.</summary>
+    [Fact]
+    public async Task Un_recordatorio_que_acaba_de_enviarse_con_su_panel_ya_retirado_no_se_anuncia_perdido()
+    {
+        var (cut, escenario, _, _) = await AbrirConTodosLosComponentesAsync();
+        var antes = escenario.Interceptar;
+        var envio = Retenida();
+        escenario.Interceptar = p =>
+            p is CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion.AprobarRecordatorioConversacionCommand ? envio.Task : antes(p);
+        await cut.FindComponent<RecordatorioPropuesto>().FindAll("button").Single(b => b.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
+        await cut.FindComponent<RecordatorioPropuesto>().Find("textarea").InputAsync(new ChangeEventArgs { Value = "Le recuerdo lo pendiente." });
+        var aprobado = cut.FindComponent<RecordatorioPropuesto>().FindAll(".drawer-pie button")
+            .Single(b => b.TextContent.Trim() == "Aprobar y enviar").ClickAsync(new MouseEventArgs());
+        FijarCampoPrivado(cut, "_errorDetalle", true);
+        FijarCampoPrivado(cut, "_detalle", null);
+        cut.Render();
+        cut.FindComponents<RecordatorioPropuesto>().Should().BeEmpty("control: el hilo se ha retirado");
+        AvisaDePanelesAMedias(cut).Should().BeTrue("control: aún no se sabe si ha salido");
+
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : antes(p);
+        await cut.InvokeAsync(() => envio.SetResult(Result.Exito()));
+        await aprobado;
+
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
+        TextoDelAviso(cut).Should().NotContain("cambios en el recordatorio");
+    }
+
+    /// <summary>La página conserva la referencia de la nota fija ya retirada: su texto no puede seguir preguntando al salir.</summary>
+    [Fact]
+    public async Task La_nota_fija_ya_retirada_no_pregunta_al_salir()
+    {
+        var (cut, _, _, _) = await AbrirConTodosLosComponentesAsync();
+        await Boton(cut, ".nota-fija button", "Editar").ClickAsync(new MouseEventArgs());
+        await cut.Find(".nota-fija-area").InputAsync(new ChangeEventArgs { Value = "Llamar por la tarde." });
+        var notaFija = cut.FindComponent<NotaFijaContacto>().Instance;
+        PreguntaPorRespuestaONota(cut).Should().BeTrue("control: montada y con texto");
+        FijarCampoPrivado(cut, "_errorDetalle", true);
+        FijarCampoPrivado(cut, "_detalle", null);
+
+        cut.Render();
+
+        cut.FindComponents<NotaFijaContacto>().Should().BeEmpty("control: se ha retirado");
+        notaFija.TieneTextoSinGuardar.Should().BeTrue("control: conserva el texto de cuando se retiró");
+        PreguntaPorRespuestaONota(cut).Should().BeFalse();
+    }
+
+    private static bool PreguntaPorRespuestaONota(IRenderedComponent<Bandeja> cut) =>
+        (bool)typeof(Bandeja).GetProperty("HayRespuestaONotaAMedias", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
+
     /// <summary>
     /// Tras un cierre la página suelta sus referencias. Si la siguiente apertura se pinta sin un pintado intermedio, los componentes
     /// tienen que ser nuevos: reutilizados, Blazor no volvería a asignarlas y la página no sabría de sus cambios.
@@ -546,7 +641,7 @@ public partial class ComunicacionesGen2Tests
     {
         var (cut, _, _, _) = await AbrirConTodosLosComponentesAsync();
         var repartoAnterior = cut.FindComponent<RepartoAdjuntosPanel>().Instance;
-        foreach (var referencia in new[] { "_reparto", "_recordatorio", "_composerNota", "_notaFija", "_panelSugerencia" })
+        foreach (var referencia in new[] { "_reparto", "_recordatorio", "_composerNota", "_notaFija", "_panelSugerencia", "_medidorTiempo" })
             FijarCampoPrivado(cut, referencia, null);
         await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
         cut.FindComponent<RepartoAdjuntosPanel>().Instance.Should().BeSameAs(repartoAnterior, "control: aún no se ha vuelto a pintar");
@@ -557,6 +652,8 @@ public partial class ComunicacionesGen2Tests
         CampoPrivado<object?>(cut, "_recordatorio").Should().BeSameAs(cut.FindComponent<RecordatorioPropuesto>().Instance);
         CampoPrivado<object?>(cut, "_composerNota").Should().BeSameAs(cut.FindComponent<ComposerNotaInterna>().Instance);
         CampoPrivado<object?>(cut, "_panelSugerencia").Should().BeSameAs(cut.FindComponent<RespuestaSugeridaPanel>().Instance);
+        CampoPrivado<object?>(cut, "_notaFija").Should().BeSameAs(cut.FindComponent<NotaFijaContacto>().Instance);
+        CampoPrivado<object?>(cut, "_medidorTiempo").Should().BeSameAs(cut.FindComponent<MedidorTiempoGestion>().Instance);
     }
 
     [Fact]

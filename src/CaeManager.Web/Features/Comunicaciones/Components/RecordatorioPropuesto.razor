@@ -90,9 +90,12 @@
     /// </summary>
     [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
-    /// <summary>El recordatorio está abierto y la persona ha cambiado su texto: se pierde si la página cierra la Conversación.</summary>
+    /// <summary>
+    /// El recordatorio está abierto y la persona ha cambiado su texto: se pierde si la página cierra la Conversación. Vale también tras
+    /// retirarse: es lo que se perdió, salvo que un envío en curso acabara bien después.
+    /// </summary>
     public bool HayCambiosSinGuardar =>
-        !_desechado && _abierto && _propuesta is not null && !string.Equals(_borrador, _borradorInicial, StringComparison.Ordinal);
+        _abierto && _propuesta is not null && !string.Equals(_borrador, _borradorInicial, StringComparison.Ordinal);
 
     private RecordatorioPropuestoDto? _propuesta;
     private string _borrador = string.Empty;

@@ -445,7 +445,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         ++_aperturaVigente;
         _cierreSinAcceso = null;
         _notaAntesDeLaCarga = null;
-        _panelesAMediasAntesDeLaCarga = false;
+        _aperturaDeLaNotaHeredada = null;
         _respuestaConContenidoAutomatico = false;
         _hiloPintadoEnEstaApertura = false;
         // Los de la apertura anterior pueden seguir en pantalla un momento, pero lo suyo no cuenta en esta.
@@ -1221,22 +1221,29 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private string? _notaAntesDeLaCarga;
 
     /// <summary>
-    /// El editor de la nota interna, si es el de la apertura y la Conversación actuales. Blazor Server puede aplazar el pintado que
-    /// retira el de la anterior, y mientras tanto sigue recibiendo lo que se escribe. Lo dice el propio editor y no <c>_detalle</c>, que
-    /// ya puede ser el de otra Conversación o haberse retirado. Todo lo que lee o guarda el texto de la nota pasa por aquí.
+    /// El editor de la nota interna, si es de la Conversación actual. Blazor Server puede aplazar el pintado que retira el de la
+    /// anterior, y mientras tanto sigue recibiendo lo que se escribe. Lo dice el propio editor y no <c>_detalle</c>, que ya puede ser el
+    /// de otra Conversación o haberse retirado. Puede ser de una apertura anterior de la misma: al salir de ella se guardó o descartó lo
+    /// que tenía, así que lo que haya ahora se ha escrito después. Todo lo que lee o guarda el texto de la nota pasa por aquí.
     /// </summary>
     private ComposerNotaInterna? EditorDeNotaVigente =>
-        _composerNota is { Montado: true } nota && nota.Apertura == _aperturaVigente && nota.ConversacionId == _conversacionSeleccionadaId
-            ? nota
-            : null;
+        _composerNota is { Montado: true } nota && nota.ConversacionId == _conversacionSeleccionadaId ? nota : null;
+
+    /// <summary>
+    /// La apertura anterior de la misma Conversación en cuyo editor se escribió lo que ahora tiene esta: si ese editor llegó a guardarlo,
+    /// su aviso retira también lo heredado (<see cref="NotaCreadaAsync"/>).
+    /// </summary>
+    private int? _aperturaDeLaNotaHeredada;
 
     private void GuardarNotaAntesDeDesmontar()
     {
-        if (EditorDeNotaVigente is { } nota)
-            _notaAntesDeLaCarga = nota.TieneTextoSinGuardar ? nota.TextoSinGuardar : null;
+        if (EditorDeNotaVigente is not { } nota) return;
+
+        _notaAntesDeLaCarga = nota.TieneTextoSinGuardar ? nota.TextoSinGuardar : null;
+        if (_notaAntesDeLaCarga is not null && nota.Apertura != _aperturaVigente) _aperturaDeLaNotaHeredada = nota.Apertura;
     }
 
-    // La copia es siempre de la apertura actual (CambiarApertura la vacía); el editor que la pide tiene que ser de su Conversación.
+    // La copia es siempre de la Conversación actual (CambiarApertura la vacía); el editor que la pide tiene que ser de ella.
     private string? TomarNotaPendiente()
     {
         if (!DetalleEsDeLaSeleccion) return null;
@@ -1256,17 +1263,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private void AnotarHiloPintado() => _hiloPintadoEnEstaApertura |= DetalleEsDeLaSeleccion;
 
     // El recordatorio y el reparto de adjuntos, por lo que tengan a medias: si la conversación se cierra, el aviso dice que se pierde.
+    // Blazor conserva la referencia al retirarlos y solo la cambia al montar otros: retirados por una recarga, siguen diciendo lo que
+    // se perdió con ellos, también si una operación suya acaba después.
     private RecordatorioPropuesto? _recordatorio;
     private RepartoAdjuntosPanel? _reparto;
-    private bool _panelesAMediasAntesDeLaCarga;
 
     private bool HayPanelesAMedias => _recordatorio?.HayCambiosSinGuardar == true || _reparto?.HayCambiosSinGuardar == true;
-
-    /// <summary>
-    /// Lo llaman las ramas que pintan la página sin el hilo: en ese pintado los paneles siguen montados, así que recoge también lo que
-    /// se cambió con la carga ya empezada o ya fallida.
-    /// </summary>
-    private void AnotarPanelesQueSeRetiran() => _panelesAMediasAntesDeLaCarga |= HayPanelesAMedias;
 
     /// <summary>
     /// Las conversaciones cerradas por falta de acceso y la última carga de la lista pedida hasta entonces: esa y las anteriores
@@ -1317,7 +1319,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             ConDescartes = _adjuntosPendientes.Any(a => enVuelo?.Adjuntos.Any(e => ReferenceEquals(e, a)) != true)
                            || (!direccionEnVuelo && !string.IsNullOrWhiteSpace(_emailFallback))
                            || NotaFijaAMedias || HayCambiosActualizarDocumento || HayCambiosPrioridad
-                           || HayPanelesAMedias || _panelesAMediasAntesDeLaCarga,
+                           || HayPanelesAMedias,
         };
         _enfocarAvisoSinAcceso = !_redactarVisible
             && (enfocarAviso || _notaFija?.EnEdicion == true || _modalActualizarDocumentoVisible || _drawerPrioridadVisible);
@@ -1448,13 +1450,21 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         return EventCallback.Factory.Create<RechazoDeAcceso>(this, rechazo => AtenderRechazoDelHiloAsync(apertura, rechazo));
     }
 
+    /// <summary>
+    /// Una página retirada no se repinta: retirarla sube la apertura, que es la clave de los componentes del hilo, y pintarla otra vez
+    /// los montaría de nuevo con sus lecturas.
+    /// </summary>
+    protected override bool ShouldRender() => !_ciclo.IsCancellationRequested;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         await base.OnAfterRenderAsync(firstRender);
 
         // Una carga que al final no llegó a desmontar el editor: la nota es la de él. Este aviso puede ser el de un pintado anterior
         // (Blazor Server los aplaza): si el hilo ya no se puede mostrar, el editor está a punto de irse y la copia es la que vale.
-        if (!_cargandoDetalle && !HiloRetiradoPorError && EditorDeNotaVigente is not null) _notaAntesDeLaCarga = null;
+        // Y si el editor es de una apertura anterior, la copia es para el que lo va a sustituir.
+        if (!_cargandoDetalle && !HiloRetiradoPorError && EditorDeNotaVigente is { } editor && editor.Apertura == _aperturaVigente)
+            _notaAntesDeLaCarga = null;
 
         if (!_enfocarAvisoSinAcceso) return;
 
@@ -2267,14 +2277,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// <summary>
     /// Una nota se ha guardado en la apertura en que se pintó su editor. Ese editor puede haberse desmontado mientras: la copia que la
     /// página guardaba de su texto, o la que recogió el editor nuevo, ya no es una nota a medias. Con otra apertura no se toca lo que se
-    /// esté escribiendo; si es de la misma Conversación (se salió y se volvió a ella), solo se recargan las notas para que se vea.
+    /// esté escribiendo, salvo que se heredara de ella; si es de la misma Conversación (se salió y se volvió a ella), se recargan las
+    /// notas para que se vea.
     /// </summary>
     private async Task NotaCreadaAsync(int apertura, Guid? conversacionId, string texto)
     {
         if (_cierreSinAcceso is { } cierre && cierre.Apertura == apertura) cierre.NotaGuardada(texto);
         if (_ciclo.IsCancellationRequested || conversacionId is null || conversacionId != _conversacionSeleccionadaId) return;
 
-        if (apertura == _aperturaVigente)
+        if (apertura == _aperturaVigente || apertura == _aperturaDeLaNotaHeredada)
         {
             if (string.Equals(_notaAntesDeLaCarga, texto, StringComparison.Ordinal)) _notaAntesDeLaCarga = null;
             EditorDeNotaVigente?.RetirarSiEs(texto);
@@ -2338,9 +2349,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (_ciclo.IsCancellationRequested || _conversacionSeleccionadaId is not { } id) return;
 
         var carga = ++_cargaDetalleVigente;
-        // Antes de pintar «Cargando», que desmonta el editor de la nota y los paneles del hilo.
+        // Antes de pintar «Cargando», que desmonta el editor de la nota.
         GuardarNotaAntesDeDesmontar();
-        _panelesAMediasAntesDeLaCarga |= HayPanelesAMedias;
         _cargandoDetalle = true;
         _relecturaEnSitio = enSitio;
         _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2488,7 +2498,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             {
                 _cargandoDetalle = false;
                 // La nota la recoge su editor al volver a pintarse el hilo (TomarNotaPendiente). Tras un fallo se conserva para el reintento.
-                if (!_errorDetalle) _panelesAMediasAntesDeLaCarga = false;
                 TerminarRecargaDetalle();
                 StateHasChanged();
             }
@@ -3862,7 +3871,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private void AlCambiarNotaInterna()
     {
         // El editor puede seguir en pantalla un momento más con el pintado que lo retira aplazado: la copia sigue a lo que se escribe.
-        if (_cargandoDetalle || HiloRetiradoPorError) GuardarNotaAntesDeDesmontar();
+        if (_cargandoDetalle || HiloRetiradoPorError || EditorDeNotaVigente?.Apertura != _aperturaVigente) GuardarNotaAntesDeDesmontar();
     }
 
     /// <summary>
@@ -3871,10 +3880,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private void AlCambiarNotaFija()
     {
-        if (!HiloRetiradoPorError || !DetalleEsDeLaSeleccion) return;
-
-        GuardarNotaAntesDeDesmontar();
-        _panelesAMediasAntesDeLaCarga |= HayPanelesAMedias;
+        if (HiloRetiradoPorError && DetalleEsDeLaSeleccion) GuardarNotaAntesDeDesmontar();
     }
 
     /// <summary>
@@ -3900,11 +3906,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _drawerPrioridadVisible && _borradorPrioridad is not null && _instantaneaPrioridad.Difiere(ValoresPrioridad());
 
     // El composer solo se pinta con una conversación abierta en la vista «Clientes». Si una recarga falla y retira el hilo, lo escrito
-    // sigue en memoria para el reintento, y abandonarlo también se pregunta. De las dos notas cuenta cualquier editor que siga montado,
+    // sigue en memoria para el reintento, y abandonarlo también se pregunta. De las dos notas cuenta el editor que siga montado,
     // también el de la conversación anterior: lo escrito en él no pasa a la nueva, pero no se pierde sin preguntar.
     private bool HayRespuestaONotaAMedias =>
         _vista == "clientes"
-        && (_composerNota is { Montado: true, TieneTextoSinGuardar: true } || _notaFija?.TieneTextoSinGuardar == true
+        && (_composerNota is { Montado: true, TieneTextoSinGuardar: true } || _notaFija is { Montado: true, TieneTextoSinGuardar: true }
             || ((_detalle is not null || _hiloPintadoEnEstaApertura)
                 && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
                     || !string.IsNullOrWhiteSpace(_emailFallback)

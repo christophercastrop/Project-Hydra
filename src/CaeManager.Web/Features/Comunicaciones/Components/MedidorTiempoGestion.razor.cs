@@ -174,7 +174,11 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         }
     }
 
-    private string ClaveJs => $"medidor-{_conversacionMedida}";
+    /// <summary>
+    /// De cada instancia y no de la Conversación: al volver a abrirla, el medidor nuevo puede arrancar antes de que el anterior termine
+    /// de retirarse, y su «detener» pararía el que acaba de empezar.
+    /// </summary>
+    private string ClaveJs { get; } = $"medidor-{Guid.NewGuid():N}";
 
     private Task ArrancarTramoAsync()
     {

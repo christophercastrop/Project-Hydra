@@ -502,13 +502,11 @@
             }
             else if (_cargandoDetalle && !_relecturaEnSitio)
             {
-                AnotarPanelesQueSeRetiran();
                 <EstadoCargando Filas="4" />
                 <p class="bandeja-cargando-texto" role="status">@TextosLista["Cargando"]</p>
             }
             else if (HiloRetiradoPorError)
             {
-                AnotarPanelesQueSeRetiran();
                 @* Error al abrir una conversación (maqueta, E14): estado propio con «Reintentar». Sin él, el panel
                    mostraba el hilo de la conversación abierta antes bajo la selección nueva. Un detalle conservado sin contexto
                    (la nota fija en edición, revisión Codex r3 de la #2167, MEDIO 1) solo dura mientras se edita: al terminar la
