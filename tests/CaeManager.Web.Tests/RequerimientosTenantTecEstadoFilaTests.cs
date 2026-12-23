@@ -201,8 +201,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     [Fact]
     public void Pulsar_Subir_no_abre_ademas_el_detalle()
     {
-        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia)
-            with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
+        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia) with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
         var cut = Pantalla(fila);
 
         // La fila no lleva manejador de Blazor: el clic de fila lo pone atajos-lista.js, que ignora los botones.
