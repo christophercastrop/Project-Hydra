@@ -18,7 +18,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosComunes> Comunes
 
-<MenuAcciones Etiqueta="@TextoDisparador" Pastilla="true" Activa="@(Vigente is not null)" Keytip="A">
+<MenuAcciones Etiqueta="@TextoDisparador" Pastilla="true" Activa="@(Vigente is not null)" Keytip="A" KeytipNombre="@Comunes["AgruparNombre"]">
     <ItemMenuAccion Marcado="@(Vigente is null)" OnClick="() => ElegirAsync(null)">@Comunes["AgruparSin"]</ItemMenuAccion>
     @foreach (var opcion in Opciones)
     {

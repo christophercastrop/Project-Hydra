@@ -444,6 +444,10 @@
   <data name="ContraerTodo" xml:space="preserve">
     <value>Contraer todo</value>
   </data>
+  <data name="AgruparNombre" xml:space="preserve">
+    <value>Agrupar</value>
+    <comment>Nombre estable del desplegable «Agrupar», sin la agrupación vigente (atajos de teclado).</comment>
+  </data>
   <data name="AgruparRotulo" xml:space="preserve">
     <value>Agrupar: {0}</value>
     <comment>Pastilla del desplegable «Agrupar» de un listado con una agrupación aplicada; {0} es el campo («Cliente»).</comment>

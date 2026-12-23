@@ -411,7 +411,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         await cut.Find("input[data-filtro-pantalla]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "Persona 22" });
         cut.FindComponent<BarraFiltros>().Instance.Should().BeSameAs(barra);
         cut.FindAll("tr[data-documento]").Should().ContainSingle().Which.TextContent.Should().Contain("Persona 22");
-        cut.Find(".menu-acciones-disparador").Click();
+        cut.Find("[data-keytip-nombre='Agrupar']").Click();
         cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
         var franja = cut.FindComponent<FranjaEstado>().Instance;
         var tramoSinFilas = franja.Recuentos!.First(par => par.Value == 0).Key;
@@ -1024,7 +1024,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should()
             .Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027").And.NotContain("01/03/2026");
 
-        cut.Find(".menu-acciones-disparador").Click();
+        cut.Find("[data-keytip-nombre='Agrupar']").Click();
         cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
         var titular = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-titular");
         titular.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);

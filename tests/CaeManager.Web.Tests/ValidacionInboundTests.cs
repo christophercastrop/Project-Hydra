@@ -142,7 +142,7 @@ public class ValidacionInboundTests : BunitContext
 
     private static async Task ElegirAgrupacion(IRenderedComponent<DocumentosPorValidar> cut, string opcion)
     {
-        await cut.Find(".menu-acciones-disparador").ClickAsync(new());
+        await cut.Find("[data-keytip-nombre='Agrupar']").ClickAsync(new());
         await cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == opcion).ClickAsync(new());
     }
 
@@ -799,6 +799,17 @@ public class ValidacionInboundTests : BunitContext
         // El aviso espera a cancelar su cuenta atrás antes de llamar al servicio: la recarga llega de forma asíncrona.
         cut.WaitForAssertion(() => cut.FindAll(".blv").Should().BeEmpty("la marca de una fila que ya no es elegible no sobrevive a la recarga"));
         _servicio.Llamadas.Should().Contain("deshacer lote");
+    }
+
+    [Fact]
+    public void El_desplegable_Agrupar_declara_su_nombre_estable_y_su_letra()
+    {
+        var cut = Render<DocumentosPorValidar>();
+
+        // Las E2E lo localizan por este atributo dentro de la barra de filtros: su rótulo cambia con la agrupación vigente.
+        var agrupar = cut.Find(".barra-filtros-pastillas [data-keytip-nombre='Agrupar']");
+        agrupar.GetAttribute("data-keytip").Should().Be("A");
+        agrupar.TextContent.Trim().Should().StartWith("Agrupar: ");
     }
 
     [Fact]
