@@ -63,16 +63,28 @@ internal sealed class ArnesPilotoOutbound : IAsyncDisposable
 
     internal sealed class ContadorSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
-        private readonly AsyncLocal<System.Runtime.CompilerServices.StrongBox<int>?> _actual = new();
+        private const int LargoMaximo = 160;
+
+        private readonly AsyncLocal<System.Collections.Concurrent.ConcurrentQueue<string>?> _actual = new();
 
         public async Task<(T Resultado, int Sentencias)> ContarAsync<T>(Func<Task<T>> lectura)
         {
-            var caja = new System.Runtime.CompilerServices.StrongBox<int>();
-            _actual.Value = caja;
+            var (resultado, sentencias) = await ListarAsync(lectura);
+            return (resultado, sentencias.Count);
+        }
+
+        /// <summary>
+        /// Lo mismo que <see cref="ContarAsync{T}"/>, con la lista de las sentencias en el orden en que se emiten: la primera línea
+        /// recortada y la primera tabla que lee. Nunca los valores de los parámetros.
+        /// </summary>
+        public async Task<(T Resultado, IReadOnlyList<string> Sentencias)> ListarAsync<T>(Func<Task<T>> lectura)
+        {
+            var emitidas = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            _actual.Value = emitidas;
             try
             {
                 var resultado = await lectura();
-                return (resultado, caja.Value);
+                return (resultado, [.. emitidas]);
             }
             finally
             {
@@ -80,41 +92,49 @@ internal sealed class ArnesPilotoOutbound : IAsyncDisposable
             }
         }
 
-        private void Sumar()
+        private void Anotar(System.Data.Common.DbCommand comando)
         {
-            if (_actual.Value is { } caja)
-                Interlocked.Increment(ref caja.Value);
+            if (_actual.Value is { } emitidas)
+                emitidas.Enqueue(Resumir(comando.CommandText));
+        }
+
+        private static string Resumir(string sql)
+        {
+            var linea = sql.TrimStart().Split('\n', 2)[0].TrimEnd();
+            var tabla = System.Text.RegularExpressions.Regex.Match(sql, "\\bFROM\\s+(\"\\w+\")").Groups[1].Value;
+            var recortada = linea.Length <= LargoMaximo ? linea : linea[..LargoMaximo] + "…";
+            return tabla.Length == 0 ? recortada : $"[{tabla}] {recortada}";
         }
 
         public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> ReaderExecuting(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result)
-        { Sumar(); return result; }
+        { Anotar(command); return result; }
 
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
-        { Sumar(); return ValueTask.FromResult(result); }
+        { Anotar(command); return ValueTask.FromResult(result); }
 
         public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> ScalarExecuting(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> result)
-        { Sumar(); return result; }
+        { Anotar(command); return result; }
 
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object>> ScalarExecutingAsync(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> result, CancellationToken cancellationToken = default)
-        { Sumar(); return ValueTask.FromResult(result); }
+        { Anotar(command); return ValueTask.FromResult(result); }
 
         public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> NonQueryExecuting(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result)
-        { Sumar(); return result; }
+        { Anotar(command); return result; }
 
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        { Sumar(); return ValueTask.FromResult(result); }
+        { Anotar(command); return ValueTask.FromResult(result); }
     }
 
     public static async Task<ArnesPilotoOutbound> CrearAsync()

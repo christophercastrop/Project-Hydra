@@ -22,14 +22,21 @@ public record RecordatorioPropuestoDto(Guid PropuestaId, DateTime EsperaDesdeUtc
 /// de fondo todavía no la haya descartado, ni la de un hilo en el que no hay a quién responder: el Gestor CAE nunca ve un
 /// recordatorio que ya no toca o que no podría enviar.
 /// Mismo alcance que el propio hilo (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>); fuera de
-/// alcance devuelve <c>null</c>, igual que sin propuesta, para no delatar si la hay.
+/// alcance devuelve <c>null</c>, igual que sin propuesta, para no delatar si la hay. El alcance, la propuesta y el
+/// destinatario se leen en la misma instantánea (<see cref="LecturaConVisibilidad"/>): el destinatario nunca es el remitente
+/// de un correo que entró cuando el hilo ya no estaba en la Asignación de Cartera de quien lee.
 /// </summary>
 public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
     IComunicacionesQueryContext comunicacionesContext,
-    IAlcanceDatosService alcanceDatos)
+    IAlcanceDatosService alcanceDatos,
+    LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerRecordatorioPropuestoConversacionQuery, RecordatorioPropuestoDto?>
 {
-    public async Task<RecordatorioPropuestoDto?> Handle(
+    public Task<RecordatorioPropuestoDto?> Handle(
+        ObtenerRecordatorioPropuestoConversacionQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
+
+    private async Task<RecordatorioPropuestoDto?> LeerAsync(
         ObtenerRecordatorioPropuestoConversacionQuery request, CancellationToken cancellationToken)
     {
         var conversacion = await comunicacionesContext.Conversaciones

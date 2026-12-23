@@ -118,7 +118,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         var memo = new Memoria(() => _pasos.Add(("descarte de la memo", _comunicaciones.DentroDeInstantanea)));
         var pieza = new LecturaConVisibilidad(
             _comunicaciones, new Memoria(() => _pasos.Add(("descarte del alcance", _comunicaciones.DentroDeInstantanea))),
-            otraMemo is null ? [memo] : [memo, otraMemo], _sesion, _sesion);
+            otraMemo is null ? [memo] : [memo, otraMemo], _sesion, _sesion, MemoriasDePrueba.Crear());
 
         return new ObtenerComoSeEntraEnCentroQueryHandler(mediador, _centros, _visitas, _comunicaciones, alcance, pieza)
             .Handle(new(centroId), CancellationToken.None);

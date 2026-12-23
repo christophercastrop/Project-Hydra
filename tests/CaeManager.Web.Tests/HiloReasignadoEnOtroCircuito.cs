@@ -86,7 +86,8 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
     protected IAlcanceDatosService Cartera =>
         Doble.De<IAlcanceDatosService>((IReadOnlyList<Guid>)new[] { _clienteEmpresarialEnCartera });
 
-    protected T Crear<T>(CaeManagerDbContext circuito) where T : class
+    /// <param name="propios">Dependencias de la prueba que sustituyen a las registradas aquí en el constructor de <typeparamref name="T"/>.</param>
+    protected T Crear<T>(CaeManagerDbContext circuito, params object[] propios) where T : class
     {
         var servicios = new ServiceCollection();
         servicios.AddSingleton<IComunicacionesQueryContext>(circuito);
@@ -98,8 +99,10 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         servicios.AddSingleton(Doble.De<IPoliticaNotaInterna>());
         servicios.AddSingleton<ISesionPrivilegiadaActual, SinSesionPrivilegiada>();
         servicios.AddSingleton<ICoordenadaSesionPrivilegiada, SinSesionPrivilegiada>();
+        servicios.AddSingleton(new MemoriasDeAutorizacion(
+            new SinMemoria(), [], Doble.De<ICurrentUserService>(PapelActivo.SinPapel), Doble.De<ICriterioDeOutbound>(false)));
         servicios.AddSingleton<LecturaConVisibilidad>();
-        return ActivatorUtilities.CreateInstance<T>(servicios.BuildServiceProvider());
+        return ActivatorUtilities.CreateInstance<T>(servicios.BuildServiceProvider(), propios);
     }
 
     protected async Task<CaeManagerDbContext> CircuitoConElHiloAbiertoAsync()

@@ -109,7 +109,7 @@ public class RepartoAdjuntosLecturaVegaTests
     private Task<IReadOnlyList<AdjuntoRepartoDto>> Leer(AlcanceDatosServiceFalso? alcance = null, bool sesionPrivilegiada = false) =>
         new ObtenerRepartoAdjuntosQueryHandler(
             _contexto, alcance ?? new AlcanceDatosServiceFalso(), new PoliticaNotaInternaFalsa(true), new DocumentosQueryContextFalso(),
-            new ProyectosQueryContextFalso(), new SesionFalsa(sesionPrivilegiada))
+            new ProyectosQueryContextFalso(), new SesionFalsa(sesionPrivilegiada), Common.LecturaConVisibilidadPruebas.Sobre(_contexto))
             .Handle(new ObtenerRepartoAdjuntosQuery(_conversacion.Id), CancellationToken.None);
 
     [Fact]

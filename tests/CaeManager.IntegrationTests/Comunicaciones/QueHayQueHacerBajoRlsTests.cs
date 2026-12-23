@@ -4,10 +4,16 @@ using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
+using CaeManager.Application.Comunicaciones.AlertasCriticas;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerIntencionConversacion;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerNotasInternasConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Gestiones.Queries.ObtenerGestiones;
 using CaeManager.Application.Plataforma;
@@ -21,6 +27,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
@@ -32,6 +39,7 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using Microsoft.Extensions.Options;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
@@ -58,6 +66,10 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 /// abrir la instantánea puede aparecer en la lista. Y otras escriben antes de preguntar, sobre un contexto que ya había
 /// memoizado o rastreado el estado anterior: ahí decide lo que hay en la base. Las de <see cref="LecturaConVisibilidad"/>
 /// comprueban además que lo memoizado dentro de la instantánea no queda para la consulta siguiente del mismo ámbito.
+///
+/// Las demás consultas que devuelven texto de una conversación (el detalle, el reparto de adjuntos, las notas internas, el
+/// recordatorio propuesto, la alerta crítica, la bandeja y el buzón personal) se miden aquí con la misma carrera, porque usan la
+/// misma pieza y el mismo arnés.
 /// </summary>
 public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 {
@@ -184,6 +196,281 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_detalle_de_un_hilo_en_triaje_reasignado_a_mitad_de_lectura_no_trae_el_correo_que_entra_despues()
+    {
+        var hilo = await SembrarHiloEnTriajeAsync();
+        var carrera = ReasignarYEscribirAlLeer("FROM \"Mensajes\"", hilo.ConversacionId);
+        await using var runtime = ContextoRuntime(carrera);
+        var emisor = new EmisorSobrePostgres(runtime, ConTriaje(), null);
+
+        var detalle = await emisor.Send(new ObtenerConversacionPorIdQuery(hilo.ConversacionId));
+
+        carrera.Ejecutado.Should().BeTrue("control: la reasignación ocurre entre la autorización y la lectura de los mensajes");
+        var mensaje = detalle!.Mensajes.Should().ContainSingle("el correo posterior a la reasignación no se devuelve").Subject;
+        mensaje.Id.Should().Be(hilo.MensajeId);
+        mensaje.Adjuntos.Should().ContainSingle().Which.NombreArchivo.Should().Be("anterior.pdf");
+        carrera.Transacciones.Should().ContainSingle("el detalle entero se lee en la misma transacción").Which.Should().NotBeNull();
+        (await emisor.Send(new ObtenerConversacionPorIdQuery(hilo.ConversacionId)))
+            .Should().BeNull("control: fuera de la instantánea el hilo ya no está en la Asignación de Cartera");
+    }
+
+    [Fact]
+    public async Task El_reparto_de_un_hilo_en_triaje_reasignado_a_mitad_de_lectura_no_trae_el_adjunto_que_entra_despues()
+    {
+        var hilo = await SembrarHiloEnTriajeAsync();
+        var carrera = ReasignarYEscribirAlLeer("FROM \"AdjuntosMensaje\"", hilo.ConversacionId);
+        await using var runtime = ContextoRuntime(carrera);
+        Task<IReadOnlyList<AdjuntoRepartoDto>> LeerAsync() => new ObtenerRepartoAdjuntosQueryHandler(
+                runtime, ConTriaje(), PoliticaNotaInternaPruebas.Con("GestorCae"), runtime, runtime,
+                new SesionPrivilegiadaAusente(), LecturaConVisibilidadPruebas.Sobre(runtime))
+            .Handle(new ObtenerRepartoAdjuntosQuery(hilo.ConversacionId), CancellationToken.None);
+
+        var reparto = await LeerAsync();
+
+        carrera.Ejecutado.Should().BeTrue("control: la reasignación ocurre entre la autorización y la lectura de los adjuntos");
+        reparto.Should().ContainSingle().Which.NombreArchivo.Should().Be("anterior.pdf");
+        carrera.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
+        (await LeerAsync()).Should().BeEmpty("control: fuera de la instantánea el hilo ya no está en la Asignación de Cartera");
+    }
+
+    [Fact]
+    public async Task Las_notas_de_un_hilo_en_triaje_reasignado_a_mitad_de_lectura_no_traen_la_que_se_escribe_despues()
+    {
+        var hilo = await SembrarHiloEnTriajeAsync();
+        var carrera = ReasignarYEscribirAlLeer("FROM \"NotasInternasConversacion\"", hilo.ConversacionId);
+        await using var runtime = ContextoRuntime(carrera);
+        Task<IReadOnlyList<NotaInternaDetalleDto>> LeerAsync() => new ObtenerNotasInternasConversacionQueryHandler(
+                runtime, ConTriaje(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae", tenantOrigenId: _tenantSesion),
+                new SesionPrivilegiadaAusente(), LecturaConVisibilidadPruebas.Sobre(runtime))
+            .Handle(new ObtenerNotasInternasConversacionQuery(hilo.ConversacionId), CancellationToken.None);
+
+        var notas = await LeerAsync();
+
+        carrera.Ejecutado.Should().BeTrue("control: la reasignación ocurre entre la autorización y la lectura de las notas");
+        notas.Should().ContainSingle().Which.Texto.Should().Be("Nota anterior");
+        carrera.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
+        (await LeerAsync()).Should().BeEmpty("control: fuera de la instantánea el hilo ya no está en la Asignación de Cartera");
+    }
+
+    /// <summary>
+    /// Con el calendario de plazos de producción. La reasignación ocurre justo antes del recuento o justo antes de los mensajes, y
+    /// detrás del correo posterior sale una respuesta: fuera de la instantánea el total bajaría en uno y la fila perdería su plazo.
+    /// </summary>
+    [Theory]
+    [InlineData("SELECT count(*)")]
+    [InlineData("FROM \"Mensajes\"")]
+    public async Task La_bandeja_con_un_hilo_en_triaje_reasignado_a_mitad_de_lectura_no_trae_el_correo_que_entra_despues(string alLeer)
+    {
+        var hilo = await SembrarHiloEnTriajeAsync();
+        // La Asignación de Operación raíz da el Operador CAE del hilo, y con él el calendario de su plazo.
+        await SembrarCarteraUniversalAsync();
+        var carrera = ReasignarYEscribirAlLeer(alLeer, hilo.ConversacionId, (propietario, posterior) =>
+        {
+            propietario.Mensajes.Add(new Mensaje(posterior.ConversacionId, DireccionMensaje.Saliente, CanalConversacion.Correo,
+                "comunicaciones@operador.local", "<p>Respuesta posterior</p>", posterior.FechaUtc.AddMinutes(1)));
+            return Task.CompletedTask;
+        });
+        async Task<(int Total, ConversacionListaDto? Fila)> LeerAsync(CaeManagerDbContext contexto)
+        {
+            var tenant = new TenantActualDeLaPeticion(_tenantSesion);
+            // Resolver las operaciones no usa el directorio ni las notificaciones.
+            var plazos = new PlazosConversacionService(
+                new ContextoOperativoConversacionService(contexto, tenant, null!, null!, null!),
+                Options.Create(new CalendariosOperadorCaeOptions()));
+            var pagina = await new ObtenerConversacionesQueryHandler(
+                    contexto, contexto, contexto, contexto, contexto, contexto, ConTriaje(), new CurrentUserServiceFalso(rol: "GestorCae"),
+                    tenant, LecturaConVisibilidadPruebas.Sobre(contexto), plazos)
+                .Handle(new ObtenerConversacionesQuery(), CancellationToken.None);
+            return (pagina.TotalElementos, pagina.Elementos.SingleOrDefault(c => c.Id == hilo.ConversacionId));
+        }
+
+        await using var sinCarrera = ContextoRuntime();
+        var antes = await LeerAsync(sinCarrera);
+        antes.Fila!.VencimientoSlaUtc.Should().NotBeNull("control: el hilo tiene plazo antes de la reasignación");
+        await using var runtime = ContextoRuntime(carrera);
+
+        var (total, fila) = await LeerAsync(runtime);
+
+        carrera.Ejecutado.Should().BeTrue("control: la reasignación ocurre después de decidir la visibilidad");
+        total.Should().Be(antes.Total, "el recuento es de la misma foto que la página");
+        fila!.PreviewUltimoMensaje.Should().Contain("anterior.pdf");
+        fila.TotalMensajes.Should().Be(1);
+        fila.VencimientoSlaUtc.Should().Be(antes.Fila.VencimientoSlaUtc, "el plazo corre con los mensajes de la misma foto");
+        carrera.Transacciones.Should().ContainSingle("la página entera se lee en la misma transacción").Which.Should().NotBeNull();
+        var despues = await LeerAsync(runtime);
+        despues.Fila.Should().BeNull("control: fuera de la instantánea el hilo ya no está en la Asignación de Cartera");
+        despues.Total.Should().Be(antes.Total - 1);
+    }
+
+    [Fact]
+    public async Task La_alerta_critica_de_un_hilo_en_triaje_reasignado_a_mitad_de_lectura_no_es_la_que_se_detecta_despues()
+    {
+        var hilo = await SembrarHiloEnTriajeAsync();
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            siembra.AlertasCriticasConversacion.Add(AlertaDe(
+                await siembra.Mensajes.SingleAsync(m => m.Id == hilo.MensajeId), "Alerta anterior"));
+            await siembra.SaveChangesAsync();
+        }
+        var carrera = ReasignarYEscribirAlLeer("FROM \"AlertasCriticasConversacion\"", hilo.ConversacionId, async (propietario, posterior) =>
+        {
+            // Una sola Pendiente por conversación: la anterior se resuelve antes de detectar la nueva.
+            (await propietario.AlertasCriticasConversacion.SingleAsync(a => a.ConversacionId == hilo.ConversacionId))
+                .Resolver(confirmarYDerivar: false, Guid.NewGuid(), DateTime.UtcNow);
+            await propietario.SaveChangesAsync();
+            propietario.AlertasCriticasConversacion.Add(AlertaDe(posterior, "Alerta posterior"));
+        });
+        await using var runtime = ContextoRuntime(carrera);
+        var tenant = new TenantActualDeLaPeticion(_tenantSesion);
+        var gestorCae = new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae", tenantOrigenId: _tenantSesion);
+        // Un Gestor CAE no resuelve alertas: el directorio no se consulta.
+        Task<AlertaCriticaDto?> LeerAsync() => new ObtenerAlertaCriticaQueryHandler(
+                new AlertaCriticaRepository(runtime, tenant),
+                new AccesoAlertaCritica(gestorCae, new SesionPrivilegiadaAusente(), tenant, runtime, ConTriaje(), directorio: null!),
+                LecturaConVisibilidadPruebas.Sobre(runtime))
+            .Handle(new ObtenerAlertaCriticaQuery(hilo.ConversacionId), CancellationToken.None);
+
+        var alerta = await LeerAsync();
+
+        carrera.Ejecutado.Should().BeTrue("control: la reasignación ocurre entre la autorización y la lectura de la alerta");
+        alerta!.Texto.Should().Be("Alerta anterior");
+        alerta.Estado.Should().Be(EstadoAlertaCritica.Pendiente);
+        carrera.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
+        (await LeerAsync()).Should().BeNull("control: fuera de la instantánea el hilo ya no está en la Asignación de Cartera");
+    }
+
+    [Fact]
+    public async Task El_recordatorio_de_un_hilo_en_triaje_reasignado_a_mitad_de_lectura_no_va_al_remitente_que_escribe_despues()
+    {
+        var hilo = await SembrarHiloEnTriajeAsync();
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var ahora = DateTime.UtcNow;
+            var conversacion = await siembra.Conversaciones.SingleAsync(c => c.Id == hilo.ConversacionId);
+            conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10)).EsExitoso.Should().BeTrue();
+            siembra.PropuestasRecordatorioConversacion.Add(
+                PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahora, new CalendarioLaboralOperadorCae([]))!);
+            await siembra.SaveChangesAsync();
+        }
+        var carrera = ReasignarYEscribirAlLeer("FROM \"Mensajes\"", hilo.ConversacionId);
+        await using var runtime = ContextoRuntime(carrera);
+        Task<RecordatorioPropuestoDto?> LeerAsync() => new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+                runtime, ConTriaje(), LecturaConVisibilidadPruebas.Sobre(runtime))
+            .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(hilo.ConversacionId), CancellationToken.None);
+
+        var recordatorio = await LeerAsync();
+
+        carrera.Ejecutado.Should().BeTrue("control: la reasignación ocurre entre la autorización y la lectura del destinatario");
+        recordatorio!.Destinatario.Should().Be("anterior@otro.local");
+        carrera.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
+        (await LeerAsync()).Should().BeNull("control: fuera de la instantánea el hilo ya no está en la Asignación de Cartera");
+    }
+
+    /// <summary>El buzón personal no se decide por Asignación de Cartera sino por su Gestor CAE propietario, que cambia a mitad.</summary>
+    [Fact]
+    public async Task El_buzon_personal_que_cambia_de_Gestor_CAE_a_mitad_de_lectura_no_trae_el_correo_que_entra_despues()
+    {
+        var gestorCaeId = Guid.NewGuid();
+        Guid conversacionId;
+        Guid buzonId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var buzon = new ConexionIntegracion("gestora@operador.local", "Buzón personal", gestorPropietarioId: gestorCaeId);
+            siembra.ConexionesIntegracion.Add(buzon);
+            await siembra.SaveChangesAsync();
+            var conversacion = new Conversacion("Correo del buzón personal");
+            conversacion.AsociarConexion(buzon.Id, "hilo-personal");
+            siembra.Conversaciones.Add(conversacion);
+            await siembra.SaveChangesAsync();
+            AgregarCorreoConAdjuntoYNota(siembra, conversacion.Id, "anterior.pdf", "Nota anterior", DateTime.UtcNow.AddHours(-1));
+            await siembra.SaveChangesAsync();
+            (conversacionId, buzonId) = (conversacion.Id, buzon.Id);
+        }
+        var carrera = new AlLeerPorPrimeraVez("FROM \"Mensajes\"", async () =>
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+            await using var propietario = ContextoPropietario();
+            (await propietario.ConexionesIntegracion.Where(c => c.Id == buzonId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.GestorPropietarioId, (Guid?)Guid.NewGuid()))).Should().Be(1);
+            AgregarCorreoConAdjuntoYNota(propietario, conversacionId, "posterior.pdf", "Nota posterior", DateTime.UtcNow);
+            await propietario.SaveChangesAsync();
+        });
+        var gestorCae = new CurrentUserServiceFalso(gestorCaeId, "GestorCae", tenantOrigenId: _tenantSesion);
+        await using var runtime = ContextoRuntimeDe(gestorCae, new SinClienteActivo(), carrera);
+        Task<IReadOnlyList<MensajeBuzonPersonalDto>> LeerAsync() => new ObtenerMensajesBuzonPersonalQueryHandler(
+                runtime, runtime, runtime, gestorCae, LecturaConVisibilidadPruebas.Sobre(runtime))
+            .Handle(new ObtenerMensajesBuzonPersonalQuery(), CancellationToken.None);
+
+        var mensajes = await LeerAsync();
+
+        carrera.Ejecutado.Should().BeTrue("control: el buzón cambia de Gestor CAE entre la titularidad y la lectura de los mensajes");
+        mensajes.Should().ContainSingle().Which.Remitente.Should().Be("anterior@otro.local");
+        carrera.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
+        (await LeerAsync()).Should().BeEmpty("control: fuera de la instantánea el buzón ya no es suyo");
+    }
+
+    private AlertaCriticaConversacion AlertaDe(Mensaje mensaje, string texto) =>
+        new(mensaje, texto, "inspección", _tenantSesion, DateTime.UtcNow);
+
+    /// <summary>Una conversación de un buzón, sin Cliente empresarial todavía, con un correo, su adjunto y una nota interna.</summary>
+    private async Task<(Guid ConversacionId, Guid MensajeId)> SembrarHiloEnTriajeAsync()
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var propietario = ContextoPropietario();
+        var buzon = new ConexionIntegracion("comunicaciones@operador.local", "Buzón compartido");
+        propietario.ConexionesIntegracion.Add(buzon);
+        await propietario.SaveChangesAsync();
+        var conversacion = new Conversacion("Sin Cliente empresarial todavía");
+        conversacion.AsociarConexion(buzon.Id, "hilo-en-triaje");
+        propietario.Conversaciones.Add(conversacion);
+        await propietario.SaveChangesAsync();
+        var mensaje = AgregarCorreoConAdjuntoYNota(propietario, conversacion.Id, "anterior.pdf", "Nota anterior", DateTime.UtcNow.AddHours(-1));
+        await propietario.SaveChangesAsync();
+        return (conversacion.Id, mensaje.Id);
+    }
+
+    /// <summary>
+    /// Justo antes de la primera lectura que contiene <paramref name="texto"/>, por otra conexión: la conversación pasa a un
+    /// Cliente empresarial fuera de la Asignación de Cartera de quien lee y le entran otro correo, otro adjunto y otra nota.
+    /// </summary>
+    /// <param name="ademas">Lo que además escribe la prueba a partir del correo que acaba de entrar.</param>
+    private AlLeerPorPrimeraVez ReasignarYEscribirAlLeer(
+        string texto, Guid conversacionId, Func<CaeManagerDbContext, Mensaje, Task>? ademas = null) => new(texto, async () =>
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var propietario = ContextoPropietario();
+        var otroCliente = Empresa.CrearComoCliente("Cliente fuera de cartera S.L.", "B12345674", false, null, null);
+        propietario.Empresas.Add(otroCliente);
+        await propietario.SaveChangesAsync();
+        (await propietario.Conversaciones.SingleAsync(c => c.Id == conversacionId)).AsignarCliente(otroCliente.Id);
+        var posterior = AgregarCorreoConAdjuntoYNota(propietario, conversacionId, "posterior.pdf", "Nota posterior", DateTime.UtcNow);
+        await propietario.SaveChangesAsync();
+        if (ademas is null) return;
+        await ademas(propietario, posterior);
+        await propietario.SaveChangesAsync();
+    });
+
+    /// <summary>El correo lleva id externo (a un entrante sin él no se le responde) y un remitente propio de cada archivo.</summary>
+    private static Mensaje AgregarCorreoConAdjuntoYNota(
+        CaeManagerDbContext propietario, Guid conversacionId, string archivo, string nota, DateTime fechaUtc)
+    {
+        var mensaje = new Mensaje(
+            conversacionId, DireccionMensaje.Entrante, CanalConversacion.Correo,
+            $"{Path.GetFileNameWithoutExtension(archivo)}@otro.local", $"<p>{archivo}</p>", fechaUtc, $"ext-{archivo}");
+        mensaje.AgregarAdjunto(archivo, "application/pdf", 2, $"clave/{archivo}");
+        propietario.Mensajes.Add(mensaje);
+        propietario.NotasInternasConversacion.Add(new NotaInternaConversacion(conversacionId, Guid.NewGuid(), nota, fechaUtc));
+        return mensaje;
+    }
+
+    /// <summary>Asignación de Cartera restringida al Cliente empresarial sembrado, con la cola de triaje abierta.</summary>
+    private AlcanceDatosServiceFalso ConTriaje() =>
+        new(clienteIds: [_propio.ClienteEmpresarialId], centroIds: [], empresaIds: [], trabajadorIds: [], triajeVisible: true);
+
+    [Fact]
     public async Task Completar_una_Gestion_entre_dos_paginas_no_hace_desaparecer_otra()
     {
         var esperadas = new List<Guid> { _propio.GestionDelHiloId };
@@ -254,7 +541,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 
     /// <summary>
     /// La Asignación de Cartera se revoca por otra conexión con la lista a medias. La lista en curso es de la foto anterior;
-    /// la apertura del hilo que viene después, en el mismo ámbito y sin pasar por la pieza, ya no puede usarla. Sin el
+    /// la apertura del hilo que viene después, en el mismo ámbito y sin descartar nada por su cuenta, ya no puede usarla. Sin el
     /// descarte (<paramref name="descarta"/> falso) la memo calculada dentro de la instantánea sigue concediendo el hilo.
     /// </summary>
     [Theory]
@@ -300,10 +587,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
     public async Task El_criterio_de_Outbound_que_cambia_en_otra_conexion_no_se_decide_con_una_memo(bool antesDeLeer)
     {
         await using var runtime = ContextoRuntime();
-        await using var servicios = new ServiceCollection()
-            .AddSingleton<ITenantActual>(new TenantActualDeLaPeticion(_tenantSesion))
-            .AddSingleton<ITenantSoloInbound>(new TenantSoloInboundService(runtime, TimeProvider.System))
-            .BuildServiceProvider();
+        await using var servicios = ServiciosDelCriterioDeOutbound(runtime);
         var criterio = new CriterioDeOutbound(servicios);
         Task<bool> CierraAsync(CancellationToken ct = default) =>
             criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen, ct);
@@ -314,18 +598,52 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
             (await CierraAsync()).Should().BeFalse("control: la memo sigue contestando lo anterior");
         }
         var pieza = new LecturaConVisibilidad(
-            runtime, new SinMemoDeAlcance(), [criterio], new SesionPrivilegiadaAusente(), new CoordenadaSesionPrivilegiadaAusente());
+            runtime, new SinMemoDeAlcance(), [criterio], new SesionPrivilegiadaAusente(), new CoordenadaSesionPrivilegiadaAusente(),
+            MemoriasDePrueba.Crear(criterio, PapelActivo.TenantDeOrigen));
 
-        var dentro = await pieza.EjecutarAsync(async ct =>
+        var dentro = await pieza.EjecutarAsync<(bool Cierra, bool Acotada)>(async ct =>
         {
             var cierra = await CierraAsync(ct);
             if (!antesDeLeer) await ContratarSoloInboundAsync();
-            return cierra;
-        }, sinAcceso: true, CancellationToken.None);
+            return (cierra, AmbitoComunicacionesSoloInbound.Activo);
+        }, sinAcceso: (true, true), CancellationToken.None);
 
-        dentro.Should().Be(antesDeLeer);
+        dentro.Cierra.Should().Be(antesDeLeer);
+        dentro.Acotada.Should().Be(antesDeLeer, "el marco de la lectura sale de la misma foto que el criterio");
         (await CierraAsync()).Should().BeTrue("la consulta siguiente del mismo ámbito lee la base");
     }
+
+    /// <summary>
+    /// La guarda de la petición decidió que el Tenant activo no es solo Inbound y su marco sigue puesto. El Producto Contratado
+    /// cambia con el detalle a medias: el que está en curso sale entero de su foto; el siguiente, bajo el mismo marco, ya no abre
+    /// un hilo anclado a un Cliente empresarial.
+    /// </summary>
+    [Fact]
+    public async Task El_detalle_se_acota_a_solo_Inbound_con_lo_que_dice_su_foto_y_no_con_lo_que_decidio_la_guarda()
+    {
+        var carrera = new AlLeerPorPrimeraVez("FROM \"Mensajes\"", ContratarSoloInboundAsync);
+        await using var runtime = ContextoRuntime(carrera);
+        await using var servicios = ServiciosDelCriterioDeOutbound(runtime);
+        // Un criterio por lectura: aquí no se mide su memo, sino con qué foto se decide.
+        Task<ConversacionDetalleDto?> LeerAsync() => new EmisorSobrePostgres(
+                runtime, ConCartera(_propio), null, MemoriasDePrueba.Crear(new CriterioDeOutbound(servicios), PapelActivo.TenantDeOrigen))
+            .Send(new ObtenerConversacionPorIdQuery(_propio.ConversacionId));
+        using var guarda = AmbitoComunicacionesSoloInbound.Fijar(false);
+
+        var detalle = await LeerAsync();
+
+        carrera.Ejecutado.Should().BeTrue("control: el Producto Contratado cambia entre la autorización y la lectura de los mensajes");
+        detalle!.Mensajes.Should().ContainSingle().Which.Id.Should().Be(_propio.MensajeId);
+        carrera.Transacciones.Should().ContainSingle("el criterio se lee en la misma transacción que el detalle").Which.Should().NotBeNull();
+        (await LeerAsync()).Should().BeNull();
+        AmbitoComunicacionesSoloInbound.Activo.Should().BeFalse("el marco de la guarda se restaura al salir de la lectura");
+    }
+
+    /// <summary>El criterio de producción sobre el contexto que lee: su consulta va por la misma transacción.</summary>
+    private ServiceProvider ServiciosDelCriterioDeOutbound(CaeManagerDbContext contexto) => new ServiceCollection()
+        .AddSingleton<ITenantActual>(new TenantActualDeLaPeticion(_tenantSesion))
+        .AddSingleton<ITenantSoloInbound>(new TenantSoloInboundService(contexto, TimeProvider.System))
+        .BuildServiceProvider();
 
     [Fact]
     public async Task Una_Sesion_Privilegiada_vigente_lee_la_lista_del_Tenant_objetivo()
@@ -461,6 +779,85 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
             .Should().Be(IntencionCae.UrgenciaAcceso, "control: la intención cambiada existe y la ve quien tiene el hilo en su cartera");
     }
 
+    [Fact]
+    public async Task Una_sugerencia_de_Visita_ya_rastreada_y_cambiada_despues_sale_en_el_detalle_con_su_valor_de_la_base()
+    {
+        Guid sugerenciaId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            var sugerencia = new SugerenciaVisitaCorreo(_propio.MensajeId, _propio.CentroId, null, null, "Resumen anterior", 90, 90, 0);
+            siembra.SugerenciasVisitaCorreo.Add(sugerencia);
+            await siembra.SaveChangesAsync();
+            sugerenciaId = sugerencia.Id;
+        }
+        await using var runtime = ContextoRuntime();
+        var rastreada = await runtime.SugerenciasVisitaCorreo.SingleAsync(s => s.Id == sugerenciaId);
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            (await otra.SugerenciasVisitaCorreo.Where(s => s.Id == sugerenciaId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Resumen, "Resumen de la base"))).Should().Be(1);
+        }
+
+        var detalle = await new EmisorSobrePostgres(runtime, ConCartera(_propio), null)
+            .Send(new ObtenerConversacionPorIdQuery(_propio.ConversacionId));
+
+        detalle!.Mensajes.Should().ContainSingle().Which.SugerenciaVisita!.Resumen.Should().Be("Resumen de la base");
+        rastreada.Resumen.Should().Be("Resumen anterior", "control: el contexto conserva rastreado el valor anterior");
+    }
+
+    [Fact]
+    public async Task Las_conversaciones_abiertas_del_Cliente_empresarial_salen_con_su_estado_de_la_base_aunque_esten_rastreadas()
+    {
+        await using var runtime = ContextoRuntime();
+        var rastreada = await runtime.Conversaciones.SingleAsync(c => c.Id == _propio.ConversacionId);
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            (await otra.Conversaciones.SingleAsync(c => c.Id == _propio.ConversacionId))
+                .CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, DateTime.UtcNow).EsExitoso.Should().BeTrue();
+            await otra.SaveChangesAsync();
+        }
+
+        var abiertas = await new ConversacionRepository(runtime)
+            .ObtenerAbiertasPorClienteAsync(_propio.ClienteEmpresarialId, excluirConversacionId: Guid.Empty);
+
+        abiertas.Single(c => c.Id == _propio.ConversacionId).Estado.Should().Be(EstadoConversacion.EsperandoRespuestaExterna);
+        rastreada.Estado.Should().Be(EstadoConversacion.Abierta, "control: el contexto conserva rastreado el estado anterior");
+    }
+
+    [Fact]
+    public async Task Una_alerta_critica_ya_rastreada_y_resuelta_despues_sale_con_su_estado_de_la_base()
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var siembra = ContextoPropietario();
+            siembra.AlertasCriticasConversacion.Add(AlertaDe(
+                await siembra.Mensajes.SingleAsync(m => m.Id == _propio.MensajeId), "Alerta detectada"));
+            await siembra.SaveChangesAsync();
+        }
+        await using var runtime = ContextoRuntime();
+        var rastreada = await runtime.AlertasCriticasConversacion.SingleAsync(a => a.ConversacionId == _propio.ConversacionId);
+
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            await using var otra = ContextoPropietario();
+            (await otra.AlertasCriticasConversacion.SingleAsync(a => a.Id == rastreada.Id))
+                .Resolver(confirmarYDerivar: false, Guid.NewGuid(), DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        }
+
+        var vigente = await new AlertaCriticaRepository(runtime, new TenantActualDeLaPeticion(_tenantSesion))
+            .ObtenerVigentePorConversacionAsync(_propio.ConversacionId, CancellationToken.None);
+
+        vigente!.Id.Should().Be(rastreada.Id);
+        vigente.Estado.Should().Be(EstadoAlertaCritica.Descartada);
+        rastreada.Estado.Should().Be(EstadoAlertaCritica.Pendiente, "control: el contexto conserva rastreado el estado anterior");
+    }
+
     /// <summary>Un hilo del Cliente empresarial propio con un mensaje entrante y su intención sin confirmar, de confianza media.</summary>
     private async Task<Guid> SembrarHiloConIntencionAsync()
     {
@@ -554,7 +951,8 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
                 new LecturaConVisibilidad(
                     contexto, invalidador ?? new SinMemoDeAlcance(), [],
                     sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
-                    sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente()))
+                    sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente(),
+                    MemoriasDePrueba.Crear()))
             .Handle(consulta, CancellationToken.None);
 
     private CaeManagerDbContext ContextoRuntime(params IInterceptor[] interceptores) =>
@@ -628,7 +1026,8 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
 
     /// <summary>Las consultas de origen de verdad, sobre el mismo contexto y el mismo alcance.</summary>
     private sealed class EmisorSobrePostgres(
-        CaeManagerDbContext contexto, IAlcanceDatosService alcance, Func<Task>? trasCadaPaginaDeGestiones) : ISender
+        CaeManagerDbContext contexto, IAlcanceDatosService alcance, Func<Task>? trasCadaPaginaDeGestiones,
+        MemoriasDeAutorizacion? memorias = null) : ISender
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -639,7 +1038,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
                     ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
                     contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
                     new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)),
-                    PoliticaNotaInternaPruebas.Con("GestorCae")).Handle(q, cancellationToken),
+                    PoliticaNotaInternaPruebas.Con("GestorCae"), LecturaConVisibilidadPruebas.Sobre(contexto, memorias)).Handle(q, cancellationToken),
                 ObtenerGestionesQuery q => await Gestiones(contexto, alcance).Handle(q, cancellationToken),
                 ObtenerDocumentacionVisitaQuery q => await new ObtenerDocumentacionVisitaQueryHandler(
                     contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance).Handle(q, cancellationToken),

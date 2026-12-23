@@ -1,4 +1,5 @@
 using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Comunicaciones;
@@ -52,7 +53,7 @@ public class ObtenerMensajesBuzonPersonalQueryTests
     private static Task<IReadOnlyList<MensajeBuzonPersonalDto>> Leer(Datos d, Guid? usuarioId, string? rol) =>
         new ObtenerMensajesBuzonPersonalQueryHandler(
                 d.Integraciones, d.Comunicaciones, new ProveedoresPlataformaCaeQueryContextFalso(),
-                new CurrentUserServiceFalso(usuarioId, rol))
+                new CurrentUserServiceFalso(usuarioId, rol), LecturaConVisibilidadPruebas.Sobre(d.Comunicaciones))
             .Handle(new ObtenerMensajesBuzonPersonalQuery(), CancellationToken.None);
 
     [Theory]

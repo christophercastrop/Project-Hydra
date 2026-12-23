@@ -331,7 +331,7 @@ public class ObtenerActividadBuzonesQueryTests
         public ObtenerConversacionesQueryHandler Bandeja() => new(
             new EmpresasQueryContextFalso(), _comunicaciones, _integraciones, new CentrosQueryContextFalso(),
             new GestionesVacias(), new VisitasVacias(), _alcance, new CurrentUserServiceFalso(_usuarioId, "Administrador"),
-            new SinTenant());
+            new SinTenant(), LecturaConVisibilidadPruebas.Sobre(_comunicaciones));
     }
 
     private sealed class VisitasVacias : IVisitasQueryContext

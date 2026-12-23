@@ -162,7 +162,10 @@ public static class PeticionDeOutbound
 /// El subconjunto de Comunicaciones que conserva un Tenant solo Inbound con el papel de Tenant de origen (D6=a del
 /// 2026-11-19, «hilos con sus Empresas contratistas»). Lo fija <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/>
 /// alrededor de cada petición acotada (<see cref="PeticionDeOutbound.AcotadaAlSoloInbound"/>) cuando
-/// <see cref="ICriterioDeOutbound.CierraPorSoloInboundAsync"/> lo dice; no lo decide el cliente. Mientras está activo:
+/// <see cref="ICriterioDeOutbound.CierraPorSoloInboundAsync"/> lo dice; no lo decide el cliente. Dentro de una petición lo
+/// vuelven a fijar, y solo para estrecharlo (<see cref="MemoriasDeAutorizacion.VolverAAcotarComunicacionesAsync"/>), cada
+/// <see cref="Comunicaciones.LecturaConVisibilidad"/> con lo que hay en su instantánea y cada envío justo antes de salir.
+/// Mientras está activo:
 /// <list type="bullet">
 /// <item><see cref="VisibilidadConversacion"/> solo deja pasar los hilos anclados a una Empresa (sin Cliente empresarial):
 /// fuera los anclados a un Cliente y los que no tienen ancla (triaje y buzón personal);</item>

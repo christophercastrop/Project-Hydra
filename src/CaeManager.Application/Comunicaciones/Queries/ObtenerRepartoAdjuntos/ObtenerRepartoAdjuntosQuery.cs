@@ -20,7 +20,8 @@ public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadO
 /// <summary>
 /// El reparto de los adjuntos recibidos en un hilo. Es trabajo interno del Tenant: el destino y el motivo de rechazo
 /// no llegan al rol Cliente de portal, por eso la lectura pasa por <see cref="IPoliticaNotaInterna"/> además del
-/// alcance. Sin permiso o sin hilo visible devuelve una lista vacía.
+/// alcance. Sin permiso o sin hilo visible devuelve una lista vacía. El alcance y las filas se leen en la misma instantánea
+/// (<see cref="LecturaConVisibilidad"/>): un adjunto que entra cuando el hilo ya no está en la Asignación de Cartera no sale.
 ///
 /// Ver el hilo no da acceso a lo que cuelga de él: otra Asignación de Cartera pudo fijar un destino o asignar un
 /// Documento que esta sesión no alcanza, y esos Ids salen vacíos. La fila se queda, porque el adjunto es del hilo. Las
@@ -33,10 +34,14 @@ public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadO
 /// </summary>
 public class ObtenerRepartoAdjuntosQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna,
-    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, ISesionPrivilegiadaActual sesionPrivilegiadaActual)
+    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, ISesionPrivilegiadaActual sesionPrivilegiadaActual,
+    LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerRepartoAdjuntosQuery, IReadOnlyList<AdjuntoRepartoDto>>
 {
-    public async Task<IReadOnlyList<AdjuntoRepartoDto>> Handle(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<AdjuntoRepartoDto>> Handle(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: [], cancellationToken);
+
+    private async Task<IReadOnlyList<AdjuntoRepartoDto>> LeerAsync(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken)
     {
         if (!await politicaNotaInterna.PuedeLeerAsync(cancellationToken)
             || !await RepartoAdjuntos.ConversacionVisibleAsync(comunicacionesContext, alcanceDatos, request.ConversacionId, cancellationToken))
@@ -60,6 +65,7 @@ public class ObtenerRepartoAdjuntosQueryHandler(
         var lecturas = adjuntoIds.Count == 0 || await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null
             ? new Dictionary<Guid, LecturaVegaAdjunto>()
             : (await comunicacionesContext.LecturasVegaAdjunto
+                .AsNoTracking()
                 .Where(l => adjuntoIds.Contains(l.AdjuntoMensajeId))
                 .ToListAsync(cancellationToken))
                 .GroupBy(l => l.AdjuntoMensajeId)

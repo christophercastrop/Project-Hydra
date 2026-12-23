@@ -64,7 +64,8 @@ public class CuerpoMensajeSaneadoTests : IAsyncLifetime
             contexto, contexto, contexto, contexto, contexto,
             ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"),
+            LecturaConVisibilidadPruebas.Sobre(contexto));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(_conversacionId), CancellationToken.None);
 

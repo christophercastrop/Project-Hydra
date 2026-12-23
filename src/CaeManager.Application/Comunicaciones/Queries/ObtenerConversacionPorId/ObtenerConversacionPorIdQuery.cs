@@ -145,6 +145,12 @@ public record ConversacionDetalleDto(
     DateTime? EstadoDesdeUtc = null,
     IReadOnlyList<VisitaDelHiloDto>? Visitas = null);
 
+/// <summary>
+/// El acceso se decide con las anclas que la conversación tiene en la base, y todo lo que se devuelve (mensajes, adjuntos,
+/// sugerencias, eventos y visitas) se lee en esa misma instantánea (<see cref="LecturaConVisibilidad"/>): si otra persona la
+/// asigna a un Cliente empresarial fuera de la Asignación de Cartera de quien lee, lo que entre después no sale aquí. Sin
+/// acceso, o con una Sesión Privilegiada seleccionada que ya no resuelve, devuelve <c>null</c>.
+/// </summary>
 public class ObtenerConversacionPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IComunicacionesQueryContext comunicacionesContext,
     ITrabajadoresQueryContext trabajadoresContext, ITiposDocumentoQueryContext tiposDocumentoContext,
@@ -152,10 +158,13 @@ public class ObtenerConversacionPorIdQueryHandler(
     IReclamacionesQueryContext reclamacionesContext,
     IAlcanceDatosService alcanceDatos, ISanitizadorHtmlService sanitizadorHtml,
     IMotorCoincidenciaConversacionesService motorCoincidencia,
-    IPoliticaNotaInterna politicaNotaInterna)
+    IPoliticaNotaInterna politicaNotaInterna, LecturaConVisibilidad lecturaConVisibilidad)
     : IRequestHandler<ObtenerConversacionPorIdQuery, ConversacionDetalleDto?>
 {
-    public async Task<ConversacionDetalleDto?> Handle(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken)
+    public Task<ConversacionDetalleDto?> Handle(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request, dentro), sinAcceso: null, cancellationToken);
+
+    private async Task<ConversacionDetalleDto?> LeerAsync(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken)
     {
         // Conversacion.ClienteId es un Empresa.Id desde F3b (AsignarClienteConversacionCommand
         // resuelve el Cliente vía IEmpresaRepository): "Cliente" es una Empresa contraparte.
@@ -214,10 +223,14 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Select(m => new { m.Id, m.Direccion, m.Canal, m.Remitente, m.CuerpoHtml, m.FechaUtc, m.EstadoEntrega, m.ErrorEntrega, m.EsAutomatico })
             .ToListAsync(cancellationToken);
 
-        var adjuntosPorMensaje = (await comunicacionesContext.AdjuntosMensaje
-            .Where(a => mensajesCrudos.Select(m => m.Id).Contains(a.MensajeId))
+        // Ninguna lectura por identificadores sale con la lista vacía: no traería filas y es una sentencia de más
+        // (presupuesto de EscalaPresupuestoSqlYAislamientoTests).
+        var mensajeIds = mensajesCrudos.Select(m => m.Id).ToList();
+        var adjuntos = mensajeIds.Count == 0 ? [] : await comunicacionesContext.AdjuntosMensaje
+            .Where(a => mensajeIds.Contains(a.MensajeId))
             .Select(a => new { a.MensajeId, a.Id, a.NombreArchivo, a.TipoContenido, a.TamanoBytes })
-            .ToListAsync(cancellationToken))
+            .ToListAsync(cancellationToken);
+        var adjuntosPorMensaje = adjuntos
             .GroupBy(a => a.MensajeId)
             .ToDictionary(g => g.Key, g => g.Select(a => new AdjuntoDetalleDto(a.Id, a.NombreArchivo, a.TipoContenido, a.TamanoBytes)).ToList());
 
@@ -226,8 +239,10 @@ public class ObtenerConversacionPorIdQueryHandler(
         // Coherente con PeticionDeOutbound, que le cierra ObtenerSugerenciaVisitaCorreo y sus pendientes.
         var sinSugerencias = AmbitoComunicacionesSoloInbound.Activo;
 
-        var sugerenciasPendientes = sinSugerencias ? [] : await comunicacionesContext.SugerenciasVisitaCorreo
-            .Where(s => mensajesCrudos.Select(m => m.Id).Contains(s.MensajeId) && !s.Resuelta)
+        // Sin rastreo: el contexto del circuito devolvería la sugerencia con el Centro que tenía al cargarla.
+        var sugerenciasPendientes = sinSugerencias || mensajeIds.Count == 0 ? [] : await comunicacionesContext.SugerenciasVisitaCorreo
+            .AsNoTracking()
+            .Where(s => mensajeIds.Contains(s.MensajeId) && !s.Resuelta)
             .ToListAsync(cancellationToken);
 
         var sugerenciasVisitaVisibles = new List<SugerenciaVisitaCorreo>();
@@ -238,10 +253,11 @@ public class ObtenerConversacionPorIdQueryHandler(
         }
 
         var centroIdsSugeridos = sugerenciasVisitaVisibles.Where(s => s.CentroId is not null).Select(s => s.CentroId!.Value).Distinct().ToList();
-        var nombresCentro = await centrosContext.Centros
-            .Where(c => centroIdsSugeridos.Contains(c.Id))
-            .Select(c => new { c.Id, c.Nombre })
-            .ToDictionaryAsync(c => c.Id, c => c.Nombre, cancellationToken);
+        var nombresCentro = new Dictionary<Guid, string>();
+        await CompletarNombresAsync(nombresCentro, centroIdsSugeridos, faltan => centrosContext.Centros
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, x.Nombre })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         var sugerenciasPorMensaje = sugerenciasVisitaVisibles.ToDictionary(
             s => s.MensajeId,
@@ -249,14 +265,14 @@ public class ObtenerConversacionPorIdQueryHandler(
                 s.Id, s.CentroId, s.CentroId is not null ? nombresCentro.GetValueOrDefault(s.CentroId.Value) : null,
                 s.FechaInicioSugerida, s.FechaFinSugerida, s.Resumen, s.Confianza, s.ConfianzaCentro, s.ConfianzaFechas));
 
-        var sugerenciasGestionPendientes = sinSugerencias ? [] : await comunicacionesContext.SugerenciasGestionCorreo
-            .Where(s => mensajesCrudos.Select(m => m.Id).Contains(s.MensajeId))
+        var sugerenciasGestionPendientes = sinSugerencias || mensajeIds.Count == 0 ? [] : await comunicacionesContext.SugerenciasGestionCorreo
+            .Where(s => mensajeIds.Contains(s.MensajeId))
             .Select(s => new { s.Id, s.MensajeId, s.Resumen, s.Confianza })
             .ToListAsync(cancellationToken);
 
         var sugerenciaGestionIds = sugerenciasGestionPendientes.Select(s => s.Id).ToList();
         // Sin seguimiento: si el circuito ya tiene el ítem rastreado, EF devolvería su Resuelta anterior y no la de la base.
-        var detalles = await comunicacionesContext.DetallesSugerenciaGestionCorreo
+        var detalles = sugerenciaGestionIds.Count == 0 ? [] : await comunicacionesContext.DetallesSugerenciaGestionCorreo
             .AsNoTracking()
             .Where(d => sugerenciaGestionIds.Contains(d.SugerenciaGestionCorreoId))
             .ToListAsync(cancellationToken);
@@ -273,24 +289,26 @@ public class ObtenerConversacionPorIdQueryHandler(
         }
 
         var trabajadorIdsSugeridos = detallesVisiblesPendientes.Where(d => d.TrabajadorId is not null).Select(d => d.TrabajadorId!.Value).Distinct().ToList();
-        var nombresTrabajador = await trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIdsSugeridos.Contains(t.Id))
-            .Select(t => new { t.Id, Nombre = t.Nombre + " " + t.Apellidos })
-            .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+        var nombresTrabajador = new Dictionary<Guid, string>();
+        await CompletarNombresAsync(nombresTrabajador, trabajadorIdsSugeridos, faltan => trabajadoresContext.Trabajadores
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, Nombre = x.Nombre + " " + x.Apellidos })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         var tipoDocumentoIdsSugeridos = detallesVisiblesPendientes.Where(d => d.TipoDocumentoId is not null).Select(d => d.TipoDocumentoId!.Value).Distinct().ToList();
-        var nombresTipoDocumento = await tiposDocumentoContext.TiposDocumento
-            .Where(t => tipoDocumentoIdsSugeridos.Contains(t.Id))
-            .Select(t => new { t.Id, t.Nombre })
-            .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+        var nombresTipoDocumento = new Dictionary<Guid, string>();
+        await CompletarNombresAsync(nombresTipoDocumento, tipoDocumentoIdsSugeridos, faltan => tiposDocumentoContext.TiposDocumento
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, x.Nombre })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         var detallesPendientes = detalles.Where(d => !d.Resuelta).ToList();
         var detalleIdsPendientes = detallesPendientes.Select(d => d.Id).ToList();
-        var detalleIdsRepeticion = (await comunicacionesContext.ClasificacionesRuidoDetalleGestion
+        var repeticiones = detalleIdsPendientes.Count == 0 ? [] : await comunicacionesContext.ClasificacionesRuidoDetalleGestion
             .Where(c => detalleIdsPendientes.Contains(c.DetalleSugerenciaGestionCorreoId) && !c.ConfirmadaManualmente)
             .Select(c => c.DetalleSugerenciaGestionCorreoId)
-            .ToListAsync(cancellationToken))
-            .ToHashSet();
+            .ToListAsync(cancellationToken);
+        var detalleIdsRepeticion = repeticiones.ToHashSet();
 
         var sugerenciasGestionPorMensaje = sugerenciasGestionPendientes
             .Join(detallesVisiblesPendientes, s => s.Id, d => d.SugerenciaGestionCorreoId, (s, d) => new { Sugerencia = s, Detalle = d })
@@ -307,9 +325,7 @@ public class ObtenerConversacionPorIdQueryHandler(
                         detalleIdsRepeticion.Contains(x.Detalle.Id)))
                     .ToList());
 
-        var mensajeIds = mensajesCrudos.Select(m => m.Id).ToList();
-
-        var clasificacionesMensaje = await comunicacionesContext.ClasificacionesRuidoMensaje
+        var clasificacionesMensaje = mensajeIds.Count == 0 ? [] : await comunicacionesContext.ClasificacionesRuidoMensaje
             .Where(c => mensajeIds.Contains(c.MensajeId))
             .Select(c => new { c.MensajeId, c.Motivo, c.ConfirmadaManualmente })
             .ToDictionaryAsync(c => c.MensajeId, cancellationToken);
@@ -374,12 +390,16 @@ public class ObtenerConversacionPorIdQueryHandler(
                 .Select(d => new LineaReclamada(d.ReclamacionDocumentalId, d.DocumentoId, d.TrabajadorId))
                 .ToListAsync(cancellationToken);
 
+        // El nombre del Cliente empresarial ya vino con la conversación.
+        var nombresEmpresa = new Dictionary<Guid, string>();
+        var empresaEnPosicionCliente = conversacion.ClienteId;
+        if (empresaEnPosicionCliente is { } idDeEsaEmpresa && conversacion.ClienteRazonSocial is { } razonSocial) nombresEmpresa.Add(idDeEsaEmpresa, razonSocial);
         var (documentosCitados, actualizacionesPorDocumento) = await ObtenerDocumentosCitadosAsync(
             eventosCrudos, lineasReclamadas, participantes, empresaIdsDeParticipantes,
-            mensajes.SelectMany(m => m.SugerenciasGestion).ToList(), cancellationToken);
-        var (eventos, visitasDelHilo) = await ObtenerEventosAsync(eventosCrudos, lineasReclamadas, actualizacionesPorDocumento, cartera, cancellationToken);
+            mensajes.SelectMany(m => m.SugerenciasGestion).ToList(), nombresTipoDocumento, nombresTrabajador, nombresEmpresa, cancellationToken);
+        var (eventos, visitasDelHilo) = await ObtenerEventosAsync(eventosCrudos, lineasReclamadas, actualizacionesPorDocumento, nombresCentro, cartera, cancellationToken);
         var sugerenciaVinculacion = await ObtenerSugerenciaVinculacionAsync(
-            conversacion.Id, conversacion.ClienteId, conversacion.Canal, conversacion.Estado, conversacion.FechaUltimoMensajeUtc, cancellationToken);
+            conversacion.Id, empresaEnPosicionCliente, conversacion.Canal, conversacion.Estado, conversacion.FechaUltimoMensajeUtc, cancellationToken);
 
         return new ConversacionDetalleDto(
             conversacion.Id, conversacion.ClienteId, conversacion.ClienteRazonSocial, conversacion.Asunto,
@@ -393,10 +413,25 @@ public class ObtenerConversacionPorIdQueryHandler(
 
     private const int MaximoDocumentosDelPropietario = 5;
 
+    /// <summary>
+    /// Lee solo los nombres que esta misma lectura no tiene ya: ni con la lista vacía ni dos veces el mismo. Los diccionarios nacen y
+    /// mueren en la instantánea, y un nombre solo sale por un identificador que ya pasó su comprobación de alcance.
+    /// </summary>
+    private static async Task CompletarNombresAsync(
+        Dictionary<Guid, string> nombres, IEnumerable<Guid> ids, Func<List<Guid>, Task<Dictionary<Guid, string>>> leer)
+    {
+        var faltan = ids.Where(id => !nombres.ContainsKey(id)).ToList();
+        if (faltan.Count == 0) return;
+
+        foreach (var (id, nombre) in await leer(faltan)) nombres[id] = nombre;
+    }
+
     /// <summary>Las citas confirmadas y las descripciones del historial comparten el mismo lote de Documentos legibles.</summary>
     private async Task<(IReadOnlyList<DocumentoCitadoDetalleDto> Citados, Dictionary<Guid, string> ActualizacionesPorDocumento)> ObtenerDocumentosCitadosAsync(
         IReadOnlyList<EventoCrudo> eventos, IReadOnlyList<LineaReclamada> lineasReclamadas, IReadOnlyList<ParticipanteDetalleDto> participantes,
-        IReadOnlyList<Guid> empresaIdsDeParticipantes, IReadOnlyList<SugerenciaGestionDetalleDto> sugerenciasGestion, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> empresaIdsDeParticipantes, IReadOnlyList<SugerenciaGestionDetalleDto> sugerenciasGestion,
+        Dictionary<Guid, string> nombresTipoDocumento, Dictionary<Guid, string> nombresTrabajador, Dictionary<Guid, string> nombresEmpresa,
+        CancellationToken cancellationToken)
     {
         // Una línea que pidió un Documento que faltaba carece de un Id que citar.
         var documentoIdsConfirmados = eventos
@@ -425,26 +460,26 @@ public class ObtenerConversacionPorIdQueryHandler(
         var documentos = confirmados.Concat(delPropietario).ToList();
 
         var tipoDocumentoIds = documentos.Select(d => d.TipoDocumentoId).Distinct().ToList();
-        var nombresTipoDocumento = await tiposDocumentoContext.TiposDocumento
-            .Where(t => tipoDocumentoIds.Contains(t.Id))
-            .Select(t => new { t.Id, t.Nombre })
-            .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+        await CompletarNombresAsync(nombresTipoDocumento, tipoDocumentoIds, faltan => tiposDocumentoContext.TiposDocumento
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, x.Nombre })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         var trabajadorIdsDocumentos = documentos.Where(d => d.TrabajadorId is not null).Select(d => d.TrabajadorId!.Value).Distinct().ToList();
-        var nombresTrabajadorDocumentos = await trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIdsDocumentos.Contains(t.Id))
-            .Select(t => new { t.Id, Nombre = t.Nombre + " " + t.Apellidos })
-            .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+        await CompletarNombresAsync(nombresTrabajador, trabajadorIdsDocumentos, faltan => trabajadoresContext.Trabajadores
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, Nombre = x.Nombre + " " + x.Apellidos })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         var empresaIdsDocumentos = documentos.Where(d => d.EmpresaId is not null).Select(d => d.EmpresaId!.Value).Distinct().ToList();
-        var nombresEmpresaDocumentos = await empresasContext.Empresas
-            .Where(e => empresaIdsDocumentos.Contains(e.Id))
-            .Select(e => new { e.Id, e.RazonSocial })
-            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        await CompletarNombresAsync(nombresEmpresa, empresaIdsDocumentos, faltan => empresasContext.Empresas
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, Nombre = x.RazonSocial })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         string? NombrePropietario(ResumenDocumentoLegible documento) =>
-            documento.TrabajadorId is { } t ? nombresTrabajadorDocumentos.GetValueOrDefault(t)
-                : documento.EmpresaId is { } e ? nombresEmpresaDocumentos.GetValueOrDefault(e)
+            documento.TrabajadorId is { } t ? nombresTrabajador.GetValueOrDefault(t)
+                : documento.EmpresaId is { } e ? nombresEmpresa.GetValueOrDefault(e)
                 : null;
 
         DocumentoCitadoDetalleDto ComoCita(ResumenDocumentoLegible documento, NivelConfianzaDocumentoCitado nivel) =>
@@ -505,7 +540,7 @@ public class ObtenerConversacionPorIdQueryHandler(
     /// <summary>El historial y las Visitas del hilo salen de la misma lectura de Visitas, ya acotada a los Centros visibles.</summary>
     private async Task<(IReadOnlyList<EventoDetalleDto> Eventos, IReadOnlyList<VisitaDelHiloDto> Visitas)> ObtenerEventosAsync(
         IReadOnlyList<EventoCrudo> eventosCrudos, IReadOnlyList<LineaReclamada> lineasReclamadas,
-        Dictionary<Guid, string> actualizacionesPorDocumento, CarteraEnMemoria cartera, CancellationToken cancellationToken)
+        Dictionary<Guid, string> actualizacionesPorDocumento, Dictionary<Guid, string> nombresCentro, CarteraEnMemoria cartera, CancellationToken cancellationToken)
     {
         if (eventosCrudos.Count == 0) return ([], []);
 
@@ -514,7 +549,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var visitaIds = AmbitoComunicacionesSoloInbound.Activo
             ? []
             : eventosCrudos.Where(e => e.Tipo == TipoEventoConversacion.VisitaCreada).Select(e => e.ReferenciaId).ToList();
-        var visitas = await visitasContext.Visitas
+        var visitas = visitaIds.Count == 0 ? [] : await visitasContext.Visitas
             .Where(v => visitaIds.Contains(v.Id))
             .Select(v => new VisitaResumenParaEvento(v.Id, v.CentroId, v.FechaInicio, v.FechaFin, v.EstaCancelada))
             .ToDictionaryAsync(v => v.Id, cancellationToken);
@@ -526,10 +561,10 @@ public class ObtenerConversacionPorIdQueryHandler(
         }
 
         var centroIds = visitas.Values.Select(v => v.CentroId).Distinct().ToList();
-        var nombresCentroVisita = await centrosContext.Centros
-            .Where(c => centroIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.Nombre })
-            .ToDictionaryAsync(c => c.Id, c => c.Nombre, cancellationToken);
+        await CompletarNombresAsync(nombresCentro, centroIds, faltan => centrosContext.Centros
+            .Where(x => faltan.Contains(x.Id))
+            .Select(x => new { x.Id, x.Nombre })
+            .ToDictionaryAsync(x => x.Id, x => x.Nombre, cancellationToken));
 
         // El total describe el envío histórico completo. Si alguna línea está restringida, queda el hecho del envío.
         var documentosPorReclamacion = new Dictionary<Guid, int>();
@@ -550,14 +585,15 @@ public class ObtenerConversacionPorIdQueryHandler(
         }
 
         var plantillaIds = eventosCrudos.Where(e => e.Tipo == TipoEventoConversacion.PlantillaAplicada).Select(e => e.ReferenciaId).ToList();
-        var titulosPlantilla = await comunicacionesContext.MacrosRespuesta
+        var titulosPlantilla = plantillaIds.Count == 0 ? [] : await comunicacionesContext.MacrosRespuesta
+            .AsNoTracking()
             .Where(m => plantillaIds.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, m => m.Titulo, cancellationToken);
 
         var visitasDelHilo = visitas.Values
-            .Where(v => !v.EstaCancelada && nombresCentroVisita.ContainsKey(v.CentroId))
+            .Where(v => !v.EstaCancelada && nombresCentro.ContainsKey(v.CentroId))
             .OrderBy(v => v.FechaInicio).ThenBy(v => v.Id)
-            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentroVisita[v.CentroId], v.FechaInicio, v.FechaFin, v.CentroId))
+            .Select(v => new VisitaDelHiloDto(v.Id, nombresCentro[v.CentroId], v.FechaInicio, v.FechaFin, v.CentroId))
             .ToList();
 
         var eventos = eventosCrudos.Select(e =>
@@ -570,7 +606,7 @@ public class ObtenerConversacionPorIdQueryHandler(
             };
             var descripcion = e.Tipo == TipoEventoConversacion.PlantillaAplicada
                 ? $"Se aplicó la plantilla {titulosPlantilla.GetValueOrDefault(e.ReferenciaId, "eliminada")} al borrador."
-                : DescribirEvento(e.Tipo, e.ReferenciaId, visitas, nombresCentroVisita, actualizacionesPorDocumento, documentosPorReclamacion);
+                : DescribirEvento(e.Tipo, e.ReferenciaId, visitas, nombresCentro, actualizacionesPorDocumento, documentosPorReclamacion);
             return new EventoDetalleDto(e.Id, e.Tipo, referenciaVisible, e.FechaUtc, descripcion);
         }).ToList();
         return (eventos, visitasDelHilo);

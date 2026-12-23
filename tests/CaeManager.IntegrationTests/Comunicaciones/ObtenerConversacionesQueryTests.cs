@@ -45,7 +45,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         var plazos = new Application.Comunicaciones.PlazosConversacionService(new OperacionSlaFalsa(),
             Microsoft.Extensions.Options.Options.Create(new Application.Comunicaciones.CalendariosOperadorCaeOptions()));
         var handler = new ObtenerConversacionesQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, plazos);
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(contexto), plazos);
 
         var primera = await handler.Handle(new(SoloFueraDeSla: true), CancellationToken.None);
         var segunda = await handler.Handle(new(SoloFueraDeSla: true, Pagina: 2), CancellationToken.None);
@@ -75,7 +75,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         var plazos = new Application.Comunicaciones.PlazosConversacionService(new OperacionSlaFalsa(),
             Microsoft.Extensions.Options.Options.Create(new Application.Comunicaciones.CalendariosOperadorCaeOptions()));
         var handler = new ObtenerConversacionesQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, plazos);
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(contexto), plazos);
 
         var resultado = await handler.Handle(new(SoloFueraDeSla: true), CancellationToken.None);
 
@@ -127,7 +127,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         contexto.Conversaciones.Add(conversacion);
         await contexto.SaveChangesAsync();
         var handler = new ObtenerConversacionesQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant });
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(contexto));
 
         var resultado = await handler.Handle(new(), CancellationToken.None);
 
@@ -269,7 +269,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         await using var lectura = CrearContexto();
         var handler = new ObtenerConversacionesQueryHandler(
             lectura, lectura, lectura, lectura, lectura, lectura, new AlcanceDatosServiceFalso(clienteIds: [clientePropioId], triajeVisible: false),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant });
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(lectura));
 
         var resultado = await handler.Handle(new ObtenerConversacionesQuery(Busqueda: "centro norte"), CancellationToken.None);
 
@@ -488,7 +488,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         var handler = new ObtenerConversacionesQueryHandler(
             lectura, lectura, lectura, lectura, lectura, lectura,
             new AlcanceDatosServiceFalso(clienteIds: [clienteId], triajeVisible: false),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant });
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(lectura));
 
         var resultado = await handler.Handle(new ObtenerConversacionesQuery(Busqueda: "planta visible"), CancellationToken.None);
 
@@ -538,7 +538,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         var handler = new ObtenerConversacionesQueryHandler(
             lectura, lectura, lectura, lectura, lectura, lectura,
             new AlcanceDatosServiceFalso(centroIds: [centros[0]], triajeVisible: true),
-            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant });
+            new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(lectura));
 
         var resultado = await handler.Handle(new ObtenerConversacionesQuery(Busqueda: "planta cartera"), CancellationToken.None);
 
@@ -696,7 +696,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         var handler = new ObtenerConversacionesQueryHandler(
             contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura, new AlcanceDatosServiceFalso(),
             new CurrentUserServiceFalso(usuarioId: gestorPropietarioId, rol: "GestorCae"),
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(contextoLectura));
 
         var resultado = await handler.Handle(new ObtenerConversacionesQuery(), CancellationToken.None);
 
@@ -834,7 +834,8 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
 
         // La fila «Propuesto» del hilo y la vista salen de la misma definición: lo que lista una, lo da la otra, y con el mismo «Para».
         await using var contextoHilo = CrearContexto();
-        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(contextoHilo, new AlcanceDatosServiceFalso());
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+            contextoHilo, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contextoHilo));
         var propuestaDelHilo = await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conPropuesta), CancellationToken.None);
         propuestaDelHilo.Should().NotBeNull();
         propuestaDelHilo!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario);
@@ -883,7 +884,8 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
 
         vista.Elementos.Should().HaveCount(2);
         await using var contextoHilo = CrearContexto();
-        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(contextoHilo, new AlcanceDatosServiceFalso());
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(
+            contextoHilo, new AlcanceDatosServiceFalso(), LecturaConVisibilidadPruebas.Sobre(contextoHilo));
         foreach (var fila in vista.Elementos)
         {
             fila.RecordatorioPropuestoDestinatario.Should().Be(esperados[fila.Id], "a igual FechaUtc gana el Id mayor según PostgreSQL");
@@ -897,7 +899,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         await using var contexto = CrearContexto();
         var handler = new ObtenerConversacionesQueryHandler(
             contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(rol: "GestorCae"),
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(contexto));
 
         return await handler.Handle(query, CancellationToken.None);
     }

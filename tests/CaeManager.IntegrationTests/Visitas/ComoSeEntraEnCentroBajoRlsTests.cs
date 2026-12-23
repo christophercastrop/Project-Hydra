@@ -351,7 +351,8 @@ public class ComoSeEntraEnCentroBajoRlsTests : IAsyncLifetime
                 new LecturaConVisibilidad(
                     runtime, alcance, memos ?? [],
                     sesion ?? (ISesionPrivilegiadaActual)new SesionPrivilegiadaAusente(),
-                    sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente()))
+                    sesion ?? (ICoordenadaSesionPrivilegiada)new CoordenadaSesionPrivilegiadaAusente(),
+                    MemoriasDePrueba.Crear()))
             .Handle(new ObtenerComoSeEntraEnCentroQuery(centroId), CancellationToken.None);
 
     /// <summary>Por otra conexión, ya confirmado al volver.</summary>
