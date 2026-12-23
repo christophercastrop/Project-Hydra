@@ -76,6 +76,6 @@
     <value>No pudimos leer el adjunto o supera el espacio que queda de los {0} MB. No se ha añadido.</value>
   </data>
   <data name="AvisoConversacionCambiadaAlAsignar" xml:space="preserve">
-    <value>La conversación ha cambiado. Revísala antes de asignar el Cliente empresarial.</value>
+    <value>La conversación ha cambiado. Revísala antes de asignar el Cliente.</value>
   </data>
 </root>

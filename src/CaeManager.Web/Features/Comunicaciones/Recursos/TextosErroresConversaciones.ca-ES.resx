@@ -76,6 +76,6 @@
     <value>No hem pogut llegir l'adjunt o supera l'espai que queda dels {0} MB. No s'ha afegit.</value>
   </data>
   <data name="AvisoConversacionCambiadaAlAsignar" xml:space="preserve">
-    <value>La conversa ha canviat. Revisa-la abans d'assignar el Client empresarial.</value>
+    <value>La conversa ha canviat. Revisa-la abans d'assignar el Client.</value>
   </data>
 </root>
