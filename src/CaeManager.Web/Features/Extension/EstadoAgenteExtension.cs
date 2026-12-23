@@ -3,7 +3,7 @@ using System.Text.Json;
 using CaeManager.Application.Documentos.AgenteExtension;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace CaeManager.Infrastructure.Autenticacion;
+namespace CaeManager.Web.Features.Extension;
 
 /// <summary>
 /// El <c>estado</c> opaco de una tarea del agente de la extensión: cifrado con Data Protection, con caducidad propia y ligado

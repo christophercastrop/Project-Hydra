@@ -3,7 +3,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.AgenteExtension;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.AsistenteIa;
-using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
 using CaeManager.Web.Services.Autorizacion;

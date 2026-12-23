@@ -70,6 +70,7 @@ public class TodaRutaDeIaCompruebaElConmutadorDelTenantTests
     // Implementaciones de las interfaces de IA que no hablan con el proveedor (dobles de prueba).
     private static readonly Dictionary<string, string> DoblesSinRed = new()
     {
+        ["CaeManager.Application.Documentos.AgenteExtension.DecisorGuionAgenteExtension"] = "Decisor de guion de IDecisorAgenteExtension: elige por etiquetas, sin red; solo en Development.",
         ["CaeManager.Infrastructure.AsistenteIa.ProveedorFalsoDocumentAI"] = "Doble del arnés E2E de IDocumentAIProvider; no hay red.",
         ["CaeManager.Infrastructure.DependencyInjection.AsistenteDePruebasExtensions.AsistenteDePruebas"] = "Doble sin red de IAsistenteIaService (AsistenteDePruebasExtensions).",
     };
@@ -92,6 +93,7 @@ public class TodaRutaDeIaCompruebaElConmutadorDelTenantTests
         ["CaeManager.Application.Comunicaciones.Deteccion.AlertaCriticaService"] = "Segunda opinión de alertas críticas: envía el texto del mensaje a ISegundaOpinionCriticaIa.",
         ["CaeManager.Application.Trabajadores.Deteccion.DeteccionTrabajadoresService"] = "Extracción de trabajadores desde adjuntos: envía el documento a IExtraccionTrabajadoresIaService.",
         ["CaeManager.Application.Documentos.Verificacion.VerificacionIaDocumentoService"] = "Verificación IA de un documento: extracción de metadatos vía IExtraccionMetadatosDocumentoIaService (router documental).",
+        ["CaeManager.Application.Documentos.AgenteExtension.AgenteExtensionService"] = "Agente de la extensión: envía el objetivo y la página del portal, sin valores, a IDecisorAgenteExtension.",
         ["CaeManager.Application.Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQueryHandler"] = "Detección de campos de un documento: envía el PDF al router documental IDocumentAIRouterService.",
         ["CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla.DetectarCamposPlantillaQueryHandler"] = "Detección de campos de una plantilla: envía el PDF al router documental IDocumentAIRouterService.",
         ["CaeManager.Application.Comunicaciones.LecturaVega.LectorVegaAdjunto"] = "Lectura de un adjunto por Vega, compartida por F-05 y la lectura en segundo plano de los adjuntos de entrada (DN-K): envía el adjunto al router documental IDocumentAIRouterService.",

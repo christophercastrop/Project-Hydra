@@ -163,6 +163,139 @@ public class AgenteExtensionEndpointsTests
         rechazada.RootElement.GetProperty("accion").GetProperty("tipo").GetString().Should().Be("terminar");
     }
 
+    /// <summary>De buscar a terminar, con el decisor de guion pasando por las rutas, el estado cifrado y las reglas.</summary>
+    [Fact]
+    public async Task El_guion_completa_la_tarea_y_pide_confirmacion_en_cada_envio()
+    {
+        await using var app = await ArrancarAsync(decisor: new DecisorGuionAgenteExtension());
+        using var cliente = Cliente(app);
+        using var tarea = await AbrirAsync(cliente);
+        var ruta = $"{Tareas}/{tarea.RootElement.GetProperty("tareaId").GetGuid()}";
+        var portal = new PortalSimulado();
+        var estado = Estado(tarea);
+        object? anterior = null;
+        var clases = new List<string?>();
+        string? tipo = null;
+
+        for (var paso = 0; paso < 40 && tipo is not ("terminar" or "pedirAyuda"); paso++)
+        {
+            using var respuesta = await LeerAsync(await cliente.PostAsJsonAsync(ruta + "/paso",
+                new { estado, lectura = portal.Leer(), resultadoAnterior = anterior }));
+            var accion = respuesta.RootElement.GetProperty("accion").Clone();
+            estado = Estado(respuesta);
+            tipo = accion.GetProperty("tipo").GetString();
+
+            if (tipo == "pedirConfirmacion")
+            {
+                var confirmacion = accion.GetProperty("confirmacion");
+                clases.Add(confirmacion.GetProperty("clase").GetString());
+                using var aceptada = await LeerAsync(await cliente.PostAsJsonAsync(ruta + "/confirmacion",
+                    new { estado, confirmacionId = confirmacion.GetProperty("id").GetGuid(), aceptada = true }));
+                accion = aceptada.RootElement.GetProperty("accion").Clone();
+                estado = Estado(aceptada);
+            }
+
+            portal.Ejecutar(accion);
+            anterior = new { ok = true, detalle = "" };
+        }
+
+        tipo.Should().Be("terminar");
+        clases.Should().Equal("alta", "asignacion", "envio", "envio");
+        portal.Recibidos.Should().BeEquivalentTo(new Dictionary<string, Guid>
+        {
+            ["Formación PRL del puesto"] = Formacion, ["Contrato de Trabajo"] = Contrato,
+        });
+    }
+
+    private sealed class PortalSimulado
+    {
+        private readonly Dictionary<string, string> _campos = [];
+        private string _pagina = "Buscar Trabajador";
+        private bool _alta;
+        private string? _centro;
+        private Guid? _archivo;
+
+        public Dictionary<string, Guid> Recibidos { get; } = [];
+
+        public object Leer()
+        {
+            var texto = $"DNI {Dni}";
+            object[] elementos = _pagina switch
+            {
+                "Buscar Trabajador" => _campos.ContainsKey("buscado")
+                    ? [Campo("dni", "DNI del Trabajador"), Boton("buscar", "Buscar", false), Enlace("alta", "Dar de alta")]
+                    : [Campo("dni", "DNI del Trabajador"), Boton("buscar", "Buscar", false)],
+                "Dar de alta a un Trabajador" =>
+                    [Campo("dni", "DNI"), Campo("nombre", "Nombre"), Campo("apellidos", "Apellidos"), Boton("crear", "Dar de alta")],
+                "Ficha del Trabajador" => _centro is null
+                    ? [Enlace("asignar", "Asignar a un Centro")]
+                    : [Enlace("cambiar", "Cambiar de Centro"), Enlace("subir", "Subir documento")],
+                "Asignar a un Centro" => [Lista("centro", "Centro", "Centro Demo Norte"), Boton("guardar", "Asignar")],
+                "Subir documento" =>
+                [
+                    Lista("requisito", "Requisito", "Formación PRL del puesto", "Contrato de Trabajo"),
+                    new { @ref = "archivo", tipo = "archivo", etiqueta = "Documento", formulario = "f1", valor = _archivo is null ? "" : "documento.pdf" },
+                    Boton("enviar", "Enviar documento"),
+                ],
+                _ => [Enlace("volver", "Volver a la ficha del Trabajador")],
+            };
+            if (_pagina == "Ficha del Trabajador" && _centro is not null)
+                texto += $" Centro: {_centro} · Cambiar de Centro";
+            if (_pagina == "Buscar Trabajador" && _campos.ContainsKey("buscado"))
+                texto = $"No hay ningún Trabajador con el DNI {Dni} en este portal.";
+
+            return new
+            {
+                url = "http://localhost:5190/agente", titulo = _pagina + " · Portal CAE ficticio", texto,
+                formularios = new[] { new { @ref = "f1", metodo = _pagina == "Buscar Trabajador" ? "get" : "post", texto, huella = "h-" + _pagina } },
+                elementos,
+            };
+        }
+
+        public void Ejecutar(JsonElement accion)
+        {
+            string Texto(string nombre) => accion.GetProperty(nombre).GetString()!;
+            switch (Texto("tipo"))
+            {
+                case "rellenar": _campos[Texto("ref")] = Texto("valor"); break;
+                case "elegir": _campos[Texto("ref")] = Texto("opcionRef"); break;
+                case "adjuntar": _archivo = accion.GetProperty("acreditacionId").GetGuid(); break;
+                case "pulsar": Pulsar(Texto("ref")); break;
+            }
+        }
+
+        private void Pulsar(string referencia)
+        {
+            switch (referencia)
+            {
+                case "buscar": _campos["buscado"] = _campos["dni"]; return;
+                case "alta": _pagina = "Dar de alta a un Trabajador"; break;
+                case "crear": _alta = _campos["dni"] == Dni && _campos["nombre"] == "Lucía"; _pagina = "Ficha del Trabajador"; break;
+                case "asignar": _pagina = "Asignar a un Centro"; break;
+                case "guardar" when _alta: _centro = _campos["centro"]; _pagina = "Ficha del Trabajador"; break;
+                case "subir": _pagina = "Subir documento"; break;
+                case "enviar": Recibidos.Add(_campos["requisito"], _archivo!.Value); _archivo = null; _pagina = "Documento recibido"; break;
+                case "volver": _pagina = "Ficha del Trabajador"; break;
+            }
+
+            _campos.Clear();
+        }
+
+        private object Campo(string referencia, string etiqueta) =>
+            new { @ref = referencia, tipo = "texto", etiqueta, formulario = "f1", valor = _campos.GetValueOrDefault(referencia, "") };
+
+        private object Lista(string referencia, string etiqueta, params string[] opciones) => new
+        {
+            @ref = referencia, tipo = "lista", etiqueta, formulario = "f1", valor = _campos.GetValueOrDefault(referencia, ""),
+            opciones = opciones.Select(o => new { @ref = o, texto = o }),
+        };
+
+        private static object Boton(string referencia, string etiqueta, bool exigeConfirmacion = true) =>
+            new { @ref = referencia, tipo = "boton", etiqueta, formulario = "f1", exigeConfirmacion };
+
+        private static object Enlace(string referencia, string etiqueta) =>
+            new { @ref = referencia, tipo = "enlace", etiqueta, exigeConfirmacion = false };
+    }
     [Fact]
     public async Task Si_el_DNI_de_la_ficha_cambia_antes_de_confirmar_no_se_pulsa()
     {
@@ -382,7 +515,7 @@ public class AgenteExtensionEndpointsTests
         return cliente;
     }
 
-    private async Task<WebApplication> ArrancarAsync(string entorno = "Development", string? activo = "true", int limitePorMinuto = 100)
+    private async Task<WebApplication> ArrancarAsync(string entorno = "Development", string? activo = "true", int limitePorMinuto = 100, IDecisorAgenteExtension? decisor = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = entorno });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -402,7 +535,7 @@ public class AgenteExtensionEndpointsTests
         });
         builder.Services.AddSingleton<IMediator>(_cartera);
         builder.Services.AddSingleton<IInstruccionTratamientoIaService>(_cartera);
-        builder.Services.AddSingleton<IDecisorAgenteExtension>(_decisor);
+        builder.Services.AddSingleton(decisor ?? _decisor);
         builder.Services.AddScoped<AgenteExtensionService>();
         builder.Services.AddSingleton<IDataProtectionProvider>(_proteccion);
         builder.Services.AddSingleton(DispatchProxy.Create<ICurrentUserService, UsuarioDelToken>());
