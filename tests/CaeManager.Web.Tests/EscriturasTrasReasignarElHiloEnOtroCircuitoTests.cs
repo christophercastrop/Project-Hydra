@@ -350,6 +350,66 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         (await FotoAsync()).Should().Equal(antes);
     }
 
+    /// <summary>
+    /// La carrera entre comprobar y guardar, cuando la espera ya ha terminado: el choque no se cuenta como un conflicto. En el
+    /// primer guardado se aprueba la propuesta o, si la espera terminó antes, se descarta; en el segundo, el remitente simulado
+    /// registra el mensaje.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task Si_la_espera_termina_al_guardar_el_recordatorio_ya_no_aplica_y_queda_descartado(bool terminoAntes, int guardado)
+    {
+        await using var circuito = await AbrirAsync(Aprobar);
+        Action<Conversacion> termina = c => c.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue();
+        if (terminoAntes)
+            await CambiarDesdeOtroCircuitoAsync(Aprobar, termina);
+        var guardados = 0;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (++guardados == guardado)
+                CambiarDesdeOtroCircuitoAsync(Aprobar, terminoAntes ? c => c.Asignar(Guid.NewGuid()) : termina).GetAwaiter().GetResult();
+        };
+
+        var resultado = await EjecutarAsync(Aprobar, circuito, CarteraDeDos);
+
+        guardados.Should().BeGreaterThan(guardado, "control: el cambio ajeno entra en un guardado que choca y después se guarda el descarte");
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica");
+        (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
+        await using var comprobacion = CrearContexto(_tenant);
+        (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada);
+        (await comprobacion.Mensajes.AnyAsync(m => m.ConversacionId == _conversacionId && m.Direccion == DireccionMensaje.Saliente))
+            .Should().BeFalse();
+    }
+
+    /// <summary>Su envío está en curso: descartarla, o devolverla a Pendiente, permitiría un segundo correo.</summary>
+    [Fact]
+    public async Task Si_otra_persona_la_aprobo_antes_el_conflicto_no_toca_su_propuesta_aunque_la_espera_haya_terminado()
+    {
+        await using var circuito = await AbrirAsync(Aprobar);
+        IReadOnlyList<string>? antes = null;
+        circuito.SavingChanges += (_, _) =>
+        {
+            if (antes is not null)
+                return;
+            using (var otro = CrearContexto(_tenant))
+            {
+                otro.PropuestasRecordatorioConversacion.Single().Aprobar(DateTime.UtcNow).EsExitoso.Should().BeTrue();
+                otro.Conversaciones.Single(c => c.Id == _conversacionId).CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue();
+                otro.SaveChanges();
+            }
+
+            antes = FotoAsync().GetAwaiter().GetResult();
+        };
+
+        var resultado = await EjecutarAsync(Aprobar, circuito, CarteraDeDos);
+
+        antes.Should().NotBeNull("control: la otra persona aprueba después de cargar y antes de guardar");
+        await DebeSerConflictoAsync(circuito, resultado, antes!);
+    }
+
     /// <summary>Otra persona descartó la propuesta y la restauró: sigue Pendiente, y la cargada en el circuito es de otra versión.</summary>
     [Theory]
     [InlineData(Descartar, EstadoPropuestaRecordatorio.Descartada)]

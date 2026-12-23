@@ -680,6 +680,74 @@ public class PuertaEnvioConversacionTests
             "la espera sigue: la propuesta se libera para aprobarla con el destinatario nuevo a la vista");
     }
 
+    /// <summary>
+    /// Otra persona guarda entre la lectura del ancla y la carga de la conversación. <paramref name="carga"/>: 1, al abrir el
+    /// recordatorio; 2, al abrir la respuesta, con la propuesta ya reservada.
+    /// </summary>
+    private void OtraPersonaGuardaAntesDeCargar(int carga, Action guardar)
+    {
+        var cargas = 0;
+        _conversaciones.AlReleer = _ =>
+        {
+            if (++cargas == carga) guardar();
+        };
+    }
+
+    [Theory]
+    [InlineData(1, new[] { EstadoPropuestaRecordatorio.Descartada })]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Descartada })]
+    public async Task Recordatorio_se_descarta_si_la_espera_termina_entre_leer_el_ancla_y_cargar_la_conversacion(
+        int carga, EstadoPropuestaRecordatorio[] esperados)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        OtraPersonaGuardaAntesDeCargar(carga, () =>
+            _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clientePropio, abierta.ConexionIntegracionId!.Value)));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica", "el motivo es que contestaron, no que la conversación haya cambiado");
+        _graph.VecesEnviado.Should().Be(0);
+        guardados.Should().Equal(esperados);
+    }
+
+    /// <summary>Lo que entra termina la espera y además saca la conversación de la cartera: no se dice nada de ella ni se descarta.</summary>
+    [Theory]
+    [InlineData(1, new EstadoPropuestaRecordatorio[0])]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente })]
+    public async Task Recordatorio_de_una_conversacion_que_deja_de_verse_no_dice_que_la_espera_termino(
+        int carga, EstadoPropuestaRecordatorio[] esperados)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        OtraPersonaGuardaAntesDeCargar(carga, () =>
+            _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clienteAjeno, abierta.ConexionIntegracionId!.Value)));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+        _graph.VecesEnviado.Should().Be(0);
+        guardados.Should().Equal(esperados);
+        propuesta!.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+    }
+
+    [Theory]
+    [InlineData(1, new EstadoPropuestaRecordatorio[0])]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente })]
+    public async Task Recordatorio_sigue_pendiente_si_lo_que_entra_antes_de_cargar_no_termina_la_espera(
+        int carga, EstadoPropuestaRecordatorio[] esperados)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        OtraPersonaGuardaAntesDeCargar(carga, () => LlegaAtrasadoElCorreoDeOtroInterlocutor(abierta));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Conversacion.CambioAntesDeEnviar");
+        _graph.VecesEnviado.Should().Be(0);
+        guardados.Should().Equal(esperados);
+    }
+
     private static void LlegaAtrasadoElCorreoDeOtroInterlocutor(Conversacion conversacion) =>
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "otro@contraparte.es", "<p>Hola</p>",
             DateTime.UtcNow.AddDays(-10.5), "msg-b");

@@ -101,6 +101,39 @@ internal static class PuertaEnvioConversacion
     }
 
     /// <summary>
+    /// Por qué no sale un recordatorio cuando la conversación cambió mientras se decidía. <see cref="AbrirAsync"/> lee dos veces
+    /// y solo ve que no es la misma versión: si lo que entró en medio fue la respuesta, el motivo es que la espera terminó. Se
+    /// vuelve a leer lo guardado y se decide en el orden de <see cref="ComprobarAntesDeEnviarAsync"/>: la conversación sigue
+    /// siendo visible, no se vinculó a otra, su buzón está en la cartera y, solo entonces, la vigencia. Un
+    /// <paramref name="motivo"/> que no sea <see cref="CambioAntesDeEnviar"/> se devuelve tal cual, y también ese si el
+    /// recordatorio sigue vigente o no hay ninguno que juzgar.
+    /// </summary>
+    public static async Task<Error> PrecisarCambioAsync(
+        IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
+        Guid conversacionId, PropuestaRecordatorioConversacion? recordatorio, Error motivo, CancellationToken cancellationToken)
+    {
+        if (motivo.Codigo != CambioAntesDeEnviar.Codigo)
+            return motivo;
+
+        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
+        if (guardada is null)
+            return NoEncontrada;
+        if (guardada.Absorbida)
+            return VinculadaAOtra;
+        if (guardada.ConexionIntegracionId is { } conexionId)
+        {
+            var salida = await ComprobarSalidaAsync(
+                conexiones, alcanceDatos, guardada, conexionId, ViaEnvioConversacion.Correo, cancellationToken);
+            if (salida.EsFallido)
+                return salida.Error;
+        }
+
+        return recordatorio is null || recordatorio.SigueVigentePara(guardada.Estado, guardada.EstadoDesdeUtc)
+            ? motivo
+            : AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica;
+    }
+
+    /// <summary>
     /// La misma decisión otra vez, justo antes de llamar al proveedor: todo lo de <see cref="AbrirAsync"/> con lo guardado y
     /// con la autorización recalculada, el recordatorio (si lo que sale es uno) sigue vigente y la conexión
     /// <paramref name="conexionId"/>, por la que sale, sigue operativa. Tampoco aquí admite nada sin guardar: el envío guarda la
