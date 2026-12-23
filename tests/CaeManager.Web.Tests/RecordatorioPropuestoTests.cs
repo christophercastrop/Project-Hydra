@@ -423,6 +423,25 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.Markup.Should().NotContain("No se ha enviado.");
     }
 
+    /// <summary>El envío de una conversación falla cuando la fila ya enseña otra: el error no se pinta en el formulario de esta.</summary>
+    [Fact]
+    public async Task Un_error_que_llega_con_otra_conversacion_abierta_se_avisa_fuera_de_su_formulario()
+    {
+        Proponer();
+        var envio = new TaskCompletionSource<Result>();
+        _mediator.EnvioPendiente = envio;
+        var componente = Renderizar();
+        Revisar(componente);
+        Pulsar(componente, "Aprobar y enviar");
+        Proponer();
+        componente.Render(p => p.Add(c => c.ConversacionId, Guid.NewGuid()));
+        Revisar(componente);
+
+        await componente.InvokeAsync(() => envio.SetException(new InvalidOperationException("boom")));
+
+        componente.WaitForAssertion(() => Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Error));
+        componente.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().BeNullOrEmpty();
+    }
     private static void ExigeConfirmar(IRenderedComponent<RecordatorioPropuesto> componente, string aviso)
     {
         componente.Find(".recordatorio-propuesto-cambio").TextContent.Should().Contain(aviso);

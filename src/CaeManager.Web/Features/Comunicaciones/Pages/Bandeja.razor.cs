@@ -452,8 +452,17 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _recordatorio = null;
         _reparto = null;
         _panelesDeCargasFallidas.Clear();
+        _recordatorioRetenido = null;
         CambiarContexto(conAviso: false);
     }
+
+    /// <summary>
+    /// El texto de un recordatorio propuesto que se quedó sin formulario al retirarse el hilo (una relectura que falla). Uno por apertura:
+    /// el formulario de una apertura ya cerrada escribe en el suyo, y no aparece en la siguiente.
+    /// </summary>
+    private TextoRecordatorioRetenido RecordatorioRetenido =>
+        _recordatorioRetenido ??= new TextoRecordatorioRetenido(() => _ = InvokeAsync(StateHasChanged));
+    private TextoRecordatorioRetenido? _recordatorioRetenido;
 
     /// <summary>
     /// El contexto de la conversación abierta ya no es el que era. El modal de «Actualizar documentación», cargado o cargándose,
@@ -1301,7 +1310,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private RepartoAdjuntosPanel? _reparto;
 
     private bool HayPanelesAMedias =>
-        _panelesDeCargasFallidas.Append((_recordatorio, _reparto))
+        _recordatorioRetenido?.HayTexto == true
+        || _panelesDeCargasFallidas.Append((_recordatorio, _reparto))
             .Any(p => p.Item1?.HayCambiosSinGuardar == true || p.Item2?.HayCambiosSinGuardar == true);
 
     /// <summary>
@@ -3939,7 +3949,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private bool HayCambiosSinGuardar =>
         HayCambiosActualizarDocumento || HayCambiosRedactar || HayCambiosPrioridad
-        || (!_navegandoDentroDeLaPagina && (HayRespuestaONotaAMedias || _cierreSinAcceso is { ConTexto: true }));
+        || (!_navegandoDentroDeLaPagina && (HayRespuestaONotaAMedias || _recordatorioRetenido?.HayTexto == true || _cierreSinAcceso is { ConTexto: true }));
 
     // Cada Drawer/Modal lee solo el suyo: cerrarlo no descarta la respuesta a medias.
     // Un vencimiento a medias no cambia el valor del formulario («»), pero es texto que se pierde al cerrar.
@@ -4009,6 +4019,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _composerNota?.Descartar();
         _notaAntesDeLaCarga = null;
         _notaFija?.Descartar();
+        _recordatorioRetenido?.Olvidar();
         _cierreSinAcceso = null;
     }
 
