@@ -804,6 +804,9 @@ public class ValidacionInboundTests : BunitContext
     [Fact]
     public void El_desplegable_Agrupar_declara_su_nombre_estable_y_su_letra()
     {
+        // Sin cola leída no hay barra de filtros.
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
         var cut = Render<DocumentosPorValidar>();
 
         // Las E2E lo localizan por este atributo dentro de la barra de filtros: su rótulo cambia con la agrupación vigente.
