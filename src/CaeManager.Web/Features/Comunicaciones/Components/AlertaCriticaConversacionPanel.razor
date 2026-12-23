@@ -40,6 +40,12 @@
     /// <summary>Con otro valor para la misma conversación se vuelve a preguntar si hay alerta: un mensaje nuevo puede traerla.</summary>
     [Parameter] public object? Recarga { get; set; }
 
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
     private AlertaCriticaDto? _alerta;
     private IReadOnlyList<CentroSelectorDto> _centros = [];
     private IReadOnlyList<TrabajadorSelectorDto> _trabajadores = [];
@@ -133,9 +139,12 @@
         if (_guardando || _alerta?.PuedeResolver != true) return;
         _guardando = true;
         var id = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         try
         {
             var resultado = await Mediator.Send(new ResolverAlertaCriticaCommand(id, _alerta.Id, false));
+            // Antes de volver a preguntar por la alerta: si esa lectura falla, la página ya lo sabe.
+            if (resultado.EsFallido) await PerdidaDeAcceso.AvisarAsync(alRechazar, id, resultado.Error);
             if (ConversacionId != id) return;
             _error = resultado.EsFallido ? Textos["ErrorResolver"].Value : null;
             _alerta = await PreguntarAsync(id);
@@ -176,6 +185,7 @@
         _guardando = true;
         _error = null;
         var id = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         var alertaId = _alerta.Id;
         var texto = _alerta.Texto;
         try
@@ -194,17 +204,19 @@
             if (creada.EsFallido)
             {
                 _error = creada.Error.Mensaje;
+                await PerdidaDeAcceso.AvisarAsync(alRechazar, id, creada.Error);
                 return;
             }
 
             var incidenciaId = creada.Valor;
-            bool confirmada;
-            try { confirmada = (await Mediator.Send(new ResolverAlertaCriticaCommand(id, alertaId, true, incidenciaId))).EsExitoso; }
-            catch (Exception) { confirmada = false; }
+            Result? confirmacion;
+            try { confirmacion = await Mediator.Send(new ResolverAlertaCriticaCommand(id, alertaId, true, incidenciaId)); }
+            catch (Exception) { confirmacion = null; }
 
-            if (!confirmada)
+            if (confirmacion is not { EsExitoso: true })
             {
                 var retirada = await RetirarIncidenciaAsync(incidenciaId);
+                if (confirmacion is { } rechazo) await PerdidaDeAcceso.AvisarAsync(alRechazar, id, rechazo.Error);
                 if (ConversacionId != id) return;
                 _error = Textos[retirada ? "ErrorResolver" : "ErrorResolverIncidenciaQuedada"].Value;
                 try { _alerta = await PreguntarAsync(id); }
@@ -217,7 +229,7 @@
                 : null;
             ToastService.Mostrar(
                 trabajador is null ? Textos["ToastIncidenciaRegistrada"].Value : Textos["ToastIncidenciaRegistradaPara", trabajador].Value,
-                TonoToast.Exito, Textos["ToastAccionDeshacer"].Value, () => DeshacerAsync(id, alertaId, incidenciaId));
+                TonoToast.Exito, Textos["ToastAccionDeshacer"].Value, () => DeshacerAsync(id, alertaId, incidenciaId, alRechazar));
             if (ConversacionId != id) return;
             // Ya está confirmada y la Incidencia creada: el modal se cierra aunque el refresco falle.
             _alerta = _alerta with { Estado = EstadoAlertaCritica.ConfirmadaYDerivada, PuedeResolver = false };
@@ -235,7 +247,7 @@
         }
     }
 
-    private async Task DeshacerAsync(Guid conversacionId, Guid alertaId, Guid incidenciaId)
+    private async Task DeshacerAsync(Guid conversacionId, Guid alertaId, Guid incidenciaId, EventCallback<RechazoDeAcceso> alRechazar)
     {
         Result resultado;
         try { resultado = await Mediator.Send(new DeshacerDerivacionAlertaCriticaCommand(conversacionId, alertaId, incidenciaId)); }
@@ -248,6 +260,7 @@
         if (resultado.EsFallido)
         {
             ToastService.Mostrar(Textos[resultado.Error.Codigo == "AlertaCritica.OtraPendiente" ? "ErrorDeshacerOtraPendiente" : "ErrorDeshacer"].Value, TonoToast.Error);
+            await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
             return;
         }
 

@@ -19,11 +19,22 @@
 
 @code {
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
     private IntencionConversacionDto? _intencion;
+    private Guid? _conversacionCargada;
     private bool _guardando;
     private string? _error;
     protected override async Task OnParametersSetAsync()
     {
+        // El aviso a la página llega como parámetro nuevo en cada pintado de ella: solo se lee al cambiar de Conversación.
+        if (_conversacionCargada == ConversacionId) return;
+        _conversacionCargada = ConversacionId;
         try { _intencion = await Mediator.Send(new ObtenerIntencionConversacionQuery(ConversacionId)); }
         catch (Exception ex)
         {
@@ -34,12 +45,19 @@
     private async Task ConfirmarAsync(IntencionCae intencion)
     {
         if (_guardando) return;
+        var conversacionId = ConversacionId;
+        var alRechazar = OnAccesoRechazado;
         _guardando = true;
         _error = null;
         try
         {
-            var resultado = await Mediator.Send(new ConfirmarIntencionConversacionCommand(ConversacionId, intencion));
-            if (resultado.EsFallido) _error = resultado.Error.Mensaje;
+            var resultado = await Mediator.Send(new ConfirmarIntencionConversacionCommand(conversacionId, intencion));
+            if (resultado.EsFallido)
+            {
+                _error = resultado.Error.Mensaje;
+                // IntencionConversacion.NoEncontrada solo dice que aún no hay propuesta: no habla del acceso.
+                if (PerdidaDeAcceso.EsDeLaConversacion(resultado.Error)) await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, resultado.Error);
+            }
             else _intencion = await Mediator.Send(new ObtenerIntencionConversacionQuery(ConversacionId));
         }
         catch (Exception ex)

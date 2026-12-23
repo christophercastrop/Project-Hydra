@@ -1,5 +1,6 @@
 using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
 using CaeManager.Application.Telemetria.Queries.ObtenerTiempoGestionConversacion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Telemetria;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -37,6 +38,12 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     [Inject] private TimeProvider Time { get; set; } = default!;
 
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
     private const string ModuloReloj = "./Features/Comunicaciones/Components/MedidorTiempoGestion.razor.js";
 
@@ -129,12 +136,13 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
             {
                 if (_modulo is null)
                 {
-                    _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/medidor-tiempo.js");
+                    _modulo = await ImportarAsync("./js/medidor-tiempo.js");
+                    if (_modulo is null) return;
                     _referencia = DotNetObjectReference.Create(this);
                     await _modulo.InvokeVoidAsync("iniciar", ClaveJs, _referencia, _segundosInactividad);
                 }
 
-                _moduloReloj ??= await JsRuntime.InvokeAsync<IJSObjectReference>("import", ModuloReloj);
+                _moduloReloj ??= await ImportarAsync(ModuloReloj);
             }
             finally
             {
@@ -143,6 +151,27 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         }
 
         await SincronizarRelojAsync();
+    }
+
+    /// <summary>
+    /// Si el medidor se retiró mientras se cargaba el módulo, <see cref="DisposeAsync"/> no lo vio: se suelta aquí y no se arranca nada
+    /// que ya nadie pararía.
+    /// </summary>
+    private async Task<IJSObjectReference?> ImportarAsync(string ruta)
+    {
+        var modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", ruta);
+        if (!_retirado) return modulo;
+
+        try
+        {
+            await modulo.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se fue; no queda nada que soltar.
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -167,7 +196,11 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         }
     }
 
-    private string ClaveJs => $"medidor-{_conversacionMedida}";
+    /// <summary>
+    /// De cada instancia y no de la Conversación: al volver a abrirla, el medidor nuevo puede arrancar antes de que el anterior termine
+    /// de retirarse, y su «detener» pararía el que acaba de empezar.
+    /// </summary>
+    private string ClaveJs { get; } = $"medidor-{Guid.NewGuid():N}";
 
     private Task ArrancarTramoAsync()
     {
@@ -250,6 +283,8 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         Congelar();
         await CerrarTramoAsync(MotivoCierreSesionGestion.AccionCompletada, reiniciar: true);
 
+        // Si el rechazo del tramo cerró la conversación, el módulo ya está soltado.
+        if (_retirado) return;
         if (_modulo is not null)
         {
             try { await _modulo.InvokeVoidAsync("marcarInteraccion", ClaveJs); }
@@ -263,6 +298,10 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     {
         if (!_medicionActiva || _conversacionMedida == Guid.Empty || _tramoInicioUtc is not { } inicio) return;
 
+        // Lo que sigue es de la conversación medida y de la apertura en que se midió, aunque al volver el componente enseñe otra.
+        var conversacionId = _conversacionMedida;
+        var alRechazar = OnAccesoRechazado;
+
         Congelar();
         var segundos = Math.Min(_segundosAcumuladosDelTramo, RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo);
         var fin = Time.GetUtcNow().UtcDateTime;
@@ -274,19 +313,29 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
         if (segundos == 0) return;
 
+        Error? rechazo = null;
         try
         {
-            await Mediator.Send(new RegistrarTramoGestionCommand(_conversacionMedida, inicio, fin, segundos, motivo));
+            var resultado = await Mediator.Send(new RegistrarTramoGestionCommand(conversacionId, inicio, fin, segundos, motivo));
+            if (resultado.EsFallido) rechazo = resultado.Error;
         }
         catch (Exception)
         {
             // Mejor esfuerzo: perder un tramo de telemetría nunca debe romper la
             // pantalla ni bloquear la gestión que el usuario está haciendo.
         }
+
+        // Al pasar a medir otra conversación no avisa: la anterior ya no es la abierta. Al retirarse sí, porque la página también retira el
+        // medidor para pintar una recarga de la misma conversación. Si lo retira por otra apertura o porque se va, el aviso lo descarta ella.
+        if (rechazo is not null && motivo is not MotivoCierreSesionGestion.NavegacionFuera)
+            await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, rechazo);
     }
+
+    private bool _retirado;
 
     public async ValueTask DisposeAsync()
     {
+        _retirado = true;
         await CerrarTramoAsync(MotivoCierreSesionGestion.CierreCircuito);
 
         if (_moduloReloj is not null)

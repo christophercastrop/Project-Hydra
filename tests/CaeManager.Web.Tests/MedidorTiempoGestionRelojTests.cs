@@ -9,6 +9,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests;
 
@@ -29,14 +30,19 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     private readonly RelojManual _reloj = new();
     private readonly MediatorFalso _mediador = new(SegundosPrevios);
     private readonly BunitJSModuleInterop _moduloReloj;
+    private readonly BunitJSModuleInterop _moduloEntorno;
+    private readonly ImportacionRetenible _js;
 
     public MedidorTiempoGestionRelojTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        JSInterop.SetupModule("./js/medidor-tiempo.js");
+        _moduloEntorno = JSInterop.SetupModule("./js/medidor-tiempo.js");
         _moduloReloj = JSInterop.SetupModule(ModuloReloj);
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<TimeProvider>(_reloj);
+        // Antes de SetRendererInfo, que ya cierra el registro de servicios.
+        _js = new ImportacionRetenible(JSInterop.JSRuntime);
+        Services.AddSingleton<IJSRuntime>(_js);
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
     }
 
@@ -65,6 +71,55 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     {
         var argumentos = _moduloReloj.Invocations["sincronizar"].Last().Arguments;
         return ((int)argumentos[1]!, (bool)argumentos[2]!, (int)argumentos[3]!);
+    }
+
+    /// <summary>
+    /// Al volver a abrir la Conversación, el medidor nuevo puede arrancar antes de que el anterior se retire: con la misma clave, el
+    /// «detener» del anterior dejaría al nuevo sin avisos de foco ni de inactividad.
+    /// </summary>
+    [Fact]
+    public async Task Retirar_un_medidor_no_detiene_el_de_otra_apertura_de_la_misma_conversacion()
+    {
+        var anterior = Montar();
+        Montar();
+
+        await anterior.InvokeAsync(async () => await anterior.Instance.DisposeAsync());
+
+        var iniciados = _moduloEntorno.Invocations["iniciar"].Select(i => (string)i.Arguments[0]!).ToList();
+        iniciados.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        _moduloEntorno.Invocations["detener"].Select(i => (string)i.Arguments[0]!).Should().Equal(iniciados[0]);
+    }
+
+    /// <summary>El módulo llega cuando el medidor ya se ha retirado: arrancarlo dejaría escuchas que nadie pararía.</summary>
+    [Fact]
+    public async Task Un_medidor_retirado_mientras_carga_su_modulo_no_arranca_nada_en_el_navegador()
+    {
+        var cargado = new TaskCompletionSource();
+        _js.Cargado = cargado.Task;
+        var cut = Render<MedidorTiempoGestion>(p => p.Add(c => c.ConversacionId, Conversacion));
+        cut.WaitForAssertion(() => JSInterop.Invocations["import"].Should().ContainSingle("control: está cargando el módulo"));
+        await cut.InvokeAsync(async () => await cut.Instance.DisposeAsync());
+
+        await cut.InvokeAsync(() => cargado.SetResult());
+        await cut.InvokeAsync(() => { });
+
+        _moduloEntorno.Invocations["iniciar"].Should().BeEmpty();
+        JSInterop.Invocations["import"].Should().ContainSingle("tampoco carga el del reloj");
+    }
+
+    private sealed class ImportacionRetenible(IJSRuntime real) : IJSRuntime
+    {
+        public Task Cargado { get; set; } = Task.CompletedTask;
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            var valor = await real.InvokeAsync<TValue>(identifier, cancellationToken, args);
+            if (identifier == "import") await Cargado;
+            return valor;
+        }
     }
 
     [Fact]

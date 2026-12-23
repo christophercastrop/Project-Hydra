@@ -128,7 +128,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool OrigenReclamacionesActivo => _puedeLeerReclamaciones && _origen == OrigenReclamaciones;
 
     /// <summary>El historial ocupa el sitio de la tabla de conversaciones: solo en la vista de Clientes y sin conversación abierta.</summary>
-    private bool MostrandoHistorial => OrigenReclamacionesActivo && _vista == "clientes" && _conversacionSeleccionadaId is null;
+    private bool MostrandoHistorial =>
+        // El aviso de que se ha perdido el acceso ocupa el sitio de la conversación que se cerró, también si se abrió desde el historial.
+        OrigenReclamacionesActivo && _vista == "clientes" && _conversacionSeleccionadaId is null && _cierreSinAcceso is null;
 
     private IReadOnlyList<OpcionEstado> OpcionesOrigen =>
         [new(OrigenReclamaciones, TextosReclamaciones["OrigenReclamaciones"].Value)];
@@ -153,7 +155,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var nuevo = _puedeLeerReclamaciones && valor == OrigenReclamaciones ? OrigenReclamaciones : string.Empty;
         if (nuevo == _origen) return;
 
-        if (!await _ambitoConversacion.ConfirmarAbandonoAsync()) return;
+        if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
 
         _origen = nuevo;
         DescartarConversacionAbierta();
@@ -246,7 +248,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var resultado = await Mediator.Send(new CaeManager.Application.Comunicaciones.Commands.CambiarPrioridadConversacion.CambiarPrioridadConversacionCommand(_detalle.Id, prioridad), _ciclo.Token);
-            if (resultado.EsFallido) { ToastService.MostrarError(resultado.Error); return; }
+            if (resultado.EsFallido) { await RechazarAsync(resultado.Error, vigencia); return; }
             // Con otra conversación abierta, su detalle no cambió: solo la lista.
             if (MismaApertura(vigencia)) await CargarDetalleAsync();
             await CargarListaAsync();
@@ -308,12 +310,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private string ModoDeRejilla =>
         _vista != "clientes" ? "personal"
-        : _conversacionSeleccionadaId is not null ? "hilo"
+        : _conversacionSeleccionadaId is not null || _cierreSinAcceso is not null ? "hilo"
         : _modoTabla || MostrandoHistorial ? "tabla"
         : "lista";
 
     /// <summary>La lista de conversaciones va junto a los filtros salvo en el modo tabla (y con el historial, que ocupa el centro).</summary>
-    private bool MostrarListaLateral => _conversacionSeleccionadaId is not null || !(_modoTabla || MostrandoHistorial);
+    private bool MostrarListaLateral =>
+        _conversacionSeleccionadaId is not null || _cierreSinAcceso is not null || !(_modoTabla || MostrandoHistorial);
 
     private ClienteDetalleDto? _clienteActivo;
     private IReadOnlyList<MacroListaDto> _macrosDisponibles = [];
@@ -431,6 +434,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private Vigencia CapturarVigencia() => new(_aperturaVigente, _contextoVigente, _conversacionSeleccionadaId);
 
+    /// <summary>Retirar la página también sube las dos generaciones (<see cref="DisposeAsync"/>): lo que vuelve después no escribe.</summary>
     private bool MismaApertura(Vigencia vigencia) => vigencia.Apertura == _aperturaVigente;
 
     private bool MismoContexto(Vigencia vigencia) => vigencia.Contexto == _contextoVigente;
@@ -439,6 +443,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private void CambiarApertura()
     {
         ++_aperturaVigente;
+        _cierreSinAcceso = null;
+        _notaAntesDeLaCarga = null;
+        _aperturaDeLaNotaHeredada = null;
+        _respuestaConContenidoAutomatico = false;
+        _hiloPintadoEnEstaApertura = false;
+        // Los de la apertura anterior pueden seguir en pantalla un momento, pero lo suyo no cuenta en esta.
+        _recordatorio = null;
+        _reparto = null;
+        _panelesDeCargasFallidas.Clear();
         CambiarContexto(conAviso: false);
     }
 
@@ -477,6 +490,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// respuesta y la nota interna que esté escribiendo.
     /// </summary>
     private bool _relecturaEnSitio;
+
+    /// <summary>La ficha y los Centros en memoria son del Cliente empresarial del hilo: sin él, o con el hilo cerrado, no queda ninguno.</summary>
+    private void RetirarFichaYCentrosDelContexto()
+    {
+        _clienteActivo = null;
+        _centrosClienteActivo = [];
+    }
 
     private void TerminarRecargaDetalle()
     {
@@ -706,7 +726,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (siguiente == _eleccionEmpresa) return true;
         if (siguiente is not null)
         {
-            if (!await _ambitoConversacion.ConfirmarAbandonoAsync()) return false;
+            if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return false;
+            _cierreSinAcceso = null;
             if (_conversacionSeleccionadaId is not null)
             {
                 DescartarConversacionAbierta();
@@ -954,6 +975,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // liberar aquí es el equivalente asíncrono del IDisposable del patrón
         // — el componente ya implementa IAsyncDisposable, que es el que Blazor
         // llama, y añadir además IDisposable lo liberaría dos veces.
+        // La página retirada es otra apertura: una respuesta que llegue ahora no puede cerrar nada ni cambiar la URL de la página
+        // que la ha sustituido. Se suben antes de la primera espera.
+        ++_aperturaVigente;
+        ++_contextoVigente;
+        ++_cargaDetalleVigente;
+        ++_cargaListaVigente;
+        TerminarRecargaDetalle();
         await _ciclo.CancelAsync();
         if (_refrescoPlazos is not null) await _refrescoPlazos;
         _ciclo.Dispose();
@@ -1003,11 +1031,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// no se guarda de quién era cada uno. Solo se recarga si cambió, y sin desmontar lo que se esté escribiendo. Si la lectura
     /// responde que la persona ya no lo alcanza, se cierra en el acto: preguntar otra vez podría fallar y dejarlo a la vista.
     /// </summary>
-    private async Task RevisarHiloAbiertoAsync()
+    /// <param name="pedidoPorLaPersona">Sale de algo que la persona acaba de hacer en el hilo: si se cierra, el foco va al aviso.</param>
+    private async Task RevisarHiloAbiertoAsync(bool pedidoPorLaPersona = false)
     {
-        if (_conversacionSeleccionadaId is not { } id) return;
+        if (_ciclo.IsCancellationRequested || _conversacionSeleccionadaId is not { } id) return;
         ConversacionDetalleDto? actual = null;
-        var enSitio = false;
+        // Si ya hay una relectura en el sitio en curso, la que la sustituye tampoco desmonta lo que se esté escribiendo.
+        var enSitio = _cargandoDetalle && _relecturaEnSitio && DetalleEsDeLaSeleccion;
         if (!_cargandoDetalle && _detalle is { } enPantalla && enPantalla.Id == id)
         {
             enSitio = true;
@@ -1034,8 +1064,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             if (denegado && apertura == _aperturaVigente)
             {
-                DescartarConversacionAbierta();
-                NavigationManager.ActualizarFiltroEnUrl("conversacion", null);
+                CerrarPorPerdidaDeAcceso(enfocarAviso: pedidoPorLaPersona);
                 return;
             }
 
@@ -1071,7 +1100,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// "conversacion" en la URL, lo que dispara este mismo método otra vez.
     /// </summary>
     protected override Task OnParametersSetAsync() =>
+        // La recién cerrada por falta de acceso puede seguir un momento en la URL: no se vuelve a abrir ni borra su aviso.
         Guid.TryParse(ConversacionInicial, out var idDeepLink) && idDeepLink != _conversacionSeleccionadaId
+            && idDeepLink != _cierreSinAcceso?.ConversacionId
             ? SeleccionarConversacionAsync(idDeepLink)
             : Task.CompletedTask;
 
@@ -1127,6 +1158,360 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         TerminarRecargaDetalle();
     }
 
+    // ---- La persona ha perdido el acceso a la Conversación abierta ----
+
+    /// <summary>
+    /// Lo que ocupa el centro tras cerrar una Conversación que la persona ya no alcanza: el aviso y, por separado, lo que ella estaba
+    /// escribiendo. La respuesta y la nota interna no se juntan: una nota copiada como respuesta saldría fuera del Tenant propietario.
+    /// </summary>
+    private sealed class CierreSinAcceso(Guid conversacionId, int apertura, int aperturaDeLaNota, string? respuesta, string? notaInterna)
+    {
+        public Guid ConversacionId { get; } = conversacionId;
+
+        /// <summary>La apertura que se cerró: un envío o una nota que salieron de ella y acaban bien después retiran aquí su texto.</summary>
+        public int Apertura { get; } = apertura;
+
+        /// <summary>La del editor en que se escribió la nota, que puede ser una anterior de la misma Conversación.</summary>
+        public int AperturaDeLaNota { get; } = aperturaDeLaNota;
+
+        public string? Respuesta { get; private set; } = string.IsNullOrWhiteSpace(respuesta) ? null : respuesta;
+        public string? NotaInterna { get; private set; } = string.IsNullOrWhiteSpace(notaInterna) ? null : notaInterna;
+
+        // Lo que la persona cambia en el aviso ya no es lo que estaba saliendo, aunque acabe teniendo el mismo texto: desde ahí ningún
+        // envío ni guardado anterior lo retira.
+        private bool _respuestaEditada;
+        private bool _notaEditada;
+
+        public void EditarRespuesta(string texto)
+        {
+            Respuesta = texto;
+            _respuestaEditada = true;
+        }
+
+        public void EditarNotaInterna(string texto)
+        {
+            NotaInterna = texto;
+            _notaEditada = true;
+        }
+
+        /// <summary>Había una respuesta con texto que puso el servidor: no se conserva nada de ella.</summary>
+        public bool RespuestaConContenidoAutomatico { get; set; }
+
+        /// <summary>La respuesta que había al cerrar es la que está viajando.</summary>
+        public bool RespuestaEnVuelo { get; init; }
+
+        /// <summary>Había algo más a medias que no se conserva: archivos, una dirección, un formulario o cambios en un panel.</summary>
+        public bool ConDescartes { get; init; }
+
+        /// <summary>Los archivos o la dirección que viajan con el envío en vuelo: si acaba bien, no se han perdido.</summary>
+        public bool ConDescartesEnVuelo { get; set; }
+
+        public bool ConTexto => !string.IsNullOrWhiteSpace(Respuesta) || !string.IsNullOrWhiteSpace(NotaInterna);
+
+        /// <summary>El envío que estaba en vuelo ha salido: su texto no está «sin enviar». Lo que se haya cambiado después se queda.</summary>
+        public void EnvioConfirmado(string texto)
+        {
+            if (!_respuestaEditada && string.Equals(Respuesta, texto, StringComparison.Ordinal)) Respuesta = null;
+            if (RespuestaEnVuelo) RespuestaConContenidoAutomatico = false;
+            ConDescartesEnVuelo = false;
+        }
+
+        /// <summary>Lo mismo con la nota interna que se estaba guardando.</summary>
+        public void NotaGuardada(string texto)
+        {
+            if (!_notaEditada && string.Equals(NotaInterna, texto, StringComparison.Ordinal)) NotaInterna = null;
+        }
+    }
+
+    private string TextoDelCierre(CierreSinAcceso cierre) => string.Join(' ', new[]
+    {
+        ErroresTextos["SinAccesoAyuda"].Value,
+        cierre.RespuestaConContenidoAutomatico ? ErroresTextos["SinAccesoRespuestaAutomatica"].Value : null,
+        cierre.ConDescartes || cierre.ConDescartesEnVuelo ? ErroresTextos["SinAccesoDescartes"].Value : null,
+    }.Where(t => t is not null));
+
+    private CierreSinAcceso? _cierreSinAcceso;
+    private ElementReference _avisoSinAcceso;
+    private bool _enfocarAvisoSinAcceso;
+
+    /// <summary>
+    /// La nota interna a medias mientras no tiene editor: una carga lo desmonta. Si esa carga descubre que ya no hay acceso, es la que
+    /// se conserva; si el acceso continúa, la recoge el editor nuevo (<see cref="TomarNotaPendiente"/>). Con un editor montado no
+    /// cuenta: la nota es la suya, también si la persona la ha borrado.
+    /// </summary>
+    private string? _notaAntesDeLaCarga;
+
+    /// <summary>
+    /// El editor de la nota interna, si es de la Conversación actual. Blazor Server puede aplazar el pintado que retira el de la
+    /// anterior, y mientras tanto sigue recibiendo lo que se escribe. Lo dice el propio editor y no <c>_detalle</c>, que ya puede ser el
+    /// de otra Conversación o haberse retirado. Puede ser de una apertura anterior de la misma: al salir de ella se guardó o descartó lo
+    /// que tenía, así que lo que haya ahora se ha escrito después. Todo lo que lee o guarda el texto de la nota pasa por aquí.
+    /// </summary>
+    private ComposerNotaInterna? EditorDeNotaVigente =>
+        _composerNota is { Montado: true } nota && nota.ConversacionId == _conversacionSeleccionadaId ? nota : null;
+
+    /// <summary>
+    /// La apertura anterior de la misma Conversación en cuyo editor se escribió lo que ahora tiene esta: si ese editor llegó a guardarlo,
+    /// su aviso retira también lo heredado (<see cref="NotaCreadaAsync"/>). Deja de contar en cuanto la persona escribe en el editor de
+    /// esta: desde ahí la nota es otra, aunque acabe teniendo el mismo texto.
+    /// </summary>
+    private int? _aperturaDeLaNotaHeredada;
+
+    private void GuardarNotaAntesDeDesmontar()
+    {
+        if (EditorDeNotaVigente is not { } nota) return;
+
+        _notaAntesDeLaCarga = nota.TieneTextoSinGuardar ? nota.TextoSinGuardar : null;
+        if (_notaAntesDeLaCarga is not null && nota.Apertura != _aperturaVigente) _aperturaDeLaNotaHeredada = nota.Apertura;
+    }
+
+    // La copia es siempre de la Conversación actual (CambiarApertura la vacía); el editor que la pide tiene que ser de ella.
+    private string? TomarNotaPendiente()
+    {
+        if (!DetalleEsDeLaSeleccion) return null;
+
+        var nota = _notaAntesDeLaCarga;
+        _notaAntesDeLaCarga = null;
+        return nota;
+    }
+
+    /// <summary>
+    /// El hilo, o su panel de contexto, llegó a pintarse en esta apertura: lo anota la propia rama que lo pinta, porque se llega a ella
+    /// por varios caminos (una carga que termina, o una que falla y conserva el contexto anterior). Una recarga que falla puede dejar <c>_detalle</c> a null
+    /// con lo escrito aún en memoria: si el reintento lo deniega es una pérdida de acceso. Sin haberse pintado, no hay nada que perder.
+    /// </summary>
+    private bool _hiloPintadoEnEstaApertura;
+
+    private void AnotarHiloPintado() => _hiloPintadoEnEstaApertura |= DetalleEsDeLaSeleccion;
+
+    // El recordatorio y el reparto de adjuntos, por lo que tengan a medias: si la conversación se cierra, el aviso dice que se pierde.
+    // Blazor conserva la referencia al retirarlos y solo la cambia al montar otros: retirados por una recarga, siguen diciendo lo que
+    // se perdió con ellos, también si una operación suya acaba después.
+    private RecordatorioPropuesto? _recordatorio;
+    private RepartoAdjuntosPanel? _reparto;
+
+    private bool HayPanelesAMedias =>
+        _panelesDeCargasFallidas.Append((_recordatorio, _reparto))
+            .Any(p => p.Item1?.HayCambiosSinGuardar == true || p.Item2?.HayCambiosSinGuardar == true);
+
+    /// <summary>
+    /// Los paneles que había al empezar cada carga de esta apertura desde la última que acabó bien. Una que falla puede volver a montar
+    /// el hilo con paneles nuevos, vacíos: los cambios de los retirados se han perdido igual, y el aviso del cierre tiene que decirlo.
+    /// Los retirados sin cambios ya no pueden tenerlos: se sueltan al empezar la siguiente.
+    /// </summary>
+    private readonly List<(RecordatorioPropuesto? Recordatorio, RepartoAdjuntosPanel? Reparto)> _panelesDeCargasFallidas = [];
+
+    /// <summary>
+    /// Las conversaciones cerradas por falta de acceso y la última carga de la lista pedida hasta entonces: esa y las anteriores
+    /// pueden traer aún su fila, con el asunto y el Cliente empresarial. Una pedida después ya la responde el servidor sin ella.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _cerradasSinAcceso = [];
+
+    /// <summary>
+    /// Las mismas en «Mi buzón personal», cuya consulta no recorta por Asignación de Cartera: puede seguir trayendo la fila de una
+    /// conversación cuyo detalle ya se deniega. Solo vuelve a verse cuando su detalle se lee con éxito.
+    /// </summary>
+    private readonly HashSet<Guid> _cerradasDelBuzonPersonal = [];
+
+    private IReadOnlyList<ConversacionListaDto> SinCerradas(IReadOnlyList<ConversacionListaDto> filas, int carga)
+    {
+        foreach (var antigua in _cerradasSinAcceso.Where(c => c.Value < carga).Select(c => c.Key).ToList())
+            _cerradasSinAcceso.Remove(antigua);
+        return _cerradasSinAcceso.Count == 0 ? filas : filas.Where(f => !_cerradasSinAcceso.ContainsKey(f.Id)).ToList();
+    }
+
+    /// <summary>
+    /// Único punto que cierra la Conversación abierta porque el servidor ha dicho que la persona ya no la alcanza. Nada de ella
+    /// queda a la vista ni en memoria (hilo, notas, ficha del Cliente empresarial, su fila en la lista, formularios abiertos sobre
+    /// ella). Solo se conserva lo que la persona escribió. Un fallo de red o de base de datos no llega aquí.
+    /// </summary>
+    /// <param name="enfocarAviso">
+    /// El control que la persona usaba estaba en el hilo. En una relectura de fondo puede estar escribiendo en otro sitio: ahí solo
+    /// se mueve el foco si estaba en algo que desaparece (la nota fija o un formulario de la Conversación); del resto del centro se
+    /// ocupa <c>foco-listado.js</c>.
+    /// </param>
+    private void CerrarPorPerdidaDeAcceso(bool enfocarAviso)
+    {
+        if (_ciclo.IsCancellationRequested || _conversacionSeleccionadaId is not { } id) return;
+
+        // Lo que puso el servidor lleva datos de la conversación: con algo suyo dentro, de la respuesta no se conserva nada.
+        var respuestaAutomatica = _respuestaConContenidoAutomatico && !string.IsNullOrWhiteSpace(_textoRespuesta);
+        var enVuelo = _envioEnCurso is { } envio && MismaApertura(envio.Vigencia) ? envio : null;
+        var direccionEnVuelo = enVuelo?.EmailFallback is not null && enVuelo.EmailFallback == _emailFallback;
+        var cierre = new CierreSinAcceso(
+            id,
+            _aperturaVigente,
+            EditorDeNotaVigente is { } editor && editor.Apertura != _aperturaVigente ? editor.Apertura : _aperturaDeLaNotaHeredada ?? _aperturaVigente,
+            respuestaAutomatica ? null : _textoRespuesta,
+            EditorDeNotaVigente is { } nota ? nota.TextoSinGuardar : _notaAntesDeLaCarga)
+        {
+            RespuestaConContenidoAutomatico = respuestaAutomatica,
+            RespuestaEnVuelo = enVuelo is not null && enVuelo.Texto == _textoRespuesta,
+            ConDescartesEnVuelo = direccionEnVuelo || enVuelo?.Adjuntos.Count > 0,
+            ConDescartes = _adjuntosPendientes.Any(a => enVuelo?.Adjuntos.Any(e => ReferenceEquals(e, a)) != true)
+                           || (!direccionEnVuelo && !string.IsNullOrWhiteSpace(_emailFallback))
+                           || NotaFijaAMedias || HayCambiosActualizarDocumento || HayCambiosPrioridad
+                           || HayPanelesAMedias,
+        };
+        _enfocarAvisoSinAcceso = !_redactarVisible
+            && (enfocarAviso || _notaFija?.EnEdicion == true || _modalActualizarDocumentoVisible || _drawerPrioridadVisible);
+
+        // Blazor no pone a null la referencia de un componente que retira: la página seguiría creyendo que hay texto a medias y
+        // guardando el hilo que cada uno recibió. Al abrir otra conversación se montan de nuevo y las vuelve a asignar.
+        _composerNota?.Descartar();
+        _notaFija?.Descartar();
+        _composerNota = null;
+        _notaFija = null;
+        _recordatorio = null;
+        _reparto = null;
+        _panelSugerencia = null;
+        _medidorTiempo = null;
+        DescartarConversacionAbierta();
+        if (_drawerPrioridadVisible) CerrarDrawerPrioridad();
+        VaciarFormulariosDeLaConversacion();
+        _contextoDe = null;
+        RetirarFichaYCentrosDelContexto();
+        _macrosDisponibles = [];
+        _notasInternas = [];
+        _autoresNotas = new Dictionary<Guid, string>();
+        _avataresNotas = new Dictionary<Guid, string>();
+        _detalleDelInterlocutor = null;
+        _interlocutorNotaFija = null;
+        _ejecutivoSeleccionado = string.Empty;
+        _eleccionDeCliente = null;
+        _notaInternaActiva = false;
+        VaciarRespuesta();
+        _macroSeleccionadaId = string.Empty;
+        _centroFormatosSeleccionado = string.Empty;
+        _emailFallback = string.Empty;
+        _adjuntosPendientes.Clear();
+        _errorAdjuntos = null;
+        if (_idEnfocado == id) _idEnfocado = null;
+
+        // Su fila lleva el asunto y el Cliente empresarial: no espera a la siguiente lectura de la lista, ni vuelve con una ya pedida.
+        _cerradasSinAcceso[id] = _cargaListaVigente;
+        _cerradasDelBuzonPersonal.Add(id);
+        var filas = _conversaciones.Where(c => c.Id != id).ToList();
+        _totalConversaciones -= _conversaciones.Count - filas.Count;
+        _conversaciones = filas;
+        _mensajesBuzonPersonal = _mensajesBuzonPersonal.Where(m => m.ConversacionId != id).ToList();
+
+        _cierreSinAcceso = cierre;
+        NavigationManager.ActualizarFiltroEnUrl("conversacion", null);
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Lo que quedaba en memoria de «Actualizar documentación» y «Pedir prioridad», ya cerrados: datos y opciones de la conversación.
+    /// Las instantáneas también los guardan. Abrir cualquiera de los dos los vuelve a rellenar.
+    /// </summary>
+    private void VaciarFormulariosDeLaConversacion()
+    {
+        _adjuntoParaActualizarDocumentoId = Guid.Empty;
+        _errorActualizarDocumento = null;
+        _tipoDocumentoIdFormulario = string.Empty;
+        _trabajadorDocumentoIdFormulario = string.Empty;
+        _empresaDocumentoIdFormulario = string.Empty;
+        _fechaEmisionDocumentoFormulario = string.Empty;
+        _fechaVencimientoDocumentoFormulario = string.Empty;
+        _vencimientoDocumentoNoValido = false;
+        _emisionDocumentoNoValida = false;
+        _noCaducaDocumentoFormulario = false;
+        _comentariosDocumentoFormulario = string.Empty;
+        _confianzaDeteccionDocumento = 0;
+        _trabajadoresSelector = [];
+        _empresasSelector = [];
+        FijarInstantaneaActualizarDocumento();
+
+        _centroPrioridadId = null;
+        _mensajeErrorPrioridad = null;
+        _borradorPrioridad = null;
+        _destinatarioPrioridad = string.Empty;
+        _asuntoPrioridad = string.Empty;
+        _cuerpoPrioridad = string.Empty;
+        _instantaneaPrioridad.Fijar(ValoresPrioridad());
+    }
+
+    /// <summary>«Volver a la lista» o «Descartar el texto»: el centro vuelve a su estado sin selección.</summary>
+    private void DescartarAvisoSinAcceso() => _cierreSinAcceso = null;
+
+    /// <summary>
+    /// Rechazo de una operación sobre la Conversación abierta. Si es sobre ella misma, se cierra; si es sobre algo que cuelga de ella
+    /// o se eligió para ella, se dice y se vuelve a leer, y solo esa lectura la cierra. Con otra apertura, solo se dice.
+    /// </summary>
+    private Task RechazarAsync(Error error, Vigencia vigencia)
+    {
+        if (PerdidaDeAcceso.EsDeLaConversacion(error) && MismaApertura(vigencia))
+        {
+            CerrarPorPerdidaDeAcceso(enfocarAviso: true);
+            return Task.CompletedTask;
+        }
+
+        ToastService.MostrarError(error);
+        return ComprobarAccesoTrasRechazoAsync(error, vigencia);
+    }
+
+    /// <summary>Lo mismo cuando el rechazo ya se ha dicho en su formulario: el concluyente cierra y el ambiguo vuelve a leer.</summary>
+    private Task ComprobarAccesoTrasRechazoAsync(Error error, Vigencia vigencia)
+    {
+        if (!MismaApertura(vigencia) || !PerdidaDeAcceso.HayQueComprobarla(error)) return Task.CompletedTask;
+        if (!PerdidaDeAcceso.EsDeLaConversacion(error)) return RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
+
+        CerrarPorPerdidaDeAcceso(enfocarAviso: true);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Un componente del hilo ha recibido un rechazo que habla, o puede hablar, del acceso y ya lo ha dicho. Trae la Conversación con la
+    /// que lanzó la operación, y el callback la apertura con la que se pintó: con otra, no se toca la que hay ahora. El concluyente
+    /// cierra en el acto; el ambiguo vuelve a leerla.
+    /// </summary>
+    private Task AtenderRechazoDelHiloAsync(int apertura, RechazoDeAcceso rechazo)
+    {
+        if (apertura != _aperturaVigente || rechazo.ConversacionId != _conversacionSeleccionadaId) return Task.CompletedTask;
+        if (!rechazo.Concluyente) return RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
+
+        CerrarPorPerdidaDeAcceso(enfocarAviso: true);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Como <see cref="RecargaDeEstaApertura"/>: lleva la apertura del momento en que se pinta el componente.</summary>
+    private EventCallback<RechazoDeAcceso> RechazoEnEstaApertura()
+    {
+        var apertura = _aperturaVigente;
+        return EventCallback.Factory.Create<RechazoDeAcceso>(this, rechazo => AtenderRechazoDelHiloAsync(apertura, rechazo));
+    }
+
+    /// <summary>
+    /// Una página retirada no se repinta: retirarla sube la apertura, que es la clave de los componentes del hilo, y pintarla otra vez
+    /// los montaría de nuevo con sus lecturas.
+    /// </summary>
+    protected override bool ShouldRender() => !_ciclo.IsCancellationRequested;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        // Una carga que al final no llegó a desmontar el editor: la nota es la de él. Este aviso puede ser el de un pintado anterior
+        // (Blazor Server los aplaza): si el hilo ya no se puede mostrar, el editor está a punto de irse y la copia es la que vale.
+        // Y si el editor es de una apertura anterior, la copia es para el que lo va a sustituir.
+        if (!_cargandoDetalle && !HiloRetiradoPorError && EditorDeNotaVigente is { } editor && editor.Apertura == _aperturaVigente)
+            _notaAntesDeLaCarga = null;
+
+        if (!_enfocarAvisoSinAcceso) return;
+
+        _enfocarAvisoSinAcceso = false;
+        if (_cierreSinAcceso is null) return;
+        try
+        {
+            await _avisoSinAcceso.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            // Sin foco en el aviso, su role="alert" lo sigue anunciando.
+        }
+    }
+
     /// <summary>
     /// Cambia entre "Clientes" y "Mi buzón personal" — limpia la conversación
     /// seleccionada (una conversación de una vista no tiene sentido en la
@@ -1141,7 +1526,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         // Cambiar de vista desmonta el composer sin salir de la página: se pregunta
         // antes de tocar nada (P1-E2b).
-        if (!await _ambitoConversacion.ConfirmarAbandonoAsync()) return;
+        if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
 
         _vista = vista;
         // Igual que VolverABandejaAsync: la carga del detalle en vuelo deja de ser la vigente y todo lo que espera sobre la
@@ -1161,6 +1546,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private async Task CargarBuzonPersonalAsync()
     {
+        if (_ciclo.IsCancellationRequested) return;
         var carga = ++_cargaListaVigente;
         _cargandoLista = true;
         _errorCargaLista = false;
@@ -1171,7 +1557,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var mensajes = await Mediator.Send(new ObtenerMensajesBuzonPersonalQuery(), _ciclo.Token);
             if (carga != _cargaListaVigente) return;
 
-            _mensajesBuzonPersonal = mensajes;
+            _mensajesBuzonPersonal = mensajes.Where(m => !_cerradasDelBuzonPersonal.Contains(m.ConversacionId)).ToList();
         }
         catch (OperationCanceledException)
         {
@@ -1207,6 +1593,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             return;
         }
 
+        if (_ciclo.IsCancellationRequested) return;
         var carga = ++_cargaListaVigente;
         _cargandoLista = true;
         _errorCargaLista = false;
@@ -1234,8 +1621,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // el Gestor CAE ve las conversaciones sin separar «correo» y «WhatsApp»; con un chip, solo las de ese canal. Así lo recoge el
             // § 10 (principio 2) y § 12.1 de Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md, con su nota del 2026-11-20: filtrar por
             // Conversacion.Canal ya no basta con los hilos mixtos del § 13.1.
-            _conversaciones = resultado.Elementos;
-            _totalConversaciones = resultado.TotalElementos;
+            _conversaciones = SinCerradas(resultado.Elementos, carga);
+            _totalConversaciones = resultado.TotalElementos - (resultado.Elementos.Count - _conversaciones.Count);
             _cargaListaAplicada = carga;
         }
         catch (OperationCanceledException)
@@ -1767,7 +2154,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         if (_pagina < TotalPaginas)
         {
-            if (!await _ambitoConversacion.ConfirmarAbandonoAsync()) return;
+            if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
             var vigencia = CapturarVigencia();
             _pagina++;
             // Un refresco de fondo no invalida esta carga: lo que cuenta es que la lista aplicada
@@ -1832,12 +2219,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private async Task CerrarConversacionAbiertaAsync()
     {
-        if (!await _ambitoConversacion.ConfirmarAbandonoAsync()) return;
+        if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
         DescartarConversacionAbierta();
         _clienteActivo = null;
         _notaInternaActiva = false;
-        _textoRespuesta = string.Empty;
-        _sugerenciaEnRedactor = null;
+        VaciarRespuesta();
         _adjuntosPendientes.Clear();
         _errorAdjuntos = null;
         NavigationManager.ActualizarFiltroEnUrl("conversacion", null);
@@ -1850,6 +2236,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         {
             await CerrarConversacionAbiertaAsync();
             if (_conversacionSeleccionadaId is not null) return; // «Seguir editando»: nada cambia
+        }
+        else if (_cierreSinAcceso is not null)
+        {
+            if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
+            _cierreSinAcceso = null;
         }
 
         _modoTabla = true;
@@ -1868,7 +2259,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // siguiente salida; revisión Codex del lote C).
         if (id == _conversacionSeleccionadaId) return;
 
-        if (!await _ambitoConversacion.ConfirmarAbandonoAsync()) return;
+        if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
 
         // La conversación que se abre es del Tenant activo (un enlace o la URL): la vista unificada se cierra.
         _eleccionEmpresa = null;
@@ -1876,7 +2267,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         CambiarApertura();
         _idEnfocado = id;
         _notaInternaActiva = false;
-        _textoRespuesta = string.Empty;
+        VaciarRespuesta();
         _macroSeleccionadaId = string.Empty;
         _eleccionDeCliente = null;
         _adjuntosPendientes.Clear();
@@ -1915,6 +2306,40 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         return (notas, autores, avatares);
     }
 
+    /// <summary>
+    /// Una nota se ha guardado en la apertura en que se pintó su editor. Ese editor puede haberse desmontado mientras: la copia que la
+    /// página guardaba de su texto, o la que recogió el editor nuevo, ya no es una nota a medias. Con otra apertura no se toca lo que se
+    /// esté escribiendo, salvo que se heredara de ella; si es de la misma Conversación (se salió y se volvió a ella), se recargan las
+    /// notas para que se vea.
+    /// </summary>
+    private async Task NotaCreadaAsync(int apertura, Guid? conversacionId, string texto)
+    {
+        if (_cierreSinAcceso is { } cierre && (cierre.Apertura == apertura || cierre.AperturaDeLaNota == apertura)) cierre.NotaGuardada(texto);
+        if (_ciclo.IsCancellationRequested || conversacionId is null || conversacionId != _conversacionSeleccionadaId) return;
+
+        if (apertura == _aperturaVigente || apertura == _aperturaDeLaNotaHeredada)
+        {
+            if (string.Equals(_notaAntesDeLaCarga, texto, StringComparison.Ordinal)) _notaAntesDeLaCarga = null;
+            EditorDeNotaVigente?.RetirarSiEs(texto);
+        }
+
+        try
+        {
+            await RecargarNotasInternasAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Se salió de la pantalla durante la relectura: la nota ya está guardada.
+        }
+    }
+
+    private EventCallback<string> NotaCreadaEnEstaApertura()
+    {
+        var apertura = _aperturaVigente;
+        var conversacionId = _conversacionSeleccionadaId;
+        return EventCallback.Factory.Create<string>(this, texto => NotaCreadaAsync(apertura, conversacionId, texto));
+    }
+
     /// <summary>Tras guardar una nota: solo se recargan las notas, no el hilo entero ni sus selectores.</summary>
     private async Task RecargarNotasInternasAsync()
     {
@@ -1927,6 +2352,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _notasInternas = notas;
         _autoresNotas = autores;
         _avataresNotas = avatares;
+
+        // Ninguna nota justo después de guardar una: esta consulta responde vacío, y no con un error, a quien ya no alcanza el hilo.
+        if (notas.Count == 0) await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
     }
 
     /// <summary>
@@ -1950,9 +2378,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// <param name="enSitio">Ver <see cref="_relecturaEnSitio"/>.</param>
     private async Task CargarDetalleDesdeAsync(ConversacionDetalleDto? leido, bool enSitio)
     {
-        if (_conversacionSeleccionadaId is not { } id) return;
+        if (_ciclo.IsCancellationRequested || _conversacionSeleccionadaId is not { } id) return;
 
         var carga = ++_cargaDetalleVigente;
+        // Antes de pintar «Cargando», que desmonta el editor de la nota.
+        GuardarNotaAntesDeDesmontar();
+        _panelesDeCargasFallidas.RemoveAll(p => p.Recordatorio?.HayCambiosSinGuardar != true && p.Reparto?.HayCambiosSinGuardar != true);
+        if (!_panelesDeCargasFallidas.Contains((_recordatorio, _reparto))) _panelesDeCargasFallidas.Add((_recordatorio, _reparto));
         _cargandoDetalle = true;
         _relecturaEnSitio = enSitio;
         _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1968,6 +2400,20 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // dos hilos seguidos dejaba en pantalla el que respondiera último,
             // que no es necesariamente el elegido.
             if (carga != _cargaDetalleVigente) return;
+
+            // El hilo ya se vio en esta apertura (aunque una recarga que falló lo haya retirado) y ahora no se alcanza: se cierra
+            // diciéndolo, y también si aún no se ha pintado pero ya tiene una nota escrita: se salió y se volvió a ella con el editor
+            // todavía en pantalla. Un enlace que nunca llegó a pintarse sigue el camino en silencio de más abajo.
+            if (detalle is null && (_hiloPintadoEnEstaApertura || !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga)))
+            {
+                CerrarPorPerdidaDeAcceso(enfocarAviso: !enSitio);
+                return;
+            }
+
+            if (detalle is not null)
+            {
+                _cerradasDelBuzonPersonal.Remove(id);
+            }
 
             // Las notas internas viajan aparte del detalle (su audiencia es más
             // estrecha: ver ObtenerNotasInternasConversacionQuery) y se asignan
@@ -2027,9 +2473,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 var macros = await Mediator.Send(new ObtenerMacrosQuery(), _ciclo.Token);
                 if (carga != _cargaDetalleVigente) return;
 
-                _clienteActivo = null;
+                RetirarFichaYCentrosDelContexto();
                 _macrosDisponibles = macros;
-                _centrosClienteActivo = [];
                 RetirarCentroNoDisponible([]);
             }
 
@@ -2047,6 +2492,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
             _contextoDe = (id, ClienteDelDetalle(_detalle));
+            _panelesDeCargasFallidas.Clear();
         }
         catch (OperationCanceledException)
         {
@@ -2074,7 +2520,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // Excepción: con la nota fija de esta conversación en edición el detalle se conserva sin contexto (el panel solo
                 // pinta esa nota, PanelContextoVisible); vaciarlo desmontaría el borrador sin confirmar el abandono (revisión
                 // Codex r3 de la #2167, MEDIO 1: una segunda recarga que falla tras otra que cambió el Cliente empresarial).
-                if (!NotaFijaEnEdicionDeLaConversacion(id)) _detalle = null;
+                if (!NotaFijaEnEdicionDeLaConversacion(id))
+                {
+                    GuardarNotaAntesDeDesmontar();
+                    _detalle = null;
+                }
             }
             ToastService.Mostrar(ErroresTextos["ErrorAbrirConversacion"].Value, TonoToast.Error);
         }
@@ -2083,6 +2533,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga == _cargaDetalleVigente)
             {
                 _cargandoDetalle = false;
+                // La nota la recoge su editor al volver a pintarse el hilo (TomarNotaPendiente). Tras un fallo se conserva para el reintento.
                 TerminarRecargaDetalle();
                 StateHasChanged();
             }
@@ -2147,6 +2598,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // En correo la sugerencia se guarda como HTML; el redactor es texto (revisión Codex r1, MEDIO 8). El servidor compara
         // los dos como texto (RevisionRespuestaSugerida.TextoComparable), así que el bloqueo es el mismo.
         _textoRespuesta = RespuestaSugeridaPanel.TextoParaRedactor(sugerencia, _detalle!.Canal == CanalConversacion.WhatsApp);
+        _respuestaConContenidoAutomatico = true;
         _notaInternaActiva = false;
         _sugerenciaEnRedactor = new SugerenciaEnRedactor(sugerencia.Id, _aperturaVigente, sugerencia.Origen);
         return Task.CompletedTask;
@@ -2162,14 +2614,29 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private readonly record struct SugerenciaEnRedactor(Guid Id, int Apertura, OrigenRespuestaSugerida Origen);
 
     /// <summary>
+    /// En la respuesta que se está escribiendo se incorporó alguna vez texto que puso el servidor (una plantilla, los formatos de un
+    /// Centro o una sugerencia), con datos de la conversación. Se anota al incorporarlo y no se deduce del parecido con el original:
+    /// editarlo mucho no quita el nombre de un Trabajador. Solo se limpia al enviarla con éxito (<see cref="LimpiarLoEnviado"/>) o al
+    /// cambiar de apertura (<see cref="CambiarApertura"/>). Vaciar el campo no la limpia: deshacer, o cortar y pegar, devuelve ese texto.
+    /// </summary>
+    private bool _respuestaConContenidoAutomatico;
+
+    /// <summary>La respuesta queda vacía: lo siguiente que se escriba ya no sale de una sugerencia.</summary>
+    private void VaciarRespuesta()
+    {
+        _textoRespuesta = string.Empty;
+        _sugerenciaEnRedactor = null;
+    }
+
+    /// <summary>
     /// Lo que la persona escribe en el redactor. Si lo vacía, lo que escriba después ya no sale de la sugerencia insertada:
     /// deja de contar como en el redactor y no la confirma (revisión puente de la r3 de la #2163). Sustituir el texto sin
     /// vaciarlo antes (seleccionar y pegar) no se distingue de editarlo; quien lo hace sí ha visto la sugerencia aquí.
     /// </summary>
     private void CambiarTextoRespuesta(string texto)
     {
+        if (string.IsNullOrWhiteSpace(texto)) VaciarRespuesta();
         _textoRespuesta = texto;
-        if (string.IsNullOrWhiteSpace(texto)) _sugerenciaEnRedactor = null;
     }
 
     private Guid? SugerenciaEnRedactorVigente =>
@@ -2238,6 +2705,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var resultado = await Mediator.Send(new AplicarMacroCommand(conversacionId, macroId), _ciclo.Token);
+            // Sin acceso a la conversación no hay nada que esperar: una recarga en curso podría fallar y dejarla a la vista.
+            if (resultado.EsFallido && PerdidaDeAcceso.EsDeLaConversacion(resultado.Error))
+            {
+                await RechazarAsync(resultado.Error, vigencia);
+                return;
+            }
             // Si llega con una recarga en curso, espera a saber con qué Cliente empresarial termina (ContextoConfirmadoAsync).
             if (!await ContextoConfirmadoAsync(vigencia))
             {
@@ -2251,7 +2724,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             }
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
             _macroSeleccionadaId = macroIdTexto;
@@ -2261,6 +2734,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta)
                 ? cuerpo
                 : $"{_textoRespuesta.TrimEnd()}\n\n{cuerpo}";
+            _respuestaConContenidoAutomatico = true;
             await CargarDetalleAsync();
         }
         catch (OperationCanceledException) { }
@@ -2319,6 +2793,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             }
 
             _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? formatos : $"{_textoRespuesta}{formatos}";
+            _respuestaConContenidoAutomatico = true;
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -2390,6 +2868,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // Instantánea exacta de lo que sale: con éxito se limpia solo eso (LimpiarLoEnviado). WhatsApp no lleva adjuntos.
         var enviado = new BorradorEnviado(CapturarVigencia(), _textoRespuesta,
             esWhatsApp ? [] : _adjuntosPendientes.ToList(), _errorAdjuntos, EmailFallback: null);
+        _envioEnCurso = enviado;
         // Fijada con el texto, antes de esperar: la sugerencia de Vega que estaba en este redactor al pulsar (issue #2007).
         var sugerenciaDeVega = SugerenciaDeVegaEnRedactor;
         try
@@ -2407,8 +2886,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // Fallo de negocio: se dice cuál, y NO se toca lo escrito ni
                 // los adjuntos — el gestor corrige y vuelve a darle a Enviar
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
-                // rechace (ver SugerenciaDeVegaEnRedactor).
-                ToastService.MostrarError(resultado.Error);
+                // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
+                await RechazarAsync(resultado.Error, enviado.Vigencia);
                 return;
             }
 
@@ -2453,6 +2932,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         finally
         {
             _enviando = false;
+            _envioEnCurso = null;
         }
     }
 
@@ -2468,6 +2948,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _enviando = true;
         // El fallback no lleva adjuntos: la instantánea es el texto y la dirección.
         var enviado = new BorradorEnviado(CapturarVigencia(), _textoRespuesta, [], ErrorAdjuntos: null, _emailFallback);
+        _envioEnCurso = enviado;
         var sugerenciaDeVega = SugerenciaDeVegaEnRedactor;
         try
         {
@@ -2477,7 +2958,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, enviado.Vigencia);
                 return;
             }
 
@@ -2508,6 +2989,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         finally
         {
             _enviando = false;
+            _envioEnCurso = null;
         }
     }
 
@@ -2609,7 +3091,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new CambiarEstadoConversacionCommand(id, nuevoEstado), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
 
@@ -2648,16 +3130,19 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (_conversacionSeleccionadaId is null) return;
 
         _cambiandoEjecutivo = true;
+        var vigencia = CapturarVigencia();
         try
         {
             var ejecutivoId = Guid.TryParse(ejecutivoIdTexto, out var id) ? id : (Guid?)null;
             var resultado = await Mediator.Send(new AsignarEjecutivoConversacionCommand(_conversacionSeleccionadaId.Value, ejecutivoId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
 
+            // Al asignarla a otra persona, quien lo hace puede dejar de alcanzarla: se comprueba sin desmontar lo que escribe.
+            if (MismaApertura(vigencia)) await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
             await CargarListaAsync();
         }
         finally
@@ -2708,13 +3193,19 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new AsignarClienteConversacionCommand(detalle.Id, eleccion.Cliente, eleccion.VersionVista), _ciclo.Token);
             if (resultado.EsFallido)
             {
+                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                {
+                    // Cliente.NoEncontrado habla del Cliente empresarial elegido: la conversación solo se cierra si su relectura lo dice.
+                    await RechazarAsync(resultado.Error, vigencia);
+                    return;
+                }
+
                 ToastService.MostrarError(resultado.Error);
-                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto) return;
 
                 // La elección se retira antes de recargar, y aunque la recarga falle: un segundo clic no la reutiliza. Se enseña lo
                 // que cambió sin desmontar lo que se esté escribiendo.
                 if (_eleccionDeCliente == eleccion) _eleccionDeCliente = null;
-                if (MismaApertura(vigencia)) await RevisarHiloAbiertoAsync();
+                if (MismaApertura(vigencia)) await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
                 return;
             }
 
@@ -2754,12 +3245,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new DescartarSugerenciaVisitaCorreoCommand(sugerenciaId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
 
             if (MismaApertura(vigencia) && _conversacionSeleccionadaId is not null)
                 await CargarDetalleAsync();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -2785,7 +3279,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new CrearGestionesParaTrabajadorCommand(trabajadorId, tipoDocumentoId, sugerenciaId), _ciclo.Token);
             if (resultado.EsFallido)
             {
+                // Aquí el código de la conversación habla de la de origen de la sugerencia: se dice y se comprueba la abierta.
                 ToastService.MostrarError(resultado.Error);
+                if (MismaApertura(vigencia) && PerdidaDeAcceso.HayQueComprobarla(resultado.Error))
+                    await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
                 return;
             }
 
@@ -2793,6 +3290,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             if (MismaApertura(vigencia) && _conversacionSeleccionadaId is not null)
                 await CargarDetalleAsync();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -2819,7 +3319,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new VincularConversacionCommand(conversacionOrigenId, conversacionDestinoId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
 
@@ -2828,6 +3328,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // quedaría sin la que eligió (inventario de la revisión Codex r6 de la #2167).
             if (MismaApertura(vigencia)) await SeleccionarConversacionAsync(conversacionDestinoId);
             await CargarListaAsync();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -2847,12 +3350,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new ConfirmarClasificacionRuidoMensajeCommand(mensajeId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
 
             if (MismaApertura(vigencia)) await CargarDetalleAsync();
             await CargarListaAsync();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -2871,12 +3377,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new DescartarSugerenciaGestionCorreoCommand(sugerenciaId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                await RechazarAsync(resultado.Error, vigencia);
                 return;
             }
 
             if (MismaApertura(vigencia) && _conversacionSeleccionadaId is not null)
                 await CargarDetalleAsync();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -2923,6 +3432,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // recarga que no cambia el Cliente empresarial no lo cierra: las Empresas y lo detectado siguen siendo de su contexto.
         var solicitud = ++_solicitudActualizarDocumentoVigente;
         var clienteEmpresas = _detalle?.ClienteId;
+        var vigencia = CapturarVigencia();
         bool Vigente() => solicitud == _solicitudActualizarDocumentoVigente;
 
         try
@@ -2940,12 +3450,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _empresasSelector = empresas;
 
             var deteccion = await Mediator.Send(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjuntoId), _ciclo.Token);
-            if (!Vigente()) return;
             if (deteccion.EsFallido)
             {
-                _errorActualizarDocumento = deteccion.Error.Mensaje;
+                if (Vigente()) _errorActualizarDocumento = deteccion.Error.Mensaje;
+                // También con el modal ya cerrado: el rechazo es de la conversación abierta.
+                await ComprobarAccesoTrasRechazoAsync(deteccion.Error, vigencia);
                 return;
             }
+            if (!Vigente()) return;
 
             var valor = deteccion.Valor;
             _confianzaDeteccionDocumento = valor.ConfianzaGeneral;
@@ -2955,6 +3467,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (valor.EmpresaId is { } empresaId) _empresaDocumentoIdFormulario = empresaId.ToString();
             if (valor.FechaEmision is { } fechaEmision) _fechaEmisionDocumentoFormulario = fechaEmision.ToString("yyyy-MM-dd");
             if (valor.FechaVencimiento is { } fechaVencimiento) _fechaVencimientoDocumentoFormulario = fechaVencimiento.ToString("yyyy-MM-dd");
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -3082,12 +3597,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (resultado.EsFallido)
             {
                 if (solicitud == _solicitudActualizarDocumentoVigente) _errorActualizarDocumento = resultado.Error.Mensaje;
+                await ComprobarAccesoTrasRechazoAsync(resultado.Error, vigencia);
                 return;
             }
 
             ToastService.Mostrar("Documentación actualizada.", TonoToast.Exito);
             if (solicitud == _solicitudActualizarDocumentoVigente) CerrarModalActualizarDocumento();
             if (MismaApertura(vigencia)) await CargarDetalleAsync();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -3179,6 +3698,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // para el MISMO Centro deja la primera respuesta sin dueño: no sobrescribe la segunda ni apaga su indicador de carga
         // (revisión Codex r6 de la #2167, MEDIO 3). Comparar el Centro no lo distinguía.
         var solicitud = ++_solicitudPrioridadVigente;
+        var vigencia = CapturarVigencia();
         _centroPrioridadId = centroId;
         _drawerPrioridadVisible = true;
         _cargandoBorradorPrioridad = true;
@@ -3189,6 +3709,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var resultado = await Mediator.Send(new ObtenerBorradorPedirPrioridadQuery(centroId), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                if (solicitud == _solicitudPrioridadVigente)
+                {
+                    _mensajeErrorPrioridad = CentroSeleccionadoVigente == centroId
+                        ? resultado.Error.Mensaje : ErroresTextos["AvisoPrioridadCentroRetirado"].Value;
+                    _cargandoBorradorPrioridad = false;
+                }
+                // También con el Drawer ya cerrado: el rechazo es de la conversación abierta.
+                await ComprobarAccesoTrasRechazoAsync(resultado.Error, vigencia);
+                return;
+            }
             if (solicitud != _solicitudPrioridadVigente) return;
             // El contexto del borrador es su Centro: CentroSeleccionadoVigente deja de ser este en cuanto una recarga cambia el
             // Cliente empresarial (o mientras lo recarga) y en cuanto se abre otra conversación, así que no hace falta otra
@@ -3198,11 +3730,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 _mensajeErrorPrioridad = ErroresTextos["AvisoPrioridadCentroRetirado"].Value;
                 return;
             }
-            if (resultado.EsFallido)
-            {
-                _mensajeErrorPrioridad = resultado.Error.Mensaje;
-                return;
-            }
 
             _borradorPrioridad = resultado.Valor;
             _destinatarioPrioridad = resultado.Valor.DestinatarioSugerido ?? string.Empty;
@@ -3210,6 +3737,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _cuerpoPrioridad = resultado.Valor.CuerpoHtml;
             // El borrador propuesto no es un cambio de quien lo revisa.
             _instantaneaPrioridad.Fijar(ValoresPrioridad());
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -3259,6 +3789,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _mensajeErrorPrioridad = null;
         // El error y el cierre son de esta apertura del Drawer, no de una posterior.
         var solicitud = _solicitudPrioridadVigente;
+        var vigencia = CapturarVigencia();
 
         try
         {
@@ -3268,6 +3799,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (resultado.EsFallido)
             {
                 if (solicitud == _solicitudPrioridadVigente) _mensajeErrorPrioridad = resultado.Error.Mensaje;
+                await ComprobarAccesoTrasRechazoAsync(resultado.Error, vigencia);
                 return;
             }
 
@@ -3368,12 +3900,24 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private readonly AmbitoCambiosSinGuardar _ambitoConversacion = new();
 
     /// <summary>
-    /// Escribir la nota solo re-renderiza el composer: este manejador vacío hace que la página
+    /// Escribir la nota solo re-renderiza el composer: tener este manejador hace que la página
     /// se re-renderice también, para que el aviso del navegador al recargar o cerrar la pestaña
     /// (ConfirmExternalNavigation, que se calcula en el render de la página) vea la nota.
     /// </summary>
-    private static void AlCambiarNotaInterna()
+    private void AlCambiarNotaInterna()
     {
+        // El editor puede seguir en pantalla un momento más con el pintado que lo retira aplazado: la copia sigue a lo que se escribe.
+        if (_cargandoDetalle || HiloRetiradoPorError || EditorDeNotaVigente?.Apertura != _aperturaVigente) GuardarNotaAntesDeDesmontar();
+        if (EditorDeNotaVigente?.Apertura == _aperturaVigente) _aperturaDeLaNotaHeredada = null;
+    }
+
+    /// <summary>
+    /// Lo mismo con la nota fija, que además avisa al terminar su edición. Si era lo único que mantenía el hilo en pantalla tras una
+    /// recarga fallida, el pintado siguiente lo retira: antes se guarda la nota interna a medias, como al empezar una carga.
+    /// </summary>
+    private void AlCambiarNotaFija()
+    {
+        if (HiloRetiradoPorError && DetalleEsDeLaSeleccion) GuardarNotaAntesDeDesmontar();
     }
 
     /// <summary>
@@ -3385,7 +3929,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private bool HayCambiosSinGuardar =>
         HayCambiosActualizarDocumento || HayCambiosRedactar || HayCambiosPrioridad
-        || (!_navegandoDentroDeLaPagina && HayRespuestaONotaAMedias);
+        || (!_navegandoDentroDeLaPagina && (HayRespuestaONotaAMedias || _cierreSinAcceso is { ConTexto: true }));
 
     // Cada Drawer/Modal lee solo el suyo: cerrarlo no descarta la respuesta a medias.
     // Un vencimiento a medias no cambia el valor del formulario («»), pero es texto que se pierde al cerrar.
@@ -3398,12 +3942,17 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool HayCambiosPrioridad =>
         _drawerPrioridadVisible && _borradorPrioridad is not null && _instantaneaPrioridad.Difiere(ValoresPrioridad());
 
-    // El composer solo se pinta con una conversación abierta en la vista «Clientes».
+    // El composer solo se pinta con una conversación abierta en la vista «Clientes». Si una recarga falla y retira el hilo, lo escrito
+    // sigue en memoria para el reintento, y abandonarlo también se pregunta. De las dos notas cuenta el editor que siga montado,
+    // también el de la conversación anterior: lo escrito en él no pasa a la nueva, pero no se pierde sin preguntar. Sin editor cuenta la
+    // copia, también si esta apertura aún no se ha pintado: se escribió al volver y la carga ha fallado.
     private bool HayRespuestaONotaAMedias =>
-        _detalle is not null && _vista == "clientes"
-        && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
-            || !string.IsNullOrWhiteSpace(_emailFallback) || _composerNota?.TieneTextoSinGuardar == true
-            || _notaFija?.TieneTextoSinGuardar == true);
+        _vista == "clientes"
+        && (_composerNota is { Montado: true, TieneTextoSinGuardar: true } || _notaFija is { Montado: true, TieneTextoSinGuardar: true }
+            || (EditorDeNotaVigente is null && !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga))
+            || ((_detalle is not null || _hiloPintadoEnEstaApertura)
+                && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
+                    || !string.IsNullOrWhiteSpace(_emailFallback))));
 
     private object?[] ValoresActualizarDocumento() =>
     [
@@ -3442,19 +3991,23 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         if (_modalActualizarDocumentoVisible) CerrarModalActualizarDocumento();
         _redactarVisible = false;
         if (_drawerPrioridadVisible) CerrarDrawerPrioridad();
-        _textoRespuesta = string.Empty;
-        _sugerenciaEnRedactor = null;
+        VaciarRespuesta();
         _macroSeleccionadaId = string.Empty;
         _adjuntosPendientes.Clear();
         _errorAdjuntos = null;
         _emailFallback = string.Empty;
         _composerNota?.Descartar();
+        _notaAntesDeLaCarga = null;
         _notaFija?.Descartar();
+        _cierreSinAcceso = null;
     }
 
     // ---- Nota fija del contacto y notas del equipo (E21) ----
 
     private NotaFijaContacto? _notaFija;
+
+    private bool NotaFijaAMedias =>
+        _notaFija is { TieneTextoSinGuardar: true } nota && nota.ConversacionId == _conversacionSeleccionadaId;
 
     private ConversacionDetalleDto? _detalleDelInterlocutor;
     private InterlocutorNotaFija.Interlocutor? _interlocutorNotaFija;
@@ -3512,6 +4065,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private bool NotaFijaEnEdicionDelDetalle => DetalleEsDeLaSeleccion && NotaFijaEnEdicionDeLaConversacion(_detalle!.Id);
 
+    /// <summary>
+    /// Una carga falló y no hay hilo que mostrar con su contexto: se pinta el error con «Reintentar». Con la nota fija en edición el
+    /// hilo se mantiene hasta que termina. La página y lo que conserva la nota interna lo deciden aquí, para que no se contradigan.
+    /// </summary>
+    private bool HiloRetiradoPorError =>
+        _errorDetalle && (!DetalleEsDeLaSeleccion || (!ContextoEsDelDetalle && !NotaFijaEnEdicionDelDetalle));
+
     private bool NotaFijaEnEdicionDeLaConversacion(Guid conversacionId) =>
         _detalle?.Id == conversacionId && _detalleDelInterlocutor?.Id == conversacionId && _notaFija?.EnEdicion == true;
 
@@ -3539,6 +4099,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private sealed record BorradorEnviado(
         Vigencia Vigencia, string Texto, IReadOnlyList<AdjuntoParaEnviarDto> Adjuntos, string? ErrorAdjuntos, string? EmailFallback);
 
+    /// <summary>El envío que espera al servidor (<c>_enviando</c> solo deja uno a la vez).</summary>
+    private BorradorEnviado? _envioEnCurso;
+
     /// <summary>
     /// Tras un envío con éxito se vacía exactamente lo enviado, y solo en la apertura que lo envió (revisión Codex r6 de la #2167,
     /// MEDIO 2): el texto si no ha cambiado, cada adjunto enviado (por referencia: un archivo leído durante el envío es otra
@@ -3547,14 +4110,19 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private void LimpiarLoEnviado(BorradorEnviado enviado)
     {
+        // Ya no está en vuelo: si la recarga posterior descubre la pérdida de acceso, lo enviado no cuenta como descartado.
+        _envioEnCurso = null;
+
+        // Si la conversación se cerró por falta de acceso mientras viajaba, lo enviado no puede quedar en el aviso como «sin enviar».
+        if (_cierreSinAcceso is { } cierre && cierre.Apertura == enviado.Vigencia.Apertura) cierre.EnvioConfirmado(enviado.Texto);
         if (!MismaApertura(enviado.Vigencia)) return;
 
         if (_textoRespuesta == enviado.Texto)
         {
-            _textoRespuesta = string.Empty;
-            _macroSeleccionadaId = string.Empty;
             // Lo siguiente que se escriba ya no sale de la sugerencia enviada (issue #2007), como al vaciar el redactor a mano.
-            _sugerenciaEnRedactor = null;
+            VaciarRespuesta();
+            _respuestaConContenidoAutomatico = false;
+            _macroSeleccionadaId = string.Empty;
         }
         _adjuntosPendientes.RemoveAll(a => enviado.Adjuntos.Any(e => ReferenceEquals(e, a)));
         if (enviado.ErrorAdjuntos is not null && _errorAdjuntos == enviado.ErrorAdjuntos) _errorAdjuntos = null;

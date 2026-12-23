@@ -32,6 +32,7 @@
 @using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector
 @using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
 @using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
+@using CaeManager.Domain.Common
 @using CaeManager.Domain.Comunicaciones
 @using CaeManager.Domain.Documentos
 @using CaeManager.Web.Features.Comunicaciones.Recursos
@@ -178,7 +179,7 @@ else if (_errorCarga is not null)
     <VisorDocumentoPantallaCompleta Visible="true" VisibleChanged="AlCambiarVisibleVisor" Adjuntos="_adjuntosVisor" IndiceInicial="_indiceInicialVisor"
                                     Titulo="@Textos["Visor_Titulo"].Value" AdjuntoResuelto="AlResolverEnVisorAsync">
         <Panel Context="contexto">
-            <PanelRevisionAdjunto Contexto="contexto" Revision="_revisionVisor" />
+            <PanelRevisionAdjunto @ref="_panelRevision" Contexto="contexto" Revision="_revisionVisor" OnAccesoRechazado="OnAccesoRechazado" />
         </Panel>
     </VisorDocumentoPantallaCompleta>
 }
@@ -186,7 +187,8 @@ else if (_errorCarga is not null)
 @if (_dividiendo is { } adjuntoADividir)
 {
     @* Un DrawerFormulario con pasos (el nombre del componente, Modal, es anterior al Drawer). *@
-    <DividirAdjuntoPdfModal AdjuntoId="adjuntoADividir.Id" NombreArchivo="@adjuntoADividir.NombreArchivo" Empresas="_empresas" OnCerrar="AlCerrarDivisionAsync" />
+    <DividirAdjuntoPdfModal AdjuntoId="adjuntoADividir.Id" NombreArchivo="@adjuntoADividir.NombreArchivo" Empresas="_empresas" OnCerrar="AlCerrarDivisionAsync"
+                            @ref="_division" ConversacionId="ConversacionId" OnAccesoRechazado="OnAccesoRechazado" />
 }
 
 @code {
@@ -203,6 +205,46 @@ else if (_errorCarga is not null)
 
     /// <summary>Se rechazó, descartó, reabrió o asignó algo: la página relee el hilo (sus eventos y sus Documentos).</summary>
     [Parameter] public EventCallback OnCambiado { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que confirma, o puede confirmar, que ya no se alcanza la Conversación (ver
+    /// <see cref="RechazoDeAcceso"/>). Se guarda antes de esperar: lleva la apertura con la que la página lo pintó. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
+
+    // De la acción en curso (_ocupado solo deja una a la vez): su rechazo y el callback de cuando se lanzó.
+    private Error? _rechazo;
+    private EventCallback<RechazoDeAcceso> _alRechazar;
+
+    private string MotivoDelRechazo(Error error)
+    {
+        _rechazo = error;
+        return error.Mensaje;
+    }
+
+    /// <summary>Una vez por rechazo, y antes de cualquier relectura. Devuelve si la página ha cerrado la Conversación por él.</summary>
+    private async Task<bool> AvisarDelRechazoAsync(Guid conversacionId)
+    {
+        // Una tanda puede haber avisado ya dentro de la misma acción: su respuesta vale también para quien pregunta después.
+        if (_rechazo is not { } rechazo) return _cerradaPorRechazo;
+        _rechazo = null;
+        return _cerradaPorRechazo = await PerdidaDeAcceso.AvisarAsync(_alRechazar, conversacionId, rechazo);
+    }
+
+    private bool _cerradaPorRechazo;
+
+    private PanelRevisionAdjunto? _panelRevision;
+    private DividirAdjuntoPdfModal? _division;
+
+    /// <summary>
+    /// Hay fechas, un motivo, una revisión en el visor o una división a medias que se pierden si la página cierra la Conversación. Vale
+    /// también tras retirarse el panel: es lo que se perdió con él.
+    /// </summary>
+    public bool HayCambiosSinGuardar =>
+        _filas.Any(f => f.Pendiente && (f.Edicion.NoCaduca || !string.IsNullOrWhiteSpace(f.Edicion.FechaEmision)
+                                        || !string.IsNullOrWhiteSpace(f.Edicion.FechaVencimiento) || !string.IsNullOrWhiteSpace(f.Edicion.Motivo)))
+        || (_visorAbierto && _panelRevision?.HayCambiosSinGuardar == true)
+        || (_dividiendo is not null && _division?.HayCambiosSinGuardar() == true);
 
     private sealed record GrupoUi(string Titulo, IReadOnlyList<FilaReparto> Filas, bool Plegable = false, bool Abierto = true, bool Conmuta = false);
 
@@ -1054,6 +1096,9 @@ else if (_errorCarga is not null)
 
         var conversacionId = ConversacionId;
         _ocupado = true;
+        _rechazo = null;
+        _cerradaPorRechazo = false;
+        _alRechazar = OnAccesoRechazado;
         _filaSinAsignar = false;
         string? aviso;
         try
@@ -1079,6 +1124,8 @@ else if (_errorCarga is not null)
         if (sobre is not null) sobre.Aviso = aviso;
         else if (aviso is not null) ToastService.Mostrar(aviso, TonoToast.Error);
 
+        if (await AvisarDelRechazoAsync(conversacionId)) return;
+
         await CargarAsync(conversacionId);
         // En «uno a uno» solo se pasa al siguiente si el actual salió del reparto: si el servidor lo dejó con un motivo, se queda.
         if (aviso is null && avanzar && _enFoco && !_filaSinAsignar) AvanzarUnoAUno();
@@ -1090,7 +1137,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new FijarDestinoAdjuntoCommand(f.Adjunto.Id, trabajadorId, empresaId, tipoId));
-            return resultado.EsFallido ? resultado.Error.Mensaje : null;
+            return resultado.EsFallido ? MotivoDelRechazo(resultado.Error) : null;
         }, notificar: false);
 
     private Task CambiarDestinoAsync(FilaReparto f, string? valor)
@@ -1128,7 +1175,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(f.Adjunto.Id, ResolucionAdjunto.Rechazar, f.Edicion.Motivo.Trim()));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             f.Edicion.PideMotivo = false;
             f.Edicion.Motivo = string.Empty;
             ToastService.Mostrar(Textos["ToastRechazado", f.Adjunto.NombreArchivo].Value, TonoToast.Exito);
@@ -1139,7 +1186,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(f.Adjunto.Id, ResolucionAdjunto.Descartar));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             f.Edicion.MenuAbierto = false;
             ToastService.Mostrar(Textos["ToastDescartado", f.Adjunto.NombreArchivo].Value, TonoToast.Exito);
             return null;
@@ -1149,7 +1196,7 @@ else if (_errorCarga is not null)
         EjecutarAsync(f.Edicion, async () =>
         {
             var resultado = await Mediator.Send(new ResolverAdjuntoCommand(f.Adjunto.Id, ResolucionAdjunto.Reabrir));
-            if (resultado.EsFallido) return resultado.Error.Mensaje;
+            if (resultado.EsFallido) return MotivoDelRechazo(resultado.Error);
             ToastService.Mostrar(Textos["ToastReabierto", f.Adjunto.NombreArchivo].Value, TonoToast.Exito);
             return null;
         }, notificar: true);
@@ -1191,14 +1238,16 @@ else if (_errorCarga is not null)
                 var resultado = await Mediator.Send(new AsignarAdjuntosLoteCommand(conversacionId, lote));
                 if (resultado.EsFallido)
                 {
+                    var motivo = MotivoDelRechazo(resultado.Error);
                     // Lo que las tandas anteriores ya asignaron existe: se dice y la página se entera aunque esta tanda falle.
                     if (asignados > 0)
                     {
                         avisado = true;
                         AvisarAsignados(asignados);
-                        await OnCambiado.InvokeAsync();
+                        // El rechazo, antes que la relectura del hilo: puede ser que ya no haya hilo que releer.
+                        if (!await AvisarDelRechazoAsync(conversacionId)) await OnCambiado.InvokeAsync();
                     }
-                    return resultado.Error.Mensaje;
+                    return motivo;
                 }
 
                 foreach (var r in resultado.Valor)

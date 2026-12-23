@@ -33,6 +33,36 @@
   <data name="AvisoAdjuntosContextoCambiado" xml:space="preserve">
     <value>La conversación se ha actualizado mientras se leían los archivos. Vuelve a adjuntarlos: tu respuesta no se ha modificado.</value>
   </data>
+  <data name="SinAccesoTitulo" xml:space="preserve">
+    <value>Ya no tienes acceso a esta conversación</value>
+  </data>
+  <data name="SinAccesoAyuda" xml:space="preserve">
+    <value>La hemos cerrado y su contenido ya no se muestra.</value>
+  </data>
+  <data name="SinAccesoDescartes" xml:space="preserve">
+    <value>Lo demás que tenías a medias en ella (archivos, dirección de correo, notas del contacto, formularios o cambios en el recordatorio y en el reparto de adjuntos) no se ha conservado.</value>
+  </data>
+  <data name="SinAccesoRespuestaAutomatica" xml:space="preserve">
+    <value>Tu respuesta no se ha conservado porque incluía texto añadido automáticamente (una plantilla, los formatos de un centro o una sugerencia).</value>
+  </data>
+  <data name="SinAccesoRespuesta" xml:space="preserve">
+    <value>Tu respuesta sin enviar</value>
+  </data>
+  <data name="SinAccesoCopiarRespuesta" xml:space="preserve">
+    <value>Copiar respuesta</value>
+  </data>
+  <data name="SinAccesoNotaInterna" xml:space="preserve">
+    <value>Tu nota interna sin guardar (solo para el equipo)</value>
+  </data>
+  <data name="SinAccesoCopiarNota" xml:space="preserve">
+    <value>Copiar nota interna</value>
+  </data>
+  <data name="SinAccesoDescartarTexto" xml:space="preserve">
+    <value>Descartar el texto y volver a la lista</value>
+  </data>
+  <data name="SinAccesoVolver" xml:space="preserve">
+    <value>Volver a la lista</value>
+  </data>
   <data name="AvisoPrioridadCentroRetirado" xml:space="preserve">
     <value>El Centro elegido ya no es de esta conversación. Cierra y vuelve a elegirlo en «Compartir formatos de centro».</value>
   </data>
