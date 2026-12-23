@@ -112,6 +112,29 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await cut.Find(selector).BlurAsync(new FocusEventArgs());
     }
 
+    [Theory]
+    [InlineData(ModalidadAcuseInformacion.Firmado, "Firma recibida")]
+    [InlineData(ModalidadAcuseInformacion.Leido, "Lectura registrada")]
+    public async Task Si_la_relectura_falla_tras_el_acuse_se_confirma_lo_recibido_y_no_se_vuelve_a_pedir(
+        ModalidadAcuseInformacion modalidad, string confirmacion)
+    {
+        var cut = Mostrar(Fila(modalidad: modalidad));
+        if (modalidad == ModalidadAcuseInformacion.Firmado)
+        {
+            await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+            await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        }
+        cut.Find("input[data-campo=leido]").Change(true);
+        _servicio.FallaLaLectura = true;
+
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse] [role=status]").TextContent.Trim()
+            .Should().Be(confirmacion), Plazo);
+        cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty();
+        _servicio.Acuses.Should().ContainSingle();
+    }
+
     [Fact]
     public void Sin_informacion_publicada_lo_dice_sin_formulario()
     {

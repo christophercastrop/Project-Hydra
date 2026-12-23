@@ -72,13 +72,18 @@
                     @* El nombre y el cargo admiten 200 caracteres cada uno: la insignia global no parte líneas, así que esta lleva su clase local de ajuste. *@
                     <Badge Tono="TonoBadge.Exito" class="ic-acuse-texto">@TextoDelAcuse(fila, acusado)</Badge>
                 }
+                else if (Recibido(fila))
+                {
+                    @* El acuse se guardó y la relectura no ha podido traerlo: se confirma lo recibido y no se vuelve a pedir. *@
+                    <span role="status"><EstadoFila Correcto="true" Texto="@Textos[Firmado(fila) ? "IcFirmaRecibida" : "IcLecturaRecibida"].Value" /></span>
+                }
                 else
                 {
-                    <Badge Tono="TonoBadge.Advertencia">@(Firmado(fila) ? Textos["IcPendienteFirmar", Fecha(fila.PlazoAcuseHasta)] : TextosTipo["AcusePendienteVence", Fecha(fila.PlazoAcuseHasta)])</Badge>
+                    <EstadoFila Tono="TonoBadge.Advertencia" Texto="@($"{(Firmado(fila) ? Textos["IcPendienteFirmar", Fecha(fila.PlazoAcuseHasta)] : TextosTipo["AcusePendienteVence", Fecha(fila.PlazoAcuseHasta)])}")" />
                 }
             </div>
 
-            @if (fila.AcusadoEnUtc is null)
+            @if (fila.AcusadoEnUtc is null && !Recibido(fila))
             {
                 @* Sin aviso de «vuelve a firmar»: la Query no trae si hubo un acuse anterior (hueco declarado de la PR). *@
                 <div class="ic-formulario" data-pieza="formulario-acuse">
@@ -129,6 +134,10 @@
     private string _cargo = string.Empty;
     private bool _leido;
     private IJSObjectReference? _modulo;
+    // Las versiones cuyo acuse ya contestó con éxito en esta página.
+    private readonly HashSet<Guid> _recibidos = [];
+
+    private bool Recibido(InformacionCentroTecFilaDto fila) => _recibidos.Contains(fila.VersionId);
 
     private InformacionCentroTecFilaDto? Seleccionada =>
         _filas?.FirstOrDefault(f => f.VersionId == _version)
@@ -245,7 +254,7 @@
 
     private async Task AcusarAsync(InformacionCentroTecFilaDto fila)
     {
-        if (_ocupado || !PuedeAcusar(fila))
+        if (_ocupado || Recibido(fila) || !PuedeAcusar(fila))
         {
             return;
         }
@@ -269,6 +278,7 @@
                 SincronizarFormulario();
                 return;
             }
+            _recibidos.Add(fila.VersionId);
             _version = fila.VersionId;
             _documento = fila.DocumentoId;
             VaciarFormulario(fila.VersionId);
