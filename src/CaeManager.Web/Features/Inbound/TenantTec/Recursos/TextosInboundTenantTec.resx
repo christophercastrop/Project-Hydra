@@ -654,9 +654,6 @@
   <data name="ReqColRequerimiento" xml:space="preserve">
     <value>Requerimiento</value>
   </data>
-  <data name="ReqColVigencia" xml:space="preserve">
-    <value>Vigencia</value>
-  </data>
   <data name="ReqCubre" xml:space="preserve">
     <value>Cubre {0} niveles: {1}</value>
   </data>
@@ -1494,4 +1491,11 @@
   <data name="AuNoGuardado" xml:space="preserve">
     <value>No se ha guardado tu respuesta. Inténtalo de nuevo o decide más tarde.</value>
   </data>
+  <data name="DetCliente" xml:space="preserve"><value>Cliente</value></data>
+  <data name="DetInformacion" xml:space="preserve"><value>Información</value></data>
+  <data name="ReqChip" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ReqChipBusqueda" xml:space="preserve"><value>Búsqueda: {0}</value></data>
+  <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Quitar la búsqueda</value></data>
+  <data name="ReqQuitarFiltro" xml:space="preserve"><value>Quitar el filtro de {0}</value></data>
+  <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica el calculado y no el que escribas aquí.</value></data>
 </root>

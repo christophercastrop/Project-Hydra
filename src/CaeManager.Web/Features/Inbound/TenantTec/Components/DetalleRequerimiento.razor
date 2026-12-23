@@ -24,14 +24,18 @@
                     </section>
                 }
                 <div class="det-lateral">
-                    <div class="det-estado">
-                        <Badge Tono="PresentacionTenantTec.TonoEstado(r.Estado)">@PresentacionTenantTec.Estado(Textos, r.Estado)</Badge>
-                        <Badge Tono="PresentacionTenantTec.TonoVigencia(r.Vigencia)">@PresentacionTenantTec.Vigencia(Textos, r.Vigencia)</Badge>
-                        @if (r.Hasta is { } hasta)
-                        {
-                            <span class="det-sub">@Textos["ReqHasta", PresentacionTenantTec.Fecha(hasta)]</span>
-                        }
-                    </div>
+                    @* La forma de la Vista rápida en modo lectura: los datos primero, en rejilla, y un solo estado. *@
+                    <SeccionLectura Titulo="@Textos["DetInformacion"]">
+                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEstado"]">
+                            <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
+                                        Motivo="@PresentacionTenantTec.LineaVigencia(Textos, r)" />
+                        </DatoRejilla>
+                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetCliente"]" Valor="@r.ClienteEmpresarial" />
+                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEmpresa"]" Valor="@r.Empresa" />
+                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEntidad"]"
+                                     Valor="@($"{PresentacionTenantTec.Entidad(Textos, r.Entidad)} · {r.ReferenciaEntidad}")" />
+                        <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColCentro"]" Valor="@r.Centro" />
+                    </SeccionLectura>
 
                     @if (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado)
                     {

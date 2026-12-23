@@ -552,6 +552,21 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task El_siguiente_pendiente_es_del_mismo_contrato_antes_que_el_de_otro_Centro_y_se_dice_cual()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var deOtroContrato = Fila("Entrega de EPI", "Marta Ruiz") with { ContratoAccesoId = Guid.NewGuid(), CentroNombre = "Plataforma Teruel" };
+        var delMismo = Fila("Alta en la Seguridad Social", "Marta Ruiz");
+        var mediador = new MediadorDePrueba([fila, deOtroContrato, delMismo]);
+
+        var respuesta = await Adaptador(mediador, new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina(), emision: DiaDeNegocio.Hoy().AddDays(-3)));
+
+        respuesta.SiguientePendienteId.Should().Be(delMismo.Id);
+        respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz · Planta Zaragoza Norte");
+    }
+
     [Theory]
     [InlineData(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir)]
     [InlineData(EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso)]
@@ -569,7 +584,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
         respuesta.SiguientePendienteId.Should().Be(otra.Id);
-        respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz");
+        respuesta.SiguientePendiente.Should().Be($"Alta en la Seguridad Social · Marta Ruiz · {otra.CentroNombre}");
         mediador.Consultas.Should().Be(2);
         var subida = mediador.Subidas.Should().ContainSingle().Subject;
         subida.ContratoAccesoId.Should().Be(fila.ContratoAccesoId);

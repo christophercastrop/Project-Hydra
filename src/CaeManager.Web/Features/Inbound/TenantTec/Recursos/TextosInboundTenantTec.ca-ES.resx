@@ -654,9 +654,6 @@
   <data name="ReqColRequerimiento" xml:space="preserve">
     <value>Requeriment</value>
   </data>
-  <data name="ReqColVigencia" xml:space="preserve">
-    <value>Vigència</value>
-  </data>
   <data name="ReqCubre" xml:space="preserve">
     <value>Cobreix {0} nivells: {1}</value>
   </data>
@@ -1494,4 +1491,11 @@
   <data name="AuNoGuardado" xml:space="preserve">
     <value>No s’ha desat la teva resposta. Torna-ho a provar o decideix-ho més tard.</value>
   </data>
+  <data name="DetCliente" xml:space="preserve"><value>Client</value></data>
+  <data name="DetInformacion" xml:space="preserve"><value>Informació</value></data>
+  <data name="ReqChip" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ReqChipBusqueda" xml:space="preserve"><value>Cerca: {0}</value></data>
+  <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
+  <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
+  <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica el calculat i no el que escriguis aquí.</value></data>
 </root>
