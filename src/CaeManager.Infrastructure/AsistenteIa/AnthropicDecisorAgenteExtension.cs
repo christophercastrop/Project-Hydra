@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.AgenteExtension;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Integraciones;

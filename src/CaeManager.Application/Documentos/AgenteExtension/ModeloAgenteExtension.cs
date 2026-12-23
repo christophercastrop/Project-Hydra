@@ -85,7 +85,15 @@ public sealed record PasoTareaAgente(EstadoTareaAgente Estado, AccionAgente Acci
 
 /// <summary>Lo que recibe el decisor: textos ya preparados por <see cref="ReglasAgenteExtension"/>, sin valores de campos.</summary>
 /// <param name="UsarRespaldo">Tras dos fallos seguidos decide el modelo de respaldo.</param>
-public sealed record PeticionDecisorAgente(string Objetivo, string Progreso, string Pagina, bool UsarRespaldo);
+/// <param name="Lectura">
+/// La página sin preparar. Solo para un decisor que se ejecuta dentro de TALVEG: a un proveedor de IA van
+/// <paramref name="Objetivo"/>, <paramref name="Progreso"/> y <paramref name="Pagina"/>, y nada más.
+/// </param>
+/// <param name="Datos">Los datos de la tarea, con sus valores. La misma limitación que <paramref name="Lectura"/>.</param>
+/// <param name="AnteriorFallida">Si la extensión no pudo hacer la acción anterior.</param>
+public sealed record PeticionDecisorAgente(
+    string Objetivo, string Progreso, string Pagina, bool UsarRespaldo,
+    LecturaAgente Lectura, DatosTareaAgente Datos, bool AnteriorFallida);
 
 /// <summary>Lo que propone el decisor. No es una acción: pasa antes por <see cref="ReglasAgenteExtension.Evaluar"/>.</summary>
 /// <param name="Dato">El nombre del dato, nunca su valor.</param>

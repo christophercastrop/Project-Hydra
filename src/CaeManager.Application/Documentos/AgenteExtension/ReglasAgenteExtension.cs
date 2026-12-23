@@ -36,6 +36,7 @@ public static partial class ReglasAgenteExtension
 
     private const string DniDelTrabajador = "[DNI del Trabajador]";
     private const string DocumentoTapado = "[documento tapado]";
+    private const string SaludTapada = "[dato de salud]";
 
     private static readonly string[] TiposElemento = ["texto", "fecha", "lista", "casilla", "archivo", "boton", "enlace"];
 
@@ -46,6 +47,12 @@ public static partial class ReglasAgenteExtension
 
     [GeneratedRegex(@"(?<![A-Z0-9])[0-9]{8}(?![A-Z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OchoCifras();
+
+    // Los nombres con los que un portal pide el reconocimiento médico: el modelo no necesita saber cómo está ese requisito.
+    [GeneratedRegex(
+        @"\b(?:(?:reconocimientos?|certificados?|informes?|ex[aá]men(?:es)?|revisi[oó]n(?:es)?)(?: de aptitud)? m[eé]dic[oa]s?(?: de aptitud| laboral(?:es)?)?|(?:no )?apt(?:o|a|itud) m[eé]dic[oa]|certificados? de aptitud|vigilancia de la salud)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DocumentoDeSalud();
 
     // Sobre texto sin tildes, en minúsculas y con las palabras separadas por un espacio.
     [GeneratedRegex(
@@ -304,6 +311,7 @@ public static partial class ReglasAgenteExtension
         var tapado = DocumentoIdentidad().Replace(EnUnaLinea(texto),
             m => propio is not null && NormalizarDocumento(m.Value) == propio ? DniDelTrabajador : DocumentoTapado);
         tapado = OchoCifras().Replace(tapado, DocumentoTapado);
+        tapado = DocumentoDeSalud().Replace(tapado, SaludTapada);
 
         return Recortar(tapado.Replace('<', '‹').Replace('>', '›'), tope);
     }

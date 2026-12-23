@@ -164,7 +164,8 @@ public sealed class AgenteExtensionService(
             ReglasAgenteExtension.DescribirObjetivo(datos),
             $"Paso {estado.Paso} de {ReglasAgenteExtension.TopePasos}. " + (estado.Historial.Count == 0 ? "Es el primero." : string.Join("; ", estado.Historial)),
             ReglasAgenteExtension.DescribirPagina(lectura, anterior, datos),
-            UsarRespaldo: false);
+            UsarRespaldo: false,
+            lectura, datos, AnteriorFallida: anterior is { Ok: false });
 
         for (var intento = estado.RechazosSeguidos; intento < IntentosConModeloHabitual; intento++)
         {
@@ -230,8 +231,9 @@ public sealed class AgenteExtensionService(
             $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), trabajador.Dni, centro, proveedor.ProveedorNombre, valores, documentos);
     }
 
+    // Los documentos de salud quedan fuera de la tarea del agente: ni se ofrecen, ni se adjuntan, ni se nombran al modelo.
     private static IEnumerable<AcreditacionDrillDownDto> Documentos(ProveedorAcreditacionesDto proveedor) =>
-        proveedor.Clientes.SelectMany(c => c.Documentos);
+        proveedor.Clientes.SelectMany(c => c.Documentos).Where(d => !d.RevelaSalud);
 
     private static bool EsPortalDe(ProveedorAcreditacionesDto proveedor, string host) =>
         proveedor.ProveedorActivo

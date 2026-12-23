@@ -1419,6 +1419,7 @@ using (var scope = app.Services.CreateScope())
         Fichas360DemoSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         PilotoOutboundSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         CoberturaPantallasSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
+    AgenteExtensionDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundVolumenSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
 
@@ -1470,6 +1471,12 @@ using (var scope = app.Services.CreateScope())
         // beneficiarios y un tercero fuera de ella, solo para su colección E2E —
         // inerte salvo DatosPrueba:GestorCaeCarteraMultiTenant, y lanza en Producción.
         await GestorCaeCarteraMultiTenantSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+
+        // Datos de la demostración local del agente de la extensión, encima de la rama anterior: inerte salvo
+        // DatosPrueba:AgenteExtension, y lanza fuera de Development.
+        await AgenteExtensionDemoSeeder.SeedAsync(dbContext,
+            scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
+            app.Configuration, app.Environment, logger);
 
         // Siembra del piloto del Servicio TALVEG Outbound: un Operador CAE externo de demostración
         // y seis Tenants propietarios con un estado objetivo declarado — inerte salvo

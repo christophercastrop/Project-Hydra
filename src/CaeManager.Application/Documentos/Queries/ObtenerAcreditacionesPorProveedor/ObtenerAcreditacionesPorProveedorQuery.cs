@@ -135,6 +135,7 @@ public record ClienteAcreditacionesDto(Guid ClienteId, string ClienteNombre, IRe
 /// 2026-11-15). El rol Cliente no recibe filas (su lista de Centros de gestión es vacía).
 /// </param>
 /// <param name="UrlAccesoOculta">Hay una dirección guardada que no se devuelve porque puede llevar credenciales: la pantalla lo dice.</param>
+/// <param name="RevelaSalud">El tipo de documento es de la categoría especial de salud (<c>TipoDocumento.RevelaSalud</c>).</param>
 public record AcreditacionDrillDownDto(
     Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre,
     EstadoAcreditacion Estado, string? UltimoMotivoRechazo,
@@ -145,7 +146,8 @@ public record AcreditacionDrillDownDto(
     bool VencidaEnPlataforma = false,
     string? UrlAccesoCanal = null,
     string? CentroNombre = null,
-    bool UrlAccesoOculta = false);
+    bool UrlAccesoOculta = false,
+    bool RevelaSalud = false);
 
 public class ObtenerAcreditacionesPorProveedorQueryHandler(
     IDocumentosQueryContext documentosContext, ICentrosQueryContext centrosContext,
@@ -211,7 +213,8 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                 documento.TrabajadorId,
                 documento.EmpresaId,
                 documento.TipoDocumentoId,
-                TipoDocumentoNombre = tipoDocumento.Nombre
+                TipoDocumentoNombre = tipoDocumento.Nombre,
+                tipoDocumento.Sensibilidad
             })
             .ToListAsync(cancellationToken);
 
@@ -298,7 +301,8 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                                 VencidaEnPlataforma: f.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
                                                      && f.FechaVencimientoEnPlataforma < hoy,
                                 UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
-                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso)))
+                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso),
+                                RevelaSalud: f.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

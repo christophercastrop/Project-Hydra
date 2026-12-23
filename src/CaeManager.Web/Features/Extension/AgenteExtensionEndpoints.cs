@@ -2,6 +2,7 @@ using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.AgenteExtension;
 using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.AsistenteIa;
 using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
@@ -24,8 +25,6 @@ namespace CaeManager.Web.Features.Extension;
 /// </summary>
 public static class AgenteExtensionEndpoints
 {
-    public const string ClaveActivo = "AgenteExtension:Activo";
-
     // 150 elementos con sus opciones caben de sobra.
     private const long TamanoMaximoCuerpo = 512 * 1024;
 
@@ -64,7 +63,7 @@ public static class AgenteExtensionEndpoints
     /// dentro de sus 30 minutos vuelve a evaluarlo. Llevar la función a otro entorno pide antes una tarea persistida.
     /// </summary>
     public static bool EstaActivo(IConfiguration configuracion, IHostEnvironment entorno) =>
-        entorno.IsDevelopment() && configuracion.GetValue(ClaveActivo, defaultValue: false);
+        SeleccionDecisorAgenteExtension.EstaActivo(configuracion, entorno);
 
     public static async Task<IResult> AbrirAsync(
         HttpRequest solicitud, AgenteExtensionService agente, ICurrentUserService usuarioActual, ITenantActual tenantActual,
