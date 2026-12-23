@@ -622,7 +622,11 @@ public class RecordatorioPropuestoTests : BunitContext
         await componente.InvokeAsync(() => Toasts.Mensajes.Single(t => t.Mensaje == "Recordatorio descartado.").OnAccion!());
 
         if (yaAbierto) ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
-        else Revisar(componente);
+        else
+        {
+            Revisar(componente);
+            componente.WaitForElement("textarea");
+        }
         Borrador(componente).Should().Be("Texto mío");
     }
 
