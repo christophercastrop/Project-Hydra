@@ -73,9 +73,10 @@ public static class AlcanceDeMensajesDeConversacion
     }
 
     /// <summary>
-    /// Como <see cref="CargarParaModificarAsync"/>, para el Command que solo escribe en otra tabla: relee la conversación en
-    /// vez de partir de la copia del circuito, así que una copia antigua no da conflicto. Solo lo da un cambio de otra
-    /// persona durante el Command, que al guardar se comprueba con <see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>.
+    /// Como <see cref="CargarParaModificarAsync"/>, para el Command que solo escribe en otra tabla o que recibe la versión que
+    /// se veía y la compara él: relee la conversación en vez de partir de la copia del circuito, así que una copia antigua no da
+    /// conflicto. Solo lo da un cambio de otra persona durante el Command, que al guardar frena el token si la conversación
+    /// cambia y, si no, se comprueba con <see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>.
     /// </summary>
     internal static async Task<Result<Conversacion>> CargarActualAsync(
         this IAlcanceDatosService alcance, IConversacionRepository conversaciones, Guid conversacionId, Error noEncontrada,

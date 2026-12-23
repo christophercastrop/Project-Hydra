@@ -437,7 +437,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
             conversacion.Estado, null, null, conversacion.FechaUltimoMensajeUtc,
             [new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo,
                 conversacion.RemitentePrincipal, "<p>Adjunto la documentación.</p>", conversacion.FechaUltimoMensajeUtc, [], null, [])],
-            [], [], []);
+            [], [], [], Guid.NewGuid());
 
     // ---------------------------------------------------------------- arnés
 
@@ -3383,9 +3383,9 @@ public partial class ComunicacionesGen2Tests : BunitContext
     public async Task Asignar_el_Cliente_en_triage_con_otra_conversacion_abierta_solo_recarga_la_lista(bool cambiaApertura)
     {
         var efecto = await LiberarAccionEnVueloAsync(p => p is AsignarClienteConversacionCommand, Result.Exito(),
-            (cut, _, _) =>
+            (cut, a, _) =>
             {
-                FijarCampoPrivado(cut, "_clienteTriageSeleccionado", ClienteEbroId.ToString());
+                FijarCampoPrivado(cut, "_eleccionDeCliente", new EleccionClienteEmpresarial(a.Id, VersionPintada(cut), ClienteEbroId));
                 return InvocarPrivado(cut, "AsignarClienteTriageAsync");
             }, cambiaApertura);
 

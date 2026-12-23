@@ -210,6 +210,105 @@ public class PropuestaRecordatoriosConversacionBajoRlsTests
             .Which.SqlState.Should().Be("23503", "la FK compuesta ata la propuesta al Tenant propietario de su conversación");
     }
 
+    /// <summary>
+    /// Si la conversación cambia entre la lectura y el guardado, no se guarda su propuesta ni su descarte; los de la otra
+    /// conversación del mismo Tenant y los del otro Tenant sí, y el pase siguiente la recupera. Aquí se mide con el rol de
+    /// runtime: comparar la versión es un UPDATE de <c>Conversaciones</c> que tiene que pasar la RLS. Los casos por tipo de
+    /// cambio están en <c>RecordatoriosConLaVersionVistaTests</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lo_decidido_con_una_conversacion_que_ha_cambiado_no_se_guarda_y_el_resto_del_pase_si(bool descarte)
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: ConPlazos);
+        var ahora = DateTime.UtcNow;
+        var tenant = new Tenant("Tenant propietario con una conversación que cambia");
+        var otroTenant = new Tenant("Otro Tenant propietario");
+        Conversacion[] delTenant = [EnEspera(), EnEspera()];
+        var delOtro = EnEspera();
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()))
+        {
+            propietarioBd.Tenants.AddRange(tenant, otroTenant);
+            await propietarioBd.SaveChangesAsync();
+            foreach (var (tenantId, conversaciones) in new[] { (tenant.Id, delTenant), (otroTenant.Id, new[] { delOtro }) })
+            {
+                using var _ = AmbitoTenantExplicito.Establecer(tenantId);
+                propietarioBd.Conversaciones.AddRange(conversaciones);
+                await propietarioBd.SaveChangesAsync();
+            }
+        }
+
+        var ambitos = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
+        if (descarte)
+        {
+            await PasarAsync(ambitos, ahora);
+            foreach (var conversacion in delTenant)
+                CambiarComoRuntime(tenant.Id, conversacion.Id, c => c.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue());
+            CambiarComoRuntime(otroTenant.Id, delOtro.Id, c => c.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue());
+        }
+
+        Guid? cambiada = null;
+        await PasarAsync(new AmbitosConAvisoAlGuardar(ambitos, contexto =>
+        {
+            var conversacionId = contexto.ChangeTracker.Entries<PropuestaRecordatorioConversacion>()
+                .First(e => e.State is EntityState.Added or EntityState.Modified).Entity.ConversacionId;
+            if (cambiada is not null || delTenant.All(c => c.Id != conversacionId))
+                return;
+            cambiada = conversacionId;
+            CambiarComoRuntime(tenant.Id, conversacionId, c => c.CambiarPrioridad(PrioridadConversacion.Urgente));
+        }), ahora.AddHours(1));
+
+        cambiada.Should().NotBeNull("control: el cambio ocurre entre la lectura y el guardado");
+        var otra = delTenant.Single(c => c.Id != cambiada).Id;
+        var guardado = descarte ? EstadoPropuestaRecordatorio.Descartada : EstadoPropuestaRecordatorio.Pendiente;
+        var trasElChoque = new Dictionary<Guid, EstadoPropuestaRecordatorio> { [otra] = guardado, [delOtro.Id] = guardado };
+        if (descarte)
+            trasElChoque[cambiada!.Value] = EstadoPropuestaRecordatorio.Pendiente;
+        (await PropuestasAsync()).Should().BeEquivalentTo(trasElChoque);
+
+        await PasarAsync(ambitos, ahora.AddHours(2));
+
+        trasElChoque[cambiada!.Value] = guardado;
+        (await PropuestasAsync()).Should().BeEquivalentTo(trasElChoque, "el pase siguiente la vuelve a evaluar");
+        _registro.Errores.Should().BeEmpty("un choque no es un fallo del Tenant");
+
+        Conversacion EnEspera() => Sembrar("Esperando desde hace diez días", EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10));
+
+        Task PasarAsync(IServiceScopeFactory fabrica, DateTime cuando) =>
+            new PropuestaRecordatoriosConversacionHostedService(fabrica, new LiderSiempre(), _registro).ProcesarAsync(cuando, CancellationToken.None);
+
+        void CambiarComoRuntime(Guid tenantId, Guid conversacionId, Action<Conversacion> cambio)
+        {
+            using var _ = AmbitoTenantExplicito.Establecer(tenantId);
+            using var ambito = ambitos.CreateScope();
+            var runtime = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            cambio(runtime.Conversaciones.Single(c => c.Id == conversacionId));
+            runtime.SaveChanges().Should().BeGreaterThan(0);
+        }
+
+        async Task<Dictionary<Guid, EstadoPropuestaRecordatorio>> PropuestasAsync()
+        {
+            Guid[] ids = [.. delTenant.Select(c => c.Id), delOtro.Id];
+            await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+            return await lectura.PropuestasRecordatorioConversacion.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => ids.Contains(p.ConversacionId))
+                .ToDictionaryAsync(p => p.ConversacionId, p => p.Estado);
+        }
+    }
+
+    /// <summary>Los ámbitos del arnés, con un aviso cada vez que su contexto empieza a guardar: después de leer y antes de escribir.</summary>
+    private sealed class AmbitosConAvisoAlGuardar(IServiceScopeFactory reales, Action<CaeManagerDbContext> alGuardar) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope()
+        {
+            var ambito = reales.CreateScope();
+            ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().SavingChanges +=
+                (contexto, _) => alGuardar((CaeManagerDbContext)contexto!);
+            return ambito;
+        }
+    }
+
     /// <summary>Una conversación de triage (sin Cliente) llevada a <paramref name="estado"/> en el instante <paramref name="desdeUtc"/>.</summary>
     private static Conversacion Sembrar(string asunto, EstadoConversacion estado, DateTime desdeUtc)
     {
@@ -258,12 +357,14 @@ public class PropuestaRecordatoriosConversacionBajoRlsTests
         }
     }
     /// <summary>
-    /// El arnés no registra el servicio de plazos (en producción lo hace InfrastructureServiceCollectionExtensions). Aquí el
+    /// El arnés no registra el servicio de plazos ni el repositorio de conversaciones (en producción lo hace
+    /// InfrastructureServiceCollectionExtensions). Aquí el
     /// Operador CAE no se resuelve y el proceso cae al calendario por defecto, que es justo la rama que cubre este test;
     /// la resolución del Operador CAE la prueban los tests del SLA.
     /// </summary>
     private static void ConPlazos(IServiceCollection servicios)
     {
+        servicios.AddScoped<IConversacionRepository, ConversacionRepository>();
         servicios.AddScoped<IContextoOperativoConversacionService, ContextoOperativoSinOperador>();
         servicios.AddSingleton(Options.Create(new CalendariosOperadorCaeOptions()));
         servicios.AddScoped<PlazosConversacionService>();
