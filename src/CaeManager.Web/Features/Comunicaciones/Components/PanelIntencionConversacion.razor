@@ -19,6 +19,13 @@
 
 @code {
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
+
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
+    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+
     private IntencionConversacionDto? _intencion;
     private bool _guardando;
     private string? _error;
@@ -34,12 +41,18 @@
     private async Task ConfirmarAsync(IntencionCae intencion)
     {
         if (_guardando) return;
+        var conversacionId = ConversacionId;
         _guardando = true;
         _error = null;
         try
         {
-            var resultado = await Mediator.Send(new ConfirmarIntencionConversacionCommand(ConversacionId, intencion));
-            if (resultado.EsFallido) _error = resultado.Error.Mensaje;
+            var resultado = await Mediator.Send(new ConfirmarIntencionConversacionCommand(conversacionId, intencion));
+            if (resultado.EsFallido)
+            {
+                _error = resultado.Error.Mensaje;
+                // IntencionConversacion.NoEncontrada solo dice que aún no hay propuesta: no habla del acceso.
+                if (PerdidaDeAcceso.EsDeLaConversacion(resultado.Error)) await OnAccesoDudoso.InvokeAsync(conversacionId);
+            }
             else _intencion = await Mediator.Send(new ObtenerIntencionConversacionQuery(ConversacionId));
         }
         catch (Exception ex)

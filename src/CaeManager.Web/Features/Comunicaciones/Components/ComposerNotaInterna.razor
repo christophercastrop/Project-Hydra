@@ -44,6 +44,12 @@
     /// </summary>
     [Parameter] public EventCallback OnTextoCambiado { get; set; }
 
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
+    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+
     private string _texto = string.Empty;
     private bool _guardando;
 
@@ -53,6 +59,9 @@
     /// avisos en la misma página preguntarían dos veces).
     /// </summary>
     public bool TieneTextoSinGuardar => !string.IsNullOrWhiteSpace(_texto);
+
+    /// <summary>La nota a medias, para que esa página la conserve si tiene que cerrar la conversación por falta de acceso.</summary>
+    public string TextoSinGuardar => _texto;
 
     /// <summary>Lo llama esa página al confirmar la salida descartando.</summary>
     public void Descartar() => _texto = string.Empty;
@@ -67,13 +76,15 @@
     {
         if (_guardando || string.IsNullOrWhiteSpace(_texto)) return;
 
+        var conversacionId = ConversacionId;
         _guardando = true;
         try
         {
-            var resultado = await Mediator.Send(new CrearNotaInternaConversacionCommand(ConversacionId, _texto));
+            var resultado = await Mediator.Send(new CrearNotaInternaConversacionCommand(conversacionId, _texto));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
+                if (PerdidaDeAcceso.HayQueComprobarla(resultado.Error)) await OnAccesoDudoso.InvokeAsync(conversacionId);
                 return;
             }
 

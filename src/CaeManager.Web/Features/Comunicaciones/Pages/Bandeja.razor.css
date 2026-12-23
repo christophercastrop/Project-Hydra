@@ -1103,6 +1103,12 @@ a.bandeja-documento-citado-nombre:hover {
     flex-shrink: 0;
 }
 
+/* Lo que la persona escribía en una conversación a la que ya no tiene acceso: mismo margen lateral que el editor. */
+.bandeja-sin-acceso-respuesta,
+.bandeja-sin-acceso-nota {
+    padding: 8px 22px 14px;
+}
+
 /* Pie del editor: «Siguiente conversación» a la derecha, bajo la fila de Enviar. */
 .hilo-editor-pie {
     display: flex;

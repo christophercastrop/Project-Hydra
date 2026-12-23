@@ -82,6 +82,15 @@
     /// </summary>
     [Parameter] public EventCallback OnDescartadoORestaurado { get; set; }
 
+    /// <summary>
+    /// El servidor ha rechazado una operación con un código que puede significar que ya no se alcanza la Conversación. Lleva el Id de
+    /// la Conversación con la que se lanzó. Este componente solo avisa: quien lo monta la vuelve a leer y decide. Opcional.
+    /// </summary>
+    [Parameter] public EventCallback<Guid> OnAccesoDudoso { get; set; }
+
+    private Task AvisarSiAccesoDudosoAsync(Error error, Guid conversacionId) =>
+        PerdidaDeAcceso.HayQueComprobarla(error) ? OnAccesoDudoso.InvokeAsync(conversacionId) : Task.CompletedTask;
+
     private RecordatorioPropuestoDto? _propuesta;
     private string _borrador = string.Empty;
     private string _borradorInicial = string.Empty;
@@ -165,6 +174,7 @@
         // A prueba de doble clic, como el envío del composer: un correo enviado no se deshace.
         if (_ocupado || _propuesta is null || string.IsNullOrWhiteSpace(_borrador)) return;
 
+        var conversacionId = ConversacionId;
         var destinatario = _propuesta.Destinatario;
         // El aviso a la página es el de cuando se aprobó: la página lo pinta con su apertura y, si mientras se envía se pinta otro
         // (otra conversación abierta), recargaría la que no era (revisión Codex r7 de la #2167, MEDIO 3).
@@ -174,7 +184,7 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador));
+                new AprobarRecordatorioConversacionCommand(conversacionId, _propuesta.PropuestaId, _borrador));
             if (resultado.EsFallido)
             {
                 await RecargarAsync();
@@ -182,6 +192,7 @@
                     ToastService.MostrarError(resultado.Error);
                 else
                     _mensajeError = $"{Textos["ErrorNoEnviado"]} {resultado.Error.Mensaje}";
+                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
                 return;
             }
 
@@ -225,6 +236,7 @@
                     ToastService.MostrarError(resultado.Error);
                 else
                     _mensajeError = resultado.Error.Mensaje;
+                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
                 return;
             }
 
@@ -257,6 +269,7 @@
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
+                await AvisarSiAccesoDudosoAsync(resultado.Error, conversacionId);
                 return;
             }
         }
