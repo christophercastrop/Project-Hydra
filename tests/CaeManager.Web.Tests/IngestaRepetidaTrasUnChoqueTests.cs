@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -28,7 +29,8 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// Otra persona cambia la conversación justo cuando se guarda lo ingerido. Se ejecutan los servicios en segundo plano con el
 /// <see cref="CaeManagerDbContext"/> real: el choque se repite enseguida, sin esperar a que el evento se dé por estancado, y
-/// nada de lo que sale de TALVEG sale dos veces.
+/// nada de lo que sale de TALVEG sale dos veces. Tampoco se pierde ni se corta trabajo si el proceso se apaga a mitad, si un
+/// evento falla siempre o si no se sabe si un guardado llegó a confirmarse.
 /// </summary>
 public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 {
@@ -38,7 +40,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     private readonly IWhatsAppCloudApiClient _meta = DispatchProxy.Create<IWhatsAppCloudApiClient, UnDocumento>();
     private readonly Almacen _almacen = new();
     private readonly Automatizaciones _automatizaciones = new();
-    private readonly CancellationTokenSource _parada = new();
+    private CancellationTokenSource _parada = new();
     private Guid _hiloId;
     private Guid _conexionDelHiloId;
     private readonly List<EstadoEventoWebhook> _guardados = [];
@@ -119,6 +121,8 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 
         _guardados.Should().ContainSingle();
         Graph.Respondidos.Should().BeEmpty();
+        _almacen.Subidas.Should().ContainSingle("control");
+        _almacen.Borradas.Should().BeEmpty("no consta que no se guardara");
         _automatizaciones.Ejecuciones.Should().Equal(false);
         await using var lectura = CrearContexto(_tenant);
         (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Procesando);
@@ -294,6 +298,205 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         (await IngeridosAsync(lectura)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// El apagado llega con el primer correo del aviso ya ingerido y sin guardar. Si eso se guardara al devolver el evento, al
+    /// retomarlo el correo ya constaría, y ni su adjunto ni el acuse llegarían nunca.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_apagado_a_mitad_de_la_ingesta_no_confirma_nada_y_al_retomarla_sale_un_unico_acuse(bool cortaLaLlamada)
+    {
+        await SembrarBuzonAsync();
+        Graph.AlLeerElSegundo = () =>
+        {
+            _parada.Cancel();
+            if (cortaLaLlamada)
+                throw new OperationCanceledException(_parada.Token);
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        _almacen.Subidas.Should().ContainSingle("control: el primer correo se ingirió entero");
+        _almacen.Borradas.Should().Equal(_almacen.Subidas, "no lo referencia nada");
+        await ComprobarDevueltoAsync();
+
+        Graph.AlLeerElSegundo = null;
+        await RetomarElCorreoAsync();
+    }
+
+    /// <summary>El apagado corta el guardado: pudo confirmarse o no. Aquí no lo hizo, y el evento vuelve a la cola.</summary>
+    [Fact]
+    public async Task Un_apagado_durante_el_guardado_conserva_los_archivos_y_devuelve_el_evento_a_la_cola()
+    {
+        await SembrarBuzonAsync();
+        _alGuardarLoIngerido = () =>
+        {
+            if (_guardados.Count > 1)
+                return Task.CompletedTask;
+            _parada.Cancel();
+            throw new OperationCanceledException(_parada.Token);
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        _guardados.Should().Equal([EstadoEventoWebhook.Completado, EstadoEventoWebhook.Pendiente], "control: se corta el guardado final");
+        _almacen.Borradas.Should().BeEmpty("no consta que no se guardara");
+        await ComprobarDevueltoAsync();
+
+        await RetomarElCorreoAsync();
+    }
+
+    /// <summary>
+    /// El apagado llega mientras sale la respuesta automática del primero de dos mensajes. Ese mensaje ya está guardado, así que
+    /// su respuesta se termina y se registra; el otro espera a que se retome el evento.
+    /// </summary>
+    [Fact]
+    public async Task Un_apagado_durante_la_respuesta_automatica_de_WhatsApp_la_registra_y_al_retomarlo_no_sale_otra()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        Meta.LlegaOtro = true;
+        Meta.AlAceptar = () =>
+        {
+            _parada.Cancel();
+            return Task.CompletedTask;
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        await using (var lectura = CrearContexto(_tenant))
+        {
+            (await IngeridosAsync(lectura)).Should().Equal(UnDocumento.Wamid);
+            (await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(1, "la respuesta salió");
+            (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        }
+
+        _parada = new();
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        Meta.Aceptados.Should().Be(1);
+        _almacen.Borradas.Should().BeEmpty("el archivo es de un mensaje guardado");
+        await using var retomado = CrearContexto(_tenant);
+        (await IngeridosAsync(retomado)).Should().BeEquivalentTo([UnDocumento.Wamid, "wamid-2"]);
+        (await retomado.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
+    [Fact]
+    public async Task Si_la_base_de_datos_rechaza_el_guardado_se_borra_lo_subido()
+    {
+        await SembrarBuzonAsync();
+        _alGuardarLoIngerido = () => throw new DbUpdateException("Rechazado.", new PostgresException("Rechazado.", "ERROR", "ERROR", "23505"));
+
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        _almacen.Subidas.Should().ContainSingle("control");
+        _almacen.Borradas.Should().Equal(_almacen.Subidas);
+    }
+
+    /// <summary>
+    /// Un guardado que se confirmó sin que TALVEG recibiera la respuesta se reintenta solo, y ese reintento choca: el rechazo es
+    /// cierto y, aun así, el archivo tiene un adjunto confirmado.
+    /// </summary>
+    [Fact]
+    public async Task Un_archivo_con_un_adjunto_confirmado_no_se_borra_aunque_el_guardado_se_rechace()
+    {
+        await SembrarBuzonAsync();
+        _alGuardarLoIngerido = async () =>
+        {
+            if (_guardados.Count > 1)
+                return;
+            await using var confirmado = CrearContexto(_tenant);
+            var hilo = await confirmado.Conversaciones.SingleAsync(c => c.Id == _hiloId);
+            var mensaje = hilo.AgregarMensaje(DireccionMensaje.Entrante, hilo.Canal, "contacto@ejemplo.es", "Gracias", DateTime.UtcNow);
+            mensaje.AgregarAdjunto("informe.pdf", "application/pdf", 1, _almacen.Subidas[0]);
+            confirmado.Add(mensaje);
+            await confirmado.SaveChangesAsync();
+            throw new DbUpdateConcurrencyException("El reintento choca.");
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        _almacen.Subidas.Should().HaveCount(2, "control: el choque se repite");
+        _almacen.Borradas.Should().BeEmpty();
+    }
+
+    /// <summary>Un evento cuyo guardado falla queda en proceso; el siguiente del mismo Tenant propietario se ingiere en ese ciclo.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_guardado_que_falla_no_frena_al_siguiente_evento(bool deWhatsApp)
+    {
+        if (deWhatsApp)
+            await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        else
+            await SembrarBuzonAsync();
+        await SembrarOtroPendienteAsync();
+        _alGuardarLoIngerido = () => _guardados.Count == 1 ? throw new DbUpdateException("Resultado incierto.") : Task.CompletedTask;
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.EventosWebhook.Select(e => e.Estado).ToListAsync())
+            .Should().BeEquivalentTo([EstadoEventoWebhook.Procesando, EstadoEventoWebhook.Completado]);
+        _automatizaciones.Ejecuciones.Should().Equal([false], "uno falló");
+    }
+
+    /// <summary>De dos estancados, uno no se puede guardar al recuperarlo. El otro se recupera y la cola se ingiere.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_estancado_que_no_se_puede_recuperar_no_frena_a_los_demas_y_espera_otro_plazo(bool deWhatsApp)
+    {
+        await SembrarDosEstancadosAsync(deWhatsApp);
+        await SembrarOtroPendienteAsync();
+        _alGuardarLoIngerido = () => _guardados.Count == 1 ? throw new DbUpdateException("No se puede guardar.") : Task.CompletedTask;
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        _automatizaciones.Ejecuciones.Should().Equal([false], "uno no se pudo recuperar");
+        await using (var lectura = CrearContexto(_tenant))
+        {
+            var eventos = await lectura.EventosWebhook.ToListAsync();
+            eventos.Select(e => (e.Estado, e.Intentos)).Should().BeEquivalentTo(
+                [(EstadoEventoWebhook.Procesando, 1), (EstadoEventoWebhook.Pendiente, 1), (EstadoEventoWebhook.Completado, 0)]);
+            eventos.Single(e => e.Estado == EstadoEventoWebhook.Procesando).IniciadoEnUtc
+                .Should().BeAfter(DateTime.UtcNow.AddMinutes(-10), "antes llevaba una hora");
+        }
+
+        _guardados.Clear();
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        _guardados.Should().BeEmpty("no se reintenta en cada ciclo");
+    }
+
+    /// <summary>Agotadas también las recuperaciones, se deja de intentar. Un correo no se descarta sin marcar su hueco: se retiene.</summary>
+    [Theory]
+    [InlineData(false, EstadoEventoWebhook.Retenido)]
+    [InlineData(true, EstadoEventoWebhook.DescartadoDefinitivo)]
+    public async Task Un_estancado_que_nunca_se_puede_recuperar_deja_de_intentarse(bool deWhatsApp, EstadoEventoWebhook final)
+    {
+        await SembrarDosEstancadosAsync(deWhatsApp);
+        await using (var siembra = CrearContexto(_tenant))
+            await siembra.EventosWebhook.ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentosConRecuperacionFallida - 1));
+        _alGuardarLoIngerido = () => throw new DbUpdateException("No se puede guardar.");
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        _guardados.Should().HaveCount(2, "control: se intentan los dos");
+        await using (var lectura = CrearContexto(_tenant))
+        {
+            (await lectura.EventosWebhook.ToListAsync()).Should().HaveCount(2).And.OnlyContain(e =>
+                e.Estado == final && e.IniciadoEnUtc == null && e.ErrorProcesado != null && e.PayloadCrudo == "{}");
+            (await lectura.ConexionesIntegracion.SingleAsync()).HuecoPendienteDesdeUtc.Should().BeNull("control: la marca no se pudo guardar");
+        }
+
+        _guardados.Clear();
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        _guardados.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Un_mensaje_de_WhatsApp_que_choca_se_repite_enseguida_y_se_avisa_una_vez()
     {
@@ -345,6 +548,29 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         _almacen.Borradas.Should().BeEmpty("el archivo es de un mensaje guardado");
     }
 
+    private async Task ComprobarDevueltoAsync()
+    {
+        Graph.Respondidos.Should().BeEmpty();
+        await using var lectura = CrearContexto(_tenant);
+        (await IngeridosAsync(lectura)).Should().BeEmpty("nada de lo ingerido a medias se guarda");
+        (await lectura.AdjuntosMensaje.CountAsync()).Should().Be(0);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        evento.Intentos.Should().Be(0, "un apagado no gasta un intento");
+    }
+
+    private async Task RetomarElCorreoAsync()
+    {
+        _parada = new();
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        Graph.Respondidos.Should().Equal([DosCorreos.ConAcuse], "un solo acuse");
+        await using var lectura = CrearContexto(_tenant);
+        (await IngeridosAsync(lectura)).Should().BeEquivalentTo([DosCorreos.DelHilo, DosCorreos.ConAcuse]);
+        (await lectura.AdjuntosMensaje.SingleAsync()).ArchivoUrl.Should().Be(_almacen.Subidas[1]);
+        (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
     private static Task<List<string?>> IngeridosAsync(CaeManagerDbContext contexto) => contexto.Mensajes
         .Where(m => m.Direccion == DireccionMensaje.Entrante && m.MensajeExternoId != null).Select(m => m.MensajeExternoId).ToListAsync();
 
@@ -386,6 +612,13 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             siembra.Add(hilo);
         }
 
+        await siembra.SaveChangesAsync();
+    }
+
+    private async Task SembrarOtroPendienteAsync()
+    {
+        await using var siembra = CrearContexto(_tenant);
+        siembra.Add(new EventoWebhook(_conexionDelHiloId, "{}"));
         await siembra.SaveChangesAsync();
     }
 
@@ -569,6 +802,9 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 
         public bool FallaElSegundo { get; set; }
 
+        /// <summary>Al pedir el segundo correo, con el primero ya ingerido y sin guardar.</summary>
+        public Action? AlLeerElSegundo { get; set; }
+
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
             switch (metodo!.Name)
@@ -580,6 +816,8 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
                     AlRecibir?.Invoke();
                     return (IReadOnlyList<string>)[DelHilo, ConAcuse];
                 case nameof(IMicrosoft365GraphClient.ObtenerMensajeAsync):
+                    if (argumentos!.OfType<string>().Last() == ConAcuse)
+                        AlLeerElSegundo?.Invoke();
                     return Task.FromResult(Result.Exito(argumentos!.OfType<string>().Last() == DelHilo
                         ? new MensajeGraphDto(DelHilo, "hilo-1", "Documentación", "contacto@ejemplo.es", "Gracias", DateTime.UtcNow, [],
                             [new("adjunto-1", "informe.pdf", "application/pdf", 1)])

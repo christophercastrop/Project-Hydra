@@ -49,6 +49,25 @@ public interface IEventoWebhookRepository
         Guid id, TimeSpan umbral, Func<EventoWebhook, Task>? antesDeGuardar = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Para un evento estancado cuya recuperación (<see cref="RecuperarEstancadoAsync"/>) falló: suma un intento y renueva su
+    /// plazo, de modo que no vuelva a intentarse hasta dentro de <paramref name="umbral"/>. Al llegar a
+    /// <see cref="EventoWebhook.MaximoIntentosConRecuperacionFallida"/> lo deja en <paramref name="alAgotar"/>, y ya no se
+    /// reintenta. Es una escritura directa y mínima, sin cargar la entidad ni auditarla: guardarla es justo lo que falló.
+    /// </summary>
+    /// <returns>El estado en que queda; null, sin escribir nada, si ya no estaba estancado.</returns>
+    Task<EstadoEventoWebhook?> AplazarRecuperacionAsync(
+        Guid id, TimeSpan umbral, EstadoEventoWebhook alAgotar, DateTime ahoraUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Devuelve a la cola, sin gastar un intento, un evento cuya ingesta cortó el apagado
+    /// (<see cref="EventoWebhook.DevolverAPendienteTrasCancelacion"/>). Con la fila bloqueada comprueba que sigue en
+    /// <see cref="EstadoEventoWebhook.Procesando"/> por el mismo reclamo, igual que <see cref="RenovarReclamoAsync"/>: si la
+    /// ingesta llegó a confirmarse o el evento ya es de otro, devuelve null y no escribe nada. Exige un contexto sin cambios
+    /// pendientes, así que no puede guardar lo que la ingesta dejó a medias en el suyo.
+    /// </summary>
+    Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Eventos en un estado terminal (Completado/DescartadoDefinitivo), sin
     /// redactar todavía, recibidos antes de <paramref name="limiteUtc"/> —
     /// candidatos a <see cref="EventoWebhook.RedactarPayload"/> (auditoría

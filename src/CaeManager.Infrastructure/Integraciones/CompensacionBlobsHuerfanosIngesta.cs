@@ -10,16 +10,20 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// <summary>
 /// Compensación best-effort compartida por <see cref="IngestaWebhookHostedService"/>
 /// e <see cref="IngestaWebhookWhatsAppHostedService"/> (auditoría módulo 6).
-/// En WhatsApp, el guardado previo a la respuesta automática puede confirmar adjuntos
-/// antes del guardado final del evento. La compensación comprueba las referencias
-/// confirmadas bajo la coordenada del Tenant propietario. Si no puede decidir el borrado,
-/// conserva los archivos y avisa con el motivo y la cantidad, sin registrar las claves.
+/// Solo borra un archivo si consta que ningún adjunto confirmado lo referencia: el guardado
+/// se rechazó con certeza, o ni se intentó, y la consulta de referencias confirmadas bajo la
+/// coordenada del Tenant propietario no lo encuentra. Si no puede decidir el borrado, conserva
+/// los archivos y avisa con el motivo y la cantidad, sin registrar las claves.
 /// </summary>
 internal static class CompensacionBlobsHuerfanosIngesta
 {
     internal delegate Task<List<string>> ConsultarClavesConfirmadas(
         Guid tenantPropietarioId, IReadOnlyList<string> claves, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Falló el guardado final de la ingesta de un mensaje de WhatsApp. El guardado previo a la respuesta automática pudo
+    /// confirmar adjuntos y también pudo ser el que falló: si la ingesta no se completó, no se borra nada.
+    /// </summary>
     public static async Task CompensarWhatsAppAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
         IServiceScopeFactory ambitoFactory, ILogger logger)
@@ -27,12 +31,24 @@ internal static class CompensacionBlobsHuerfanosIngesta
         if (archivosGuardados.Count == 0)
             return;
 
-        // Un fallo de ingesta puede venir del guardado intermedio.
         if (evento.Estado != EstadoEventoWebhook.Completado)
         {
             AvisarConservacion(logger, evento.Id, "EventoNoCompletado", archivosGuardados.Count);
             return;
         }
+
+        await CompensarGuardadoFallidoAsync(evento, archivosGuardados, falloGuardado, ambitoFactory, logger);
+    }
+
+    /// <summary>
+    /// Falló el único guardado de la ingesta: el de correo, que no tiene ninguno intermedio, o el final de WhatsApp.
+    /// </summary>
+    public static async Task CompensarGuardadoFallidoAsync(
+        EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
+        IServiceScopeFactory ambitoFactory, ILogger logger)
+    {
+        if (archivosGuardados.Count == 0)
+            return;
 
         // La clase 23 de SQLSTATE identifica un rechazo por integridad.
         // Una desconexión o cancelación puede dejar un commit en curso.
@@ -45,6 +61,32 @@ internal static class CompensacionBlobsHuerfanosIngesta
             return;
         }
 
+        await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
+    }
+
+    /// <summary>
+    /// La ingesta se cortó (apagado o excepción) sin llegar a su guardado final. En correo no se guardó nada; en WhatsApp, el
+    /// guardado previo a la respuesta automática pudo confirmar parte, y la consulta de referencias lo ve. Si además la
+    /// ingesta ya había anotado un fallo, pudo ser el de ese guardado y su resultado es incierto: se conserva todo.
+    /// </summary>
+    public static async Task CompensarIngestaCortadaAsync(
+        EventoWebhook evento, IReadOnlyList<string> archivosGuardados, IServiceScopeFactory ambitoFactory, ILogger logger)
+    {
+        if (archivosGuardados.Count == 0)
+            return;
+
+        if (evento.Estado is not (EstadoEventoWebhook.Procesando or EstadoEventoWebhook.Completado))
+        {
+            AvisarConservacion(logger, evento.Id, "EventoNoCompletado", archivosGuardados.Count);
+            return;
+        }
+
+        await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
+    }
+
+    private static async Task EliminarNoReferenciadosAsync(
+        EventoWebhook evento, IReadOnlyList<string> archivosGuardados, IServiceScopeFactory ambitoFactory, ILogger logger)
+    {
         var tenantPropietarioId = evento.TenantId;
         if (tenantPropietarioId == Guid.Empty || AmbitoTenantExplicito.TenantIdActual != tenantPropietarioId)
         {
@@ -79,7 +121,7 @@ internal static class CompensacionBlobsHuerfanosIngesta
 
     private static void AvisarConservacion(ILogger logger, Guid eventoId, string motivo, int cantidadClaves) =>
         logger.LogWarning(
-            "La compensación de WhatsApp conservó {CantidadClavesConservadas} archivos del evento {EventoWebhookId} por {Motivo}.",
+            "La compensación de la ingesta conservó {CantidadClavesConservadas} archivos del evento {EventoWebhookId} por {Motivo}.",
             cantidadClaves, eventoId, motivo);
 
     public static async Task EliminarSiOrfanosAsync(

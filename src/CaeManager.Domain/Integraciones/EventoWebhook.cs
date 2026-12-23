@@ -16,6 +16,13 @@ public class EventoWebhook : EntidadConTenant
     /// <summary>Tras este número de intentos fallidos se da por perdido (<see cref="EstadoEventoWebhook.DescartadoDefinitivo"/>) para no reintentar indefinidamente un payload roto.</summary>
     public const int MaximoIntentos = 5;
 
+    /// <summary>
+    /// Tope de <see cref="Intentos"/> contando las recuperaciones que no se pudieron guardar, que también suman uno
+    /// (<c>IEventoWebhookRepository.AplazarRecuperacionAsync</c>). Es mayor que <see cref="MaximoIntentos"/> para que un fallo
+    /// pasajero al descartarlo tenga más ocasiones; alcanzado, el evento deja de reintentarse.
+    /// </summary>
+    public const int MaximoIntentosConRecuperacionFallida = 2 * MaximoIntentos;
+
     private const int BackoffBaseSegundos = 10;
     private const int BackoffMaximoSegundos = 300;
 

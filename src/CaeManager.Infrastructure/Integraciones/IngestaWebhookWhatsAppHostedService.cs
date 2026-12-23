@@ -126,7 +126,7 @@ public class IngestaWebhookWhatsAppHostedService(
                 return false;
         }
 
-        await RecuperarEstancadosAsync(tenantId, stoppingToken);
+        var fallidos = await RecuperarEstancadosAsync(tenantId, stoppingToken);
 
         var huboActividad = false;
         var procesadosEnEsteTick = 0;
@@ -168,14 +168,27 @@ public class IngestaWebhookWhatsAppHostedService(
                 try
                 {
                     avisos = await ingesta.ProcesarAsync(evento, stoppingToken);
+                    stoppingToken.ThrowIfCancellationRequested();
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
-                    // Apagado normal — ver IngestaWebhookHostedService para el
-                    // mismo razonamiento. CancellationToken.None a propósito.
-                    evento.DevolverAPendienteTrasCancelacion();
-                    await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(CancellationToken.None);
+                    // Apagado normal — ver IngestaWebhookHostedService para el mismo razonamiento. Lo que confirmó el guardado
+                    // previo a la respuesta automática se queda, y al retomarlo se reconoce por su wamid.
+                    await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
+                    await CompensacionBlobsHuerfanosIngesta.CompensarIngestaCortadaAsync(
+                        evento, ingesta.ArchivosGuardados, ambitoFactory, logger);
                     throw;
+                }
+                catch (Exception ex)
+                {
+                    // Los demás eventos siguen; este queda en "Procesando" — ver IngestaWebhookHostedService.
+                    fallidos++;
+                    logger.LogError(
+                        "No se pudo ingerir el evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId}; se sigue con los demás. {Diagnostico}",
+                        evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
+                    await CompensacionBlobsHuerfanosIngesta.CompensarIngestaCortadaAsync(
+                        evento, ingesta.ArchivosGuardados, ambitoFactory, logger);
+                    continue;
                 }
 
                 try
@@ -195,7 +208,20 @@ public class IngestaWebhookWhatsAppHostedService(
                     if (ex is not DbUpdateConcurrencyException || ingesta.RespuestaAutomaticaIntentada
                         || evento.Estado != EstadoEventoWebhook.Completado
                         || ingestasDelEvento >= IngestaWebhookHostedService.MaximoIngestasPorChoque)
-                        throw;
+                    {
+                        if (stoppingToken.IsCancellationRequested)
+                        {
+                            await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
+                            stoppingToken.ThrowIfCancellationRequested();
+                        }
+
+                        fallidos++;
+                        logger.LogError(
+                            "No se pudo guardar la ingesta del evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId}; se sigue con los demás. {Diagnostico}",
+                            evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
+                        continue;
+                    }
+
                     logger.LogWarning(
                         "El guardado del evento de webhook de WhatsApp {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
                         evento.Id, ingestasDelEvento, IngestaWebhookHostedService.MaximoIngestasPorChoque);
@@ -232,6 +258,13 @@ public class IngestaWebhookWhatsAppHostedService(
             throw;
         }
 
+        if (fallidos > 0)
+        {
+            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken,
+                mensajeError: "No se pudo completar la ingesta de webhooks de WhatsApp.");
+            return huboActividad;
+        }
+
         // Igual que IngestaWebhookHostedService: solo se registra "última
         // ejecución" cuando hubo algo que procesar, para no ensuciar la
         // pantalla de Automatizaciones con un tick vacío cada 10 a 60 s.
@@ -253,22 +286,14 @@ public class IngestaWebhookWhatsAppHostedService(
             mensajeError: mensajeError, elementosAfectados: elementosAfectados);
     }
 
-    private async Task RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)
+    /// <summary>Devuelve cuántos no se pudieron recuperar.</summary>
+    private async Task<int> RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)
     {
-        using var ambito = ambitoFactory.CreateScope();
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
-        var repositorio = ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>();
-        var candidatos = await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.WhatsApp, UmbralEstancado, stoppingToken);
-        foreach (var eventoId in candidatos)
-        {
-            // La lista se leyó sin bloqueo: si otro proceso renovó el reclamo entre medias, no se recupera.
-            var recuperado = await repositorio.RecuperarEstancadoAsync(eventoId, UmbralEstancado, cancellationToken: stoppingToken);
-            if (recuperado is null) continue;
-
-            logger.LogWarning(
-                "Evento de webhook de WhatsApp {EventoId} (tenant {TenantId}) llevaba más de {Umbral} en \"Procesando\" — se recupera.",
-                eventoId, tenantId, UmbralEstancado);
-        }
+        // WhatsApp no tiene marca de hueco: al agotarse, el evento se descarta igual que cuando sí se puede recuperar.
+        return await EventosWebhookEnProceso.RecuperarEstancadosAsync(
+            ProveedorIntegracion.WhatsApp, tenantId, UmbralEstancado, alAgotar: EstadoEventoWebhook.DescartadoDefinitivo,
+            antesDeGuardar: null, ambitoFactory, reloj, logger, stoppingToken);
     }
 }

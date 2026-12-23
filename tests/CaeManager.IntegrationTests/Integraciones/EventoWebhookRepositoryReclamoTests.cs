@@ -214,6 +214,82 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         guardado.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5), "conserva el plazo renovado; antes llevaba diez minutos");
     }
 
+    [Fact]
+    public async Task DevolverAPendienteAsync_lo_deja_reclamable_sin_gastar_un_intento()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+
+        await using (var contexto = CrearContexto(_tenantA))
+            (await new EventoWebhookRepository(contexto).DevolverAPendienteAsync(id, intentosAlReclamar: 0))!.Id.Should().Be(id);
+
+        (await LeerAsync(id)).Should().Be((EstadoEventoWebhook.Pendiente, 0, null));
+        await using var otro = CrearContexto(_tenantA);
+        (await new EventoWebhookRepository(otro).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365))!.Id.Should().Be(id);
+    }
+
+    [Fact]
+    public async Task DevolverAPendienteAsync_no_toca_el_reclamo_de_otro()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        await using (var otroProceso = CrearContexto(_tenantA))
+        {
+            RecuperarYReclamar(await otroProceso.EventosWebhook.SingleAsync(e => e.Id == id));
+            await otroProceso.SaveChangesAsync();
+        }
+
+        var antes = await LeerAsync(id);
+        await using (var contexto = CrearContexto(_tenantA))
+            (await new EventoWebhookRepository(contexto).DevolverAPendienteAsync(id, intentosAlReclamar: 0)).Should().BeNull();
+
+        (await LeerAsync(id)).Should().Be(antes);
+    }
+
+    /// <summary>El apagado corta el guardado de la ingesta cuando ya se estaba confirmando: se espera a ver en qué queda.</summary>
+    [Fact]
+    public async Task DevolverAPendienteAsync_espera_al_guardado_en_curso_y_no_reabre_un_evento_completado()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var ingesta = CrearContexto(_tenantA, conReintentos: false);
+        await using var transaccion = await ingesta.Database.BeginTransactionAsync(limite.Token);
+        (await ingesta.EventosWebhook.SingleAsync(e => e.Id == id, limite.Token)).MarcarProcesado();
+        await ingesta.SaveChangesAsync(limite.Token);
+
+        await using var contexto = CrearContexto(_tenantA);
+        var devolucion = new EventoWebhookRepository(contexto).DevolverAPendienteAsync(id, intentosAlReclamar: 0, limite.Token);
+        await using var observador = CrearContexto(_tenantA);
+        while (!devolucion.IsCompleted && !await observador.Database.SqlQuery<bool>(
+                   $"SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0) AS \"Value\"")
+                   .SingleAsync(limite.Token))
+            await Task.Delay(20, limite.Token);
+        devolucion.IsCompleted.Should().BeFalse("control: espera a que se suelte la fila");
+
+        await transaccion.CommitAsync(limite.Token);
+
+        (await devolucion).Should().BeNull();
+        (await LeerAsync(id)).Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
+    [Theory]
+    [InlineData(0, EstadoEventoWebhook.Procesando)]
+    [InlineData(EventoWebhook.MaximoIntentosConRecuperacionFallida - 2, EstadoEventoWebhook.Procesando)]
+    [InlineData(EventoWebhook.MaximoIntentosConRecuperacionFallida - 1, EstadoEventoWebhook.Retenido)]
+    public async Task AplazarRecuperacionAsync_suma_un_intento_y_al_agotarlos_lo_deja_en_el_estado_pedido(int intentos, EstadoEventoWebhook esperado)
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        var ahora = (await LeerAsync(id)).IniciadoEnUtc!.Value.AddMinutes(10);
+        await using var contexto = CrearContexto(_tenantA);
+        await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, intentos));
+        var repositorio = new EventoWebhookRepository(contexto);
+
+        (await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), EstadoEventoWebhook.Retenido, ahora)).Should().Be(esperado);
+
+        (await LeerAsync(id)).Should().Be((esperado, intentos + 1, esperado == EstadoEventoWebhook.Procesando ? ahora : null));
+        (await repositorio.AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(5), EstadoEventoWebhook.Retenido, ahora))
+            .Should().BeNull("ya no está estancado");
+        (await LeerAsync(id)).Intentos.Should().Be(intentos + 1);
+    }
+
     /// <summary>El contexto se reutiliza en el reintento: sin vaciarlo, guardaría también la auditoría del intento revertido.</summary>
     [Theory]
     [InlineData(true)]
