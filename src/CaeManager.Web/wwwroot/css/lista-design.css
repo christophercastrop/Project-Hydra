@@ -273,6 +273,8 @@
 @media (max-width: 640px) {
     .lista-design.lista-design .tarjeta-listado-contenido > table.tabla-apilada-movil,
     .lista-design.lista-design .tarjeta-listado-contenido > *:has(table.tabla-apilada-movil) { min-width: 0; }
+    /* Apilada no hay nada que desplazar en horizontal, y el desplazamiento recortaba el menú de fila. */
+    .lista-design.lista-design .tarjeta-listado-contenido:has(table.tabla-apilada-movil) { overflow: visible; }
 
     table.tabla-apilada-movil.tabla-apilada-movil,
     table.tabla-apilada-movil.tabla-apilada-movil > tbody { display: block; width: 100%; min-width: 0; }
