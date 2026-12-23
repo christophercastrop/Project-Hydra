@@ -126,7 +126,7 @@ public class OrigenContenidoEnvioTests
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, new LoggerRecolector<ResponderConversacionCommandHandler>(_trazas),
                 _registro, new DescarteCambiosPendientesFalso(_conversaciones), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
-            .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo, RespuestaSugeridaId: respuestaSugeridaId), CancellationToken.None);
+            .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo, conversacion.Version, RespuestaSugeridaId: respuestaSugeridaId), CancellationToken.None);
 
     private Task<Result> ResponderPorWhatsApp(Conversacion conversacion, string texto, Guid? respuestaSugeridaId = null) =>
         new ResponderConversacionWhatsAppCommandHandler(

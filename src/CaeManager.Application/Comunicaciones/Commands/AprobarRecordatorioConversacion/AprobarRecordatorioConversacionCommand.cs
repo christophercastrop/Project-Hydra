@@ -113,10 +113,8 @@ public class AprobarRecordatorioConversacionCommandHandler(
         try
         {
             envio = await responder.Handle(
-                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml)
-                {
-                    Recordatorio = new RecordatorioAprobado(propuesta, request.VersionVista)
-                }, cancellationToken);
+                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml, request.VersionVista) { Recordatorio = propuesta },
+                cancellationToken);
         }
         catch
         {

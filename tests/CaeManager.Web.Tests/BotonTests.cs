@@ -41,15 +41,18 @@ public class BotonTests : BunitContext
     // CWE-602 («validación solo en el cliente»): en Blazor Server, quien quita `disabled` en el DOM del navegador consigue que el
     // clic llegue al servidor. El estado deshabilitado (o cargando) es del servidor y el clic no sale hacia el llamador.
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task Un_boton_deshabilitado_o_cargando_no_llama_a_OnClick_aunque_el_clic_llegue_sin_el_atributo_disabled(bool deshabilitado, bool cargando)
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task Un_boton_deshabilitado_o_cargando_no_llama_a_OnClick_aunque_el_clic_llegue_sin_el_atributo_disabled(bool deshabilitado, bool cargando, bool fijarAlPintar)
     {
         var clics = 0;
         var cut = Render<Boton>(parametros => parametros
             .Add(x => x.Variante, VarianteBoton.Secundario)
             .Add(x => x.Deshabilitado, deshabilitado)
             .Add(x => x.Cargando, cargando)
+            .Add(x => x.FijarAlPintar, fijarAlPintar)
             .Add(x => x.OnClick, EventCallback.Factory.Create(this, () => clics++)));
         var boton = cut.Find("button");
         boton.HasAttribute("disabled").Should().BeTrue();

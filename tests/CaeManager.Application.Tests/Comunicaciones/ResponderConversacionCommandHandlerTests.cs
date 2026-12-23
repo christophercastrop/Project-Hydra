@@ -57,7 +57,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandler(repositorio, unitOfWork);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Ya está todo en regla.</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Ya está todo en regla.</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.SinBuzonConectado");
@@ -75,7 +75,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandler(repositorio, unitOfWork, permitirRemitenteSimulado: true);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Ya está todo en regla.</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Ya está todo en regla.</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         conversacion.Mensajes.Should().ContainSingle(m =>
@@ -96,7 +96,7 @@ public class ResponderConversacionCommandHandlerTests
         var adjuntos = new[] { new AdjuntoParaEnviarDto("formato-centro.pdf", "application/pdf", [1, 2, 3]) };
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Adjunto el formato.</p>", adjuntos), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Adjunto el formato.</p>", conversacion.Version, adjuntos), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var mensaje = conversacion.Mensajes.Should().ContainSingle().Which;
@@ -112,7 +112,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandler(repositorio, unitOfWork);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(Guid.NewGuid(), "<p>Hola</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(Guid.NewGuid(), "<p>Hola</p>", Guid.NewGuid()), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
@@ -133,7 +133,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork, graphClient);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         graphClient.UltimoMensajeExternoIdRespondido.Should().Be("graph-msg-1");
@@ -159,7 +159,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork, graphClient);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(CaeManager.Application.Integraciones.ErroresBuzonSinVerificar.Codigo);
@@ -182,7 +182,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork, graphClient, noOperativaEnBase: true);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(CaeManager.Application.Integraciones.ErroresBuzonSinVerificar.Codigo);
@@ -211,7 +211,7 @@ public class ResponderConversacionCommandHandlerTests
             NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(repositorio), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         graphClient.BuzonesUsados.Should().ContainSingle().Which.Should().Be(new BuzonGraph("piloto@tenant.com", true));
@@ -234,7 +234,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.ConexionNoDisponible");
@@ -254,7 +254,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.SinMensajeOrigen");
@@ -275,7 +275,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork, graphClient);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         conversacion.Mensajes.Should().HaveCount(1);
@@ -301,7 +301,7 @@ public class ResponderConversacionCommandHandlerTests
         var handler = CrearHandlerConConexion(repositorio, conexion, new UnitOfWorkQueFallaFalso(), registro: registro);
 
         var resultado = await handler.Handle(
-            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
+            new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("el mensaje ya salió de verdad por Graph — un fallo aquí llevaría a reenviarlo duplicado");
         registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");

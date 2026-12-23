@@ -87,12 +87,13 @@ public class BotonesDelKitReafirmanElDeshabilitadoEnElServidorTests
                 foreach (var metodo in ManejadorMetodo.Matches(etiqueta.Value).Select(m => m.Groups[1].Value).Distinct())
                 {
                     vistos++;
-                    var cuerpo = CuerpoDelManejador(codigo, metodo);
+                    var cuerpos = CuerposDelManejador(codigo, metodo);
                     var clave = $"{nombre}.{metodo}";
                     // Un manejador que no es un método del componente (un EventCallback propio) no se puede inspeccionar aquí.
-                    if (cuerpo is null) continue;
+                    if (cuerpos is null) continue;
 
-                    var menciona = condicion.Any(i => Regex.IsMatch(cuerpo, $@"\b{Regex.Escape(i)}\b"));
+                    var menciona = cuerpos.Count > 0
+                        && cuerpos.All(cuerpo => condicion.Any(i => Regex.IsMatch(cuerpo, $@"\b{Regex.Escape(i)}\b")));
                     if (!menciona && !SinReafirmarTodavia.Contains(clave))
                         infractores.Add($"{clave} (disabled depende de: {string.Join(", ", condicion)})");
                 }
@@ -106,30 +107,41 @@ public class BotonesDelKitReafirmanElDeshabilitadoEnElServidorTests
 
     /// <summary>
     /// Lo que ejecuta el manejador: el cuerpo del método, o, si es una propiedad que elige el manejador (<c>OnClick.HasDelegate ? AlPulsarAsync : null</c>,
-    /// que registra el clic solo si hay a quién avisar), el cuerpo de los métodos que esa propiedad nombra. Nulo si no es ninguna de las dos cosas.
+    /// que registra el clic solo si hay a quién avisar), el cuerpo de cada método que esa propiedad nombra: son alternativas y todas tienen que
+    /// comprobarlo. Nulo si no es ninguna de las dos cosas.
     /// </summary>
-    private static string? CuerpoDelManejador(string codigo, string nombre)
+    private static List<string>? CuerposDelManejador(string codigo, string nombre)
     {
-        var directo = CuerpoDelMetodo(codigo, nombre);
-        if (directo is not null)
-        {
-            // Un nivel de delegación: «Alternar» abre llamando a «Abrir», que es quien comprueba. Los métodos llamados cuentan como parte del manejador.
-            var llamados = Identificador.Matches(directo).Select(m => m.Value).Distinct().Where(i => i != nombre)
-                .Select(i => CuerpoDelMetodo(codigo, i)).Where(c => c is not null);
-            return directo + "\n" + string.Join("\n", llamados);
-        }
+        var directo = CuerpoConLlamados(codigo, nombre);
+        if (directo is not null) return [directo];
 
         var propiedad = Regex.Match(codigo, $@"\b\w+\??\s+{Regex.Escape(nombre)}\s*=>\s*([^;]*);");
         if (!propiedad.Success) return null;
 
-        var cuerpos = Identificador.Matches(propiedad.Groups[1].Value).Select(m => CuerpoDelMetodo(codigo, m.Value)).Where(c => c is not null);
-        return string.Join("\n", cuerpos);
+        return Identificador.Matches(propiedad.Groups[1].Value).Select(m => m.Value).Distinct()
+            .Select(i => CuerpoConLlamados(codigo, i)).OfType<string>().ToList();
     }
 
-    /// <summary>Cuerpo (entre llaves, o la expresión de un <c>=&gt;</c>) del método con ese nombre, o nulo si el componente no lo declara.</summary>
+    /// <summary>
+    /// Un nivel de delegación: «Alternar» abre llamando a «Abrir», que es quien comprueba. Los métodos llamados cuentan como parte del manejador.
+    /// </summary>
+    private static string? CuerpoConLlamados(string codigo, string metodo)
+    {
+        var directo = CuerpoDelMetodo(codigo, metodo);
+        if (directo is null) return null;
+
+        var llamados = Identificador.Matches(directo).Select(m => m.Value).Distinct().Where(i => i != metodo)
+            .Select(i => CuerpoDelMetodo(codigo, i)).Where(c => c is not null);
+        return directo + "\n" + string.Join("\n", llamados);
+    }
+
+    /// <summary>
+    /// Cuerpo (entre llaves, o la expresión de un <c>=&gt;</c>) del método con ese nombre, también si es el que construye el manejador
+    /// (<c>EventCallback</c>), o nulo si el componente no lo declara.
+    /// </summary>
     private static string? CuerpoDelMetodo(string codigo, string metodo)
     {
-        var cabecera = Regex.Match(codigo, $@"\b(?:Task|ValueTask|void)(?:<[^>\n]+>)?\s+{Regex.Escape(metodo)}\s*\([^)]*\)\s*(=>|\{{)");
+        var cabecera = Regex.Match(codigo, $@"\b(?:Task|ValueTask|void|EventCallback)(?:<[^>\n]+>)?\s+{Regex.Escape(metodo)}\s*\([^)]*\)\s*(=>|\{{)");
         if (!cabecera.Success) return null;
 
         var inicio = cabecera.Index + cabecera.Length;

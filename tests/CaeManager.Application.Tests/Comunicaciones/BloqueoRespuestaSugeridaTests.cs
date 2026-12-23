@@ -84,7 +84,7 @@ public class BloqueoRespuestaSugeridaTests
                 new AccesoGraphService(_credenciales, _graph), new FileStorageServiceFalso(),
                 Options.Create(new ComunicacionesRemitenteOptions()), _unidad, NullLogger<ResponderConversacionCommandHandler>.Instance,
                 _registro, new DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
-            .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo), CancellationToken.None);
+            .Handle(new ResponderConversacionCommand(conversacion.Id, cuerpo, conversacion.Version), CancellationToken.None);
 
     private Conversacion HiloDeWhatsApp(DateTime ultimoEntranteUtc, out ConexionIntegracion linea)
     {

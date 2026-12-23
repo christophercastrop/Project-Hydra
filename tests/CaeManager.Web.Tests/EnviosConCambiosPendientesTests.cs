@@ -571,8 +571,8 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
 
     private ICommandBase Peticion(string via) => via switch
     {
-        Correo => new ResponderConversacionCommand(_hiloId, Texto),
-        CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, RespuestaSugeridaId: _respuestaDeVegaId),
+        Correo => new ResponderConversacionCommand(_hiloId, Texto, VersionAsync().GetAwaiter().GetResult()),
+        CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, VersionAsync().GetAwaiter().GetResult(), RespuestaSugeridaId: _respuestaDeVegaId),
         WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto),
         Migracion => new MigrarConversacionACorreoCommand(_hiloId, "contacto@ejemplo.es", Texto),
         // La pantalla acaba de leer la propuesta: lo que se mide aquí es lo que el circuito tenía sin guardar.

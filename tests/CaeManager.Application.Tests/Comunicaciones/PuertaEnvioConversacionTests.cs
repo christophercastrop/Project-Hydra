@@ -129,7 +129,7 @@ public class PuertaEnvioConversacionTests
         var rastreada = HiloCorreo(_clientePropio, buzon.Id);
         _conversaciones.DejarDesfasada(rastreada, HiloCorreo(_clienteAjeno, buzon.Id));
 
-        var resultado = await Responder().Handle(new ResponderConversacionCommand(rastreada.Id, "<p>Hola</p>"), CancellationToken.None);
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(rastreada.Id, "<p>Hola</p>", rastreada.Version), CancellationToken.None);
 
         NadaHaSalido(resultado, "Conversacion.NoEncontrada");
     }
@@ -223,7 +223,7 @@ public class PuertaEnvioConversacionTests
         var guardada = HiloCorreo(_clientePropio, buzon.Id, "msg-nuevo", DateTime.UtcNow.AddMinutes(-5));
         _conversaciones.DejarDesfasada(rastreada, guardada);
 
-        var resultado = await Responder().Handle(new ResponderConversacionCommand(rastreada.Id, "<p>Hola</p>"), CancellationToken.None);
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(rastreada.Id, "<p>Hola</p>", guardada.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _graph.UltimoMensajeExternoIdRespondido.Should().Be("msg-nuevo", "el destinatario de un /reply es quien escribió ese mensaje");
@@ -231,6 +231,26 @@ public class PuertaEnvioConversacionTests
         rastreada.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente,
             "guardar sobre la versión desfasada chocaría con el token de concurrencia después de haber enviado");
     }
+
+    /// <summary>Ha entrado un correo que la pantalla no enseñaba: la respuesta saldría hacia quien lo escribió.</summary>
+    [Fact]
+    public async Task Correo_no_sale_si_se_escribio_sobre_una_version_anterior_de_la_conversacion()
+    {
+        var buzon = Buzon();
+        var vista = HiloCorreo(_clientePropio, buzon.Id, "msg-antiguo");
+        var guardada = HiloCorreo(_clientePropio, buzon.Id, "msg-nuevo", DateTime.UtcNow.AddMinutes(-5));
+        _conversaciones.DejarDesfasada(vista, guardada);
+
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(vista.Id, "<p>Hola</p>", vista.Version), CancellationToken.None);
+
+        NadaHaSalido(resultado, "Conversacion.CambioAntesDeEnviar");
+        guardada.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
+    }
+
+    [Fact]
+    public void Una_respuesta_sin_version_vista_no_es_valida() =>
+        new ResponderConversacionCommandValidator().Validate(new ResponderConversacionCommand(Guid.NewGuid(), "<p>Hola</p>", Guid.Empty))
+            .Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(ResponderConversacionCommand.VersionVista));
 
     /// <summary>En la lectura <paramref name="lectura"/> del ancla, otra persona ya ha guardado <paramref name="guardada"/>.</summary>
     private void OtraPersonaGuardaEnLaLectura(int lectura, Conversacion abierta, Conversacion guardada) =>
@@ -249,7 +269,7 @@ public class PuertaEnvioConversacionTests
         _conversaciones.Agregar(abierta);
         OtraPersonaGuardaEnLaLectura(2, abierta, HiloCorreo(reasignada ? _clienteAjeno : _clientePropio, buzon.Id));
 
-        var resultado = await Responder().Handle(new ResponderConversacionCommand(abierta.Id, "<p>Hola</p>"), CancellationToken.None);
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(abierta.Id, "<p>Hola</p>", abierta.Version), CancellationToken.None);
 
         NadaHaSalido(resultado, codigo);
         abierta.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
@@ -592,7 +612,7 @@ public class PuertaEnvioConversacionTests
             DateTime.UtcNow.AddMinutes(-5), "wamid.movido");
         _conversaciones.Agregar(conversacion);
 
-        var resultado = await Responder().Handle(new ResponderConversacionCommand(conversacion.Id, "<p>Hola</p>"), CancellationToken.None);
+        var resultado = await Responder().Handle(new ResponderConversacionCommand(conversacion.Id, "<p>Hola</p>", conversacion.Version), CancellationToken.None);
 
         NadaHaSalido(resultado, "Conversacion.SinMensajeOrigen");
     }
@@ -703,7 +723,7 @@ public class PuertaEnvioConversacionTests
                 abierta = HiloCorreo(_clientePropio, Buzon(clienteDelBuzon).Id);
                 _conversaciones.Agregar(abierta);
                 return (abierta, null, () => Responder().Handle(
-                    new ResponderConversacionCommand(abierta.Id, "<p>Hola</p>"), CancellationToken.None));
+                    new ResponderConversacionCommand(abierta.Id, "<p>Hola</p>", abierta.Version), CancellationToken.None));
             case ViaDePrueba.WhatsApp:
                 abierta = HiloWhatsApp(_clientePropio, Linea(clienteDelBuzon).Id, 1);
                 _conversaciones.Agregar(abierta);

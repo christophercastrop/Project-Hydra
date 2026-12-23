@@ -40,6 +40,15 @@ else
     [Parameter] public EventCallback OnClick { get; set; }
 
     /// <summary>
+    /// El clic ejecuta el <see cref="OnClick"/> del pintado sobre el que se hizo, no el que haya al llegar al servidor. Solo para acciones
+    /// que llevan dentro lo que la persona veía (la versión que contesta): un clic hecho antes de recibir el pintado siguiente
+    /// ejecutaría, si no, la acción de algo que aún no se ha visto. Si está deshabilitado se sigue decidiendo al llegar el clic. No
+    /// distingue un clic nuevo de otro repetido (doble clic, tecla mantenida, lector de pantalla): si repetir la acción hace daño,
+    /// quien la recibe tiene que impedirlo.
+    /// </summary>
+    [Parameter] public bool FijarAlPintar { get; set; }
+
+    /// <summary>
     /// Navegación real: si viene informado (y el botón no está deshabilitado),
     /// se pinta como &lt;a&gt; con las mismas clases — mismo aspecto, semántica
     /// de enlace correcta (abrir en pestaña nueva, vista previa de URL) y sin
@@ -68,9 +77,17 @@ else
     // El clic llega al llamador solo si el botón está habilitado (CWE-602, «validación solo en el cliente»): en Blazor Server quien
     // quita `disabled` en el DOM del navegador consigue que el clic llegue al servidor, y el estado deshabilitado es del servidor.
     // Sin OnClick no se registra manejador (como antes con el EventCallback sin delegado), para no mandar clics al circuito de balde.
-    private EventCallback ManejadorClic => OnClick.HasDelegate ? EventCallback.Factory.Create(this, AlPulsarAsync) : default;
+    private EventCallback ManejadorClic => !OnClick.HasDelegate ? default
+        : FijarAlPintar ? ManejadorDeEstePintado(OnClick)
+        : EventCallback.Factory.Create(this, AlPulsarAsync);
 
-    private Task AlPulsarAsync() => Deshabilitado || Cargando || PieDeshabilitado ? Task.CompletedTask : OnClick.InvokeAsync();
+    private EventCallback ManejadorDeEstePintado(EventCallback pintado) =>
+        new(this, (Func<Task>)(() => PulsarAsync(pintado)));
+
+    private Task AlPulsarAsync() => PulsarAsync(OnClick);
+
+    private Task PulsarAsync(EventCallback accion) =>
+        Deshabilitado || Cargando || PieDeshabilitado ? Task.CompletedTask : accion.InvokeAsync();
 
     private string ClaseVariante => Variante.ToString().ToLowerInvariant();
     private string ClaseTamano => Tamano.ToString().ToLowerInvariant();

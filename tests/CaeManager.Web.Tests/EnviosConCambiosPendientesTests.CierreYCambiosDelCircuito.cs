@@ -45,7 +45,7 @@ public partial class EnviosConCambiosPendientesTests
     {
         await using var circuito = await AbrirAsync(via);
         ProveedorDe(via).AlAceptar = () => circuito.DisposeAsync().AsTask();
-        var peticion = via == Correo ? new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf")]) : Peticion(via);
+        var peticion = via == Correo ? new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf")]) : Peticion(via);
         var almacen = new AlmacenQueFalla("ninguno");
 
         (await EnviarAceptadoAsync(peticion, circuito, servicios => servicios.AddSingleton<IFileStorageService>(almacen)))
@@ -140,7 +140,7 @@ public partial class EnviosConCambiosPendientesTests
         await using var circuito = CrearContexto(tenant);
         var almacen = new AlmacenQueFalla("ninguno") { AlGuardar = () => PasarAOtroTenantAsync(tenant) };
 
-        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
+        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
 
         almacen.Guardados.Should().Equal(["uno.pdf"], "el segundo se guardaría en el otro Tenant");
@@ -159,7 +159,7 @@ public partial class EnviosConCambiosPendientesTests
             tenant, [new FallaElRegistro(ProveedorDe(Correo), veces: int.MaxValue, estadoSql: "23503")], []);
         var almacen = new AlmacenQueFalla("ninguno") { AlEliminar = () => PasarAOtroTenantAsync(tenant) };
 
-        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
+        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
 
         almacen.Eliminados.Should().Be(1, "el segundo ya se buscaría en el otro Tenant");

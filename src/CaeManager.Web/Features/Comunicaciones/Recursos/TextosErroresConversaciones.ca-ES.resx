@@ -15,6 +15,9 @@
   <data name="ErrorAbrirConversacion" xml:space="preserve">
     <value>No hem pogut obrir la conversa. Torna a prémer-la a la llista; si continua fallant, recarrega la pàgina.</value>
   </data>
+  <data name="RespuestaNoEnviadaConversacionCambiada" xml:space="preserve">
+    <value>La conversa ha canviat i la teva resposta no ha sortit. Revisa les novetats i confirma-ho abans de tornar-la a enviar.</value>
+  </data>
   <data name="ErrorResumenDocumentacion" xml:space="preserve">
     <value>No hem pogut generar el resum de documentació del Centre. Torna a triar-lo a «Compartir formats de centre»: la teva resposta no s'ha modificat.</value>
   </data>

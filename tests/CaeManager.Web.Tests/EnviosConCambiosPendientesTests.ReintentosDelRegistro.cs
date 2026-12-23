@@ -46,7 +46,7 @@ public partial class EnviosConCambiosPendientesTests
         var tardio = new ConfirmacionTardia(ProveedorDe(via), () => CrearContexto(_tenant), momento == AlGuardarOtraVez);
         await using var circuito = await AbrirAsync(via, tardio);
         var almacen = new AlmacenQueFalla("ninguno");
-        var peticion = via == Correo ? new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf")]) : Peticion(via);
+        var peticion = via == Correo ? new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf")]) : Peticion(via);
 
         (await EnviarAceptadoAsync(peticion, circuito, servicios =>
         {
@@ -103,7 +103,7 @@ public partial class EnviosConCambiosPendientesTests
         await using var circuito = await AbrirAsync(Correo);
         var almacen = new AlmacenQueFalla("ninguno") { AlGuardar = cuenta.CambiarAsync };
 
-        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito, servicios =>
+        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito, servicios =>
         {
             servicios.AddSingleton<ICurrentUserService>(cuenta);
             servicios.AddSingleton<IFileStorageService>(almacen);
@@ -133,7 +133,7 @@ public partial class EnviosConCambiosPendientesTests
             }
         };
 
-        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf")]), circuito,
+        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
 
         await using var lectura = CrearContexto(_tenant);
@@ -214,7 +214,7 @@ public partial class EnviosConCambiosPendientesTests
         var largo = new string('n', AdjuntoMensaje.LongitudMaximaNombreArchivo) + ".pdf";
 
         (await EnviarAceptadoAsync(
-            new ResponderConversacionCommand(_hiloId, Texto, [Pdf(largo), Pdf("dos.pdf"), new("tres.pdf", " ", [1])]), circuito,
+            new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf(largo), Pdf("dos.pdf"), new("tres.pdf", " ", [1])]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
 
         almacen.Guardados.Should().Equal("dos.pdf");
@@ -241,7 +241,7 @@ public partial class EnviosConCambiosPendientesTests
         await using var circuito = await AbrirAsync(Correo, guardado);
         var almacen = new AlmacenQueFalla("ninguno") { FallaAlEliminar = fallaAlEliminar };
 
-        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
+        (await EnviarAceptadoAsync(new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf("dos.pdf")]), circuito,
             servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
 
         almacen.Eliminados.Should().Be(eliminados);

@@ -72,9 +72,32 @@
     }
     else
     {
+        // El envío de este pintado, no el que haya al llegar el clic o la tecla: lleva la versión de la conversación que se veía. Con la
+        // revisión por confirmar no lleva ninguno: lo que se active aquí sigue sin enviar aunque llegue ya confirmada.
+        var enviar = RevisionPendiente ? default : OnEnviar;
+        var confirmar = OnRevisionConfirmada;
+
+        @* Fuera de .composer-correo: una tecla sobre estos botones no debe llegar al atajo de envío. *@
+        @if (RevisionPendiente && !Enviando)
+        {
+            <div class="composer-banner composer-banner-cerrado composer-banner-accion" role="status">
+                <Icono Nombre="alertas" Tamano="TamanoIcono.Pequeno" />
+                @if (NovedadesCargadas)
+                {
+                    <span>@TextosAccesibles["AvisoRevisionPendiente"]</span>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" FijarAlPintar="true" OnClick="() => ConfirmarRevisionAsync(confirmar)" data-testid="confirmar-revision">@TextosAccesibles["ConfirmarRevision"]</Boton>
+                }
+                else
+                {
+                    <span>@TextosAccesibles["AvisoNovedadesSinCargar"]</span>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="VolverACargarAsync" data-testid="volver-a-cargar">@TextosAccesibles["VolverACargar"]</Boton>
+                }
+            </div>
+        }
+
         @* Ctrl/Cmd+Intro envía (el keydown del textarea burbujea hasta aquí). Intro solo
            sigue siendo salto de línea: un correo es texto largo, no un chat. *@
-        <div class="composer-correo" @onkeydown="ManejarAtajoCorreoAsync">
+        <div class="composer-correo" @onkeydown="e => ManejarAtajoCorreoAsync(e, enviar)">
             <div class="composer-correo-prellenados">
                 @if (Centros.Count > 0)
                 {
@@ -88,7 +111,7 @@
                 }
             </div>
 
-            <CampoTextarea Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="4" Placeholder="Escribe tu respuesta…" />
+            <CampoTextarea @ref="_campoCorreo" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="4" Placeholder="Escribe tu respuesta…" />
 
             @if (AdjuntosPendientes.Count > 0)
             {
@@ -114,7 +137,7 @@
                     <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
                     <InputFile OnChange="e => OnArchivosSeleccionados.InvokeAsync(e)" multiple />
                 </label>
-                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado)" OnClick="() => OnEnviar.InvokeAsync()">
+                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
                     Enviar
                 </Boton>
             </div>
@@ -170,6 +193,40 @@
     /// WhatsApp no se ofrecen hasta que se confirma o se edita lo bastante. El servidor lo impone igualmente.
     /// </summary>
     [Parameter] public bool EnvioBloqueado { get; set; }
+
+    /// <summary>
+    /// El correo no salió porque la conversación había cambiado. Ni Enviar ni Ctrl+Intro valen hasta que se confirma con otro botón: un clic
+    /// o una tecla repetidos enviarían, si no, sobre un mensaje recién leído que nadie ha visto.
+    /// </summary>
+    [Parameter] public bool RevisionPendiente { get; set; }
+    [Parameter] public EventCallback OnRevisionConfirmada { get; set; }
+
+    /// <summary>El hilo se ha vuelto a leer después del rechazo. Si no, no hay nada nuevo que revisar: se ofrece volver a cargarlo.</summary>
+    [Parameter] public bool NovedadesCargadas { get; set; }
+    [Parameter] public EventCallback OnVolverACargar { get; set; }
+
+    private CampoTextarea? _campoCorreo;
+
+    /// <summary>El botón desaparece al confirmar: el foco va al texto, no a «Enviar», donde una tecla repetida lo activaría.</summary>
+    private async Task ConfirmarRevisionAsync(EventCallback confirmar)
+    {
+        await confirmar.InvokeAsync();
+        if (await TrasRepintarAsync(() => !RevisionPendiente) && _campoCorreo is { } campo) await campo.EnfocarAsync();
+    }
+
+    /// <summary>Si carga lo nuevo, su botón también desaparece. El foco no va a «Confirmar revisión»: una tecla repetida lo daría por leído.</summary>
+    private async Task VolverACargarAsync()
+    {
+        await OnVolverACargar.InvokeAsync();
+        if (await TrasRepintarAsync(() => RevisionPendiente && NovedadesCargadas) && _campoCorreo is { } campo) await campo.EnfocarAsync();
+    }
+
+    /// <summary>La página cambia los parámetros al repintar, y no repinta hasta que el manejador cede: antes tienen el valor anterior.</summary>
+    private static async Task<bool> TrasRepintarAsync(Func<bool> condicion)
+    {
+        await Task.Yield();
+        return condicion();
+    }
 
     private IReadOnlyList<string> VariablesPendientes => VariablesPlantillaRespuesta.Pendientes(Texto);
 
@@ -228,12 +285,12 @@
 
     /// <summary>
     /// Ctrl+Intro (Cmd+Intro en Mac) envía el correo con las mismas condiciones que el botón Enviar:
-    /// texto no vacío, variables resueltas y ningún envío en curso.
+    /// texto no vacío, variables resueltas, ningún envío en curso y ninguna revisión por confirmar. Una tecla mantenida no repite el envío.
     /// </summary>
-    private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar)
     {
-        var puedeEnviar = !Enviando && !EnvioBloqueado && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
-        return e.Key == "Enter" && (e.CtrlKey || e.MetaKey) && puedeEnviar ? OnEnviar.InvokeAsync() : Task.CompletedTask;
+        var puedeEnviar = !Enviando && !EnvioBloqueado && !RevisionPendiente && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
+        return e.Key == "Enter" && !e.Repeat && (e.CtrlKey || e.MetaKey) && puedeEnviar ? enviar.InvokeAsync() : Task.CompletedTask;
     }
 
     /// <summary>Enter envía, Shift+Enter hace salto de línea — convención de chat.</summary>

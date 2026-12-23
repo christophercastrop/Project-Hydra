@@ -12,6 +12,15 @@
     font: var(--font-body-sm);
 }
 
+/* El aviso baja el botón a otra fila antes que recortarlo. */
+.composer-banner-accion {
+    flex-wrap: wrap;
+}
+
+.composer-banner-accion > span {
+    flex: 1 1 14rem;
+}
+
 .composer-banner-abierto {
     background-color: var(--color-success-50, #ecfdf5);
     color: var(--color-success-700, #065f46);
