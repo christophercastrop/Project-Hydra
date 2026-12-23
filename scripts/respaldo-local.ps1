@@ -75,6 +75,15 @@ $ErrorActionPreference = "Stop"
 # Aqui y no como valor por defecto del parametro: con powershell.exe 5.1 -File,
 # $PSScriptRoot todavia esta vacio cuando se evaluan los parametros.
 if (-not $Raiz) { $Raiz = Split-Path -Parent $PSScriptRoot }
+$Raiz = (Resolve-Path -LiteralPath $Raiz).ProviderPath.TrimEnd('\')
+
+# Lo que no se pudo copiar. No detiene el respaldo, pero tampoco se calla: la tarea
+# programada no guarda la salida, asi que se publica junto a las copias.
+$incidencias = New-Object System.Collections.Generic.List[string]
+function Anotar-Incidencia([string]$Texto) {
+    $script:incidencias.Add($Texto)
+    Write-Warning $Texto
+}
 
 $marca = Get-Date -Format "yyyy-MM-dd_HHmm"
 $temporal = Join-Path $env:TEMP "hydra-respaldo-$marca"
@@ -141,12 +150,15 @@ function Capturar-Local([string]$RaizRepo, [string]$AreaDestino, [string[]]$Patr
         # Lo escribe git y no una redireccion de PowerShell, que recodificaria el texto y
         # dejaria un parche que `git apply` no acepta.
         git diff --binary "--output=$parche" HEAD
-        if ($LASTEXITCODE -ne 0) { throw "git diff fallo con codigo $LASTEXITCODE en $RaizRepo" }
+        # Sin parche se sigue: los ficheros sin seguimiento aun se pueden salvar.
+        if ($LASTEXITCODE -ne 0) { Anotar-Incidencia "Sin parche de cambios (git diff, codigo $LASTEXITCODE): $RaizRepo" }
         # El parche cuenta como elemento respaldado. Sin esto el guion decia
         # "0 elementos" mientras publicaba un zip con trabajo real dentro — un
         # mensaje asi invita a creer que el artefacto esta vacio y a ignorarlo.
-        if ((Get-Item $parche).Length -eq 0) { Remove-Item $parche -Force }
-        else { $copiados++ }
+        if (Test-Path -LiteralPath $parche) {
+            if ((Get-Item -LiteralPath $parche).Length -eq 0) { Remove-Item -LiteralPath $parche -Force }
+            else { $copiados++ }
+        }
 
         # Los ficheros nuevos todavia sin `git add` no salen en `git diff HEAD`.
         # core.quotepath=false: por defecto git entrecomilla y escapa los nombres con
@@ -157,13 +169,16 @@ function Capturar-Local([string]$RaizRepo, [string]$AreaDestino, [string[]]$Patr
             $origen = Join-Path $RaizRepo $n
             # LiteralPath: un corchete en el nombre no es un comodin.
             if (-not (Test-Path -LiteralPath $origen)) {
-                Write-Warning "No se pudo leer y queda fuera de la copia: $origen"
+                Anotar-Incidencia "No se pudo leer y queda fuera de la copia: $origen"
                 continue
             }
             $destinoN = Join-Path (Join-Path $AreaDestino "sin-seguimiento") $n
-            New-Item -ItemType Directory -Path (Split-Path -Parent $destinoN) -Force | Out-Null
-            Copy-Item -LiteralPath $origen -Destination $destinoN -Force
-            $copiados++
+            try {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $destinoN) -Force | Out-Null
+                Copy-Item -LiteralPath $origen -Destination $destinoN -Force
+                $copiados++
+            }
+            catch { Anotar-Incidencia "No se pudo copiar: $origen ($($_.Exception.Message))" }
         }
     }
     finally {
@@ -255,7 +270,7 @@ try {
         $areaWt = Join-Path $raizWorktrees $nombreWt
         # Un worktree danado no puede dejar sin copia a todo lo demas.
         try { $n = Capturar-Local -RaizRepo $rutaWt -AreaDestino $areaWt -Patrones @() }
-        catch { Write-Warning "Worktree sin respaldar: $rutaWt ($($_.Exception.Message))"; continue }
+        catch { Anotar-Incidencia "Worktree sin respaldar o incompleto: $rutaWt ($($_.Exception.Message))"; continue }
         if ($n -gt 0) { $conPendiente++; $copiados += $n }
         else { Remove-Item $areaWt -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -379,12 +394,16 @@ Generado por scripts/respaldo-local.ps1. Ultima actualizacion: $(Get-Date -Forma
     Set-Content -Path (Join-Path $Destino "COMO-RESTAURAR.txt") -Value $comoRestaurar -Encoding utf8
 
     $negocioLog = if ($bundleNegocio) { "SI ($($infoNegocio.MB)MB, $($infoNegocio.Commits) commits)" } else { "no" }
-    $linea = "{0}  bundle={1}MB  ramas={2}  commits={3}  locales={4}  negocio={5}" -f `
+    $linea = "{0}  bundle={1}MB  ramas={2}  commits={3}  locales={4}  negocio={5}  incidencias={6}" -f `
         (Get-Date -Format "yyyy-MM-dd HH:mm"),
-        [math]::Round((Get-Item $bundle).Length / 1MB, 1), $ramas, $commits, $copiados, $negocioLog
+        [math]::Round((Get-Item $bundle).Length / 1MB, 1), $ramas, $commits, $copiados, $negocioLog, $incidencias.Count
     Add-Content -Path (Join-Path $Destino "historial.log") -Value $linea -Encoding utf8
 
-    Escribir "Respaldo completado en: $Destino"
+    $rutaIncidencias = Join-Path $Destino "ULTIMAS-INCIDENCIAS.txt"
+    if ($incidencias.Count -gt 0) { Set-Content -Path $rutaIncidencias -Value $incidencias -Encoding utf8 }
+    else { Remove-Item -LiteralPath $rutaIncidencias -Force -ErrorAction SilentlyContinue }
+
+    Escribir "Respaldo completado en: $Destino (incidencias: $($incidencias.Count))"
 }
 finally {
     Remove-Item $temporal -Recurse -Force -ErrorAction SilentlyContinue
