@@ -11,13 +11,15 @@ namespace CaeManager.Application.Comunicaciones;
 /// </summary>
 internal static class AdjuntosParaEnviar
 {
-    public static readonly Error NoRegistrable = Error.Crear(
+    /// <summary>El adjunto se señala por su posición: su nombre puede llevar datos personales.</summary>
+    private static Error NoRegistrable(int posicion) => Error.Crear(
         "Conversacion.AdjuntoNoRegistrable",
-        "El mensaje no ha salido: el nombre de uno de los adjuntos no se puede guardar. Acorta el nombre del archivo, vuelve a adjuntarlo y envíalo de nuevo.");
+        $"El mensaje no ha salido: el nombre del {posicion}.º adjunto no se puede guardar. Cambia el nombre del archivo por uno más corto, vuelve a adjuntarlo y envíalo de nuevo.");
 
     /// <summary>
-    /// El nombre no se corrige: si la ingesta tendría que cambiarlo para guardarlo, se rechaza. El tipo de contenido sí, con el
-    /// criterio de los entrantes, porque el navegador lo deja vacío en muchos archivos legítimos.
+    /// Un nombre que la ingesta tendría que cambiar para guardarlo se rechaza; el que pasa solo pierde los espacios de los
+    /// extremos, como al registrarlo. El tipo de contenido se normaliza con el criterio de los entrantes, porque el navegador lo
+    /// deja vacío en muchos archivos legítimos.
     /// </summary>
     public static Result<IReadOnlyList<AdjuntoParaEnviarDto>?> Preparar(IReadOnlyList<AdjuntoParaEnviarDto>? adjuntos)
     {
@@ -31,7 +33,7 @@ internal static class AdjuntosParaEnviar
 
             // El constructor no mira el carácter nulo, que PostgreSQL no guarda: eso lo sabe la normalización de la ingesta.
             if (AdjuntoMensaje.NormalizarNombreArchivoRecibido(adjunto.NombreArchivo) != adjunto.NombreArchivo)
-                return Result.Fallo<IReadOnlyList<AdjuntoParaEnviarDto>?>(NoRegistrable);
+                return Result.Fallo<IReadOnlyList<AdjuntoParaEnviarDto>?>(NoRegistrable(preparados.Count + 1));
 
             try
             {
@@ -39,10 +41,11 @@ internal static class AdjuntosParaEnviar
             }
             catch (ArgumentException)
             {
-                return Result.Fallo<IReadOnlyList<AdjuntoParaEnviarDto>?>(NoRegistrable);
+                return Result.Fallo<IReadOnlyList<AdjuntoParaEnviarDto>?>(NoRegistrable(preparados.Count + 1));
             }
 
-            preparados.Add(adjunto);
+            // Después de comprobarlo: el constructor recorta el nombre, y lo enviado tiene que coincidir con lo registrado.
+            preparados.Add(adjunto with { NombreArchivo = adjunto.NombreArchivo.Trim() });
         }
 
         return Result.Exito<IReadOnlyList<AdjuntoParaEnviarDto>?>(preparados);

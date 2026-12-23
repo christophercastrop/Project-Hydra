@@ -126,7 +126,7 @@ public class ResponderConversacionCommandHandlerTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.AdjuntoNoRegistrable");
-        resultado.Error.Mensaje.Should().Contain("Acorta el nombre del archivo");
+        resultado.Error.Mensaje.Should().Contain("2.º adjunto").And.Contain("Cambia el nombre del archivo por uno más corto");
         graphClient.VecesEnviado.Should().Be(0);
         conversacion.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Entrante);
         unitOfWork.VecesGuardado.Should().Be(0);
@@ -168,6 +168,28 @@ public class ResponderConversacionCommandHandlerTests
         graphClient.VecesEnviado.Should().Be(1);
         conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).Adjuntos.Should()
             .ContainSingle(a => a.NombreArchivo == nombre);
+    }
+
+    [Theory]
+    [InlineData("acta.pdf", "acta.pdf")]
+    [InlineData("  acta.pdf  ", "acta.pdf")]
+    public async Task Un_adjunto_valido_sale_y_se_guarda_con_su_tipo_y_con_el_mismo_nombre(string recibido, string esperado)
+    {
+        var (conversacion, conexion, repositorio) = ConversacionConEntrante();
+        var graphClient = new Microsoft365GraphClientFalso();
+        var handler = CrearHandlerConConexion(repositorio, conexion, new UnitOfWorkFalso(), graphClient);
+
+        var resultado = await handler.Handle(
+            new ResponderConversacionCommand(
+                conversacion.Id, "<p>Adjunto</p>", conversacion.Version, [new AdjuntoParaEnviarDto(recibido, "application/pdf", [1])]),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var enviado = graphClient.UltimosAdjuntos.Should().ContainSingle().Which;
+        enviado.NombreArchivo.Should().Be(esperado);
+        enviado.TipoContenido.Should().Be("application/pdf");
+        conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).Adjuntos.Should()
+            .ContainSingle(a => a.NombreArchivo == esperado && a.TipoContenido == "application/pdf");
     }
 
     public static TheoryData<string> TiposDeContenidoNoRegistrables() =>

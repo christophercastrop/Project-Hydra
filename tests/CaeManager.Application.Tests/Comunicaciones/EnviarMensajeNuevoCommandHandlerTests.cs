@@ -470,10 +470,28 @@ public class EnviarMensajeNuevoCommandHandlerTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.AdjuntoNoRegistrable");
+        resultado.Error.Mensaje.Should().Contain("1.º adjunto").And.Contain("Cambia el nombre del archivo por uno más corto");
         graphClient.BorradoresCreados.Should().Be(0);
         graphClient.VecesEnviado.Should().Be(0);
         conversaciones.Conversaciones.Should().BeEmpty();
         registroSalida.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_adjunto_valido_sale_y_se_guarda_con_su_tipo_de_contenido()
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var (handler, conversaciones, graphClient) = CrearHandler(conexion);
+        var adjuntos = new[] { new AdjuntoParaEnviarDto("bienvenida.pdf", "application/pdf", [9]) };
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>", Adjuntos: adjuntos),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        graphClient.UltimosAdjuntos.Should().ContainSingle().Which.TipoContenido.Should().Be("application/pdf");
+        conversaciones.Conversaciones.Single().Mensajes.Single().Adjuntos.Should()
+            .ContainSingle(a => a.TipoContenido == "application/pdf");
     }
 
     [Fact]
