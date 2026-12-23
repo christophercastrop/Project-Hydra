@@ -339,23 +339,19 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         await RetomarElCorreoAsync();
     }
 
-    /// <summary>
-    /// El apagado corta el guardado: pudo confirmarse o no. Aquí no lo hizo, pero eso no consta: el evento no se devuelve, y lo
-    /// recupera el camino de siempre.
-    /// </summary>
+    /// <summary>El apagado corta el guardado: pudo confirmarse o no. Aquí no lo hizo, y el evento vuelve a la cola.</summary>
     [Fact]
-    public async Task Un_apagado_durante_el_guardado_conserva_los_archivos_y_el_evento_espera_a_darse_por_estancado()
+    public async Task Un_apagado_durante_el_guardado_conserva_los_archivos_y_devuelve_el_evento_a_la_cola()
     {
         await SembrarBuzonAsync();
         _alGuardarLoIngerido = CortarElPrimerGuardadoAsync;
 
         await EjecutarUnCicloAsync(ServicioDeCorreo);
 
-        _guardados.Should().Equal([EstadoEventoWebhook.Completado], "se corta el guardado final y no se devuelve");
+        _guardados.Should().Equal([EstadoEventoWebhook.Completado, EstadoEventoWebhook.Pendiente], "control: se corta el guardado final");
         _almacen.Borradas.Should().BeEmpty("no consta que no se guardara");
-        await ComprobarSinIngerirAsync(EstadoEventoWebhook.Procesando);
+        await ComprobarDevueltoAsync();
 
-        await RecuperarElEstancadoAsync(ServicioDeCorreo);
         await RetomarElCorreoAsync();
     }
 
@@ -373,7 +369,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         await EjecutarUnCicloAsync(ServicioDeCorreo);
 
         _guardados.Should().Equal([EstadoEventoWebhook.Pendiente, EstadoEventoWebhook.Pendiente], "control: el del fallo y la devolución");
-        await ComprobarSinIngerirAsync(EstadoEventoWebhook.Pendiente);
+        await ComprobarDevueltoAsync();
     }
 
     /// <summary>
@@ -832,20 +828,20 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 
     /// <summary>Como en correo: el apagado corta el guardado final, que pudo confirmarse o no. Aquí no lo hizo.</summary>
     [Fact]
-    public async Task Un_apagado_durante_el_guardado_final_de_WhatsApp_conserva_los_archivos_y_el_evento_espera_a_darse_por_estancado()
+    public async Task Un_apagado_durante_el_guardado_final_de_WhatsApp_conserva_los_archivos_y_devuelve_el_evento_a_la_cola()
     {
         await SembrarLineaAsync(conRespuestaDeTriaje: false);
         _alGuardarLoIngerido = CortarElPrimerGuardadoAsync;
 
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
 
-        _guardados.Should().Equal([EstadoEventoWebhook.Completado], "se corta el guardado final y no se devuelve");
+        _guardados.Should().Equal([EstadoEventoWebhook.Completado, EstadoEventoWebhook.Pendiente], "control: se corta el guardado final");
         _almacen.Subidas.Should().ContainSingle("control");
         _almacen.Borradas.Should().BeEmpty("no consta que no se guardara");
         _avisosDeWhatsApp.Should().Be(0);
-        await ComprobarSinIngerirAsync(EstadoEventoWebhook.Procesando);
+        await ComprobarDevueltoAsync();
 
-        await RecuperarElEstancadoAsync(ServicioDeWhatsApp);
+        _parada = new();
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
 
         _avisosDeWhatsApp.Should().Be(1);
@@ -914,30 +910,15 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         throw new OperationCanceledException(_parada.Token);
     }
 
-    /// <summary>Pasa el plazo: un ciclo devuelve el evento a la cola, gastando un intento, y le llega su turno.</summary>
-    private async Task RecuperarElEstancadoAsync(Func<IServiceScopeFactory, IEleccionLiderService, BackgroundService> crear)
-    {
-        _parada = new();
-        await DarPorEstancadosAsync();
-        await EjecutarUnCicloAsync(crear);
-
-        await using var contexto = CrearContexto(_tenant);
-        var evento = await contexto.EventosWebhook.AsNoTracking().SingleAsync();
-        (evento.Estado, evento.Intentos).Should().Be((EstadoEventoWebhook.Pendiente, 1));
-        await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.SiguienteIntentoEnUtc, (DateTime?)null));
-    }
-
-    private Task ComprobarDevueltoAsync() => ComprobarSinIngerirAsync(EstadoEventoWebhook.Pendiente);
-
-    private async Task ComprobarSinIngerirAsync(EstadoEventoWebhook estado)
+    private async Task ComprobarDevueltoAsync()
     {
         Graph.Respondidos.Should().BeEmpty();
         await using var lectura = CrearContexto(_tenant);
         (await IngeridosAsync(lectura)).Should().BeEmpty("nada de lo ingerido a medias se guarda");
         (await lectura.AdjuntosMensaje.CountAsync()).Should().Be(0);
         var evento = await lectura.EventosWebhook.SingleAsync();
-        evento.Estado.Should().Be(estado);
-        evento.Intentos.Should().Be(0, "el apagado no gasta un intento");
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        evento.Intentos.Should().Be(0, "un apagado no gasta un intento");
     }
 
     private async Task RetomarElCorreoAsync()

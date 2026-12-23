@@ -104,22 +104,26 @@ internal static class EventosWebhookEnProceso
     }
 
     /// <summary>
-    /// El apagado cortó el guardado final de una ingesta, que pudo confirmarse sin que llegara la respuesta. El evento no se
-    /// devuelve: si quedó en espera de verificación o Retenido, otra réplica pudo reclamarlo ya con los mismos intentos, y
-    /// devolverlo le quitaría el reclamo. Si no se confirmó, sigue en Procesando y lo recupera
-    /// <see cref="RecuperarEstancadosAsync"/>, gastando un intento.
-    ///
-    /// La excepción es un guardado que anotaba un fallo: suma un intento, así que, si se confirmó, los de este reclamo ya no
-    /// valen, y si no, se puede devolver.
+    /// El apagado cortó el guardado final de una ingesta, que pudo confirmarse sin que llegara la respuesta. Devolver el evento
+    /// exige que siga en Procesando con los intentos de este reclamo, y eso basta o no según lo que se guardaba:
+    /// <list type="bullet">
+    /// <item>Completado, o un fallo: se devuelve. Si se confirmó, el evento ya no cumple esa condición ni volverá a cumplirla,
+    /// porque Completado es terminal y un fallo suma un intento.</item>
+    /// <item>En espera de verificación o Retenido: no se devuelve. No suman intentos ni son terminales, así que, si se confirmó,
+    /// otra réplica pudo reclamarlo ya, y su reclamo cumpliría la condición. Si no se confirmó, lo recupera
+    /// <see cref="RecuperarEstancadosAsync"/>, gastando un intento.</item>
+    /// </list>
     /// </summary>
     public static Task ResolverGuardadoFinalCortadoAsync(
         EventoWebhook evento, int intentosAlReclamar, IServiceScopeFactory ambitoFactory, ILogger logger)
     {
-        if (evento.Intentos != intentosAlReclamar)
+        var otroPudoReclamarloIgual = evento.Intentos == intentosAlReclamar
+            && evento.Estado is EstadoEventoWebhook.Pendiente or EstadoEventoWebhook.Retenido;
+        if (!otroPudoReclamarloIgual)
             return DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
 
         logger.LogWarning(
-            "El apagado cortó el guardado final de la ingesta del evento de webhook {EventoId} y no consta si se confirmó: si no, se recuperará cuando se dé por estancado.",
+            "El apagado cortó el guardado que dejaba en espera o retenido el evento de webhook {EventoId} y no consta si se confirmó: si no, se recuperará cuando se dé por estancado.",
             evento.Id);
         return Task.CompletedTask;
     }
