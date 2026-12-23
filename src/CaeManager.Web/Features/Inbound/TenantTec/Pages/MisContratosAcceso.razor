@@ -66,9 +66,13 @@
                                   TextoTodos="@Textos["McFranjaTodos"]" EtiquetaAccesible="@Textos["McFranjaEtiqueta"]" />
                 </ChildContent>
             </FiltrosDePantallaTec>
-            @if (Visibles.Count == 0)
+            @if (Visibles.Count == 0 && HayFiltrosActivos)
             {
                 <p class="mc-sub">@Textos["McSinResultados"]</p>
+            }
+            else if (Visibles.Count == 0)
+            {
+                <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McVacioTitulo"]" Descripcion="@Textos["McVacioTexto"]" />
             }
             else
             {
@@ -105,7 +109,7 @@
                             @foreach (var c in contratos)
                             {
                                 @* Pulsar la fila abre la Vista rápida; el Centro sigue llevando a la ficha completa. *@
-                                <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado" class="@ClaseFila(c.ContratoAccesoId)" @onclick="() => AbrirVistaRapidaAsync(c)">
+                                <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado" class="@ClaseFila(c.ContratoAccesoId)">
                                     @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
                                     <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato @onclick:stopPropagation="true">@c.Centro</a></td>
                                     <td class="mc-cifras">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
@@ -132,7 +136,7 @@
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                             }
                                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(c)"
-                                                   aria-label="@Vista["VistaRapidaAria", c.Centro]">@Vista["VistaRapida"]</Boton>
+                                                   class="nombre-abre-vista-rapida" aria-label="@Vista["VistaRapidaAria", c.Centro]">@Vista["VistaRapida"]</Boton>
                                         </div>
                                     </td>
                                 </tr>
@@ -165,6 +169,7 @@
         </dl>
     }
 </DialogoConfirmacion>
+<AtajosListaTeclado />
 </LimiteDeErrores>
 
 @code {
@@ -226,28 +231,28 @@
 
     private IEnumerable<ContratoAccesoTec> Todos => _clientes?.SelectMany(c => c.Contratos) ?? [];
 
-    private IReadOnlyDictionary<string, int> Recuentos => Todos
+    // Cada cifra de la franja cuenta lo que se vería al pulsarla: con la búsqueda y el Cliente ya aplicados.
+    private IReadOnlyDictionary<string, int> Recuentos => Filtrar([])
+        .SelectMany(g => g.Contratos)
         .GroupBy(c => c.Estado.ToString())
         .ToDictionary(g => g.Key, g => g.Count());
 
     /// <summary>Los Clientes con algún contrato que pasa la búsqueda (por Cliente o por Centro) y el filtro de estado.</summary>
-    private IReadOnlyList<(ClienteContratosTec Cliente, IReadOnlyList<ContratoAccesoTec> Contratos)> Visibles
+    private IReadOnlyList<(ClienteContratosTec Cliente, IReadOnlyList<ContratoAccesoTec> Contratos)> Visibles => Filtrar([.. SeleccionEstados.Separar(_estado)]);
+
+    private IReadOnlyList<(ClienteContratosTec Cliente, IReadOnlyList<ContratoAccesoTec> Contratos)> Filtrar(IReadOnlyList<string> estados)
     {
-        get
-        {
-            var estados = SeleccionEstados.Separar(_estado);
-            var termino = _busqueda.Trim();
-            return (_clientes ?? [])
-                .Where(cliente => _cliente.Length == 0 || cliente.TenantTceId.ToString() == _cliente)
-                .Select(cliente => (cliente, (IReadOnlyList<ContratoAccesoTec>)cliente.Contratos
-                    .Where(c => estados.Count == 0 || estados.Contains(c.Estado.ToString()))
-                    .Where(c => termino.Length == 0
-                        || cliente.Cliente.Contains(termino, StringComparison.CurrentCultureIgnoreCase)
-                        || c.Centro.Contains(termino, StringComparison.CurrentCultureIgnoreCase))
-                    .ToList()))
-                .Where(g => g.Item2.Count > 0)
-                .ToList();
-        }
+        var termino = _busqueda.Trim();
+        return (_clientes ?? [])
+            .Where(cliente => _cliente.Length == 0 || cliente.TenantTceId.ToString() == _cliente)
+            .Select(cliente => (cliente, (IReadOnlyList<ContratoAccesoTec>)cliente.Contratos
+                .Where(c => estados.Count == 0 || estados.Contains(c.Estado.ToString()))
+                .Where(c => termino.Length == 0
+                    || cliente.Cliente.Contains(termino, StringComparison.CurrentCultureIgnoreCase)
+                    || c.Centro.Contains(termino, StringComparison.CurrentCultureIgnoreCase))
+                .ToList()))
+            .Where(g => g.Item2.Count > 0)
+            .ToList();
     }
 
     private IReadOnlyList<OpcionEstado> OpcionesCliente =>

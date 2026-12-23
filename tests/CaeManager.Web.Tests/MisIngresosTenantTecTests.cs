@@ -96,7 +96,13 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         var cut = Render<MisIngresos>();
         EsperarCarga(cut, doble);
 
-        cut.InvokeAsync(() => cut.FindComponent<PastillaFiltro>().Instance.ValorChanged.InvokeAsync("Plataforma Teruel"));
+        cut.Find("input[type=search]").Input("marta");
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().ContainSingle(), TimeSpan.FromSeconds(3));
+        cut.Find(".limpiar-filtros-barra").Click();
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
+
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
 
         cut.FindAll("tr[data-ingreso]").Should().ContainSingle().Which.TextContent.Should().Contain("Marta Ruiz");
         cut.Find(".chip-filtro").TextContent.Trim().Should().Be("Centro: Plataforma Teruel");

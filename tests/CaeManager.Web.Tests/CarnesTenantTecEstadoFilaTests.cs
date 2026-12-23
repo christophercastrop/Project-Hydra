@@ -36,6 +36,21 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
     private static AngleSharp.Dom.IElement CeldaEstado(IRenderedComponent<Credenciales> cut) => cut.Find("tbody td.col-estado");
 
     [Fact]
+    public void El_filtro_de_Cliente_separa_dos_Clientes_con_el_mismo_nombre()
+    {
+        Services.AddScoped<ICarnesTenantTec>(_ => new Doble([Carne(true, Fin, Fin), Carne(true, Fin, Fin)]));
+        var cut = Render<Credenciales>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        pastilla.Opciones.Should().HaveCount(2);
+
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones[0].Valor));
+
+        cut.FindAll("tbody tr").Should().ContainSingle();
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be("Cliente: Cliente Uno");
+    }
+
+    [Fact]
     public void El_carne_que_no_se_puede_usar_dice_que_hacer_sin_decir_por_que()
     {
         var cut = Abrir(Carne(false, Fin, Fin));

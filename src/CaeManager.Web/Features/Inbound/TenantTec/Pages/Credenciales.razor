@@ -55,7 +55,7 @@
             </Pastillas>
         </FiltrosDePantallaTec>
         var visibles = Visibles;
-        @if (visibles.Count == 0)
+        @if (visibles.Count == 0 && HayFiltrosActivos)
         {
             <p class="det-sub" role="status">@Textos["FiltroSinCoincidencias"]</p>
         }
@@ -124,6 +124,7 @@
         <p role="alert" class="det-motivo">@Textos["CrErrorDescarga"]</p>
     }
 </div>
+<AtajosListaTeclado />
 </LimiteDeErrores>
 
 @code {
@@ -144,7 +145,7 @@
             var termino = _busqueda.Trim();
             bool Coincide(string texto) => texto.Contains(termino, StringComparison.CurrentCultureIgnoreCase);
             return (_carnes ?? [])
-                .Where(c => _cliente.Length == 0 || c.ClienteNombre == _cliente)
+                .Where(c => _cliente.Length == 0 || c.TenantTceId.ToString() == _cliente)
                 .Where(c => termino.Length == 0 || Coincide(c.TrabajadorNombre) || Coincide(c.EmpresaNombre)
                     || Coincide(c.ClienteNombre) || c.Centros.Any(centro => Coincide(centro.Nombre)))
                 .ToList();
@@ -152,7 +153,8 @@
     }
 
     private IReadOnlyList<OpcionEstado> OpcionesCliente =>
-        (_carnes ?? []).Select(c => c.ClienteNombre).Distinct().Order().Select(n => new OpcionEstado(n, n)).ToList();
+        (_carnes ?? []).Select(c => (c.TenantTceId, c.ClienteNombre)).Distinct().OrderBy(c => c.ClienteNombre)
+            .Select(c => new OpcionEstado(c.TenantTceId.ToString(), c.ClienteNombre)).ToList();
 
     private IReadOnlyList<FiltrosDePantallaTec.ChipActivo> Chips
     {
@@ -163,7 +165,7 @@
                 chips.Add(new("busqueda", Textos["FiltroChipBusqueda", _busqueda], Textos["FiltroQuitarBusqueda"],
                     EventCallback.Factory.Create(this, () => _busqueda = string.Empty)));
             if (_cliente.Length > 0)
-                chips.Add(new("cliente", Textos["FiltroChip", Textos["FiltroCliente"].Value, _cliente],
+                chips.Add(new("cliente", Textos["FiltroChip", Textos["FiltroCliente"].Value, OpcionesCliente.FirstOrDefault(o => o.Valor == _cliente)?.Texto ?? string.Empty],
                     Textos["FiltroQuitar", Textos["FiltroCliente"].Value],
                     EventCallback.Factory.Create(this, () => _cliente = string.Empty)));
             return chips;
@@ -211,6 +213,7 @@
 
     private void AplicarRefresco(IReadOnlyList<CarneTecDto> filas)
     {
+        if (filas.All(c => c.TenantTceId.ToString() != _cliente)) _cliente = string.Empty;
         if (_carnes is not null && RefrescoListado<CarneTecDto>.Iguales(_carnes, filas, MismoCarne)) return;
         _carnes = filas;
         StateHasChanged();
