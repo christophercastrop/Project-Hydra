@@ -315,4 +315,67 @@
   <data name="SinCentrosCrear" xml:space="preserve">
     <value>Crea el primer centre de la teva organització per poder donar d'alta un contracte d'accés.</value>
   </data>
+  <data name="BuscadorCentrosPlaceholder" xml:space="preserve">
+    <value>Filtra aquesta pantalla: Centre o Client</value>
+  </data>
+  <data name="FiltroTodos" xml:space="preserve">
+    <value>Tots</value>
+  </data>
+  <data name="FiltroEstadoCentroAria" xml:space="preserve">
+    <value>Filtra per estat del Centre</value>
+  </data>
+  <data name="ChipCentrosBusqueda" xml:space="preserve">
+    <value>Cerca: {0}</value>
+  </data>
+  <data name="ChipCentrosCliente" xml:space="preserve">
+    <value>Client: {0}</value>
+  </data>
+  <data name="QuitarFiltroCentros" xml:space="preserve">
+    <value>Treu el filtre: {0}</value>
+  </data>
+  <data name="SinCentrosFiltrosTitulo" xml:space="preserve">
+    <value>Cap Centre amb aquests filtres</value>
+  </data>
+  <data name="SinCentrosFiltrosDescripcion" xml:space="preserve">
+    <value>Treu algun filtre per veure més Centres.</value>
+  </data>
+  <data name="QuitarFiltrosCentros" xml:space="preserve">
+    <value>Treu els filtres</value>
+  </data>
+  <data name="EstadoCentroPorRevisar" xml:space="preserve">
+    <value>Per revisar</value>
+  </data>
+  <data name="EstadoCentroConContratoActivo" xml:space="preserve">
+    <value>Amb contracte actiu</value>
+  </data>
+  <data name="EstadoCentroSinContratoActivo" xml:space="preserve">
+    <value>Sense contracte actiu</value>
+  </data>
+  <data name="MotivoCentroSinContratos" xml:space="preserve">
+    <value>Encara no té contractes d'accés</value>
+  </data>
+  <data name="MotivoUnoSinVincular" xml:space="preserve">
+    <value>1 contracte sense vincular</value>
+  </data>
+  <data name="MotivoVariosSinVincular" xml:space="preserve">
+    <value>{0} contractes sense vincular</value>
+  </data>
+  <data name="MotivoUnoEsperaContratista" xml:space="preserve">
+    <value>1 contracte espera l&apos;Empresa contractista</value>
+  </data>
+  <data name="MotivoVariosEsperanContratista" xml:space="preserve">
+    <value>{0} contractes esperen l&apos;Empresa contractista</value>
+  </data>
+  <data name="MotivoUnoSuspendido" xml:space="preserve">
+    <value>1 contracte suspès</value>
+  </data>
+  <data name="MotivoVariosSuspendidos" xml:space="preserve">
+    <value>{0} contractes suspesos</value>
+  </data>
+  <data name="MotivoUnoFinSuperado" xml:space="preserve">
+    <value>1 contracte amb la fi superada</value>
+  </data>
+  <data name="MotivoVariosFinSuperado" xml:space="preserve">
+    <value>{0} contractes amb la fi superada</value>
+  </data>
 </root>

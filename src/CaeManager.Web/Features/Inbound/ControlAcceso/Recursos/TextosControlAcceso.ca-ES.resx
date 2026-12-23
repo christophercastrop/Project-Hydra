@@ -72,4 +72,7 @@
   <data name="AsignarCuentaNoValida" xml:space="preserve">
     <value>Aquest compte no té el rol Control d'accés.</value>
   </data>
+  <data name="MisCentrosColumnaCentro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
 </root>

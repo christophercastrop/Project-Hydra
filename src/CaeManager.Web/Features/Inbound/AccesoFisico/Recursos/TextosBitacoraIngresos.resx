@@ -208,4 +208,13 @@
   <data name="ResPieMedia" xml:space="preserve">
     <value>La media por día solo se calcula por Trabajador: en una Empresa contratista o en un Centro sumaría las horas de varios Trabajadores.</value>
   </data>
+  <data name="ColEstado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="EstadoCompleto" xml:space="preserve">
+    <value>Completo</value>
+  </data>
+  <data name="MotivoSinSalida" xml:space="preserve">
+    <value>No suma horas</value>
+  </data>
 </root>

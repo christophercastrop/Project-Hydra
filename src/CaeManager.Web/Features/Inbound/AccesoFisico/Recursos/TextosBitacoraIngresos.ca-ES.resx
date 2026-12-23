@@ -208,4 +208,13 @@
   <data name="ResPieMedia" xml:space="preserve">
     <value>La mitjana per dia només es calcula per Treballador: en una Empresa contractista o en un Centre sumaria les hores de diversos Treballadors.</value>
   </data>
+  <data name="ColEstado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="EstadoCompleto" xml:space="preserve">
+    <value>Complet</value>
+  </data>
+  <data name="MotivoSinSalida" xml:space="preserve">
+    <value>No suma hores</value>
+  </data>
 </root>

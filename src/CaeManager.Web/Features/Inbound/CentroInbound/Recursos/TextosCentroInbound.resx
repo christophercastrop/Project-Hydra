@@ -315,4 +315,67 @@
   <data name="SinCentrosCrear" xml:space="preserve">
     <value>Crea el primer centro de tu organización para poder dar de alta un contrato de acceso.</value>
   </data>
+  <data name="BuscadorCentrosPlaceholder" xml:space="preserve">
+    <value>Filtrar esta pantalla: Centro o Cliente</value>
+  </data>
+  <data name="FiltroTodos" xml:space="preserve">
+    <value>Todos</value>
+  </data>
+  <data name="FiltroEstadoCentroAria" xml:space="preserve">
+    <value>Filtrar por estado del Centro</value>
+  </data>
+  <data name="ChipCentrosBusqueda" xml:space="preserve">
+    <value>Búsqueda: {0}</value>
+  </data>
+  <data name="ChipCentrosCliente" xml:space="preserve">
+    <value>Cliente: {0}</value>
+  </data>
+  <data name="QuitarFiltroCentros" xml:space="preserve">
+    <value>Quitar filtro: {0}</value>
+  </data>
+  <data name="SinCentrosFiltrosTitulo" xml:space="preserve">
+    <value>Ningún Centro con estos filtros</value>
+  </data>
+  <data name="SinCentrosFiltrosDescripcion" xml:space="preserve">
+    <value>Quita algún filtro para ver más Centros.</value>
+  </data>
+  <data name="QuitarFiltrosCentros" xml:space="preserve">
+    <value>Quitar los filtros</value>
+  </data>
+  <data name="EstadoCentroPorRevisar" xml:space="preserve">
+    <value>Por revisar</value>
+  </data>
+  <data name="EstadoCentroConContratoActivo" xml:space="preserve">
+    <value>Con contrato activo</value>
+  </data>
+  <data name="EstadoCentroSinContratoActivo" xml:space="preserve">
+    <value>Sin contrato activo</value>
+  </data>
+  <data name="MotivoCentroSinContratos" xml:space="preserve">
+    <value>Todavía no tiene contratos de acceso</value>
+  </data>
+  <data name="MotivoUnoSinVincular" xml:space="preserve">
+    <value>1 contrato sin vincular</value>
+  </data>
+  <data name="MotivoVariosSinVincular" xml:space="preserve">
+    <value>{0} contratos sin vincular</value>
+  </data>
+  <data name="MotivoUnoEsperaContratista" xml:space="preserve">
+    <value>1 contrato espera a la Empresa contratista</value>
+  </data>
+  <data name="MotivoVariosEsperanContratista" xml:space="preserve">
+    <value>{0} contratos esperan a la Empresa contratista</value>
+  </data>
+  <data name="MotivoUnoSuspendido" xml:space="preserve">
+    <value>1 contrato suspendido</value>
+  </data>
+  <data name="MotivoVariosSuspendidos" xml:space="preserve">
+    <value>{0} contratos suspendidos</value>
+  </data>
+  <data name="MotivoUnoFinSuperado" xml:space="preserve">
+    <value>1 contrato con el fin superado</value>
+  </data>
+  <data name="MotivoVariosFinSuperado" xml:space="preserve">
+    <value>{0} contratos con el fin superado</value>
+  </data>
 </root>
