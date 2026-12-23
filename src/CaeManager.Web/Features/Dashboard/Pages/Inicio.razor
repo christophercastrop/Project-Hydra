@@ -82,8 +82,13 @@
     else if (_kpis.SinCarteraAsignada)
     {
         @* Con la salida que ofrece Mi trabajo: «Añadir a mi cartera» si hay
-           Empresas que pedir (P0-9a, FS-06). *@
-        <AvisoSinAsignacionCartera Titulo="@Textos["SinCarteraTitulo"]" Descripcion="@Textos[_esCoordinadorCae ? "SinCarteraDescripcionCoordinador" : "SinCarteraDescripcion"]" />
+           Empresas que pedir (P0-9a, FS-06). Quien ya tiene aquí un trabajo que no
+           depende de la cartera (validar documentos o controlar la entrada) no lee
+           que no hay datos que mostrar: debajo de su bloque no va nada. *@
+        @if (!_tieneTrabajoPropio)
+        {
+            <AvisoSinAsignacionCartera Titulo="@Textos["SinCarteraTitulo"]" Descripcion="@Textos[_esCoordinadorCae ? "SinCarteraDescripcionCoordinador" : "SinCarteraDescripcion"]" />
+        }
     }
     else if (SinNingunDatoEnEsteContexto)
     {

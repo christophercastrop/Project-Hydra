@@ -275,10 +275,40 @@ public partial class InicioGen2Tests
         Services.GetRequiredService<NavigationManager>().Uri.Should().Be(Services.GetRequiredService<NavigationManager>().BaseUri);
     }
 
-    private MediadorDeInicio PrepararInicioInbound(string rol = Roles.GestorCae, PapelActivo papel = PapelActivo.Inbound,
-        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false)
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Sin_cartera_el_aviso_solo_sale_a_quien_no_tiene_trabajo_de_validacion(bool habilitada, bool saleElAviso)
     {
-        var mediador = new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } };
+        var mediador = PrepararInicioInbound(habilitada: habilitada, sinCartera: true);
+
+        var cut = Renderizar(mediador);
+
+        cut.FindComponent<TrabajoDeHoy>().FindAll("button").Should().HaveCount(saleElAviso ? 0 : 1);
+        cut.FindAll("[data-estado=sin-asignacion-cartera]").Should().HaveCount(saleElAviso ? 1 : 0);
+        cut.FindAll(".dashboard-resumen").Should().BeEmpty("sin cartera no hay panel que resumir, con aviso o sin él");
+    }
+
+    [Theory]
+    [InlineData(true, Roles.ControlAcceso, true)]
+    [InlineData(false, Roles.ControlAcceso, false)]
+    [InlineData(true, Roles.Consulta, false)]
+    public void Quien_controla_la_entrada_llega_a_sus_Centros_y_no_lee_que_le_falta_cartera(bool vigente, string rol, bool esPorteria)
+    {
+        var mediador = PrepararInicioInbound(rol, linea: new LineaDePrueba { Vigente = vigente }, sinCartera: true);
+
+        var cut = Renderizar(mediador, rol: rol);
+
+        cut.FindAll("a[href='/inbound/control-acceso']").Select(a => a.TextContent.Trim())
+            .Should().Equal(esPorteria ? ["Abrir mis Centros"] : Array.Empty<string>());
+        cut.FindAll("[data-estado=sin-asignacion-cartera]").Should().HaveCount(esPorteria ? 0 : 1);
+    }
+
+    private MediadorDeInicio PrepararInicioInbound(string rol = Roles.GestorCae, PapelActivo papel = PapelActivo.Inbound,
+        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false, bool sinCartera = false)
+    {
+        var kpis = sinCartera ? KpisACero() with { SinCarteraAsignada = true } : KpisACero() with { TrabajadoresActivos = 1 };
+        var mediador = new MediadorDeInicio { Kpis = kpis };
         InboundServicios.Registrar(Services);
         Services.AddLogging();
         Services.AddSingleton<IAlertaOperativa>(new AlertaMudaDeInicio());

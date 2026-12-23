@@ -12,4 +12,7 @@
   <data name="PorValidar" xml:space="preserve">
     <value>Veure documents per validar</value>
   </data>
+  <data name="AbrirMisCentros" xml:space="preserve">
+    <value>Obrir els meus Centres</value>
+  </data>
 </root>

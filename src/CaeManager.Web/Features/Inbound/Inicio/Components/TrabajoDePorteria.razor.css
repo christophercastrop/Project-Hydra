@@ -1,0 +1,15 @@
+/* Quien controla la entrada llega desde el móvil: el botón, a lo ancho y con zona táctil. */
+.acciones-porteria {
+    display: flex;
+}
+
+.acciones-porteria ::deep .boton {
+    min-height: 44px;
+}
+
+@media (max-width: 640px) {
+    .acciones-porteria ::deep .boton {
+        flex: 1;
+        justify-content: center;
+    }
+}

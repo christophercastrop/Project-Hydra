@@ -1,0 +1,29 @@
+@using CaeManager.Web.Features.Inbound.Inicio.Recursos
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject IStringLocalizer<TextosInicioInbound> Textos
+@inject CaeManager.Web.Features.Inbound.Inicio.TrabajoInboundEnInicio Trabajo
+
+@* La llegada de quien controla la entrada: su trabajo está en sus Centros, no en una cartera. *@
+@if (_visible)
+{
+    <Tarjeta Titulo="@Textos["Titulo"]">
+        <div class="acciones-porteria">
+            <Boton Variante="VarianteBoton.Primario" Href="/inbound/control-acceso">@Textos["AbrirMisCentros"]</Boton>
+        </div>
+    </Tarjeta>
+}
+
+@code {
+    private readonly CancellationTokenSource _salida = new();
+    private bool _visible;
+
+    protected override async Task OnInitializedAsync() =>
+        _visible = await Trabajo.ControlaLaEntradaAsync(_salida.Token);
+
+    public void Dispose()
+    {
+        _salida.Cancel();
+        _salida.Dispose();
+    }
+}

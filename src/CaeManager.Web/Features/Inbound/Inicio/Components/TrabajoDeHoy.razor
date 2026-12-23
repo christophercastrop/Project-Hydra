@@ -1,4 +1,3 @@
-@using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Web.Features.Inbound.Inicio.Recursos
 @using CaeManager.Web.Features.Inbound.Validacion
 @using CaeManager.Web.Features.Inbound.Validacion.Recursos
@@ -6,10 +5,7 @@
 @implements IDisposable
 @inject IStringLocalizer<TextosInicioInbound> Textos
 @inject IStringLocalizer<TextosValidacionInbound> TextosValidacion
-@inject ILineaInboundVigente Linea
-@inject IAutorizacionInbound Autorizacion
-@inject PuertaAccesoDatos Puerta
-@inject Microsoft.Extensions.Options.IOptions<OpcionesValidacionInbound> Opciones
+@inject CaeManager.Web.Features.Inbound.Inicio.TrabajoInboundEnInicio Trabajo
 @inject IServicioValidacionInbound Validacion
 @inject ColaEnCursoValidacion ColaEnCurso
 @inject NavigationManager Navegacion
@@ -38,13 +34,7 @@
     private string? _mensaje;
 
     protected override async Task OnInitializedAsync() =>
-        _visible = await PuedeValidarAsync(_salida.Token);
-
-    private async Task<bool> PuedeValidarAsync(CancellationToken token) =>
-        Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
-        && await Puerta.EjecutarAsync(async () =>
-            await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
-            && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
+        _visible = await Trabajo.PuedeValidarAsync(_salida.Token);
 
     private async Task EmpezarAsync()
     {
@@ -56,7 +46,7 @@
         var token = _salida.Token;
         try
         {
-            _visible = await PuedeValidarAsync(token);
+            _visible = await Trabajo.PuedeValidarAsync(token);
             if (!_visible || token.IsCancellationRequested)
                 return;
 

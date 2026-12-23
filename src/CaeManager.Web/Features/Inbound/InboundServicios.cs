@@ -10,6 +10,7 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
+using CaeManager.Web.Features.Inbound.Inicio;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
 using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
@@ -45,6 +46,9 @@ public static class InboundServicios
         servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoConBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();
         servicios.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
+        servicios.AddScoped<TrabajoInboundEnInicio>();
+        servicios.AddScoped<ITrabajoPropioEnInicio>(sp => sp.GetRequiredService<TrabajoInboundEnInicio>());
+        servicios.AddSingleton(new ComponenteDeInicio(typeof(TrabajoDePorteria), Orden: 40) { AntesDelPanel = true });
         servicios.AddSingleton(new ComponenteDeInicio(typeof(TrabajoDeHoy), Orden: 50) { AntesDelPanel = true });
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoRequerimientosAlInicio), Orden: 105));
