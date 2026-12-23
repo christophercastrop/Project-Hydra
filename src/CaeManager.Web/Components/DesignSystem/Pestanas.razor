@@ -56,6 +56,10 @@
             @ChildContent
         </CascadingValue>
     </div>
+    @* Fundido entre pestañas (DDL-084): lo llena y lo vacía wwwroot/js/pestanas-fundido.js con una copia inerte del
+       panel que sale; Blazor no le pone nunca hijos. Va detrás del panel en el DOM para que cualquier selector
+       encuentre antes lo de verdad, y el CSS lo coloca encima con order. *@
+    <div class="pestanas-eco" aria-hidden="true" inert></div>
 </div>
 
 @code {

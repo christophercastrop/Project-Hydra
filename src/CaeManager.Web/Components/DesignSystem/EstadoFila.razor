@@ -10,6 +10,8 @@
     La columna que la contiene lleva la clase global «col-estado» (ancho fijo, alineada a la izquierda), para
     que el estado caiga en el mismo sitio en todas las pantallas.
 
+    data-viaja="estado" marca la pastilla para «de la fila a la ficha» (wwwroot/js/viaje-ficha.js).
+
     Uso:
 
         <EstadoFila Tono="EstadoDocumentoUi.Tono(d.Estado)" Texto="@EstadoDocumentoUi.Texto(d.Estado)"
@@ -18,13 +20,13 @@
 <span class="estado-fila">
     @if (Correcto)
     {
-        <span class="estado-fila-correcto" data-pieza="estado-correcto" title="@Titulo">
+        <span class="estado-fila-correcto" data-pieza="estado-correcto" data-viaja="estado" title="@Titulo">
             <span class="estado-fila-punto" aria-hidden="true"></span>@Texto
         </span>
     }
     else
     {
-        <Badge Tono="Tono" title="@Titulo">@Texto</Badge>
+        <Badge Tono="Tono" data-viaja="estado" title="@Titulo">@Texto</Badge>
     }
     @if (MotivoContenido is not null)
     {

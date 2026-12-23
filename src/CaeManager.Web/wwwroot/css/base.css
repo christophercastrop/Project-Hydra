@@ -490,6 +490,25 @@ body:has(> .acceso-retirado) > *:not(.acceso-retirado) {
   background-image: linear-gradient(90deg, var(--velo-cumplimiento) 0, var(--velo-cumplimiento) 128px, var(--color-surface) 62%);
 }
 
+/* De la fila a la ficha (07 § 6, DDL-084). viaje-ficha.js pone el atributo en la cabecera o en la fila de destino
+   mientras dura el viaje y anima este ::before, que es la superficie que se mueve: su sitio, su tamaño y su fondo
+   van en los fotogramas. Sin animación no pinta nada, y es un pseudoelemento para no duplicar contenido. */
+[data-viaje-en-curso] {
+  position: relative;
+  z-index: 1;
+}
+
+[data-viaje-en-curso]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  box-sizing: border-box;
+  border: var(--border-default);
+  background-repeat: no-repeat;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
 /* Vega, el asistente IA (marco-talveg.js, 2026-10-21). vega.js pone data-vega-abierto en
    <html> mientras el panel está abierto: con ≥ 1280 px el panel va acoplado y estrecha el
    contenido (la barra superior, sticky, termina en su borde izquierdo); por debajo se
