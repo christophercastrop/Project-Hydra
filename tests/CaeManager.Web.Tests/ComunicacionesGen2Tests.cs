@@ -25,6 +25,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPriorida
 using CaeManager.Application.Comunicaciones.Queries.ObtenerCompanerosGestorCae;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Application.Comunicaciones.Eventos;
@@ -4293,6 +4294,60 @@ public partial class ComunicacionesGen2Tests : BunitContext
                 "el segundo intento sale con lo mismo que se escribió: no hubo que reescribirlo");
     }
 
+    private static Result ConversacionCambiada() => Result.Fallo(Error.Crear("Conversacion.CambioAntesDeEnviar",
+        "La conversación ha cambiado y el mensaje no ha salido. Revísala y vuelve a enviarlo."));
+
+    /// <summary>
+    /// La página ya leyó el detalle nuevo y todavía enseña el anterior, con «Enviar» activo. El clic de ese hueco lleva la versión que
+    /// se ve: con la recién leída, la respuesta saldría hacia un mensaje que nadie ha visto.
+    /// </summary>
+    [Fact]
+    public async Task Enviar_entre_leer_el_detalle_nuevo_y_pintarlo_lleva_la_version_que_se_ve()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var vista = FijarVersion(escenario);
+        escenario.AlResponder = c => c.VersionVista == vista ? ConversacionCambiada() : Result.Exito();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        var nueva = FijarVersion(escenario, Guid.NewGuid());
+        var retenida = Retenida();
+        escenario.Interceptar = p => p is ObtenerMacrosQuery ? retenida.Task : null;
+        var recarga = RecibirMensajeAsync(cut, conversacion.Id);
+        cut.WaitForState(() => ((ConversacionDetalleDto)Campo(cut, "_detalle")!).Version == nueva);
+
+        var envio = Enviar(cut);
+
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista));
+        escenario.Interceptar = _ => null;
+        await cut.InvokeAsync(() => retenida.SetResult(new List<MacroListaDto>()));
+        await Task.WhenAll(recarga, envio);
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle("nada se reenvía solo");
+        cut.Find(".composer-correo textarea").GetAttribute("value").Should().Be("Recibido, gracias.");
+    }
+
+    /// <summary>El rechazo por una conversación cambiada conserva también los adjuntos y la sugerencia de Vega: salen con el segundo clic.</summary>
+    [Fact]
+    public async Task Responder_sobre_una_version_anterior_conserva_los_adjuntos_y_la_sugerencia()
+    {
+        var (escenario, cut, mediador) = await SugerenciaRevisadaEnElRedactorAsync();
+        var adjunto = new AdjuntoParaEnviarDto("acta.pdf", "application/pdf", [1, 2, 3]);
+        ((List<AdjuntoParaEnviarDto>)Campo(cut, "_adjuntosPendientes")!).Add(adjunto);
+        var nueva = FijarVersion(escenario, Guid.NewGuid());
+        escenario.AlResponder = c => c.VersionVista == nueva ? Result.Exito() : ConversacionCambiada();
+
+        await Enviar(cut);
+        await Enviar(cut);
+
+        var envios = mediador.Enviados.OfType<ResponderConversacionCommand>().ToList();
+        envios.Should().HaveCount(2);
+        envios.Should().OnlyContain(c => c.RespuestaSugeridaId == escenario.Sugerencia!.Id && c.CuerpoHtml == envios[0].CuerpoHtml);
+        envios.Should().OnlyContain(c => c.Adjuntos != null && c.Adjuntos.Single() == adjunto);
+        envios[1].VersionVista.Should().Be(nueva);
+    }
+
     /// <summary>Entró un mensaje que el hilo no enseñaba: se vuelve a leer, lo escrito se queda y solo lo manda otro clic.</summary>
     [Fact]
     public async Task Responder_sobre_una_version_anterior_ensena_lo_nuevo_y_no_reenvia_solo()
@@ -4304,7 +4359,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var nueva = Guid.NewGuid();
         escenario.AlResponder = c => c.VersionVista == nueva
             ? Result.Exito()
-            : Result.Fallo(CaeManager.Application.Comunicaciones.PuertaEnvioConversacion.CambioAntesDeEnviar);
+            : ConversacionCambiada();
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, "Documentación pendiente");
         await Escribir(cut, "Recibido, gracias.");
