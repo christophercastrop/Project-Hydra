@@ -91,6 +91,15 @@ Gracias.</value>
   <data name="BotonConfirmarDestinatario" xml:space="preserve">
     <value>Confirmar destinatario</value>
   </data>
+  <data name="AvisoDesfasada" xml:space="preserve">
+    <value>La conversación ha cambiado desde que la abriste. Actualízala antes de aprobar.</value>
+  </data>
+  <data name="BotonActualizarConversacion" xml:space="preserve">
+    <value>Actualizar conversación</value>
+  </data>
+  <data name="MotivoDesfasada" xml:space="preserve">
+    <value>Actualiza la conversación antes de aprobar.</value>
+  </data>
   <data name="MotivoPorConfirmar" xml:space="preserve">
     <value>Confirma el destinatario antes de aprobar.</value>
   </data>
