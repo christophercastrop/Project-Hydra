@@ -17,6 +17,14 @@ public interface IContextoOperativoConversacionService
 {
     Task<OperacionDeConversacion?> ResolverAsync(Guid propietarioTenantId, Guid? clienteEmpresarialId, Guid? empresaId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Avisa al Operador CAE de <paramref name="operacion"/> del evento pendiente de una conversación Crítica y lo confirma en
+    /// ella (<see cref="Conversacion.ConfirmarAvisoCritica"/>), las dos cosas o ninguna. Si la conversación cambió desde que se
+    /// cargó, si ese Operador CAE ya no la lleva o no tiene destinatarios, o si quien llama ya tiene una transacción abierta,
+    /// lanza sin guardar ningún aviso y el evento sigue pendiente. Si el evento ya no está pendiente, no guarda nada, aunque
+    /// también lanza si la Asignación de Operación dejó de estar vigente.
+    /// </summary>
     Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken);
 
     /// <summary>

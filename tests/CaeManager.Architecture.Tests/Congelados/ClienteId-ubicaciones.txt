@@ -428,6 +428,7 @@ src/CaeManager.Infrastructure/Autorizacion/DirectorioUsuariosTenant.cs :: Client
 src/CaeManager.Infrastructure/Autorizacion/DirectorioUsuariosTenant.cs :: TenantClienteId = 1
 src/CaeManager.Infrastructure/Comunicaciones/AvisosConversacionesCriticasHostedService.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Comunicaciones/ContextoOperativoConversacionService.cs :: AmbitoRelacionClienteId = 5
+src/CaeManager.Infrastructure/Comunicaciones/ContextoOperativoConversacionService.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Identity/ApplicationUser.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Identity/GestionCuentasUsuarioIdentity.cs :: ClienteId = 5
 src/CaeManager.Infrastructure/Importacion/ClosedXmlPlantillaMaestraService.cs :: ClienteId = 3

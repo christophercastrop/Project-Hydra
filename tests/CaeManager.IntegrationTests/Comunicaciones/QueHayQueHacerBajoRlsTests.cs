@@ -275,7 +275,7 @@ public class QueHayQueHacerBajoRlsTests : IAsyncLifetime
             var tenant = new TenantActualDeLaPeticion(_tenantSesion);
             // Resolver las operaciones no usa el directorio ni las notificaciones.
             var plazos = new PlazosConversacionService(
-                new ContextoOperativoConversacionService(contexto, tenant, null!, null!, null!),
+                new ContextoOperativoConversacionService(contexto, tenant, null!, null!, null!, null!),
                 Options.Create(new CalendariosOperadorCaeOptions()));
             var pagina = await new ObtenerConversacionesQueryHandler(
                     contexto, contexto, contexto, contexto, contexto, contexto, ConTriaje(), new CurrentUserServiceFalso(rol: "GestorCae"),

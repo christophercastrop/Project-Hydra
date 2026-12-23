@@ -172,7 +172,7 @@ public class ContextoOperativoConversacionEquivalenciaTests : IAsyncLifetime
 
     // La resolución no usa el directorio, las notificaciones ni el guardado: solo los necesita AvisarCriticaAsync.
     private static ContextoOperativoConversacionService Servicio(CaeManagerDbContext contexto, Guid tenantActivo) =>
-        new(contexto, new TenantActualAmbiental { TenantId = tenantActivo }, null!, null!, null!);
+        new(contexto, new TenantActualAmbiental { TenantId = tenantActivo }, null!, null!, null!, null!);
 
     private static Conversacion Hilo(Guid propietario, string asunto, Guid? clienteEmpresarial, Guid? empresa)
     {

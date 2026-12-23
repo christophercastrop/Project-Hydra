@@ -35,7 +35,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         "MacrosRespuesta", "Visitas", "Empresas", "Centros", "Trabajadores", "ClasificacionesRuidoMensaje",
         "ClasificacionesRuidoDetalleGestion", "SugerenciasVisitaCorreo", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
         "Asignaciones", "Gestiones", "AlertasCriticasConversacion", "Incidencias", "NotificacionesUsuario",
-        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook"
+        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook", "AsignacionesOperacion", "DelegacionesTenant"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.
@@ -70,7 +70,9 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         await EjecutarAsync("PRAGMA ignore_check_constraints = ON");
 
         await using var contexto = CrearContexto(_tenant);
-        var guion = contexto.Database.GenerateCreateScript();
+        // El contador de revocaciones de una DelegacionTenant también lo pone un disparador: EF no lo escribe.
+        var guion = contexto.Database.GenerateCreateScript()
+            .Replace("\"Revocaciones\" INTEGER NOT NULL", "\"Revocaciones\" INTEGER NOT NULL DEFAULT 0", StringComparison.Ordinal);
         foreach (var tabla in Tablas)
         {
             var inicio = guion.IndexOf($"CREATE TABLE \"{tabla}\"", StringComparison.Ordinal);

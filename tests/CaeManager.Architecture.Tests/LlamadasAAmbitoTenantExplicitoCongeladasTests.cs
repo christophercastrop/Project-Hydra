@@ -733,6 +733,10 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             // 2 → 3 → 2 (2026-11-20, D3, R1): la lectura de la línea Outbound del Tenant de origen del Operador CAE pasó a
             // EscaladoDePrincipalDeCartera.BeneficiariosDondeSePuedeAsumirAsync, con la del Tenant beneficiario.
             ["src/CaeManager.Application/Usuarios/Commands/AsumirPrincipalDeOperacion/AsumirPrincipalDeOperacionCommand.cs"] = 2,
+            // 1 → 2 (2026-12-23): el aviso Crítico se escribe en la misma transacción que confirma el evento en la conversación.
+            // Dentro de ella la conexión conserva el Tenant propietario, así que los destinatarios se leen antes, en otro
+            // ámbito. Los dos usan el mismo Operador CAE, ya validado; el segundo solo escribe avisos genéricos.
+            ["src/CaeManager.Infrastructure/Comunicaciones/ContextoOperativoConversacionService.cs"] = 2,
             ["src/CaeManager.Infrastructure/Persistence/Seed/SiembraDemoDireccionAdministrativa.cs"] = 2,
             ["src/CaeManager.Infrastructure/Persistence/Seed/DatosPruebaSeeder.cs"] = 2,
             ["src/CaeManager.Application/Operaciones/IncorporacionCartera/ContextoOperadorCae.cs"] = 2,

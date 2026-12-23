@@ -201,15 +201,15 @@ public partial class OrigenDeOperacionExternaBajoRuntimeTests
     }
 
     /// <summary>
-    /// Ninguna de las dos ramas que se miden llega a escribir avisos: el repositorio de notificaciones y la unidad de
-    /// trabajo van a null para que, si alguna llegara, la prueba falle ruidosamente. El arnés no registra el
+    /// Ninguna de las dos ramas que se miden llega a escribir avisos: el repositorio de notificaciones, la unidad de
+    /// trabajo y la transacción van a null para que, si alguna llegara, la prueba falle ruidosamente. El arnés no registra el
     /// directorio de usuarios: se construye como en los demás tests de esta clase, sobre el mismo contexto.
     /// </summary>
     private static ContextoOperativoConversacionService ContextoOperativo(IServiceProvider servicios, ICurrentUserService usuario)
     {
         var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
         var tenant = servicios.GetRequiredService<ITenantActual>();
-        return new(contexto, tenant, Directorio(servicios, contexto, tenant, usuario), null!, null!);
+        return new(contexto, tenant, Directorio(servicios, contexto, tenant, usuario), null!, null!, null!);
     }
 
     // ── Estado discriminante ─────────────────────────────────────────────────

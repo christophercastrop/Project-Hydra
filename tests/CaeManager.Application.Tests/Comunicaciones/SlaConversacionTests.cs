@@ -54,7 +54,7 @@ public class SlaConversacionTests
         conversacion.Prioridad.Should().Be(PrioridadConversacion.Normal);
         var repositorio = new ConversacionRepositorioFalso();
         repositorio.Agregar(conversacion);
-        var contexto = new ContextoFalso();
+        var contexto = new ContextoFalso { Conversacion = conversacion };
         var handler = new CambiarPrioridadConversacionCommandHandler(repositorio, new AlcanceDatosServiceFalso(), contexto,
             new UnitOfWorkFalso(), new DescarteCambiosPendientesFalso(), NullLogger<CambiarPrioridadConversacionCommandHandler>.Instance);
         (await handler.Handle(new(conversacion.Id, PrioridadConversacion.Critica), CancellationToken.None)).EsExitoso.Should().BeTrue();
@@ -105,12 +105,17 @@ public class SlaConversacionTests
     {
         public int Avisos { get; private set; }
         public bool Fallar { get; init; }
+
+        /// <summary>La que confirma al avisar, como el servicio real.</summary>
+        public Conversacion? Conversacion { get; init; }
+
         public Task<OperacionDeConversacion?> ResolverAsync(Guid propietarioTenantId, Guid? clienteEmpresarialId, Guid? empresaId, CancellationToken cancellationToken) =>
             Task.FromResult<OperacionDeConversacion?>(new(Guid.NewGuid(), Guid.NewGuid()));
         public Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken)
         {
             if (Fallar) throw new InvalidOperationException(CorreoPersonal);
             Avisos++;
+            Conversacion?.ConfirmarAvisoCritica(eventoId);
             return Task.CompletedTask;
         }
     }
