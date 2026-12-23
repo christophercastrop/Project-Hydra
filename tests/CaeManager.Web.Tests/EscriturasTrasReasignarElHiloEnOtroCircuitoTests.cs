@@ -648,6 +648,9 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         (await otro.SaveChangesAsync()).Should().BeGreaterThan(0);
     }
 
+    /// <summary>La versión que enseñaba el circuito: la de su copia. Lo que una pantalla atrasada envía está en <see cref="AsignarClienteConVersionVistaTests"/>.</summary>
+    private Guid VersionVista(CaeManagerDbContext circuito) => circuito.Conversaciones.Local.Single(c => c.Id == _whatsAppId).Version;
+
     private Task<Result> EjecutarAsync(string comando, CaeManagerDbContext circuito, IAlcanceDatosService alcance) =>
         EnviarAsync(comando switch
         {
@@ -655,8 +658,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             Restaurar => new RestaurarRecordatorioConversacionCommand(_conversacionId, _propuestaId),
             Aprobar => new AprobarRecordatorioConversacionCommand(_conversacionId, _propuestaId, "¿Has podido reunir la documentación pendiente?"),
             Nota => new CrearNotaInternaConversacionCommand(_conversacionId, "Llamar antes de las diez."),
-            AsignarElMismoCliente or CorregirElContacto => new AsignarClienteConversacionCommand(_whatsAppId, _clienteEmpresarialEnCartera),
-            AsignarOtroCliente => new AsignarClienteConversacionCommand(_whatsAppId, _otroClienteEmpresarialEnCartera),
+            AsignarElMismoCliente or CorregirElContacto => new AsignarClienteConversacionCommand(_whatsAppId, _clienteEmpresarialEnCartera, VersionVista(circuito)),
+            AsignarOtroCliente => new AsignarClienteConversacionCommand(_whatsAppId, _otroClienteEmpresarialEnCartera, VersionVista(circuito)),
             AsignarEjecutivo => new AsignarEjecutivoConversacionCommand(_conversacionId, Guid.NewGuid()),
             CambiarEstado => new CambiarEstadoConversacionCommand(_conversacionId, EstadoConversacion.Resuelta),
             CambiarPrioridad => new CambiarPrioridadConversacionCommand(_conversacionId, PrioridadConversacion.Critica),

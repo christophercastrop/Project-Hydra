@@ -76,7 +76,7 @@ public class RespuestaSugeridaLogicaTests
             [], null, []);
         return new ConversacionDetalleDto(
             Guid.NewGuid(), clienteId, null, "Asunto", EstadoConversacion.Abierta, null, null, DateTime.UtcNow,
-            [mensaje], participantes ?? [], [], []);
+            [mensaje], participantes ?? [], [], [], Guid.NewGuid());
     }
 
     [Fact]

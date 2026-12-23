@@ -115,6 +115,8 @@ public record DocumentoCitadoDetalleDto(
 /// <summary>Una Visita creada desde el hilo, sin cancelar y de un Centro visible para quien consulta.</summary>
 public record VisitaDelHiloDto(Guid Id, string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, Guid CentroId);
 
+/// <param name="Version">La de la conversación, leída antes que <paramref name="Mensajes"/>: si entra uno entre las dos lecturas, sale en la
+/// lista con la versión anterior, y quien decida con ella recibe un conflicto en vez de decidir sobre un mensaje que pudo no ver.</param>
 /// <param name="EstadoDesdeUtc">Desde cuándo está el hilo en <paramref name="Estado"/>: con él se dice desde cuándo se espera.</param>
 /// <param name="Visitas">Por fecha de entrada. Vacía para el Tenant solo Inbound (D6=a), al que no se le proyectan Visitas.</param>
 public record ConversacionDetalleDto(
@@ -130,6 +132,7 @@ public record ConversacionDetalleDto(
     IReadOnlyList<ParticipanteDetalleDto> Participantes,
     IReadOnlyList<EventoDetalleDto> Eventos,
     IReadOnlyList<DocumentoCitadoDetalleDto> DocumentosCitados,
+    Guid Version,
     CanalConversacion Canal = CanalConversacion.Correo,
     string? TelefonoContacto = null,
     DateTime? FechaUltimoMensajeEntranteUtc = null,
@@ -178,7 +181,8 @@ public class ObtenerConversacionPorIdQueryHandler(
                 c.TelefonoContacto,
                 c.FechaUltimoMensajeEntranteUtc,
                 c.ConexionIntegracionId,
-                c.EstadoDesdeUtc
+                c.EstadoDesdeUtc,
+                c.Version
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -380,7 +384,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         return new ConversacionDetalleDto(
             conversacion.Id, conversacion.ClienteId, conversacion.ClienteRazonSocial, conversacion.Asunto,
             conversacion.Estado, conversacion.EjecutivoAsignadoId, conversacion.Etiquetas, conversacion.FechaUltimoMensajeUtc,
-            mensajes, participantes, eventos, documentosCitados, conversacion.Canal, conversacion.TelefonoContacto,
+            mensajes, participantes, eventos, documentosCitados, conversacion.Version, conversacion.Canal, conversacion.TelefonoContacto,
             conversacion.FechaUltimoMensajeEntranteUtc, sugerenciaVinculacion, esConversacionInformativaPreCae,
             esConversacionInformativaPreCae ? clasificacionRelevancia!.Resumen : null, conversacion.Prioridad,
             conversacion.NumeroTicket,

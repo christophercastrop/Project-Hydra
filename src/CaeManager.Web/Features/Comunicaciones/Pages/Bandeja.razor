@@ -494,7 +494,7 @@
                                       SlaRestante="FilaDeLaConversacionAbierta?.SlaRestante" VencimientoSlaUtc="FilaDeLaConversacionAbierta?.VencimientoSlaUtc"
                                       OnVolver="VolverABandejaAsync" OnCopiarEnlace="CopiarEnlaceAsync"
                                       SiguienteDeshabilitado="SiguienteNoDisponible" OnSiguiente="SiguienteConversacionAsync"
-                                      ClientesSelector="_clientesSelector" @bind-ClienteTriage="_clienteTriageSeleccionado"
+                                      ClientesSelector="_clientesSelector" ClienteTriage="@(_eleccionDeCliente?.Valor ?? string.Empty)" ClienteTriageChanged="ElegirClienteTriage"
                                       AsignandoCliente="_asignandoCliente" OnAsignarCliente="AsignarClienteTriageAsync"
                                       Ejecutivos="_ejecutivosDisponibles" EjecutivoSeleccionado="@_ejecutivoSeleccionado"
                                       CambiandoEjecutivo="_cambiandoEjecutivo" OnCambiarEjecutivo="CambiarEjecutivoAsync"
