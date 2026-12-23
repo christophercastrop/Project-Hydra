@@ -2913,7 +2913,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
                 await RechazarAsync(resultado.Error, enviado.Vigencia);
                 // Ha cambiado: se enseña lo nuevo sin desmontar lo escrito. No se vuelve a enviar solo: lo decide quien lo lea.
-                if (resultado.Error.Codigo == CodigoConversacionCambiada && MismaApertura(enviado.Vigencia))
+                if (!esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada && MismaApertura(enviado.Vigencia))
                     await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
                 return;
             }

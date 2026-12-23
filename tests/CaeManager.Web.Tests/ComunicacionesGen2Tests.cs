@@ -4325,7 +4325,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await cut.InvokeAsync(() => retenida.SetResult(new List<MacroListaDto>()));
         await Task.WhenAll(recarga, envio);
         mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle("nada se reenvía solo");
-        cut.Find(".composer-correo textarea").GetAttribute("value").Should().Be("Recibido, gracias.");
+        Campo(cut, "_textoRespuesta").Should().Be("Recibido, gracias.");
     }
 
     /// <summary>El rechazo por una conversación cambiada conserva también los adjuntos y la sugerencia de Vega: salen con el segundo clic.</summary>

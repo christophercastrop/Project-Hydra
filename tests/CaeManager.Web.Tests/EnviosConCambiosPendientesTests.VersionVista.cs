@@ -1,6 +1,8 @@
 using CaeManager.Application.Comunicaciones.Commands.ResolverRespuestaSugerida;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -26,7 +28,8 @@ public partial class EnviosConCambiosPendientesTests
         var antes = await VersionAsync();
 
         var resultado = await EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(
-            new ResolverRespuestaSugeridaCommand(deVega.Id, AccionRespuestaSugerida.Confirmar), circuito, Cartera);
+            new ResolverRespuestaSugeridaCommand(deVega.Id, AccionRespuestaSugerida.Confirmar), circuito, Cartera,
+            ademas: s => s.AddSingleton<IRespuestaSugeridaRepository>(new RespuestaSugeridaRepository(circuito)));
 
         resultado.EsExitoso.Should().BeTrue();
         (await VersionAsync()).Should().Be(antes);

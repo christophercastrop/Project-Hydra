@@ -83,7 +83,7 @@ public partial class ComunicacionesGen2Tests
         { "VincularConversacionAsync", [Guid.NewGuid()] },
         { "AplicarMacro", [Guid.NewGuid().ToString()] },
         { "AsignarClienteTriageAsync", [] },
-        { "EnviarAsync", [] },
+        { "EnviarAsync", [Guid.NewGuid()] },
         { "EnviarFallbackCorreoAsync", [] },
     };
 
