@@ -22,6 +22,8 @@ public class RecordatorioPropuestoTests : BunitContext
 {
     private readonly MediatorDeRecordatorio _mediator = new();
     private readonly Guid _conversacionId = Guid.NewGuid();
+    private readonly Guid _versionPintada = Guid.NewGuid();
+    private int _relecturasPedidas;
     private ToastService Toasts => Services.GetRequiredService<ToastService>();
 
     public RecordatorioPropuestoTests()
@@ -37,13 +39,21 @@ public class RecordatorioPropuestoTests : BunitContext
             .Add(c => c.ConversacionId, _conversacionId)
             .Add(c => c.Asunto, "Documentación de octubre")
             .Add(c => c.Estado, EstadoConversacion.EsperandoRespuestaExterna)
+            .Add(c => c.Version, _versionPintada)
+            .Add(c => c.OnConversacionDesfasada, () => { _relecturasPedidas++; _alPedirRelectura?.Invoke(); })
             .Add(c => c.OnEnviado, () => alEnviar?.Invoke()));
+
+    private Action? _alPedirRelectura;
+
+    /// <summary>La página ha vuelto a leer el hilo y pinta la versión de la que habla la propuesta de ahora.</summary>
+    private void VerVersionActual(IRenderedComponent<RecordatorioPropuesto> componente) =>
+        componente.Render(p => p.Add(c => c.Version, _mediator.Propuesta!.VersionConversacion));
 
     private RecordatorioPropuestoDto Proponer()
     {
         _mediator.Propuesta = new RecordatorioPropuestoDto(
             Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
-            Guid.NewGuid(), "cae@mnorte.example");
+            _versionPintada, "cae@mnorte.example");
         return _mediator.Propuesta;
     }
 
@@ -176,6 +186,8 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.Find(".rejilla-datos").TextContent.Should().Contain("otro@mnorte.example").And.NotContain("cae@mnorte.example");
         componente.Markup.Should().Contain("La conversación ha cambiado y el mensaje no ha salido.");
         Borrador(componente).Should().Be("Texto mío");
+        ExigeActualizar(componente);
+        VerVersionActual(componente);
         ExigeConfirmar(componente, "Ahora el recordatorio saldrá para otro@mnorte.example.");
 
         _mediator.ResultadoAprobar = Result.Exito();
@@ -202,6 +214,9 @@ public class RecordatorioPropuestoTests : BunitContext
 
         componente.Markup.Should().Contain("La conversación ha cambiado y el mensaje no ha salido.");
         Borrador(componente).Should().Be("Texto mío");
+        ExigeActualizar(componente);
+        _relecturasPedidas.Should().Be(1, "se pide a la página el mensaje que ha cambiado la conversación");
+        VerVersionActual(componente);
         ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
 
         ConfirmarDestinatario(componente);
@@ -222,7 +237,7 @@ public class RecordatorioPropuestoTests : BunitContext
 
         _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "otro@mnorte.example" };
         // El correo entró con retraso: ni el estado ni la fecha del último mensaje cambian, solo la versión.
-        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
+        VerVersionActual(componente);
 
         Borrador(componente).Should().Be("Texto mío");
         ExigeConfirmar(componente, "Ahora el recordatorio saldrá para otro@mnorte.example.");
@@ -238,11 +253,11 @@ public class RecordatorioPropuestoTests : BunitContext
         var componente = Renderizar();
         Revisar(componente);
         _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "segundo@mnorte.example" };
-        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
+        VerVersionActual(componente);
         var botonDelSegundo = BotonDeConfirmar(componente);
         var clicEnCamino = botonDelSegundo.OnClick;
         _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "tercero@mnorte.example" };
-        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
+        VerVersionActual(componente);
 
         await componente.InvokeAsync(() => clicEnCamino.InvokeAsync());
 
@@ -261,7 +276,7 @@ public class RecordatorioPropuestoTests : BunitContext
         var clicEnCamino = componente.FindComponents<Boton>().Single(b => b.Markup.Contains("Revisar")).Instance.OnClick;
         Revisar(componente);
         _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "otro@mnorte.example" };
-        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
+        VerVersionActual(componente);
 
         await componente.InvokeAsync(() => clicEnCamino.InvokeAsync());
 
@@ -278,7 +293,7 @@ public class RecordatorioPropuestoTests : BunitContext
         var porDefecto = Borrador(componente);
         componente.Find("textarea").Input("Texto mío");
         _mediator.Propuesta = primera with { PropuestaId = Guid.NewGuid(), VersionConversacion = Guid.NewGuid() };
-        componente.Render(p => p.Add(c => c.Version, Guid.NewGuid()));
+        VerVersionActual(componente);
         Borrador(componente).Should().Be("Texto mío", "control: con el drawer abierto se conserva");
 
         await componente.InvokeAsync(() => componente.FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
@@ -300,15 +315,68 @@ public class RecordatorioPropuestoTests : BunitContext
         _mediator.Propuesta = null;
         componente.Render(p => p.Add(c => c.Version, version));
         Borrador(componente).Should().Be("Texto mío");
+        ExigeActualizar(componente);
+        Actualizar(componente);
+        componente.Markup.Should().Contain("El recordatorio ya no está propuesto");
+        Borrador(componente).Should().Be("Texto mío", "aún se está enviando en la otra sesión");
 
         _mediator.Propuesta = vista with { VersionConversacion = version };
-        componente.Render(p => p.Add(c => c.Version, version));
+        Actualizar(componente);
         ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
         ConfirmarDestinatario(componente);
         Pulsar(componente, "Aprobar y enviar");
 
         _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle()
             .Which.Should().Match<AprobarRecordatorioConversacionCommand>(c => c.CuerpoHtml == "Texto mío" && c.VersionVista == version);
+    }
+
+    /// <summary>La conversación cambió entre que la página la leyó y se preguntó por la propuesta: el mensaje nuevo no se ha visto.</summary>
+    [Fact]
+    public void Con_la_propuesta_de_una_version_sin_pintar_no_se_aprueba_hasta_ver_la_conversacion()
+    {
+        var actual = Proponer() with { VersionConversacion = Guid.NewGuid() };
+        _mediator.Propuesta = actual;
+        var componente = Renderizar();
+
+        Revisar(componente);
+
+        ExigeActualizar(componente);
+        _relecturasPedidas.Should().Be(1);
+        _alPedirRelectura = () => VerVersionActual(componente);
+        Actualizar(componente);
+        ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
+        ConfirmarDestinatario(componente);
+        Pulsar(componente, "Aprobar y enviar");
+
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle().Which.VersionVista.Should().Be(actual.VersionConversacion);
+    }
+
+    /// <summary>Con el drawer cerrado, otra sesión lo reserva y su envío falla: la propuesta vuelve sin que la conversación cambie otra vez.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_la_propuesta_deja_de_constar_con_el_drawer_cerrado_Revisar_vuelve_a_preguntar(bool vuelve)
+    {
+        var vista = Proponer();
+        var componente = Renderizar();
+        var version = Guid.NewGuid();
+        _mediator.Propuesta = null;
+        componente.Render(p => p.Add(c => c.Version, version));
+        componente.FindAll(".recordatorio-propuesto").Should().NotBeEmpty();
+        if (vuelve) _mediator.Propuesta = vista with { VersionConversacion = version };
+
+        Revisar(componente);
+
+        if (vuelve)
+        {
+            Pulsar(componente, "Aprobar y enviar");
+            _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Should().ContainSingle().Which.VersionVista.Should().Be(version);
+            return;
+        }
+
+        componente.FindAll(".recordatorio-propuesto").Should().BeEmpty();
+        componente.FindAll(".drawer-pie").Should().BeEmpty();
+        Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "El recordatorio ya no está propuesto: la conversación ha cambiado.");
     }
 
     /// <summary>La espera terminó y empezó otra: el texto se escribió para la anterior y no sale sin que se confirme.</summary>
@@ -325,6 +393,7 @@ public class RecordatorioPropuestoTests : BunitContext
 
         Pulsar(componente, "Aprobar y enviar");
 
+        VerVersionActual(componente);
         ExigeConfirmar(componente, "Ahora el recordatorio saldrá para cae@mnorte.example.");
         Borrador(componente).Should().Be("Texto mío");
         componente.FindComponent<DrawerFormulario>().Instance.HayCambios().Should().BeTrue("lo escrito no pasa a ser el texto de partida");
@@ -361,6 +430,19 @@ public class RecordatorioPropuestoTests : BunitContext
         aprobar.HasAttribute("disabled").Should().BeTrue("el segundo clic de un doble clic no aprueba lo que nadie ha visto");
         aprobar.GetAttribute("title").Should().Be("Confirma el destinatario antes de aprobar.");
     }
+
+    /// <summary>La propuesta es de una versión que la página no enseña: ni se aprueba ni se confirma todavía.</summary>
+    private static void ExigeActualizar(IRenderedComponent<RecordatorioPropuesto> componente)
+    {
+        componente.Find(".recordatorio-propuesto-cambio").TextContent.Should().Contain("La conversación ha cambiado desde que la abriste.")
+            .And.NotContain("Confirmar destinatario");
+        var aprobar = componente.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Aprobar y enviar");
+        aprobar.HasAttribute("disabled").Should().BeTrue("aprobaría sobre mensajes que nadie ha visto");
+        aprobar.GetAttribute("title").Should().Be("Actualiza la conversación antes de aprobar.");
+    }
+
+    private static void Actualizar(IRenderedComponent<RecordatorioPropuesto> componente) =>
+        componente.FindAll(".recordatorio-propuesto-cambio button").Single(b => b.TextContent.Trim() == "Actualizar conversación").Click();
 
     private static Boton BotonDeConfirmar(IRenderedComponent<RecordatorioPropuesto> componente) =>
         componente.FindComponents<Boton>().Single(b => b.Markup.Contains("Confirmar destinatario")).Instance;

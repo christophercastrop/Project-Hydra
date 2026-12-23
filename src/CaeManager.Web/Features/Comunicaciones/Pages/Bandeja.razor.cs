@@ -535,6 +535,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     /// <summary>
+    /// El recordatorio propuesto es de una versión de la conversación que el hilo no enseña: se vuelve a leer sin desmontar lo que se esté
+    /// escribiendo. Con otra apertura, nada.
+    /// </summary>
+    private EventCallback RelecturaDeEstaApertura()
+    {
+        var apertura = _aperturaVigente;
+        return EventCallback.Factory.Create(this, () => apertura == _aperturaVigente ? RevisarHiloAbiertoAsync(pedidoPorLaPersona: true) : Task.CompletedTask);
+    }
+
+    /// <summary>
     /// Aprobar un recordatorio propuesto: recarga el hilo (si sigue la misma apertura) y la lista, porque la conversación deja de tener una
     /// propuesta pendiente y la vista «Propuestas» y su cifra salen de esa misma definición (L-16). Mismo criterio que el resto de
     /// acciones sobre el hilo: con otra apertura, solo la lista.
