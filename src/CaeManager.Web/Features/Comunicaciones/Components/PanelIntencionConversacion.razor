@@ -27,10 +27,14 @@
     [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
     private IntencionConversacionDto? _intencion;
+    private Guid? _conversacionCargada;
     private bool _guardando;
     private string? _error;
     protected override async Task OnParametersSetAsync()
     {
+        // El aviso a la página llega como parámetro nuevo en cada pintado de ella: solo se lee al cambiar de Conversación.
+        if (_conversacionCargada == ConversacionId) return;
+        _conversacionCargada = ConversacionId;
         try { _intencion = await Mediator.Send(new ObtenerIntencionConversacionQuery(ConversacionId)); }
         catch (Exception ex)
         {

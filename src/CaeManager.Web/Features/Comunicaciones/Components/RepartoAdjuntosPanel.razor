@@ -226,10 +226,13 @@ else if (_errorCarga is not null)
     /// <summary>Una vez por rechazo, y antes de cualquier relectura. Devuelve si la página ha cerrado la Conversación por él.</summary>
     private async Task<bool> AvisarDelRechazoAsync(Guid conversacionId)
     {
-        if (_rechazo is not { } rechazo) return false;
+        // Una tanda puede haber avisado ya dentro de la misma acción: su respuesta vale también para quien pregunta después.
+        if (_rechazo is not { } rechazo) return _cerradaPorRechazo;
         _rechazo = null;
-        return await PerdidaDeAcceso.AvisarAsync(_alRechazar, conversacionId, rechazo);
+        return _cerradaPorRechazo = await PerdidaDeAcceso.AvisarAsync(_alRechazar, conversacionId, rechazo);
     }
+
+    private bool _cerradaPorRechazo;
 
     private PanelRevisionAdjunto? _panelRevision;
     private DividirAdjuntoPdfModal? _division;
@@ -1097,6 +1100,7 @@ else if (_errorCarga is not null)
         var conversacionId = ConversacionId;
         _ocupado = true;
         _rechazo = null;
+        _cerradaPorRechazo = false;
         _alRechazar = OnAccesoRechazado;
         _filaSinAsignar = false;
         string? aviso;

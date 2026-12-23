@@ -343,4 +343,18 @@ public partial class ComunicacionesGen2Tests
         navegacion.Uri.Should().Be(url);
         mediador.Enviados.Should().HaveCount(enviadas);
     }
+
+    [Fact]
+    public async Task Volver_a_pintar_la_pagina_no_relee_lo_que_ensenan_los_componentes_del_hilo()
+    {
+        var (escenario, _, _) = HiloAbierto();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        var enviadas = mediador.Enviados.Count;
+
+        cut.Render();
+        cut.Render();
+
+        mediador.Enviados.Should().HaveCount(enviadas);
+    }
 }
