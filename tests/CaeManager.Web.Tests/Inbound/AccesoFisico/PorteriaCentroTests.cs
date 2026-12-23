@@ -994,7 +994,12 @@ public class PorteriaCentroTests : BunitContext
 
         cut.Render(p => p.Add(c => c.CentroId, CentroId));
         Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle("con el mismo Centro no se recarga");
+        // Con otro código escrito el veredicto está retirado, no perdido: el mismo Centro no vacía el campo ni lo comprobado.
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty();
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be("TALVEG-QR-PRUEBA-0002");
+        cut.Find("[data-pieza=porteria-codigo]").Input(string.Empty);
         cut.FindAll("[data-pieza=porteria-resultado]").Should().ContainSingle();
+        cut.Find("[data-pieza=porteria-codigo]").Input("TALVEG-QR-PRUEBA-0002");
 
         cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur").And.NotContain("Planta Zaragoza Norte"), Plazo);
