@@ -14,7 +14,14 @@ namespace CaeManager.Infrastructure.Integraciones;
 internal static class EventosWebhookEnProceso
 {
     /// <summary>
-    /// Recupera los eventos estancados de un proveedor. El que falla no impide recuperar los demás ni ingerir la cola: se
+    /// Estancados de un Tenant propietario que se intentan recuperar en cada ciclo. Cada uno puede tardar en fallar, y hasta
+    /// que terminan no se ingiere la cola de ese Tenant ni se pasa al siguiente. Los que no entran van en los ciclos siguientes.
+    /// </summary>
+    internal const int MaximoRecuperacionesPorCiclo = 10;
+
+    /// <summary>
+    /// Recupera los eventos estancados de un proveedor, como mucho <see cref="MaximoRecuperacionesPorCiclo"/> y empezando por
+    /// los más antiguos: aplazar uno lo manda al final. El que falla no impide recuperar los demás ni ingerir la cola: se
     /// registra y se aplaza (<see cref="IEventoWebhookRepository.AplazarRecuperacionAsync"/>). Se reintenta cada
     /// <paramref name="umbral"/>, sin tope y sin gastar intentos: darlo por perdido sin haberlo ingerido perdería el mensaje.
     /// </summary>
@@ -27,7 +34,7 @@ internal static class EventosWebhookEnProceso
         IReadOnlyList<Guid> candidatos;
         using (var ambito = ambitoFactory.CreateScope())
             candidatos = await ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>()
-                .ObtenerIdsEstancadosAsync(proveedor, umbral, stoppingToken);
+                .ObtenerIdsEstancadosAsync(proveedor, umbral, MaximoRecuperacionesPorCiclo, stoppingToken);
 
         var fallidos = 0;
         foreach (var eventoId in candidatos)

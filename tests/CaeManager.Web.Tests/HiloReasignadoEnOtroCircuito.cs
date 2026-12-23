@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
@@ -131,8 +132,15 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
     protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant) => CrearContexto(tenant, [], []);
 
     /// <summary>Con interceptores propios de la prueba delante y detrás de los del guardado.</summary>
-    protected CaeManagerDbContext CrearContexto(TenantActualAmbiental tenant, IInterceptor[] delante, IInterceptor[] detras) => new(
-        new DbContextOptionsBuilder<CaeManagerDbContext>().UseSqlite(_conexion)
+    protected CaeManagerDbContext CrearContexto(
+        TenantActualAmbiental tenant, IInterceptor[] delante, IInterceptor[] detras,
+        Func<ExecutionStrategyDependencies, IExecutionStrategy>? estrategia = null) => new(
+        new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseSqlite(_conexion, sqlite =>
+            {
+                if (estrategia is not null)
+                    sqlite.ExecutionStrategy(estrategia);
+            })
             .AddInterceptors(
                 [.. delante, new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor(), new SoloLecturaSinServidor(), .. detras])
             .Options,

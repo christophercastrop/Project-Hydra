@@ -31,11 +31,12 @@ public interface IEventoWebhookRepository
 
     /// <summary>
     /// Los Ids de los eventos del proveedor indicado que llevan más de <paramref name="umbral"/>
-    /// en <see cref="EstadoEventoWebhook.Procesando"/> — candidatos a <see cref="RecuperarEstancadoAsync"/>. Se leen sin
+    /// en <see cref="EstadoEventoWebhook.Procesando"/>, como mucho <paramref name="maximo"/> y primero los de
+    /// <see cref="EventoWebhook.IniciadoEnUtc"/> más antiguo — candidatos a <see cref="RecuperarEstancadoAsync"/>. Se leen sin
     /// bloqueo: sirven para localizarlos, no para decidir, porque otro proceso puede estar renovando su reclamo.
     /// </summary>
     Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
-        ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default);
+        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Recupera un evento estancado (<see cref="EventoWebhook.RecuperarSiEstancado"/>): con la fila bloqueada comprueba que
@@ -66,6 +67,9 @@ public interface IEventoWebhookRepository
     /// <see cref="EstadoEventoWebhook.Procesando"/> por el mismo reclamo, igual que <see cref="RenovarReclamoAsync"/>: si la
     /// ingesta llegó a confirmarse o el evento ya es de otro, devuelve null y no escribe nada. Exige un contexto sin cambios
     /// pendientes, así que no puede guardar lo que la ingesta dejó a medias en el suyo.
+    ///
+    /// Tampoco escribe si un fallo transitorio obliga a repetirla y <see cref="EventoWebhook.IniciadoEnUtc"/> ya no es el que
+    /// leyó la primera vez: pudo confirmarse sin que llegara la respuesta, y otro haberlo reclamado con los mismos intentos.
     /// </summary>
     Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default);
 

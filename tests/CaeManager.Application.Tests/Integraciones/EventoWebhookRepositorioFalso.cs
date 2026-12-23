@@ -13,7 +13,7 @@ public sealed class EventoWebhookRepositorioFalso : IEventoWebhookRepository
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
-        ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default) =>
+        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<EventoWebhook?> RecuperarEstancadoAsync(

@@ -178,7 +178,9 @@ public class IngestaWebhookHostedService(
                     // Apagado normal: se devuelve a Pendiente de inmediato en vez de dejarlo en "Procesando" hasta que
                     // RecuperarEstancadosAsync lo note. En otro contexto: guardar este confirmaría la ingesta a medias, y al
                     // retomarla el mensaje ya estaría y no saldrían ni sus adjuntos ni su acuse. También si lo que sale no es una
-                    // cancelación: el apagado puede cortar una conexión, y eso no debe gastar un intento.
+                    // cancelación: el apagado puede cortar una conexión, y eso no debe gastar un intento. También se descarta
+                    // una renovación de la credencial de Microsoft 365 aún sin guardar: el siguiente intento vuelve a canjear
+                    // el token anterior.
                     if (ex is not OperationCanceledException)
                         logger.LogError(
                             "La ingesta del evento de webhook {EventoId} del Tenant propietario {TenantId} falló durante el apagado; vuelve a la cola. {Diagnostico}",

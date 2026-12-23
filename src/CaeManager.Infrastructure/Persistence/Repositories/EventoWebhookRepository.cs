@@ -79,15 +79,27 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
             return true;
         }, cancellationToken);
 
-    public Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
-        CambiarEnProcesoConLaFilaBloqueadaAsync(id, evento =>
+    public Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default)
+    {
+        // Fuera de lo que se reintenta. Si la devolución se confirmó pero se perdió la respuesta, la estrategia de ejecución la
+        // repite, y otra réplica pudo reclamar el evento entre medias con los mismos intentos: solo la marca de inicio los
+        // distingue. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde otro solo lo saca
+        // sumando un intento, y su repetición encontraría la marca que ella misma guardó; recuperar decide por el plazo.
+        DateTime? inicioDelReclamo = null;
+
+        return CambiarEnProcesoConLaFilaBloqueadaAsync(id, evento =>
         {
             if (evento.Intentos != intentosAlReclamar)
+                return Task.FromResult(false);
+
+            inicioDelReclamo ??= evento.IniciadoEnUtc;
+            if (evento.IniciadoEnUtc != inicioDelReclamo)
                 return Task.FromResult(false);
 
             evento.DevolverAPendienteTrasCancelacion();
             return Task.FromResult(true);
         }, cancellationToken);
+    }
 
     /// <summary>
     /// Bloquea la fila de un evento en Procesando, deja que <paramref name="cambiar"/> decida sobre lo que hay guardado y, si
@@ -131,7 +143,7 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     }
 
     public async Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
-        ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default)
+        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, CancellationToken cancellationToken = default)
     {
         var limite = DateTime.UtcNow - umbral;
         return await (from evento in dbContext.EventosWebhook
@@ -139,7 +151,9 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
                       where evento.Estado == EstadoEventoWebhook.Procesando
                             && evento.IniciadoEnUtc != null && evento.IniciadoEnUtc < limite
                             && conexion.Proveedor == proveedor
+                      orderby evento.IniciadoEnUtc, evento.Id
                       select evento.Id)
+            .Take(maximo)
             .ToListAsync(cancellationToken);
     }
 

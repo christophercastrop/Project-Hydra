@@ -18,6 +18,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -52,6 +53,10 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     private int _avisosDeWhatsApp;
     private Func<Task> _alGuardarLoIngerido = () => Task.CompletedTask;
     private Action<DbCommand> _antesDeBloquearElEvento = _ => { };
+    private bool _noSePuedeAplazar;
+
+    /// <summary>El segundo Tenant propietario del ciclo, en las pruebas que lo necesitan.</summary>
+    private Guid? _otroTenant;
 
     private DosCorreos Graph => (DosCorreos)(object)_graph;
 
@@ -547,6 +552,107 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     }
 
     /// <summary>
+    /// En dos Tenants propietarios hay más estancados que fallan de los que caben en un ciclo. Aun así los dos ingieren su cola
+    /// en ese ciclo, también si ni aplazarlos se puede, y en el siguiente se intentan los que se quedaron fuera.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Los_estancados_que_fallan_tienen_un_tope_por_ciclo_y_no_frenan_la_cola_de_ningun_Tenant(bool deWhatsApp, bool noSePuedeAplazar)
+    {
+        const int Tope = EventosWebhookEnProceso.MaximoRecuperacionesPorCiclo;
+        if (deWhatsApp)
+            await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        else
+            await SembrarBuzonAsync();
+        var conexionDelOtro = await SembrarOtroTenantAsync(deWhatsApp);
+        var estancados = await SembrarEstancadosAsync(_tenant, _conexionDelHiloId, Tope + 2);
+        var delOtro = await SembrarEstancadosAsync(_otroTenant!.Value, conexionDelOtro, Tope + 1);
+        _alGuardarLoIngerido = () => _guardados[^1] == EstadoEventoWebhook.Pendiente
+            ? throw new DbUpdateException("No se puede guardar.")
+            : Task.CompletedTask;
+        _noSePuedeAplazar = noSePuedeAplazar;
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        RecuperacionesFallidas().Should().Equal([.. estancados.Take(Tope), .. delOtro.Take(Tope)], "los más antiguos de cada uno");
+        _errores.Should().HaveCount(2 * Tope * (noSePuedeAplazar ? 2 : 1), "control: también falla el aplazamiento, o no");
+        foreach (var (tenant, suyos) in new[] { (_tenant, estancados), (_otroTenant.Value, delOtro) })
+        {
+            await using var lectura = CrearContexto(tenant);
+            (await lectura.EventosWebhook.SingleAsync(e => !suyos.Contains(e.Id))).Estado
+                .Should().Be(EstadoEventoWebhook.Completado, "su cola avanza en el mismo ciclo");
+            (await lectura.EventosWebhook.Where(e => suyos.Contains(e.Id)).ToListAsync())
+                .Should().OnlyContain(e => e.Estado == EstadoEventoWebhook.Procesando && e.Intentos == 0);
+        }
+
+        if (noSePuedeAplazar)
+            return;
+
+        _errores.Clear();
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        RecuperacionesFallidas().Should().Equal([.. estancados.Skip(Tope), .. delOtro.Skip(Tope)], "los que quedaron fuera");
+
+        IEnumerable<Guid> RecuperacionesFallidas() => _errores
+            .Where(e => e.StartsWith("No se pudo recuperar", StringComparison.Ordinal))
+            .Select(e => estancados.Concat(delOtro).Single(id => e.Contains(id.ToString(), StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// La devolución se confirma, se pierde la respuesta y otra réplica reclama el evento antes de que se repita. Devolver no
+    /// suma intentos, así que los dos reclamos tienen los mismos: el nuevo no se toca. En SQLite, con la estrategia de ejecución
+    /// de la prueba; con la de PostgreSQL, en <c>EventoWebhookRepositoryReclamoTests</c>.
+    /// </summary>
+    [Fact]
+    public async Task Una_devolucion_que_se_repite_tras_perder_la_confirmacion_no_quita_el_reclamo_a_otra_replica()
+    {
+        await SembrarBuzonAsync();
+        await DarPorEstancadosAsync();
+        EventoWebhook? deOtra = null;
+        var confirmacion = new SePierdeLaPrimeraConfirmacion(async () =>
+        {
+            await using var otra = CrearContexto(new() { TenantId = _tenant }, [new SinBloqueoDeFila(_ => { })], []);
+            deOtra = await new EventoWebhookRepository(otra).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365);
+        });
+
+        await using (var contexto = ContextoQueReintenta(confirmacion))
+        {
+            var id = (await contexto.EventosWebhook.AsNoTracking().SingleAsync()).Id;
+            (await new EventoWebhookRepository(contexto).DevolverAPendienteAsync(id, intentosAlReclamar: 0)).Should().BeNull();
+        }
+
+        confirmacion.Confirmadas.Should().Be(2, "control: se repite");
+        deOtra.Should().NotBeNull("control: la devolución llegó a confirmarse");
+        await using var lectura = CrearContexto(_tenant);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        (evento.Estado, evento.Intentos, evento.IniciadoEnUtc).Should().Be((EstadoEventoWebhook.Procesando, 0, deOtra!.IniciadoEnUtc));
+    }
+
+    /// <summary>Renovar cambia la marca de inicio: al repetirse encuentra la que ella misma guardó, y el reclamo sigue siendo suyo.</summary>
+    [Fact]
+    public async Task Una_renovacion_que_se_repite_tras_perder_la_confirmacion_conserva_su_reclamo()
+    {
+        await SembrarBuzonAsync();
+        await DarPorEstancadosAsync();
+        var confirmacion = new SePierdeLaPrimeraConfirmacion(() => Task.CompletedTask);
+
+        await using (var contexto = ContextoQueReintenta(confirmacion))
+        {
+            var id = (await contexto.EventosWebhook.AsNoTracking().SingleAsync()).Id;
+            (await new EventoWebhookRepository(contexto).RenovarReclamoAsync(id, intentosAlReclamar: 0)).Should().NotBeNull();
+        }
+
+        confirmacion.Confirmadas.Should().Be(2, "control: se repite");
+        await using var lectura = CrearContexto(_tenant);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        (evento.Estado, evento.Intentos).Should().Be((EstadoEventoWebhook.Procesando, 0));
+        evento.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-10), "antes llevaba una hora");
+    }
+
+    /// <summary>
     /// Con el apagado ya pedido se corta una conexión y lo que sale no es una cancelación. La ingesta lo anota como un fallo del
     /// evento o, si ni eso puede, deja salir la excepción: en los dos casos vuelve a la cola sin gastar un intento. En correo no
     /// se guardó nada y se borra lo subido; en WhatsApp pudo haber un guardado previo y se conserva.
@@ -759,6 +865,53 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         return otro.Id;
     }
 
+    /// <summary>Otro Tenant propietario, con su conexión y un evento pendiente. Devuelve el Id de la conexión.</summary>
+    private async Task<Guid> SembrarOtroTenantAsync(bool deWhatsApp)
+    {
+        _otroTenant = Guid.NewGuid();
+        await using var siembra = CrearContexto(_otroTenant.Value);
+        var conexion = deWhatsApp
+            ? new ConexionIntegracion("+34600000002", "Otra línea", proveedor: ProveedorIntegracion.WhatsApp)
+            : new ConexionIntegracion("otro@ejemplo.es", "Otro buzón");
+        if (deWhatsApp)
+        {
+            siembra.Add(new LineaWhatsApp(
+                conexion.Id, "444555666", "waba-2", "+34600000002", "token", ModoAsignacionLinea.GestorFijo, Guid.NewGuid(), null));
+        }
+        else
+        {
+            conexion.FijarIdentidadBuzon("identidad-otro");
+            conexion.MarcarIdentidadVerificada(DateTime.UtcNow);
+            siembra.Add(new CredencialIntegracion(conexion.Id, "refresco-inicial"));
+        }
+
+        siembra.AddRange(conexion, new EventoWebhook(conexion.Id, "{}"));
+        await siembra.SaveChangesAsync();
+        return conexion.Id;
+    }
+
+    /// <summary>Eventos reclamados hace más de una hora, cada uno un minuto después que el anterior. Devuelve sus Ids en ese orden.</summary>
+    private async Task<List<Guid>> SembrarEstancadosAsync(Guid tenant, Guid conexionId, int cuantos)
+    {
+        await using var siembra = CrearContexto(tenant);
+        var primero = DateTime.UtcNow.AddHours(-2);
+        var ids = new List<Guid>();
+        for (var i = 0; i < cuantos; i++)
+        {
+            var evento = new EventoWebhook(conexionId, "{}");
+            evento.MarcarEnProceso();
+            siembra.Add(evento).Property(e => e.IniciadoEnUtc).CurrentValue = primero.AddMinutes(i);
+            ids.Add(evento.Id);
+        }
+
+        await siembra.SaveChangesAsync();
+        return ids;
+    }
+
+    /// <summary>Con una estrategia de ejecución que reintenta, como la de PostgreSQL en producción.</summary>
+    private CaeManagerDbContext ContextoQueReintenta(SePierdeLaPrimeraConfirmacion confirmacion) => CrearContexto(
+        new() { TenantId = _tenant }, [confirmacion, new SinBloqueoDeFila(_ => { })], [], dependencias => new ReintentaSiCaduca(dependencias));
+
     /// <summary>Todos los eventos, reclamados hace una hora.</summary>
     private async Task DarPorEstancadosAsync()
     {
@@ -807,12 +960,16 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     /// <summary>Un contexto por ámbito, con el Tenant que fija el servicio: sin él, no vería ni la conexión ni el evento.</summary>
     private ServiceProvider Servicios()
     {
-        var tenant = new Tenant("Tenant propietario de prueba");
-        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(tenant, _tenant);
+        var tenants = new List<Tenant>();
+        foreach (var id in _otroTenant is { } otro ? new[] { _tenant, otro } : [_tenant])
+        {
+            tenants.Add(new Tenant("Tenant propietario de prueba"));
+            typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(tenants[^1], id);
+        }
 
         return new ServiceCollection()
             .AddSingleton(SondeoConRetrocesoTests.Doble<ITenantsQueryContext>.Crear(metodo => metodo.Name == $"get_{nameof(ITenantsQueryContext.Tenants)}"
-                ? new SondeoConRetrocesoTests.ConsultaAsincrona<Tenant>(new[] { tenant }.AsQueryable())
+                ? new SondeoConRetrocesoTests.ConsultaAsincrona<Tenant>(tenants.AsQueryable())
                 : null))
             .AddSingleton<IRegistroAutomatizacionesService>(_automatizaciones)
             .AddSingleton<IFileStorageService>(_almacen)
@@ -823,7 +980,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             }))
             .AddScoped<ITenantActual>(_ => new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual })
             .AddScoped(_ => CrearContexto(
-                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync), new SinBloqueoDeFila(_antesDeBloquearElEvento)], []))
+                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync), new SinBloqueoDeFila(_antesDeBloquearElEvento), new AlAplazar(() => _noSePuedeAplazar)], []))
             .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>())
             .AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(
                 sp => sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync)
@@ -872,6 +1029,37 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             command.CommandText = sinReclamo.Replace("FOR UPDATE OF eventos", string.Empty, StringComparison.Ordinal);
             return ValueTask.FromResult(result);
         }
+    }
+
+    /// <summary>Aplazar es la única orden del servicio que escribe en la cola sin pasar por un guardado.</summary>
+    private sealed class AlAplazar(Func<bool> falla) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            falla() && command.CommandText.StartsWith("UPDATE \"EventosWebhook\"", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("No se puede aplazar.")
+                : ValueTask.FromResult(result);
+    }
+
+    /// <summary>La primera transacción se confirma, pasa algo y su respuesta no llega.</summary>
+    private sealed class SePierdeLaPrimeraConfirmacion(Func<Task> alConfirmar) : DbTransactionInterceptor
+    {
+        public int Confirmadas { get; private set; }
+
+        public override async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (++Confirmadas > 1)
+                return;
+            await alConfirmar();
+            throw new TimeoutException("Se perdió la confirmación.");
+        }
+    }
+
+    private sealed class ReintentaSiCaduca(ExecutionStrategyDependencies dependencias)
+        : ExecutionStrategy(dependencias, maxRetryCount: 2, maxRetryDelay: TimeSpan.FromMilliseconds(1))
+    {
+        protected override bool ShouldRetryOn(Exception exception) => exception is TimeoutException;
     }
 
     private sealed class Registro<T>(Action<LogLevel, string> anotar) : ILogger<T>
