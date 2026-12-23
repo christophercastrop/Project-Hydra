@@ -201,15 +201,15 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     [Fact]
     public void Pulsar_Subir_no_abre_ademas_el_detalle()
     {
-        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia)
-            with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
+        var pendiente = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia);
+        var fila = pendiente with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
         var cut = Pantalla(fila);
 
         // La fila no lleva manejador de Blazor: el clic de fila lo pone atajos-lista.js, que ignora los botones.
         cut.Find("tbody tr").Attributes.Should().NotContain(a => a.Name.StartsWith("blazor:onclick"));
         cut.Find("tbody .req-accion button").Click();
 
-        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}/subir");
         cut.FindAll("[role=dialog]").Should().BeEmpty("Subir navega a la subida; no abre el detalle");
     }
 
@@ -222,7 +222,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
         var seccion = cut.Find("[role=dialog] .seccion-lectura");
         seccion.QuerySelectorAll(".estado-fila").Should().ContainSingle();
-        seccion.TextContent.Should().Contain("Validado").And.Contain("Próximo · hasta 04/03/2027")
+        seccion.TextContent.Should().Contain("Validado").And.Contain("Próximo · el documento vence el 04/03/2027")
             .And.Contain(Cliente).And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
     }
 
