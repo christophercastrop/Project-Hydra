@@ -37,8 +37,8 @@ public class EscrituraConVisibilidadTests
         _conversaciones.AlLeerAncla = _ => _pasos.Add(Comprobar);
     }
 
-    private EscrituraConVisibilidad Pieza(IAlcanceDatosService? alcance = null) => new(
-        _transaccion, new Bloqueo(this),
+    private EscrituraConVisibilidad Pieza(IAlcanceDatosService? alcance = null, ITransaccionDeComando? transaccion = null) => new(
+        transaccion ?? _transaccion, new Bloqueo(this),
         MemoriasDePrueba.Crear(new Invalidador(() => _pasos.Add(Descartar)), cierraPorSoloInbound: () => _cierraPorSoloInbound()),
         alcance ?? new AlcanceDatosServiceFalso(), _conversaciones, _descarte);
 
@@ -57,6 +57,17 @@ public class EscrituraConVisibilidadTests
         _pasos.Distinct().Should().Equal(Retener, Descartar, Comprobar, Escribir);
         _pasos.Last().Should().Be(Descartar);
         _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    /// <summary>La otra ejecución repetiría la escritura si se pierde la respuesta del COMMIT.</summary>
+    [Fact]
+    public async Task Pide_la_ejecucion_que_recupera_una_confirmacion_perdida()
+    {
+        var transaccion = new SoloConRecuperacion();
+
+        (await EjecutarAsync(Pieza(transaccion: transaccion))).EsExitoso.Should().BeTrue();
+
+        transaccion.Ejecutadas.Should().Be(1);
     }
 
     [Fact]
@@ -177,6 +188,21 @@ public class EscrituraConVisibilidadTests
         }
 
         AmbitoEquipoBloqueado.Actual.Should().BeNull();
+    }
+
+    private sealed class SoloConRecuperacion : ITransaccionDeComando
+    {
+        public int Ejecutadas { get; private set; }
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Sin recuperación.");
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Ejecutadas++;
+            return operacion(cancellationToken);
+        }
     }
 
     private sealed class Bloqueo(EscrituraConVisibilidadTests prueba) : IBloqueoAccesoEfectivo

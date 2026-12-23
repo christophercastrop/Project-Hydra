@@ -1,3 +1,4 @@
+using System.Resources;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Application.Common;
@@ -14,8 +15,17 @@ namespace CaeManager.Application.Common;
 /// </para>
 ///
 /// <para>
-/// <b>Lo que no retiene.</b> Una caducidad por fecha, que ocurre sin que nadie escriba; el rol y los demás datos de la cuenta; la Sesión
-/// Privilegiada, que no depende de estas filas y se revalida aparte; el Producto Contratado; y la conexión de un buzón.
+/// <b>Lo que no retiene.</b> Retiene las delegaciones y las asignaciones que ya existen al llamarla. Quedan fuera:
+/// <list type="bullet">
+/// <item>una caducidad por fecha, que ocurre sin que nadie escriba;</item>
+/// <item>el rol y los demás datos de la cuenta;</item>
+/// <item>la Sesión Privilegiada, que no depende de estas filas y se revalida aparte;</item>
+/// <item>el Producto Contratado y la conexión de un buzón;</item>
+/// <item>los Centros y las Relaciones Empresariales que dan alcance a una Empresa cuando la Asignación de Operación está acotada a
+/// un Cliente empresarial;</item>
+/// <item>una delegación o asignación creada después de la llamada. Si se crea y se retira antes de que la transacción termine,
+/// esa retirada no espera.</item>
+/// </list>
 /// </para>
 /// </summary>
 public interface IBloqueoAccesoEfectivo
@@ -28,17 +38,18 @@ public interface IBloqueoAccesoEfectivo
     Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>Los mensajes salen en el idioma de quien los pide; <see cref="Error"/> se compara por su código.</summary>
 public static class BloqueoAccesoEfectivoErrores
 {
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Common.Recursos.ErroresAccesoEfectivo", typeof(BloqueoAccesoEfectivoErrores).Assembly);
+
     /// <summary>Alguien está cambiando el acceso y no ha terminado dentro del tope de espera.</summary>
-    public static readonly Error EsperaAgotada = Error.Crear(
-        "Acceso.CambioEnCurso",
-        "Alguien está cambiando ahora mismo los permisos de esta cuenta y no se ha guardado nada. Vuelve a intentarlo en unos segundos.");
+    public static Error EsperaAgotada => Error.Crear("Acceso.CambioEnCurso", Textos.GetString("CambioEnCurso")!);
 
     /// <summary>
     /// Alguien se ha incorporado al equipo del Coordinador CAE después de retener el acceso, y sin contar con él no se alcanza
     /// lo pedido. Reintentando ya queda retenido.
     /// </summary>
-    public static readonly Error CambioDeEquipo = Error.Crear(
-        "Acceso.CambioDeEquipo", "Tu equipo acaba de cambiar y no se ha guardado nada. Vuelve a intentarlo.");
+    public static Error CambioDeEquipo => Error.Crear("Acceso.CambioDeEquipo", Textos.GetString("CambioDeEquipo")!);
 }

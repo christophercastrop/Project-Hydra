@@ -36,6 +36,9 @@
   <data name="ToastErrorGuardar" xml:space="preserve">
     <value>No hem pogut desar la nota interna. Torna-ho a provar.</value>
   </data>
+  <data name="ToastNotaSinConfirmar" xml:space="preserve">
+    <value>No sabem si la nota interna s'ha desat. Torna a carregar la pàgina per comprovar-ho abans de desar-la una altra vegada.</value>
+  </data>
   <data name="AutorDesconocido" xml:space="preserve">
     <value>Membre de l'equip</value>
   </data>

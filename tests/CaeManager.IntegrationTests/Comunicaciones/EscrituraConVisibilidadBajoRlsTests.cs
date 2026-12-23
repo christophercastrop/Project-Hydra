@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
@@ -9,15 +10,18 @@ using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Operaciones;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Xunit;
 
@@ -25,9 +29,9 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 
 /// <summary>
 /// El acceso a la conversación sigue vigente cuando se confirma lo que se escribe sobre ella (<see cref="EscrituraConVisibilidad"/>),
-/// medido con «Anotar». La escritura va como <c>cae_app_runtime</c>, con los interceptores de sesión RLS, sellado y concurrencia,
-/// los reintentos de producción y el alcance real; la siembra y la retirada del acceso, por otra conexión, como propietario de la
-/// base. Que una transacción espere a la otra se comprueba en <c>pg_blocking_pids</c>, no con una pausa.
+/// medido con «Anotar». La escritura y la retirada del acceso van por dos conexiones de <c>cae_app_runtime</c>, con los interceptores
+/// de sesión RLS, sellado y concurrencia, los reintentos de producción y el alcance real. La cuenta propietaria de la base solo
+/// siembra y comprueba. Que una transacción espere a la otra se comprueba en <c>pg_blocking_pids</c>, no con una pausa.
 /// </summary>
 public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
 {
@@ -35,6 +39,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private const string PorCartera = "Asignación de Cartera";
     private const string PorOperacion = "Asignación de Operación";
     private const string PorAcuerdoEntreTenants = "Delegación entre Tenants";
+    private const string PorRevocacionEntera = "Delegación entre Tenants, con su operación y sus carteras";
     private const string PorCarteraDelEquipo = "Asignación de Cartera de su equipo";
 
     /// <summary>Muy por encima del tope de espera del bloqueo, para que lo que se cuelgue falle aquí.</summary>
@@ -43,6 +48,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly Guid _gestorDelEquipo = Guid.NewGuid();
+    private readonly Guid _quienRetira = Guid.NewGuid();
     private Guid _operador;
     private Guid _propietario;
     private Guid _clienteEmpresarial;
@@ -50,7 +56,8 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private Guid _hiloSinAncla;
     private Guid _operacion;
 
-    public static TheoryData<string> Accesos => new([PorCartera, PorOperacion, PorAcuerdoEntreTenants, PorCarteraDelEquipo]);
+    public static TheoryData<string> Accesos =>
+        new([PorCartera, PorOperacion, PorAcuerdoEntreTenants, PorRevocacionEntera, PorCarteraDelEquipo]);
 
     public async Task InitializeAsync()
     {
@@ -85,16 +92,18 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     public async Task Si_la_retirada_va_primero_no_se_encuentra_y_no_se_escribe_nada(string acceso)
     {
         var usuario = await SembrarAccesoAsync(acceso);
-        await using var retirada = CrearPropietario();
+        await using var retirada = CrearRuntimeDeRetirada(acceso);
         await using var runtime = CrearRuntime(usuario);
         var alcance = Alcance(runtime, usuario);
         (await alcance.ConversacionVisibleAsync(_clienteEmpresarial, null, null)).Should().BeTrue("control: antes de la retirada la alcanza, y queda memoizado");
 
-        await using var transaccion = await retirada.Database.BeginTransactionAsync();
-        await RetirarAsync(retirada, acceso);
+        var pausa = new PausaAntesDeTerminar();
+        var retirar = RetirarAsync(retirada, acceso, pausa);
+        await pausa.EsperarAplicadaAsync(retirar);
         var anotar = AnotarAsync(runtime, usuario, _hilo, alcance);
         await EsperarBloqueadoPorAsync(retirada, anotar);
-        await transaccion.CommitAsync();
+        pausa.Confirmar.SetResult(true);
+        await retirar.WaitAsync(Tope);
 
         (await anotar.WaitAsync(Tope)).Error.Codigo.Should().Be(NoEncontrada);
         (await NotasAsync()).Should().Be(0);
@@ -105,7 +114,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     public async Task Si_la_escritura_va_primero_la_retirada_espera_a_que_se_confirme_y_despues_se_aplica(string acceso)
     {
         var usuario = await SembrarAccesoAsync(acceso);
-        await using var retirada = CrearPropietario();
+        await using var retirada = CrearRuntimeDeRetirada(acceso);
         await using var runtime = CrearRuntime(usuario);
         var guardado = new GuardadoQueEspera(runtime);
 
@@ -132,22 +141,22 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     public async Task Si_la_retirada_no_termina_se_responde_que_se_reintente(bool conElCandadoDeCartera)
     {
         var usuario = await SembrarAccesoAsync(PorCartera);
-        await using var retirada = CrearPropietario();
+        await using var retirada = CrearRuntimeDeRetirada(PorCartera);
         await using var runtime = CrearRuntime(usuario);
+        var pausa = new PausaAntesDeTerminar();
+        var retirar = conElCandadoDeCartera
+            ? EnTransaccionAsync(retirada, () => new BloqueoCarteraUsuario(retirada).BloquearExclusivoAsync(_usuario), pausa)
+            : RetirarAsync(retirada, PorCartera, pausa);
+        await pausa.EsperarAplicadaAsync(retirar);
+        var bloqueo = new BloqueoObservado(Bloqueo(runtime, usuario));
 
-        await using (var transaccion = await retirada.Database.BeginTransactionAsync())
-        {
-            if (conElCandadoDeCartera)
-                await new BloqueoCarteraUsuario(retirada).BloquearExclusivoAsync(_usuario);
-            else
-                await RetirarAsync(retirada, PorCartera);
+        var resultado = await AnotarAsync(runtime, usuario, _hilo, bloqueo: bloqueo).WaitAsync(Tope);
 
-            var resultado = await AnotarAsync(runtime, usuario, _hilo).WaitAsync(Tope);
-
-            resultado.Error.Should().Be(BloqueoAccesoEfectivoErrores.EsperaAgotada);
-            (await NotasAsync()).Should().Be(0);
-            await transaccion.RollbackAsync();
-        }
+        resultado.Error.Should().Be(BloqueoAccesoEfectivoErrores.EsperaAgotada);
+        bloqueo.Llamadas.Should().Be(1, "la espera agotada no se repite");
+        (await NotasAsync()).Should().Be(0);
+        pausa.Confirmar.SetResult(false);
+        await retirar.WaitAsync(Tope);
 
         (await AnotarAsync(runtime, usuario, _hilo)).EsExitoso.Should().BeTrue("la retirada se deshizo: conserva el acceso");
         (await NotasAsync()).Should().Be(1);
@@ -178,7 +187,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     public async Task Dentro_de_una_transaccion_ya_abierta_se_retiene_hasta_que_termina_la_exterior()
     {
         var usuario = await SembrarAccesoAsync(PorCartera);
-        await using var retirada = CrearPropietario();
+        await using var retirada = CrearRuntimeDeRetirada(PorCartera);
         await using var runtime = CrearRuntime(usuario);
         Task? retirar = null;
 
@@ -207,6 +216,39 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         (await NotasAsync()).Should().Be(1);
     }
 
+    /// <summary>
+    /// PostgreSQL confirma y la respuesta no llega: el reintento reconoce lo confirmado en vez de escribir otra nota, también si el
+    /// acceso se retira entre los dos.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_se_pierde_la_respuesta_del_COMMIT_la_nota_y_su_auditoria_no_se_repiten(bool seRetiraDespues)
+    {
+        var usuario = await SembrarAccesoAsync(PorCartera);
+        var perdida = new PerdidaDeRespuestaDelCommit(seRetiraDespues ? RetirarCarteraAsync : null);
+        await using var runtime = CrearRuntime(
+            usuario, new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuario))), perdida);
+        var bloqueo = new BloqueoObservado(Bloqueo(runtime, usuario));
+
+        var resultado = await AnotarAsync(runtime, usuario, _hilo, bloqueo: bloqueo).WaitAsync(Tope);
+
+        perdida.Provocada.Should().BeTrue("control del instrumento");
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        bloqueo.Llamadas.Should().Be(1, "la escritura no se repite");
+        resultado.EsExitoso.Should().BeTrue("la nota quedó confirmada en PostgreSQL");
+        await using var comprobacion = CrearPropietario();
+        (await comprobacion.Set<NotaInternaConversacion>().Select(n => n.Id).ToListAsync()).Should().Equal(resultado.Valor);
+        (await comprobacion.Set<RegistroAuditoria>().Where(r => r.EntidadTipo == nameof(NotaInternaConversacion))
+            .Select(r => r.EntidadId).ToListAsync()).Should().Equal(resultado.Valor);
+
+        async Task RetirarCarteraAsync()
+        {
+            await using var retirada = CrearRuntimeDeRetirada(PorCartera);
+            await RetirarAsync(retirada, PorCartera);
+        }
+    }
+
     [Fact]
     public async Task Sin_transaccion_no_se_puede_retener_el_acceso()
     {
@@ -233,19 +275,39 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         })).EsExitoso.Should().BeTrue();
     }
 
-    /// <summary>Quien se incorpora al equipo después de retener el acceso no está retenido: su cartera no cuenta hasta el siguiente intento.</summary>
+    /// <summary>
+    /// Un Gestor CAE con cartera se incorpora al equipo, por otra conexión y ya confirmado, justo después de retener el acceso: no
+    /// está retenido, así que no cuenta en ese intento y se pide repetirlo. La misma instancia del circuito no conserva el alcance
+    /// acotado de ese intento.
+    /// </summary>
     [Fact]
-    public async Task La_cartera_de_quien_no_esta_retenido_no_da_acceso_dentro_del_marco()
+    public async Task Quien_se_incorpora_al_equipo_mientras_se_escribe_no_cuenta_hasta_el_siguiente_intento()
     {
-        var usuario = await SembrarAccesoAsync(PorCarteraDelEquipo);
+        var usuario = await SembrarEquipoAsync(yaIncorporado: false);
         await using var runtime = CrearRuntime(usuario);
-        var equipo = new EquipoBloqueado(new HashSet<Guid> { _usuario });
+        var alcance = Alcance(runtime, usuario);
+        (await alcance.ConversacionVisibleAsync(_clienteEmpresarial, null, null)).Should().BeFalse("control: aún no lleva a nadie, y queda memoizado");
+        var bloqueo = new BloqueoObservado(Bloqueo(runtime, usuario), trasElPrimero: IncorporarAlEquipoAsync);
 
-        using (AmbitoEquipoBloqueado.Fijar(equipo))
-            (await Alcance(runtime, usuario).ConversacionVisibleAsync(_clienteEmpresarial, null, null)).Should().BeFalse();
+        var resultado = await AnotarAsync(runtime, usuario, _hilo, alcance, bloqueo: bloqueo).WaitAsync(Tope);
 
-        equipo.HayIncorporaciones.Should().BeTrue();
-        (await Alcance(runtime, usuario).ConversacionVisibleAsync(_clienteEmpresarial, null, null)).Should().BeTrue("control: fuera del marco sí");
+        resultado.Error.Should().Be(BloqueoAccesoEfectivoErrores.CambioDeEquipo);
+        bloqueo.Llamadas.Should().Be(1);
+        (await NotasAsync()).Should().Be(0);
+
+        (await alcance.ConversacionVisibleAsync(_clienteEmpresarial, null, null)).Should().BeTrue("la misma instancia vuelve a resolverlo");
+        (await AnotarAsync(runtime, usuario, _hilo, alcance)).EsExitoso.Should().BeTrue();
+        (await NotasAsync()).Should().Be(1);
+    }
+
+    private async Task IncorporarAlEquipoAsync()
+    {
+        await using var contexto = CrearRuntime(new CurrentUserServiceFalso(_quienRetira, Roles.Administrador, _propietario));
+        await EnTransaccionAsync(contexto, async () =>
+        {
+            (await contexto.Users.SingleAsync(u => u.Id == _gestorDelEquipo)).CoordinadorUsuarioId = _usuario;
+            (await contexto.SaveChangesAsync()).Should().BeGreaterThan(0, "control: la incorporación se escribe");
+        });
     }
 
     // --- Los accesos que no salen de una Asignación de Cartera --------------
@@ -328,7 +390,12 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
             return new CurrentUserServiceFalso(_usuario, Roles.GestorCae, _operador, porOperacion: true);
         }
 
-        // En su propio Tenant, el Coordinador CAE alcanza lo que lleva su equipo: la cartera es del Gestor CAE.
+        return await SembrarEquipoAsync(yaIncorporado: true);
+    }
+
+    /// <summary>En su propio Tenant, el Coordinador CAE alcanza lo que lleva su equipo: la cartera es del Gestor CAE.</summary>
+    private async Task<CurrentUserServiceFalso> SembrarEquipoAsync(bool yaIncorporado)
+    {
         await using var contexto = CrearPropietario();
         var correo = $"u-{_gestorDelEquipo:N}@ejemplo.test";
         contexto.Users.Add(new ApplicationUser
@@ -340,7 +407,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
             NormalizedEmail = correo.ToUpperInvariant(),
             SecurityStamp = Guid.NewGuid().ToString(),
             NombreCompleto = "Gestor CAE del equipo",
-            CoordinadorUsuarioId = _usuario,
+            CoordinadorUsuarioId = yaIncorporado ? _usuario : null,
             TenantId = _propietario
         });
         var ahora = DateTime.UtcNow;
@@ -379,23 +446,62 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         return hilo.Id;
     }
 
-    private async Task RetirarAsync(CaeManagerDbContext contexto, string acceso)
-    {
-        switch (acceso)
+    /// <summary>
+    /// Retira el acceso con la identidad de producción: <c>cae_app_runtime</c>, con el Tenant propietario activo. La cartera del
+    /// Gestor CAE externo la cierra el catálogo, y la revocación entera hace lo que <c>DesactivarDelegacionTenantCommand</c>. La
+    /// operación y la delegación se cierran además solas, sin sus carteras, para que la espera sea por esa fila y no por otra. La
+    /// cartera interna del equipo se cierra como el servicio de caducidad, que va sin usuario.
+    /// </summary>
+    private Task RetirarAsync(CaeManagerDbContext contexto, string acceso, PausaAntesDeTerminar? pausa = null) =>
+        EnTransaccionAsync(contexto, async () =>
         {
-            case PorOperacion:
-                (await contexto.AsignacionesOperacion.SingleAsync(o => o.Id == _operacion)).Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
-                break;
-            case PorAcuerdoEntreTenants:
-                (await contexto.DelegacionesTenant.SingleAsync(d => d.TenantClienteId == _propietario)).Desactivar();
-                break;
-            default:
-                (await contexto.AsignacionesCartera.SingleAsync(c => c.AsignacionOperacionId == _operacion))
-                    .Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
-                break;
-        }
+            switch (acceso)
+            {
+                case PorCartera:
+                    (await new CatalogoIncorporacionCartera(contexto, QuienRetira())
+                        .RetirarCarteraUniversalAsync(_propietario, _operador, _usuario, _quienRetira)).Should().BeTrue("control: hay cartera que retirar");
+                    break;
+                case PorOperacion:
+                    (await contexto.AsignacionesOperacion.SingleAsync(o => o.Id == _operacion)).Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+                    break;
+                case PorAcuerdoEntreTenants:
+                    await DesactivarDelegacionAsync(contexto);
+                    break;
+                case PorRevocacionEntera:
+                    await DesactivarDelegacionAsync(contexto);
+                    await new AsignacionesOperativasWriter(contexto, new TenantActualAmbiental { TenantId = _propietario }, QuienRetira())
+                        .CerrarOperacionDelegadaAsync(_propietario, _operador, MotivoCierreAsignacion.Revocada);
+                    break;
+                case PorCarteraDelEquipo:
+                    (await contexto.AsignacionesCartera.SingleAsync(c => c.AsignacionOperacionId == _operacion))
+                        .Cerrar(MotivoCierreAsignacion.Expirada, DateTime.UtcNow);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(acceso), acceso, null);
+            }
 
-        (await contexto.SaveChangesAsync()).Should().BeGreaterThan(0, "control: la retirada escribe la fila");
+            (await contexto.SaveChangesAsync()).Should().BeGreaterThan(0, "control: la retirada escribe la fila");
+        }, pausa);
+
+    private async Task DesactivarDelegacionAsync(CaeManagerDbContext contexto)
+    {
+        var delegaciones = new DelegacionTenantRepository(contexto);
+        var id = await contexto.DelegacionesTenant.Where(d => d.TenantClienteId == _propietario).Select(d => d.Id).SingleAsync();
+        (await delegaciones.BloquearYReleerAsync(id)).Should().BeTrue("control: la delegación existe");
+        (await delegaciones.ObtenerPorIdAsync(id))!.Desactivar();
+    }
+
+    private static async Task EnTransaccionAsync(CaeManagerDbContext contexto, Func<Task> cambio, PausaAntesDeTerminar? pausa = null)
+    {
+        var confirma = true;
+        var resultado = await new TransaccionDeComando(contexto).EjecutarAsync(async _ =>
+        {
+            await cambio();
+            if (pausa is not null)
+                confirma = await pausa.AvisarYEsperarAsync();
+            return confirma ? Result.Exito() : Result.Fallo(Error.Crear("Prueba.Deshacer", "El cambio se deshace."));
+        });
+        resultado.EsExitoso.Should().Be(confirma);
     }
 
     // --- Instrumentos ------------------------------------------------------
@@ -420,11 +526,12 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
 
     private Task<Result<Guid>> AnotarAsync(
         CaeManagerDbContext runtime, ICurrentUserService usuario, Guid hilo, AlcanceDatosService? alcance = null,
-        IUnitOfWork? guardado = null, ISesionPrivilegiadaActual? sesion = null, ICriterioDeOutbound? criterio = null)
+        IUnitOfWork? guardado = null, ISesionPrivilegiadaActual? sesion = null, ICriterioDeOutbound? criterio = null,
+        IBloqueoAccesoEfectivo? bloqueo = null)
     {
         alcance ??= Alcance(runtime, usuario, sesion);
         var escritura = new EscrituraConVisibilidad(
-            new TransaccionDeComando(runtime), Bloqueo(runtime, usuario, sesion),
+            new TransaccionDeComando(runtime), bloqueo ?? Bloqueo(runtime, usuario, sesion),
             new MemoriasDeAutorizacion(alcance, [], usuario, criterio ?? new ConOutbound()), alcance,
             new ConversacionRepository(runtime), runtime);
         return new CrearNotaInternaConversacionCommandHandler(
@@ -481,18 +588,58 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
             new EphemeralDataProtectionProvider(), tenantActual);
     }
 
-    private CaeManagerDbContext CrearRuntime(ICurrentUserService usuario)
+    private CurrentUserServiceFalso QuienRetira() => new(_quienRetira, Roles.CoordinadorCae, _operador, porOperacion: true);
+
+    private CaeManagerDbContext CrearRuntimeDeRetirada(string acceso) =>
+        CrearRuntime(acceso == PorCarteraDelEquipo ? new CurrentUserServiceFalso() : QuienRetira());
+
+    private CaeManagerDbContext CrearRuntime(ICurrentUserService usuario, params IInterceptor[] adicionales)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _propietario };
         return new CaeManagerDbContext(
             new DbContextOptionsBuilder<CaeManagerDbContext>()
                 .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql => npgsql.EnableRetryOnFailure())
+                .AddInterceptors(adicionales)
                 .AddInterceptors(
                     new TenantRlsConnectionInterceptor(tenantActual, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                     new TenantSelladoInterceptor(tenantActual),
                     new ConcurrenciaOptimistaInterceptor())
                 .Options,
             new EphemeralDataProtectionProvider(), tenantActual);
+    }
+
+    /// <summary>Deja los cambios escritos y la transacción sin terminar hasta que se le diga si confirma.</summary>
+    private sealed class PausaAntesDeTerminar
+    {
+        private readonly TaskCompletionSource _aplicada = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Confirmar { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<bool> AvisarYEsperarAsync()
+        {
+            _aplicada.TrySetResult();
+            return Confirmar.Task.WaitAsync(Tope);
+        }
+
+        public async Task EsperarAplicadaAsync(Task transaccion)
+        {
+            await await Task.WhenAny(_aplicada.Task, transaccion);
+            _aplicada.Task.IsCompletedSuccessfully.Should().BeTrue("control: los cambios están escritos y sin confirmar");
+        }
+    }
+
+    /// <summary>El bloqueo real, contando las llamadas y con lo que otro confirma justo después de la primera.</summary>
+    private sealed class BloqueoObservado(IBloqueoAccesoEfectivo bloqueo, Func<Task>? trasElPrimero = null) : IBloqueoAccesoEfectivo
+    {
+        public int Llamadas { get; private set; }
+
+        public async Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default)
+        {
+            Llamadas++;
+            var resultado = await bloqueo.BloquearAsync(cancellationToken);
+            if (Llamadas == 1 && trasElPrimero is not null)
+                await trasElPrimero();
+            return resultado;
+        }
     }
 
     /// <summary>Escribe la nota, avisa y no deja confirmar hasta que se le diga.</summary>

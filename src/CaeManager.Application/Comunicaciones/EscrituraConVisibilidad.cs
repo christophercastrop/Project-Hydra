@@ -30,6 +30,15 @@ namespace CaeManager.Application.Comunicaciones;
 /// devuelve un fallo.
 /// </para>
 ///
+/// <para>
+/// <b>Si se pierde la respuesta del COMMIT</b>, no repite lo que ya se guardó
+/// (<see cref="ITransaccionDeComando.EjecutarConRecuperacionAsync"/>): devuelve el resultado del intento confirmado, y lo que la
+/// escritura dejó en variables de quien llama es de ese intento. Lo reconoce por su auditoría, así que una escritura que termina
+/// con éxito tiene que haber guardado al menos una entidad auditada. Si no puede saberlo, lanza
+/// <see cref="ConfirmacionDeComandoInciertaException"/>: quien llama no debe decir que no se guardó. Unida a una transacción
+/// exterior, todo esto corresponde a quien la abrió.
+/// </para>
+///
 /// <para><b>Lo que no cubre</b> es lo que no retiene <see cref="IBloqueoAccesoEfectivo"/>.</para>
 /// </summary>
 public sealed class EscrituraConVisibilidad(
@@ -40,6 +49,7 @@ public sealed class EscrituraConVisibilidad(
     /// <param name="noEncontrada">Lo que se responde si una no existe o no se alcanza, sin distinguirlo.</param>
     /// <param name="escribir">Recibe las conversaciones cargadas, en orden de Id, y la cancelación del intento.</param>
     /// <param name="cancellationToken">La cancelación de la petición.</param>
+    /// <exception cref="ConfirmacionDeComandoInciertaException">Se envió el COMMIT y no se pudo saber si se confirmó.</exception>
     public async Task<Result> EjecutarAsync(
         IReadOnlyCollection<Guid> conversacionIds, Error noEncontrada,
         Func<IReadOnlyList<Conversacion>, CancellationToken, Task<Result>> escribir, CancellationToken cancellationToken)
@@ -48,7 +58,7 @@ public sealed class EscrituraConVisibilidad(
         if (conversaciones.HayCambiosPendientes())
             return Result.Fallo(AlcanceDeMensajesDeConversacion.CambiosSinGuardar);
 
-        return await transaccion.EjecutarAsync(async dentro =>
+        return await transaccion.EjecutarConRecuperacionAsync(async dentro =>
         {
             var bloqueado = await bloqueo.BloquearAsync(dentro);
             if (bloqueado.EsFallido)

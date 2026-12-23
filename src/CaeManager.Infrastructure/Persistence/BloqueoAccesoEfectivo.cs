@@ -17,11 +17,19 @@ namespace CaeManager.Infrastructure.Persistence;
 /// acceso heredadas;</item>
 /// <item>esas asignaciones heredadas;</item>
 /// <item>las Asignaciones de Operación no cerradas del Tenant de origen sobre el Tenant propietario;</item>
-/// <item>las Asignaciones de Cartera no cerradas de la cuenta y de su equipo en él.</item>
+/// <item>las Asignaciones de Cartera no cerradas de la cuenta y de su equipo en él, bajo una Asignación de Operación Outbound del
+/// Tenant de origen.</item>
 /// </list>
+/// Retiene las Asignaciones de Operación de los dos servicios porque las dos dan acceso, según el papel activo, y el papel se
+/// vuelve a resolver después de retener: elegir una por el papel de antes podría dejar fuera la que cuenta. De las Asignaciones de
+/// Cartera solo las de Outbound: en Inbound la cartera no da acceso (<c>AlcanceDatosService</c>). El servicio de una Asignación de
+/// Operación y la operación de una Asignación de Cartera se fijan al crearlas y no cambian.
+///
+/// <para>
 /// Las filas van con FOR SHARE y por Id: dos escrituras no se esperan entre sí, y cualquier UPDATE o DELETE de una de ellas sí
 /// espera. FOR SHARE pasa por la RLS del Tenant activo como un UPDATE, así que una fila ajena no se bloquea ni se delata. Se
 /// retienen también las suspendidas, programadas y desactivadas, para que ninguna cambie de estado a mitad.
+/// </para>
 ///
 /// <para>
 /// Cada espera tiene un tope (<see cref="TopeDeEspera"/>), solo para estos bloqueos: al terminar vuelve el que hubiera. Agotado,
@@ -101,12 +109,16 @@ public class BloqueoAccesoEfectivo(
             $"""
             SELECT 1 FROM "AsignacionesOperacion"
             WHERE "PropietarioTenantId" = {propietario} AND "OperadorTenantId" = {origen} AND "Estado" <> 'Cerrada'
+              AND "Servicio" IN ('Outbound', 'Inbound')
             ORDER BY "Id" FOR SHARE
             """, cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"""
             SELECT 1 FROM "AsignacionesCartera"
             WHERE "PropietarioTenantId" = {propietario} AND "UsuarioId" = ANY({cuentas}) AND "Estado" <> 'Cerrada'
+              AND "AsignacionOperacionId" IN (
+                  SELECT "Id" FROM "AsignacionesOperacion"
+                  WHERE "PropietarioTenantId" = {propietario} AND "OperadorTenantId" = {origen} AND "Servicio" = 'Outbound')
             ORDER BY "Id" FOR SHARE
             """, cancellationToken);
     }
