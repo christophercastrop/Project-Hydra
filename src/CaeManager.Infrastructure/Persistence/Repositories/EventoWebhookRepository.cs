@@ -16,7 +16,8 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
         // El reclamo ya escrito cuya confirmación se ha intentado y no consta. Lo identifica xmin, como en
         // DevolverAPendienteAsync: si la fila conserva la que escribió este reclamo, se confirmó y nadie la ha tocado después.
         // Puede haber varias: al reconocerlo se renueva, y esa confirmación también puede perderse: la fila lleva entonces la
-        // anterior o la nueva, según si llegó a guardarse, y las dos son suyas. PostgreSQL no repite la de una transacción deshecha.
+        // anterior o la nueva, según si llegó a guardarse, y las dos son suyas. Límite: tras un ROLLBACK, PostgreSQL no repite la
+        // de la transacción deshecha, pero podría dársela a otra si el servidor cae sin haber volcado su WAL.
         (Guid Id, HashSet<string> Filas)? sinRespuesta = null;
 
         // Ver TrabajoAnalisisDocumentoRepository.ReclamarSiguientePendienteAsync:

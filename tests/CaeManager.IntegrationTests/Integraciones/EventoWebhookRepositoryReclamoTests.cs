@@ -442,7 +442,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         const int Intentos = EventoWebhook.MaximoIntentos - 1;
         var id = await SembrarPendienteAsync(Intentos);
         EventoWebhook? deOtra = null;
-        (EstadoEventoWebhook, int, DateTime?)? confirmado = null;
+        (EstadoEventoWebhook Estado, int Intentos, DateTime? IniciadoEnUtc)? confirmado = null;
         var confirmacion = new SePierdeLaPrimeraConfirmacion(async () =>
         {
             confirmado = await LeerAsync(id);
@@ -536,7 +536,8 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         await freno.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(849)", limite.Token);
 
         await using var corte = new CorteDeRespuestaDelCommit(_cadenaConexion);
-        await using var contexto = CrearContexto(_tenantA, cadenaConexion: corte.Cadena, delante: corte);
+        await using var contexto = CrearContexto(
+            _tenantA, cadenaConexion: corte.Cadena, delante: [new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid()))), corte]);
         var reclamo = new EventoWebhookRepository(contexto).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365, limite.Token);
 
         await using var observador = CrearContexto(_tenantA);
@@ -568,6 +569,9 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         corte.IntentosDeConfirmacion.Should().Be(2, "control: se repite una vez");
         var guardado = await LeerAsync(id);
         (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Procesando, Intentos));
+        await using var lectura = CrearContexto(_tenantA);
+        (await lectura.RegistrosAuditoria.CountAsync(r => r.EntidadId == id)).Should()
+            .Be(2, "la primera confirmación llegó a guardarse y la segunda la renueva; si se hubiera deshecho, solo quedaría la segunda");
     }
 
     /// <summary>

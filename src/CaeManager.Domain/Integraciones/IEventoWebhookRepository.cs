@@ -16,10 +16,11 @@ public interface IEventoWebhookRepository
     /// elección de líder (frágil si esa conexión se cae a mitad de un lote).
     ///
     /// Si al confirmar se pierde la respuesta, se repite: devuelve el mismo evento si consta que se confirmó y nadie más ha vuelto
-    /// a escribir su fila, con un <see cref="EventoWebhook.IniciadoEnUtc"/> nuevo, para que quien lo recibe tenga el plazo entero
-    /// aunque la respuesta tardara; si no se confirmó, reclama el siguiente, que puede ser él; y si lo ha escrito otro, no lo
-    /// toca. Si al final no puede entregarlo, lo devuelve a la cola sin gastar un intento antes de lanzar el fallo. Si tampoco
-    /// puede devolverlo, sigue en <see cref="EstadoEventoWebhook.Procesando"/> y <see cref="RecuperarEstancadoAsync"/> gasta uno.
+    /// a escribir su fila, con un <see cref="EventoWebhook.IniciadoEnUtc"/> nuevo: su plazo cuenta desde que se renueva esa marca,
+    /// antes de guardarla y confirmarla, igual que en un reclamo ordinario; si no se confirmó, reclama el siguiente, que puede ser
+    /// él; y si lo ha escrito otro, no lo toca. Si al final no puede entregarlo, lo devuelve a la cola sin gastar un intento antes
+    /// de lanzar el fallo. Si tampoco puede devolverlo, sigue en <see cref="EstadoEventoWebhook.Procesando"/> y
+    /// <see cref="RecuperarEstancadoAsync"/> gasta uno.
     /// Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
     /// </summary>
     Task<EventoWebhook?> ReclamarSiguientePendienteAsync(ProveedorIntegracion proveedor, CancellationToken cancellationToken = default);
