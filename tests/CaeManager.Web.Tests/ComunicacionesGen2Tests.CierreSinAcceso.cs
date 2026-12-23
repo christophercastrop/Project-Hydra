@@ -479,6 +479,34 @@ public partial class ComunicacionesGen2Tests
         TextoRescatado(cut, "nota").Should().BeNull();
     }
 
+    /// <summary>El editor antiguo guarda «X» y sigue con «Y», que es lo que rescata el aviso; ahí la persona vuelve a escribir «X».</summary>
+    [Fact]
+    public async Task Un_guardado_anterior_al_cierre_no_borra_lo_que_se_ha_reescrito_en_el_aviso_con_el_mismo_texto()
+    {
+        var (cut, escenario, _, alGuardarElAntiguo) = await VolverSinPintarYEscribirAsync("Y");
+        await RecargarElHiloAsync(cut);
+        await PerderElAccesoAsync(cut, escenario);
+        TextoRescatado(cut, "nota").Should().Be("Y", "control: es la que heredó el editor nuevo");
+        cut.Find(".hilo-sin-acceso-nota textarea").Input("X");
+
+        await cut.InvokeAsync(() => alGuardarElAntiguo.InvokeAsync("X"));
+
+        TextoRescatado(cut, "nota").Should().Be("X");
+    }
+
+    /// <summary>La carga de la vuelta falla en vez de denegarse: la nota espera al reintento y abandonarla se pregunta.</summary>
+    [Fact]
+    public async Task Si_al_volver_falla_la_carga_antes_de_pintar_el_hilo_abandonar_la_nota_escrita_se_pregunta()
+    {
+        var (cut, escenario, _, _) = await VolverSinPintarYEscribirAsync("Escrita al volver");
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+
+        await InvocarPrivado(cut, "CargarDetalleAsync");
+
+        cut.FindComponents<ComposerNotaInterna>().Should().BeEmpty("control: el hilo no se ha llegado a pintar");
+        PreguntaPorRespuestaONota(cut).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Si_al_volver_se_deniega_antes_de_pintar_el_hilo_la_nota_escrita_se_conserva()
     {

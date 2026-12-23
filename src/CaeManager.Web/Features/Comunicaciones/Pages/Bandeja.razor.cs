@@ -1174,8 +1174,25 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         /// <summary>La del editor en que se escribió la nota, que puede ser una anterior de la misma Conversación.</summary>
         public int AperturaDeLaNota { get; } = aperturaDeLaNota;
 
-        public string? Respuesta { get; set; } = string.IsNullOrWhiteSpace(respuesta) ? null : respuesta;
-        public string? NotaInterna { get; set; } = string.IsNullOrWhiteSpace(notaInterna) ? null : notaInterna;
+        public string? Respuesta { get; private set; } = string.IsNullOrWhiteSpace(respuesta) ? null : respuesta;
+        public string? NotaInterna { get; private set; } = string.IsNullOrWhiteSpace(notaInterna) ? null : notaInterna;
+
+        // Lo que la persona cambia en el aviso ya no es lo que estaba saliendo, aunque acabe teniendo el mismo texto: desde ahí ningún
+        // envío ni guardado anterior lo retira.
+        private bool _respuestaEditada;
+        private bool _notaEditada;
+
+        public void EditarRespuesta(string texto)
+        {
+            Respuesta = texto;
+            _respuestaEditada = true;
+        }
+
+        public void EditarNotaInterna(string texto)
+        {
+            NotaInterna = texto;
+            _notaEditada = true;
+        }
 
         /// <summary>Había una respuesta con texto que puso el servidor: no se conserva nada de ella.</summary>
         public bool RespuestaConContenidoAutomatico { get; set; }
@@ -1194,7 +1211,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         /// <summary>El envío que estaba en vuelo ha salido: su texto no está «sin enviar». Lo que se haya cambiado después se queda.</summary>
         public void EnvioConfirmado(string texto)
         {
-            if (string.Equals(Respuesta, texto, StringComparison.Ordinal)) Respuesta = null;
+            if (!_respuestaEditada && string.Equals(Respuesta, texto, StringComparison.Ordinal)) Respuesta = null;
             if (RespuestaEnVuelo) RespuestaConContenidoAutomatico = false;
             ConDescartesEnVuelo = false;
         }
@@ -1202,7 +1219,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         /// <summary>Lo mismo con la nota interna que se estaba guardando.</summary>
         public void NotaGuardada(string texto)
         {
-            if (string.Equals(NotaInterna, texto, StringComparison.Ordinal)) NotaInterna = null;
+            if (!_notaEditada && string.Equals(NotaInterna, texto, StringComparison.Ordinal)) NotaInterna = null;
         }
     }
 
@@ -1280,6 +1297,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// <summary>
     /// Los paneles que había al empezar cada carga de esta apertura desde la última que acabó bien. Una que falla puede volver a montar
     /// el hilo con paneles nuevos, vacíos: los cambios de los retirados se han perdido igual, y el aviso del cierre tiene que decirlo.
+    /// Los retirados sin cambios ya no pueden tenerlos: se sueltan al empezar la siguiente.
     /// </summary>
     private readonly List<(RecordatorioPropuesto? Recordatorio, RepartoAdjuntosPanel? Reparto)> _panelesDeCargasFallidas = [];
 
@@ -2365,6 +2383,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var carga = ++_cargaDetalleVigente;
         // Antes de pintar «Cargando», que desmonta el editor de la nota.
         GuardarNotaAntesDeDesmontar();
+        _panelesDeCargasFallidas.RemoveAll(p => p.Recordatorio?.HayCambiosSinGuardar != true && p.Reparto?.HayCambiosSinGuardar != true);
         if (!_panelesDeCargasFallidas.Contains((_recordatorio, _reparto))) _panelesDeCargasFallidas.Add((_recordatorio, _reparto));
         _cargandoDetalle = true;
         _relecturaEnSitio = enSitio;
@@ -3925,14 +3944,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     // El composer solo se pinta con una conversación abierta en la vista «Clientes». Si una recarga falla y retira el hilo, lo escrito
     // sigue en memoria para el reintento, y abandonarlo también se pregunta. De las dos notas cuenta el editor que siga montado,
-    // también el de la conversación anterior: lo escrito en él no pasa a la nueva, pero no se pierde sin preguntar.
+    // también el de la conversación anterior: lo escrito en él no pasa a la nueva, pero no se pierde sin preguntar. Sin editor cuenta la
+    // copia, también si esta apertura aún no se ha pintado: se escribió al volver y la carga ha fallado.
     private bool HayRespuestaONotaAMedias =>
         _vista == "clientes"
         && (_composerNota is { Montado: true, TieneTextoSinGuardar: true } || _notaFija is { Montado: true, TieneTextoSinGuardar: true }
+            || (EditorDeNotaVigente is null && !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga))
             || ((_detalle is not null || _hiloPintadoEnEstaApertura)
                 && (!string.IsNullOrWhiteSpace(_textoRespuesta) || _adjuntosPendientes.Count > 0
-                    || !string.IsNullOrWhiteSpace(_emailFallback)
-                    || (EditorDeNotaVigente is null && !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga)))));
+                    || !string.IsNullOrWhiteSpace(_emailFallback))));
 
     private object?[] ValoresActualizarDocumento() =>
     [

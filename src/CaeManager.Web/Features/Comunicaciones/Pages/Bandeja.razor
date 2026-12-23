@@ -437,14 +437,14 @@
                 @if (cierre.Respuesta is not null)
                 {
                     <div class="hilo-sin-acceso-respuesta">
-                        <CampoTextarea Etiqueta="@ErroresTextos["SinAccesoRespuesta"]" Valor="@cierre.Respuesta" ValorChanged="v => cierre.Respuesta = v" Filas="6" />
+                        <CampoTextarea Etiqueta="@ErroresTextos["SinAccesoRespuesta"]" Valor="@cierre.Respuesta" ValorChanged="cierre.EditarRespuesta" Filas="6" />
                         <BotonCopiar Valor="@cierre.Respuesta" Texto="@ErroresTextos["SinAccesoCopiarRespuesta"]" Etiqueta="@ErroresTextos["SinAccesoRespuesta"]" />
                     </div>
                 }
                 @if (cierre.NotaInterna is not null)
                 {
                     <div class="hilo-sin-acceso-nota">
-                        <CampoTextarea Etiqueta="@ErroresTextos["SinAccesoNotaInterna"]" Valor="@cierre.NotaInterna" ValorChanged="v => cierre.NotaInterna = v" Filas="4" />
+                        <CampoTextarea Etiqueta="@ErroresTextos["SinAccesoNotaInterna"]" Valor="@cierre.NotaInterna" ValorChanged="cierre.EditarNotaInterna" Filas="4" />
                         <BotonCopiar Valor="@cierre.NotaInterna" Texto="@ErroresTextos["SinAccesoCopiarNota"]" Etiqueta="@ErroresTextos["SinAccesoNotaInterna"]" />
                     </div>
                 }
