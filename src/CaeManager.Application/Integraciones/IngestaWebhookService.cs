@@ -489,9 +489,9 @@ public class IngestaWebhookService(
         && CuerpoCitaContentId(cuerpoHtml, adjunto.ContentId);
 
     // El tipo entero, no solo su principio: «image/png/pdf» o «image/png;application/pdf» no son una imagen, son un tipo mal
-    // escrito que puede llevar un documento.
+    // escrito que puede llevar un documento. Tampoco lo es con un salto de línea u otro carácter de control entre comillas.
     private static readonly Regex TipoDeImagen = new(
-        @"\Aimage/[a-z0-9][a-z0-9!#$&^_.+-]*[ \t]*(?:;[ \t]*(?:[a-z0-9!#$%&'*+.^_`|~-]+=(?:[a-z0-9!#$%&'*+.^_`|~-]+|""(?:[^""\\]|\\.)*"")[ \t]*)?)*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        @"\Aimage/[a-z0-9][a-z0-9!#$&^_.+-]*[ \t]*(?:;[ \t]*(?:[a-z0-9!#$%&'*+.^_`|~-]+=(?:[a-z0-9!#$%&'*+.^_`|~-]+|""(?:[^""\\\x00-\x08\x0A-\x1F\x7F]|\\[^\x00-\x08\x0A-\x1F\x7F])*"")[ \t]*)?)*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// El cuerpo contiene <c>cid:&lt;contentId&gt;</c>. El <c>contentId</c> se compara sin los ángulos <c>&lt;</c> <c>&gt;</c> y sin
