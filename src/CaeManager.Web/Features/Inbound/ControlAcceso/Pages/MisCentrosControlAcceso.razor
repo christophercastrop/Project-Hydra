@@ -9,6 +9,7 @@
 @using CaeManager.Web.Features.Inbound.ControlAcceso.Recursos
 @using MediatR
 @inject Microsoft.Extensions.Localization.IStringLocalizer<TextosControlAcceso> Textos
+@inject NavigationManager Navegacion
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["MisCentrosTitulo"] — @Marca.Nombre</PageTitle>
@@ -35,12 +36,21 @@
     else
     {
         <p class="texto-ayuda-campo">@Textos["MisCentrosAyuda"]</p>
-        <ul class="lista-simple" data-pieza="mis-centros">
-            @foreach (var centro in _centros)
-            {
-                <li data-centro="@centro.CentroId"><a href="@($"/inbound/porteria/{centro.CentroId}")">@centro.Nombre</a></li>
-            }
-        </ul>
+        <TarjetaListado>
+            <Contenido>
+                <table class="tabla-datos" aria-label="@Textos["MisCentrosTitulo"].Value" data-pieza="mis-centros">
+                    <thead><tr><th scope="col">@Textos["MisCentrosColumnaCentro"]</th></tr></thead>
+                    <tbody>
+                    @foreach (var centro in _centros)
+                    {
+                        <tr @key="centro.CentroId" data-centro="@centro.CentroId" class="fila-pulsable" @onclick="() => Navegacion.NavigateTo(Porteria(centro.CentroId))">
+                            <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@Porteria(centro.CentroId)" @onclick:stopPropagation="true">@centro.Nombre</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </Contenido>
+        </TarjetaListado>
     }
 </div>
 </LimiteDeErrores>
@@ -51,6 +61,8 @@
     private IReadOnlyList<CentroDeControlAccesoDto>? _centros;
     private bool _cargando = true;
     private bool _errorCarga;
+
+    private static string Porteria(Guid centroId) => $"/inbound/porteria/{centroId}";
 
     protected override Task OnInitializedAsync() => CargarAsync();
 

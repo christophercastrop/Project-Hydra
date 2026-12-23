@@ -305,7 +305,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await cliente.WaitForURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
 
         await AbrirAsync(porteria, "control-acceso");
-        var asignado = porteria.Locator("[data-pieza=mis-centros] li");
+        var asignado = porteria.Locator("[data-pieza=mis-centros] tr[data-centro]");
         await Expect(asignado).ToContainTextAsync(Demo.Centro, new() { Timeout = EsperaMs });
         // Como en la demostración: de «Mis Centros» a la portería por el enlace del Centro de Trabajo, y de vuelta por el menú.
         await asignado.GetByRole(AriaRole.Link, new() { Name = Demo.Centro, Exact = true }).ClickAsync();

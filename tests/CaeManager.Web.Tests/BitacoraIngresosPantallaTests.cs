@@ -187,6 +187,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cerradaTexto.Should().NotContain("Sin salida");
         var abiertaTexto = filas.Single(f => f.GetAttribute("data-ingreso") == abierta.EntradaId.ToString()).TextContent;
         abiertaTexto.Should().Contain("Sin salida").And.Contain("Luis Gil").And.Contain("Empresa no disponible");
+        cut.FindComponents<EstadoFila>().Select(e => (e.Instance.Texto, e.Instance.Correcto, e.Instance.Motivo))
+            .Should().Equal(("Sin salida", false, "No suma horas"), ("Completo", true, null));
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Contain("Empresa no disponible");
         cut.Find("[data-pieza=resumen-bitacora]").TextContent.Should().Contain("Registros: 2").And.Contain("Entradas sin salida: 1");
     }

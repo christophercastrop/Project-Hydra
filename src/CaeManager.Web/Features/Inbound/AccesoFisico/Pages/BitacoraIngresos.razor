@@ -224,27 +224,25 @@
                         <th scope="col">@Textos["ColTrabajador"]</th>
                         <th scope="col">@Textos["ColEmpresa"]</th>
                         <th scope="col">@Textos["ColCentro"]</th>
+                        <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
                     </tr></thead>
                     <tbody>
                     @foreach (var ingreso in _ingresos)
                     {
-                        <tr @key="ingreso.EntradaId" data-ingreso="@ingreso.EntradaId">
+                        <tr @key="ingreso.EntradaId" data-ingreso="@ingreso.EntradaId" class="@(ingreso.SalidaUtc is null ? "fila-tintada-aviso" : null)">
                             <td>@BitacoraIngresosUi.Fecha(ingreso.EntradaUtc)</td>
                             <td>@BitacoraIngresosUi.Hora(ingreso.EntradaUtc)</td>
-                            <td>
-                                @if (ingreso.SalidaUtc is { } salida)
-                                {
-                                    @BitacoraIngresosUi.Hora(salida)
-                                }
-                                else
-                                {
-                                    <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">@Textos["SinSalida"]</Badge>
-                                }
-                            </td>
+                            <td>@(ingreso.SalidaUtc is { } salida ? BitacoraIngresosUi.Hora(salida) : SinDato)</td>
                             <td>@(BitacoraIngresosUi.Horas(ingreso) ?? SinDato)</td>
                             <td>@ingreso.Trabajador</td>
                             <td>@(ingreso.EmpresaContratista ?? Textos["EmpresaNoDisponible"].Value)</td>
                             <td>@(ingreso.Centro ?? Textos["CentroNoDisponible"].Value)</td>
+                            <td class="col-estado">
+                                <EstadoFila Tono="@(ingreso.SalidaUtc is null ? TonoBadge.Advertencia : TonoBadge.Exito)"
+                                            Texto="@Textos[ingreso.SalidaUtc is null ? "SinSalida" : "EstadoCompleto"].Value"
+                                            Correcto="@(ingreso.SalidaUtc is not null)"
+                                            Motivo="@(ingreso.SalidaUtc is null ? Textos["MotivoSinSalida"].Value : null)" />
+                            </td>
                         </tr>
                     }
                     </tbody>
