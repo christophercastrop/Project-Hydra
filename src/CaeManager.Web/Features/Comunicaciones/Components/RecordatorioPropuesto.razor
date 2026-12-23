@@ -224,8 +224,9 @@
 
     private async Task AbrirAsync()
     {
-        // Un segundo clic en «Revisar» que llega con el drawer ya abierto no confirma lo que haya cambiado entretanto.
-        if (_abierto || _ocupado) return;
+        // Un segundo clic en «Revisar» que llega con el drawer ya abierto no confirma lo que haya cambiado entretanto. Un envío en curso no
+        // lo impide: puede ser el de la conversación que se enseñaba antes, y aprobar ya espera a que termine.
+        if (_abierto || _actualizando) return;
 
         _mensajeError = null;
         if (Desfasada && !await ActualizarPropuestaAsync()) return;
