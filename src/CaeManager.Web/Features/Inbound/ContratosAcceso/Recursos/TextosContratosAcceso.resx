@@ -1614,4 +1614,28 @@
   <data name="VistaAbrirRequerimientos" xml:space="preserve">
     <value>Ver documentos requeridos</value>
   </data>
+  <data name="GrupoUnRechazado" xml:space="preserve">
+    <value>1 rechazado</value>
+  </data>
+  <data name="GrupoVariosRechazados" xml:space="preserve">
+    <value>{0} rechazados</value>
+  </data>
+  <data name="GrupoUnPorConfirmar" xml:space="preserve">
+    <value>1 pendiente de confirmar</value>
+  </data>
+  <data name="GrupoVariosPorConfirmar" xml:space="preserve">
+    <value>{0} pendientes de confirmar</value>
+  </data>
+  <data name="GrupoUnSuspendido" xml:space="preserve">
+    <value>1 suspendido</value>
+  </data>
+  <data name="GrupoVariosSuspendidos" xml:space="preserve">
+    <value>{0} suspendidos</value>
+  </data>
+  <data name="GrupoUnFinSuperado" xml:space="preserve">
+    <value>1 con el fin superado</value>
+  </data>
+  <data name="GrupoVariosFinSuperado" xml:space="preserve">
+    <value>{0} con el fin superado</value>
+  </data>
 </root>

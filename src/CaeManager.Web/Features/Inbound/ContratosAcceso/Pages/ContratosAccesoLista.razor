@@ -112,7 +112,7 @@
                         @if (filaDeGrupo.Cabecera is { } grupo)
                         {
                             <tr class="fila-grupo-tabla" data-grupo="@grupo.Nombre"><th colspan="7" scope="rowgroup">
-                                <CabeceraGrupoLista Nombre="@grupo.Nombre" Total="grupo.Total" Incidencias="grupo.Incidencias"
+                                <CabeceraGrupoLista Nombre="@grupo.Nombre" Total="grupo.Total" Resumen="ResumenDeGrupo(grupo.Clave)"
                                                     Abierto="filaDeGrupo.Abierto" OnAlternar="() => _gruposAbiertos.Alternar(grupo.Clave)" />
                             </th></tr>
                         }
@@ -199,13 +199,11 @@
                 </table>
             </Contenido>
             <Pie>
-                @* Agrupada, la lista entra entera (los grupos no se cortan entre páginas): no hay nada que paginar. *@
-                @if (_agruparPor is null)
-                {
-                    <PaginadorSimple PresentacionMaqueta="false" PaginaActual="_numeroPagina" TotalPaginas="TotalPaginas" TotalElementos="_visibles.Count"
-                                     Etiqueta="@Textos["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPagina"
-                                     TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoPagina" ElementosEnPagina="Pagina.Count" />
-                }
+                @* Agrupada, el pie sigue diciendo el total filtrado y pide todas las filas en una página. Con más de
+                   AgrupacionDeLista.TamanoPaginaAgrupada (5000) vuelve a paginar y un grupo puede quedar partido, como en Trabajadores. *@
+                <PaginadorSimple PresentacionMaqueta="false" PaginaActual="_numeroPagina" TotalPaginas="TotalPaginas" TotalElementos="_visibles.Count"
+                                 Etiqueta="@Textos["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPagina"
+                                 TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoPagina" ElementosEnPagina="Pagina.Count" />
             </Pie>
         </TarjetaListado>
     }

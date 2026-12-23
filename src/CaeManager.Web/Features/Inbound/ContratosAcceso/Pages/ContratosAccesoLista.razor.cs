@@ -52,6 +52,9 @@ public partial class ContratosAccesoLista
     private string? _agruparPor;
     private IReadOnlyList<OpcionAgrupar> _opcionesAgrupar = [];
     private readonly GruposAbiertos _gruposAbiertos = new();
+    // La agrupación con la que se cortó la página pintada: mientras carga la siguiente, las cabeceras no cuentan la anterior.
+    private string? _agruparPorDePagina;
+    private IReadOnlySet<string> _centrosHomonimos = new HashSet<string>();
 
     private ContratoAccesoFila? _renovando;
     private bool _altaVisible;
@@ -122,6 +125,7 @@ public partial class ContratosAccesoLista
                     await CargarIndiceAsync();
                     _indiceDisponible = true;
                 }
+                var agrupacion = _agruparPor;
                 var pagina = await LeerPaginaAsync();
                 if (pagina is null && !_indicePendiente)
                 {
@@ -141,6 +145,7 @@ public partial class ContratosAccesoLista
                 }
                 _actividad = await Actividad.ObtenerAsync(pagina.Select(f => f.Contrato.Id).ToList());
                 Pagina = pagina;
+                _agruparPorDePagina = agrupacion;
             } while (_paginaPendiente);
         }
         catch (Exception)
@@ -173,6 +178,11 @@ public partial class ContratosAccesoLista
         var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery { SoloIndice = true });
         _proximosAVencer = null;
         _todas = await Resolutor.ResolverAsync(contratos, incluirEmpresasParaBusqueda: true);
+        _centrosHomonimos = _todas.Where(f => f.CentroNombre is not null)
+            .GroupBy(f => f.CentroNombre!, StringComparer.CurrentCultureIgnoreCase)
+            .Where(g => g.Select(f => f.Contrato.CentroId).Distinct().Skip(1).Any())
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         _opcionesCentro = _todas
             .Where(f => f.CentroNombre is not null)
             .GroupBy(f => f.Contrato.CentroId)
@@ -197,20 +207,54 @@ public partial class ContratosAccesoLista
             .ToList();
         // OrderBy es estable: dentro de cada grupo se conserva el orden de la lista.
         if (_agruparPor is not null)
-            _visibles = _visibles.OrderBy(NombreDeGrupo, StringComparer.CurrentCultureIgnoreCase).ToList();
+            _visibles = _visibles.OrderBy(f => NombreDeGrupo(f, _agruparPor), StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(f => ClaveDeGrupo(f, _agruparPor), StringComparer.Ordinal)
+                .ToList();
         _numeroPagina = Math.Min(_numeroPagina, TotalPaginas);
     }
 
+    // Las incidencias no van en la pastilla genérica «con incidencias»: la cabecera las dice una a una (ResumenDeGrupo).
     private IEnumerable<FilaDeGrupo<ContratoAccesoFila>> FilasConGrupo() => GruposDeLista.Agrupar(
-        Pagina, _agruparPor is not null,
-        f => _agruparPor == AgruparPorCentro ? f.Contrato.CentroId.ToString() : f.Contrato.EmpresaContratistaId.ToString(),
-        (_, f) => NombreDeGrupo(f),
-        f => TonoDelEstado(f.Contrato) == TonoBadge.Peligro,
+        Pagina, _agruparPorDePagina is not null,
+        f => ClaveDeGrupo(f, _agruparPorDePagina),
+        (_, f) => NombreDeGrupo(f, _agruparPorDePagina),
+        _ => false,
         _gruposAbiertos);
 
-    private string NombreDeGrupo(ContratoAccesoFila f) => _agruparPor == AgruparPorCentro
-        ? f.CentroNombre ?? Textos["CentroNoDisponible"].Value
-        : f.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
+    // Lo que cada fila marca en ámbar o en rojo, contado por estado.
+    private IReadOnlyList<ResumenEstadoGrupo> ResumenDeGrupo(string clave)
+    {
+        var contratos = Pagina.Where(f => ClaveDeGrupo(f, _agruparPorDePagina) == clave).Select(f => f.Contrato).ToList();
+        var lineas = new List<ResumenEstadoGrupo>(4);
+        Anotar(EstadoContratoAcceso.Rechazado, "GrupoUnRechazado", "GrupoVariosRechazados");
+        Anotar(EstadoContratoAcceso.PendienteDeConfirmar, "GrupoUnPorConfirmar", "GrupoVariosPorConfirmar");
+        Anotar(EstadoContratoAcceso.Suspendido, "GrupoUnSuspendido", "GrupoVariosSuspendidos");
+        Anadir(contratos.Count(c => c.Estado == EstadoContratoAcceso.Activo && c.VencidoSinCierre),
+            TonoBadge.Advertencia, "GrupoUnFinSuperado", "GrupoVariosFinSuperado");
+        return lineas;
+
+        void Anotar(EstadoContratoAcceso estado, string claveUno, string claveVarios) =>
+            Anadir(contratos.Count(c => c.Estado == estado), ContratoAccesoUi.Tono(estado), claveUno, claveVarios);
+
+        void Anadir(int cuantos, TonoBadge tono, string claveUno, string claveVarios)
+        {
+            if (cuantos > 0)
+                lineas.Add(new ResumenEstadoGrupo(tono, Textos[cuantos == 1 ? claveUno : claveVarios, cuantos].Value));
+        }
+    }
+
+    private static string ClaveDeGrupo(ContratoAccesoFila f, string? agrupacion) =>
+        agrupacion == AgruparPorCentro ? f.Contrato.CentroId.ToString() : f.Contrato.EmpresaContratistaId.ToString();
+
+    // Dos Centros pueden llamarse igual: su cabecera añade el Cliente para distinguirlos.
+    private string NombreDeGrupo(ContratoAccesoFila f, string? agrupacion)
+    {
+        if (agrupacion != AgruparPorCentro)
+            return f.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
+        if (f.CentroNombre is not { } centro)
+            return Textos["CentroNoDisponible"].Value;
+        return _centrosHomonimos.Contains(centro) && f.ClienteNombre is { } cliente ? $"{centro} · {cliente}" : centro;
+    }
 
     private Task CambiarAgrupacion(string? clave)
     {

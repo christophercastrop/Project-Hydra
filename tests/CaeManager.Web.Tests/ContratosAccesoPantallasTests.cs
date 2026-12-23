@@ -146,6 +146,12 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public string CifEmpresaContratista { get; set; } = "B12345674";
         public bool FallanLosNombres { get; set; }
 
+        /// <summary>Nombres propios de un contrato, cuando el test necesita varios Centros o Empresas contratistas.</summary>
+        public Dictionary<Guid, DatosFilaContratoAccesoDto> NombresPorContrato { get; } = [];
+
+        /// <summary>Si se fija, la lectura de la página (con sus identificadores) no responde hasta que se complete.</summary>
+        public TaskCompletionSource? EsperaPagina { get; set; }
+
         /// <summary>El contrato de referencia del atajo: por defecto, ninguno (se vincula por CIF).</summary>
         public ContratoReferenciaVinculoDto? Referencia { get; set; }
 
@@ -177,6 +183,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 AlVincular?.Invoke();
             if (request is CotejarCifEmpresaContratistaQuery cotejo && EsperaCotejo is { } enVuelo && enVuelo.Cif == cotejo.Cif)
                 await enVuelo.Espera.Task;
+            if (request is ObtenerContratosAccesoQuery { IdsPagina: not null } && EsperaPagina is { } esperaPagina)
+                await esperaPagina.Task;
             return (TResponse)(request switch
             {
                 CotejarCifEmpresaContratistaQuery q => RespuestaCotejo(q.Cif),
@@ -201,9 +209,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
                 ObtenerDatosDeFilasContratoAccesoQuery when FallanLosNombres => throw new InvalidOperationException("sin nombres"),
-                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", CifEmpresaContratista, id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
-                    "Logística Delta Sur S.A.")).ToList(),
+                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => NombresPorContrato.GetValueOrDefault(id)
+                    ?? new DatosFilaContratoAccesoDto(
+                        id, "Montajes Moncayo S.L.", CifEmpresaContratista, id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
+                        "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
                 ObtenerCentrosParaAltaContratoAccesoQuery => CentrosAlta,
