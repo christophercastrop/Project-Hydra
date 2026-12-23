@@ -800,7 +800,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // esto, dos réplicas podían reclamar la misma fila si el advisory
         // lock de elección de líder se perdía a mitad de un lote.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/TrabajoAnalisisDocumentoRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
-        [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
+        // Dos en la de webhooks: también la renovación del reclamo al repetir una ingesta que chocó, que bloquea esa fila con
+        // FOR UPDATE antes de comprobar que el reclamo sigue siendo el mismo. Compuesta por EF con el filtro global.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 2,
         // Bandeja de salida (IN-41b): el reclamo del lote del despachador, por el mismo motivo (FOR UPDATE SKIP LOCKED),
         // con el TenantId explícito además de la RLS y dentro de la estrategia de ejecución; compuesto por EF con el
         // filtro global, sin IgnoreQueryFilters.

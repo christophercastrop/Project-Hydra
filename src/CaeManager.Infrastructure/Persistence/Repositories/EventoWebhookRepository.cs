@@ -56,9 +56,36 @@ public class EventoWebhookRepository(CaeManagerDbContext dbContext) : IEventoWeb
         });
     }
 
-    public Task<EventoWebhook?> ObtenerEnProcesoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
-        dbContext.EventosWebhook.SingleOrDefaultAsync(
-            e => e.Id == id && e.Estado == EstadoEventoWebhook.Procesando && e.Intentos == intentosAlReclamar, cancellationToken);
+    public Task<EventoWebhook?> RenovarReclamoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default)
+    {
+        // Misma transacción corta que el reclamo, dentro de la estrategia de ejecución por el mismo motivo. Sin SKIP LOCKED: si
+        // otro lo está recuperando, hay que esperar a que confirme y volver a mirar la fila, que ya no cumplirá la condición.
+        var estrategia = dbContext.Database.CreateExecutionStrategy();
+
+        return estrategia.ExecuteAsync(async () =>
+        {
+            await using var transaccion = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var evento = await dbContext.EventosWebhook
+                .FromSqlInterpolated($"""
+                    SELECT eventos.* FROM "EventosWebhook" eventos
+                    WHERE eventos."Id" = {id}
+                      AND eventos."Estado" = 'Procesando'
+                      AND eventos."Intentos" = {intentosAlReclamar}
+                    FOR UPDATE OF eventos
+                    """)
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (evento is not null)
+            {
+                evento.MarcarEnProceso();
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaccion.CommitAsync(cancellationToken);
+            return evento;
+        });
+    }
 
     public async Task<IReadOnlyList<EventoWebhook>> ObtenerEstancadosAsync(
         ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default)

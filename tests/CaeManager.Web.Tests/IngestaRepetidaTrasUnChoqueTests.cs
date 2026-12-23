@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
@@ -138,6 +139,41 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Procesando, "lo recupera el camino de siempre");
     }
 
+    /// <summary>La primera ingesta casi agota el plazo: sin renovarlo, otro proceso recuperaría el evento a mitad de la segunda.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_repeticion_tiene_su_propio_plazo_guardado_antes_de_ingerir(bool deWhatsApp)
+    {
+        if (deWhatsApp)
+            await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        else
+            await SembrarBuzonAsync();
+        _alGuardarLoIngerido = async () =>
+        {
+            if (_guardados.Count > 1)
+                return;
+            await CambiarElHiloAsync();
+            await using var otro = CrearContexto(_tenant);
+            await otro.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.IniciadoEnUtc, DateTime.UtcNow.AddMinutes(-14)));
+        };
+        var alIngerir = new List<EventoWebhook>();
+        Graph.AlRecibir = Meta.AlRecibir = () =>
+        {
+            using var otro = CrearContexto(_tenant);
+            alIngerir.Add(otro.EventosWebhook.AsNoTracking().Single());
+        };
+
+        await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
+
+        alIngerir.Should().HaveCount(2, "control: el primer guardado choca");
+        alIngerir[1].Estado.Should().Be(EstadoEventoWebhook.Procesando);
+        alIngerir[1].IniciadoEnUtc.Should().BeAfter(alIngerir[0].IniciadoEnUtc!.Value, "se renueva y se guarda antes de ingerir");
+        alIngerir[1].Intentos.Should().Be(0, "renovarlo no gasta un intento");
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
     /// <summary>Otro proceso da el evento por estancado y lo reclama: vuelve a estar en proceso, pero ya no es de este.</summary>
     [Theory]
     [InlineData(false)]
@@ -148,6 +184,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             await SembrarLineaAsync(conRespuestaDeTriaje: false);
         else
             await SembrarBuzonAsync();
+        DateTime? reclamadoPorOtro = null;
         _alGuardarLoIngerido = async () =>
         {
             await CambiarElHiloAsync();
@@ -158,6 +195,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             await otroProceso.SaveChangesAsync();
             suyo.MarcarEnProceso();
             await otroProceso.SaveChangesAsync();
+            reclamadoPorOtro = suyo.IniciadoEnUtc;
         };
 
         await EjecutarUnCicloAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo);
@@ -171,6 +209,7 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         var evento = await lectura.EventosWebhook.SingleAsync();
         evento.Estado.Should().Be(EstadoEventoWebhook.Procesando);
         evento.Intentos.Should().Be(1, "el que sumó al recuperarlo");
+        evento.IniciadoEnUtc.Should().Be(reclamadoPorOtro, "no se renueva el reclamo de otro");
     }
 
     [Fact]
@@ -333,11 +372,11 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             }))
             .AddScoped<ITenantActual>(_ => new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual })
             .AddScoped(_ => CrearContexto(
-                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync)], []))
+                new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }, [new AlGuardarLoIngerido(AlGuardarAsync), new SinBloqueoDeFila()], []))
             .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>())
             .AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(
                 sp => sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync)
-            .AddScoped<IEventoWebhookRepository, ReclamoSinBloqueo>()
+            .AddScoped<IEventoWebhookRepository, EventoWebhookRepository>()
             .AddScoped<IConexionIntegracionRepository, ConexionIntegracionRepository>()
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeCorreo(sp.GetRequiredService<CaeManagerDbContext>(), _graph, _almacen))
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen))
@@ -365,18 +404,19 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         }
     }
 
-    /// <summary>El reclamo real bloquea la fila con una cláusula que SQLite no tiene; lo demás es el repositorio real.</summary>
-    private sealed class ReclamoSinBloqueo(CaeManagerDbContext contexto) : EventoWebhookRepository(contexto), IEventoWebhookRepository
+    /// <summary>
+    /// SQLite no tiene FOR UPDATE: se quita de las consultas del repositorio, que por lo demás son las reales. El bloqueo se
+    /// prueba con PostgreSQL, en <c>EventoWebhookRepositoryReclamoTests</c>.
+    /// </summary>
+    private sealed class SinBloqueoDeFila : DbCommandInterceptor
     {
-        private readonly CaeManagerDbContext _contexto = contexto;
-
-        async Task<EventoWebhook?> IEventoWebhookRepository.ReclamarSiguientePendienteAsync(
-            ProveedorIntegracion proveedor, CancellationToken cancellationToken)
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            var evento = await _contexto.EventosWebhook.FirstOrDefaultAsync(e => e.Estado == EstadoEventoWebhook.Pendiente, cancellationToken);
-            evento?.MarcarEnProceso();
-            await _contexto.SaveChangesAsync(cancellationToken);
-            return evento;
+            command.CommandText = command.CommandText
+                .Replace("FOR UPDATE OF eventos SKIP LOCKED", string.Empty, StringComparison.Ordinal)
+                .Replace("FOR UPDATE OF eventos", string.Empty, StringComparison.Ordinal);
+            return ValueTask.FromResult(result);
         }
     }
 
@@ -484,11 +524,14 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         /// <summary>Veces que se ha leído el aviso: una por ingesta.</summary>
         public int Recibidos { get; private set; }
 
+        public Action? AlRecibir { get; set; }
+
         public bool LlegaOtro { get; set; }
 
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
+            AlRecibir?.Invoke();
             var documento = new MensajeEntranteWhatsAppDto(
                 Wamid, Telefono, "Contacto", "document", null, "media-1", "informe.pdf", "application/pdf", DateTime.UtcNow);
             return new("111222333", LlegaOtro

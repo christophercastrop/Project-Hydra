@@ -88,7 +88,8 @@ public class EventoWebhook : EntidadConTenant
     /// Reclamo por parte del consumidor — ver
     /// <c>IEventoWebhookRepository.ReclamarSiguientePendienteAsync</c>, que
     /// llama a esto dentro de la misma transacción corta que el <c>FOR
-    /// UPDATE SKIP LOCKED</c> que lo selecciona.
+    /// UPDATE SKIP LOCKED</c> que lo selecciona. También lo renueva
+    /// <c>IEventoWebhookRepository.RenovarReclamoAsync</c> al repetir una ingesta.
     /// </summary>
     public void MarcarEnProceso()
     {

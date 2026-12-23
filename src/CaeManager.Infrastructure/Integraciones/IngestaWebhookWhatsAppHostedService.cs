@@ -148,7 +148,7 @@ public class IngestaWebhookWhatsAppHostedService(
                 {
                     eventoQueChoco = null;
                     // CancellationToken.None: ver IngestaWebhookHostedService.
-                    evento = await eventoRepositorio.ObtenerEnProcesoAsync(eventoId, intentosAlReclamar, CancellationToken.None);
+                    evento = await eventoRepositorio.RenovarReclamoAsync(eventoId, intentosAlReclamar, CancellationToken.None);
                     if (evento is null) continue; // este reclamo ya no vale: otro lo resolvió o lo recuperó.
                     ingestasDelEvento++;
                 }

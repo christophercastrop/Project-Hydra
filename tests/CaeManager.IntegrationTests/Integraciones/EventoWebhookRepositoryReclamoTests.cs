@@ -30,7 +30,7 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
     public async Task DisposeAsync() =>
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
-    private CaeManagerDbContext CrearContexto(Guid? tenantId)
+    private CaeManagerDbContext CrearContexto(Guid? tenantId, bool conReintentos = true)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -41,7 +41,8 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
             .UseNpgsql(_cadenaConexion, npgsql =>
             {
                 npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
-                npgsql.EnableRetryOnFailure();
+                if (conReintentos)
+                    npgsql.EnableRetryOnFailure();
             })
             .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
             .Options;
@@ -97,6 +98,101 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         var reclamado = await new EventoWebhookRepository(contexto2).ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365);
 
         reclamado.Should().BeNull("SiguienteIntentoEnUtc todavía está en el futuro tras el backoff");
+    }
+
+    [Fact]
+    public async Task RenovarReclamoAsync_guarda_un_plazo_nuevo_sin_gastar_un_intento()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+
+        await using (var contexto = CrearContexto(_tenantA))
+            (await new EventoWebhookRepository(contexto).RenovarReclamoAsync(id, intentosAlReclamar: 0))!.Id.Should().Be(id);
+
+        await using var lectura = CrearContexto(_tenantA);
+        var guardado = await lectura.EventosWebhook.SingleAsync(e => e.Id == id);
+        guardado.Estado.Should().Be(EstadoEventoWebhook.Procesando);
+        guardado.Intentos.Should().Be(0);
+        guardado.IniciadoEnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(-5), "antes llevaba diez minutos");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenovarReclamoAsync_no_escribe_si_el_reclamo_ya_no_es_el_mismo(bool loReclamoOtro)
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        await using (var otroProceso = CrearContexto(_tenantA))
+        {
+            var suyo = await otroProceso.EventosWebhook.SingleAsync(e => e.Id == id);
+            if (loReclamoOtro)
+                RecuperarYReclamar(suyo);
+            else
+                suyo.MarcarProcesado();
+            await otroProceso.SaveChangesAsync();
+        }
+
+        var antes = await LeerAsync(id);
+        await using (var contexto = CrearContexto(_tenantA))
+            (await new EventoWebhookRepository(contexto).RenovarReclamoAsync(id, intentosAlReclamar: 0)).Should().BeNull();
+
+        (await LeerAsync(id)).Should().Be(antes);
+    }
+
+    [Fact]
+    public async Task RenovarReclamoAsync_espera_a_quien_lo_esta_recuperando_y_no_se_lo_quita()
+    {
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        // Sin reintentos: esta conexión abre la transacción a mano para tener la fila bloqueada desde fuera.
+        await using var otroProceso = CrearContexto(_tenantA, conReintentos: false);
+        await using var transaccion = await otroProceso.Database.BeginTransactionAsync(limite.Token);
+        RecuperarYReclamar(await otroProceso.EventosWebhook.SingleAsync(e => e.Id == id, limite.Token));
+        await otroProceso.SaveChangesAsync(limite.Token);
+        var suConexion = await otroProceso.Database.SqlQuery<int>($"SELECT pg_backend_pid() AS \"Value\"").SingleAsync(limite.Token);
+
+        await using var contexto = CrearContexto(_tenantA);
+        var renovacion = new EventoWebhookRepository(contexto).RenovarReclamoAsync(id, intentosAlReclamar: 0, limite.Token);
+
+        await using var observador = CrearContexto(_tenantA);
+        while (!renovacion.IsCompleted && !await observador.Database.SqlQuery<bool>(
+                   $"SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND {suConexion} = ANY(pg_blocking_pids(pid))) AS \"Value\"")
+                   .SingleAsync(limite.Token))
+            await Task.Delay(20, limite.Token);
+        renovacion.IsCompleted.Should().BeFalse("control: espera a que se suelte la fila");
+
+        await transaccion.CommitAsync(limite.Token);
+
+        (await renovacion).Should().BeNull("al soltarse la fila, el reclamo ya es de otro");
+        (await LeerAsync(id)).Intentos.Should().Be(1);
+    }
+
+    private static void RecuperarYReclamar(EventoWebhook evento)
+    {
+        evento.RecuperarSiEstancado(TimeSpan.Zero, DateTime.UtcNow);
+        evento.MarcarEnProceso();
+    }
+
+    private async Task<(EstadoEventoWebhook Estado, int Intentos, DateTime? IniciadoEnUtc)> LeerAsync(Guid id)
+    {
+        await using var lectura = CrearContexto(_tenantA);
+        var evento = await lectura.EventosWebhook.SingleAsync(e => e.Id == id);
+        return (evento.Estado, evento.Intentos, evento.IniciadoEnUtc);
+    }
+
+    private async Task<Guid> SembrarReclamadoHaceUnRatoAsync()
+    {
+        await using var contexto = CrearContexto(_tenantA);
+        var conexion = new ConexionIntegracion("buzon@ejemplo.com", "Buzón M365");
+        contexto.ConexionesIntegracion.Add(conexion);
+        await contexto.SaveChangesAsync();
+
+        var evento = new EventoWebhook(conexion.Id, "{}");
+        evento.MarcarEnProceso();
+        new EventoWebhookRepository(contexto).Agregar(evento);
+        await contexto.SaveChangesAsync();
+        await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.IniciadoEnUtc, DateTime.UtcNow.AddMinutes(-10)));
+        return evento.Id;
     }
 
     [Fact]
