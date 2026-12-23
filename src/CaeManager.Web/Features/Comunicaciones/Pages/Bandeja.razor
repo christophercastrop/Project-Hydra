@@ -642,10 +642,10 @@
                         }
 
                         @* Nota fija del contacto y notas del equipo (E21), como en la maqueta: lo primero del contexto. *@
-                        @if (InterlocutorNotaFijaActual is { } interlocutor)
+                        @if (_detalle is { } detalleDeLaNota && InterlocutorNotaFijaActual is { } interlocutor)
                         {
                             <NotaFijaContacto @ref="_notaFija" OnTextoCambiado="AlCambiarNotaInterna" Tipo="interlocutor.Tipo" PropietarioId="interlocutor.PropietarioId"
-                                              Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" ConversacionId="_detalle.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                                              Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" ConversacionId="detalleDeLaNota.Id" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                         }
                         @if (contextoVigente)
                         {
