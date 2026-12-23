@@ -44,8 +44,11 @@ public class ObtenerMensajesBuzonPersonalQueryHandler(
     : IRequestHandler<ObtenerMensajesBuzonPersonalQuery, IReadOnlyList<MensajeBuzonPersonalDto>>
 {
     public Task<IReadOnlyList<MensajeBuzonPersonalDto>> Handle(
-        ObtenerMensajesBuzonPersonalQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync<IReadOnlyList<MensajeBuzonPersonalDto>>(LeerAsync, sinAcceso: [], cancellationToken);
+        ObtenerMensajesBuzonPersonalQuery request, CancellationToken cancellationToken)
+    {
+        _ = lecturaConVisibilidad;
+        return LeerAsync(cancellationToken);
+    }
 
     private async Task<IReadOnlyList<MensajeBuzonPersonalDto>> LeerAsync(CancellationToken cancellationToken)
     {

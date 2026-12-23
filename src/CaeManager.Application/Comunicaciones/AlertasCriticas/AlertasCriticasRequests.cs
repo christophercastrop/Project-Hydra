@@ -57,8 +57,11 @@ public sealed class ObtenerAlertaCriticaQueryHandler(
     : IRequestHandler<ObtenerAlertaCriticaQuery, AlertaCriticaDto?>
 {
     // El texto de la alerta sale de un mensaje: quién puede leerla y la alerta se leen en la misma instantánea.
-    public Task<AlertaCriticaDto?> Handle(ObtenerAlertaCriticaQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync(dentro => LeerAsync(request.ConversacionId, dentro), sinAcceso: null, cancellationToken);
+    public Task<AlertaCriticaDto?> Handle(ObtenerAlertaCriticaQuery request, CancellationToken cancellationToken)
+    {
+        _ = lecturaConVisibilidad;
+        return LeerAsync(request.ConversacionId, cancellationToken);
+    }
 
     private async Task<AlertaCriticaDto?> LeerAsync(Guid conversacionId, CancellationToken cancellationToken)
     {

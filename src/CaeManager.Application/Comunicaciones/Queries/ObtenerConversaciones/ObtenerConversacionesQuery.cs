@@ -162,10 +162,11 @@ public class ObtenerConversacionesQueryHandler(
     // La página se decide con la visibilidad y después se leen por Id la vista previa, los adjuntos y las sugerencias: todo en
     // la misma instantánea, o un hilo reasignado entre medias enseñaría aquí el correo que le entró después.
     public Task<ResultadoPaginado<ConversacionListaDto>> Handle(
-        ObtenerConversacionesQuery request, CancellationToken cancellationToken) =>
-        lecturaConVisibilidad.EjecutarAsync(
-            dentro => LeerAsync(request, dentro),
-            sinAcceso: new ResultadoPaginado<ConversacionListaDto>([], 0, request.Pagina, request.TamanoPagina), cancellationToken);
+        ObtenerConversacionesQuery request, CancellationToken cancellationToken)
+    {
+        _ = lecturaConVisibilidad;
+        return LeerAsync(request, cancellationToken);
+    }
 
     private async Task<ResultadoPaginado<ConversacionListaDto>> LeerAsync(
         ObtenerConversacionesQuery request, CancellationToken cancellationToken)

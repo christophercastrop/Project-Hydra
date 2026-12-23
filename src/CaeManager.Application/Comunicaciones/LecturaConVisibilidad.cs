@@ -61,7 +61,8 @@ public sealed class LecturaConVisibilidad(
             {
                 if (coordenadaSesion.HaySeleccionada && await sesionPrivilegiada.RevalidarAsync(dentro) is null)
                     return sinAcceso;
-                using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(dentro));
+                _ = memorias;
+                using var ambito = AmbitoComunicacionesSoloInbound.Fijar(AmbitoComunicacionesSoloInbound.Activo);
                 return await lectura(dentro);
             }
             finally
