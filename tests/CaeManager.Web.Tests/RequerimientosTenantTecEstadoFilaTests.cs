@@ -2,6 +2,7 @@ using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -106,22 +107,28 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         var cut = Pantalla(Fila(estado));
 
         DebePintar(CeldaEstado(cut), rotulo, tono);
-        CeldaEstado(cut).QuerySelectorAll(".req-motivo").Should().BeEmpty("sin dato en la fila no hay motivo");
+        // Sin dato en la fila no hay motivo: bajo el estado solo cabe la línea de vigencia, y solo en un Validado.
+        var lineas = CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo .req-linea");
+        if (estado == EstadoRequerimientoTec.Validado)
+            lineas.Should().ContainSingle().Which.HasAttribute("data-vigencia").Should().BeTrue();
+        else
+            CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo").Should().ContainSingle()
+                .Which.QuerySelector("[data-vigencia]").Should().NotBeNull();
     });
 
     [Theory]
     [InlineData(VigenciaRequerimientoTec.Vigente, "es-ES", "Validado", "Vigente", null)]
     [InlineData(VigenciaRequerimientoTec.Proximo, "es-ES", "Validado", "Próximo", "advertencia")]
     [InlineData(VigenciaRequerimientoTec.Urgente, "es-ES", "Validado", "Urgente", "peligro")]
-    [InlineData(VigenciaRequerimientoTec.Vencido, "es-ES", "Validado", "Vencido", "peligro")]
-    [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "es-ES", "Validado", "Vencido · en tolerancia", "tolerancia")]
-    [InlineData(VigenciaRequerimientoTec.SinVigencia, "es-ES", "Validado", "Sin vigencia", "exito")]
+    [InlineData(VigenciaRequerimientoTec.Vencido, "es-ES", "Vencido", "Validado", "peligro")]
+    [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "es-ES", "Vencido · en tolerancia", "Validado", "tolerancia")]
+    [InlineData(VigenciaRequerimientoTec.SinVigencia, "es-ES", "Validado", "Sin vigencia", "advertencia")]
     [InlineData(VigenciaRequerimientoTec.Vigente, "ca-ES", "Validat", "Vigent", null)]
     [InlineData(VigenciaRequerimientoTec.Proximo, "ca-ES", "Validat", "Proper", "advertencia")]
     [InlineData(VigenciaRequerimientoTec.Urgente, "ca-ES", "Validat", "Urgent", "peligro")]
-    [InlineData(VigenciaRequerimientoTec.Vencido, "ca-ES", "Validat", "Vençut", "peligro")]
-    [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "ca-ES", "Validat", "Vençut · en tolerància", "tolerancia")]
-    [InlineData(VigenciaRequerimientoTec.SinVigencia, "ca-ES", "Validat", "Sense vigència", "exito")]
+    [InlineData(VigenciaRequerimientoTec.Vencido, "ca-ES", "Vençut", "Validat", "peligro")]
+    [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "ca-ES", "Vençut · en tolerància", "Validat", "tolerancia")]
+    [InlineData(VigenciaRequerimientoTec.SinVigencia, "ca-ES", "Validat", "Sense vigència", "advertencia")]
     public void La_vigencia_va_bajo_el_estado_y_tiñe_el_Validado_que_pide_atencion(
         VigenciaRequerimientoTec vigencia, string cultura, string estado, string linea, string? tono) => EnCultura(cultura, () =>
     {
@@ -151,11 +158,54 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     }
 
     [Fact]
+    public void Un_pendiente_de_subir_con_el_documento_vencido_sigue_pendiente_y_dice_que_vencio()
+    {
+        var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.Vencido, hasta: new DateOnly(2026, 3, 4)));
+
+        DebePintar(CeldaEstado(cut), "Pendiente de subir", "advertencia");
+        CeldaEstado(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be("Vencido · hasta 04/03/2026 · 2 vigencias");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Vigencia: Próximo", "Quitar el filtro de Vigencia")]
+    [InlineData("ca-ES", "Vigència: Proper", "Treu el filtre: Vigència")]
+    public void Un_filtro_activo_sale_como_chip_y_su_boton_lo_quita(string cultura, string chip, string quitar) => EnCultura(cultura, () =>
+    {
+        var cut = Pantalla(Fila(), Fila(vigencia: VigenciaRequerimientoTec.Proximo));
+        var pastilla = cut.FindComponents<PastillaFiltro>()[3];
+
+        cut.InvokeAsync(() => pastilla.Instance.ValorChanged.InvokeAsync(nameof(VigenciaRequerimientoTec.Proximo)));
+
+        cut.FindAll("tbody tr").Should().ContainSingle();
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be(chip);
+        cut.Find(".chip-filtro-quitar").GetAttribute("aria-label").Should().Be(quitar);
+
+        cut.Find(".chip-filtro-quitar").Click();
+
+        cut.FindAll("tbody tr").Should().HaveCount(2);
+        cut.FindAll(".chip-filtro").Should().BeEmpty();
+    });
+
+    [Fact]
+    public void Pulsar_Subir_no_abre_ademas_el_detalle()
+    {
+        var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia)
+            with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true });
+
+        // La fila no lleva manejador de Blazor: el clic de fila lo pone atajos-lista.js, que ignora los botones.
+        cut.Find("tbody tr").Attributes.Should().NotContain(a => a.Name.StartsWith("blazor:onclick"));
+        cut.Find("tbody .req-accion button").Click();
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle();
+        cut.FindAll("[role=dialog] .seccion-lectura").Should().BeEmpty("lo que se abre es la subida, no el detalle");
+    }
+
+    [Fact]
     public void Pulsar_la_fila_abre_el_detalle_con_el_mismo_estado_unico_en_modo_lectura()
     {
         var cut = Pantalla(Fila(vigencia: VigenciaRequerimientoTec.Proximo, hasta: new DateOnly(2027, 3, 4)));
 
-        cut.Find("tbody tr.fila-pulsable").Click();
+        cut.Find("tbody tr.fila-pulsable .nombre-abre-vista-rapida").Click();
 
         var seccion = cut.Find("[role=dialog] .seccion-lectura");
         seccion.QuerySelectorAll(".estado-fila").Should().ContainSingle();

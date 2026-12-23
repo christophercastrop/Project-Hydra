@@ -910,6 +910,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(EstadoDocumento.SinCaducidad, VigenciaRequerimientoTec.Vigente)]
     [InlineData(EstadoDocumento.Proximo, VigenciaRequerimientoTec.Proximo)]
     [InlineData(EstadoDocumento.Urgente, VigenciaRequerimientoTec.Urgente)]
+    [InlineData(EstadoDocumento.EnTolerancia, VigenciaRequerimientoTec.VencidoEnTolerancia)]
     [InlineData(EstadoDocumento.SinConfirmar, VigenciaRequerimientoTec.SinVigencia)]
     public async Task Con_documento_vigente_propio_es_Pendiente_de_validar_sin_accion_y_con_su_vigencia(
         EstadoDocumento estado, VigenciaRequerimientoTec vigencia)

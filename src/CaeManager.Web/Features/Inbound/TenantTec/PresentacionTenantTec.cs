@@ -51,17 +51,25 @@ public static class PresentacionTenantTec
         _ => textos["AvisoEntregaDesconocida"].Value,
     };
 
-    /// <summary>Un documento Validado cuya vigencia pide hacer algo: caducado o a punto de caducar.</summary>
-    private static bool VigenciaPideAtencion(RequerimientoTec r) =>
+    private static bool ValidadoVencido(RequerimientoTec r) =>
         r.Estado == EstadoRequerimientoTec.Validado
-        && r.Vigencia is not (VigenciaRequerimientoTec.Vigente or VigenciaRequerimientoTec.SinVigencia);
+        && r.Vigencia is VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia;
 
     /// <summary>
-    /// Un requerimiento tiene un solo estado: el rótulo es el de la validación (el mismo de la franja) y, con el documento ya
-    /// Validado, el color es el de su vigencia cuando esta pide atención.
+    /// Un requerimiento tiene un solo estado: el de la validación (el mismo de la franja), salvo que el documento Validado
+    /// haya vencido; entonces se rotula como en Documentos, «Vencido».
+    /// </summary>
+    public static string RotuloRequerimiento(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r) =>
+        ValidadoVencido(r) ? Vigencia(textos, r.Vigencia) : Estado(textos, r.Estado);
+
+    /// <summary>
+    /// Con el documento ya Validado, el color es el de su vigencia cuando esta pide atención. Una vigencia sin confirmar
+    /// también la pide: no se sabe hasta cuándo vale.
     /// </summary>
     public static TonoBadge TonoRequerimiento(RequerimientoTec r) =>
-        VigenciaPideAtencion(r) ? TonoVigencia(r.Vigencia) : TonoEstado(r.Estado);
+        r.Estado != EstadoRequerimientoTec.Validado || r.Vigencia == VigenciaRequerimientoTec.Vigente ? TonoEstado(r.Estado)
+        : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia
+        : TonoVigencia(r.Vigencia);
 
     /// <summary>La vigencia en una línea, bajo el estado: «Próximo · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
     public static string? LineaVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
@@ -69,7 +77,8 @@ public static class PresentacionTenantTec
         if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)
             return null;
 
-        var rotulo = Vigencia(textos, r.Vigencia);
+        // Lo que el rótulo ya dice no se repite debajo: en un vencido, la línea conserva que el documento estaba validado.
+        var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
         return r.Hasta is { } hasta
             ? $"{rotulo} · {textos["ReqHasta", Fecha(hasta)]} · {textos["ReqVigencias", r.Vigencias]}"
             : rotulo;

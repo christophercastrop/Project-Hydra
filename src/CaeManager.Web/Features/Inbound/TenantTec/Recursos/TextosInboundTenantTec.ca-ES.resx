@@ -1496,6 +1496,6 @@
   <data name="ReqChip" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="ReqChipBusqueda" xml:space="preserve"><value>Cerca: {0}</value></data>
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
-  <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre de {0}</value></data>
+  <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
   <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica el calculat i no el que escriguis aquí.</value></data>
 </root>

@@ -27,7 +27,7 @@
                     @* La forma de la Vista rápida en modo lectura: los datos primero, en rejilla, y un solo estado. *@
                     <SeccionLectura Titulo="@Textos["DetInformacion"]">
                         <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEstado"]">
-                            <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.Estado(Textos, r.Estado)"
+                            <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
                                         Motivo="@PresentacionTenantTec.LineaVigencia(Textos, r)" />
                         </DatoRejilla>
                         <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetCliente"]" Valor="@r.ClienteEmpresarial" />

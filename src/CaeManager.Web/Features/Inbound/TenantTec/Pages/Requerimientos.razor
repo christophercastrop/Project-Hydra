@@ -18,6 +18,9 @@
 @inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
+@* El clic en la fila lo resuelve atajos-lista.js («fila-pulsable» + «nombre-abre-vista-rapida»), como en las listas de
+   gestión: no abre nada si el clic termina una selección de texto, lleva Ctrl o cae en un control de la fila. *@
+<AtajosListaTeclado />
 <PageTitle>@Textos["ReqTitulo"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["ReqTitulo"]} — {Marca.Nombre}")" />
 
@@ -129,9 +132,9 @@
                     <tbody>
                         @foreach (var r in _visibles)
                         {
-                            <tr @key="r.Id" data-requerimiento="@r.Id" class="fila-pulsable" @onclick="() => AbrirDetalle(r)">
+                            <tr @key="r.Id" data-requerimiento="@r.Id" class="fila-pulsable">
                                 <td>
-                                    <button type="button" class="req-nombre" @onclick="() => AbrirDetalle(r)" @onclick:stopPropagation="true">@r.Nombre</button>
+                                    <button type="button" class="req-nombre nombre-abre-vista-rapida" @onclick="() => AbrirDetalle(r)">@r.Nombre</button>
                                     @if (r.Niveles.Count > 1)
                                     {
                                         <div class="req-sub">@TextoCubre(r)</div>
@@ -157,7 +160,7 @@
                                 </td>
                                 <td>@r.Centro</td>
                                 <td class="col-estado" data-celda="estado">
-                                    <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.Estado(Textos, r.Estado)"
+                                    <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
                                                 Correcto="EstadoSinNadaQueAtender(r)" MotivoContenido="MotivoDelEstado(r)" />
                                     @if (r.RevisionParaElPago is { } pago)
                                     {
@@ -172,7 +175,7 @@
                                         <div class="req-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</div>
                                     }
                                 </td>
-                                <td class="req-accion" @onclick:stopPropagation="true">
+                                <td class="req-accion">
                                     @switch (r.Accion)
                                     {
                                         case AccionRequerimientoTec.Subir:
