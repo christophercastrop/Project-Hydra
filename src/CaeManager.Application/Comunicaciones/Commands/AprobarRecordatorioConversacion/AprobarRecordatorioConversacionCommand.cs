@@ -7,6 +7,7 @@ using CaeManager.Domain.Integraciones;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 
@@ -52,19 +53,18 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// aprueba a la vez, su guardado choca con el token de concurrencia y no envía nada. Si el envío falla, la propuesta vuelve
 /// a Pendiente para poder reintentarlo. Si la conversación ya salió de la espera (llegó la respuesta, cambió el estado),
 /// la propuesta se descarta y no se envía: también si salió después de aprobarla, porque el envío vuelve a comprobar la
-/// vigencia justo antes de llamar a Graph, y si salió mientras se decidía (<see cref="ResolverCambioAsync"/>). Que la espera
-/// terminó se dice antes que «ha cambiado», y nunca antes de comprobar el acceso.
+/// vigencia justo antes de llamar a Graph, o mientras se decidía. Que la espera terminó se dice antes que «ha cambiado», y
+/// nunca antes de comprobar el acceso: todo descarte pasa por <see cref="DescartarSiTerminoLaEsperaAsync"/>.
 /// </para>
 ///
 /// <para>
 /// <b>Solo sobre la versión que se veía.</b> La conversación se relee, así que una copia antigua del circuito no es un conflicto,
 /// pero lo guardado tiene que seguir en <see cref="AprobarRecordatorioConversacionCommand.VersionVista"/>: si no, no se aprueba ni
 /// sale nada. La respuesta la vuelve a leer, y la compara otra vez con esa misma versión antes de elegir a quién responde.
-/// Los dos guardados previos al envío comparan además su versión (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>):
-/// si otra persona la guarda mientras se decide, hay conflicto y no sale nada; si con eso terminó la espera, la propuesta se
-/// descarta y el motivo es ese. Compararla no la renueva, para no hacer chocar
-/// el registro de un mensaje que otra persona ya haya enviado. Los guardados que liberan la propuesta, o la descartan tras un
-/// conflicto, no la comparan: tienen que poder hacerse siempre.
+/// El guardado previo al envío compara además su versión (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>):
+/// si otra persona la guarda mientras se decide, hay conflicto y no sale nada. Compararla no la renueva, para no hacer chocar
+/// el registro de un mensaje que otra persona ya haya enviado. El guardado que descarta la propuesta también la compara; el que la
+/// libera, no: tiene que poder hacerse siempre, y solo deshace la reserva de este mismo comando.
 /// </para>
 /// </summary>
 public class AprobarRecordatorioConversacionCommandHandler(
@@ -74,41 +74,49 @@ public class AprobarRecordatorioConversacionCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IRequestHandler<ResponderConversacionCommand, Result> responder,
     IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    MemoriasDeAutorizacion memorias,
+    ILogger<AprobarRecordatorioConversacionCommandHandler> logger)
     : IRequestHandler<AprobarRecordatorioConversacionCommand, Result>
 {
     public static readonly Error ErrorYaNoAplica = Error.Crear(
         "Recordatorio.YaNoAplica", "La conversación ya no está esperando respuesta: el recordatorio se ha descartado.");
+
+    private const int IntentosDeDescarte = 3;
 
     public async Task<Result> Handle(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
     {
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
             conversaciones, conexiones, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
         if (puerta.EsFallido)
-            return Result.Fallo(await ResolverCambioAsync(request, puerta.Error, cancellationToken));
+            return Result.Fallo(EsCambio(puerta.Error) ? await DescartarSiTerminoLaEsperaAsync(request) : puerta.Error);
         var conversacion = puerta.Valor;
 
         var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
         if (propuesta is null || propuesta.ConversacionId != conversacion.Id)
             return Result.Fallo(Error.Crear("Recordatorio.NoEncontrado", "No encontramos este recordatorio."));
 
-        var ahora = DateTime.UtcNow;
         if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && !propuesta.SigueVigentePara(conversacion))
-        {
-            propuesta.Descartar(ahora);
-            await GuardarSobreLaMismaVersionAsync(request, conversacion, cancellationToken);
-            return Result.Fallo(ErrorYaNoAplica);
-        }
+            return Result.Fallo(await DescartarSiTerminoLaEsperaAsync(request));
 
         // Después de la vigencia: si la espera terminó, el motivo es ese. Una propuesta ya resuelta la rechaza Aprobar con el suyo.
         if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && conversacion.Version != request.VersionVista)
             return Result.Fallo(PuertaEnvioConversacion.CambioAntesDeEnviar);
 
-        var aprobacion = propuesta.Aprobar(ahora);
+        var aprobacion = propuesta.Aprobar(DateTime.UtcNow);
         if (aprobacion.EsFallido)
             return aprobacion;
-        if (!await GuardarSobreLaMismaVersionAsync(request, conversacion, cancellationToken))
-            return Result.Fallo(ErrorYaNoAplica);
+        conversaciones.ExigirMismaVersionAlGuardar(conversacion);
+        try
+        {
+            await GuardarAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (await ChocoPorqueTerminoLaEsperaAsync(request))
+                return Result.Fallo(ErrorYaNoAplica);
+            throw;
+        }
 
         Result envio;
         try
@@ -119,68 +127,85 @@ public class AprobarRecordatorioConversacionCommandHandler(
         }
         catch (Exception ex)
         {
-            await LiberarAsync(propuesta.Id, yaNoAplica: false);
-            // El remitente simulado guarda el mensaje sin pasar por la puerta: si choca, puede ser que la espera terminara.
-            if (ex is DbUpdateConcurrencyException && await SeDescartoPorEsperaTerminadaAsync(request, cancellationToken))
+            await LiberarAsync(propuesta.Id);
+            // El remitente simulado guarda el mensaje sin repetir la puerta: si choca, puede ser que la espera terminara.
+            if (ex is DbUpdateConcurrencyException && await ChocoPorqueTerminoLaEsperaAsync(request))
                 return Result.Fallo(ErrorYaNoAplica);
             throw;
         }
 
-        if (envio.EsFallido)
-            await LiberarAsync(propuesta.Id, yaNoAplica: envio.Error.Codigo == ErrorYaNoAplica.Codigo);
+        if (envio.EsExitoso)
+            return envio;
 
-        return envio;
+        await LiberarAsync(propuesta.Id);
+        return EsCambio(envio.Error) || envio.Error.Codigo == ErrorYaNoAplica.Codigo
+            ? Result.Fallo(await DescartarSiTerminoLaEsperaAsync(request))
+            : envio;
     }
 
+    private static bool EsCambio(Error error) => error.Codigo == PuertaEnvioConversacion.CambioAntesDeEnviar.Codigo;
+
     /// <summary>
-    /// La conversación cambió mientras se decidía: si lo que pasó es que la espera terminó, la propuesta queda Descartada y ese es
-    /// el motivo (<see cref="PuertaEnvioConversacion.PrecisarCambioAsync"/>, que comprueba antes el acceso). La propuesta se relee:
-    /// si otra persona la tiene Aprobada, su envío está en curso y no se toca. El descarte no compara la versión de la
-    /// conversación, como el de <see cref="LiberarAsync"/>: cada espera tiene su inicio, y una que terminó no vuelve.
+    /// La conversación cambió mientras se decidía, o su espera ya terminó. Vuelve a abrir la puerta con la autorización recalculada
+    /// y, si la espera terminó, deja la propuesta Descartada comparando la versión que se acaba de autorizar. Si algo cambia otra
+    /// vez entre medias, se decide desde el principio, un número fijo de veces; agotadas, queda el conflicto de siempre.
+    /// Devuelve por qué no sale nada: lo que diga la puerta, que la espera terminó o, si sigue, que la conversación ha cambiado.
+    /// Una propuesta que otra persona tiene Aprobada no se toca: su envío está en curso. Como <see cref="LiberarAsync"/>, no se
+    /// cancela con el comando: aunque el Gestor CAE cierre la pantalla, la propuesta no se queda Pendiente sin espera.
     /// </summary>
-    private async Task<Error> ResolverCambioAsync(
-        AprobarRecordatorioConversacionCommand request, Error motivo, CancellationToken cancellationToken)
+    private async Task<Error> DescartarSiTerminoLaEsperaAsync(AprobarRecordatorioConversacionCommand request)
     {
-        if (motivo.Codigo != PuertaEnvioConversacion.CambioAntesDeEnviar.Codigo)
-            return motivo;
-
-        var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
-        if (propuesta is null || propuesta.ConversacionId != request.ConversacionId || propuesta.Estado == EstadoPropuestaRecordatorio.Aprobada)
-            propuesta = null;
-
-        var preciso = await PuertaEnvioConversacion.PrecisarCambioAsync(
-            conversaciones, conexiones, alcanceDatos, request.ConversacionId, propuesta, motivo, cancellationToken);
-        if (preciso.Codigo == ErrorYaNoAplica.Codigo && propuesta is { Estado: EstadoPropuestaRecordatorio.Pendiente })
+        for (var intento = 1; intento <= IntentosDeDescarte; intento++)
         {
+            var puerta = await PuertaEnvioConversacion.ReabrirAsync(
+                conversaciones, conexiones, alcanceDatos, memorias, request.ConversacionId, ViaEnvioConversacion.Correo, CancellationToken.None);
+            if (puerta.EsFallido)
+            {
+                if (EsCambio(puerta.Error))
+                    continue;
+                return puerta.Error;
+            }
+
+            var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, CancellationToken.None);
+            if (propuesta is null || propuesta.ConversacionId != request.ConversacionId
+                || propuesta.Estado == EstadoPropuestaRecordatorio.Aprobada || propuesta.SigueVigentePara(puerta.Valor))
+                break;
+            if (propuesta.Estado == EstadoPropuestaRecordatorio.Descartada)
+                return ErrorYaNoAplica;
+
             propuesta.Descartar(DateTime.UtcNow);
-            await GuardarAsync(cancellationToken);
+            conversaciones.ExigirMismaVersionAlGuardar(puerta.Valor);
+            try
+            {
+                await GuardarAsync(CancellationToken.None);
+                return ErrorYaNoAplica;
+            }
+            catch (DbUpdateConcurrencyException) when (intento < IntentosDeDescarte)
+            {
+                // Lo pendiente ya está suelto: se vuelve a decidir con lo que haya guardado la otra persona.
+            }
         }
 
-        return preciso;
+        return PuertaEnvioConversacion.CambioAntesDeEnviar;
     }
 
-    private async Task<bool> SeDescartoPorEsperaTerminadaAsync(
-        AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken) =>
-        (await ResolverCambioAsync(request, PuertaEnvioConversacion.CambioAntesDeEnviar, cancellationToken)).Codigo == ErrorYaNoAplica.Codigo;
-
     /// <summary>
-    /// Los dos guardados previos al envío. Devuelve si se guardó; si no, la espera terminó justo ahí y la propuesta ya está
-    /// Descartada. Cualquier otro choque se lanza como siempre, también si la conversación dejó de ser visible: no se escribe nada.
+    /// Tras un conflicto al guardar: si fue porque la espera terminó, la propuesta queda Descartada. En cualquier otro caso
+    /// sigue el conflicto original, también si averiguarlo falla: ese segundo fallo solo se traza, sin su mensaje ni datos.
     /// </summary>
-    private async Task<bool> GuardarSobreLaMismaVersionAsync(
-        AprobarRecordatorioConversacionCommand request, Conversacion conversacion, CancellationToken cancellationToken)
+    private async Task<bool> ChocoPorqueTerminoLaEsperaAsync(AprobarRecordatorioConversacionCommand request)
     {
-        conversaciones.ExigirMismaVersionAlGuardar(conversacion);
         try
         {
-            await GuardarAsync(cancellationToken);
-            return true;
+            return (await DescartarSiTerminoLaEsperaAsync(request)).Codigo == ErrorYaNoAplica.Codigo;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception ex)
         {
-            if (await SeDescartoPorEsperaTerminadaAsync(request, cancellationToken))
-                return false;
-            throw;
+            descarteCambios.DescartarCambiosPendientes();
+            logger.LogError(
+                "No se pudo comprobar si la espera de la conversación {ConversacionId} terminó tras un conflicto al aprobar su recordatorio. {Diagnostico}",
+                request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
+            return false;
         }
     }
 
@@ -202,18 +227,16 @@ public class AprobarRecordatorioConversacionCommandHandler(
     }
 
     /// <summary>
-    /// El envío no salió: se sueltan los cambios a medias del envío y la propuesta vuelve a Pendiente, o queda Descartada si
-    /// la espera terminó mientras se enviaba (volver a ofrecerla no tendría sentido). Sin el token del
+    /// El envío no salió: se sueltan los cambios a medias del envío y la propuesta vuelve a Pendiente. Si la espera terminó mientras
+    /// se enviaba, la descarta después <see cref="DescartarSiTerminoLaEsperaAsync"/>. Sin el token del
     /// comando a propósito: si el Gestor CAE cerró la pantalla, la propuesta no puede quedarse Aprobada sin correo enviado.
     /// </summary>
-    private async Task LiberarAsync(Guid propuestaId, bool yaNoAplica)
+    private async Task LiberarAsync(Guid propuestaId)
     {
         descarteCambios.DescartarCambiosPendientes();
         var recargada = await propuestas.ObtenerPorIdAsync(propuestaId, CancellationToken.None);
         if (recargada is null) return;
         recargada.LiberarTrasEnvioFallido();
-        if (yaNoAplica)
-            recargada.Descartar(DateTime.UtcNow);
         await GuardarAsync(CancellationToken.None);
     }
 }

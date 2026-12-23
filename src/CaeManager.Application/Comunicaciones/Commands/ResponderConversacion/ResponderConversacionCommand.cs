@@ -102,10 +102,7 @@ public class ResponderConversacionCommandHandler(
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
             repositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
         if (puerta.EsFallido)
-            return Result.Fallo(request.Recordatorio is null
-                ? puerta.Error
-                : await PuertaEnvioConversacion.PrecisarCambioAsync(
-                    repositorio, conexionRepositorio, alcanceDatos, request.ConversacionId, request.Recordatorio, puerta.Error, cancellationToken));
+            return Result.Fallo(puerta.Error);
         var conversacion = puerta.Valor;
 
         // La vigencia, primero: si la espera del recordatorio terminó, el motivo es ese.

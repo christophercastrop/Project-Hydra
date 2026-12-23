@@ -101,36 +101,26 @@ internal static class PuertaEnvioConversacion
     }
 
     /// <summary>
-    /// Por qué no sale un recordatorio cuando la conversación cambió mientras se decidía. <see cref="AbrirAsync"/> lee dos veces
-    /// y solo ve que no es la misma versión: si lo que entró en medio fue la respuesta, el motivo es que la espera terminó. Se
-    /// vuelve a leer lo guardado y se decide en el orden de <see cref="ComprobarAntesDeEnviarAsync"/>: la conversación sigue
-    /// siendo visible, no se vinculó a otra, su buzón está en la cartera y, solo entonces, la vigencia. Un
-    /// <paramref name="motivo"/> que no sea <see cref="CambioAntesDeEnviar"/> se devuelve tal cual, y también ese si el
-    /// recordatorio sigue vigente o no hay ninguno que juzgar.
+    /// <see cref="AbrirAsync"/> otra vez dentro del mismo Command, porque la conversación cambió mientras se decidía: con la
+    /// autorización recalculada, como <see cref="ComprobarAntesDeEnviarAsync"/>. La conversación que devuelve es la de la versión
+    /// que se acaba de autorizar.
     /// </summary>
-    public static async Task<Error> PrecisarCambioAsync(
+    public static async Task<Result<Conversacion>> ReabrirAsync(
         IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
-        Guid conversacionId, PropuestaRecordatorioConversacion? recordatorio, Error motivo, CancellationToken cancellationToken)
+        MemoriasDeAutorizacion memorias, Guid conversacionId, ViaEnvioConversacion via, CancellationToken cancellationToken)
     {
-        if (motivo.Codigo != CambioAntesDeEnviar.Codigo)
-            return motivo;
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await RecalcularAcotacionAsync(memorias, cancellationToken));
+        return await AbrirAsync(conversaciones, conexiones, alcanceDatos, conversacionId, via, cancellationToken);
+    }
 
-        var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacionId, cancellationToken);
-        if (guardada is null)
-            return NoEncontrada;
-        if (guardada.Absorbida)
-            return VinculadaAOtra;
-        if (guardada.ConexionIntegracionId is { } conexionId)
-        {
-            var salida = await ComprobarSalidaAsync(
-                conexiones, alcanceDatos, guardada, conexionId, ViaEnvioConversacion.Correo, cancellationToken);
-            if (salida.EsFallido)
-                return salida.Error;
-        }
-
-        return recordatorio is null || recordatorio.SigueVigentePara(guardada.Estado, guardada.EstadoDesdeUtc)
-            ? motivo
-            : AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica;
+    /// <summary>
+    /// El alcance y el Producto Contratado se memoizan durante el comando: sin descartarlos se repetiría la primera respuesta.
+    /// Quien llama fija el marco con lo que devuelve; fijado aquí dentro no saldría de este método.
+    /// </summary>
+    private static Task<bool> RecalcularAcotacionAsync(MemoriasDeAutorizacion memorias, CancellationToken cancellationToken)
+    {
+        memorias.Descartar();
+        return memorias.VolverAAcotarComunicacionesAsync(cancellationToken);
     }
 
     /// <summary>
@@ -144,9 +134,7 @@ internal static class PuertaEnvioConversacion
         MemoriasDeAutorizacion memorias, Conversacion conversacion, Guid conexionId, ViaEnvioConversacion via,
         PropuestaRecordatorioConversacion? recordatorio, CancellationToken cancellationToken)
     {
-        // El alcance y el Producto Contratado se memoizan durante el comando: sin esto se repetiría la primera respuesta.
-        memorias.Descartar();
-        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await RecalcularAcotacionAsync(memorias, cancellationToken));
 
         var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacion.Id, cancellationToken);
         if (guardada is null)
