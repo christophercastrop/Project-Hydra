@@ -15,10 +15,13 @@ public class SolicitudExportacionCompletaConfiguration : IEntityTypeConfiguratio
         builder.HasKey(s => s.Id);
 
         // El estado es el token de concurrencia optimista (ASVS 4.0.3 V1.11.3 y V11.1.6): cada UPDATE lleva en su WHERE
-        // el estado que se leyó, así que una transición sobre un estado que otro proceso ya cambió (p. ej. el barrido
-        // de estancadas de un líder nuevo contra la Lista que acaba de confirmar el anterior) afecta a cero filas y
-        // EF lanza DbUpdateConcurrencyException en vez de sobrescribir. Basta el estado, sin columna nueva: toda
-        // escritura de la fila es una transición, y ninguna vuelve a un estado anterior (sin ABA).
+        // el estado que se leyó, así que una transición sobre un estado que otro proceso ya cambió (p. ej. el
+        // generador de un líder anterior contra la Fallida que acaba de confirmar el barrido del nuevo) afecta a cero
+        // filas y EF lanza DbUpdateConcurrencyException en vez de sobrescribir. Sin columna nueva.
+        // El token no distingue dos EnCurso: un reclamo sin entregar puede renovarse, o devolverse a Pendiente y volver a
+        // hacerse (GeneradorExportacionCompletaHostedService). Quien guarda desde EnCurso sin haber recibido el reclamo,
+        // el barrido de estancadas, no puede fiarse de lo que leyó antes y vuelve a comprobar su condición con la fila
+        // bloqueada. El generador que sí lo recibió no lo necesita: un reclamo entregado no se renueva ni se devuelve.
         builder.Property(s => s.Estado).IsRequired().HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
         builder.Property(s => s.ContrasenaProtegida).HasMaxLength(1000);
         builder.Property(s => s.UbicacionFichero).HasMaxLength(SolicitudExportacionCompleta.LongitudMaximaUbicacion);

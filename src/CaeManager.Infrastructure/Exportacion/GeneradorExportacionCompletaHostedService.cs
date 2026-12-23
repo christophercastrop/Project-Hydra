@@ -33,7 +33,9 @@ namespace CaeManager.Infrastructure.Exportacion;
 /// <para>
 /// Dos procesos pueden creerse líderes a la vez (el anterior perdió la conexión que retenía el liderazgo y su
 /// generación sigue). Por eso cada transición de estado se guarda con el estado leído como token de concurrencia
-/// (ASVS 4.0.3 V1.11.3 y V11.1.6): gana el primer guardado y el segundo no se aplica ni se audita. Fuera del barrido
+/// (ASVS 4.0.3 V1.11.3 y V11.1.6): gana el primer guardado y el segundo no se aplica ni se audita. El token no ve
+/// que un reclamo EnCurso se haya renovado, así que los barridos que dan por estancada comprueban además su condición
+/// con la fila bloqueada. Fuera del barrido
 /// de huérfanos y del descarte de un temporal fallido, un zip de exportación solo se borra después de confirmar la
 /// transición que lo deja sin fila que lo nombre, o después de leer ya confirmada una fila que no lo nombra
 /// (<c>BorrarSiLaFilaNoLoNombra</c>, en las dos ramas de <c>FallarAsync</c>; decide por la ubicación y no por el
@@ -201,19 +203,45 @@ public class GeneradorExportacionCompletaHostedService(
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var ahora = Ahora();
 
-        var estancadas = await contexto.SolicitudesExportacionCompleta.Where(criterio).ToListAsync(cancellationToken);
+        var candidatas = await contexto.SolicitudesExportacionCompleta.Where(criterio)
+            .Select(s => s.Id).ToListAsync(cancellationToken);
 
-        // Una a una, cada transición con su auditoría en su propio guardado: si otro proceso la cambió desde que se
-        // leyó (p. ej. el líder anterior acaba de marcarla Lista), esa no se aplica ni se audita y las demás siguen.
-        foreach (var solicitud in estancadas)
+        // Una a una, cada transición con su auditoría en su propia transacción y con la fila bloqueada. El token de
+        // concurrencia es solo el estado, y un reclamo renovado, o devuelto y vuelto a hacer, sigue EnCurso: por eso el
+        // criterio se vuelve a comprobar sobre lo que haya en la fila al bloquearla. Si ya no lo cumple (p. ej. el líder
+        // anterior acaba de marcarla Lista), no se toca ni se audita y las demás siguen.
+        foreach (var id in candidatas)
         {
-            SeguirSiSeDescarto(contexto, solicitud);
-            solicitud.MarcarFallida(MotivoEstancada, ahora);
-            contexto.RegistrosAuditoria.Add(AuditoriaExportacionCompleta.DelSistema(
-                solicitud.Id, AuditoriaExportacionCompleta.FaseFallida, new { motivo = MotivoEstancada }));
-            await GuardarTransicionAsync(contexto, solicitud.Id, cancellationToken);
+            await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                contexto.ChangeTracker.Clear();
+                await using var transaccion = await contexto.Database.BeginTransactionAsync(cancellationToken);
+
+                var solicitud = await ConLaFilaBloqueada(contexto, id).Where(criterio).SingleOrDefaultAsync(cancellationToken);
+                if (solicitud is not null)
+                {
+                    solicitud.MarcarFallida(MotivoEstancada, ahora);
+                    contexto.RegistrosAuditoria.Add(AuditoriaExportacionCompleta.DelSistema(
+                        solicitud.Id, AuditoriaExportacionCompleta.FaseFallida, new { motivo = MotivoEstancada }));
+                    await contexto.SaveChangesAsync(cancellationToken);
+                }
+
+                await transaccion.CommitAsync(cancellationToken);
+            });
         }
     }
+
+    /// <summary>
+    /// La solicitud por su Id, con la fila bloqueada hasta que acabe la transacción en curso. Quien la tenga escrita sin
+    /// confirmar hace esperar, y se lee lo que deje.
+    /// </summary>
+    private static IQueryable<SolicitudExportacionCompleta> ConLaFilaBloqueada(CaeManagerDbContext contexto, Guid id) =>
+        contexto.SolicitudesExportacionCompleta
+            .FromSqlInterpolated($"""
+                SELECT * FROM "SolicitudesExportacionCompleta"
+                WHERE "Id" = {id}
+                FOR UPDATE
+                """);
 
     /// <summary>
     /// Guarda una transición de estado junto con su fila de auditoría. El estado es el token de concurrencia de la
@@ -504,34 +532,130 @@ public class GeneradorExportacionCompletaHostedService(
             BorrarSinBloquear(tenantId, [ubicacionConfirmada]);
     }
 
-    /// <summary>Pasa a EnCurso la pendiente más antigua del Tenant en curso, con una transacción corta.</summary>
-    private Task<Guid?> ReclamarPendienteAsync(CaeManagerDbContext contexto, CancellationToken cancellationToken) =>
-        contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    /// <summary>
+    /// Pasa a EnCurso la pendiente más antigua del Tenant en curso, con una transacción corta. Si el COMMIT se guarda y se
+    /// pierde la respuesta, al repetirse reconoce la solicitud que reclamó y la entrega; si no puede entregarla, la devuelve
+    /// a Pendiente y relanza el fallo.
+    /// </summary>
+    private async Task<Guid?> ReclamarPendienteAsync(CaeManagerDbContext contexto, CancellationToken cancellationToken)
+    {
+        // El reclamo ya escrito cuya confirmación se ha intentado y no consta. Lo identifica xmin: si la fila conserva la
+        // que escribió este reclamo, se confirmó y nadie la ha tocado después. Puede haber varias: al reconocerlo se
+        // renueva, y esa confirmación también puede perderse. Límite: tras un ROLLBACK, PostgreSQL no repite la de la
+        // transacción deshecha, pero podría dársela a otra si el servidor cae sin haber volcado su WAL.
+        (Guid Id, HashSet<string> Filas)? sinRespuesta = null;
+
+        try
         {
-            await using var transaccion = await contexto.Database.BeginTransactionAsync(cancellationToken);
-
-            var solicitud = await contexto.SolicitudesExportacionCompleta
-                .FromSqlInterpolated($"""
-                    SELECT * FROM "SolicitudesExportacionCompleta"
-                    WHERE "Estado" = 'Pendiente'
-                    ORDER BY "SolicitadaEnUtc"
-                    LIMIT 1
-                    FOR UPDATE SKIP LOCKED
-                    """)
-                .SingleOrDefaultAsync(cancellationToken);
-
-            if (solicitud is null)
+            return await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
-                await transaccion.CommitAsync(cancellationToken);
-                return (Guid?)null;
-            }
+                // Sin esto, un reintento recibiría la instancia rastreada en EnCurso de la transacción deshecha y
+                // MarcarEnCurso la rechazaría.
+                contexto.ChangeTracker.Clear();
+                await using var transaccion = await contexto.Database.BeginTransactionAsync(cancellationToken);
 
-            solicitud.MarcarEnCurso(Ahora());
-            await contexto.SaveChangesAsync(cancellationToken);
-            await transaccion.CommitAsync(cancellationToken);
-            contexto.ChangeTracker.Clear();
-            return solicitud.Id;
-        });
+                if (sinRespuesta is { } anterior)
+                {
+                    if (await BloquearSiConservaElReclamoAsync(contexto, anterior.Id, anterior.Filas, cancellationToken) is { } propia)
+                    {
+                        propia.RenovarReclamo(Ahora());
+                        await contexto.SaveChangesAsync(cancellationToken);
+                        anterior.Filas.Add(await LeerVersionDeLaFilaAsync(contexto, propia.Id, cancellationToken));
+                        await transaccion.CommitAsync(cancellationToken);
+                        return (Guid?)propia.Id;
+                    }
+
+                    // No se confirmó, y vuelve a ser candidata abajo, o ya la ha escrito otro: entonces no se toca.
+                    sinRespuesta = null;
+                    contexto.ChangeTracker.Clear();
+                }
+
+                var solicitud = await contexto.SolicitudesExportacionCompleta
+                    .FromSqlInterpolated($"""
+                        SELECT * FROM "SolicitudesExportacionCompleta"
+                        WHERE "Estado" = 'Pendiente'
+                        ORDER BY "SolicitadaEnUtc"
+                        LIMIT 1
+                        FOR UPDATE SKIP LOCKED
+                        """)
+                    .SingleOrDefaultAsync(cancellationToken);
+
+                if (solicitud is null)
+                {
+                    await transaccion.CommitAsync(cancellationToken);
+                    return null;
+                }
+
+                solicitud.MarcarEnCurso(Ahora());
+                await contexto.SaveChangesAsync(cancellationToken);
+                sinRespuesta = (solicitud.Id, [await LeerVersionDeLaFilaAsync(contexto, solicitud.Id, cancellationToken)]);
+                await transaccion.CommitAsync(cancellationToken);
+                return solicitud.Id;
+            });
+        }
+        catch when (sinRespuesta is not null)
+        {
+            // Nadie va a generarla: se agotaron los reintentos o el fallo no se reintenta, como un apagado al confirmar.
+            await DevolverReclamoSinEntregarAsync(contexto, sinRespuesta.Value.Id, sinRespuesta.Value.Filas);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Devuelve a Pendiente un reclamo que quizá se confirmó y que no se ha entregado a nadie. No atiende al token de quien
+    /// llama, que puede ser lo que cortó la confirmación, y no lanza, para no tapar el fallo original: si tampoco se puede,
+    /// la solicitud queda EnCurso y la da por fallida <see cref="FallarEnCursoEstancadasAsync"/>.
+    /// </summary>
+    private async Task DevolverReclamoSinEntregarAsync(
+        CaeManagerDbContext contexto, Guid id, IReadOnlySet<string> filasReclamadas)
+    {
+        try
+        {
+            await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                contexto.ChangeTracker.Clear();
+                await using var transaccion = await contexto.Database.BeginTransactionAsync();
+
+                // Repetirlo no puede quitársela a otro: devolverla ya cambia la fila.
+                if (await BloquearSiConservaElReclamoAsync(contexto, id, filasReclamadas, CancellationToken.None) is { } solicitud)
+                {
+                    solicitud.DevolverAPendiente();
+                    await contexto.SaveChangesAsync();
+                }
+
+                await transaccion.CommitAsync();
+            });
+        }
+        catch (Exception ex)
+        {
+            // Ver el resumen: quien llama relanza el fallo del reclamo.
+            logger.LogWarning(
+                "No se pudo devolver a la cola la exportación completa {SolicitudId}; si quedó en curso, la dará por fallida el barrido de estancadas. {Diagnostico}",
+                id, DiagnosticoExcepcion.Describir(ex));
+        }
+    }
+
+    /// <summary>
+    /// Bloquea la fila y devuelve la solicitud solo si sigue como la dejó el reclamo que escribió
+    /// <paramref name="filasReclamadas"/>. Busca solo por Id: si la confirmación aún está en curso en el servidor, la fila
+    /// visible sigue Pendiente, y filtrar por EnCurso la descartaría en vez de esperar a ver en qué queda.
+    /// </summary>
+    private static async Task<SolicitudExportacionCompleta?> BloquearSiConservaElReclamoAsync(
+        CaeManagerDbContext contexto, Guid id, IReadOnlySet<string> filasReclamadas, CancellationToken cancellationToken)
+    {
+        var solicitud = await ConLaFilaBloqueada(contexto, id).SingleOrDefaultAsync(cancellationToken);
+
+        return solicitud is { Estado: EstadoSolicitudExportacionCompleta.EnCurso }
+            && filasReclamadas.Contains(await LeerVersionDeLaFilaAsync(contexto, id, cancellationToken))
+                ? solicitud
+                : null;
+    }
+
+    /// <summary>xmin: la transacción que escribió la fila. Cambia con cada escritura, y no por bloquearla.</summary>
+    private static Task<string> LeerVersionDeLaFilaAsync(CaeManagerDbContext contexto, Guid id, CancellationToken cancellationToken) =>
+        contexto.Database
+            .SqlQuery<string>($"""SELECT s.xmin::text AS "Value" FROM "SolicitudesExportacionCompleta" s WHERE s."Id" = {id}""")
+            .SingleAsync(cancellationToken);
 
     private DateTime Ahora() => reloj.GetUtcNow().UtcDateTime;
 }

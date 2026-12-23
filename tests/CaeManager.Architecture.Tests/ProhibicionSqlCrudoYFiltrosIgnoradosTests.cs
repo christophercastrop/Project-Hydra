@@ -919,7 +919,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // #2008: el servicio de fondo reclama la solicitud pendiente del Tenant en curso con FOR UPDATE SKIP LOCKED,
         // como TrabajoAnalisisDocumentoRepository, para que dos réplicas no generen la misma exportación si la
         // elección de líder se pierde a mitad. Corre bajo cae_app_runtime con el Tenant explícito: RLS acota la fila.
-        [("src/CaeManager.Infrastructure/Exportacion/GeneradorExportacionCompletaHostedService.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
+        // La segunda bloquea por Id, con FOR UPDATE, una fila antes de decidir sobre ella: la de un reclamo cuya confirmación
+        // quedó sin respuesta, para ver si sigue siendo el mismo, y la que un barrido va a dar por estancada, para volver a
+        // comprobar que lo está. Las dos, compuestas por EF con el filtro global.
+        [("src/CaeManager.Infrastructure/Exportacion/GeneradorExportacionCompletaHostedService.cs", ".FromSqlInterpolated($\"\"\"")] = 2,
+        // Y la versión de esa fila (xmin), que no está en el modelo de EF. No lleva el filtro global, pero el Id va
+        // parametrizado y es el de la fila que la consulta anterior ya leyó con él y dejó bloqueada en la misma
+        // transacción; la RLS del Tenant propietario sigue aplicando. Solo devuelve ese identificador.
+        [("src/CaeManager.Infrastructure/Exportacion/GeneradorExportacionCompletaHostedService.cs", ".SqlQuery<string>($\"\"\"SELECT s.xmin::text AS \"Value\" FROM \"SolicitudesExportacionCompleta\" s WHERE s.\"Id\" = {id}\"\"\")")] = 1,
 
         // Decisión del 2026-10-30, un Tenant no se queda sin Administrador: el candado de
         // los Administradores del Tenant (misma clave que app_bloquear_administradores_de_tenant,
