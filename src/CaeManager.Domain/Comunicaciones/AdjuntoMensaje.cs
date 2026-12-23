@@ -112,8 +112,9 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     }
 
     /// <summary>
-    /// Nombre con el que la ingesta guarda un adjunto que llega: el recibido, sin nada que haga fallar su guardado. Quien
-    /// envía un adjunto no pasa por aquí: su nombre demasiado largo se sigue rechazando.
+    /// Nombre con el que la ingesta guarda un adjunto que llega: el recibido, sin nada que haga fallar su guardado. Un
+    /// adjunto que se envía no se renombra con esto, pero <c>AdjuntosParaEnviar</c> rechaza antes de enviar el que esta
+    /// normalización cambiaría: ampliarla restringe también lo que se puede enviar.
     /// <para>
     /// La extensión con la que el almacén guardará el resultado (<see cref="NombreArchivoDefinitivo.Extension"/>, que ignora
     /// los sufijos <c>.tmp-…</c>) es la del recibido o ninguna, nunca otra: dar a un archivo un tipo que quien lo envió no

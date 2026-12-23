@@ -140,6 +140,7 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
         Func<CancellationToken, Task<bool>>? puertaAntesDeEnviar = null)
     {
         BuzonesUsados.Add(buzon);
+        UltimosAdjuntos = adjuntos;
         if (contenidoIaRevisada && puertaAntesDeEnviar is not null && !await puertaAntesDeEnviar(cancellationToken))
             return Result.Fallo<string?>(ErroresBuzonSinVerificar.Crear());
 
@@ -163,6 +164,7 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
     {
         BuzonesUsados.Add(buzon);
         BorradoresCreados++;
+        UltimosAdjuntos = adjuntos;
         UltimaMarcaIaRevisada = contenidoIaRevisada;
         if (!await puertaAntesDeEnviar(cancellationToken))
         {
@@ -176,6 +178,9 @@ public class Microsoft365GraphClientFalso : IMicrosoft365GraphClient
             ? Result.Fallo<MensajeEnviadoGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorEnvio", "fallo simulado"))
             : Result.Exito(MensajeEnviadoADevolver);
     }
+
+    /// <summary>Los adjuntos con los que se llamó por última vez a cualquiera de los dos envíos.</summary>
+    public IReadOnlyList<AdjuntoParaEnviarDto>? UltimosAdjuntos { get; private set; }
 
     /// <summary>Si la última llamada a un envío pidió la cabecera de contenido de IA revisado (issue #2007); null sin envío.</summary>
     public bool? UltimaMarcaIaRevisada { get; private set; }
