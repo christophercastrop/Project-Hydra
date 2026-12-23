@@ -19,7 +19,7 @@
     <value>Reintentar</value>
   </data>
   <data name="CopiaSinHacer" xml:space="preserve">
-    <value>No s'ha copiat {0}. Torna a prémer.</value>
+    <value>No s'ha copiat. Torna a prémer.</value>
   </data>
   <data name="VentanaIncidenciasPie" xml:space="preserve">
     <value>Clic en una per corregir-la aquí</value>

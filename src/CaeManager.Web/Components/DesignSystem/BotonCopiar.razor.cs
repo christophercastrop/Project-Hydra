@@ -75,7 +75,8 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
     private IJSObjectReference? _modulo;
     private Task<IJSObjectReference>? _importacion;
     private int _asignaciones;
-    private bool _copiando;
+    private (string? Valor, Func<Task<string?>>? ValorAsync, int Asignaciones)? _enCurso;
+    private int _turno;
     private bool _destruido;
     private bool _copiado;
     private CancellationTokenSource? _confirmacion;
@@ -120,19 +121,23 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
 
     private async Task CopiarAsync()
     {
-        // Sin nada que copiar el botón sale deshabilitado; el clic de un botón al que le quitaron `disabled` en el DOM no copia (CWE-602).
-        if (_copiando || Deshabilitado) return;
-        _copiando = true;
-
         // Lo pulsado, antes de la primera espera: durante ella un repintado puede
         // reutilizar este componente para otra ficha.
         var (valor, valorAsync, etiqueta, mensajeExito, asignaciones) = (Valor, ValorAsync, Etiqueta, MensajeExito, _asignaciones);
+        var solicitud = (valor, valorAsync, valorAsync is null ? 0 : asignaciones);
+
+        // Sin nada que copiar el botón sale deshabilitado; el clic de un botón al que le quitaron `disabled` en el DOM no copia (CWE-602).
+        // Solo se ignora la repetición de lo que ya se está copiando: otra solicitud la releva, y manda la última.
+        if (Deshabilitado || _enCurso == solicitud) return;
+        _enCurso = solicitud;
+        var turno = ++_turno;
 
         try
         {
             // El botón se pinta habilitado antes de que termine la importación:
             // un clic temprano la espera en vez de perderse.
             var modulo = await ImportarModuloAsync().WaitAsync(EsperaMaximaDelModulo);
+            if (turno != _turno) return;
 
             // Con ValorAsync basta que el padre haya vuelto a pintar el botón: un
             // método que lee la ficha actual es el mismo delegado para la
@@ -142,7 +147,7 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
                 || (valorAsync is not null && _asignaciones != asignaciones);
             if (_destruido || Deshabilitado || haCambiado)
             {
-                AvisarSinCopiar(etiqueta);
+                AvisarSinCopiar();
                 return;
             }
 
@@ -153,9 +158,15 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
             if (valorAsync is not null)
             {
                 valor = await valorAsync();
-                if (_destruido)
+                if (turno != _turno) return;
+
+                // Sin valor, quien lo pide ya lo ha explicado en pantalla, aunque
+                // para ello haya retirado el botón. Si lo han repintado, no.
+                var repintado = _asignaciones != asignaciones;
+                if (!repintado && string.IsNullOrEmpty(valor)) return;
+                if (repintado || _destruido)
                 {
-                    AvisarSinCopiar(etiqueta);
+                    AvisarSinCopiar();
                     return;
                 }
             }
@@ -163,6 +174,7 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
             if (string.IsNullOrEmpty(valor)) return;
 
             await modulo.InvokeVoidAsync("copiarAlPortapapeles", valor);
+            if (turno != _turno) return;
             ToastService.Mostrar(mensajeExito ?? $"Se copió {etiqueta} al portapapeles.", TonoToast.Exito);
             if (ConfirmarConIcono)
             {
@@ -179,10 +191,13 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
         }
         catch (Exception)
         {
+            // Relevada por otra pulsación: lo que se diga es el resultado de la última.
+            if (turno != _turno) return;
+
             // Retirado mientras esperaba: ya no hay botón ni dato que seleccionar a mano.
             if (_destruido)
             {
-                AvisarSinCopiar(etiqueta);
+                AvisarSinCopiar();
                 return;
             }
 
@@ -196,16 +211,16 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
         }
         finally
         {
-            _copiando = false;
+            if (turno == _turno) _enCurso = null;
         }
     }
 
-    private void AvisarSinCopiar(string etiqueta)
+    private void AvisarSinCopiar()
     {
         try
         {
             var comunes = Servicios.GetRequiredService<IStringLocalizer<TextosComunes>>();
-            ToastService.Mostrar(comunes["CopiaSinHacer", etiqueta], TonoToast.Advertencia);
+            ToastService.Mostrar(comunes["CopiaSinHacer"], TonoToast.Advertencia);
         }
         catch (ObjectDisposedException)
         {

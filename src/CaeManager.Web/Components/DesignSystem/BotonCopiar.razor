@@ -1,5 +1,5 @@
 <button type="button" class="@(EnLinea ? (ConIcono ? "boton-copiar boton-copiar-en-linea boton-copiar-con-icono" : "boton-copiar boton-copiar-en-linea") : "boton-copiar")" disabled="@Deshabilitado"
-        aria-label="@NombreAccesible" title="@TituloEnLinea" aria-busy="@(_copiando ? "true" : null)"
+        aria-label="@NombreAccesible" title="@TituloEnLinea" aria-busy="@(_enCurso is null ? null : "true")"
         @onclick="CopiarAsync" @onclick:stopPropagation="EnLinea">
     <TextoResaltado Texto="@Texto" Termino="@TerminoResaltado" />
     @if (ConIcono)
