@@ -411,7 +411,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         await cut.Find("input[data-filtro-pantalla]").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "Persona 22" });
         cut.FindComponent<BarraFiltros>().Instance.Should().BeSameAs(barra);
         cut.FindAll("tr[data-documento]").Should().ContainSingle().Which.TextContent.Should().Contain("Persona 22");
-        cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
+        cut.Find("[data-keytip-nombre='Agrupar']").Click();
+        cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
         var franja = cut.FindComponent<FranjaEstado>().Instance;
         var tramoSinFilas = franja.Recuentos!.First(par => par.Value == 0).Key;
         await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(tramoSinFilas));
@@ -1023,7 +1024,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find($"tr[data-documento='{Fila(DocB)}']").TextContent.Should()
             .Contain("Emisión 13/12/2026").And.Contain("Vencimiento 13/01/2027").And.NotContain("01/03/2026");
 
-        cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
+        cut.Find("[data-keytip-nombre='Agrupar']").Click();
+        cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Sin agrupar").Click();
         var titular = cut.Find($"tr[data-documento='{Fila(DocB)}'] .dpv-titular");
         titular.PreviousElementSibling!.TextContent.Should().Be(original.TipoDocumentoNombre);
         var fechas = titular.NextElementSibling!.NextElementSibling!; // titular, identificador, fechas
@@ -1572,8 +1574,8 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Marcar incompleto", "Elige qué falta en la lista.", "Marcado como incompleto, vuelve a la Empresa contratista")]
-    [InlineData("ca-ES", "Marcar com a incomplet", "Tria què falta a la llista.", "Marcat com a incomplet, torna a l'Empresa contractista")]
+    [InlineData("es-ES", "Marcar incompleto", "Elige qué falta en la lista.", "Incompleto registrado. Al aplicarse, vuelve a la Empresa contratista")]
+    [InlineData("ca-ES", "Marcar com a incomplet", "Tria què falta a la llista.", "Incomplet registrat. Quan s'apliqui, torna a l'Empresa contractista")]
     public void Incompleto_empieza_sin_eleccion_y_Otro_no_se_anade_al_aviso(string cultura, string accion, string aviso, string mensaje)
     {
         EnIdioma(cultura, () =>
@@ -1647,7 +1649,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo."));
         comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
         comando.Lote.Should().BeNull();
-        cut.Markup.Should().Contain("Marcado como incompleto").And.Contain("Falta un anexo").And.Contain("Deshacer (");
+        cut.Markup.Should().Contain("Incompleto registrado").And.Contain("Falta un anexo").And.Contain("Deshacer (");
 
         var operaciones = _mediador.Orden.ToArray();
         var aviso = cut.FindComponent<AvisoDeshacer>().Instance;

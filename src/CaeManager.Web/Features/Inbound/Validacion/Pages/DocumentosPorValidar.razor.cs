@@ -18,8 +18,9 @@ public partial class DocumentosPorValidar : IDisposable
 
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
+    // «Sin agrupar» la añade el propio desplegable.
     private static readonly AgrupacionCola[] Agrupaciones =
-        [AgrupacionCola.Requerimiento, AgrupacionCola.EmpresaContratista, AgrupacionCola.Centro, AgrupacionCola.Entidad, AgrupacionCola.SinAgrupar];
+        [AgrupacionCola.Requerimiento, AgrupacionCola.EmpresaContratista, AgrupacionCola.Centro, AgrupacionCola.Entidad];
 
     // Filtros guardados: sin backend no se guardan (shortcut: sin backend, cablear cuando entre B-21).
 
@@ -76,7 +77,16 @@ public partial class DocumentosPorValidar : IDisposable
 
     private string SubtituloCola => LogicaValidacionInbound.Subtitulo(_agrupar, TextosValidacion);
 
-    private string TextoAgrupacion(AgrupacionCola agrupacion) => LogicaValidacionInbound.Texto(agrupacion, TextosValidacion);
+    private IReadOnlyList<OpcionAgrupar> OpcionesAgrupar =>
+        [.. Agrupaciones.Select(a => new OpcionAgrupar(a.ToString(), LogicaValidacionInbound.Texto(a, TextosValidacion)))];
+
+    private string? ClaveAgrupacion => _agrupar == AgrupacionCola.SinAgrupar ? null : _agrupar.ToString();
+
+    private Task CambiarAgrupacion(string? clave) => Cambiar(() =>
+        _agrupar = Enum.TryParse<AgrupacionCola>(clave, out var agrupacion) ? agrupacion : AgrupacionCola.SinAgrupar);
+
+    // Vuelve a leer la cola con la página, los filtros y la agrupación vigentes, sin reabrir la pantalla.
+    private Task ActualizarAsync() => _cargando ? Task.CompletedTask : CargarAsync();
 
     // Se traduce el rótulo una vez formado el grupo para conservar su clave y su orden.
     private string TituloGrupo(string titulo, DocumentoPorValidar primero) => _agrupar switch
@@ -372,5 +382,10 @@ public partial class DocumentosPorValidar : IDisposable
         await CargarAsync();
     }
 
-    private void CerrarAvisoLote() => _loteHecho = null;
+    // Vencido el plazo de Deshacer, la lista se relee: ya puede enseñar en qué quedó el lote.
+    private Task CerrarAvisoLote()
+    {
+        _loteHecho = null;
+        return CargarAsync();
+    }
 }

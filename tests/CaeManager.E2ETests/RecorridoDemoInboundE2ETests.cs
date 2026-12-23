@@ -445,7 +445,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task AbrirDocumentoAsync(IPage gestora, string centro, string tipo, string sujeto)
     {
         await AbrirAsync(gestora, "validacion");
-        await gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }).ClickAsync();
+        await Ayudas.ElegirAgrupacionAsync(gestora, "Sin agrupar", new System.Text.RegularExpressions.Regex("^Agrupar: no$"));
         var enlaces = EnlacesDeLaCola(gestora, centro, tipo, sujeto);
         if (tipo == SeguridadSocial)
             await AbrirCertificadoVigenteAsync(gestora, enlaces);
@@ -491,7 +491,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await gestora.GetByRole(AriaRole.Combobox, new() { Name = "Motivo de rechazo" }).SelectOptionAsync(causa);
         await gestora.GetByLabel("Qué tiene que corregir").FillAsync(motivo);
         await rechazar.ClickAsync();
-        await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Rechazado, vuelve a la Empresa contratista", new() { Timeout = EsperaMs });
+        await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Rechazo registrado. Al aplicarse, vuelve a la Empresa contratista", new() { Timeout = EsperaMs });
         await EsperarVeredictoFirmeAsync(gestora);
     }
 
@@ -507,7 +507,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await gestora.GetByLabel("Qué tiene que completar").FillAsync(ExplicacionFirma);
         await marcar.ClickAsync();
         await Expect(AvisoVeredicto(gestora)).ToContainTextAsync(
-            $"Marcado como incompleto, vuelve a la Empresa contratista. {FaltaFirma}", new() { Timeout = EsperaMs });
+            $"Incompleto registrado. Al aplicarse, vuelve a la Empresa contratista. {FaltaFirma}", new() { Timeout = EsperaMs });
     }
 
     private async Task ValidarDocumentosDeTeruelAsync(IPage gestora, DateOnly hoy)
@@ -528,7 +528,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         }
         await EsperarVeredictoFirmeAsync(gestora);
-        await gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true }).ClickAsync();
+        await Ayudas.ElegirAgrupacionAsync(gestora, "Sin agrupar", new System.Text.RegularExpressions.Regex("^Agrupar: no$"));
         // Queda pendiente el certificado antiguo. «Aptos hoy» comprueba el efecto de los tres veredictos.
         await Expect(EnlacesDeLaCola(gestora, CentroTeruel, SeguridadSocial, EmpresaContratista)).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
         await Expect(EnlacesDeLaCola(gestora, CentroTeruel, SeguroResponsabilidadCivil, EmpresaContratista)).ToHaveCountAsync(0);
@@ -546,7 +546,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await plazoDelServidor;
         // La lectura de la cola materializa las decisiones cuyo plazo de Deshacer ya venció.
         await AbrirAsync(gestora, "validacion");
-        await Expect(gestora.GetByRole(AriaRole.Button, new() { Name = "Sin agrupar", Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(Ayudas.DesplegableAgrupar(gestora)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }
 
     private async Task<string> EmitirCarneDeTeruelAsync(IPage gestora, IPage moncayo, string contrato, string centro)

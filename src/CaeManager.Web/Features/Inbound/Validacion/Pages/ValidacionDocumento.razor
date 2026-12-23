@@ -32,7 +32,7 @@
     {
         @* Sin el detalle del aviso a la Empresa contratista: ese aviso es de B-31 y hasta entonces no sale (DECISION_LOG
            2026-12-12). B-31 lo vuelve a poner. *@
-        <AvisoDeshacer @key="veredicto.VeredictoId" Mensaje="@_textoVeredicto"
+        <AvisoDeshacer @key="veredicto.VeredictoId" Mensaje="@_textoVeredicto" Detalle="@TextosValidacion["RegistradaSinAplicar"]"
                        OnDeshacer="DeshacerAsync" OnVencido="CerrarAviso" />
     }
 
@@ -73,10 +73,10 @@
         var fechaMala = TextoFechaMala;
         var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
         <div class="vd-resumen">
-            <Badge Tono="TonoBadge.Neutro">@TextosValidacion["PorValidar", totalPorValidar]</Badge>
-            <Badge Tono="TonoBadge.Exito">@TextosValidacion["Correctos", Recuento(ResultadoLectura.Correcto)]</Badge>
-            <Badge Tono="TonoBadge.Advertencia">@TextosValidacion["SinDetectar", Recuento(ResultadoLectura.SinDetectar)]</Badge>
-            <Badge Tono="TonoBadge.Peligro">@TextosValidacion["ConErrores", Recuento(ResultadoLectura.ConError)]</Badge>
+            @* Un solo estado con su motivo, el mismo que la fila de la cola, en lugar de una pastilla por recuento. *@
+            <EstadoFila Tono="LogicaValidacionInbound.TonoLectura(Lectura, DatosAfectados)" Correcto="Lectura == ResultadoLectura.Correcto"
+                        Texto="@LogicaValidacionInbound.TextoLectura(Lectura, DatosAfectados, TextosValidacion)" Motivo="@MotivoLectura" />
+            <span class="vd-mut">@TextosValidacion["PorValidar", totalPorValidar]</span>
             <div class="vd-pendientes">
                 <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
