@@ -92,7 +92,7 @@
                         <th scope="col">@Textos["QlColContratos"]</th>
                         <th scope="col">@Textos["QlColQueLee"]</th>
                         <th scope="col">@Textos["QlColUltima"]</th>
-                        <th scope="col">@Textos["QlColEstado"]</th>
+                        <th scope="col" class="col-estado">@Textos["QlColEstado"]</th>
                         <th scope="col"><span class="visually-hidden">@Textos["QlColAccion"]</span></th>
                     </tr>
                 </thead>
@@ -133,18 +133,18 @@
                                 }
                             </td>
                             <td>@(c.UltimaLectura is { } ultima ? PresentacionTenantTec.FechaHora(ultima) : Textos["QlSinLecturas"])</td>
-                            <td>
+                            <td class="col-estado">
                                 @if (lee)
                                 {
-                                    <Badge Tono="TonoBadge.Exito">@Textos["QlLee"]</Badge>
+                                    <EstadoFila Tono="TonoBadge.Exito" Texto="@Textos["QlLee"].Value" />
                                 }
                                 else if (revocadoEl is { } el)
                                 {
-                                    <Badge Tono="TonoBadge.Neutro">@Textos["QlRevocadoEl", PresentacionTenantTec.Fecha(el)]</Badge>
+                                    <EstadoFila Tono="TonoBadge.Neutro" Texto="@Textos["QlRevocadoEl", PresentacionTenantTec.Fecha(el)].Value" />
                                 }
                                 else
                                 {
-                                    <Badge Tono="TonoBadge.Advertencia">@TextoEstado(c.Estado)</Badge>
+                                    <EstadoFila Tono="TonoBadge.Advertencia" Texto="@($"{TextoEstado(c.Estado)}")" />
                                 }
                             </td>
                             <td class="req-accion">

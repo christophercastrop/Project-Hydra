@@ -68,6 +68,7 @@ public class ListasDistinguenVacioPorFiltroTests
         "barra-trabajo",                   // Centros y Subcontratas
         "<FiltroEstado",                   // filtro por estado documental
         "<BarraFiltros",                   // barra del patrón único de lista (Clientes; sin la clase barra-filtros)
+        "<FiltrosDePantallaTec",           // barra de las listas de la Empresa contratista (no lleva la clase en la página)
         "CampoTexto Placeholder=\"Buscar", // buscador de lista (Bandeja y otras)
         "aria-label=\"Filtrar",            // grupo de chips de filtro (Mi trabajo)
         "data-lista-con-filtros",          // marca declarada, sin texto: sobrevive a la localización
@@ -163,6 +164,12 @@ public class ListasDistinguenVacioPorFiltroTests
         ["Buzon.razor"] = "sin filtros de lista: selector de buzón y carpetas",
     };
 
+    /// <summary>El componente que ES la barra: los dos vacíos los pinta la página que lo monta, vigilada por su marca.</summary>
+    private static readonly Dictionary<string, string> BarrasSinLista = new()
+    {
+        ["FiltrosDePantallaTec.razor"] = "solo pinta buscador, pastillas y chips; no tiene filas ni estado vacío",
+    };
+
     [Fact]
     public void Toda_lista_con_filtros_distingue_vacio_sin_registros_de_vacio_por_filtro()
     {
@@ -178,7 +185,7 @@ public class ListasDistinguenVacioPorFiltroTests
             if (!MarcasDeListaConFiltros.Any(m => contenido.Contains(m, StringComparison.Ordinal))) continue;
 
             var nombre = Path.GetFileName(ruta);
-            if (DeudaCongelada.ContainsKey(nombre)) continue;
+            if (DeudaCongelada.ContainsKey(nombre) || BarrasSinLista.ContainsKey(nombre)) continue;
 
             if (!DistingueLosDosVacios(contenido, LeerCodeBehind(ruta)))
                 sinDistinguir.Add(nombre);

@@ -17,12 +17,6 @@
     margin-top: 12px;
 }
 
-.mc-barra {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
 .mc-grupo td {
     background: var(--color-surface-subtle, var(--color-surface));
 }

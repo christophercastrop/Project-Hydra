@@ -1,0 +1,46 @@
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
+
+@* Buscador, pastillas y chips de las listas de la Empresa contratista, con el marcado y las clases de BarraFiltros en modo
+   pastillas (list-page.css). Sin «Filtros guardados» ni vista recordada: los dos necesitan dar de alta la pantalla fuera de
+   este módulo. *@
+<section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+    <div class="barra-filtros-pastillas-fila">
+        <div class="barra-filtros-buscador-pantalla">
+            <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+            <CampoTexto Type="search" Placeholder="@Placeholder" Valor="@Busqueda" ValorChanged="BusquedaChanged"
+                        aria-label="@Placeholder" data-filtro-pantalla="" />
+        </div>
+        @Pastillas
+    </div>
+
+    @ChildContent
+
+    @if (Chips.Count > 0)
+    {
+        <div class="chips-filtros barra-filtros-lista-chips">
+            <span class="chips-filtros-indicador" aria-hidden="true"><Icono Nombre="filtro" Tamano="TamanoIcono.Pequeno" /></span>
+            @foreach (var chip in Chips)
+            {
+                <ChipFiltro @key="chip.Id" Etiqueta="@chip.Texto" EtiquetaAccesible="@chip.Quitar" OnQuitar="chip.AlQuitar" />
+            }
+            <button type="button" class="limpiar-filtros-barra" @onclick="OnLimpiar">@Comunes["LimpiarTodo"]</button>
+        </div>
+    }
+</section>
+
+@code {
+    /// <summary>Un filtro activo: su texto visible, el nombre accesible del ✕ y cómo se quita.</summary>
+    public sealed record ChipActivo(string Id, string Texto, string Quitar, EventCallback AlQuitar);
+
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = string.Empty;
+    [Parameter] public string Busqueda { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> BusquedaChanged { get; set; }
+    [Parameter] public RenderFragment? Pastillas { get; set; }
+
+    /// <summary>Lo que va entre las pastillas y los chips: la franja de estados o un rango de fechas.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public IReadOnlyList<ChipActivo> Chips { get; set; } = [];
+    [Parameter] public EventCallback OnLimpiar { get; set; }
+}
