@@ -143,6 +143,37 @@ public class RecordatoriosConLaVersionVistaTests : HiloReasignadoEnOtroCircuito
             .And.ContainSingle(p => p.EsperaDesdeUtc == conversacion.EstadoDesdeUtc && p.Estado == EstadoPropuestaRecordatorio.Pendiente);
     }
 
+    /// <summary>
+    /// Más de dos lotes, con un choque en el primero: se tratan todos los demás una sola vez, el que choca no se reintenta en el
+    /// mismo pase y el contexto no arrastra de un lote a otro lo que ya guardó, que es lo que encarecería cada guardado.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_mas_elementos_que_un_lote_los_trata_todos_sin_acumularlos_en_el_contexto(bool descarte)
+    {
+        const int lote = PropuestaRecordatoriosConversacionHostedService.ElementosPorLote;
+        const int total = 2 * lote + 5;
+        var sembradas = await SembrarAsync(_tenant, [.. Enumerable.Repeat<Func<Conversacion, PropuestaRecordatorioConversacion?>>(
+            descarte ? EsperaTerminadaConPropuesta : EnEspera, total)]);
+        Guid? cambiada = null;
+        var rastreadas = new EntidadesRastreadasAlGuardar();
+
+        await PasarAsync(delante: [rastreadas, new AntesDelPrimerGuardado(async conversacionId =>
+        {
+            cambiada = conversacionId;
+            await CambiarAsync(conversacionId, OtroCliente);
+        })]);
+
+        cambiada.Should().NotBeNull("control: el cambio ocurre entre la lectura y el guardado");
+        var tratada = descarte ? EstadoPropuestaRecordatorio.Descartada : EstadoPropuestaRecordatorio.Pendiente;
+        (await PropuestasAsync(_tenant)).Where(p => p.Estado == tratada).Select(p => p.ConversacionId).Order()
+            .Should().Equal(sembradas.Select(c => c.Id).Where(id => id != cambiada).Order());
+        DebeHaberAplazado(1);
+        rastreadas.PorGuardado.Should().HaveCount(total, "cada elemento se intenta guardar una sola vez")
+            .And.OnlyContain(cuantas => cuantas <= 2 * lote, "como mucho están las Conversaciones y las propuestas de un lote");
+    }
+
     /// <summary>Comparar la versión no la renueva: el proceso no puede hacer chocar a quien está escribiendo en la Conversación.</summary>
     [Fact]
     public async Task Sin_cambios_de_nadie_propone_y_descarta_sin_renovar_la_version_de_la_Conversacion()
@@ -297,6 +328,19 @@ public class RecordatoriosConLaVersionVistaTests : HiloReasignadoEnOtroCircuito
             await aviso(eventData.Context!.ChangeTracker.Entries<PropuestaRecordatorioConversacion>()
                 .First(e => e.State is EntityState.Added or EntityState.Modified).Entity.ConversacionId);
             return result;
+        }
+    }
+
+    /// <summary>Cuántas entidades tiene el contexto al empezar cada guardado: es lo que recorren los interceptores.</summary>
+    private sealed class EntidadesRastreadasAlGuardar : SaveChangesInterceptor
+    {
+        public List<int> PorGuardado { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            PorGuardado.Add(eventData.Context!.ChangeTracker.Entries().Count());
+            return ValueTask.FromResult(result);
         }
     }
 

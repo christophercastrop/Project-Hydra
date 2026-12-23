@@ -40,6 +40,13 @@ namespace CaeManager.Infrastructure.Comunicaciones;
 /// (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>, igual que los Commands del recordatorio). Si cambió, no se
 /// guarda nada de esa Conversación, se sigue con las demás y el pase siguiente la vuelve a evaluar.
 /// </para>
+///
+/// <para>
+/// <b>Por lotes.</b> Cada guardado recorre todo lo que el contexto tiene rastreado, así que rastrear el Tenant entero costaría
+/// el cuadrado de sus Conversaciones. Se leen primero los Id y después cada lote de <see cref="ElementosPorLote"/>, y el
+/// contexto se vacía al terminarlo. Con los Id fijados al empezar, lo ya tratado puede salir del filtro sin que se salte ni se
+/// repita nada.
+/// </para>
 /// </summary>
 public class PropuestaRecordatoriosConversacionHostedService(
     IServiceScopeFactory ambitoFactory,
@@ -49,6 +56,9 @@ public class PropuestaRecordatoriosConversacionHostedService(
 {
     /// <summary>Una hora: el plazo se mide en días laborables, así que la propuesta llega como mucho una hora tarde.</summary>
     private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromHours(1);
+
+    /// <summary>Cuántas propuestas o Conversaciones se leen, se deciden y se guardan antes de vaciar el contexto.</summary>
+    internal const int ElementosPorLote = 100;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -136,10 +146,6 @@ public class PropuestaRecordatoriosConversacionHostedService(
         // por conversación rechazaría la nueva.
         var (descartadas, aplazadas) = await DescartarLasQueYaNoAplicanAsync(dbContext, conversaciones, ahoraUtc, stoppingToken);
 
-        // Las conversaciones se vuelven a leer: EF no reemplazaría los valores de las que ya tiene rastreadas. El contexto
-        // es de este pase y de este Tenant, y no le queda nada por guardar.
-        dbContext.ChangeTracker.Clear();
-
         // Dos días laborables nunca son menos de dos naturales: el filtro grueso va en SQL y el fino, con el calendario.
         // Con buzón conectado, el envío sale por /reply sobre el último entrante de correo del hilo
         // (ResponderConversacionCommand): un hilo que abrió el propio Gestor CAE y nadie ha contestado aún por correo no
@@ -148,37 +154,43 @@ public class PropuestaRecordatoriosConversacionHostedService(
         // Una Pendiente de otra espera solo queda si su descarte se aplazó: la nueva espera al pase que la descarte, porque
         // el índice único no admite dos.
         var limiteGrueso = ahoraUtc.AddDays(-PropuestaRecordatorioConversacion.DiasLaborablesDeEspera);
-        var candidatas = await dbContext.Conversaciones
+        var candidatas = dbContext.Conversaciones
             .Where(c => c.Estado == EstadoConversacion.EsperandoRespuestaExterna
                         && c.Canal == CanalConversacion.Correo
                         && c.EstadoDesdeUtc <= limiteGrueso
                         && !dbContext.PropuestasRecordatorioConversacion.Any(
                             p => p.ConversacionId == c.Id
                                  && (p.EsperaDesdeUtc == c.EstadoDesdeUtc || p.Estado == EstadoPropuestaRecordatorio.Pendiente)))
-            .ConAQuienResponder(dbContext.Mensajes)
-            .ToListAsync(stoppingToken);
+            .ConAQuienResponder(dbContext.Mensajes);
 
         var propuestas = 0;
-        foreach (var conversacion in candidatas)
+        var ids = await candidatas.Select(c => c.Id).ToListAsync(stoppingToken);
+        foreach (var lote in ids.Chunk(ElementosPorLote))
         {
-            var calendario = await plazos.ObtenerCalendarioAsync(conversacion, stoppingToken)
-                             ?? new CalendarioLaboralOperadorCae([]);
-            if (PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahoraUtc, calendario) is not { } propuesta)
-                continue;
+            // Con el filtro otra vez: se decide con esta lectura, cuya versión es la que se compara al guardar.
+            foreach (var conversacion in await candidatas.Where(c => lote.Contains(c.Id)).ToListAsync(stoppingToken))
+            {
+                var calendario = await plazos.ObtenerCalendarioAsync(conversacion, stoppingToken)
+                                 ?? new CalendarioLaboralOperadorCae([]);
+                if (PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahoraUtc, calendario) is not { } propuesta)
+                    continue;
 
-            dbContext.PropuestasRecordatorioConversacion.Add(propuesta);
-            conversaciones.ExigirMismaVersionAlGuardar(conversacion);
-            if (await GuardarSiNadieLaCambioAsync(dbContext, stoppingToken))
-                propuestas++;
-            else
-                aplazadas++;
+                dbContext.PropuestasRecordatorioConversacion.Add(propuesta);
+                conversaciones.ExigirMismaVersionAlGuardar(conversacion);
+                if (await GuardarSiNadieLaCambioAsync(dbContext, stoppingToken))
+                    propuestas++;
+                else
+                    aplazadas++;
+            }
+
+            dbContext.ChangeTracker.Clear();
         }
 
         if (propuestas == 0 && descartadas == 0 && aplazadas == 0)
             return;
 
         logger.LogInformation(
-            "Recordatorios de conversación: {Propuestas} propuestos, {Descartadas} descartados y {Aplazadas} aplazados al pase siguiente porque la conversación cambió antes de guardar, en el Tenant propietario {TenantId}.",
+            "Recordatorios de conversación: {Propuestas} propuestos, {Descartadas} descartados y {Aplazadas} aplazados al pase siguiente porque los datos cambiaron antes de guardar, en el Tenant propietario {TenantId}.",
             propuestas, descartadas, aplazadas, tenantId);
     }
 
@@ -189,35 +201,40 @@ public class PropuestaRecordatoriosConversacionHostedService(
     private static async Task<(int Descartadas, int Aplazadas)> DescartarLasQueYaNoAplicanAsync(
         CaeManagerDbContext dbContext, IConversacionRepository conversaciones, DateTime ahoraUtc, CancellationToken stoppingToken)
     {
-        var pendientes = await dbContext.PropuestasRecordatorioConversacion
-            .Where(p => p.Estado == EstadoPropuestaRecordatorio.Pendiente)
-            .ToListAsync(stoppingToken);
-        if (pendientes.Count == 0)
-            return (0, 0);
-
-        var ids = pendientes.Select(p => p.ConversacionId).Distinct().ToList();
-        var porId = await dbContext.Conversaciones
-            .Where(c => ids.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, stoppingToken);
+        var pendientes = dbContext.PropuestasRecordatorioConversacion
+            .Where(p => p.Estado == EstadoPropuestaRecordatorio.Pendiente);
 
         var descartadas = 0;
         var aplazadas = 0;
-        foreach (var propuesta in pendientes)
+        var ids = await pendientes.Select(p => p.Id).ToListAsync(stoppingToken);
+        foreach (var lote in ids.Chunk(ElementosPorLote))
         {
-            var conversacion = porId.GetValueOrDefault(propuesta.ConversacionId);
-            if (conversacion is not null && propuesta.SigueVigentePara(conversacion))
-                continue;
+            var propuestas = await pendientes.Where(p => lote.Contains(p.Id)).ToListAsync(stoppingToken);
+            var conversacionIds = propuestas.Select(p => p.ConversacionId).Distinct().ToList();
+            var porId = await dbContext.Conversaciones
+                .Where(c => conversacionIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, stoppingToken);
 
-            if (propuesta.Descartar(ahoraUtc).EsFallido)
-                continue;
+            foreach (var propuesta in propuestas)
+            {
+                var conversacion = porId.GetValueOrDefault(propuesta.ConversacionId);
+                if (conversacion is not null && propuesta.SigueVigentePara(conversacion))
+                    continue;
 
-            // Si la conversación ya no existe, no hay versión que comparar.
-            if (conversacion is not null)
-                conversaciones.ExigirMismaVersionAlGuardar(conversacion);
-            if (await GuardarSiNadieLaCambioAsync(dbContext, stoppingToken))
-                descartadas++;
-            else
-                aplazadas++;
+                if (propuesta.Descartar(ahoraUtc).EsFallido)
+                    continue;
+
+                // Si la conversación ya no existe, no hay versión que comparar.
+                if (conversacion is not null)
+                    conversaciones.ExigirMismaVersionAlGuardar(conversacion);
+                if (await GuardarSiNadieLaCambioAsync(dbContext, stoppingToken))
+                    descartadas++;
+                else
+                    aplazadas++;
+            }
+
+            // También para la fase de propuestas, que vuelve a leer: EF no reemplazaría los valores de lo ya rastreado.
+            dbContext.ChangeTracker.Clear();
         }
 
         return (descartadas, aplazadas);
