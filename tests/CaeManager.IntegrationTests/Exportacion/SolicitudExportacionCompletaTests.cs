@@ -372,6 +372,24 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         (await FasesAsync(_tenantA, id)).Should().ContainSingle(f => f.Contains(AuditoriaExportacionCompleta.FaseFallida));
     }
 
+    // ---- La estrategia de reintentos de producción ----
+
+    [Fact]
+    public async Task Con_reintentos_y_sin_ningun_fallo_la_exportacion_se_genera()
+    {
+        // Producción activa EnableRetryOnFailure siempre: generar dentro de su estrategia de ejecución tiene que
+        // funcionar también cuando no falla nada.
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("contrasena-de-prueba-con-reintentos"));
+        var (servicio, _) = CrearServicio(protector, conReintentos: true);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        (await LeerAsync(_tenantA, id)).Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        FicherosDe(_tenantA).Should().ContainSingle();
+        (await FasesAsync(_tenantA, id)).Should().ContainSingle(f => f.Contains(AuditoriaExportacionCompleta.FaseLista));
+    }
+
     // ---- El COMMIT del reclamo se guarda y se pierde la respuesta ----
     // Con EnableRetryOnFailure, como en producción: sin él no hay segundo intento que pueda reconocer la solicitud.
 
@@ -381,7 +399,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
         var t0 = InstanteRedondo();
         var reloj = new RelojAjustable(new DateTimeOffset(t0));
-        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
+        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("contrasena-de-prueba-del-reclamo"));
         // El reloj avanza entre el COMMIT y el reintento: la solicitud recuperada tiene que renovar su inicio.
         var commits = new CommitsDelReclamo
         {
@@ -411,7 +429,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
         var t0 = InstanteRedondo();
         var reloj = new RelojAjustable(new DateTimeOffset(t0));
-        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
+        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("contrasena-de-prueba-del-reclamo"));
         var commits = new CommitsDelReclamo
         {
             TrasConfirmar = intento =>
@@ -439,7 +457,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     public async Task Si_el_primer_COMMIT_del_reclamo_no_llega_y_el_segundo_queda_sin_respuesta_se_genera()
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
-        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("Contrasena-1234"));
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("contrasena-de-prueba-del-reclamo"));
         var commits = new CommitsDelReclamo
         {
             AntesDeConfirmar = intento =>
@@ -464,7 +482,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     public async Task Si_el_reclamo_no_se_puede_entregar_vuelve_a_pendiente_y_la_vuelta_siguiente_la_genera()
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
-        var protegida = protector.Proteger("Contrasena-1234");
+        var protegida = protector.Proteger("contrasena-de-prueba-del-reclamo");
         var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protegida);
         // Un fallo que la estrategia de ejecución no reintenta, ya confirmado el reclamo.
         var commits = new CommitsDelReclamo
@@ -495,7 +513,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     public async Task Un_apagado_al_confirmar_el_reclamo_devuelve_la_solicitud_a_pendiente()
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
-        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("Contrasena-1234"));
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("contrasena-de-prueba-del-reclamo"));
         using var parada = new CancellationTokenSource();
         var commits = new CommitsDelReclamo
         {
@@ -523,7 +541,7 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     {
         var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
         var t0 = InstanteRedondo();
-        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
+        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("contrasena-de-prueba-del-reclamo"));
         // Sigue EnCurso, pero escrita por otra transacción: solo xmin la distingue del reclamo propio.
         var reescritas = 0;
         var commits = new CommitsDelReclamo
