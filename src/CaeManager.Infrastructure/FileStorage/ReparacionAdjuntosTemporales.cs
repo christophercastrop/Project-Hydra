@@ -25,10 +25,14 @@ public sealed record AdjuntoTemporalDefinitivo(string RutaAnterior, string RutaN
 
     /// <summary>
     /// <c>true</c> cuando ya existe un fichero con el nombre definitivo. Si el origen falta o tiene
-    /// el mismo contenido, es una reparación interrumpida y solo se actualiza la referencia;
+    /// el mismo contenido, es una reparación interrumpida y solo se actualiza la referencia,
+    /// salvo que sin el origen el destino pueda ser de otro archivo (<see cref="NoSeModifica"/>);
     /// si el contenido difiere, aplicar se detiene sin sobrescribir nada.
     /// </summary>
     public bool DestinoOcupado { get; init; }
+
+    /// <summary><c>true</c> cuando la referencia se deja como está, también al aplicar: no hay archivo, o el del destino puede ser de otro.</summary>
+    public bool NoSeModifica { get; init; }
 }
 
 /// <summary>
@@ -143,23 +147,26 @@ public sealed class ReparacionAdjuntosTemporales
                 var destino = Resolver(raiz, nueva);
                 var existeDestino = File.Exists(destino);
                 var conExtension = conExtensionPrevista || nueva == rutaEntera;
+                // Sin el origen no hay contenido con el que comprobar que el archivo del destino es el suyo, y apuntar a uno
+                // ajeno enseñaría el documento de otro.
+                var destinoDudoso = !existeOrigen && existeDestino && ((existeCorto && existeEntero) || ajenos.Contains(nueva));
+                var sinArchivo = !existeOrigen && !existeDestino;
                 resultado.Add(new(anterior, nueva, existeOrigen)
                 {
                     ExtensionRecuperada = conExtension,
                     DestinoOcupado = existeDestino,
+                    NoSeModifica = sinArchivo || destinoDudoso,
                 });
                 if (!conExtension)
                     Avisar(grupo, "Adjunto definitivo sin extensión original recuperable: {Entidad} {Id}. Se deja sin extensión.");
-                if (!existeOrigen && !existeDestino)
+                if (sinArchivo)
                 {
                     // Sin fichero que renombrar: la referencia no se toca y el resto sigue.
                     Avisar(grupo, "Adjunto definitivo sin fichero en disco: {Entidad} {Id}. No se modifica la referencia.");
                     continue;
                 }
-                if (!existeOrigen && ((existeCorto && existeEntero) || ajenos.Contains(nueva)))
+                if (destinoDudoso)
                 {
-                    // Sin el origen no hay contenido con el que comprobar que el archivo del destino es el suyo, y apuntar a uno
-                    // ajeno enseñaría el documento de otro: la referencia se queda como está.
                     Avisar(grupo, "Adjunto definitivo con un destino que puede ser de otro archivo: {Entidad} {Id}. No se modifica la referencia.");
                     continue;
                 }

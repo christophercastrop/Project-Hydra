@@ -183,6 +183,7 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
         var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
 
         Assert.True(reparado.DestinoOcupado);
+        Assert.False(reparado.NoSeModifica);
         Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta(Definitivo)));
         db.ChangeTracker.Clear();
         Assert.Equal(Definitivo, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
@@ -233,6 +234,7 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
 
         Assert.False(informado.ExisteEnDisco);
         Assert.False(informado.DestinoOcupado);
+        Assert.True(informado.NoSeModifica);
         db.ChangeTracker.Clear();
         Assert.Equal(ReferenciaDeExtensionLarga, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
     }
@@ -245,8 +247,9 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
         await File.WriteAllTextAsync(Ruta("tenant/documento"), "ajeno");
         var avisos = new RegistroAvisos();
 
-        await new ReparacionAdjuntosTemporales(db, [], avisos).EjecutarAsync(raiz, true);
+        var informado = Assert.Single(await new ReparacionAdjuntosTemporales(db, [], avisos).EjecutarAsync(raiz, true));
 
+        Assert.True(informado.NoSeModifica);
         Assert.Contains(avisos.Mensajes, m => m.Contains("puede ser de otro archivo"));
         Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta("tenant/documento.extension-de-mas-de-veinte")));
         db.ChangeTracker.Clear();

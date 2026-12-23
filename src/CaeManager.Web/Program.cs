@@ -878,7 +878,7 @@ if (args.Contains(CaeManager.Infrastructure.FileStorage.ReparacionAdjuntosTempor
             .Crear(scopeReparacion.ServiceProvider, contextoReparacion, registroReparacion)
             .EjecutarAsync(raizAlmacen, aplicar);
         foreach (var resultado in resultados)
-            Console.WriteLine($"{(aplicar ? "Aplicado" : "Simulación")}: {resultado.RutaAnterior} -> {resultado.RutaNueva}; existe={resultado.ExisteEnDisco}; destinoOcupado={resultado.DestinoOcupado}; extensionRecuperada={resultado.ExtensionRecuperada}");
+            Console.WriteLine($"{(resultado.NoSeModifica ? "Sin modificar" : aplicar ? "Aplicado" : "Simulación")}: {resultado.RutaAnterior} -> {resultado.RutaNueva}; existe={resultado.ExisteEnDisco}; destinoOcupado={resultado.DestinoOcupado}; extensionRecuperada={resultado.ExtensionRecuperada}");
         Console.WriteLine($"{resultados.Count} adjuntos definitivos con nombre temporal.");
     }
     catch (Exception ex)
