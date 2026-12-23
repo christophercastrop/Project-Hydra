@@ -214,7 +214,7 @@ function paginaAlta(valores, errores, escena, extra = '') {
   <input id="${c.nombre}" name="${c.nombre}" type="${c.tipo ?? 'text'}" value="${esc(valores[c.nombre] ?? '')}" maxlength="${c.max}"${c.obligatorio ? ' required' : ''}>`).join('');
   return pagina('Dar de alta a un Trabajador', `${bloqueErrores}
 <form method="post" action="${esc(enlace('/alta', { escena }))}">${campos}
-  <button type="submit">Dar de alta</button>
+  <div><button type="submit">Dar de alta</button></div>
 </form>`, 1);
 }
 
