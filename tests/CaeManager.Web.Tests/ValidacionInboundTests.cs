@@ -103,7 +103,9 @@ public class ValidacionInboundTests : BunitContext
         cut.Markup.Should().Contain("2 documentos").And.Contain("1 documento");
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(1, "solo el primario de la cabecera");
         cut.FindAll(".dpv-grupo-cabecera button").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-label")))
-            .Should().Equal(("Empezar por este grupo", "Empezar por este grupo: Aptitud médica"), ("Empezar por este grupo", "Empezar por este grupo: Formación PRL"));
+            .Should().ContainSingle("un grupo de un solo documento no repite la acción: se abre desde su fila")
+            .Which.Should().Be(("Empezar por este grupo", "Empezar por este grupo: Aptitud médica"));
+        cut.FindAll("table.tabla-apilada-movil tr[data-documento] td.col-estado[data-rotulo]").Should().HaveCount(3);
     }
 
     [Fact]

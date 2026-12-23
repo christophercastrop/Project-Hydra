@@ -89,7 +89,7 @@
         else
         {
             <div class="dpv-tarjeta">
-                <table class="dpv-tabla">
+                <table class="dpv-tabla tabla-apilada-movil">
                     <thead>
                         <tr>
                             <th class="dpv-col-casilla"><span class="dpv-solo-lector">@TextosValidacion["Seleccionar"]</span></th>
@@ -111,8 +111,12 @@
                                     <td colspan="8">
                                         <div class="dpv-grupo-cabecera">
                                             <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(_cola!.Grupos[grupo.Titulo].Length)</span></span>
-                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])"
-                                                   aria-label="@TextosValidacion["EmpezarGrupoAria", TituloGrupo(grupo.Titulo, grupo.Documentos[0])]">@TextosValidacion["EmpezarGrupo"]</Boton>
+                                            @* Con un solo documento no hay nada que encadenar: se abre desde su fila. *@
+                                            @if (_cola!.Grupos[grupo.Titulo].Length > 1)
+                                            {
+                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])"
+                                                       aria-label="@TextosValidacion["EmpezarGrupoAria", TituloGrupo(grupo.Titulo, grupo.Documentos[0])]">@TextosValidacion["EmpezarGrupo"]</Boton>
+                                            }
                                         </div>
                                     </td>
                                 </tr>
@@ -123,9 +127,11 @@
                                 var motivo = LogicaValidacionInbound.MotivoNoLote(documento, TextosValidacion);
                                 <tr class="@ClaseFila(id)" data-documento="@id" @onclick="() => AbrirVistaRapidaAsync(id)">
                                     <td class="dpv-col-casilla" @onclick:stopPropagation="true">
-                                        <input type="checkbox" checked="@_marcados.Contains(id)" disabled="@(motivo is not null)"
-                                               title="@(motivo ?? TextosValidacion["AnadirAlLote"].Value)" aria-label="@TextosValidacion["SeleccionarTitular", documento.Titular]"
-                                               @onchange="e => AlternarMarca(id, (bool)e.Value!)" />
+                                        <label class="dpv-casilla">
+                                            <input type="checkbox" checked="@_marcados.Contains(id)" disabled="@(motivo is not null)"
+                                                   title="@(motivo ?? TextosValidacion["AnadirAlLote"].Value)" aria-label="@TextosValidacion["SeleccionarTitular", documento.Titular]"
+                                                   @onchange="e => AlternarMarca(id, (bool)e.Value!)" />
+                                        </label>
                                     </td>
                                     <td>
                                         @if (_agrupar != AgrupacionCola.Requerimiento)
@@ -144,17 +150,17 @@
                                             <div class="dpv-propio dpv-pequeno">@TextosValidacion["SubidoPorTi"]</div>
                                         }
                                     </td>
-                                    <td>@TextoEntidad(documento.Entidad)</td>
-                                    <td>
+                                    <td data-rotulo="@TextosValidacion["Entidad"]">@TextoEntidad(documento.Entidad)</td>
+                                    <td data-rotulo="@TextosValidacion["EmpresaContratista"]">
                                         <div>@documento.EmpresaContratista</div>
                                         @if (LogicaValidacionInbound.RolQueAporta(documento) is { } rol)
                                         {
                                             <div class="dpv-mut dpv-pequeno">@rol</div>
                                         }
                                     </td>
-                                    <td title="@string.Join(", ", documento.Centros)">@TextoCentros(documento.Centros)</td>
-                                    <td class="@(LogicaValidacionInbound.Tramo(documento, _cola!.Ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>
-                                    <td class="col-estado"><EstadoLectura Documento="documento" /></td>
+                                    <td data-rotulo="@TextosValidacion["Centro"]" title="@string.Join(", ", documento.Centros)">@TextoCentros(documento.Centros)</td>
+                                    <td data-rotulo="@TextosValidacion["ColumnaSubido"]" class="@(LogicaValidacionInbound.Tramo(documento, _cola!.Ahora) == TramoAntiguedad.MasDeTresDias ? "dpv-antiguo" : "")">@LogicaValidacionInbound.TextoSubido(documento.SubidoUtc)</td>
+                                    <td class="col-estado" data-rotulo="@TextosValidacion["LecturaIa"]"><EstadoLectura Documento="documento" /></td>
                                     <td class="dpv-col-vista" @onclick:stopPropagation="true">
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(id)"
                                                aria-label="@TextosValidacion["VistaRapidaAria", documento.Requerimiento, documento.Titular]">@TextosValidacion["VistaRapida"]</Boton>

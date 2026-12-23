@@ -33,3 +33,13 @@
 .dpv-propio {
     font-weight: 600;
 }
+
+.dpv-casilla { display: inline-flex; align-items: center; }
+
+/* Fichas apiladas (lista-design.css): la casilla y el nombre con zona de 44 px y la cabecera de grupo en su fondo. */
+@media (max-width: 640px) {
+    .dpv-casilla { min-width: 44px; min-height: 44px; }
+    .dpv-titular { display: inline-flex; align-items: center; min-height: 44px; }
+    .dpv-grupo { background: var(--color-surface-subtle); }
+    .dpv-grupo-cabecera { flex-wrap: wrap; }
+}
