@@ -7,6 +7,7 @@ using CaeManager.Domain.Integraciones;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 
@@ -56,6 +57,13 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// </para>
 ///
 /// <para>
+/// <b>Si la conversación cambia mientras se decide</b>, no se escribe ningún descarte: solo se averigua el motivo, con el acceso
+/// comprobado otra vez (<see cref="AveriguarMotivoAsync"/>), para decir que la espera terminó y no solo que algo ha cambiado. La
+/// propuesta que queda Pendiente sin espera no se puede aprobar, no se ofrece (<see cref="RecordatoriosPropuestosPendientes"/>) y
+/// la descarta el proceso de fondo que propone los recordatorios.
+/// </para>
+///
+/// <para>
 /// <b>Solo sobre la versión que se veía.</b> La conversación se relee, así que una copia antigua del circuito no es un conflicto,
 /// pero lo guardado tiene que seguir en <see cref="AprobarRecordatorioConversacionCommand.VersionVista"/>: si no, no se aprueba ni
 /// sale nada. La respuesta la vuelve a leer, y la compara otra vez con esa misma versión antes de elegir a quién responde.
@@ -72,18 +80,20 @@ public class AprobarRecordatorioConversacionCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IRequestHandler<ResponderConversacionCommand, Result> responder,
     IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    MemoriasDeAutorizacion memorias,
+    ILogger<AprobarRecordatorioConversacionCommandHandler> logger)
     : IRequestHandler<AprobarRecordatorioConversacionCommand, Result>
 {
     public static readonly Error ErrorYaNoAplica = Error.Crear(
-        "Recordatorio.YaNoAplica", "La conversación ya no está esperando respuesta: el recordatorio se ha descartado.");
+        "Recordatorio.YaNoAplica", "La conversación ya no está esperando respuesta: este recordatorio ya no hace falta.");
 
     public async Task<Result> Handle(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
     {
         var puerta = await PuertaEnvioConversacion.AbrirAsync(
             conversaciones, conexiones, alcanceDatos, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
         if (puerta.EsFallido)
-            return Result.Fallo(puerta.Error);
+            return Result.Fallo(EsCambio(puerta.Error) ? await AveriguarMotivoAsync(request, cancellationToken) : puerta.Error);
         var conversacion = puerta.Valor;
 
         var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
@@ -91,11 +101,14 @@ public class AprobarRecordatorioConversacionCommandHandler(
             return Result.Fallo(Error.Crear("Recordatorio.NoEncontrado", "No encontramos este recordatorio."));
 
         var ahora = DateTime.UtcNow;
-        if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && !propuesta.SigueVigentePara(conversacion))
+        if (YaNoAplica(propuesta, conversacion))
         {
-            propuesta.Descartar(ahora);
-            conversaciones.ExigirMismaVersionAlGuardar(conversacion);
-            await GuardarAsync(cancellationToken);
+            if (propuesta.Descartar(ahora).EsExitoso)
+            {
+                conversaciones.ExigirMismaVersionAlGuardar(conversacion);
+                await GuardarSiSigueLaEsperaAsync(request, cancellationToken);
+            }
+
             return Result.Fallo(ErrorYaNoAplica);
         }
 
@@ -107,7 +120,8 @@ public class AprobarRecordatorioConversacionCommandHandler(
         if (aprobacion.EsFallido)
             return aprobacion;
         conversaciones.ExigirMismaVersionAlGuardar(conversacion);
-        await GuardarAsync(cancellationToken);
+        if (!await GuardarSiSigueLaEsperaAsync(request, cancellationToken))
+            return Result.Fallo(ErrorYaNoAplica);
 
         Result envio;
         try
@@ -116,16 +130,80 @@ public class AprobarRecordatorioConversacionCommandHandler(
                 new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml, request.VersionVista) { Recordatorio = propuesta },
                 cancellationToken);
         }
-        catch
+        catch (Exception ex)
         {
             await LiberarAsync(propuesta.Id, yaNoAplica: false);
+            // El remitente simulado guarda el mensaje sin repetir la puerta: si choca, puede ser que la espera terminara.
+            if (ex is DbUpdateConcurrencyException && await ChocoPorqueTerminoLaEsperaAsync(request))
+                return Result.Fallo(ErrorYaNoAplica);
             throw;
         }
 
         if (envio.EsFallido)
             await LiberarAsync(propuesta.Id, yaNoAplica: envio.Error.Codigo == ErrorYaNoAplica.Codigo);
 
-        return envio;
+        return envio.EsFallido && EsCambio(envio.Error)
+            ? Result.Fallo(await AveriguarMotivoAsync(request, cancellationToken))
+            : envio;
+    }
+
+    private static bool EsCambio(Error error) => error.Codigo == PuertaEnvioConversacion.CambioAntesDeEnviar.Codigo;
+
+    /// <summary>La espera terminó y nadie tiene la propuesta Aprobada: si la tiene otra persona, su envío está en curso.</summary>
+    private static bool YaNoAplica(PropuestaRecordatorioConversacion propuesta, Conversacion conversacion) =>
+        propuesta.Estado != EstadoPropuestaRecordatorio.Aprobada && !propuesta.SigueVigentePara(conversacion);
+
+    /// <summary>
+    /// La conversación cambió mientras se decidía. Solo lee: vuelve a abrir la puerta con la autorización recalculada y dice por
+    /// qué no sale nada, que es lo que diga la puerta, que la espera terminó o, si sigue, que la conversación ha cambiado.
+    /// </summary>
+    private async Task<Error> AveriguarMotivoAsync(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
+    {
+        var puerta = await PuertaEnvioConversacion.ReabrirAsync(
+            conversaciones, conexiones, alcanceDatos, memorias, request.ConversacionId, ViaEnvioConversacion.Correo, cancellationToken);
+        if (puerta.EsFallido)
+            return puerta.Error;
+
+        var propuesta = await propuestas.ObtenerPorIdAsync(request.PropuestaId, cancellationToken);
+        return propuesta is not null && propuesta.ConversacionId == request.ConversacionId && YaNoAplica(propuesta, puerta.Valor)
+            ? ErrorYaNoAplica
+            : PuertaEnvioConversacion.CambioAntesDeEnviar;
+    }
+
+    /// <summary>
+    /// Tras un conflicto al guardar, si fue porque la espera terminó. En cualquier otro caso sigue el conflicto original, también
+    /// si averiguarlo falla: ese segundo fallo solo se traza, sin su mensaje ni datos. Sin el token del comando, para que
+    /// cancelarlo no se confunda con un fallo de la lectura.
+    /// </summary>
+    private async Task<bool> ChocoPorqueTerminoLaEsperaAsync(AprobarRecordatorioConversacionCommand request)
+    {
+        try
+        {
+            return (await AveriguarMotivoAsync(request, CancellationToken.None)).Codigo == ErrorYaNoAplica.Codigo;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                "No se pudo comprobar si la espera de la conversación {ConversacionId} terminó tras un conflicto al aprobar su recordatorio. {Diagnostico}",
+                request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
+            return false;
+        }
+    }
+
+    /// <summary>False si no se guardó porque la espera terminó mientras tanto. Cualquier otro conflicto se propaga.</summary>
+    private async Task<bool> GuardarSiSigueLaEsperaAsync(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await GuardarAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (await ChocoPorqueTerminoLaEsperaAsync(request))
+                return false;
+            throw;
+        }
     }
 
     /// <summary>

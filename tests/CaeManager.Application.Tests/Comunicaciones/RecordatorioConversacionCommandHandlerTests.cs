@@ -51,7 +51,7 @@ public class RecordatorioConversacionCommandHandlerTests
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = permitirRemitenteSimulado }),
             _unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
         return new AprobarRecordatorioConversacionCommandHandler(
-            _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, alcance ?? new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte);
+            _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, alcance ?? new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte, MemoriasDePrueba.Crear(), NullLogger<AprobarRecordatorioConversacionCommandHandler>.Instance);
     }
 
     private DescartarRecordatorioConversacionCommandHandler CrearDescartar(IAlcanceDatosService? alcance = null) =>
@@ -101,7 +101,7 @@ public class RecordatorioConversacionCommandHandlerTests
         });
 
         var resultado = await new AprobarRecordatorioConversacionCommandHandler(
-                _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
+                _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte, MemoriasDePrueba.Crear(), NullLogger<AprobarRecordatorioConversacionCommandHandler>.Instance)
             .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -117,7 +117,7 @@ public class RecordatorioConversacionCommandHandlerTests
         var responder = new ResponderQueObserva(() => throw new HttpRequestException("Graph no responde"));
 
         var accion = () => new AprobarRecordatorioConversacionCommandHandler(
-                _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
+                _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte, MemoriasDePrueba.Crear(), NullLogger<AprobarRecordatorioConversacionCommandHandler>.Instance)
             .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         await accion.Should().ThrowAsync<HttpRequestException>();

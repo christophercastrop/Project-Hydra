@@ -101,6 +101,29 @@ internal static class PuertaEnvioConversacion
     }
 
     /// <summary>
+    /// <see cref="AbrirAsync"/> otra vez dentro del mismo Command, porque la conversación cambió mientras se decidía: con la
+    /// autorización recalculada, como <see cref="ComprobarAntesDeEnviarAsync"/>. La conversación que devuelve es la de la versión
+    /// que se acaba de autorizar.
+    /// </summary>
+    public static async Task<Result<Conversacion>> ReabrirAsync(
+        IConversacionRepository conversaciones, IConexionIntegracionRepository conexiones, IAlcanceDatosService alcanceDatos,
+        MemoriasDeAutorizacion memorias, Guid conversacionId, ViaEnvioConversacion via, CancellationToken cancellationToken)
+    {
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await RecalcularAcotacionAsync(memorias, cancellationToken));
+        return await AbrirAsync(conversaciones, conexiones, alcanceDatos, conversacionId, via, cancellationToken);
+    }
+
+    /// <summary>
+    /// El alcance y el Producto Contratado se memoizan durante el comando: sin descartarlos se repetiría la primera respuesta.
+    /// Quien llama fija el marco con lo que devuelve; fijado aquí dentro no saldría de este método.
+    /// </summary>
+    private static Task<bool> RecalcularAcotacionAsync(MemoriasDeAutorizacion memorias, CancellationToken cancellationToken)
+    {
+        memorias.Descartar();
+        return memorias.VolverAAcotarComunicacionesAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// La misma decisión otra vez, justo antes de llamar al proveedor: todo lo de <see cref="AbrirAsync"/> con lo guardado y
     /// con la autorización recalculada, el recordatorio (si lo que sale es uno) sigue vigente y la conexión
     /// <paramref name="conexionId"/>, por la que sale, sigue operativa. Tampoco aquí admite nada sin guardar: el envío guarda la
@@ -111,9 +134,7 @@ internal static class PuertaEnvioConversacion
         MemoriasDeAutorizacion memorias, Conversacion conversacion, Guid conexionId, ViaEnvioConversacion via,
         PropuestaRecordatorioConversacion? recordatorio, CancellationToken cancellationToken)
     {
-        // El alcance y el Producto Contratado se memoizan durante el comando: sin esto se repetiría la primera respuesta.
-        memorias.Descartar();
-        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(cancellationToken));
+        using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await RecalcularAcotacionAsync(memorias, cancellationToken));
 
         var guardada = await alcanceDatos.ObtenerAnclaVisibleAsync(conversaciones, conversacion.Id, cancellationToken);
         if (guardada is null)

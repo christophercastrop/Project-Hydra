@@ -14,7 +14,9 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -69,7 +71,23 @@ public class PuertaEnvioConversacionTests
         new DescarteCambiosPendientesFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
 
     private AprobarRecordatorioConversacionCommandHandler Aprobar() => new(
-        _conversaciones, _conexiones, _propuestas, Alcance(), Responder(remitenteSimulado: true), _unitOfWork, new DescarteCambiosPendientesFalso());
+        _conversaciones, _conexiones, _propuestas, Alcance(), Responder(remitenteSimulado: true), _unitOfWork, new DescarteCambiosPendientesFalso(),
+        _memorias, _trazas);
+
+    private readonly TrazasDeAprobar _trazas = new();
+
+    private sealed class TrazasDeAprobar : ILogger<AprobarRecordatorioConversacionCommandHandler>
+    {
+        public List<(string Texto, Exception? Excepcion)> Entradas { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entradas.Add((formatter(state, exception), exception));
+    }
 
     private AccesoGraphService Acceso()
     {
@@ -678,6 +696,158 @@ public class PuertaEnvioConversacionTests
         abierta.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
         guardados.Should().Equal([EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente],
             "la espera sigue: la propuesta se libera para aprobarla con el destinatario nuevo a la vista");
+    }
+
+    /// <summary>
+    /// Otra persona guarda entre la lectura del ancla y la carga de la conversación. <paramref name="carga"/>: 1, al abrir el
+    /// recordatorio; 2, al abrir la respuesta, con la propuesta ya reservada.
+    /// </summary>
+    private void OtraPersonaGuardaAntesDeCargar(int carga, Action guardar)
+    {
+        var cargas = 0;
+        _conversaciones.AlReleer = _ =>
+        {
+            if (++cargas == carga) guardar();
+        };
+    }
+
+    [Theory]
+    [InlineData(1, new EstadoPropuestaRecordatorio[0])]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente })]
+    public async Task Recordatorio_ya_no_aplica_y_no_se_escribe_si_la_espera_termina_entre_leer_el_ancla_y_cargar_la_conversacion(
+        int carga, EstadoPropuestaRecordatorio[] esperados)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        OtraPersonaGuardaAntesDeCargar(carga, () =>
+            _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clientePropio, abierta.ConexionIntegracionId!.Value)));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica", "el motivo es que contestaron, no que la conversación haya cambiado");
+        _graph.VecesEnviado.Should().Be(0);
+        guardados.Should().Equal(esperados, "solo se suelta la reserva: la descarta el proceso de fondo");
+    }
+
+    [Fact]
+    public async Task Recordatorio_que_ya_estaba_descartado_dice_que_ya_no_aplica_si_la_espera_termino()
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        propuesta!.Descartar(DateTime.UtcNow).EsExitoso.Should().BeTrue();
+        _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clientePropio, abierta.ConexionIntegracionId!.Value));
+
+        var resultado = await enviar();
+
+        NadaHaSalido(resultado, "Recordatorio.YaNoAplica");
+        _unitOfWork.TokensDeGuardado.Should().BeEmpty();
+    }
+
+    /// <summary>Lo que entra termina la espera y además saca la conversación de la cartera: no se dice nada de ella ni se descarta.</summary>
+    [Theory]
+    [InlineData(1, new EstadoPropuestaRecordatorio[0])]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente })]
+    public async Task Recordatorio_de_una_conversacion_que_deja_de_verse_no_dice_que_la_espera_termino(
+        int carga, EstadoPropuestaRecordatorio[] esperados)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        OtraPersonaGuardaAntesDeCargar(carga, () =>
+            _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clienteAjeno, abierta.ConexionIntegracionId!.Value)));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+        _graph.VecesEnviado.Should().Be(0);
+        guardados.Should().Equal(esperados);
+        propuesta!.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+    }
+
+    [Theory]
+    [InlineData(1, new EstadoPropuestaRecordatorio[0])]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente })]
+    public async Task Recordatorio_sigue_pendiente_si_lo_que_entra_antes_de_cargar_no_termina_la_espera(
+        int carga, EstadoPropuestaRecordatorio[] esperados)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        OtraPersonaGuardaAntesDeCargar(carga, () => LlegaAtrasadoElCorreoDeOtroInterlocutor(abierta));
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Conversacion.CambioAntesDeEnviar");
+        _graph.VecesEnviado.Should().Be(0);
+        guardados.Should().Equal(esperados);
+    }
+
+    public enum CambioDeAcceso { Vinculada, BuzonAjeno, CarteraRevocada, SoloInbound }
+
+    /// <summary>
+    /// Con la espera ya terminada, además se pierde el acceso o la salida. En los dos últimos casos lo guardado de la
+    /// conversación sigue siendo visible con lo que el Command tenía memoizado al empezar: solo se nota si se recalcula.
+    /// </summary>
+    [Theory]
+    [InlineData(CambioDeAcceso.Vinculada, "Conversacion.VinculadaAOtra")]
+    [InlineData(CambioDeAcceso.BuzonAjeno, "Conversacion.BuzonFueraDeCartera")]
+    [InlineData(CambioDeAcceso.CarteraRevocada, "Conversacion.NoEncontrada")]
+    [InlineData(CambioDeAcceso.SoloInbound, "Conversacion.NoEncontrada")]
+    public async Task Recordatorio_sin_acceso_al_volver_a_leer_no_dice_que_la_espera_termino(
+        CambioDeAcceso cambio, string codigo)
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        var buzonAjeno = Buzon(_clienteAjeno).Id;
+        var producto = new ProductoContratadoMutable();
+        var revocada = false;
+        if (cambio == CambioDeAcceso.SoloInbound)
+        {
+            var (criterio, _) = ConCriterioReal(producto, PapelActivo.TenantDeOrigen);
+            (await criterio.CierraPorSoloInboundAsync(PapelActivo.TenantDeOrigen)).Should().BeFalse("control: queda memorizado");
+        }
+        else
+        {
+            _memorias = MemoriasDePrueba.Crear(new InvalidadorQueAplica(() => { if (revocada) _cartera.Clear(); }));
+        }
+
+        OtraPersonaGuardaAntesDeCargar(1, () =>
+        {
+            _conversaciones.DejarDesfasada(abierta, HiloCorreo(
+                _clientePropio, cambio == CambioDeAcceso.BuzonAjeno ? buzonAjeno : abierta.ConexionIntegracionId!.Value));
+            if (cambio == CambioDeAcceso.Vinculada) _conversaciones.Absorbidas.Add(abierta.Id);
+            revocada = cambio == CambioDeAcceso.CarteraRevocada;
+            producto.SoloInbound = cambio == CambioDeAcceso.SoloInbound;
+        });
+
+        var resultado = await enviar();
+
+        NadaHaSalido(resultado, codigo);
+        propuesta!.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+        _unitOfWork.TokensDeGuardado.Should().BeEmpty();
+        AmbitoComunicacionesSoloInbound.Activo.Should().BeFalse("el marco recalculado solo dura lo que la comprobación");
+    }
+
+    /// <summary>La cartera memoizada: la revocación solo se nota cuando se descarta la memoria.</summary>
+    private sealed class InvalidadorQueAplica(Action alInvalidar) : IInvalidadorAlcance
+    {
+        public void Invalidar() => alInvalidar();
+    }
+
+    [Fact]
+    public async Task Si_falla_averiguar_por_que_choco_la_aprobacion_sigue_el_conflicto_original_y_el_segundo_se_traza_sin_datos()
+    {
+        var (abierta, _, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        var original = new DbUpdateConcurrencyException("choque al aprobar");
+        _unitOfWork.ExcepcionAlGuardar = original;
+        _conversaciones.AlLeerAncla = n =>
+        {
+            if (n == 2) throw new InvalidOperationException("contacto@contraparte.es");
+        };
+
+        var excepcion = (await enviar.Should().ThrowAsync<DbUpdateConcurrencyException>()).Which;
+
+        excepcion.Should().BeSameAs(original);
+        var traza = _trazas.Entradas.Should().ContainSingle().Which;
+        traza.Texto.Should().Contain(abierta.Id.ToString()).And.Contain(nameof(InvalidOperationException)).And.NotContain("contraparte");
+        traza.Excepcion.Should().BeNull("su mensaje puede llevar datos");
+        _graph.VecesEnviado.Should().Be(0);
     }
 
     private static void LlegaAtrasadoElCorreoDeOtroInterlocutor(Conversacion conversacion) =>
