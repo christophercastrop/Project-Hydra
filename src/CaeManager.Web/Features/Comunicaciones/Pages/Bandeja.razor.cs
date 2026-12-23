@@ -2872,13 +2872,25 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private int? _aperturaPorRevisar;
 
+    /// <summary>La versión con la que se rechazó el envío: mientras el hilo siga en ella, lo nuevo no se ha llegado a leer.</summary>
+    private Guid _versionRechazada;
+
     private bool RevisionPendiente => _aperturaPorRevisar == _aperturaVigente;
 
-    private void ConfirmarRevision()
+    private bool NovedadesCargadas => _detalle is { } detalle && detalle.Version != _versionRechazada;
+
+    /// <summary>Confirma la versión que enseñaba el hilo al pintar el botón; si entretanto ha entrado otra, sigue habiendo algo sin ver.</summary>
+    private EventCallback ConfirmacionDeLoPintado()
     {
-        // Mientras el envío rechazado relee la conversación, lo nuevo aún no se ha enseñado.
-        if (!_enviando) _aperturaPorRevisar = null;
+        var versionVista = _detalle?.Version;
+        return EventCallback.Factory.Create(this, () =>
+        {
+            if (!_enviando && NovedadesCargadas && _detalle?.Version == versionVista) _aperturaPorRevisar = null;
+        });
     }
+
+    private Task VolverACargarNovedadesAsync() =>
+        _enviando || _cargandoDetalle ? Task.CompletedTask : RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
 
     /// <summary>
     /// Lleva la versión del momento en que se pinta el editor. Una recarga en el sitio cambia <c>_detalle</c> antes de repintar: leer la
@@ -2939,8 +2951,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
                 var haCambiado = !esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada;
-                if (haCambiado) _aperturaPorRevisar = enviado.Vigencia.Apertura;
-                await RechazarAsync(resultado.Error, enviado.Vigencia);
+                if (haCambiado) (_aperturaPorRevisar, _versionRechazada) = (enviado.Vigencia.Apertura, versionVista);
+                if (haCambiado) ToastService.Mostrar(ErroresTextos["RespuestaNoEnviadaConversacionCambiada"].Value, TonoToast.Error);
+                else await RechazarAsync(resultado.Error, enviado.Vigencia);
                 // Ha cambiado: se enseña lo nuevo sin desmontar lo escrito. No se vuelve a enviar solo: lo decide quien lo lea.
                 if (haCambiado && MismaApertura(enviado.Vigencia))
                     await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);

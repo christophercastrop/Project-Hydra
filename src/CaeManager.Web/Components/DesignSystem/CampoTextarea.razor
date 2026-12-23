@@ -6,6 +6,7 @@
     @* Cambiar la clave repone el texto incluso si Blazor ya lo tenía en su árbol. *@
     @{ var claves = new ClavesDeHermanos(); }
     <textarea @key="claves.De(_generacionValor)"
+              @ref="_refArea"
               id="@_id"
               class="campo-textarea @(TieneError ? "campo-input-error" : null)"
               rows="@Filas"
@@ -27,6 +28,7 @@
     private string _ultimoValorNotificado = string.Empty;
     private bool _pulsacionDescartada;
     private int _generacionValor;
+    private ElementReference _refArea;
 
     [Parameter] public string? Etiqueta { get; set; }
     [Parameter] public string Valor { get; set; } = string.Empty;
@@ -52,6 +54,18 @@
             _valorMostrado = Valor;
             _ultimoValorNotificado = Valor;
             _generacionValor++;
+        }
+    }
+
+    /// <summary>Para quien acaba de quitar de la pantalla lo que tenía el foco. Si el navegador ya no está, no hay nada que enfocar.</summary>
+    internal async Task EnfocarAsync()
+    {
+        try
+        {
+            await _refArea.FocusAsync();
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or OperationCanceledException)
+        {
         }
     }
 

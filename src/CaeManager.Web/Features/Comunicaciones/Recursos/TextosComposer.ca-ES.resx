@@ -28,4 +28,6 @@
   <data name="GestionarMacros" xml:space="preserve"><value>Gestió de macros</value></data>
   <data name="AvisoRevisionPendiente" xml:space="preserve"><value>La conversa ha canviat i la teva resposta no ha sortit. Revisa les novetats i confirma-ho per poder enviar-la.</value></data>
   <data name="ConfirmarRevision" xml:space="preserve"><value>Confirma la revisió</value></data>
+  <data name="AvisoNovedadesSinCargar" xml:space="preserve"><value>La conversa ha canviat i la teva resposta no ha sortit. Encara no s'han pogut carregar les novetats.</value></data>
+  <data name="VolverACargar" xml:space="preserve"><value>Torna a carregar</value></data>
 </root>

@@ -4394,6 +4394,10 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await cut.InvokeAsync(() => retenida.SetResult(new List<MacroListaDto>()));
         await envio;
         for (var i = 0; i < 3; i++) await cut.InvokeAsync(EnvioPintado(cut, conAtajo, detalleDelClic));
+        cut.FindComponents<CaeManager.Web.Components.DesignSystem.Boton>().Single(b => b.Instance.FijarAlPintar && b.Instance.Variante == VarianteBoton.Primario)
+            .Instance.Deshabilitado.Should().BeTrue("el editor también lo bloquea");
+        cut.FindAll(".composer-correo [data-testid=confirmar-revision]").Should().BeEmpty("una tecla sobre el botón no llega al atajo de envío");
+        var pintadoSinConfirmar = EnvioPintado(cut, conAtajo, detalleDelClic);
         // Bandeja no se fía del editor: quien quite el bloqueo en el navegador tampoco envía.
         await cut.InvokeAsync(() => cut.FindComponent<ComposerBar>().Instance.OnEnviar.InvokeAsync());
 
@@ -4401,10 +4405,69 @@ public partial class ComunicacionesGen2Tests : BunitContext
         Campo(cut, "_textoRespuesta").Should().Be("Recibido, gracias.");
 
         await ConfirmarRevision(cut);
-        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle("confirmar no envía");
+        await cut.InvokeAsync(pintadoSinConfirmar);
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle("ni confirmar ni lo activado antes de confirmar envían");
         await cut.InvokeAsync(EnvioPintado(cut, conAtajo, detalleDelClic));
 
         mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista, nueva);
+    }
+
+    /// <summary>Si la relectura del rechazo falla, el hilo sigue enseñando lo de antes: no hay nada que confirmar hasta cargar lo nuevo.</summary>
+    [Fact]
+    public async Task Tras_un_rechazo_sin_poder_releer_no_se_confirma_hasta_cargar_lo_nuevo()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var vista = FijarVersion(escenario);
+        escenario.AlResponder = c => c.VersionVista == vista ? ConversacionCambiada() : Result.Exito();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        var nueva = FijarVersion(escenario, Guid.NewGuid());
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery
+            ? Task.FromException<object?>(new InvalidOperationException("boom"))
+            : null;
+
+        await Enviar(cut);
+
+        cut.FindAll("[data-testid=confirmar-revision]").Should().BeEmpty("lo nuevo no se ha cargado");
+        await cut.InvokeAsync(() => cut.FindComponent<ComposerBar>().Instance.OnRevisionConfirmada.InvokeAsync());
+        await cut.InvokeAsync(() => cut.FindComponent<ComposerBar>().Instance.OnEnviar.InvokeAsync());
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista);
+
+        escenario.Interceptar = _ => null;
+        await cut.Find("[data-testid=volver-a-cargar]").ClickAsync(new MouseEventArgs());
+        await ConfirmarRevision(cut);
+        await Enviar(cut);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => (c.CuerpoHtml, c.VersionVista))
+            .Should().Equal(("Recibido, gracias.", vista), ("Recibido, gracias.", nueva));
+    }
+
+    /// <summary>Se confirma lo que se veía: si entra otro mensaje antes de que llegue el clic, hay que confirmar de nuevo.</summary>
+    [Fact]
+    public async Task Confirmar_lo_pintado_antes_no_da_por_visto_lo_que_ha_entrado_despues()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        FijarVersion(escenario);
+        escenario.AlResponder = _ => ConversacionCambiada();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        FijarVersion(escenario, Guid.NewGuid());
+        await Enviar(cut);
+        var confirmacionPintada = cut.FindComponent<ComposerBar>().Instance.OnRevisionConfirmada;
+        FijarVersion(escenario, Guid.NewGuid());
+        await RecibirMensajeAsync(cut, conversacion.Id);
+
+        await cut.InvokeAsync(() => confirmacionPintada.InvokeAsync());
+
+        cut.FindAll("[data-testid=confirmar-revision]").Should().ContainSingle();
+        await ConfirmarRevision(cut);
+        cut.FindAll("[data-testid=confirmar-revision]").Should().BeEmpty("control: con lo vigente a la vista sí se confirma");
     }
 
     /// <summary>La revisión por confirmar es de la conversación rechazada: en otra se envía sin confirmar nada.</summary>
@@ -4426,7 +4489,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         Campo(cut, "_textoRespuesta").Should().Be("Recibido, gracias.");
         await Escribir(cut, string.Empty);
         await SeleccionarFila(cut, "Visita del lunes");
-        cut.FindAll("[data-testid=confirmar-revision]").Should().BeEmpty();
+        cut.FindAll("[data-testid=confirmar-revision], [data-testid=volver-a-cargar]").Should().BeEmpty();
         await Escribir(cut, "De acuerdo.");
         await Enviar(cut);
 
@@ -4443,7 +4506,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var composer = cut.FindComponent<ComposerBar>();
         var componente = conAtajo
             ? composer.ComponentId
-            : composer.FindComponents<CaeManager.Web.Components.DesignSystem.Boton>().Single(b => b.Instance.FijarAlPintar).ComponentId;
+            : composer.FindComponents<CaeManager.Web.Components.DesignSystem.Boton>().Single(b => b.Instance.FijarAlPintar && b.Instance.Variante == VarianteBoton.Primario).ComponentId;
         var nombre = conAtajo ? "onkeydown" : "onclick";
         var marcos = ClavesDeRender.MarcosActuales(this, componente);
         var valor = marcos.Array.Take(marcos.Count)
@@ -4513,15 +4576,26 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, "Documentación pendiente");
         await Escribir(cut, "Recibido, gracias.");
+        var anterior = escenario.Detalle;
+        escenario.Detalle = id => anterior(id) is { } leido
+            ? leido with
+            {
+                Mensajes = [.. leido.Mensajes, new MensajeDetalleDto(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo,
+                    conversacion.RemitentePrincipal, "<p>Falta el certificado.</p>", DateTime.UtcNow, [], null, [])]
+            }
+            : null;
         FijarVersion(escenario, nueva);
         var detallesAntes = DetallesPedidos(mediador, conversacion.Id);
+        cut.Markup.Should().NotContain("Falta el certificado.");
 
         await Enviar(cut);
+
+        cut.Markup.Should().Contain("Falta el certificado.", "se confirma con lo nuevo a la vista");
 
         mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista);
         DetallesPedidos(mediador, conversacion.Id).Should().Be(detallesAntes + 1, "el hilo se vuelve a leer");
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
-            .Which.Mensaje.Should().Be("La conversación ha cambiado y el mensaje no ha salido. Revísala y vuelve a enviarlo.");
+            .Which.Mensaje.Should().Be("La conversación ha cambiado y tu respuesta no ha salido. Revisa lo nuevo y confírmalo antes de volver a enviarla.");
 
         await ConfirmarRevision(cut);
         await Enviar(cut);
