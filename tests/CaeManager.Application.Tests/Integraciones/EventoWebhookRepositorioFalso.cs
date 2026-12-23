@@ -9,7 +9,7 @@ public sealed class EventoWebhookRepositorioFalso : IEventoWebhookRepository
     public Task<EventoWebhook?> ReclamarSiguientePendienteAsync(ProveedorIntegracion proveedor, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task<EventoWebhook?> ObtenerEnProcesoAsync(Guid id, CancellationToken cancellationToken = default) =>
+    public Task<EventoWebhook?> ObtenerEnProcesoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<EventoWebhook>> ObtenerEstancadosAsync(

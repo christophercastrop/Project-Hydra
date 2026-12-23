@@ -129,6 +129,7 @@ public class IngestaWebhookHostedService(
         var procesadosEnEsteTick = 0;
         Guid? eventoQueChoco = null;
         var ingestasDelEvento = 0;
+        var intentosAlReclamar = 0;
         try
         {
             while (eventoQueChoco is not null
@@ -147,8 +148,8 @@ public class IngestaWebhookHostedService(
                 {
                     eventoQueChoco = null;
                     // CancellationToken.None: con el apagado ya pedido, ProcesarAsync lo ve y el evento vuelve a Pendiente abajo.
-                    evento = await eventoRepositorio.ObtenerEnProcesoAsync(eventoId, CancellationToken.None);
-                    if (evento is null) continue; // ya no está en proceso: otro lo resolvió o lo recuperó.
+                    evento = await eventoRepositorio.ObtenerEnProcesoAsync(eventoId, intentosAlReclamar, CancellationToken.None);
+                    if (evento is null) continue; // este reclamo ya no vale: otro lo resolvió o lo recuperó.
                     ingestasDelEvento++;
                 }
                 else
@@ -157,6 +158,7 @@ public class IngestaWebhookHostedService(
                     if (evento is null) break;
 
                     ingestasDelEvento = 1;
+                    intentosAlReclamar = evento.Intentos; // antes de ProcesarAsync, que puede sumar uno.
                     procesadosEnEsteTick++;
                     huboActividad = true;
                 }
@@ -192,8 +194,10 @@ public class IngestaWebhookHostedService(
                     await CompensacionBlobsHuerfanosIngesta.EliminarSiOrfanosAsync(
                         evento.Id, ingesta.ArchivosGuardados, ambito.ServiceProvider.GetRequiredService<IFileStorageService>(), logger);
 
-                    // No se guardó nada y los acuses salen después de guardar: repetirlo no envía nada dos veces.
-                    if (ex is not DbUpdateConcurrencyException || ingestasDelEvento >= MaximoIngestasPorChoque)
+                    // No se guardó nada y los acuses salen después de guardar: repetirlo no envía nada dos veces. Solo si la
+                    // ingesta se completó: si Graph falló o el evento quedó en espera, repetirlo ya se saltaría esa espera.
+                    if (ex is not DbUpdateConcurrencyException || evento.Estado != EstadoEventoWebhook.Completado
+                        || ingestasDelEvento >= MaximoIngestasPorChoque)
                         throw;
                     logger.LogWarning(
                         "El guardado del evento de webhook {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",

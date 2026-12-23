@@ -18,10 +18,12 @@ public interface IEventoWebhookRepository
     Task<EventoWebhook?> ReclamarSiguientePendienteAsync(ProveedorIntegracion proveedor, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// El evento, si sigue en <see cref="EstadoEventoWebhook.Procesando"/>, para repetir su ingesta tras un choque de versión en
-    /// un contexto limpio. Null si ya no lo está: otro lo resolvió o lo recuperó, y repetirlo lo procesaría dos veces.
+    /// El evento, si sigue en <see cref="EstadoEventoWebhook.Procesando"/> por el mismo reclamo, para repetir su ingesta tras un
+    /// choque de versión en un contexto limpio. Null si otro lo resolvió o lo recuperó, aunque ya lo haya vuelto a reclamar:
+    /// repetirlo lo procesaría dos veces. <paramref name="intentosAlReclamar"/> identifica el reclamo, porque recuperar un
+    /// evento ajeno siempre suma uno a <see cref="EventoWebhook.Intentos"/>.
     /// </summary>
-    Task<EventoWebhook?> ObtenerEnProcesoAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<EventoWebhook?> ObtenerEnProcesoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Eventos del proveedor indicado que llevan más de <paramref name="umbral"/>

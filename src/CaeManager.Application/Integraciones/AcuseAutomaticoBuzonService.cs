@@ -148,8 +148,9 @@ public class AcuseAutomaticoBuzonService(
             return;
         }
 
-        // Antes de enviar: el token puede haberse renovado, Graph invalida el refresh token anterior, y una excepción del
-        // envío descarta todo lo pendiente. Sin el token de parada, por lo mismo: la renovación ya ocurrió.
+        // Antes de enviar: el token puede haberse renovado, el refresh token nuevo tiene que sustituir al anterior (Microsoft
+        // no lo revoca al usarlo, pero caduca), y una excepción del envío descarta todo lo pendiente. Sin el token de parada,
+        // por lo mismo: la renovación ya ocurrió.
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
         // Puerta justo antes de enviar: la conexión del acuse es la instancia que cargó la ingesta. Si entre medias

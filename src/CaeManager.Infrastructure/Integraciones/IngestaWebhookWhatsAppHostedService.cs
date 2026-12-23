@@ -132,6 +132,7 @@ public class IngestaWebhookWhatsAppHostedService(
         var procesadosEnEsteTick = 0;
         Guid? eventoQueChoco = null;
         var ingestasDelEvento = 0;
+        var intentosAlReclamar = 0;
 
         try
         {
@@ -147,8 +148,8 @@ public class IngestaWebhookWhatsAppHostedService(
                 {
                     eventoQueChoco = null;
                     // CancellationToken.None: ver IngestaWebhookHostedService.
-                    evento = await eventoRepositorio.ObtenerEnProcesoAsync(eventoId, CancellationToken.None);
-                    if (evento is null) continue; // ya no está en proceso: otro lo resolvió o lo recuperó.
+                    evento = await eventoRepositorio.ObtenerEnProcesoAsync(eventoId, intentosAlReclamar, CancellationToken.None);
+                    if (evento is null) continue; // este reclamo ya no vale: otro lo resolvió o lo recuperó.
                     ingestasDelEvento++;
                 }
                 else
@@ -157,6 +158,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     if (evento is null) break;
 
                     ingestasDelEvento = 1;
+                    intentosAlReclamar = evento.Intentos; // antes de ProcesarAsync, que puede sumar uno.
                     procesadosEnEsteTick++;
                     huboActividad = true;
                 }
