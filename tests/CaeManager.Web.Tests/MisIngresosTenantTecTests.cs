@@ -15,6 +15,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using CaeManager.Web.Components.DesignSystem;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -87,6 +88,50 @@ public sealed class MisIngresosTenantTecTests : BunitContext
             doble.Consultas.Should().ContainSingle();
             Mostrar(cut).HasAttribute("disabled").Should().BeFalse("el botón se habilita al terminar la primera carga");
         });
+
+    [Fact]
+    public void Al_cambiar_de_fechas_se_suelta_el_Centro_que_el_rango_nuevo_no_trae()
+    {
+        IngresoTecDto[] ingresos = [Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel")];
+        var doble = Registrar(ingresos);
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
+        cut.FindAll("tr[data-ingreso]").Should().ContainSingle();
+
+        ingresos[1] = Ingreso(trabajador: "Marta Ruiz", centro: "Nave Huesca");
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2));
+        cut.FindAll(".chip-filtro").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Buscar_y_elegir_Centro_filtran_lo_traido_sin_volver_a_consultar()
+    {
+        var doble = Registrar(Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel"));
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+
+        cut.Find("input[type=search]").Input("marta");
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().ContainSingle(), TimeSpan.FromSeconds(3));
+        cut.Find(".limpiar-filtros-barra").Click();
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2), TimeSpan.FromSeconds(3));
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
+
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
+
+        cut.FindAll("tr[data-ingreso]").Should().ContainSingle().Which.TextContent.Should().Contain("Marta Ruiz");
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be("Centro: Plataforma Teruel");
+
+        cut.Find(".chip-filtro-quitar").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2), TimeSpan.FromSeconds(3));
+        doble.Consultas.Should().ContainSingle();
+    }
 
     [Fact]
     public void Al_abrir_pide_los_ultimos_treinta_dias_en_dias_peninsulares_hasta_hoy()

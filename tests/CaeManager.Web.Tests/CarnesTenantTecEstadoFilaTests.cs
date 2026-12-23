@@ -36,6 +36,46 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
     private static AngleSharp.Dom.IElement CeldaEstado(IRenderedComponent<Credenciales> cut) => cut.Find("tbody td.col-estado");
 
     [Fact]
+    public void El_filtro_de_Cliente_separa_dos_Clientes_con_el_mismo_nombre()
+    {
+        Services.AddScoped<ICarnesTenantTec>(_ => new Doble([Carne(true, Fin, Fin), Carne(true, Fin, Fin)]));
+        var cut = Render<Credenciales>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        pastilla.Opciones.Should().HaveCount(2);
+
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones[0].Valor));
+
+        cut.FindAll("tbody tr").Should().ContainSingle();
+        cut.Find(".chip-filtro").TextContent.Trim().Should().Be("Cliente: Cliente Uno");
+    }
+
+    [Fact]
+    public void El_carne_que_no_se_puede_usar_dice_que_hacer_sin_decir_por_que()
+    {
+        var cut = Abrir(Carne(false, Fin, Fin));
+
+        cut.Find("tbody a[data-siguiente-paso]").GetAttribute("href").Should().Be("/inbound/requerimientos");
+        cut.Find("[data-aviso-no-disponible]").TextContent.Should().Contain("revisa los requerimientos");
+        cut.Find("tbody td.col-estado").TextContent.Trim().Should().Be("No disponible");
+    }
+
+    [Fact]
+    public void El_carne_disponible_no_enseña_siguiente_paso_y_el_filtro_sin_resultados_se_dice_y_se_quita()
+    {
+        var cut = Abrir(Carne(true, Fin, Fin));
+        cut.FindAll("[data-siguiente-paso], [data-aviso-no-disponible]").Should().BeEmpty();
+
+        cut.Find("input[type=search]").Input("nadie");
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().BeEmpty(), TimeSpan.FromSeconds(3));
+        cut.Markup.Should().Contain("Nada coincide con los filtros.");
+
+        cut.Find(".limpiar-filtros-barra").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle(), TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public void La_columna_de_estado_lleva_col_estado_en_la_cabecera_y_en_la_celda()
     {
         var cut = Abrir(Carne(true, Fin, Fin));

@@ -5,6 +5,7 @@
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Application.Inbound.AccesoFisico.IngresosTec
 @using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
@@ -27,12 +28,20 @@
     <CabeceraListado Titulo="@Textos["MiTitulo"]" Contador="@(_ingresos?.Count)" />
     <p class="det-sub">@Textos["MiAviso"]</p>
 
-    <div class="mi-filtros">
-        @* Un texto a medias («15/03») llega como «sin fecha» y la marca de no válido; ambos caen en el aviso de rango. *@
-        <CampoFecha Etiqueta="@Textos["MiFiltroDesde"]" @bind-Valor="_desde" @bind-NoValido="_desdeNoValida" data-filtro="desde" />
-        <CampoFecha Etiqueta="@Textos["MiFiltroHasta"]" @bind-Valor="_hasta" @bind-NoValido="_hastaNoValida" data-filtro="hasta" />
-        <Boton Variante="VarianteBoton.Primario" Cargando="_cargando" OnClick="BuscarAsync">@Textos["MiMostrar"]</Boton>
-    </div>
+    <FiltrosDePantallaTec Placeholder="@Textos["MiBuscar"]" Busqueda="@_busqueda" BusquedaChanged="v => _busqueda = v"
+                          Chips="Chips" OnLimpiar="LimpiarFiltros">
+        <Pastillas>
+            <PastillaFiltro Etiqueta="@Textos["FiltroCentro"]" Valor="@_centro" ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
+        </Pastillas>
+        <ChildContent>
+            <div class="mi-filtros">
+                @* Un texto a medias («15/03») llega como «sin fecha» y la marca de no válido; ambos caen en el aviso de rango. *@
+                <CampoFecha Etiqueta="@Textos["MiFiltroDesde"]" @bind-Valor="_desde" @bind-NoValido="_desdeNoValida" data-filtro="desde" />
+                <CampoFecha Etiqueta="@Textos["MiFiltroHasta"]" @bind-Valor="_hasta" @bind-NoValido="_hastaNoValida" data-filtro="hasta" />
+                <Boton Variante="VarianteBoton.Primario" Cargando="_cargando" OnClick="BuscarAsync">@Textos["MiMostrar"]</Boton>
+            </div>
+        </ChildContent>
+    </FiltrosDePantallaTec>
 
     @if (_rangoInvalido)
     {
@@ -54,6 +63,10 @@
     {
         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["MiVacioTitulo"]" Descripcion="@Textos["MiVacioDescripcion"]" />
     }
+    else if (_ingresos is not null && HayFiltrosActivos && Visibles.Count == 0)
+    {
+        <p class="det-sub" role="status">@Textos["FiltroSinCoincidencias"]</p>
+    }
     else if (_ingresos is not null)
     {
         <table class="tabla-datos">
@@ -68,7 +81,7 @@
             </thead>
             <tbody>
                 @{ var claves = new ClavesDeHermanos(); }
-                @foreach (var i in _ingresos)
+                @foreach (var i in Visibles)
                 {
                     <tr @key="claves.De((i.TrabajadorId, i.CentroId, i.EntradaUtc))" data-ingreso>
                         <td>@i.TrabajadorNombre</td>
@@ -99,6 +112,7 @@
         <p class="det-sub">@Textos["MiNotaHorario"]</p>
     }
 </div>
+<AtajosListaTeclado />
 </LimiteDeErrores>
 
 @code {
@@ -113,6 +127,48 @@
     private bool _errorCarga;
     private bool _rangoInvalido;
     private bool _rangoDemasiadoAmplio;
+    private string _busqueda = string.Empty;
+    private string _centro = string.Empty;
+
+    // El rango se consulta; la búsqueda y el Centro solo filtran lo ya traído.
+    private IReadOnlyList<IngresoTecDto> Visibles
+    {
+        get
+        {
+            var termino = _busqueda.Trim();
+            bool Coincide(string texto) => texto.Contains(termino, StringComparison.CurrentCultureIgnoreCase);
+            return (_ingresos ?? [])
+                .Where(i => _centro.Length == 0 || i.CentroId.ToString() == _centro)
+                .Where(i => termino.Length == 0 || Coincide(i.TrabajadorNombre) || Coincide(i.CentroNombre) || Coincide(i.TenantTceNombre))
+                .ToList();
+        }
+    }
+
+    private IReadOnlyList<OpcionEstado> OpcionesCentro =>
+        (_ingresos ?? []).Select(i => (i.CentroId, i.CentroNombre)).Distinct().OrderBy(c => c.CentroNombre)
+            .Select(c => new OpcionEstado(c.CentroId.ToString(), c.CentroNombre)).ToList();
+
+    private IReadOnlyList<FiltrosDePantallaTec.ChipActivo> Chips
+    {
+        get
+        {
+            List<FiltrosDePantallaTec.ChipActivo> chips = [];
+            if (_busqueda.Length > 0)
+                chips.Add(new("busqueda", Textos["FiltroChipBusqueda", _busqueda], Textos["FiltroQuitarBusqueda"],
+                    EventCallback.Factory.Create(this, () => _busqueda = string.Empty)));
+            if (_centro.Length > 0)
+                chips.Add(new("centro", Textos["FiltroChip", Textos["FiltroCentro"].Value, OpcionesCentro.FirstOrDefault(o => o.Valor == _centro)?.Texto ?? string.Empty],
+                    Textos["FiltroQuitar", Textos["FiltroCentro"].Value],
+                    EventCallback.Factory.Create(this, () => _centro = string.Empty)));
+            return chips;
+        }
+    }
+
+    private void LimpiarFiltros()
+    {
+        _busqueda = string.Empty;
+        _centro = string.Empty;
+    }
     private readonly CancellationTokenSource _ciclo = new();
 
     protected override Task OnInitializedAsync()
@@ -146,6 +202,8 @@
         try
         {
             _ingresos = await Ingresos.ListarAsync(_desde!.Value, _hasta!.Value, _ciclo.Token);
+            // Un Centro elegido que no está en el rango nuevo dejaría la lista vacía sin opción que lo explique.
+            if (_ingresos.All(i => i.CentroId.ToString() != _centro)) _centro = string.Empty;
         }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
