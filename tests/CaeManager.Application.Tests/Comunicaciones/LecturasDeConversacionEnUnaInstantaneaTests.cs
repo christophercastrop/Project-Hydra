@@ -1,3 +1,5 @@
+using System.Reflection;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.AlertasCriticas;
@@ -9,6 +11,8 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerNotasInternasConversa
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
@@ -20,11 +24,16 @@ using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Reclamaciones;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Gestiones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 using Xunit;
@@ -100,6 +109,100 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         (await ElementosLeidosAsync(consulta)).Should().Be(0);
 
         _comunicaciones.InstantaneasAbiertas.Should().Be(1, "control: la revalidación va dentro de la instantánea");
+    }
+
+    /// <summary>
+    /// Un hilo sin sugerencias, eventos ni Documentos no tiene nada que nombrar: el detalle no pregunta por Centros, Trabajadores,
+    /// tipos de documento ni Visitas (tocar cualquiera de esos cuatro contextos, que son nulos, rompería la prueba).
+    /// </summary>
+    [Fact]
+    public async Task El_detalle_no_consulta_nombres_cuando_no_hay_nada_que_nombrar()
+    {
+        var detalle = await Detalle(centros: null!, trabajadores: null!, tipos: null!, visitas: null!,
+                new EmpresasQueryContextFalso(), new DocumentosQueryContextFalso())
+            .Handle(new ObtenerConversacionPorIdQuery(_conversacion.Id), CancellationToken.None);
+
+        detalle!.Mensajes.Should().ContainSingle();
+        detalle.DocumentosCitados.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// El tipo de documento y el Trabajador que salen a la vez en una sugerencia y en un Documento citado se leen una vez, y el
+    /// nombre del Cliente empresarial llega con la conversación. Lo que se devuelve lleva los mismos nombres.
+    /// </summary>
+    [Fact]
+    public async Task El_detalle_no_lee_dos_veces_el_mismo_nombre()
+    {
+        var ahora = DateTime.UtcNow;
+        var cliente = Empresa.CrearComoContraparte("Obras Ficticias", "B12345674");
+        var trabajador = Trabajador.DeEmpresa(cliente.Id, "Ana", "García", "77189989B");
+        var tipo = new TipoDocumento("Aptitud médica", vigenciaMeses: null, aplicaVencimientoAutomatico: false,
+            orden: 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+        var vigencia = VigenciaDocumento.VenceEl(new DateOnly(2027, 1, 1));
+        var delTrabajador = Documento.DeTrabajador(trabajador.Id, tipo.Id, new DateOnly(2026, 1, 1), vigencia, "a", null);
+        var delCliente = Documento.DeEmpresa(cliente.Id, tipo.Id, new DateOnly(2026, 1, 1), vigencia, "b", null);
+        var conversacion = new Conversacion("Renovación", clienteId: cliente.Id);
+        var mensaje = conversacion.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@empresa.example", "<p>Renovado</p>", ahora.AddDays(-1), "ext-2");
+        var sugerencia = new SugerenciaGestionCorreo(mensaje.Id, "Falta la aptitud.", 80);
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMensajes.Add(mensaje);
+        _comunicaciones.ListaSugerenciasGestionCorreo.Add(sugerencia);
+        _comunicaciones.ListaDetallesSugerenciaGestionCorreo.Add(
+            new DetalleSugerenciaGestionCorreo(sugerencia.Id, trabajador.Id, tipo.Id, 90, 90));
+        foreach (var documento in new[] { delTrabajador, delCliente })
+            _comunicaciones.ListaEventosConversacion.Add(
+                new EventoConversacion(conversacion.Id, TipoEventoConversacion.DocumentoActualizado, documento.Id, ahora));
+        var (trabajadores, lecturasDeTrabajadores) = Contado<ITrabajadoresQueryContext>.Sobre(
+            new TrabajadoresQueryContextFalso { ListaTrabajadores = { trabajador } });
+        var (tipos, lecturasDeTipos) = Contado<ITiposDocumentoQueryContext>.Sobre(
+            new TiposDocumentoQueryContextFalso { ListaTiposDocumento = { tipo } });
+        var (empresas, lecturasDeEmpresas) = Contado<IEmpresasQueryContext>.Sobre(
+            new EmpresasQueryContextFalso { ListaEmpresas = { cliente } });
+
+        var detalle = await Detalle(centros: null!, trabajadores, tipos, visitas: null!, empresas,
+                new DocumentosQueryContextFalso { ListaDocumentos = { delTrabajador, delCliente } })
+            .Handle(new ObtenerConversacionPorIdQuery(conversacion.Id), CancellationToken.None);
+
+        detalle!.Eventos.Select(e => e.Descripcion).Should().BeEquivalentTo(
+            "Se ha actualizado el documento Aptitud médica de Ana García.",
+            "Se ha actualizado el documento Aptitud médica de Obras Ficticias.");
+        detalle.Mensajes.Single().SugerenciasGestion.Should().ContainSingle()
+            .Which.Should().Match<SugerenciaGestionDetalleDto>(
+                s => s.TrabajadorNombre == "Ana García" && s.TipoDocumentoNombre == "Aptitud médica");
+        lecturasDeTrabajadores.Should().Equal(nameof(ITrabajadoresQueryContext.Trabajadores));
+        lecturasDeTipos.Should().Equal(nameof(ITiposDocumentoQueryContext.TiposDocumento));
+        lecturasDeEmpresas.Should().Equal(
+            [nameof(IEmpresasQueryContext.Empresas)], "solo la que acompaña a la conversación");
+    }
+
+    private ObtenerConversacionPorIdQueryHandler Detalle(
+        ICentrosQueryContext centros, ITrabajadoresQueryContext trabajadores, ITiposDocumentoQueryContext tipos,
+        IVisitasQueryContext visitas, IEmpresasQueryContext empresas, IDocumentosQueryContext documentos) =>
+        new(centros, _comunicaciones, trabajadores, tipos, visitas,
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(documentos, new ProyectosQueryContextFalso(), _alcance),
+            empresas, new ReclamacionesQueryContextFalso(), _alcance, new SanitizadorIdentidad(), motorCoincidencia: null!,
+            PoliticaNotaInternaPruebas.Con("GestorCae"), LecturaConVisibilidadPruebas.Sobre(_comunicaciones));
+
+    /// <summary>Anota cada tabla que se pide al contexto: en la consulta real, cada una es una sentencia.</summary>
+    public class Contado<T> : DispatchProxy where T : class
+    {
+        private readonly List<string> _lecturas = [];
+        private T _real = null!;
+
+        public static (T Contexto, IReadOnlyList<string> Lecturas) Sobre(T real)
+        {
+            var contexto = Create<T, Contado<T>>();
+            var contado = (Contado<T>)(object)contexto;
+            contado._real = real;
+            return (contexto, contado._lecturas);
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            _lecturas.Add(targetMethod!.Name.Replace("get_", string.Empty));
+            return targetMethod.Invoke(_real, args);
+        }
     }
 
     public enum Consulta
