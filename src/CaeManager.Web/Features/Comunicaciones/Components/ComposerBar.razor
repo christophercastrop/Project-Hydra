@@ -90,7 +90,7 @@
                 else
                 {
                     <span>@TextosAccesibles["AvisoNovedadesSinCargar"]</span>
-                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="OnVolverACargar" data-testid="volver-a-cargar">@TextosAccesibles["VolverACargar"]</Boton>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="VolverACargarAsync" data-testid="volver-a-cargar">@TextosAccesibles["VolverACargar"]</Boton>
                 }
             </div>
         }
@@ -201,7 +201,7 @@
     [Parameter] public bool RevisionPendiente { get; set; }
     [Parameter] public EventCallback OnRevisionConfirmada { get; set; }
 
-    /// <summary>El hilo enseña ya una versión distinta de la rechazada. Si no, no hay nada nuevo que revisar: se ofrece volver a cargarlo.</summary>
+    /// <summary>El hilo se ha vuelto a leer después del rechazo. Si no, no hay nada nuevo que revisar: se ofrece volver a cargarlo.</summary>
     [Parameter] public bool NovedadesCargadas { get; set; }
     [Parameter] public EventCallback OnVolverACargar { get; set; }
 
@@ -211,7 +211,21 @@
     private async Task ConfirmarRevisionAsync(EventCallback confirmar)
     {
         await confirmar.InvokeAsync();
-        if (!RevisionPendiente && _campoCorreo is { } campo) await campo.EnfocarAsync();
+        if (await TrasRepintarAsync(() => !RevisionPendiente) && _campoCorreo is { } campo) await campo.EnfocarAsync();
+    }
+
+    /// <summary>Si carga lo nuevo, su botón también desaparece. El foco no va a «Confirmar revisión»: una tecla repetida lo daría por leído.</summary>
+    private async Task VolverACargarAsync()
+    {
+        await OnVolverACargar.InvokeAsync();
+        if (await TrasRepintarAsync(() => RevisionPendiente && NovedadesCargadas) && _campoCorreo is { } campo) await campo.EnfocarAsync();
+    }
+
+    /// <summary>La página cambia los parámetros al repintar, y no repinta hasta que el manejador cede: antes tienen el valor anterior.</summary>
+    private static async Task<bool> TrasRepintarAsync(Func<bool> condicion)
+    {
+        await Task.Yield();
+        return condicion();
     }
 
     private IReadOnlyList<string> VariablesPendientes => VariablesPlantillaRespuesta.Pendientes(Texto);

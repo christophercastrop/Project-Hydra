@@ -1066,6 +1066,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             enSitio = true;
             var denegado = false;
             var apertura = _aperturaVigente;
+            var rechazos = _rechazosPorVersion;
             // Lo que depende del Cliente empresarial espera ya a esta lectura (ContextoConfirmadoAsync): puede descubrir otro.
             _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             try
@@ -1094,13 +1095,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (apertura != _aperturaVigente
                 || (actual is not null && JsonSerializer.Serialize(actual) == JsonSerializer.Serialize(enPantalla)))
             {
+                // Releído y sin cambios: lo que está a la vista ya es lo último, y se puede confirmar.
+                if (apertura == _aperturaVigente && ReferenceEquals(_detalle, enPantalla)) _rechazosLeidos = Math.Max(_rechazosLeidos, rechazos);
                 // Si entretanto empezó una carga, la termina ella.
                 if (!_cargandoDetalle) TerminarRecargaDetalle();
                 return;
             }
+
+            await CargarDetalleDesdeAsync(actual, enSitio, rechazos);
+            return;
         }
 
-        await CargarDetalleDesdeAsync(actual, enSitio);
+        await CargarDetalleDesdeAsync(null, enSitio);
     }
 
     /// <summary>
@@ -2397,7 +2403,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <param name="leido">El hilo abierto, si quien llama lo acaba de leer; si no, se lee aquí.</param>
     /// <param name="enSitio">Ver <see cref="_relecturaEnSitio"/>.</param>
-    private async Task CargarDetalleDesdeAsync(ConversacionDetalleDto? leido, bool enSitio)
+    /// <param name="rechazosAlLeer">Los que había al empezar la lectura de <paramref name="leido"/>.</param>
+    private async Task CargarDetalleDesdeAsync(ConversacionDetalleDto? leido, bool enSitio, int rechazosAlLeer = 0)
     {
         if (_ciclo.IsCancellationRequested || _conversacionSeleccionadaId is not { } id) return;
 
@@ -2414,6 +2421,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         try
         {
+            var rechazos = leido is null ? _rechazosPorVersion : rechazosAlLeer;
             var detalle = leido ?? await Mediator.Send(new ObtenerConversacionPorIdQuery(id), _ciclo.Token);
 
             // Guarda de carga vigente: el detalle de un hilo que el gestor ya
@@ -2448,6 +2456,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga != _cargaDetalleVigente) return;
 
             _detalle = detalle;
+            _rechazosLeidos = rechazos;
             RetirarEleccionDeOtraVersion();
             // Otra conversación o el mismo hilo con otro Cliente empresarial: el contexto en memoria deja de ser el suyo y lo que
             // espera sobre el anterior deja de escribir (CambiarContexto, también cierra el modal de documentación cargado).
@@ -2872,12 +2881,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private int? _aperturaPorRevisar;
 
-    /// <summary>La versión con la que se rechazó el envío: mientras el hilo siga en ella, lo nuevo no se ha llegado a leer.</summary>
-    private Guid _versionRechazada;
+    /// <summary>
+    /// Cuántos envíos se han rechazado por este motivo y cuántos había al empezar la lectura del hilo que está a la vista. Comparar
+    /// versiones no basta: el rechazado puede ser un envío anterior a la que ya se ve, y lo que lo hizo cambiar, posterior a ella.
+    /// </summary>
+    private int _rechazosPorVersion;
+    private int _rechazosLeidos;
 
     private bool RevisionPendiente => _aperturaPorRevisar == _aperturaVigente;
 
-    private bool NovedadesCargadas => _detalle is { } detalle && detalle.Version != _versionRechazada;
+    private bool NovedadesCargadas => _detalle is not null && _rechazosLeidos == _rechazosPorVersion;
 
     /// <summary>Confirma la versión que enseñaba el hilo al pintar el botón; si entretanto ha entrado otra, sigue habiendo algo sin ver.</summary>
     private EventCallback ConfirmacionDeLoPintado()
@@ -2951,8 +2964,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
                 var haCambiado = !esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada;
-                if (haCambiado) (_aperturaPorRevisar, _versionRechazada) = (enviado.Vigencia.Apertura, versionVista);
-                if (haCambiado) ToastService.Mostrar(ErroresTextos["RespuestaNoEnviadaConversacionCambiada"].Value, TonoToast.Error);
+                if (haCambiado)
+                {
+                    _aperturaPorRevisar = enviado.Vigencia.Apertura;
+                    _rechazosPorVersion++;
+                    ToastService.Mostrar(ErroresTextos["RespuestaNoEnviadaConversacionCambiada"].Value, TonoToast.Error);
+                }
                 else await RechazarAsync(resultado.Error, enviado.Vigencia);
                 // Ha cambiado: se enseña lo nuevo sin desmontar lo escrito. No se vuelve a enviar solo: lo decide quien lo lea.
                 if (haCambiado && MismaApertura(enviado.Vigencia))

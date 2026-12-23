@@ -4437,12 +4437,60 @@ public partial class ComunicacionesGen2Tests : BunitContext
         mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(vista);
 
         escenario.Interceptar = _ => null;
+        var focos = FocosPedidos().Count;
         await cut.Find("[data-testid=volver-a-cargar]").ClickAsync(new MouseEventArgs());
+        ElFocoFueAlTexto(cut, focos);
         await ConfirmarRevision(cut);
+        ElFocoFueAlTexto(cut, focos + 1);
         await Enviar(cut);
 
         mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => (c.CuerpoHtml, c.VersionVista))
             .Should().Equal(("Recibido, gracias.", vista), ("Recibido, gracias.", nueva));
+    }
+
+    private List<JSRuntimeInvocation> FocosPedidos() =>
+        JSInterop.Invocations.Where(i => i.Identifier == "Blazor._internal.domWrapper.focus").ToList();
+
+    /// <summary>El botón pulsado desaparece: sin mover el foco, lo que se teclea después acciona los atajos de la lista.</summary>
+    private void ElFocoFueAlTexto(IRenderedComponent<Bandeja> cut, int focosAntes)
+    {
+        var focos = FocosPedidos();
+        focos.Should().HaveCount(focosAntes + 1);
+        focos[^1].Arguments[0].ShouldBeElementReferenceTo(cut.Find(".composer-correo textarea"));
+    }
+
+    /// <summary>
+    /// El rechazado es un envío anterior a lo que ya se ve, y la relectura falla: que las versiones sean distintas no quiere decir que se
+    /// haya leído lo que provocó el rechazo. Al releer sí se puede confirmar, aunque el hilo siga igual.
+    /// </summary>
+    [Fact]
+    public async Task El_rechazo_de_un_envio_antiguo_sin_poder_releer_tampoco_se_confirma()
+    {
+        var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
+        var fija = DetalleDe(conversacion);
+        var escenario = new Escenario { Detalle = _ => fija };
+        escenario.Conversaciones.Add(conversacion);
+        var antigua = FijarVersion(escenario);
+        escenario.AlResponder = _ => ConversacionCambiada();
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Documentación pendiente");
+        await Escribir(cut, "Recibido, gracias.");
+        var pintadoAntes = EnvioPintado(cut, conAtajo: false);
+        var aLaVista = FijarVersion(escenario, Guid.NewGuid());
+        await RecibirMensajeAsync(cut, conversacion.Id);
+        ((ConversacionDetalleDto)Campo(cut, "_detalle")!).Version.Should().Be(aLaVista, "control: el hilo ya no es el del envío");
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery
+            ? Task.FromException<object?>(new InvalidOperationException("boom"))
+            : null;
+
+        await cut.InvokeAsync(pintadoAntes);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Select(c => c.VersionVista).Should().Equal(antigua);
+        cut.FindAll("[data-testid=confirmar-revision]").Should().BeEmpty("no se ha leído nada desde el rechazo");
+        escenario.Interceptar = _ => null;
+        await cut.Find("[data-testid=volver-a-cargar]").ClickAsync(new MouseEventArgs());
+        await ConfirmarRevision(cut);
+        cut.FindAll("[data-testid=confirmar-revision]").Should().BeEmpty();
     }
 
     /// <summary>Se confirma lo que se veía: si entra otro mensaje antes de que llegue el clic, hay que confirmar de nuevo.</summary>
@@ -4459,11 +4507,11 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await Escribir(cut, "Recibido, gracias.");
         FijarVersion(escenario, Guid.NewGuid());
         await Enviar(cut);
-        var confirmacionPintada = cut.FindComponent<ComposerBar>().Instance.OnRevisionConfirmada;
+        var confirmacionPintada = ClicPintado(cut, VarianteBoton.Secundario);
         FijarVersion(escenario, Guid.NewGuid());
         await RecibirMensajeAsync(cut, conversacion.Id);
 
-        await cut.InvokeAsync(() => confirmacionPintada.InvokeAsync());
+        await cut.InvokeAsync(confirmacionPintada);
 
         cut.FindAll("[data-testid=confirmar-revision]").Should().ContainSingle();
         await ConfirmarRevision(cut);
@@ -4501,18 +4549,21 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
     // bUnit despacha el clic al manejador vigente; el del pintado anterior solo se alcanza guardándolo del árbol.
 #pragma warning disable BL0006
-    private Func<Task> EnvioPintado(IRenderedComponent<Bandeja> cut, bool conAtajo, int detalleDelClic = 1)
+    private Func<Task> EnvioPintado(IRenderedComponent<Bandeja> cut, bool conAtajo, int detalleDelClic = 1) => conAtajo
+        ? ManejadorPintado(cut.FindComponent<ComposerBar>().ComponentId, "onkeydown", new KeyboardEventArgs { Key = "Enter", CtrlKey = true })
+        : ClicPintado(cut, VarianteBoton.Primario, detalleDelClic);
+
+    private Func<Task> ClicPintado(IRenderedComponent<Bandeja> cut, VarianteBoton variante, int detalleDelClic = 1) => ManejadorPintado(
+        cut.FindComponent<ComposerBar>().FindComponents<CaeManager.Web.Components.DesignSystem.Boton>()
+            .Single(b => b.Instance.FijarAlPintar && b.Instance.Variante == variante).ComponentId,
+        "onclick", new MouseEventArgs { Detail = detalleDelClic });
+
+    private Func<Task> ManejadorPintado(int componente, string nombre, object argumento)
     {
-        var composer = cut.FindComponent<ComposerBar>();
-        var componente = conAtajo
-            ? composer.ComponentId
-            : composer.FindComponents<CaeManager.Web.Components.DesignSystem.Boton>().Single(b => b.Instance.FijarAlPintar && b.Instance.Variante == VarianteBoton.Primario).ComponentId;
-        var nombre = conAtajo ? "onkeydown" : "onclick";
         var marcos = ClavesDeRender.MarcosActuales(this, componente);
         var valor = marcos.Array.Take(marcos.Count)
             .Single(m => m.FrameType == RenderTreeFrameType.Attribute && m.AttributeName == nombre).AttributeValue;
         var manejador = valor is EventCallback conReceptor ? conReceptor : new EventCallback(null, (MulticastDelegate)valor!);
-        object argumento = conAtajo ? new KeyboardEventArgs { Key = "Enter", CtrlKey = true } : new MouseEventArgs { Detail = detalleDelClic };
         return () => manejador.InvokeAsync(argumento);
     }
 #pragma warning restore BL0006

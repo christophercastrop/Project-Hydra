@@ -60,23 +60,6 @@ public class ComposerBarRevisionTests : BunitContext
         var cut = Pintar(pendiente: true, novedades);
 
         cut.FindAll("[role=status] [data-testid]").Select(b => b.GetAttribute("data-testid")).Should().Equal(boton);
-        cut.FindAll(".composer-correo [role=status]").Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Al_confirmar_el_foco_vuelve_al_texto()
-    {
-        IRenderedComponent<ComposerBar> cut = null!;
-        cut = Render<ComposerBar>(p => p
-            .Add(c => c.Canal, CanalConversacion.Correo)
-            .Add(c => c.Texto, "Recibido, gracias.")
-            .Add(c => c.RevisionPendiente, true)
-            .Add(c => c.NovedadesCargadas, true)
-            .Add(c => c.OnRevisionConfirmada, () => cut.Render(q => q.Add(c => c.RevisionPendiente, false))));
-
-        await cut.Find("[data-testid=confirmar-revision]").ClickAsync(new MouseEventArgs());
-
-        JSInterop.VerifyFocusAsyncInvoke(calledTimes: 1);
-        cut.FindAll("[data-testid=confirmar-revision]").Should().BeEmpty();
+        cut.FindAll($".composer-correo [data-testid={boton}]").Should().BeEmpty();
     }
 }
