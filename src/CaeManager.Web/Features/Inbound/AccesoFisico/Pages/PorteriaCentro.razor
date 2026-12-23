@@ -344,8 +344,9 @@
     // vista y la lectura siguiente sigue en el campo para repetir Intro.
     private bool _comprobarAlTerminar;
 
-    // Con otro código en el campo el veredicto se retira: es de la credencial anterior. La excepción es un rojo que llegó con
-    // esa lectura ya esperando: no le ha dado tiempo a nadie a verlo, y se queda hasta que se compruebe la siguiente.
+    // Con otro código en el campo el veredicto se retira: es de la credencial anterior. La excepción es un rojo cuya lectura
+    // siguiente ya estaba en el campo cuando terminó de comprobarse (con «solo salida» queda una consulta después de pintarlo):
+    // puede que nadie lo haya visto, y se queda hasta que se compruebe la siguiente.
     private bool _rojoRetenido;
 
     private bool VeredictoRetirado => HayCodigoSinComprobar && !_rojoRetenido;
@@ -437,7 +438,7 @@
             // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
             _comprobacion = resultado.Valor;
             _esperandoVeredicto = false;
-            _rojoRetenido = !PuedeEntrar(resultado.Valor.Resultado) && HayCodigoSinComprobar;
+            _rojoRetenido = !PuedeEntrar(resultado.Valor.Resultado);
             // Con «credencial no válida» no hay nada que registrar, salvo la salida de quien tiene una entrada abierta con ella.
             _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && !resultado.Valor.SoloSalida
                 ? null
@@ -473,6 +474,7 @@
             // La marca del Centro anterior ya se puso a cero al cambiar; apagarla ahora apagaría la del Centro nuevo.
             if (generacion == _generacion)
             {
+                _rojoRetenido &= HayCodigoSinComprobar;
                 _comprobando = false;
                 _esperandoVeredicto = false;
                 _enfocar = !_noAsignado;

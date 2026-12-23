@@ -916,9 +916,55 @@ public class PorteriaCentroTests : BunitContext
         aLaVista.GetAttribute("data-estado").Should().Be("rojo");
         aLaVista.GetAttribute("data-anterior").Should().Be("si");
         aLaVista.QuerySelector("h2")!.TextContent.Should().StartWith("Credencial anterior: ");
+        if (rojo == ResultadoComprobacionCredencial.NoAutorizado)
+            aLaVista.QuerySelector("[data-accion=registrar-salida]")!.HasAttribute("disabled").Should().BeTrue();
+        else
+            aLaVista.QuerySelectorAll("button").Should().BeEmpty();
 
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Tercera), Plazo);
+    }
+
+    [Theory]
+    [InlineData(ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia)]
+    public async Task Un_verde_o_un_ambar_que_llega_con_otro_codigo_a_medio_escribir_no_se_pinta(ResultadoComprobacionCredencial resultado)
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(resultado));
+        var retenida = Retencion();
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        retenida.SetResult();
+        await primera;
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-comprobando]").Should().BeEmpty(), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-codigo-sin-comprobar]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_rojo_de_solo_salida_no_se_retira_si_la_lectura_siguiente_llega_antes_de_terminar_de_comprobarlo()
+    {
+        _mediador.Comprobacion = Result.Exito(
+            ComprobacionCredencialDto.NoValida with { SoloSalida = true, Nombre = "Lucía Ferrer Gil" });
+        var cut = await AbrirAsync();
+        var recarga = Retencion();
+        _mediador.RetenerPrimeraCarga = recarga;
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]"), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo");
+        recarga.SetResult();
+        await primera;
+
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("si");
     }
 
     [Fact]
