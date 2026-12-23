@@ -26,4 +26,6 @@
   <data name="SinMacro" xml:space="preserve"><value>Sin macro</value></data>
   <data name="SinMacros" xml:space="preserve"><value>Ninguna macro coincide. Prueba con otra palabra.</value></data>
   <data name="GestionarMacros" xml:space="preserve"><value>Gestionar macros</value></data>
+  <data name="AvisoRevisionPendiente" xml:space="preserve"><value>La conversación ha cambiado y tu respuesta no ha salido. Revisa lo nuevo y confírmalo para poder enviarla.</value></data>
+  <data name="ConfirmarRevision" xml:space="preserve"><value>Confirmar revisión</value></data>
 </root>

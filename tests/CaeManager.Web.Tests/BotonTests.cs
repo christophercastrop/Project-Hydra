@@ -76,19 +76,6 @@ public class BotonTests : BunitContext
         clics.Should().Be(1);
     }
 
-    // La marca que lee js/boton-una-pulsacion.js para no repetir el clic con Intro mantenido (UnaPulsacionE2ETests).
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Solo_el_boton_que_fija_su_accion_al_pintar_pide_una_pulsacion_por_clic(bool fijarAlPintar)
-    {
-        var cut = Render<Boton>(parametros => parametros
-            .Add(x => x.Variante, VarianteBoton.Secundario)
-            .Add(x => x.FijarAlPintar, fijarAlPintar));
-
-        cut.Find("button").HasAttribute("data-una-pulsacion").Should().Be(fijarAlPintar);
-    }
-
     [Theory]
     [InlineData(true, 0)]
     [InlineData(false, 1)]

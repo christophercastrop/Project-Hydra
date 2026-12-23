@@ -78,6 +78,14 @@
         @* Ctrl/Cmd+Intro envía (el keydown del textarea burbujea hasta aquí). Intro solo
            sigue siendo salto de línea: un correo es texto largo, no un chat. *@
         <div class="composer-correo" @onkeydown="e => ManejarAtajoCorreoAsync(e, enviar)">
+            @if (RevisionPendiente && !Enviando)
+            {
+                <div class="composer-banner composer-banner-cerrado" role="status">
+                    <Icono Nombre="alertas" Tamano="TamanoIcono.Pequeno" />
+                    <span>@TextosAccesibles["AvisoRevisionPendiente"]</span>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="OnRevisionConfirmada" data-testid="confirmar-revision">@TextosAccesibles["ConfirmarRevision"]</Boton>
+                </div>
+            }
             <div class="composer-correo-prellenados">
                 @if (Centros.Count > 0)
                 {
@@ -117,7 +125,7 @@
                     <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
                     <InputFile OnChange="e => OnArchivosSeleccionados.InvokeAsync(e)" multiple />
                 </label>
-                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
+                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
                     Enviar
                 </Boton>
             </div>
@@ -173,6 +181,13 @@
     /// WhatsApp no se ofrecen hasta que se confirma o se edita lo bastante. El servidor lo impone igualmente.
     /// </summary>
     [Parameter] public bool EnvioBloqueado { get; set; }
+
+    /// <summary>
+    /// El correo no salió porque la conversación había cambiado. Ni Enviar ni Ctrl+Intro valen hasta que se confirma con otro botón: un clic
+    /// o una tecla repetidos enviarían, si no, sobre un mensaje recién leído que nadie ha visto.
+    /// </summary>
+    [Parameter] public bool RevisionPendiente { get; set; }
+    [Parameter] public EventCallback OnRevisionConfirmada { get; set; }
 
     private IReadOnlyList<string> VariablesPendientes => VariablesPlantillaRespuesta.Pendientes(Texto);
 
@@ -231,12 +246,11 @@
 
     /// <summary>
     /// Ctrl+Intro (Cmd+Intro en Mac) envía el correo con las mismas condiciones que el botón Enviar:
-    /// texto no vacío, variables resueltas y ningún envío en curso.
+    /// texto no vacío, variables resueltas, ningún envío en curso y ninguna revisión por confirmar.
     /// </summary>
     private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar)
     {
-        // Con la tecla mantenida, la repetición llegaría tras un rechazo a la conversación recién leída y la enviaría sin que nadie la vea.
-        var puedeEnviar = !e.Repeat && !Enviando && !EnvioBloqueado && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
+        var puedeEnviar = !Enviando && !EnvioBloqueado && !RevisionPendiente && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
         return e.Key == "Enter" && (e.CtrlKey || e.MetaKey) && puedeEnviar ? enviar.InvokeAsync() : Task.CompletedTask;
     }
 

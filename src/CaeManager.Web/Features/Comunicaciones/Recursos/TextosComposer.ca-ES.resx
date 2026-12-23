@@ -26,4 +26,6 @@
   <data name="SinMacro" xml:space="preserve"><value>Sense macro</value></data>
   <data name="SinMacros" xml:space="preserve"><value>Cap macro coincideix. Prova amb una altra paraula.</value></data>
   <data name="GestionarMacros" xml:space="preserve"><value>Gestió de macros</value></data>
+  <data name="AvisoRevisionPendiente" xml:space="preserve"><value>La conversa ha canviat i la teva resposta no ha sortit. Revisa les novetats i confirma-ho per poder enviar-la.</value></data>
+  <data name="ConfirmarRevision" xml:space="preserve"><value>Confirma la revisió</value></data>
 </root>

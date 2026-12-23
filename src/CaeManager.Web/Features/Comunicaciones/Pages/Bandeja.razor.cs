@@ -2866,6 +2866,21 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private const string CodigoConversacionCambiada = "Conversacion.CambioAntesDeEnviar";
 
     /// <summary>
+    /// La apertura cuyo correo se rechazó porque la conversación había cambiado. No se vuelve a enviar hasta que alguien confirme que ha
+    /// visto lo nuevo: la relectura deja el editor listo, y a él llegan las activaciones repetidas del envío anterior (doble clic, tecla
+    /// mantenida, lector de pantalla), que no se distinguen de una nueva. Al abrir otra conversación deja de contar.
+    /// </summary>
+    private int? _aperturaPorRevisar;
+
+    private bool RevisionPendiente => _aperturaPorRevisar == _aperturaVigente;
+
+    private void ConfirmarRevision()
+    {
+        // Mientras el envío rechazado relee la conversación, lo nuevo aún no se ha enseñado.
+        if (!_enviando) _aperturaPorRevisar = null;
+    }
+
+    /// <summary>
     /// Lleva la versión del momento en que se pinta el editor. Una recarga en el sitio cambia <c>_detalle</c> antes de repintar: leer la
     /// versión al atender el clic daría por visto un mensaje que nadie ha visto, y la respuesta iría a quien lo escribió.
     /// </summary>
@@ -2890,6 +2905,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // correos idénticos al mismo destinatario, y un correo enviado no se
         // deshace.
         if (_enviando || _aplicandoMacro || VariablesPlantillaRespuesta.Pendientes(_textoRespuesta).Count > 0) return;
+        if (RevisionPendiente) return;
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta)) return;
         // Mientras carga otra conversación, el detalle aún es el de la anterior: no se envía con un canal que no es el suyo.
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
@@ -2922,9 +2938,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // los adjuntos — el gestor corrige y vuelve a darle a Enviar
                 // sin reescribir la respuesta entera. Tampoco la sugerencia de Vega del redactor, aunque el servidor la
                 // rechace (ver SugerenciaDeVegaEnRedactor). Salvo que ya no alcance la conversación: se cierra y conserva su texto.
+                var haCambiado = !esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada;
+                if (haCambiado) _aperturaPorRevisar = enviado.Vigencia.Apertura;
                 await RechazarAsync(resultado.Error, enviado.Vigencia);
                 // Ha cambiado: se enseña lo nuevo sin desmontar lo escrito. No se vuelve a enviar solo: lo decide quien lo lea.
-                if (!esWhatsApp && resultado.Error.Codigo == CodigoConversacionCambiada && MismaApertura(enviado.Vigencia))
+                if (haCambiado && MismaApertura(enviado.Vigencia))
                     await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
                 return;
             }

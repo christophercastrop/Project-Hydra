@@ -572,6 +572,7 @@
                     <div class="bandeja-editor-publico" hidden="@_notaInternaActiva">
                     <ComposerBar Canal="_detalle.Canal" VentanaAbierta="VentanaAbierta" CierreVentanaLocal="@CierreVentanaLocal"
                                  Texto="@_textoRespuesta" TextoChanged="CambiarTextoRespuesta" Enviando="_enviando" OnEnviar="@EnvioDeLoPintado()"
+                                 RevisionPendiente="RevisionPendiente" OnRevisionConfirmada="ConfirmarRevision"
                                  EnvioBloqueado="@(_panelSugerencia?.BloqueaEnvioPara(_textoRespuesta, SugerenciaEnRedactorVigente) == true)"
                                  Macros="MacrosDelContexto" MacroSeleccionadaId="@_macroSeleccionadaId" OnAplicarMacro="AplicarMacro"
                                  Centros="CentrosDelContexto" CentroFormatosSeleccionado="@_centroFormatosSeleccionado" OnCompartirFormatos="CompartirFormatosCentroAsync"
