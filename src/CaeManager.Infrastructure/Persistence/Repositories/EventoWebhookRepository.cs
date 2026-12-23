@@ -81,17 +81,20 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
 
     public Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default)
     {
-        // Fuera de lo que se reintenta. Si la devolución se confirmó pero se perdió la respuesta, la estrategia de ejecución la
-        // repite, y otra réplica pudo reclamar el evento entre medias con los mismos intentos: no hay con qué distinguirlos, así
-        // que no se repite. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde otro solo lo
-        // saca sumando un intento; recuperar decide por el plazo.
+        // Fuera de lo que se reintenta. Si al confirmar la devolución se pierde la respuesta, la estrategia de ejecución la
+        // repite sin saber si se guardó, y otra réplica pudo reclamar el evento entre medias con los mismos intentos. Los
+        // distingue la marca de inicio: devolver la borra y reclamar pone otra, así que, si sigue la que se leyó, no se guardó
+        // nada y el reclamo es el mismo. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde
+        // otro solo lo saca sumando un intento; recuperar decide por el plazo.
         var confirmacionIntentada = false;
+        DateTime? marcaLeida = null;
 
         return CambiarEnProcesoConLaFilaBloqueadaAsync(id, evento =>
         {
-            if (confirmacionIntentada || evento.Intentos != intentosAlReclamar)
+            if (evento.Intentos != intentosAlReclamar || (confirmacionIntentada && evento.IniciadoEnUtc != marcaLeida))
                 return Task.FromResult(false);
 
+            marcaLeida = evento.IniciadoEnUtc;
             evento.DevolverAPendienteTrasCancelacion();
             return Task.FromResult(true);
         }, cancellationToken, antesDeConfirmar: () => confirmacionIntentada = true);

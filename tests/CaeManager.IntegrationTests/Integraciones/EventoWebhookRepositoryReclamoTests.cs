@@ -390,6 +390,28 @@ public class EventoWebhookRepositoryReclamoTests : IAsyncLifetime
         (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Procesando, 0));
     }
 
+    /// <summary>
+    /// Falla la propia confirmación y no se guarda nada: el evento conserva la marca de inicio leída, y se devuelve al repetirla
+    /// en vez de esperar a que se dé por estancado, que gastaría su último intento.
+    /// </summary>
+    [Fact]
+    public async Task DevolverAPendienteAsync_se_repite_si_la_confirmacion_no_llego_a_guardarse()
+    {
+        const int Intentos = EventoWebhook.MaximoIntentos - 1;
+        var id = await SembrarReclamadoHaceUnRatoAsync();
+        await using (var siembra = CrearContexto(_tenantA))
+            await siembra.EventosWebhook.Where(e => e.Id == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, Intentos));
+        var confirmaciones = 0;
+        var fallo = new AntesDeConfirmar(() =>
+            ++confirmaciones == 1 ? throw new TimeoutException("No se pudo confirmar.") : Task.CompletedTask);
+
+        await using (var contexto = CrearContexto(_tenantA, delante: fallo))
+            (await new EventoWebhookRepository(contexto).DevolverAPendienteAsync(id, Intentos)).Should().NotBeNull();
+
+        confirmaciones.Should().Be(2, "control: la primera falla y se repite");
+        (await LeerAsync(id)).Should().Be((EstadoEventoWebhook.Pendiente, Intentos, null));
+    }
+
     [Fact]
     public async Task RenovarReclamoAsync_repetido_tras_perder_la_confirmacion_conserva_su_reclamo()
     {

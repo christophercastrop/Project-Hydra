@@ -18,7 +18,8 @@ internal sealed class EstancadosSinAplazar
     {
         if (!_porTenant.TryGetValue(tenantId, out var suyos))
             return;
-        suyos.RemoveAll(id => !siguenEstancados.Contains(id));
+        var siguen = siguenEstancados.ToHashSet();
+        suyos.RemoveAll(id => !siguen.Contains(id));
         if (suyos.Count == 0)
             _porTenant.Remove(tenantId);
     }

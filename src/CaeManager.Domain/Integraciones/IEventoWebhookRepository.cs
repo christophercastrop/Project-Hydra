@@ -79,8 +79,9 @@ public interface IEventoWebhookRepository
     ///
     /// Si un fallo transitorio obliga a repetirla, depende de cuándo llegó. Antes de intentar confirmar, consta que no se guardó
     /// nada y se vuelve a decidir igual, aunque entre medias se haya aplazado (<see cref="AplazarRecuperacionAsync"/>).
-    /// Después, pudo confirmarse sin que llegara la respuesta, y otro haberlo reclamado con los mismos intentos: devuelve null
-    /// sin volver a escribir y, si no se había confirmado, lo recupera <see cref="RecuperarEstancadoAsync"/>.
+    /// Después, pudo confirmarse sin que llegara la respuesta, y otro haberlo reclamado con los mismos intentos: solo se repite si
+    /// conserva la <see cref="EventoWebhook.IniciadoEnUtc"/> que se leyó, prueba de que no se guardó. Si es otra, devuelve null
+    /// sin volver a escribir; si la cambió un aplazamiento, lo recupera <see cref="RecuperarEstancadoAsync"/>.
     ///
     /// Los intentos solo identifican el reclamo mientras el evento no haya podido salir de
     /// <see cref="EstadoEventoWebhook.Procesando"/> sin sumar uno. No se llama tras empezar un guardado que lo deje en espera de

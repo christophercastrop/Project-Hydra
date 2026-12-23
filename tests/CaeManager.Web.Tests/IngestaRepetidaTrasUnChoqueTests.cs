@@ -682,6 +682,46 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             .Select(e => estancados.Concat(delOtro).Single(id => e.Contains(id.ToString(), StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// Uno que no se pudo aplazar, y desde entonces más estancados nuevos de los que caben en un ciclo: tiene su sitio en el
+    /// siguiente, sin esperar a que se acaben los demás.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_estancado_que_no_se_pudo_aplazar_tiene_sitio_aunque_los_demas_llenen_el_ciclo(bool deWhatsApp)
+    {
+        const int Tope = EventosWebhookEnProceso.MaximoRecuperacionesPorCiclo;
+        if (deWhatsApp)
+            await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        else
+            await SembrarBuzonAsync();
+        var sinAplazar = (await SembrarEstancadosAsync(_tenant, _conexionDelHiloId, 1)).Single();
+        List<Guid> otros = [];
+        _alGuardarLoIngerido = () => _guardados[^1] == EstadoEventoWebhook.Pendiente
+            ? throw new DbUpdateException("No se puede guardar.")
+            : Task.CompletedTask;
+        _noSePuedeAplazar = true;
+
+        await EjecutarCiclosAsync(deWhatsApp ? ServicioDeWhatsApp : ServicioDeCorreo, TrasElPrimeroAsync, TrasElSegundoAsync);
+
+        async Task TrasElPrimeroAsync()
+        {
+            _errores.Should().HaveCount(2).And.OnlyContain(
+                e => e.Contains(sinAplazar.ToString(), StringComparison.Ordinal), "control: ni se recupera ni se aplaza");
+            _errores.Clear();
+            _noSePuedeAplazar = false;
+            otros = await SembrarEstancadosAsync(_tenant, _conexionDelHiloId, 2 * Tope);
+        }
+
+        Task TrasElSegundoAsync()
+        {
+            _errores.Select(e => otros.Append(sinAplazar).Single(id => e.Contains(id.ToString(), StringComparison.Ordinal)))
+                .Should().Equal([.. otros.Take(Tope - 1), sinAplazar]);
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public void Los_que_no_se_pueden_aplazar_se_recuerdan_por_Tenant_propietario_y_se_olvidan_al_dejar_de_estar_estancados()
     {
@@ -761,6 +801,44 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         await using var lectura = CrearContexto(_tenant);
         var evento = await lectura.EventosWebhook.SingleAsync();
         (evento.Estado, evento.Intentos, evento.IniciadoEnUtc).Should().Be((EstadoEventoWebhook.Procesando, 0, deOtra!.IniciadoEnUtc));
+    }
+
+    /// <summary>
+    /// Falla la propia confirmación y no se guarda nada. El evento conserva la marca de inicio leída, así que se devuelve al
+    /// repetirla; darlo por estancado gastaría su último intento y lo descartaría. Si la marca ha cambiado, no consta de quién
+    /// es el reclamo y no se toca.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_devolucion_que_no_llega_a_confirmarse_se_repite_si_el_reclamo_conserva_su_marca(bool laAplazan)
+    {
+        const int Intentos = EventoWebhook.MaximoIntentos - 1;
+        await SembrarBuzonAsync();
+        await DarPorEstancadosAsync();
+        await using (var siembra = CrearContexto(_tenant))
+            await siembra.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, Intentos));
+        var fallo = new FallaLaPrimeraConfirmacion();
+        var entreMedias = new AntesDeLaSegundaTransaccion(async () =>
+        {
+            if (!laAplazan)
+                return;
+            await using var otro = CrearContexto(_tenant);
+            var id = (await otro.EventosWebhook.AsNoTracking().SingleAsync()).Id;
+            await new EventoWebhookRepository(otro).AplazarRecuperacionAsync(id, TimeSpan.FromMinutes(15), DateTime.UtcNow);
+        });
+
+        await using (var contexto = ContextoQueReintenta(fallo, entreMedias))
+        {
+            var id = (await contexto.EventosWebhook.AsNoTracking().SingleAsync()).Id;
+            var devuelto = await new EventoWebhookRepository(contexto).DevolverAPendienteAsync(id, Intentos);
+            (devuelto is null).Should().Be(laAplazan);
+        }
+
+        fallo.Confirmaciones.Should().Be(2, "control: la primera falla y se repite");
+        await using var lectura = CrearContexto(_tenant);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        (evento.Estado, evento.Intentos).Should().Be((laAplazan ? EstadoEventoWebhook.Procesando : EstadoEventoWebhook.Pendiente, Intentos));
     }
 
     /// <summary>Renovar cambia la marca de inicio: al repetirse encuentra la que ella misma guardó, y el reclamo sigue siendo suyo.</summary>
@@ -1213,6 +1291,16 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             await alConfirmar();
             throw new TimeoutException("Se perdió la confirmación.");
         }
+    }
+
+    /// <summary>La primera confirmación falla antes de llegar a la base, y la transacción se deshace.</summary>
+    private sealed class FallaLaPrimeraConfirmacion : DbTransactionInterceptor
+    {
+        public int Confirmaciones { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+            ++Confirmaciones == 1 ? throw new TimeoutException("No se pudo confirmar.") : ValueTask.FromResult(result);
     }
 
     /// <summary>El primer guardado llega a escribir y falla sin confirmarse.</summary>
