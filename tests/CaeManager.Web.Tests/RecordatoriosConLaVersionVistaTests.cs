@@ -203,10 +203,12 @@ public class RecordatoriosConLaVersionVistaTests : HiloReasignadoEnOtroCircuito
     private static PropuestaRecordatorioConversacion? EsperaTerminadaConPropuesta(Conversacion conversacion)
     {
         EnEspera(conversacion);
+        // Seis días después de empezar la espera: dos laborables con un fin de semana en medio ocupan hasta cinco, así que el
+        // plazo ha vencido sea cual sea el día y la hora en que corra la prueba.
         var propuesta = PropuestaRecordatorioConversacion.ProponerSiCorresponde(
-            conversacion, Ahora.AddDays(-16), new CalendarioLaboralOperadorCae([]));
+            conversacion, Ahora.AddDays(-14), new CalendarioLaboralOperadorCae([]));
         propuesta.Should().NotBeNull();
-        conversacion.CambiarEstado(EstadoConversacion.Abierta, Ahora.AddDays(-15)).EsExitoso.Should().BeTrue();
+        conversacion.CambiarEstado(EstadoConversacion.Abierta, Ahora.AddDays(-13)).EsExitoso.Should().BeTrue();
         return propuesta;
     }
 
