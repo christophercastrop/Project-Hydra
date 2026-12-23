@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
 using Xunit;
@@ -59,7 +60,7 @@ public class AdjuntoMensajeTests
     [InlineData("sin extensión. Con un punto en medio del nombre y mucho texto detrás")]
     public void Un_nombre_que_cabe_no_se_toca(string nombre)
     {
-        AdjuntoMensaje.AcortarNombreArchivo(nombre).Should().Be(nombre);
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(nombre).Should().Be(nombre);
     }
 
     [Fact]
@@ -67,24 +68,24 @@ public class AdjuntoMensajeTests
     {
         var enElLimite = new string('a', 256) + ".pdf";
 
-        AdjuntoMensaje.AcortarNombreArchivo(enElLimite).Should().Be(enElLimite);
-        AdjuntoMensaje.AcortarNombreArchivo("a" + enElLimite).Should().Be(enElLimite);
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(enElLimite).Should().Be(enElLimite);
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido("a" + enElLimite).Should().Be(enElLimite);
     }
 
     [Fact]
     public void Un_nombre_que_solo_pasa_del_limite_por_los_espacios_de_los_extremos_no_pierde_nada_mas()
     {
-        AdjuntoMensaje.AcortarNombreArchivo("informe.pdf" + new string(' ', 300)).Should().Be("informe.pdf");
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido("informe.pdf" + new string(' ', 300)).Should().Be("informe.pdf");
     }
 
     [Fact]
     public void Conserva_la_extension_mas_larga_admitida_y_descarta_la_que_la_pasa()
     {
-        var admitida = "." + new string('x', AdjuntoMensaje.LongitudMaximaExtensionConservada - 1);
+        var admitida = "." + new string('x', NombreArchivoDefinitivo.LongitudMaximaExtension - 1);
 
-        AdjuntoMensaje.AcortarNombreArchivo(new string('a', 300) + admitida)
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(new string('a', 300) + admitida)
             .Should().HaveLength(AdjuntoMensaje.LongitudMaximaNombreArchivo).And.EndWith("a" + admitida);
-        Path.GetExtension(AdjuntoMensaje.AcortarNombreArchivo(new string('a', 300) + admitida + "x")).Should().BeEmpty();
+        Path.GetExtension(AdjuntoMensaje.NormalizarNombreArchivoRecibido(new string('a', 300) + admitida + "x")).Should().BeEmpty();
     }
 
     /// <summary>En todos, cortar sin más por el carácter 260 dejaría un nombre acabado en «.pdf», que el original no declaraba.</summary>
@@ -98,7 +99,7 @@ public class AdjuntoMensajeTests
     {
         var recibido = new string('a', 256) + trozo + new string(relleno, 100) + final;
 
-        var acortado = AdjuntoMensaje.AcortarNombreArchivo(recibido);
+        var acortado = AdjuntoMensaje.NormalizarNombreArchivoRecibido(recibido);
 
         acortado.Should().HaveLength(AdjuntoMensaje.LongitudMaximaNombreArchivo).And.EndWith("a_pdf");
         Path.GetExtension(acortado).Should().BeEmpty();
@@ -112,9 +113,90 @@ public class AdjuntoMensajeTests
         // El emoji ocupa dos posiciones y la primera cae justo en la última que cabe: se quita entero.
         var antes = new string('a', AdjuntoMensaje.LongitudMaximaNombreArchivo - extension.Length - 1);
 
-        AdjuntoMensaje.AcortarNombreArchivo(antes + "😀" + new string('b', 50) + extension).Should().Be(antes + extension);
-        AdjuntoMensaje.AcortarNombreArchivo(antes[1..] + "😀" + new string('b', 50) + extension)
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(antes + "😀" + new string('b', 50) + extension).Should().Be(antes + extension);
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(antes[1..] + "😀" + new string('b', 50) + extension)
             .Should().Be(antes[1..] + "😀" + extension, "el par que cabe entero se conserva");
+    }
+
+    /// <summary>
+    /// El almacén ignora los sufijos «.tmp-…» al sacar la extensión: quien acorta tiene que mirar la misma, o el corte se
+    /// lleva el sufijo y deja a la vista una extensión que antes no contaba.
+    /// </summary>
+    [Theory]
+    [InlineData(250, ".pdfxxxx.tmp-1", ".pdfxxxx")]
+    [InlineData(300, ".pdfxxxx.tmp-1", ".pdfxxxx")]
+    [InlineData(300, ".PDF.tmp-1.TMP-2", ".pdf")]
+    [InlineData(256, ".pdf.tmp-1", ".pdf")]
+    [InlineData(300, ".tmp-1", "")]
+    [InlineData(256, ".pdf-y-mucho-texto-detras.tmp-1", "")]
+    [InlineData(256, ".pdf .tmp-1", "")]
+    public void Acortar_un_nombre_con_sufijos_temporales_deja_la_extension_que_ve_el_almacen_o_ninguna(
+        int letras, string final, string extension)
+    {
+        var acortado = new AdjuntoMensaje(
+            Guid.NewGuid(), AdjuntoMensaje.NormalizarNombreArchivoRecibido(new string('a', letras) + final), "application/pdf", 3, "clave").NombreArchivo;
+
+        acortado.Length.Should().BeLessThanOrEqualTo(AdjuntoMensaje.LongitudMaximaNombreArchivo);
+        NombreArchivoDefinitivo.Extension(acortado).Should().Be(extension);
+        Path.GetExtension(acortado).ToLowerInvariant().Should().Be(extension, "al acortarlo no queda ningún sufijo temporal");
+    }
+
+    [Fact]
+    public void Acortar_un_nombre_con_un_punto_lejano_no_convierte_el_resto_en_extension()
+    {
+        var acortado = AdjuntoMensaje.NormalizarNombreArchivoRecibido("a." + new string('x', 254) + ".pdf.tmp-1");
+
+        acortado.Should().Be("a." + new string('x', 254) + ".pdf");
+        NombreArchivoDefinitivo.Extension(acortado).Should().Be(".pdf");
+    }
+
+    [Fact]
+    public void Un_nombre_que_es_solo_un_sufijo_temporal_larguisimo_no_queda_vacio()
+    {
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(".tmp-" + new string('x', 300))
+            .Should().Be("_tmp-" + new string('x', AdjuntoMensaje.LongitudMaximaNombreArchivo - 5));
+    }
+
+    /// <summary>PostgreSQL no admite U+0000 en un texto: rechazaría el mensaje entero, no solo el adjunto.</summary>
+    [Theory]
+    [InlineData("infor\0me.pdf", "infor_me.pdf")]
+    [InlineData("\0", "_")]
+    [InlineData("informe.p\0df", "informe_p_df")]
+    [InlineData("informe.pdf\0", "informe_pdf_")]
+    [InlineData("informe.pdf.tm\0p-1", "informe_pdf_tm_p-1")]
+    [InlineData("informe.pdf.tmp-\01", "informe.pdf.tmp-_1")]
+    public void Un_caracter_nulo_se_sustituye_sin_dar_una_extension_que_el_nombre_recibido_no_tenia(string recibido, string esperado)
+    {
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(recibido).Should().Be(esperado);
+    }
+
+    [Fact]
+    public void Un_caracter_nulo_en_un_nombre_que_ademas_no_cabe_tampoco_llega_al_guardado()
+    {
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido("\0" + new string('a', 300) + ".pdf")
+            .Should().Be("_" + new string('a', 255) + ".pdf");
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(new string('a', 256) + ".pdf\0" + new string('b', 10))
+            .Should().Be(new string('a', 256) + "_pdf");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("application/\0pdf")]
+    public void Un_tipo_de_contenido_que_no_se_puede_guardar_pasa_al_de_un_archivo_desconocido(string? recibido)
+    {
+        AdjuntoMensaje.NormalizarTipoContenidoRecibido(recibido).Should().Be("application/octet-stream");
+    }
+
+    [Fact]
+    public void El_tipo_de_contenido_que_cabe_se_conserva_y_el_que_no_cabe_no_se_recorta()
+    {
+        var enElLimite = "application/" + new string('x', AdjuntoMensaje.LongitudMaximaTipoContenido - 12);
+
+        AdjuntoMensaje.NormalizarTipoContenidoRecibido(enElLimite).Should().Be(enElLimite);
+        AdjuntoMensaje.NormalizarTipoContenidoRecibido(" application/pdf ").Should().Be("application/pdf");
+        AdjuntoMensaje.NormalizarTipoContenidoRecibido(enElLimite + "x").Should().Be(AdjuntoMensaje.TipoContenidoPorDefecto);
     }
 
     [Fact]

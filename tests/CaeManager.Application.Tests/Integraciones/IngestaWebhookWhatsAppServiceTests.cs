@@ -268,7 +268,7 @@ public class IngestaWebhookWhatsAppServiceTests
 
     [Theory]
     [MemberData(nameof(NombresDeAdjuntoRecibidos.Casos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
-    public async Task Un_documento_de_nombre_demasiado_largo_se_conserva_con_el_nombre_acortado(string recibido, string esperado)
+    public async Task Un_documento_de_nombre_que_no_se_puede_guardar_se_conserva_con_el_nombre_normalizado(string recibido, string esperado)
     {
         _whatsApp.MediaADevolver = new MediaDescargadoWhatsAppDto([1, 2, 3], "application/pdf");
         var conexion = CrearLinea(ModoAsignacionLinea.GestorFijo, comercialId: Guid.NewGuid());
@@ -288,7 +288,69 @@ public class IngestaWebhookWhatsAppServiceTests
         adjunto.TamanoBytes.Should().Be(3);
         adjunto.FechaIngestaUtc.Should().NotBeNull();
         servicio.ArchivosGuardados.Should().ContainSingle().Which.Should().Be(adjunto.ArchivoUrl);
-        adjunto.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre acortado");
+        adjunto.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre normalizado");
+    }
+
+    [Theory]
+    [MemberData(nameof(NombresDeAdjuntoRecibidos.TiposInvalidos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
+    public async Task Un_documento_con_un_tipo_de_contenido_que_no_se_puede_guardar_se_conserva_como_archivo_desconocido(string tipo)
+    {
+        var adjunto = (await IngerirDocumentoAsync("informe.pdf", tipo, tipoDescargado: tipo)).Adjuntos.Should().ContainSingle().Subject;
+
+        adjunto.NombreArchivo.Should().Be("informe.pdf");
+        adjunto.TipoContenido.Should().Be("application/octet-stream");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Un_documento_sin_tipo_en_el_mensaje_se_queda_con_el_de_la_descarga(string? tipo)
+    {
+        var mensaje = await IngerirDocumentoAsync("informe.pdf", tipo, tipoDescargado: "application/pdf");
+
+        mensaje.Adjuntos.Should().ContainSingle().Which.TipoContenido.Should().Be("application/pdf");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Un_documento_con_el_nombre_en_blanco_se_guarda_como_uno_sin_nombre(string? nombre)
+    {
+        var mensaje = await IngerirDocumentoAsync(nombre, "application/pdf", tipoDescargado: "application/pdf");
+
+        mensaje.CuerpoHtml.Should().Be("[Documento]");
+        mensaje.Adjuntos.Should().ContainSingle().Which.NombreArchivo.Should().StartWith("whatsapp-document-").And.EndWith(".pdf");
+    }
+
+    [Fact]
+    public async Task El_cuerpo_de_un_documento_sin_texto_no_lleva_el_caracter_nulo_del_nombre()
+    {
+        (await IngerirDocumentoAsync("infor\0me.pdf", "application/pdf", tipoDescargado: "application/pdf"))
+            .CuerpoHtml.Should().Be("[Documento: infor\uFFFDme.pdf]");
+    }
+
+    [Fact]
+    public async Task El_texto_de_un_documento_no_lleva_el_caracter_nulo()
+    {
+        (await IngerirDocumentoAsync("informe.pdf", "application/pdf", tipoDescargado: "application/pdf", texto: "Ho\0la"))
+            .CuerpoHtml.Should().Be("Ho\uFFFDla");
+    }
+
+    private async Task<Mensaje> IngerirDocumentoAsync(string? nombre, string? tipo, string tipoDescargado, string? texto = null)
+    {
+        _whatsApp.MediaADevolver = new MediaDescargadoWhatsAppDto([1, 2, 3], tipoDescargado);
+        var conexion = CrearLinea(ModoAsignacionLinea.GestorFijo, comercialId: Guid.NewGuid());
+        ConfigurarNotificacion([
+            new MensajeEntranteWhatsAppDto("wamid.doc", Telefono, "Chris", "document", texto, "media-1", nombre, tipo, DateTime.UtcNow),
+        ]);
+        var evento = new EventoWebhook(conexion.Id, "{}");
+
+        await CrearServicio().ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        return _conversaciones.Conversaciones.Single().Mensajes.Single();
     }
 
     [Fact]

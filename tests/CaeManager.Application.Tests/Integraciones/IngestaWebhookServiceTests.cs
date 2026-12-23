@@ -1051,7 +1051,7 @@ public class IngestaWebhookServiceTests
 
     [Theory]
     [MemberData(nameof(NombresDeAdjuntoRecibidos.Casos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
-    public async Task Un_adjunto_de_nombre_demasiado_largo_se_conserva_con_el_nombre_acortado(string recibido, string esperado)
+    public async Task Un_adjunto_de_nombre_que_no_se_puede_guardar_se_conserva_con_el_nombre_normalizado(string recibido, string esperado)
     {
         var conexion = ConexionHabilitada();
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
@@ -1077,13 +1077,49 @@ public class IngestaWebhookServiceTests
 
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
         var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
-        adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo([esperado, "segundo.pdf"], "el largo no arrastra al que va detrás");
+        adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo([esperado, "segundo.pdf"], "el raro no arrastra al que va detrás");
         var largo = adjuntos.Single(a => a.NombreArchivo == esperado);
         largo.TipoContenido.Should().Be("application/pdf");
         largo.TamanoBytes.Should().Be(3);
         largo.FechaIngestaUtc.Should().NotBeNull();
         servicio.ArchivosGuardados.Should().HaveCount(2).And.Contain(largo.ArchivoUrl);
-        largo.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre acortado");
+        largo.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre normalizado");
+    }
+
+    /// <summary>Se marca en línea y el cuerpo lo cita: sin un tipo de imagen válido no se puede esconder como firma.</summary>
+    [Theory]
+    [MemberData(nameof(NombresDeAdjuntoRecibidos.TiposInvalidos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
+    public async Task Un_adjunto_con_un_tipo_de_contenido_que_no_se_puede_guardar_se_conserva_como_archivo_desconocido(string tipo)
+    {
+        var conexion = ConexionHabilitada();
+        var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
+        conexionRepositorio.Agregar(conexion);
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        var graphClient = new Microsoft365GraphClientFalso
+        {
+            MensajeIdsADevolver = ["graph-msg-1"],
+            MensajeADevolver = new MensajeGraphDto(
+                "graph-msg-1", "graph-thread-1", "Duda sobre CAE", "cliente@ejemplo.com", "<img src=\"cid:raro@1\">", DateTime.UtcNow,
+                [], [
+                    new AdjuntoGraphDto("adjunto-1", "raro.pdf", tipo, 3, IsInline: true, ContentId: "raro@1"),
+                    new AdjuntoGraphDto("adjunto-2", "segundo.pdf", "application/pdf", 3),
+                ]),
+            ContenidoAdjuntoADevolver = [1, 2, 3],
+        };
+        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
+        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio);
+        var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
+
+        await servicio.ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
+        adjuntos.Should().HaveCount(2);
+        var raro = adjuntos.Single(a => a.NombreArchivo == "raro.pdf");
+        raro.TipoContenido.Should().Be("application/octet-stream");
+        raro.IsInline.Should().BeFalse("con un tipo desconocido cuenta como adjunto");
+        adjuntos.Single(a => a.NombreArchivo == "segundo.pdf").TipoContenido.Should().Be("application/pdf");
     }
 
     [Fact]

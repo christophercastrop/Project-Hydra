@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Blindaje42;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
