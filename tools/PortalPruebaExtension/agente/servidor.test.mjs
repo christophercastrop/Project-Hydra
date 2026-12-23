@@ -71,15 +71,15 @@ test('recorrido completo: buscar, dar de alta, asignar, subir y enviar', async (
   assert.match(ficha0.texto, /aria-current="step"><span class="num">3<\/span>Asignar/);
 
   const formAsignar = await pedir('/agente/trabajadores/1/asignar');
-  assert.match(formAsignar.texto, /<option value="c-norte">Centro Ficticio Norte<\/option>/);
+  assert.match(formAsignar.texto, /<option value="c-norte">Centro Demo Norte<\/option>/);
 
   const asignado = await pedir('/agente/trabajadores/1/asignar', formulario({ centro: 'c-norte' }));
   assert.equal(asignado.status, 303);
 
   const ficha1 = await pedir('/agente/trabajadores/1');
-  assert.match(ficha1.texto, /Centro Ficticio Norte/);
-  assert.ok(estadoDe(ficha1.texto, 'Formación en prevención de riesgos laborales', 'Pendiente'));
-  assert.ok(estadoDe(ficha1.texto, 'Contrato de trabajo', 'Pendiente'));
+  assert.match(ficha1.texto, /Centro Demo Norte/);
+  assert.ok(estadoDe(ficha1.texto, 'Formación PRL del puesto', 'Pendiente'));
+  assert.ok(estadoDe(ficha1.texto, 'Contrato de Trabajo', 'Pendiente'));
 
   const formSubir = await pedir('/agente/trabajadores/1/subir?requisito=formacion-prl');
   assert.match(formSubir.texto, /Ana Ejemplo Prueba/);
@@ -96,19 +96,19 @@ test('recorrido completo: buscar, dar de alta, asignar, subir y enviar', async (
   assert.equal(envio2.status, 200);
 
   const ficha2 = await pedir('/agente/trabajadores/1');
-  assert.ok(estadoDe(ficha2.texto, 'Formación en prevención de riesgos laborales', 'Enviado'));
-  assert.ok(estadoDe(ficha2.texto, 'Contrato de trabajo', 'Enviado'));
+  assert.ok(estadoDe(ficha2.texto, 'Formación PRL del puesto', 'Enviado'));
+  assert.ok(estadoDe(ficha2.texto, 'Contrato de Trabajo', 'Enviado'));
   assert.ok(estadoDe(ficha2.texto, 'Seguro de accidentes', 'Pendiente'));
 });
 
 test('un requisito con rechazo simulado queda Rechazado con motivo', async () => {
   await reiniciar();
   const ruta = await trabajadorConCentro();
-  const envio = await pedir(`${ruta}/subir`, subida({ requisito: 'reconocimiento-medico' }, { nombre: 'apto.pdf', contenido: Buffer.alloc(500, 3) }));
+  const envio = await pedir(`${ruta}/subir`, subida({ requisito: 'autorizacion-equipos' }, { nombre: 'apto.pdf', contenido: Buffer.alloc(500, 3) }));
   assert.equal(envio.status, 200);
   assert.match(envio.texto, /Documento rechazado/);
   const ficha = await pedir(ruta);
-  assert.ok(estadoDe(ficha.texto, 'Reconocimiento médico de aptitud', 'Rechazado'));
+  assert.ok(estadoDe(ficha.texto, 'Autorización de uso de equipos', 'Rechazado'));
   assert.match(ficha.texto, /rechazo simulado del portal/);
 });
 

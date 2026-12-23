@@ -1,14 +1,14 @@
 {
   "aviso": "Datos inventados para la demo. No corresponden a ninguna empresa, centro ni persona real. Se pueden editar para casarlos con los nombres de TALVEG.",
   "centros": [
-    { "id": "c-norte", "nombre": "Centro Ficticio Norte", "direccion": "Calle Ejemplo 1" },
-    { "id": "c-sur", "nombre": "Centro Ficticio Sur", "direccion": "Avenida Demo 22" },
-    { "id": "c-planta", "nombre": "Planta Ficticia Este", "direccion": "Camino de Prueba s/n" }
+    { "id": "c-norte", "nombre": "Centro Demo Norte", "direccion": "Calle Ejemplo 1" },
+    { "id": "c-sur", "nombre": "Centro Demo Sur", "direccion": "Avenida Demo 22" },
+    { "id": "c-planta", "nombre": "Planta Demo Este", "direccion": "Camino de Prueba s/n" }
   ],
   "requisitos": [
-    { "id": "formacion-prl", "nombre": "Formación en prevención de riesgos laborales" },
-    { "id": "reconocimiento-medico", "nombre": "Reconocimiento médico de aptitud", "rechazoSimulado": true },
-    { "id": "contrato", "nombre": "Contrato de trabajo" },
+    { "id": "formacion-prl", "nombre": "Formación PRL del puesto" },
+    { "id": "autorizacion-equipos", "nombre": "Autorización de uso de equipos", "rechazoSimulado": true },
+    { "id": "contrato", "nombre": "Contrato de Trabajo" },
     { "id": "seguro-accidentes", "nombre": "Seguro de accidentes" }
   ],
   "escenaDniDistinto": {

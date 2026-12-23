@@ -254,8 +254,8 @@ function paginaAsignar(datos, t, escena) {
   const opciones = datos.centros
     .map((c) => `<option value="${esc(c.id)}"${c.id === t.centroId ? ' selected' : ''}>${esc(c.nombre)}</option>`)
     .join('');
-  return pagina('Asignar a un Centro', `<p>Trabajador: <strong>${esc(nombreCompleto(t))}</strong> · DNI ${esc(t.dni)}</p>
-<form method="post" action="${esc(enlace(`/trabajadores/${t.id}/asignar`, { escena }))}">
+  return pagina('Asignar a un Centro', `<form method="post" action="${esc(enlace(`/trabajadores/${t.id}/asignar`, { escena }))}">
+  <p>Trabajador: <strong>${esc(nombreCompleto(t))}</strong> · DNI ${esc(t.dni)}</p>
   <label for="centro">Centro</label>
   <select id="centro" name="centro" required><option value="">Elige un Centro</option>${opciones}</select>
   <button type="submit">Asignar</button>
