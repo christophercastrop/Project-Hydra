@@ -376,6 +376,84 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("A medias"));
     }
 
+    /// <summary>
+    /// El pintado que retira el editor de A se aplaza y la persona sigue escribiendo en él cuando ya está abierta B. Se reproduce
+    /// cambiando la selección sin repintar: el editor de A sigue en pantalla y recibe el texto.
+    /// </summary>
+    [Fact]
+    public async Task Lo_que_se_escribe_en_el_editor_de_la_conversacion_anterior_no_llega_a_la_nueva()
+    {
+        var (escenario, a, b, _) = TresConversaciones();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        var editorDeA = cut.FindComponent<ComposerNotaInterna>().Instance;
+        FijarCampoPrivado(cut, "_conversacionSeleccionadaId", (Guid?)b.Id);
+        await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
+        FijarCampoPrivado(cut, "_detalle", DetalleDe(b));
+        FijarCampoPrivado(cut, "_cargandoDetalle", true);
+        editorDeA.Montado.Should().BeTrue("control: su retirada sigue aplazada");
+
+        await EscribirNotaAsync(cut, "Solo para A");
+
+        editorDeA.TextoSinGuardar.Should().Be("Solo para A", "control: el editor de A recibió el texto");
+        CampoPrivado<string?>(cut, "_notaAntesDeLaCarga").Should().BeNull();
+        await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(b.Asunto));
+        cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// La recarga que falla ya ha conservado la nota y retirado el detalle, pero el editor sigue en pantalla: lo que se escribe o se
+    /// borra ahí es lo que vale.
+    /// </summary>
+    [Theory]
+    [InlineData("Final")]
+    [InlineData("")]
+    public async Task La_nota_conservada_sigue_al_editor_hasta_que_se_retira(string final)
+    {
+        var (escenario, a, _, _) = TresConversaciones();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        await EscribirNotaAsync(cut, "Inicial");
+        await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("GuardarNotaAntesDeDesmontar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
+        CampoPrivado<string?>(cut, "_notaAntesDeLaCarga").Should().Be("Inicial", "control: la nota ya está conservada");
+        FijarCampoPrivado(cut, "_errorDetalle", true);
+        FijarCampoPrivado(cut, "_detalle", null);
+
+        await EscribirNotaAsync(cut, final);
+
+        cut.WaitForAssertion(() => cut.FindComponents<ComposerNotaInterna>().Should().BeEmpty("control: el pintado siguiente retira el hilo"));
+        await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be(final));
+    }
+
+    /// <summary>Al reabrir la misma Conversación el panel lateral aparece antes que el hilo, y su nota fija ya se puede editar.</summary>
+    [Fact]
+    public async Task Una_nota_fija_editada_antes_de_que_el_hilo_se_vea_no_se_pierde_en_silencio()
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion), NotaContacto = NotaDeCarmen() };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        cut.WaitForAssertion(() => cut.FindAll(".nota-fija").Should().ContainSingle());
+        await InvocarPrivado(cut, "VolverABandejaAsync");
+        var selectores = Retenida();
+        escenario.Interceptar = p => p is ObtenerTiposDocumentoQuery ? selectores.Task : null;
+        _ = InvocarPrivado(cut, "SeleccionarConversacionAsync", conversacion.Id);
+        cut.WaitForAssertion(() => CampoPrivado<object?>(cut, "_detalle").Should().NotBeNull());
+        cut.Render();
+        cut.FindAll(".bandeja-cargando-texto").Should().ContainSingle("control: el hilo aún no se ve");
+        await Boton(cut, ".nota-fija button", "Editar").ClickAsync(new MouseEventArgs());
+        await cut.Find(".nota-fija-area").InputAsync(new ChangeEventArgs { Value = "Llamar por la tarde." });
+
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
+        TextoDelAviso(cut).Should().Contain("no se ha conservado");
+    }
+
     // ---------------------------------------------------------------- el sitio del aviso
 
     [Fact]

@@ -37,6 +37,12 @@
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
 
     /// <summary>
+    /// La apertura de la página con la que se pintó. Un editor que tarda en retirarse sigue recibiendo lo que se escribe: con ella y la
+    /// Conversación, la página sabe si es el de la que tiene abierta ahora.
+    /// </summary>
+    [Parameter] public int Apertura { get; set; }
+
+    /// <summary>
     /// La página recarga las notas del timeline al recibirlo. Lleva el texto guardado: si este editor se desmontó mientras se
     /// guardaba, la página retira la copia que tuviera de él, que si no volvería a ofrecerse como nota sin guardar.
     /// </summary>

@@ -575,7 +575,7 @@
 
                     </div>
                     <div class="bandeja-editor-nota" hidden="@(!_notaInternaActiva)">
-                    <ComposerNotaInterna @key="_detalle.Id" @ref="_composerNota" ConversacionId="_detalle.Id" OnNotaCreada="@NotaCreadaEnEstaApertura()" TomarNotaPendiente="TomarNotaPendiente"
+                    <ComposerNotaInterna @key="_detalle.Id" @ref="_composerNota" ConversacionId="_detalle.Id" Apertura="_aperturaVigente" OnNotaCreada="@NotaCreadaEnEstaApertura()" TomarNotaPendiente="TomarNotaPendiente"
                                          OnTextoCambiado="AlCambiarNotaInterna" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                     </div>
                   </SoloConEscritura>
@@ -625,6 +625,7 @@
         @{ var contextoVigente = ContextoEsDelDetalle; }
         @if (_vista == "clientes" && PanelContextoVisible && !EnVistaUnificada)
         {
+            AnotarHiloPintado();
             <aside class="bandeja-columna bandeja-cliente">
                 <PestanasContextoConversacion ConversacionId="_detalle?.Id"
                                               MasDatosVacio="@(contextoVigente && string.IsNullOrWhiteSpace(_clienteActivo?.Notas))">
