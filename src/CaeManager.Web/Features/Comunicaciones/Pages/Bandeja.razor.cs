@@ -2316,7 +2316,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // los dos como texto (RevisionRespuestaSugerida.TextoComparable), así que el bloqueo es el mismo.
         _textoRespuesta = RespuestaSugeridaPanel.TextoParaRedactor(sugerencia, _detalle!.Canal == CanalConversacion.WhatsApp);
         _notaInternaActiva = false;
-        _sugerenciaEnRedactor = new SugerenciaEnRedactor(sugerencia.Id, _aperturaVigente, sugerencia.Origen, sugerencia.Texto);
+        _sugerenciaEnRedactor = new SugerenciaEnRedactor(sugerencia.Id, _aperturaVigente, sugerencia.Origen, _textoRespuesta);
         return Task.CompletedTask;
     }
 

@@ -317,7 +317,7 @@ public partial class ComunicacionesGen2Tests
         var (escenario, detalle) = EscenarioConSugerencia();
         var (cut, _) = Renderizar(escenario);
         await SeleccionarFila(cut, AsuntoPerdido);
-        await InvocarPrivado(cut, "InsertarSugerenciaAsync", escenario.Sugerencia);
+        await Boton(cut, ".rs-bloque button", "Insertar para revisar").ClickAsync(new MouseEventArgs());
         cut.FindComponent<ComposerBar>().Instance.Texto.Should().Contain("Recibimos la documentación", "control: está en el redactor");
         escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
 
@@ -498,7 +498,7 @@ public partial class ComunicacionesGen2Tests
                 break;
             case "reparto":
                 await cut.Find("button[aria-label='Más acciones de seguro.pdf']").ClickAsync(new MouseEventArgs());
-                await cut.FindAll(".adjb-m button").Single(b => b.TextContent.Trim().StartsWith("Descartar", StringComparison.Ordinal)).ClickAsync(new MouseEventArgs());
+                await cut.FindAll(".adjb-m button").Single(b => b.TextContent.Trim() == "Ignorar adjunto").ClickAsync(new MouseEventArgs());
                 break;
         }
     }
