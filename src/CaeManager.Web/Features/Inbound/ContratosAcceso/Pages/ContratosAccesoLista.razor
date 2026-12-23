@@ -48,6 +48,7 @@
                    backend, cablear cuando entren). Un filtro sin datos devolvería siempre la lista vacía. *@
                 <PastillaFiltro Etiqueta="@Textos["FiltroPendiente"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_pendiente"
                                 ValorChanged="CambiarPendiente" Opciones="_opcionesPendiente" />
+                <DesplegableAgrupar Opciones="_opcionesAgrupar" Valor="@_agruparPor" ValorChanged="CambiarAgrupacion" />
             </div>
 
             <FranjaEstado Opciones="_opcionesEstado" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos"
@@ -104,9 +105,21 @@
                         <th scope="col"></th>
                     </tr></thead>
                     <tbody>
-                    @foreach (var fila in Pagina)
+                    @foreach (var filaDeGrupo in FilasConGrupo())
                     {
+                        var fila = filaDeGrupo.Fila;
                         var contrato = fila.Contrato;
+                        @if (filaDeGrupo.Cabecera is { } grupo)
+                        {
+                            <tr class="fila-grupo-tabla" data-grupo="@grupo.Nombre"><th colspan="7" scope="rowgroup">
+                                <CabeceraGrupoLista Nombre="@grupo.Nombre" Total="grupo.Total" Resumen="ResumenDeGrupo(grupo.Clave)"
+                                                    Abierto="filaDeGrupo.Abierto" OnAlternar="() => _gruposAbiertos.Alternar(grupo.Clave)" />
+                            </th></tr>
+                        }
+                        @if (filaDeGrupo.Oculta)
+                        {
+                            continue;
+                        }
                         @* Pulsar la fila abre la Vista rápida; el nombre sigue llevando a la ficha completa. *@
                         <tr @key="contrato.Id" data-contrato="@contrato.Id" class="@ClaseFila(contrato.Id)" @onclick="() => AbrirVistaRapidaAsync(fila)">
                             <td>
@@ -186,6 +199,8 @@
                 </table>
             </Contenido>
             <Pie>
+                @* Agrupada, el pie sigue diciendo el total filtrado y pide todas las filas en una página. Con más de
+                   AgrupacionDeLista.TamanoPaginaAgrupada (5000) vuelve a paginar y un grupo puede quedar partido, como en Trabajadores. *@
                 <PaginadorSimple PresentacionMaqueta="false" PaginaActual="_numeroPagina" TotalPaginas="TotalPaginas" TotalElementos="_visibles.Count"
                                  Etiqueta="@Textos["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPagina"
                                  TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoPagina" ElementosEnPagina="Pagina.Count" />
