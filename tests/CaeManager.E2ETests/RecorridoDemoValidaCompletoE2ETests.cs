@@ -52,9 +52,11 @@ public partial class AccesoFisicoRecorridoE2ETests
             var concedente = await EntrarEnDemoAsync(contextoConcedente, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
             var claveSegundoActor = await ObtenerSegundoActorAsync(concedente);
             var cliente = await CrearYActivarOrganizacionAsync(
-                concedente, contextoCliente, Demo.OrganizacionCliente, Demo.Cliente, Demo.CifCliente, Demo.CorreoCliente);
+                concedente, contextoCliente, Demo.OrganizacionCliente, Demo.Cliente, Demo.CifCliente, Demo.CorreoCliente,
+                detalle => paso = $"{paso}, {Demo.OrganizacionCliente}. {detalle}");
             var contratista = await CrearYActivarOrganizacionAsync(
-                concedente, contextoContratista, Demo.OrganizacionContratista, Demo.Contratista, Demo.CifContratista, Demo.CorreoContratista);
+                concedente, contextoContratista, Demo.OrganizacionContratista, Demo.Contratista, Demo.CifContratista, Demo.CorreoContratista,
+                detalle => paso = $"{paso}, {Demo.OrganizacionContratista}. {detalle}");
 
             paso = "Paso 6: conceder el Aprovisionamiento de las dos organizaciones";
             var beneficiario = await contextoBeneficiario.NewPageAsync();
@@ -186,9 +188,21 @@ public partial class AccesoFisicoRecorridoE2ETests
     }
 
     private async Task<IPage> CrearYActivarOrganizacionAsync(
-        IPage concedente, IBrowserContext contexto, string organizacion, string empresa, string cif, string correo)
+        IPage concedente, IBrowserContext contexto, string organizacion, string empresa, string cif, string correo,
+        Action<string> anotarFalloDelAlta)
     {
-        var enlace = await CrearOrganizacionAsync(concedente, organizacion, empresa, cif, correo);
+        string enlace;
+        try
+        {
+            enlace = await CrearOrganizacionAsync(concedente, organizacion, empresa, cif, correo);
+        }
+        catch (FalloDeSubpaso fallo)
+        {
+            // El ejecutor del recorrido informa del paso y del tipo, no del mensaje: sin anotarlo aquí se perdería el subpaso.
+            anotarFalloDelAlta(fallo.Message);
+            throw;
+        }
+
         var pagina = await contexto.NewPageAsync();
         await ActivarCuentaConSegundoFactorAsync(pagina, enlace, correo);
         return pagina;
