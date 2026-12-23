@@ -3,15 +3,6 @@
 .dpv-pequeno { font-size: 12px; }
 .dpv-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.dpv-agrupar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.dpv-agrupar-rotulo { font-size: 13px; color: var(--color-text-muted); margin-right: 4px; }
-.dpv-agrupar-opcion {
-    height: 28px; padding: 0 10px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
-    background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 12px; cursor: pointer;
-}
-.dpv-agrupar-opcion:hover { background: var(--color-surface-subtle); }
-.dpv-agrupar-activa { border-color: var(--color-primary-500); color: var(--color-primary-500); font-weight: 600; background: var(--color-surface-subtle); }
-
 .dpv-tarjeta { border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); overflow-x: auto; margin-top: var(--space-2); }
 .dpv-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* position: relative ancla el .dpv-solo-lector a su celda: sin él, el del último th cae fuera del contenedor con scroll de la

@@ -406,7 +406,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         // La cola dice si releva a uno ya validado. El vencimiento posterior no lo demuestra: con dos documentos sueltos
         // también se enseñaría el que vence más tarde.
         await AbrirAsync(cliente, "validacion");
-        await BotonExacto(cliente, "Sin agrupar").ClickAsync();
+        await Ayudas.ElegirAgrupacionAsync(cliente, "Sin agrupar", new System.Text.RegularExpressions.Regex("^Agrupar: no$"));
         var enCola = cliente.GetByRole(AriaRole.Row, new() { Name = Demo.Trabajador });
         await Expect(enCola).ToContainTextAsync(EntregaEpi, new() { Timeout = EsperaMs });
         if (esRenovacion)

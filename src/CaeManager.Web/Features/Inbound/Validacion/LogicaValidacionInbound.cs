@@ -177,23 +177,29 @@ public static class LogicaValidacionInbound
     };
 
     /// <summary>La lectura de una fila de la cola: «Todo correcto», «2 datos con error» o «1 sin detectar».</summary>
-    public static string TextoLectura(DocumentoPorValidar documento, IStringLocalizer<TextosValidacionInbound> textos) => documento.Lectura switch
+    public static string TextoLectura(DocumentoPorValidar documento, IStringLocalizer<TextosValidacionInbound> textos) =>
+        TextoLectura(documento.Lectura, documento.DatosAfectados, textos);
+
+    /// <summary>El mismo rótulo a partir del peor resultado y de cuántos datos lo tienen: lo usan la cola y la ficha.</summary>
+    public static string TextoLectura(ResultadoLectura lectura, int afectados, IStringLocalizer<TextosValidacionInbound> textos) => lectura switch
     {
         ResultadoLectura.Correcto => textos["LecturaCorrecta"],
-        ResultadoLectura.ConError when documento.DatosAfectados == 1 => textos["LecturaUnError"],
-        ResultadoLectura.ConError => textos["LecturaVariosErrores", documento.DatosAfectados],
+        ResultadoLectura.ConError when afectados == 1 => textos["LecturaUnError"],
+        ResultadoLectura.ConError => textos["LecturaVariosErrores", afectados],
         // Sin ningún dato leído, la lectura con IA no corrió: no hay «0 sin detectar», hay «sin lectura».
-        _ when documento.DatosAfectados == 0 => textos["SinLecturaIa"],
-        _ when documento.DatosAfectados == 1 => textos["LecturaUnoSinDetectar"],
-        _ => textos["LecturaSinDetectar", documento.DatosAfectados]
+        _ when afectados == 0 => textos["SinLecturaIa"],
+        _ when afectados == 1 => textos["LecturaUnoSinDetectar"],
+        _ => textos["LecturaSinDetectar", afectados]
     };
 
     /// <summary>Tono de la lectura en la cola. Sin lectura con IA es neutro: no es un fallo del documento.</summary>
-    public static TonoBadge TonoLectura(DocumentoPorValidar documento) => documento.Lectura switch
+    public static TonoBadge TonoLectura(DocumentoPorValidar documento) => TonoLectura(documento.Lectura, documento.DatosAfectados);
+
+    public static TonoBadge TonoLectura(ResultadoLectura lectura, int afectados) => lectura switch
     {
         ResultadoLectura.Correcto => TonoBadge.Exito,
         ResultadoLectura.ConError => TonoBadge.Peligro,
-        _ when documento.DatosAfectados == 0 => TonoBadge.Neutro,
+        _ when afectados == 0 => TonoBadge.Neutro,
         _ => TonoBadge.Advertencia
     };
 
