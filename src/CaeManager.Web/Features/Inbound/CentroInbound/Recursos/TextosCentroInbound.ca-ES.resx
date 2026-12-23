@@ -354,11 +354,23 @@
   <data name="MotivoCentroSinContratos" xml:space="preserve">
     <value>Encara no té contractes d'accés</value>
   </data>
-  <data name="MotivoUnoPorConfirmar" xml:space="preserve">
-    <value>1 contracte per confirmar</value>
+  <data name="MotivoUnoSinVincular" xml:space="preserve">
+    <value>1 contracte sense vincular</value>
   </data>
-  <data name="MotivoVariosPorConfirmar" xml:space="preserve">
-    <value>{0} contractes per confirmar</value>
+  <data name="MotivoVariosSinVincular" xml:space="preserve">
+    <value>{0} contractes sense vincular</value>
+  </data>
+  <data name="MotivoUnoEsperaContratista" xml:space="preserve">
+    <value>1 contracte espera l&apos;Empresa contractista</value>
+  </data>
+  <data name="MotivoVariosEsperanContratista" xml:space="preserve">
+    <value>{0} contractes esperen l&apos;Empresa contractista</value>
+  </data>
+  <data name="MotivoUnoSuspendido" xml:space="preserve">
+    <value>1 contracte suspès</value>
+  </data>
+  <data name="MotivoVariosSuspendidos" xml:space="preserve">
+    <value>{0} contractes suspesos</value>
   </data>
   <data name="MotivoUnoFinSuperado" xml:space="preserve">
     <value>1 contracte amb la fi superada</value>

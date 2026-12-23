@@ -354,11 +354,23 @@
   <data name="MotivoCentroSinContratos" xml:space="preserve">
     <value>Todavía no tiene contratos de acceso</value>
   </data>
-  <data name="MotivoUnoPorConfirmar" xml:space="preserve">
-    <value>1 contrato por confirmar</value>
+  <data name="MotivoUnoSinVincular" xml:space="preserve">
+    <value>1 contrato sin vincular</value>
   </data>
-  <data name="MotivoVariosPorConfirmar" xml:space="preserve">
-    <value>{0} contratos por confirmar</value>
+  <data name="MotivoVariosSinVincular" xml:space="preserve">
+    <value>{0} contratos sin vincular</value>
+  </data>
+  <data name="MotivoUnoEsperaContratista" xml:space="preserve">
+    <value>1 contrato espera a la Empresa contratista</value>
+  </data>
+  <data name="MotivoVariosEsperanContratista" xml:space="preserve">
+    <value>{0} contratos esperan a la Empresa contratista</value>
+  </data>
+  <data name="MotivoUnoSuspendido" xml:space="preserve">
+    <value>1 contrato suspendido</value>
+  </data>
+  <data name="MotivoVariosSuspendidos" xml:space="preserve">
+    <value>{0} contratos suspendidos</value>
   </data>
   <data name="MotivoUnoFinSuperado" xml:space="preserve">
     <value>1 contrato con el fin superado</value>

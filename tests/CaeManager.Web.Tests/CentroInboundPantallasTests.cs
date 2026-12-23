@@ -61,6 +61,9 @@ public class CentroInboundPantallasTests : BunitContext
         public List<CrearCentroPropioCommand> Altas { get; } = [];
         public Result<Guid> RespuestaAlta { get; set; } = Result.Exito(Guid.NewGuid());
 
+        /// <summary>Nombre del Centro y del Cliente de cada contrato, cuando el test necesita varios Centros.</summary>
+        public Dictionary<Guid, (string Centro, string Cliente)> Nombres { get; } = [];
+
         private IReadOnlyList<ContratoAccesoDto> Registrar(ObtenerContratosAccesoQuery q)
         {
             PeticionesContratos.Add(q);
@@ -100,8 +103,10 @@ public class CentroInboundPantallasTests : BunitContext
                 CrearCentroPropioCommand alta => Anotar(alta),
                 ObtenerAptosHoyDelCentroQuery q => q.CentroId == CentroId ? (object)AptosHoy : Array.Empty<AptoHoyDto>(),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte",
-                    Propios.Centros.Any(c => c.Id == CentroId) ? null : "Logística Delta Sur S.A.")).ToList(),
+                    id, "Montajes Moncayo S.L.", "B12345674",
+                    Nombres.TryGetValue(id, out var nombres) ? nombres.Centro : "Planta Zaragoza Norte",
+                    Nombres.ContainsKey(id) ? nombres.Cliente
+                        : Propios.Centros.Any(c => c.Id == CentroId) ? null : "Logística Delta Sur S.A.")).ToList(),
                 // FichaNoEncontrada lee el conjunto autorizado del usuario: sin ninguna empresa no hay selector de Tenant y pinta el
                 // estado vacío con «Ir a la lista». Antes la respuesta era la excepción de «petición no prevista», que la ficha
                 // también convierte en el estado vacío, de modo que estos tests pasaban por el camino de error.
@@ -916,13 +921,15 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Theory]
-    [InlineData(EstadoContratoAcceso.Activo, "Con contrato activo", true, null)]
-    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, "Por revisar", false, "1 contrato por confirmar")]
-    [InlineData(EstadoContratoAcceso.Finalizado, "Sin contrato activo", false, null)]
+    [InlineData(EstadoContratoAcceso.Activo, false, "Con contrato activo", true, null)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, false, "Por revisar", false, "1 contrato sin vincular")]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, true, "Por revisar", false, "1 contrato espera a la Empresa contratista")]
+    [InlineData(EstadoContratoAcceso.Suspendido, true, "Por revisar", false, "1 contrato suspendido")]
+    [InlineData(EstadoContratoAcceso.Finalizado, false, "Sin contrato activo", false, null)]
     public async Task Cada_Centro_del_listado_dice_su_estado_y_el_motivo(
-        EstadoContratoAcceso estado, string rotulo, bool correcto, string? motivo)
+        EstadoContratoAcceso estado, bool vinculado, string rotulo, bool correcto, string? motivo)
     {
-        Preparar(contratos: Contrato(estado));
+        Preparar(contratos: Contrato(estado) with { Vinculado = vinculado });
 
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
@@ -946,6 +953,41 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.Find($"tr[data-centro='{CentroId}']").ClickAsync(new MouseEventArgs());
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/centros/{CentroId}");
+    }
+
+    [Fact]
+    public async Task El_listado_de_Centros_ordena_por_estado_y_cada_cifra_de_la_franja_ignora_el_filtro_de_estado()
+    {
+        var (almacen, zulu, bravo, charlie) = (Contrato() with { Id = Guid.NewGuid(), CentroId = Guid.NewGuid() },
+            Contrato() with { Id = Guid.NewGuid(), CentroId = Guid.NewGuid(), VencidoSinCierre = true },
+            Contrato(EstadoContratoAcceso.Finalizado) with { Id = Guid.NewGuid(), CentroId = Guid.NewGuid() },
+            Contrato(EstadoContratoAcceso.Suspendido) with { Id = Guid.NewGuid(), CentroId = Guid.NewGuid() });
+        Preparar(contratos: [almacen, zulu, bravo, charlie]);
+        _mediador.Nombres[almacen.Id] = ("Almacén Norte", "Delta");
+        _mediador.Nombres[zulu.Id] = ("Zulu Planta", "Delta");
+        _mediador.Nombres[bravo.Id] = ("Bravo Nave", "Omega");
+        _mediador.Nombres[charlie.Id] = ("Charlie", "Omega");
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        string[] Centros() => cut.FindAll("tbody tr td:first-child").Select(c => c.TextContent.Trim()).ToArray();
+        IReadOnlyDictionary<string, int> Cifras() => cut.FindComponent<CaeManager.Web.Components.DesignSystem.FranjaEstado>().Instance.Recuentos!;
+        var todas = new Dictionary<string, int> { ["PorRevisar"] = 2, ["ConContratoActivo"] = 1, ["SinContratoActivo"] = 1 };
+
+        // Primero lo que pide trabajo y, dentro de cada estado, por nombre.
+        Centros().Should().Equal("Charlie", "Zulu Planta", "Almacén Norte", "Bravo Nave");
+        cut.Find($"tr[data-centro='{zulu.CentroId}']").TextContent.Should().Contain("1 contrato con el fin superado");
+        Cifras().Should().BeEquivalentTo(todas);
+
+        var franja = cut.FindComponent<CaeManager.Web.Components.DesignSystem.FranjaEstado>().Instance;
+        await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync("PorRevisar"));
+        Centros().Should().Equal("Charlie", "Zulu Planta");
+        Cifras().Should().BeEquivalentTo(todas);
+
+        await cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(null));
+        var cliente = cut.FindComponent<CaeManager.Web.Components.DesignSystem.PastillaFiltro>().Instance;
+        await cut.InvokeAsync(() => cliente.ValorChanged.InvokeAsync("Omega"));
+        Centros().Should().Equal("Charlie", "Bravo Nave");
+        Cifras().Should().BeEquivalentTo(new Dictionary<string, int> { ["PorRevisar"] = 1, ["SinContratoActivo"] = 1 });
     }
 
     [Fact]
@@ -999,6 +1041,24 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain("Nave norte"), Plazo);
         _mediador.Altas.Should().ContainSingle().Which.Nombre.Should().Be("Nave norte");
         cut.FindComponents<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_Centro_recien_creado_se_ve_aunque_hubiera_un_filtro_puesto()
+    {
+        Preparar(contratos: Contrato());
+        _mediador.Propios = new(true, []);
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+        await cut.Find("input[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "Zaragoza" });
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
+        await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
+        _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
+
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.FindAll("tbody tr").Should().HaveCount(2), Plazo);
+        cut.Find("table").TextContent.Should().Contain("Nave norte");
     }
 
     [Fact]

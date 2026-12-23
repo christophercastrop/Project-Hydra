@@ -126,7 +126,7 @@
     private enum EstadoCentro { PorRevisar, ConContratoActivo, SinContratoActivo }
 
     private sealed record FilaCentro(Guid CentroId, string? Nombre, string? Cliente, int EmpresasConContratoActivo, int Contratos,
-        EstadoCentro Estado, int SinConfirmar = 0, int FinSuperado = 0);
+        EstadoCentro Estado, int SinVincular = 0, int EsperanContratista = 0, int FinSuperado = 0, int Suspendidos = 0);
 
     [Inject] private MediatR.IMediator Mediator { get; set; } = default!;
     [Inject] private CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ResolutorContratosAcceso Resolutor { get; set; } = default!;
@@ -191,26 +191,38 @@
         if (fila.Contratos == 0)
             return Textos["MotivoCentroSinContratos"].Value;
 
-        var motivos = new List<string>(2);
-        if (fila.SinConfirmar > 0)
-            motivos.Add(Textos[fila.SinConfirmar == 1 ? "MotivoUnoPorConfirmar" : "MotivoVariosPorConfirmar", fila.SinConfirmar].Value);
-        if (fila.FinSuperado > 0)
-            motivos.Add(Textos[fila.FinSuperado == 1 ? "MotivoUnoFinSuperado" : "MotivoVariosFinSuperado", fila.FinSuperado].Value);
+        var motivos = new List<string>(4);
+        Anotar(fila.SinVincular, "MotivoUnoSinVincular", "MotivoVariosSinVincular");
+        Anotar(fila.EsperanContratista, "MotivoUnoEsperaContratista", "MotivoVariosEsperanContratista");
+        Anotar(fila.FinSuperado, "MotivoUnoFinSuperado", "MotivoVariosFinSuperado");
+        Anotar(fila.Suspendidos, "MotivoUnoSuspendido", "MotivoVariosSuspendidos");
         return motivos.Count == 0 ? null : string.Join(" · ", motivos);
+
+        void Anotar(int cuantos, string claveUno, string claveVarios)
+        {
+            if (cuantos > 0)
+                motivos.Add(Textos[cuantos == 1 ? claveUno : claveVarios, cuantos].Value);
+        }
     }
 
     // Solo con lo que ya trae cada contrato: nada de consultas ni datos nuevos.
     private static FilaCentro Fila(Guid centroId, IReadOnlyCollection<CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ContratoAccesoFila> contratos)
     {
         var activos = contratos.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Activo).ToList();
-        var sinConfirmar = contratos.Count(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.PendienteDeConfirmar);
+        var porConfirmar = contratos.Where(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.PendienteDeConfirmar).ToList();
+        var sinVincular = porConfirmar.Count(f => !f.Contrato.Vinculado);
+        var esperanContratista = porConfirmar.Count - sinVincular;
         var finSuperado = contratos.Count(f => f.Contrato.VencidoSinCierre);
-        var estado = sinConfirmar > 0 || finSuperado > 0 ? EstadoCentro.PorRevisar
+        // El suspendido que además tiene el fin superado ya se cuenta en ese motivo.
+        var suspendidos = contratos.Count(f => f.Contrato.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Suspendido
+            && !f.Contrato.VencidoSinCierre);
+        var estado = porConfirmar.Count > 0 || finSuperado > 0 || suspendidos > 0 ? EstadoCentro.PorRevisar
             : activos.Count > 0 ? EstadoCentro.ConContratoActivo
             : EstadoCentro.SinContratoActivo;
         var primero = contratos.First();
         return new FilaCentro(centroId, primero.CentroNombre, primero.ClienteNombre,
-            activos.Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado, sinConfirmar, finSuperado);
+            activos.Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado,
+            sinVincular, esperanContratista, finSuperado, suspendidos);
     }
 
     private RenderFragment BotonCrear => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["AltaCentroAbrir"]</Boton></SoloConEscritura>;
@@ -221,6 +233,8 @@
     {
         _altaAbierta = false;
         ToastService.Mostrar(Textos["AltaCentroCreado", nombre], TonoToast.Exito);
+        // Un Centro recién creado no tiene contratos ni Cliente: con un filtro puesto podría quedar oculto.
+        LimpiarFiltros();
         await CargarAsync();
     }
 
