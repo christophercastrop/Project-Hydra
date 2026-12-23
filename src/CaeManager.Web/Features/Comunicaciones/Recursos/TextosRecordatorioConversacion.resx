@@ -82,6 +82,9 @@ Gracias.</value>
   <data name="ToastYaNoPropuesto" xml:space="preserve">
     <value>El recordatorio ya no está propuesto: la conversación ha cambiado.</value>
   </data>
+  <data name="ToastDestinatarioCambiado" xml:space="preserve">
+    <value>El destinatario del recordatorio ha cambiado. Revísalo antes de aprobarlo.</value>
+  </data>
   <data name="MotivoDescartando" xml:space="preserve">
     <value>Se está descartando el recordatorio.</value>
   </data>

@@ -3109,7 +3109,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         {
             ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == a.Id => Ya(new RecordatorioPropuestoDto(
                 Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
-                "cae@mnorte.example")),
+                Guid.NewGuid(), "cae@mnorte.example")),
             CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion.AprobarRecordatorioConversacionCommand => aprobacion.Task,
             _ => null
         };

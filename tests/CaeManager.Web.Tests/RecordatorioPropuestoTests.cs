@@ -42,7 +42,8 @@ public class RecordatorioPropuestoTests : BunitContext
     private RecordatorioPropuestoDto Proponer()
     {
         _mediator.Propuesta = new RecordatorioPropuestoDto(
-            Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), "cae@mnorte.example");
+            Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
+            Guid.NewGuid(), "cae@mnorte.example");
         return _mediator.Propuesta;
     }
 
@@ -109,6 +110,7 @@ public class RecordatorioPropuestoTests : BunitContext
         aprobacion.ConversacionId.Should().Be(_conversacionId);
         aprobacion.PropuestaId.Should().Be(propuesta.PropuestaId);
         aprobacion.CuerpoHtml.Should().Be("Hola, ¿pudisteis revisarlo?");
+        aprobacion.VersionVista.Should().Be(propuesta.VersionConversacion, "solo sale si la conversación sigue como se veía");
         avisada.Should().BeTrue("la página recarga el hilo con el recordatorio ya enviado");
         componente.FindAll(".recordatorio-propuesto").Should().BeEmpty();
         componente.FindAll(".drawer-pie").Should().BeEmpty();
@@ -146,6 +148,87 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.FindAll(".drawer-pie").Should().NotBeEmpty("sigue abierto para reintentar");
         componente.FindAll(".recordatorio-propuesto").Should().NotBeEmpty();
     }
+
+    /// <summary>
+    /// Entró un correo de otro interlocutor: el rechazo relee la propuesta y cierra el drawer, así que para aprobar otra vez hay que
+    /// pasar por «Revisar», que ya enseña el destinatario nuevo. El texto escrito sigue ahí.
+    /// </summary>
+    [Fact]
+    public void Si_el_destinatario_cambio_no_se_envia_se_ve_el_nuevo_y_el_texto_escrito_sigue()
+    {
+        var vista = Proponer();
+        var actual = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "otro@mnorte.example" };
+        _mediator.ResultadoAprobar = ConversacionCambiada;
+        _mediator.AlAprobar = () => _mediator.Propuesta = actual;
+        var avisada = false;
+        var componente = Renderizar(() => avisada = true);
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        avisada.Should().BeFalse("no ha salido nada");
+        componente.FindAll(".drawer-pie").Should().BeEmpty("no se aprueba otra vez sin haber visto a quién");
+        componente.Find(".recordatorio-propuesto").TextContent.Should().Contain("A otro@mnorte.example").And.NotContain("cae@mnorte.example");
+        Toasts.Mensajes.Should().Contain(t => t.Mensaje == "El destinatario del recordatorio ha cambiado. Revísalo antes de aprobarlo.")
+            .And.Contain(t => t.Mensaje.Contains("La conversación ha cambiado y el mensaje no ha salido."));
+
+        Revisar(componente);
+
+        componente.Find(".rejilla-datos").TextContent.Should().Contain("otro@mnorte.example").And.NotContain("cae@mnorte.example");
+        componente.Find("textarea").TextContent.Should().Be("Texto mío");
+
+        _mediator.ResultadoAprobar = Result.Exito();
+        _mediator.AlAprobar = null;
+        Pulsar(componente, "Aprobar y enviar");
+
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Select(a => (a.VersionVista, a.CuerpoHtml)).Should()
+            .Equal((vista.VersionConversacion, "Texto mío"), (actual.VersionConversacion, "Texto mío"));
+    }
+
+    [Fact]
+    public void Si_la_conversacion_cambio_con_el_mismo_destinatario_se_puede_reintentar_en_el_drawer()
+    {
+        var vista = Proponer();
+        var actual = vista with { VersionConversacion = Guid.NewGuid() };
+        _mediator.ResultadoAprobar = ConversacionCambiada;
+        _mediator.AlAprobar = () => _mediator.Propuesta = actual;
+        var componente = Renderizar();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        componente.Markup.Should().Contain("La conversación ha cambiado y el mensaje no ha salido.");
+        componente.Find("textarea").TextContent.Should().Be("Texto mío");
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        _mediator.Enviados.OfType<AprobarRecordatorioConversacionCommand>().Select(a => a.VersionVista).Should()
+            .Equal(vista.VersionConversacion, actual.VersionConversacion);
+    }
+
+    /// <summary>La página recarga el hilo con el drawer abierto: el destinatario no cambia bajo el clic de «Aprobar y enviar».</summary>
+    [Fact]
+    public void Si_al_recargar_el_hilo_cambia_el_destinatario_el_drawer_se_cierra_y_el_texto_escrito_sigue()
+    {
+        var vista = Proponer();
+        var componente = Renderizar();
+        Revisar(componente);
+        componente.Find("textarea").Input("Texto mío");
+
+        _mediator.Propuesta = vista with { VersionConversacion = Guid.NewGuid(), Destinatario = "otro@mnorte.example" };
+        componente.Render(p => p.Add(c => c.FechaUltimoMensajeUtc, new DateTime(2026, 10, 15, 8, 0, 0, DateTimeKind.Utc)));
+
+        componente.FindAll(".drawer-pie").Should().BeEmpty();
+        Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "El destinatario del recordatorio ha cambiado. Revísalo antes de aprobarlo.");
+        Revisar(componente);
+        componente.Find("textarea").TextContent.Should().Be("Texto mío");
+        _mediator.Enviados.Should().BeEmpty();
+    }
+
+    private static Result ConversacionCambiada => Result.Fallo(Error.Crear(
+        "Conversacion.CambioAntesDeEnviar", "La conversación ha cambiado y el mensaje no ha salido. Revísala y vuelve a enviarlo."));
 
     [Fact]
     public void Sin_texto_no_se_puede_aprobar_y_dice_por_que()
@@ -280,6 +363,7 @@ public class RecordatorioPropuestoTests : BunitContext
         public Result ResultadoAprobar { get; set; } = Result.Exito();
         public Result ResultadoRestaurar { get; set; } = Result.Exito();
         public TaskCompletionSource<Result>? EnvioPendiente { get; set; }
+        public Action? AlAprobar { get; set; }
         public List<object> Enviados { get; } = [];
         private RecordatorioPropuestoDto? _resuelta;
 
@@ -289,6 +373,7 @@ public class RecordatorioPropuestoTests : BunitContext
                 return Task.FromResult((TResponse)(object?)Propuesta!);
 
             Enviados.Add(request);
+            if (request is AprobarRecordatorioConversacionCommand) AlAprobar?.Invoke();
             if (request is AprobarRecordatorioConversacionCommand && EnvioPendiente is { } pendiente)
                 return pendiente.Task.ContinueWith(t => (TResponse)(object)t.Result, TaskScheduler.Current);
 

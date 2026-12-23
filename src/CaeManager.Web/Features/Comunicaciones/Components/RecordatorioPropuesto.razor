@@ -144,6 +144,14 @@
 
     private void AplicarPropuesta(RecordatorioPropuestoDto? propuesta, string? borrador = null)
     {
+        // Con otro destinatario el drawer se cierra, con el texto a salvo: así hay que volver a «Revisar», que enseña el nuevo, y el
+        // segundo clic de un doble clic en «Aprobar y enviar» no aprueba a quien nadie ha visto.
+        if (_abierto && propuesta is not null && propuesta.Destinatario != _propuesta?.Destinatario)
+        {
+            _abierto = false;
+            ToastService.Mostrar(Textos["ToastDestinatarioCambiado"], TonoToast.Advertencia);
+        }
+
         if (propuesta?.PropuestaId != _propuesta?.PropuestaId)
             FijarBorrador(propuesta is null ? string.Empty : borrador ?? string.Format(Textos["BorradorPorDefecto"], Asunto));
         _propuesta = propuesta;
@@ -165,7 +173,7 @@
     private async Task AprobarAsync()
     {
         // A prueba de doble clic, como el envío del composer: un correo enviado no se deshace.
-        if (_ocupado || _propuesta is null || string.IsNullOrWhiteSpace(_borrador)) return;
+        if (_ocupado || !_abierto || _propuesta is null || string.IsNullOrWhiteSpace(_borrador)) return;
 
         var destinatario = _propuesta.Destinatario;
         // El aviso a la página es el de cuando se aprobó: la página lo pinta con su apertura y, si mientras se envía se pinta otro
@@ -176,11 +184,11 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador));
+                new AprobarRecordatorioConversacionCommand(ConversacionId, _propuesta.PropuestaId, _borrador, _propuesta.VersionConversacion));
             if (resultado.EsFallido)
             {
                 await RecargarAsync();
-                if (_propuesta is null)
+                if (!_abierto)
                     ToastService.MostrarError(resultado.Error);
                 else
                     _mensajeError = $"{Textos["ErrorNoEnviado"]} {resultado.Error.Mensaje}";
@@ -237,7 +245,7 @@
             if (resultado.EsFallido)
             {
                 await RecargarAsync();
-                if (_propuesta is null)
+                if (!_abierto)
                     ToastService.MostrarError(resultado.Error);
                 else
                     _mensajeError = resultado.Error.Mensaje;
@@ -302,11 +310,16 @@
         }
     }
 
-    /// <summary>Tras un fallo de negocio (ya resuelto, ya no aplica): se vuelve a preguntar si sigue habiendo propuesta.</summary>
+    /// <summary>
+    /// Tras un fallo de negocio (ya resuelto, ya no aplica, la conversación cambió): se vuelve a leer la propuesta, con su
+    /// destinatario y su versión de ahora, sin perder el texto escrito.
+    /// </summary>
     private async Task RecargarAsync()
     {
-        var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(ConversacionId));
-        if (propuesta is null) AplicarPropuesta(null);
+        var conversacionId = ConversacionId;
+        var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(conversacionId));
+        // Sin texto (se acaba de cambiar de hilo) la propuesta trae el de siempre, no uno vacío.
+        if (ConversacionId == conversacionId) AplicarPropuesta(propuesta, string.IsNullOrWhiteSpace(_borrador) ? null : _borrador);
     }
 
     public void Dispose() => _desechado = true;

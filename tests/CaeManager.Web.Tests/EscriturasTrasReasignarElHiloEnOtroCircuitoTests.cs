@@ -334,6 +334,22 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(esperado);
     }
 
+    /// <summary>La copia del circuito no cuenta, pero la versión con la que se leyó la propuesta sí: de ella sale el destinatario mostrado.</summary>
+    [Fact]
+    public async Task Aprobar_con_la_version_anterior_a_un_cambio_guardado_no_escribe_nada()
+    {
+        await using var circuito = await AbrirAsync(Aprobar);
+        var vista = VersionGuardada();
+        await CambiarDesdeOtroCircuitoAsync(Aprobar, c => c.Asignar(Guid.NewGuid()));
+        var antes = await FotoAsync();
+
+        var resultado = await EnviarAsync(
+            new AprobarRecordatorioConversacionCommand(_conversacionId, _propuestaId, "¿Has podido reunir la documentación?", vista), circuito, CarteraDeDos);
+
+        resultado.Error.Codigo.Should().Be("Conversacion.CambioAntesDeEnviar");
+        (await FotoAsync()).Should().Equal(antes);
+    }
+
     /// <summary>Otra persona descartó la propuesta y la restauró: sigue Pendiente, y la cargada en el circuito es de otra versión.</summary>
     [Theory]
     [InlineData(Descartar, EstadoPropuestaRecordatorio.Descartada)]
@@ -651,12 +667,19 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     /// <summary>La versión que enseñaba el circuito: la de su copia. Lo que una pantalla atrasada envía está en <see cref="AsignarClienteConVersionVistaTests"/>.</summary>
     private Guid VersionVista(CaeManagerDbContext circuito) => circuito.Conversaciones.Local.Single(c => c.Id == _whatsAppId).Version;
 
+    /// <summary>La versión de una propuesta recién leída, que no sale de la copia del circuito sino de lo guardado.</summary>
+    private Guid VersionGuardada()
+    {
+        using var lectura = CrearContexto(_tenant);
+        return lectura.Conversaciones.Where(c => c.Id == _conversacionId).Select(c => c.Version).SingleOrDefault();
+    }
+
     private Task<Result> EjecutarAsync(string comando, CaeManagerDbContext circuito, IAlcanceDatosService alcance) =>
         EnviarAsync(comando switch
         {
             Descartar => new DescartarRecordatorioConversacionCommand(_conversacionId, _propuestaId),
             Restaurar => new RestaurarRecordatorioConversacionCommand(_conversacionId, _propuestaId),
-            Aprobar => new AprobarRecordatorioConversacionCommand(_conversacionId, _propuestaId, "¿Has podido reunir la documentación pendiente?"),
+            Aprobar => new AprobarRecordatorioConversacionCommand(_conversacionId, _propuestaId, "¿Has podido reunir la documentación pendiente?", VersionGuardada()),
             Nota => new CrearNotaInternaConversacionCommand(_conversacionId, "Llamar antes de las diez."),
             AsignarElMismoCliente or CorregirElContacto => new AsignarClienteConversacionCommand(_whatsAppId, _clienteEmpresarialEnCartera, VersionVista(circuito)),
             AsignarOtroCliente => new AsignarClienteConversacionCommand(_whatsAppId, _otroClienteEmpresarialEnCartera, VersionVista(circuito)),
