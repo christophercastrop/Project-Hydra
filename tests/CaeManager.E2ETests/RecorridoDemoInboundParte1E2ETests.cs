@@ -350,6 +350,8 @@ public partial class AccesoFisicoRecorridoE2ETests
             if ((await aviso.InnerTextAsync()).Trim() != sinCopiar) return;
             await EsperarYCerrarAvisoAsync(pagina, sinCopiar);
         }
+
+        throw new TimeoutException("El botón Copiar no llegó a estar listo.");
     }
 
     /// <summary>

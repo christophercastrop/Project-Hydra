@@ -67,8 +67,11 @@ public class BotonCopiarImportacionTests : BunitContext
 
         await Pulsar(cut);
 
-        peticiones.Should().Be(0);
         Toasts().Should().ContainSingle(t => t.Tono == TonoToast.Advertencia);
+
+        await cut.InvokeAsync(() => _js.Importacion.SetResult(_modulo));
+        peticiones.Should().Be(0, "terminar de cargar tampoco pide el valor del clic temprano");
+        _modulo.Copiados.Should().BeEmpty();
     }
 
     private sealed class JsConImportacionRetenida : IJSRuntime
