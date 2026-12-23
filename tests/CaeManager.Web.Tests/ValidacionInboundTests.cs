@@ -103,7 +103,7 @@ public class ValidacionInboundTests : BunitContext
         cut.Markup.Should().Contain("2 documentos").And.Contain("1 documento");
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(1, "solo el primario de la cabecera");
         cut.FindAll(".dpv-grupo-cabecera button").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-label")))
-            .Should().Equal(("Empezar por este grupo", "Empezar por el grupo Aptitud médica"), ("Empezar por este grupo", "Empezar por el grupo Formación PRL"));
+            .Should().Equal(("Empezar por este grupo", "Empezar por este grupo: Aptitud médica"), ("Empezar por este grupo", "Empezar por este grupo: Formación PRL"));
     }
 
     [Fact]
@@ -799,6 +799,29 @@ public class ValidacionInboundTests : BunitContext
         // El aviso espera a cancelar su cuenta atrás antes de llamar al servicio: la recarga llega de forma asíncrona.
         cut.WaitForAssertion(() => cut.FindAll(".blv").Should().BeEmpty("la marca de una fila que ya no es elegible no sobrevive a la recarga"));
         _servicio.Llamadas.Should().Contain("deshacer lote");
+    }
+
+    [Fact]
+    public async Task Al_vencer_el_plazo_del_lote_se_retira_el_aviso_y_la_lista_se_relee()
+    {
+        var ana = Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto);
+        var marta = Fila(IdC, "Aptitud médica", "Marta Soler", "Montajes Ebro", ResultadoLectura.Correcto);
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(ana, marta));
+        var cut = Render<DocumentosPorValidar>();
+
+        CasillaDe(cut, "Ana Pérez").Change(true);
+        _servicio.Lote = RespuestaValidacion<LoteRegistrado>.Correcta(new LoteRegistrado(Guid.NewGuid(), 1, 1));
+        ConfirmarLote(cut);
+
+        // Lo que la cola devuelve una vez aplicado el lote. Nada la vuelve a pedir hasta que vence el plazo.
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(marta));
+        cut.FindAll($"tr[data-documento='{IdA}']").Should().ContainSingle("control: antes de vencer se ve la lista leída");
+        var aviso = cut.FindComponent<AvisoDeshacer>().Instance;
+        await cut.InvokeAsync(() => aviso.OnVencido.InvokeAsync());
+
+        cut.WaitForAssertion(() => cut.FindAll($"tr[data-documento='{IdA}']").Should().BeEmpty());
+        cut.FindAll($"tr[data-documento='{IdC}']").Should().ContainSingle();
+        cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
     }
 
     [Fact]

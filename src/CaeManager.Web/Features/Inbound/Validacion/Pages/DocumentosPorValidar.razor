@@ -61,13 +61,13 @@
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["EmpresaContratista"]" TextoTodos="@TextosValidacion["Todas"]" Opciones="OpcionesEmpresa" Valor="@_empresa" ValorChanged="v => Cambiar(() => _empresa = v)" />
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["Centro"]" Opciones="OpcionesCentro" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" />
                 <PastillaFiltroBuscable Etiqueta="@TextosValidacion["LecturaIa"]" Opciones="OpcionesLectura" Valor="@_lectura" ValorChanged="v => Cambiar(() => _lectura = v)" />
+                <DesplegableAgrupar Opciones="OpcionesAgrupar" Valor="@ClaveAgrupacion" ValorChanged="CambiarAgrupacion" />
             </Pastillas>
             <Estados>
                 <FranjaEstado Opciones="OpcionesTramo" Valor="@(_tramo == "" ? null : _tramo)" ValorChanged="v => Cambiar(() => _tramo = v ?? string.Empty)"
                               Recuentos="@(_cola!.RecuentosTramo)" TextoTodos="@TextosValidacion["Todos"]" Etiqueta="@TextosValidacion["Antiguedad"]" EtiquetaAccesible="@TextosValidacion["AntiguedadCola"]" />
             </Estados>
             <Herramientas>
-                <DesplegableAgrupar Opciones="OpcionesAgrupar" Valor="@ClaveAgrupacion" ValorChanged="CambiarAgrupacion" />
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cargando" OnClick="ActualizarAsync">@TextosValidacion["ActualizarLista"]</Boton>
             </Herramientas>
         </BarraFiltros>

@@ -727,7 +727,7 @@
     <value>Començar per aquest grup</value>
   </data>
   <data name="EmpezarGrupoAria" xml:space="preserve">
-    <value>Començar pel grup {0}</value>
+    <value>Començar per aquest grup: {0}</value>
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>
