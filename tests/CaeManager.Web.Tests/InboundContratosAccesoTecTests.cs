@@ -125,7 +125,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         var cut = Pintar(new ContratosDoble(Datos()));
         var franja = cut.FindComponent<FranjaEstado>();
-        var antes = franja.Instance.Recuentos.Values.Sum();
+        var antes = franja.Instance.Recuentos!.Values.Sum();
         var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
 
         cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones.First().Valor));

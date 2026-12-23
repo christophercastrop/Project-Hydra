@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.Inbound.InformacionCentro;
-using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -113,7 +112,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         cut.Find("[data-pieza=para-que-sirve]").TextContent.Should().Contain("cada Centro ha publicado");
 
-        var miga = cut.FindComponent<Breadcrumb>();
+        var miga = cut.FindComponent<CaeManager.Web.Components.DesignSystem.Breadcrumb>();
         miga.Instance.Elementos.Select(e => e.Etiqueta).Should().Equal("Requerimientos", "Firmar información del Centro");
         await cut.InvokeAsync(() => miga.Instance.ElementoSeleccionadoChanged.InvokeAsync(0));
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/requerimientos");
