@@ -436,7 +436,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var recarga = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>();
         _servicio.Puerta = recarga;
         var clic = cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => cut.Find("input[data-campo=leido]").HasAttribute("disabled").Should().BeTrue("con una operación en curso la casilla no cambia"), Plazo);
+        // El acuse contestado con éxito quita ya el formulario: mientras se recarga no queda casilla que marcar.
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty(), Plazo);
 
         cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
         cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Información de riesgos", "con una operación en curso no se cambia de pestaña");
