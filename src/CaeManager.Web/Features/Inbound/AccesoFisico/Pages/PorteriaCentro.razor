@@ -74,7 +74,6 @@
                        data-pieza="porteria-codigo"
                        @bind="_codigo"
                        @bind:event="oninput"
-                       @bind:after="AlEscribirCodigo"
                        @onkeydown="TeclaAsync" />
                 <Boton Variante="VarianteBoton.Secundario" OnClick="ComprobarAsync" Cargando="_comprobando"
                        data-accion="comprobar">@Textos["Comprobar"]</Boton>
@@ -89,22 +88,22 @@
             <p class="porteria-confirmacion" role="status" data-pieza="porteria-confirmacion">@_confirmacion</p>
         }
 
-        @* El veredicto anterior se retira en cuanto se lee otro código. La región viva es fija: una recién insertada puede no anunciarse. *@
+        @* El veredicto se retira en cuanto hay otro código en el campo, salvo un rojo que llegó con ese código ya esperando. La región viva es fija: una recién insertada puede no anunciarse. *@
         <div aria-live="polite" data-pieza="porteria-anuncio">
             @if (_esperandoVeredicto)
             {
                 <p class="porteria-comprobando" data-pieza="porteria-comprobando">@Textos["Comprobando"]</p>
             }
-            else if (_comprobacion is { } c && !_escritoTrasElVeredicto)
+            else if (_comprobacion is { } c && !VeredictoRetirado)
             {
                 // La comprobación de estos botones. El clic llega con la suya aunque al servidor le haya dado tiempo a comprobar otra
                 // credencial, y el @key impide que el botón de una pase a ser el de la siguiente (Boton invoca su OnClick vigente).
                 var pintada = _claveEntrada;
                 var claves = new ClavesDeHermanos();
-                <section class="porteria-resultado porteria-@Aspecto(c.Resultado)"
-                         data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(EsDeLaCredencialAnterior ? "si" : "no")">
-                    <h2 class="porteria-veredicto">@(EsDeLaCredencialAnterior ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
-                    @* Solo llega aquí con la lectura en cola tras un rojo: ese rojo no se retira hasta que alguien lo haya visto. *@
+                <section class="porteria-resultado porteria-@Color(c.Resultado)"
+                         data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(HayCodigoSinComprobar ? "si" : "no")">
+                    <h2 class="porteria-veredicto">@(HayCodigoSinComprobar ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
+                    @* Con otro código en el campo solo se pinta un rojo retenido, y se dice que es de la credencial anterior. *@
                     @if (HayCodigoSinComprobar)
                     {
                         <p data-pieza="porteria-codigo-sin-comprobar">@Textos["CodigoSinComprobar"]</p>
@@ -229,10 +228,8 @@
     // entonces apuntaría la entrada o la salida de la otra persona. Vaciar el campo devuelve lo comprobado.
     private bool HayCodigoSinComprobar => _codigo.Trim().Length > 0;
 
-    // Desde que se envía un código hasta que vuelve su veredicto, lo pintado también es de la credencial anterior.
+    // Desde que se envía un código hasta que vuelve su veredicto, en lugar del anterior se dice que se está comprobando.
     private bool _esperandoVeredicto;
-
-    private bool EsDeLaCredencialAnterior => HayCodigoSinComprobar || _esperandoVeredicto;
 
     private bool NoSePuedeRegistrar => _comprobando || HayCodigoSinComprobar;
 
@@ -347,11 +344,11 @@
     // vista y la lectura siguiente sigue en el campo para repetir Intro.
     private bool _comprobarAlTerminar;
 
-    // Lo escrito después de pintarse el veredicto es otra credencial: el anterior se retira. La lectura que ya esperaba en el
-    // campo cuando llegó el veredicto no cuenta.
-    private bool _escritoTrasElVeredicto;
+    // Con otro código en el campo el veredicto se retira: es de la credencial anterior. La excepción es un rojo que llegó con
+    // esa lectura ya esperando: no le ha dado tiempo a nadie a verlo, y se queda hasta que se compruebe la siguiente.
+    private bool _rojoRetenido;
 
-    private void AlEscribirCodigo() => _escritoTrasElVeredicto = _comprobacion is not null && HayCodigoSinComprobar;
+    private bool VeredictoRetirado => HayCodigoSinComprobar && !_rojoRetenido;
 
     private Task ComprobarAsync() => ComprobarDesdeAsync(encadenada: false);
 
@@ -440,7 +437,7 @@
             // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
             _comprobacion = resultado.Valor;
             _esperandoVeredicto = false;
-            _escritoTrasElVeredicto = false;
+            _rojoRetenido = !PuedeEntrar(resultado.Valor.Resultado) && HayCodigoSinComprobar;
             // Con «credencial no válida» no hay nada que registrar, salvo la salida de quien tiene una entrada abierta con ella.
             _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && !resultado.Valor.SoloSalida
                 ? null
@@ -632,10 +629,6 @@
         }
         return true;
     }
-
-    // Un «Puede entrar» de la credencial anterior pierde el color: es lo que se lee de lejos. El rojo se queda, que no deja pasar.
-    private string Aspecto(ResultadoComprobacionCredencial resultado) =>
-        EsDeLaCredencialAnterior && PuedeEntrar(resultado) ? "anterior" : Color(resultado);
 
     private string MensajeDeError(string codigo) =>
         codigo == RegistroAccesoErrores.CredencialNoValida.Codigo ? Textos["ErrorCredencialNoValida"].Value

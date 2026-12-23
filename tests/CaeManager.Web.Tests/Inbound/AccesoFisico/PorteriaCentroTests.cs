@@ -889,7 +889,7 @@ public class PorteriaCentroTests : BunitContext
     [Theory]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado)]
     [InlineData(ResultadoComprobacionCredencial.CredencialNoValida)]
-    public async Task Una_lectura_en_cola_no_tapa_un_veredicto_rojo_y_espera_en_el_campo_a_otro_Intro(ResultadoComprobacionCredencial rojo)
+    public async Task Un_rojo_con_otra_lectura_en_cola_sigue_a_la_vista_hasta_que_se_comprueba_la_siguiente(ResultadoComprobacionCredencial rojo)
     {
         _mediador.Comprobacion = Result.Exito(rojo == ResultadoComprobacionCredencial.CredencialNoValida
             ? ComprobacionCredencialDto.NoValida
@@ -910,8 +910,15 @@ public class PorteriaCentroTests : BunitContext
         Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("tras un veredicto rojo no se encadena la lectura siguiente");
         cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(Siguiente);
 
+        // Una tercera lectura escrita encima no retira el rojo que nadie ha podido ver, y se dice que es de la anterior.
+        cut.Find("[data-pieza=porteria-codigo]").Input(Tercera);
+        var aLaVista = cut.Find("[data-pieza=porteria-resultado]");
+        aLaVista.GetAttribute("data-estado").Should().Be("rojo");
+        aLaVista.GetAttribute("data-anterior").Should().Be("si");
+        aLaVista.QuerySelector("h2")!.TextContent.Should().StartWith("Credencial anterior: ");
+
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Tercera), Plazo);
     }
 
     [Fact]
