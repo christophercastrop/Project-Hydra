@@ -278,11 +278,12 @@
                 SincronizarFormulario();
                 return;
             }
-            _recibidos.Add(fila.VersionId);
             _version = fila.VersionId;
             _documento = fila.DocumentoId;
             VaciarFormulario(fila.VersionId);
             await CargarAsync(conservarSiFalla: true);
+            // Se anota después de releer: mientras la relectura está en curso el formulario sigue a la vista, bloqueado.
+            _recibidos.Add(fila.VersionId);
             SincronizarFormulario();
         }
         catch (OperationCanceledException) when (_desechado)
