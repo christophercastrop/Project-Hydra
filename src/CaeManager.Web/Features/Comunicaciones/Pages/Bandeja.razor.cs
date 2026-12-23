@@ -1231,11 +1231,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     /// <summary>
-    /// El hilo llegó a pintarse en esta apertura (una carga terminó, con su contexto). Una recarga que falla puede dejar <c>_detalle</c>
-    /// a null con lo escrito aún en memoria: si el reintento lo deniega es una pérdida de acceso. Que el servidor diera el detalle no
-    /// basta: si después fallaron las notas o el contexto, la persona nunca vio nada que perder.
+    /// El hilo llegó a pintarse en esta apertura: lo anota la propia rama que lo pinta, porque se llega a ella por varios caminos (una
+    /// carga que termina, o una que falla y conserva el contexto anterior). Una recarga que falla puede dejar <c>_detalle</c> a null
+    /// con lo escrito aún en memoria: si el reintento lo deniega es una pérdida de acceso. Sin haberse pintado, no hay nada que perder.
     /// </summary>
     private bool _hiloPintadoEnEstaApertura;
+
+    private void AnotarHiloPintado() => _hiloPintadoEnEstaApertura |= DetalleEsDeLaSeleccion;
 
     // El recordatorio y el reparto de adjuntos, por lo que tengan a medias: si la conversación se cierra, el aviso dice que se pierde.
     private RecordatorioPropuesto? _recordatorio;
@@ -1428,8 +1430,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     {
         await base.OnAfterRenderAsync(firstRender);
 
-        // Una carga que al final no llegó a desmontar el editor: la nota es la de él.
-        if (!_cargandoDetalle && _composerNota is { Montado: true }) _notaAntesDeLaCarga = null;
+        // Una carga que al final no llegó a desmontar el editor: la nota es la de él. Este aviso puede ser el de un pintado anterior
+        // (Blazor Server los aplaza): si el hilo ya no se puede mostrar, el editor está a punto de irse y la copia es la que vale.
+        if (!_cargandoDetalle && !HiloRetiradoPorError && _composerNota is { Montado: true }) _notaAntesDeLaCarga = null;
 
         if (!_enfocarAvisoSinAcceso) return;
 
@@ -2335,9 +2338,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // que no es necesariamente el elegido.
             if (carga != _cargaDetalleVigente) return;
 
-            // El hilo ya se alcanzó en esta apertura (aunque una recarga que falló lo haya retirado) y ahora no: se cierra diciéndolo.
-            // Un enlace que nunca llegó a abrirse sigue el camino en silencio de más abajo.
-            if (detalle is null && (DetalleEsDeLaSeleccion || _hiloPintadoEnEstaApertura))
+            // El hilo ya se vio en esta apertura (aunque una recarga que falló lo haya retirado) y ahora no se alcanza: se cierra
+            // diciéndolo. Un enlace que nunca llegó a pintarse sigue el camino en silencio de más abajo.
+            if (detalle is null && _hiloPintadoEnEstaApertura)
             {
                 CerrarPorPerdidaDeAcceso(enfocarAviso: !enSitio);
                 return;
@@ -2425,7 +2428,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
             _contextoDe = (id, ClienteDelDetalle(_detalle));
-            _hiloPintadoEnEstaApertura = true;
         }
         catch (OperationCanceledException)
         {
@@ -3834,12 +3836,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private readonly AmbitoCambiosSinGuardar _ambitoConversacion = new();
 
     /// <summary>
-    /// Escribir la nota solo re-renderiza el composer: este manejador vacío hace que la página
+    /// Escribir la nota solo re-renderiza el composer: tener este manejador hace que la página
     /// se re-renderice también, para que el aviso del navegador al recargar o cerrar la pestaña
     /// (ConfirmExternalNavigation, que se calcula en el render de la página) vea la nota.
     /// </summary>
-    private static void AlCambiarNotaInterna()
+    private void AlCambiarNotaInterna()
     {
+        // El editor puede seguir en pantalla un momento más con el pintado que lo retira aplazado: la copia sigue a lo que se escribe.
+        if ((_cargandoDetalle || HiloRetiradoPorError) && DetalleEsDeLaSeleccion) GuardarNotaAntesDeDesmontar();
     }
 
     /// <summary>
@@ -3848,7 +3852,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private void AlCambiarNotaFija()
     {
-        if (!_errorDetalle || !DetalleEsDeLaSeleccion || ContextoEsDelDetalle || NotaFijaEnEdicionDelDetalle) return;
+        if (!HiloRetiradoPorError || !DetalleEsDeLaSeleccion) return;
 
         GuardarNotaAntesDeDesmontar();
         _panelesAMediasAntesDeLaCarga |= HayPanelesAMedias;
@@ -3992,6 +3996,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// su borrador se perdería sin pasar por la confirmación de abandono (revisión Codex r3 de la #2167, MEDIO 1).
     /// </summary>
     private bool NotaFijaEnEdicionDelDetalle => DetalleEsDeLaSeleccion && NotaFijaEnEdicionDeLaConversacion(_detalle!.Id);
+
+    /// <summary>
+    /// Una carga falló y no hay hilo que mostrar con su contexto: se pinta el error con «Reintentar». Con la nota fija en edición el
+    /// hilo se mantiene hasta que termina. La página y lo que conserva la nota interna lo deciden aquí, para que no se contradigan.
+    /// </summary>
+    private bool HiloRetiradoPorError =>
+        _errorDetalle && (!DetalleEsDeLaSeleccion || (!ContextoEsDelDetalle && !NotaFijaEnEdicionDelDetalle));
 
     private bool NotaFijaEnEdicionDeLaConversacion(Guid conversacionId) =>
         _detalle?.Id == conversacionId && _detalleDelInterlocutor?.Id == conversacionId && _notaFija?.EnEdicion == true;

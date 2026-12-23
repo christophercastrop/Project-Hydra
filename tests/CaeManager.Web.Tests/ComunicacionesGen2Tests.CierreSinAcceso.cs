@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
@@ -12,6 +13,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal
 using CaeManager.Application.Comunicaciones.Queries.ObtenerNotasInternasConversacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesEnviadas;
 using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
+using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
@@ -285,6 +287,93 @@ public partial class ComunicacionesGen2Tests
 
         cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
         CampoPrivado<Guid?>(cut, "_conversacionSeleccionadaId").Should().BeNull("control: el enlace se ignora en silencio");
+    }
+
+    /// <summary>La segunda lectura sustituye a la primera carga del enlace, que aún esperaba el contexto: el hilo no llegó a verse.</summary>
+    [Fact]
+    public async Task Un_enlace_que_pierde_el_acceso_durante_su_primera_carga_no_lo_anuncia()
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        var ficha = Retenida();
+        escenario.Interceptar = p => p is ObtenerClientePorIdQuery ? ficha.Task : null;
+        var (cut, _) = Renderizar(escenario, $"comunicaciones?conversacion={conversacion.Id}");
+        cut.WaitForAssertion(() => CampoPrivado<object?>(cut, "_detalle").Should().NotBeNull("control: el detalle llegó y falta el contexto"));
+
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
+        await RecargarElHiloAsync(cut);
+
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
+        CampoPrivado<Guid?>(cut, "_conversacionSeleccionadaId").Should().BeNull();
+    }
+
+    /// <summary>
+    /// Reabierta la misma Conversación, una carga que falla la muestra igualmente porque conserva el contexto anterior. Lo escrito ahí
+    /// cuenta como en cualquier otra apertura.
+    /// </summary>
+    [Fact]
+    public async Task Una_conversacion_reabierta_que_se_muestra_con_el_contexto_anterior_no_se_cierra_en_silencio()
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion) };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(AsuntoPerdido));
+        await InvocarPrivado(cut, "VolverABandejaAsync");
+        escenario.Interceptar = p => p is ObtenerTiposDocumentoQuery ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+        await AbrirPorIdAsync(cut, conversacion);
+        CampoPrivado<bool>(cut, "_errorDetalle").Should().BeTrue("control: la carga falló y el hilo se ve con el contexto anterior");
+        await EscribirNotaAsync(cut, "A medias");
+        escenario.Detalle = _ => DetalleDe(conversacion) with { ClienteId = ClienteEbro.Id, ClienteRazonSocial = ClienteEbro.RazonSocial };
+        escenario.Interceptar = p => p is ObtenerClientePorIdQuery { Id: var deFicha } && deFicha == ClienteEbro.Id
+            ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+        await RecargarElHiloAsync(cut);
+        CampoPrivado<object?>(cut, "_detalle").Should().BeNull("control: la segunda recarga fallida retiró el hilo");
+
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
+        TextoRescatado(cut, "nota").Should().Be("A medias");
+    }
+
+    /// <summary>
+    /// Blazor Server puede avisar de un pintado anterior entre el fin de la edición de la nota fija y el pintado que retira el hilo. Se
+    /// reproduce el orden a mano, sin repintar entre medias: ese aviso no puede borrar la copia de la nota interna.
+    /// </summary>
+    [Fact]
+    public async Task El_aviso_de_un_pintado_anterior_no_borra_la_nota_interna_que_se_acaba_de_conservar()
+    {
+        var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric);
+        var escenario = new Escenario { Detalle = _ => DetalleDe(conversacion), NotaContacto = NotaDeCarmen() };
+        escenario.Conversaciones.Add(conversacion);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+        cut.WaitForAssertion(() => cut.FindAll(".nota-fija").Should().ContainSingle());
+        await Boton(cut, ".nota-fija button", "Editar").ClickAsync(new MouseEventArgs());
+        await EscribirNotaAsync(cut, "A medias");
+        escenario.Detalle = _ => DetalleDe(conversacion) with { ClienteId = ClienteEbro.Id, ClienteRazonSocial = ClienteEbro.RazonSocial };
+        escenario.Interceptar = p => p is ObtenerClientePorIdQuery { Id: var deFicha } && deFicha == ClienteEbro.Id
+            ? Task.FromException<object?>(new InvalidOperationException("boom")) : null;
+        await RecargarElHiloAsync(cut);
+        var notaFija = cut.FindComponent<NotaFijaContacto>().Instance;
+        const BindingFlags privado = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        await cut.InvokeAsync(async () =>
+        {
+            typeof(NotaFijaContacto).GetField("_editando", privado)!.SetValue(notaFija, false);
+            typeof(Bandeja).GetMethod("AlCambiarNotaFija", privado)!.Invoke(cut.Instance, null);
+            CampoPrivado<ComposerNotaInterna>(cut, "_composerNota").Montado.Should().BeTrue("control: el editor aún no se ha retirado");
+            await (Task)typeof(Bandeja).GetMethod("OnAfterRenderAsync", privado)!.Invoke(cut.Instance, [false])!;
+        });
+        cut.Render();
+        cut.FindComponents<ComposerNotaInterna>().Should().BeEmpty("control: el pintado siguiente retira el hilo");
+
+        escenario.Interceptar = null;
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("A medias"));
     }
 
     // ---------------------------------------------------------------- el sitio del aviso
