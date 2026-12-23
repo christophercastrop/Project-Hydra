@@ -1419,7 +1419,7 @@ using (var scope = app.Services.CreateScope())
         Fichas360DemoSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         PilotoOutboundSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         CoberturaPantallasSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
-    AgenteExtensionDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
+        AgenteExtensionDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundVolumenSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
 

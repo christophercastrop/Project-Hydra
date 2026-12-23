@@ -150,7 +150,7 @@ public static class AgenteExtensionDemoSeeder
                 clave = await almacen.GuardarAsync(pdf, "documento.pdf", cancellationToken);
 
             var documento = Documento.DeTrabajador(
-                trabajadora.Id, tipo.Id, emision, vence is { } fecha ? VigenciaDocumento.VenceEl(fecha) : VigenciaDocumento.SinVencimiento, clave);
+                trabajadora.Id, tipo.Id, emision, vence is { } fecha ? VigenciaDocumento.VenceEl(fecha) : VigenciaDocumento.NoCaduca, clave);
             dbContext.Documentos.Add(documento);
             dbContext.AcreditacionesDocumentoPlataforma.Add(new AcreditacionDocumentoPlataforma(documento.Id, canal.Id));
         }
