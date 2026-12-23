@@ -145,6 +145,41 @@ public partial class LoginLocalEnAsignacionDelegadaTests
     }
 
     /// <summary><c>AmbitoSinViaHeredada.Marcar</c> es <c>internal</c> a Application; el test la abre por reflexión.</summary>
+    /// <summary>
+    /// Dentro de la instantánea de <c>LecturaConVisibilidad</c> el rol se lee una vez por contexto: la revocación confirmada
+    /// a mitad no la ve esa lectura (es la misma foto) y sí la siguiente. Cambiar de Tenant o abrir la marca «sin vía heredada»
+    /// se resuelve aparte, así que la memoria no lleva el rol de un contexto a otro.
+    /// </summary>
+    [Fact]
+    public async Task Dentro_de_la_instantanea_el_rol_se_recuerda_por_contexto_y_fuera_se_revalida()
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true);
+        await escenario.AplicarMiddlewareAsync();
+
+        using (AbrirInstantanea())
+        using (AmbitoTenantExplicito.Establecer(escenario.TenantVisitado))
+        {
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae);
+            escenario.Asignaciones.Clear();
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae, "es la misma foto");
+
+            using (MarcarSinViaHeredada())
+                (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("la marca es otro contexto");
+            using (AmbitoTenantExplicito.Establecer(Guid.NewGuid()))
+                (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("otro Tenant es otro contexto");
+            using (AbrirInstantanea())
+                (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("otra instantánea empieza vacía");
+        }
+
+        using (AmbitoTenantExplicito.Establecer(escenario.TenantVisitado))
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("fuera se vuelve a leer la base");
+    }
+
+    private static IDisposable AbrirInstantanea() =>
+        (IDisposable)typeof(RolDentroDeLaInstantanea)
+            .GetMethod("Abrir", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(null, null)!;
+
     private static IDisposable MarcarSinViaHeredada() =>
         (IDisposable)typeof(AmbitoSinViaHeredada)
             .GetMethod("Marcar", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!

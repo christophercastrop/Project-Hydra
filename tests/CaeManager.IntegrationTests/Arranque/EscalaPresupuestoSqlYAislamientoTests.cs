@@ -597,6 +597,8 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         //    la pieza lo descarta al entrar, y las lecturas del alcance se repiten en cada consulta, también en un circuito abierto. Con
         //    una Asignación de Cartera sobre el Tenant entero, la lista relee la cartera, los Clientes empresariales y las Empresas; el
         //    detalle, la cartera y los Clientes empresariales. Las dos añaden Centros y Trabajadores si hay sugerencias que acotar.
+        //    El rol efectivo, dos sentencias en un Tenant beneficiario delegado, se lee una sola vez por instantánea
+        //    (RolDentroDeLaInstantanea), aunque lo pregunten el acceso total, la cartera, el alcance de gestión, el triaje y la nota.
         // La lista ahorra una: el plazo ya no vuelve a leer los mensajes de la página. Volver a decidir la condición de solo Inbound no
         // suma aquí: bajo el ámbito explícito del Tenant medido el papel es Outbound y sale sin leer el Producto Contratado; en un
         // Tenant de origen sería una más. Los techos siguen siendo los de antes de la instantánea: si no llegan, lo dice esta prueba.
@@ -629,10 +631,13 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
     public async Task Cada_query_de_pantalla_cabe_en_su_presupuesto_de_SQL(string query, int maximo, bool conFilas)
     {
         var ficha = fixture.FichaDe(fixture.Piloto, TenantMedido);
-        var (sentencias, resultado) = await fixture.ComoGestorEnAsync(fixture.Piloto, TenantMedido,
-            sp => ContarAsync(sp, s => LecturasDePantalla.DeTenant[query](s, ficha)));
+        var (emitidas, resultado) = await fixture.ComoGestorEnAsync(fixture.Piloto, TenantMedido,
+            sp => ListarAsync(sp, s => LecturasDePantalla.DeTenant[query](s, ficha)));
+        var sentencias = emitidas.Count;
 
         salida.WriteLine($"{query}: {sentencias} sentencias (presupuesto {maximo})");
+        if (sentencias > maximo)
+            salida.WriteLine(string.Join(Environment.NewLine, emitidas.Select((sentencia, i) => $"  {i + 1,2}. {sentencia}")));
         LecturasDePantalla.TraeFilas(query, resultado).Should().Be(conFilas,
             conFilas ? $"«{query}» se mide con la pantalla llena, no con el camino vacío" : $"«{query}» está marcada como medida sobre un resultado vacío");
         sentencias.Should().BeLessThanOrEqualTo(maximo, $"«{query}» tenía un presupuesto de {maximo} sentencias SQL y ha emitido {sentencias}");
@@ -1153,13 +1158,20 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
 
     private static async Task<(int Sentencias, object? Resultado)> ContarAsync(IServiceProvider sp, Func<ISender, Task<object?>> lectura)
     {
+        var (emitidas, resultado) = await ListarAsync(sp, lectura);
+        return (emitidas.Count, resultado);
+    }
+
+    private static async Task<(IReadOnlyList<string> Emitidas, object? Resultado)> ListarAsync(
+        IServiceProvider sp, Func<ISender, Task<object?>> lectura)
+    {
         var sender = sp.GetRequiredService<ISender>();
         var contexto = sp.GetRequiredService<CaeManagerDbContext>();
         await lectura(sender); // Calentamiento: compilación de EF y memorias del ámbito, como en una sesión abierta.
         contexto.ChangeTracker.Clear();
-        var (resultado, sentencias) = await ArnesPilotoOutbound.Contador.ContarAsync(() => lectura(sender));
+        var (resultado, emitidas) = await ArnesPilotoOutbound.Contador.ListarAsync(() => lectura(sender));
         contexto.ChangeTracker.Clear();
-        return (sentencias, resultado);
+        return (emitidas, resultado);
     }
 
     /// <summary>

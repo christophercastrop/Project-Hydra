@@ -14,7 +14,8 @@ namespace CaeManager.Application.Comunicaciones;
 /// <list type="number">
 /// <item>descarta lo memoizado del ámbito que interviene en la autorización: el alcance (<see cref="IInvalidadorAlcance"/>)
 /// y cada <see cref="IMemoPorContexto"/> que no sea <see cref="IMemoDePresentacion"/>. Lo memoizado antes de abrir la
-/// instantánea es de otro momento;</item>
+/// instantánea es de otro momento. Y abre, vacío, el marco en el que el rol efectivo se resuelve una sola vez
+/// (<see cref="RolDentroDeLaInstantanea"/>); al salir se cierra con lo que tenga;</item>
 /// <item>con una Sesión Privilegiada seleccionada, la revalida contra la base. Si no resuelve (cerrada, vencida o con la
 /// concesión revocada) no lee nada y devuelve el valor sin acceso. Sin selección no pregunta;</item>
 /// <item>vuelve a decidir la condición de solo Inbound del Tenant activo (<see cref="AmbitoComunicacionesSoloInbound"/>) y la
@@ -57,6 +58,7 @@ public sealed class LecturaConVisibilidad(
         comunicaciones.EnInstantaneaDeLecturaEstrictaAsync(async dentro =>
         {
             DescartarMemorias();
+            using var rol = RolDentroDeLaInstantanea.Abrir();
             try
             {
                 if (coordenadaSesion.HaySeleccionada && await sesionPrivilegiada.RevalidarAsync(dentro) is null)
