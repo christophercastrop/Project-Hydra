@@ -26,11 +26,13 @@ public class AlertaCriticaServiceTests
     private readonly NotificacionUsuarioRepositorioFalso _avisos = new();
     private readonly Opciones _opciones = new();
     private readonly Opinion _opinion = new();
+    private readonly QueVen _queVen = new();
 
     private bool _nivel0 = true;
+    private bool _fallaElDirectorioDeCoordinadores;
 
     private AlertaCriticaService Crear(ILogger<AlertaCriticaService>? registro = null) =>
-        new(_repositorio, _avisos, new Directorio(_direccion, _coordinador), new Tenant(_tenant),
+        new(_repositorio, _avisos, new Directorio(_direccion, _coordinador, () => _fallaElDirectorioDeCoordinadores), _queVen, new Tenant(_tenant),
             _opciones, _opinion, new Instruccion(_nivel0), registro ?? NullLogger<AlertaCriticaService>.Instance);
 
     [Fact]
@@ -42,6 +44,70 @@ public class AlertaCriticaServiceTests
         _opinion.Llamadas.Should().Be(0);
         _repositorio.Alertas.Should().ContainSingle().Which.ConfianzaIa.Should().BeNull();
         _avisos.Notificaciones.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Coordinador_CAE_solo_recibe_el_aviso_si_ve_la_conversacion_y_la_Direccion_CAE_siempre(bool confirmada)
+    {
+        var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow);
+        await Crear().ProcesarAsync(mensaje, default);
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion, _coordinador], "control: la ve");
+        _queVen.Preguntadas.Should().Equal([mensaje.ConversacionId]);
+
+        _avisos.Notificaciones.Clear();
+        _queVen.FueraDeCartera.Add(_coordinador);
+        await Crear().AvisarAsync(_repositorio.Alertas.Single(), confirmada, default);
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion]);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_calculo_del_alcance_no_se_avisa_al_Coordinador_CAE_pero_si_a_la_Direccion_CAE()
+    {
+        _queVen.Lanza = true;
+        var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow);
+        await Crear().ProcesarAsync(mensaje, default);
+        _repositorio.Alertas.Should().ContainSingle();
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion]);
+    }
+
+    /// <summary>Lo que falla es el alcance de los Coordinadores CAE: la decisión de quien confirma no se puede perder con él.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Confirmar_se_guarda_y_avisa_a_la_Direccion_CAE_aunque_falle_la_busqueda_de_Coordinadores_CAE(bool fallaElDirectorio)
+    {
+        var conversacion = new Conversacion("Requerimiento");
+        _conversaciones.ListaConversaciones.Add(conversacion);
+        _guardadas.Agregar(conversacion);
+        await Crear().ProcesarAsync(conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow), default);
+        var alerta = _repositorio.Alertas.Single();
+        _avisos.Notificaciones.Clear();
+        (_queVen.Lanza, _fallaElDirectorioDeCoordinadores) = (!fallaElDirectorio, fallaElDirectorio);
+        var registro = new RegistroQueCapturaTodo<AlertaCriticaService>();
+        var guardadosAntes = _unidad.VecesGuardado;
+
+        (await Resolver(_direccion, registro).Handle(new(conversacion.Id, alerta.Id, true), default)).EsExitoso.Should().BeTrue();
+
+        alerta.Estado.Should().Be(EstadoAlertaCritica.ConfirmadaYDerivada);
+        _unidad.VecesGuardado.Should().Be(guardadosAntes + 1);
+        _avisos.Notificaciones.Select(n => n.UsuarioDestinatarioId).Should().Equal([_direccion]);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"AlertaId={alerta.Id}").And.Contain("Diagnostico=InvalidOperationException");
+    }
+
+    [Fact]
+    public async Task Una_cancelacion_mientras_se_busca_a_los_Coordinadores_CAE_se_propaga()
+    {
+        var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow);
+        await Crear().ProcesarAsync(mensaje, default);
+        using var cancelado = new CancellationTokenSource();
+        await cancelado.CancelAsync();
+        _queVen.Lanza = true;
+        await Crear().Invoking(s => s.AvisarAsync(_repositorio.Alertas.Single(), true, cancelado.Token)).Should().ThrowAsync<Exception>();
     }
 
     [Fact]
@@ -182,8 +248,8 @@ public class AlertaCriticaServiceTests
     private AccesoAlertaCritica Acceso(Guid persona) => new(new CurrentUserServiceFalso(persona, "DireccionCae", _tenant), new Sesion(),
         new Tenant(_tenant), _conversaciones, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso());
 
-    private ResolverAlertaCriticaCommandHandler Resolver(Guid persona) =>
-        new(_repositorio, Acceso(persona), Crear(), _incidencias, new AlcanceDatosServiceFalso(), _guardadas, _unidad, _descarte);
+    private ResolverAlertaCriticaCommandHandler Resolver(Guid persona, ILogger<AlertaCriticaService>? registro = null) =>
+        new(_repositorio, Acceso(persona), Crear(registro), _incidencias, new AlcanceDatosServiceFalso(), _guardadas, _unidad, _descarte);
 
     private DeshacerDerivacionAlertaCriticaCommandHandler Deshacer(Guid persona) =>
         new(_repositorio, Acceso(persona), _incidencias, new AlcanceDatosServiceFalso(), _avisos, _guardadas, _unidad, _descarte);
@@ -291,6 +357,18 @@ public class AlertaCriticaServiceTests
                 .ThenByDescending(a => a.DetectadaEnUtc).FirstOrDefault());
         public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken ct) => Task.FromResult(Alertas.FirstOrDefault(a => a.Id == id));
     }
+    private sealed class QueVen : ICoordinadoresQueVenConversacion
+    {
+        public HashSet<Guid> FueraDeCartera { get; } = [];
+        public List<Guid> Preguntadas { get; } = [];
+        public bool Lanza { get; set; }
+        public Task<IReadOnlyList<Guid>> FiltrarAsync(Guid conversacionId, IReadOnlyCollection<Guid> coordinadores, CancellationToken ct)
+        {
+            if (Lanza) throw new InvalidOperationException(CorreoPersonal);
+            Preguntadas.Add(conversacionId);
+            return Task.FromResult<IReadOnlyList<Guid>>(coordinadores.Where(c => !FueraDeCartera.Contains(c)).ToList());
+        }
+    }
     private sealed class Tenant(Guid id) : ITenantActual { public Guid? TenantId => id; }
     private sealed class Opinion : ISegundaOpinionCriticaIa
     {
@@ -315,7 +393,7 @@ public class AlertaCriticaServiceTests
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken ct = default) => Task.FromResult<SesionPrivilegiadaActiva?>(
             activa ? new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.Impersonacion, null) : null);
     }
-    private sealed class Directorio(Guid direccion, Guid coordinador) : IDirectorioUsuariosService
+    private sealed class Directorio(Guid direccion, Guid coordinador, Func<bool> fallanLosCoordinadores) : IDirectorioUsuariosService
     {
         public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Guid?>(null);
         public Task<bool> EsVisibleEnTenantActualAsync(Guid id, CancellationToken ct = default) => Task.FromResult(true);
@@ -324,7 +402,7 @@ public class AlertaCriticaServiceTests
         public Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(Guid tenant, string rol, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Guid>>(rol switch
         {
             "DireccionCae" => [direccion],
-            "CoordinadorCae" => [coordinador],
+            "CoordinadorCae" => fallanLosCoordinadores() ? throw new InvalidOperationException(CorreoPersonal) : [coordinador],
             _ => throw new InvalidOperationException("No se debe avisar a otros perfiles.")
         });
     }

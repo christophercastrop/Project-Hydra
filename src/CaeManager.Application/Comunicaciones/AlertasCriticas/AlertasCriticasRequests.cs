@@ -116,7 +116,8 @@ public sealed class ResolverAlertaCriticaCommandHandler(
 /// <summary>
 /// Solo quien confirmó y derivó, y solo con la Incidencia que registró. Si entre tanto llegó otra alerta Pendiente a la misma
 /// conversación, no se deshace nada: devolver esta a Pendiente rompería «una Pendiente por conversación», y eliminar solo la
-/// Incidencia dejaría una alerta «derivada» sin Incidencia. La Pendiente nueva ya avisó a la Dirección CAE y a los Coordinadores CAE.
+/// Incidencia dejaría una alerta «derivada» sin Incidencia. La Pendiente nueva ya avisó a la Dirección CAE y a los
+/// Coordinadores CAE que ven la conversación.
 /// </summary>
 public sealed class DeshacerDerivacionAlertaCriticaCommandHandler(
     IAlertaCriticaRepository repositorio, AccesoAlertaCritica acceso, IIncidenciaRepository incidencias,

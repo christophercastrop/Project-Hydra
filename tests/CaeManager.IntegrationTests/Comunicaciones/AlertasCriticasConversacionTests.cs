@@ -1,9 +1,11 @@
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.AlertasCriticas;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -84,6 +86,9 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
         (await lectura.Mensajes.CountAsync()).Should().Be(1);
     }
 
+    private static CoordinadoresQueVenConversacion QueVen(CaeManagerDbContext db, ITenantActual tenant) =>
+        new(db, tenant, new TenantSoloInboundService(db, TimeProvider.System), NullLogger<CoordinadoresQueVenConversacion>.Instance);
+
     [Fact]
     public async Task Tras_descartar_un_caso_critico_nuevo_del_mismo_hilo_vuelve_a_alertar_y_la_base_solo_admite_una_Pendiente()
     {
@@ -94,7 +99,7 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
         {
             var tenant = new TenantActualAmbiental { TenantId = _tenantA };
             var servicio = new AlertaCriticaService(new AlertaCriticaRepository(db, tenant), new NotificacionUsuarioRepository(db),
-                new Directorio(), tenant, new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
+                new Directorio(), QueVen(db, tenant), tenant, new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
             // La Descartada queda rastreada en Local, como en una ingesta que ya la leyó: tampoco ahí cuenta para deduplicar.
             (await db.AlertasCriticasConversacion.SingleAsync()).Estado.Should().Be(EstadoAlertaCritica.Descartada);
             foreach (var texto in new[] { "Nos notifican una sanción", "Requerimiento oficial de la Inspección de Trabajo" })
@@ -189,7 +194,7 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
         var directorio = new Directorio();
         var acceso = new AccesoAlertaCritica(new CurrentUserServiceFalso(_persona, rol, tenantId), new Sesion(), tenant,
             db, alcance ?? new AlcanceDatosServiceFalso(), directorio);
-        var avisos = new AlertaCriticaService(repositorio, new NotificacionUsuarioRepository(db), directorio, tenant,
+        var avisos = new AlertaCriticaService(repositorio, new NotificacionUsuarioRepository(db), directorio, QueVen(db, tenant), tenant,
             new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
         return new(repositorio, acceso, avisos, new IncidenciaRepository(db), alcance ?? new AlcanceDatosServiceFalso(),
             new ConversacionRepository(db), db, db);
