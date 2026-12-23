@@ -2663,7 +2663,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     private void AvisarDeConversacionCambiadaAlAsignar() =>
-        ToastService.Mostrar("La conversación ha cambiado. Revísala antes de asignar el Cliente empresarial.", TonoToast.Advertencia);
+        ToastService.Mostrar(ErroresTextos["AvisoConversacionCambiadaAlAsignar"].Value, TonoToast.Advertencia);
 
     private async Task AsignarClienteTriageAsync()
     {

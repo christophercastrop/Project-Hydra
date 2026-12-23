@@ -16,9 +16,9 @@ namespace CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversac
 /// Asignarlo enseña todos los mensajes del hilo a quien lo tiene en su Asignación de Cartera, así que la decisión vale para
 /// los que se vieron: <paramref name="VersionVista"/> es la <c>Version</c> del detalle que mostraba la pantalla y, si la
 /// conversación cambió después, se rechaza con el conflicto de concurrencia. No es autoridad: el acceso a la conversación y
-/// al Cliente empresarial se comprueba igual, y antes. Por eso el conflicto solo lo ve quien conserva el acceso: si el cambio
-/// llevó la conversación fuera de su Asignación de Cartera, la respuesta es que no se encuentra. Quien asigne sin una pantalla
-/// delante tiene que decir también sobre qué versión decide: no hay valor que se salte la comparación.
+/// al Cliente empresarial se comprueba igual, y antes: quien ya no tiene acceso al comprobarlo recibe que no se encuentra. Si lo
+/// pierde entre esa comprobación y el guardado puede recibir el conflicto, que no lleva datos de la conversación. Quien asigne
+/// sin una pantalla delante tiene que decir también sobre qué versión decide: no hay valor que se salte la comparación.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record AsignarClienteConversacionCommand(Guid ConversacionId, Guid ClienteId, Guid VersionVista) : ICommand;
