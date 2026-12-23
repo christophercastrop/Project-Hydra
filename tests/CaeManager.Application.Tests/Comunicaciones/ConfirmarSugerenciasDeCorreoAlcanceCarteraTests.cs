@@ -98,7 +98,7 @@ public class ConfirmarSugerenciasDeCorreoAlcanceCarteraTests
             new EvaluadorQueNoSella(), new CurrentUserServiceFalso(Guid.NewGuid()), new PublisherFalso(), new UnitOfWorkFalso(),
             NullLogger<CrearVisitaCommandHandler>.Instance,
             alcance ?? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], centroIdsVisibles: [centro.Id]),
-            actor);
+            _guardadas, new DescarteCambiosPendientesFalso(), actor);
 
         return new EscenarioVisita
         {

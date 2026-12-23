@@ -112,6 +112,15 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
         Task.FromResult(Conversaciones.Any(c => c.Id == conversacion.Id && c.ClienteId == conversacion.ClienteId
             && c.EmpresaId == conversacion.EmpresaId && c.Estado != EstadoConversacion.Cerrada));
 
+    /// <summary>Conversaciones que se pidió bloquear y renovar por su Id, sin mirar el titular.</summary>
+    public List<Guid> Bloqueadas { get; } = [];
+
+    public Task<bool> BloquearYRenovarVersionAsync(Guid conversacionId, CancellationToken cancellationToken = default)
+    {
+        Bloqueadas.Add(conversacionId);
+        return Task.FromResult(Conversaciones.Any(c => c.Id == conversacionId));
+    }
+
     /// <summary>Fechas a las que se pidió adelantar la del último mensaje.</summary>
     public List<DateTime> FechasAdelantadas { get; } = [];
 

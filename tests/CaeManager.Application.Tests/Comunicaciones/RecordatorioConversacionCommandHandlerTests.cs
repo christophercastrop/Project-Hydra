@@ -49,7 +49,7 @@ public class RecordatorioConversacionCommandHandlerTests
             _conversaciones, new ComunicacionesQueryContextFalso(), new ConexionIntegracionRepositorioFalso(), alcance ?? new AlcanceDatosServiceFalso(), graphClient,
             new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), graphClient), new FileStorageServiceFalso(),
             Options.Create(new ComunicacionesRemitenteOptions { PermitirRemitenteSimulado = permitirRemitenteSimulado }),
-            _unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso());
+            _unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso(), MemoriasDePrueba.Crear(), new ActorAuditoriaFijoFalso(), new TenantActualFijoFalso(), new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa());
         return new AprobarRecordatorioConversacionCommandHandler(
             _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, alcance ?? new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte);
     }

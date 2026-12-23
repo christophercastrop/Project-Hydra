@@ -81,7 +81,8 @@ public class ResponderConversacionCommandHandler(
     IDescarteCambiosPendientes descarteCambios,
     MemoriasDeAutorizacion memorias,
     IActorAuditoria actorAuditoria,
-    ITenantActual tenantActual)
+    ITenantActual tenantActual,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<ResponderConversacionCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionCommand request, CancellationToken cancellationToken)
@@ -163,7 +164,7 @@ public class ResponderConversacionCommandHandler(
             OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
             adjuntos.AdjuntarA(mensaje);
             return Task.CompletedTask;
-        });
+        }, transaccion);
         await adjuntos.TrasRegistrarAsync(resultado);
     }
 

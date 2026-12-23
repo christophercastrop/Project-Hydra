@@ -130,20 +130,38 @@ public class IngestaWebhookWhatsAppHostedService(
 
         var huboActividad = false;
         var procesadosEnEsteTick = 0;
+        Guid? eventoQueChoco = null;
+        var ingestasDelEvento = 0;
+        var intentosAlReclamar = 0;
 
         try
         {
-            while (!stoppingToken.IsCancellationRequested && procesadosEnEsteTick < LoteMaximoPorTenant)
+            while (eventoQueChoco is not null
+                || (!stoppingToken.IsCancellationRequested && procesadosEnEsteTick < LoteMaximoPorTenant))
             {
                 using var ambito = ambitoFactory.CreateScope();
                 using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
                 var eventoRepositorio = ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>();
-                var evento = await eventoRepositorio.ReclamarSiguientePendienteAsync(ProveedorIntegracion.WhatsApp, stoppingToken);
-                if (evento is null) break;
+                EventoWebhook? evento;
+                if (eventoQueChoco is { } eventoId)
+                {
+                    eventoQueChoco = null;
+                    // CancellationToken.None: ver IngestaWebhookHostedService.
+                    evento = await eventoRepositorio.RenovarReclamoAsync(eventoId, intentosAlReclamar, CancellationToken.None);
+                    if (evento is null) continue; // este reclamo ya no vale: otro lo resolvió o lo recuperó.
+                    ingestasDelEvento++;
+                }
+                else
+                {
+                    evento = await eventoRepositorio.ReclamarSiguientePendienteAsync(ProveedorIntegracion.WhatsApp, stoppingToken);
+                    if (evento is null) break;
 
-                procesadosEnEsteTick++;
-                huboActividad = true;
+                    ingestasDelEvento = 1;
+                    intentosAlReclamar = evento.Intentos; // antes de ProcesarAsync, que puede sumar uno.
+                    procesadosEnEsteTick++;
+                    huboActividad = true;
+                }
 
                 var ingesta = ambito.ServiceProvider.GetRequiredService<IngestaWebhookWhatsAppService>();
                 IReadOnlyList<MensajeWhatsAppRecibidoEvent> avisos;
@@ -169,7 +187,20 @@ public class IngestaWebhookWhatsAppHostedService(
                     // El guardado previo a la respuesta automática pudo confirmar adjuntos.
                     await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(
                         evento, ingesta.ArchivosGuardados, ex, ambitoFactory, logger);
-                    throw;
+
+                    // Un choque de versión se repite enseguida, como en IngestaWebhookHostedService, con dos salvedades. Si en
+                    // esta ingesta se intentó la respuesta automática de triaje, ya no es solo un guardado deshecho: repetirla
+                    // podría enviar otra si la conversación recién creada se cerró entre medias. Y si la ingesta no se
+                    // completó, la compensación de arriba conserva sus archivos: cada repetición dejaría otros.
+                    if (ex is not DbUpdateConcurrencyException || ingesta.RespuestaAutomaticaIntentada
+                        || evento.Estado != EstadoEventoWebhook.Completado
+                        || ingestasDelEvento >= IngestaWebhookHostedService.MaximoIngestasPorChoque)
+                        throw;
+                    logger.LogWarning(
+                        "El guardado del evento de webhook de WhatsApp {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
+                        evento.Id, ingestasDelEvento, IngestaWebhookHostedService.MaximoIngestasPorChoque);
+                    eventoQueChoco = evento.Id;
+                    continue;
                 }
 
                 // Tras el commit: los suscriptores (tiempo real de la UI) ya
@@ -228,18 +259,16 @@ public class IngestaWebhookWhatsAppHostedService(
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
 
         var repositorio = ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>();
-        var estancados = await repositorio.ObtenerEstancadosAsync(ProveedorIntegracion.WhatsApp, UmbralEstancado, stoppingToken);
-        if (estancados.Count == 0) return;
-
-        var ahora = DateTime.UtcNow;
-        foreach (var evento in estancados)
+        var candidatos = await repositorio.ObtenerIdsEstancadosAsync(ProveedorIntegracion.WhatsApp, UmbralEstancado, stoppingToken);
+        foreach (var eventoId in candidatos)
         {
+            // La lista se leyó sin bloqueo: si otro proceso renovó el reclamo entre medias, no se recupera.
+            var recuperado = await repositorio.RecuperarEstancadoAsync(eventoId, UmbralEstancado, cancellationToken: stoppingToken);
+            if (recuperado is null) continue;
+
             logger.LogWarning(
                 "Evento de webhook de WhatsApp {EventoId} (tenant {TenantId}) llevaba más de {Umbral} en \"Procesando\" — se recupera.",
-                evento.Id, tenantId, UmbralEstancado);
-            evento.RecuperarSiEstancado(UmbralEstancado, ahora);
+                eventoId, tenantId, UmbralEstancado);
         }
-
-        await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
     }
 }

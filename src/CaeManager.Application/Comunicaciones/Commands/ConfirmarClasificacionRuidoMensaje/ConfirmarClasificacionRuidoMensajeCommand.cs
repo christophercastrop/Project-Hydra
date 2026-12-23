@@ -38,7 +38,7 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
         // Verificación de Id ajeno (mismo hallazgo que PR #190,
         // AlcanceDeConversacionesYBuzonesTests lo mecaniza): el Mensaje pertenece a una
         // Conversacion que puede estar atada al buzón personal de otro gestor —
-        // CargarActualAsync cubre cartera de Cliente y buzón personal a la vez, con lo guardado en la base.
+        // CargarActualDelMensajeAsync cubre cartera de Cliente y buzón personal a la vez, con lo guardado en la base.
         var conversacionDelMensaje = await comunicacionesContext.Mensajes
             .Where(m => m.Id == request.MensajeId)
             .Select(m => new { m.ConversacionId })
@@ -48,8 +48,8 @@ public class ConfirmarClasificacionRuidoMensajeCommandHandler(
             return Result.Fallo(Error.Crear(
                 "ClasificacionRuidoMensaje.NoEncontrada", "No encontramos ninguna clasificación de ruido para este mensaje."));
 
-        var carga = await alcanceDatos.CargarActualAsync(
-            conversaciones, conversacionDelMensaje.ConversacionId,
+        var carga = await alcanceDatos.CargarActualDelMensajeAsync(
+            conversaciones, conversacionDelMensaje.ConversacionId, request.MensajeId,
             Error.Crear("ClasificacionRuidoMensaje.NoEncontrada", "No encontramos ninguna clasificación de ruido para este mensaje."),
             cancellationToken);
         if (carga.EsFallido)

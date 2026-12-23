@@ -4,8 +4,8 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// El acuse no se deshace: si saliera antes de confirmar la ingesta, un guardado fallido devolvería el evento a la cola y el
-/// reintento lo repetiría. Y fuera del ámbito del evento no tendría el Tenant del buzón. Solo se puede medir sobre el texto
-/// de <c>IngestaWebhookHostedService</c>, que abre esos ámbitos y no tiene costura para sustituirlos en una prueba.
+/// reintento lo repetiría. Y fuera del ámbito del evento no tendría el Tenant del buzón. Se mide sobre el texto de
+/// <c>IngestaWebhookHostedService</c>, que abre esos ámbitos; <c>IngestaRepetidaTrasUnChoqueTests</c> lo ejecuta con un choque.
 /// </summary>
 public class AcuseBuzonSaleTrasConfirmarLaIngestaTests
 {

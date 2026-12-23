@@ -32,8 +32,9 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         "AcreditacionesDocumentoPlataforma", "RegistrosAuditoria", "NotasInternasConversacion", "ConexionesIntegracion",
         "CredencialesIntegracion", "LineasWhatsApp", "MiembrosPoolLinea",
         "MacrosRespuesta", "Visitas", "Empresas", "Centros", "Trabajadores", "ClasificacionesRuidoMensaje",
-        "ClasificacionesRuidoDetalleGestion", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
-        "Asignaciones", "Gestiones"
+        "ClasificacionesRuidoDetalleGestion", "SugerenciasVisitaCorreo", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
+        "Asignaciones", "Gestiones", "AlertasCriticasConversacion", "Incidencias", "NotificacionesUsuario",
+        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.
@@ -108,10 +109,13 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         return circuito;
     }
 
-    protected async Task ReasignarDesdeOtroCircuitoAsync(Guid clienteEmpresarialId)
+    protected Task ReasignarDesdeOtroCircuitoAsync(Guid clienteEmpresarialId) =>
+        ReasignarDesdeOtroCircuitoAsync(_conversacionId, clienteEmpresarialId);
+
+    protected async Task ReasignarDesdeOtroCircuitoAsync(Guid conversacionId, Guid clienteEmpresarialId)
     {
         await using var otro = CrearContexto(_tenant);
-        (await otro.Conversaciones.SingleAsync(c => c.Id == _conversacionId)).AsignarCliente(clienteEmpresarialId);
+        (await otro.Conversaciones.SingleAsync(c => c.Id == conversacionId)).AsignarCliente(clienteEmpresarialId);
         await otro.SaveChangesAsync();
     }
 
@@ -140,6 +144,17 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(command.CommandText == "SET TRANSACTION READ ONLY" ? InterceptionResult<int>.SuppressWithResult(0) : result);
+    }
+
+    /// <summary>Algo que pasa con cada guardado del circuito ya en marcha: después de leer y antes de escribir.</summary>
+    protected sealed class AlGuardar(Func<Task> aviso) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await aviso();
+            return result;
+        }
     }
 
     private sealed class SinMemoria : IInvalidadorAlcance

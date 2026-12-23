@@ -307,8 +307,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         public Mensaje HiloConEmpresaYMensaje()
         {
             var conversacion = new Conversacion("Documentación pendiente", empresaId: _empresa);
-            var mensaje = new Mensaje(
-                conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "contratista@ejemplo.test",
+            var mensaje = conversacion.AgregarMensaje(
+                DireccionMensaje.Entrante, CanalConversacion.Correo, "contratista@ejemplo.test",
                 "<p>Os enviamos lo que falta.</p>", new DateTime(2026, 11, 18, 9, 0, 0, DateTimeKind.Utc));
             Comunicaciones.ListaConversaciones.Add(conversacion);
             Comunicaciones.ListaMensajes.Add(mensaje);

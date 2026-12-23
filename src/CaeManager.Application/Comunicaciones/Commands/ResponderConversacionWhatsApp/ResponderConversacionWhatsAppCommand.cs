@@ -64,7 +64,8 @@ public class ResponderConversacionWhatsAppCommandHandler(
     IDescarteCambiosPendientes descarteCambios,
     MemoriasDeAutorizacion memorias,
     IActorAuditoria actorAuditoria,
-    ITenantActual tenantActual)
+    ITenantActual tenantActual,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<ResponderConversacionWhatsAppCommand, Result>
 {
     public async Task<Result> Handle(ResponderConversacionWhatsAppCommand request, CancellationToken cancellationToken)
@@ -126,7 +127,7 @@ public class ResponderConversacionWhatsAppCommandHandler(
                 mensaje.ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
                 OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
                 return Task.CompletedTask;
-            });
+            }, transaccion);
 
         return Result.Exito();
     }

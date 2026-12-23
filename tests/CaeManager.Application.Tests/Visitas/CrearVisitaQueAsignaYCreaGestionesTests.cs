@@ -72,6 +72,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteDeMiCartera], centroIdsVisibles: [_centro.Id]);
 
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
+    private readonly ConversacionRepositorioFalso _guardadas = new();
     private readonly SugerenciaVisitaCorreoRepositorioFalso _sugerencias = new();
     private readonly List<DestinoPaqueteVisita> _destinosDelPaquete = [];
     private readonly PublisherFalso _publicador = new();
@@ -106,7 +107,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
             fallarDespuesDeGuardar ? new RegistroM9Visitas.EvaluadorQueFalla() : new EvaluadorQueNoSella(),
             new CurrentUserServiceFalso(Guid.NewGuid()),
             fallarDespuesDeGuardar ? new PublicadorQueFalla() : _publicador, _unitOfWork,
-            registro ?? NullLogger<CrearVisitaCommandHandler>.Instance, alcance, actorAuditoria: null,
+            registro ?? NullLogger<CrearVisitaCommandHandler>.Instance, alcance, _guardadas, new DescarteCambiosPendientesFalso(), actorAuditoria: null,
             altaConAsignaciones: sinServicioDeAlta ? null : alta);
     }
 
@@ -521,6 +522,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         var conversacion = new Conversacion("Pide visita el lunes", clienteId: _clienteDeMiCartera);
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
         _comunicaciones.ListaConversaciones.Add(conversacion);
+        _guardadas.Agregar(conversacion);
         _comunicaciones.ListaMensajes.Add(mensaje);
         var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, _centro.Id, Inicio, Fin, "Pide visita", 90, 90, 90);
         _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);

@@ -54,8 +54,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private const string VincularOrigen = "Vincular, cambia el origen";
     private const string VincularDestino = "Vincular, cambia el destino";
     private const string CorregirElContacto = "Asignar el Cliente empresarial que ya tenía, con el teléfono apuntado a otro";
-    private const string VincularCerradaOrigen = "Vincular sin que cambie ninguna fila, cambia el origen";
-    private const string VincularCerradaDestino = "Vincular sin que cambie ninguna fila, cambia el destino";
+    private const string VincularCerradaOrigen = "Vincular mensajes antiguos de un origen Cerrado, cambia el origen";
+    private const string VincularCerradaDestino = "Vincular mensajes antiguos de un origen Cerrado, cambia el destino";
     private const string Telefono = "+34600000000";
 
     /// <summary>Lo que registra <c>AddApplication</c>, con solo los behaviors que se prueban: los demás piden servicios de otros módulos.</summary>
@@ -180,8 +180,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     }
 
     /// <summary>
-    /// El origen ya estaba Cerrado, así que la primera vinculación solo le quita los mensajes. Quien lo tenía cargado con
-    /// ellos no puede llevárselos después a otro hilo.
+    /// El origen ya estaba Cerrado, así que la primera vinculación solo le quita los mensajes y le renueva la versión. Quien lo
+    /// tenía cargado con ellos no puede llevárselos después a otro hilo: choca y, al repetir, se le dice que ya se vinculó.
     /// </summary>
     [Fact]
     public async Task Un_origen_Cerrado_que_otro_circuito_ya_vinculo_no_se_vincula_con_la_copia_antigua()
@@ -202,16 +202,19 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == _conversacionId)).Should().Be(2, "el suyo y el del origen");
         var antes = await FotoAsync();
 
-        var resultado = await EnviarAsync(new VincularConversacionCommand(_whatsAppId, otroDestino.Id), segundo, CarteraDeDos);
+        await DebeSerConflictoAsync(
+            segundo, await EnviarAsync(new VincularConversacionCommand(_whatsAppId, otroDestino.Id), segundo, CarteraDeDos), antes);
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        var repetido = await EnviarAsync(new VincularConversacionCommand(_whatsAppId, otroDestino.Id), segundo, CarteraDeDos);
+
+        repetido.EsFallido.Should().BeTrue();
+        repetido.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
         await DebeQuedarSinEscribirAsync(segundo, antes);
     }
 
     /// <summary>
-    /// Igual, pero el otro circuito termina cuando este ya había leído el origen con sus mensajes: su versión no cambia, así
-    /// que lo decide la lectura que sigue al bloqueo.
+    /// Igual, pero el otro circuito termina cuando este ya había leído el origen con sus mensajes: lo frena la versión al
+    /// bloquear la fila.
     /// </summary>
     [Fact]
     public async Task Un_origen_Cerrado_que_otro_circuito_vincula_tras_leerlo_no_se_lleva_los_mensajes_a_otro_hilo()
@@ -238,8 +241,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         var resultado = await EjecutarAsync(VincularCerradaOrigen, circuito, CarteraDeDos);
 
         antes.Should().NotBeNull("control: el otro circuito vincula después de que este lea el origen");
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
+        await DebeSerConflictoAsync(circuito, resultado, antes!);
+        (await EjecutarAsync(VincularCerradaOrigen, circuito, CarteraDeDos)).Error.Codigo.Should().Be("Conversacion.OrigenYaVinculado");
         await DebeQuedarSinEscribirAsync(circuito, antes!);
         await using var comprobacion = CrearContexto(_tenant);
         (await comprobacion.Mensajes.CountAsync(m => m.ConversacionId == otroDestino.Id)).Should().Be(1);
@@ -352,7 +355,8 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
     /// <summary>
     /// Otra persona responde: el proveedor ya aceptó el mensaje y falta registrarlo. Un Command que entre medias no cambia la
-    /// fila de la conversación, porque escribe en otra tabla, no puede hacer que ese registro choque.
+    /// fila de la conversación, porque escribe en otra tabla, no puede hacer que ese registro choque. Vincular no está aquí:
+    /// se lleva los mensajes, renueva las dos versiones y el registro se repite.
     /// </summary>
     [Theory]
     [InlineData(Descartar)]
@@ -360,8 +364,6 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     [InlineData(Nota)]
     [InlineData(AsignarElMismoCliente)]
     [InlineData(CorregirElContacto)]
-    [InlineData(VincularCerradaOrigen)]
-    [InlineData(VincularCerradaDestino)]
     public async Task Un_Command_que_no_cambia_la_conversacion_no_impide_registrar_una_respuesta_que_ya_salio(string comando)
     {
         await using var circuito = await AbrirAsync(comando);
@@ -385,7 +387,6 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     [InlineData(Descartar)]
     [InlineData(Nota)]
     [InlineData(CorregirElContacto)]
-    [InlineData(VincularCerradaOrigen)]
     public async Task Comparar_la_version_no_deja_una_modificacion_de_la_conversacion_en_la_auditoria(string comando)
     {
         await using var circuito = await AbrirAsync(comando, new AuditoriaInterceptor(Doble.De<IActorAuditoria>(ActorAuditoria.SinResolver)));
@@ -488,11 +489,11 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     }
 
     /// <summary>
-    /// El origen recibió antes mensajes antiguos de otra conversación, que no renuevan su versión. El circuito que tenía
-    /// cargadas las dos como estaban se los lleva también al vincularlo.
+    /// El origen recibió antes mensajes antiguos de otra conversación. El circuito que lo tenía cargado sin ellos decidió
+    /// vincularlo sin haberlos visto: choca sin escribir nada y, al repetir, los traslada todos.
     /// </summary>
     [Fact]
-    public async Task Vincular_un_origen_que_recibio_mensajes_antiguos_en_otro_circuito_los_traslada_todos()
+    public async Task Vincular_un_origen_que_recibio_mensajes_antiguos_en_otro_circuito_choca_y_al_repetir_los_traslada_todos()
     {
         await using var circuito = await AbrirAsync(VincularOrigen);
         var antigua = Conversacion.CrearWhatsApp(Telefono, Guid.NewGuid(), _clienteEmpresarialEnCartera, null);
@@ -508,6 +509,9 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             (await circuito.Conversaciones.Include(c => c.Mensajes).SingleAsync(c => c.Id == id)).Mensajes.Should().ContainSingle();
         await using (var otro = CrearContexto(_tenant))
             (await EnviarAsync(new VincularConversacionCommand(antigua.Id, _whatsAppId), otro, CarteraDeDos)).EsExitoso.Should().BeTrue();
+
+        var antes = await FotoAsync();
+        await DebeSerConflictoAsync(circuito, await EjecutarAsync(VincularOrigen, circuito, CarteraDeDos), antes);
 
         (await EjecutarAsync(VincularOrigen, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
 
@@ -611,11 +615,11 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
                 propuesta.Descartar(ahora).EsExitoso.Should().BeTrue();
             _propuestaId = propuesta.Id;
 
-            var sinCambiarFilas = comando is VincularCerradaOrigen or VincularCerradaDestino;
+            var soloMensajesAntiguos = comando is VincularCerradaOrigen or VincularCerradaDestino;
             var whatsApp = Conversacion.CrearWhatsApp(Telefono, Guid.NewGuid(), _clienteEmpresarialEnCartera, null);
             whatsApp.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, Telefono, "Hola",
-                sinCambiarFilas ? ahora.AddDays(-30) : ahora.AddMinutes(5));
-            if (sinCambiarFilas)
+                soloMensajesAntiguos ? ahora.AddDays(-30) : ahora.AddMinutes(5));
+            if (soloMensajesAntiguos)
                 whatsApp.CambiarEstado(EstadoConversacion.Cerrada).EsExitoso.Should().BeTrue();
             _whatsAppId = whatsApp.Id;
             if (comando == CorregirElContacto)

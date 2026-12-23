@@ -31,20 +31,21 @@ public class DescartarSugerenciaGestionCorreoCommandHandler(
 
     public async Task<Result> Handle(DescartarSugerenciaGestionCorreoCommand request, CancellationToken cancellationToken)
     {
-        var conversacionId = await (
+        var origen = await (
             from detalle in comunicacionesContext.DetallesSugerenciaGestionCorreo
             where detalle.Id == request.Id
             join sugerencia in comunicacionesContext.SugerenciasGestionCorreo on detalle.SugerenciaGestionCorreoId equals sugerencia.Id
             join mensaje in comunicacionesContext.Mensajes on sugerencia.MensajeId equals mensaje.Id
-            select (Guid?)mensaje.ConversacionId)
+            select new { mensaje.Id, mensaje.ConversacionId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (conversacionId is not { } id)
+        if (origen is null)
             return Result.Fallo(NoEncontrada);
 
         // Con las anclas guardadas y comparando la versión al guardar, como descartar una sugerencia de Visita: si el hilo se
         // reasigna entre medias, quien descarta puede haber perdido el acceso.
-        var carga = await alcanceDatos.CargarActualAsync(conversaciones, id, NoEncontrada, cancellationToken);
+        var carga = await alcanceDatos.CargarActualDelMensajeAsync(
+            conversaciones, origen.ConversacionId, origen.Id, NoEncontrada, cancellationToken);
         if (carga.EsFallido)
             return Result.Fallo(carga.Error);
 
