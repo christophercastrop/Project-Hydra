@@ -14,6 +14,7 @@ internal static class ClientesDeIaDelProveedor
     [
         typeof(AnthropicAsistenteIaService),
         typeof(AnthropicDecisionesCerradasService),
+        typeof(AnthropicDecisorAgenteExtension),
         typeof(AnthropicDeteccionGestionCorreoService),
         typeof(AnthropicDeteccionIntencionCaeService),
         typeof(AnthropicDeteccionRelevanciaCaeService),

@@ -6,6 +6,7 @@ using CaeManager.Infrastructure.AsistenteIa;
 using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
+using CaeManager.Web.Services.Autorizacion;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 
@@ -38,9 +39,10 @@ public static class AgenteExtensionEndpoints
 
     public static IEndpointRouteBuilder MapAgenteExtensionEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var tareas = endpoints.MapGroup("/extension/agente/tareas")
+        var tareas = endpoints.MapGroup("")
             .RequireAuthorization(Policies.SoloExtension)
             .RequireRateLimiting(LimitadorAgenteExtension.Politica)
+            .DeOutbound()
             .WithMetadata(new RequestSizeLimitAttribute(TamanoMaximoCuerpo))
             .AddEndpointFilter(async (contexto, siguiente) =>
                 EstaActivo(
@@ -49,10 +51,10 @@ public static class AgenteExtensionEndpoints
                     ? await siguiente(contexto)
                     : Fallo(AgenteExtensionService.NoEncontrada));
 
-        tareas.MapPost("", AbrirAsync);
-        tareas.MapPost("/{id:guid}/paso", DarPasoAsync);
-        tareas.MapPost("/{id:guid}/confirmacion", ConfirmarAsync);
-        tareas.MapPost("/{id:guid}/parada", PararAsync);
+        tareas.MapPost("/extension/agente/tareas", AbrirAsync);
+        tareas.MapPost("/extension/agente/tareas/{id:guid}/paso", DarPasoAsync);
+        tareas.MapPost("/extension/agente/tareas/{id:guid}/confirmacion", ConfirmarAsync);
+        tareas.MapPost("/extension/agente/tareas/{id:guid}/parada", PararAsync);
 
         return endpoints;
     }
@@ -67,7 +69,7 @@ public static class AgenteExtensionEndpoints
 
     public static async Task<IResult> AbrirAsync(
         HttpRequest solicitud, AgenteExtensionService agente, ICurrentUserService usuarioActual, ITenantActual tenantActual,
-        IClienteActivoSeleccionado seleccion, IDataProtectionProvider proteccion, CancellationToken cancellationToken)
+        IDataProtectionProvider proteccion, CancellationToken cancellationToken)
     {
         if (await LeerAsync<AbrirPeticion>(solicitud, cancellationToken) is not { } peticion)
             return Fallo(AgenteExtensionService.PeticionInvalida);
@@ -75,7 +77,7 @@ public static class AgenteExtensionEndpoints
             return Fallo(AgenteExtensionService.NoEncontrada);
 
         var apertura = await agente.AbrirAsync(
-            peticion.AcreditacionId, peticion.Dominio, usuarioId, tenantId, seleccion.AsignacionOperacionIdSeleccionada, cancellationToken);
+            peticion.AcreditacionId, peticion.Dominio, usuarioId, tenantId, cancellationToken);
         if (apertura.EsFallido)
             return Fallo(apertura.Error);
 
@@ -97,11 +99,11 @@ public static class AgenteExtensionEndpoints
 
     public static async Task<IResult> DarPasoAsync(
         Guid id, HttpRequest solicitud, AgenteExtensionService agente, ICurrentUserService usuarioActual, ITenantActual tenantActual,
-        IClienteActivoSeleccionado seleccion, IDataProtectionProvider proteccion, CancellationToken cancellationToken)
+        IDataProtectionProvider proteccion, CancellationToken cancellationToken)
     {
         if (await LeerAsync<PasoPeticion>(solicitud, cancellationToken) is not { } peticion)
             return Fallo(AgenteExtensionService.PeticionInvalida);
-        if (await LeerEstadoAsync(id, peticion.Estado, usuarioActual, tenantActual, seleccion, proteccion) is not { } estado)
+        if (await LeerEstadoAsync(id, peticion.Estado, usuarioActual, tenantActual, proteccion) is not { } estado)
             return Fallo(AgenteExtensionService.EstadoInvalido);
 
         return Responder(await agente.DarPasoAsync(estado, peticion.Lectura, peticion.ResultadoAnterior, cancellationToken), proteccion);
@@ -109,12 +111,12 @@ public static class AgenteExtensionEndpoints
 
     public static async Task<IResult> ConfirmarAsync(
         Guid id, HttpRequest solicitud, AgenteExtensionService agente, ICurrentUserService usuarioActual, ITenantActual tenantActual,
-        IClienteActivoSeleccionado seleccion, IDataProtectionProvider proteccion, CancellationToken cancellationToken)
+        IDataProtectionProvider proteccion, CancellationToken cancellationToken)
     {
         // Sin una respuesta explícita no hay ni aceptación ni rechazo.
         if (await LeerAsync<ConfirmacionPeticion>(solicitud, cancellationToken) is not { Aceptada: { } aceptada } peticion)
             return Fallo(AgenteExtensionService.PeticionInvalida);
-        if (await LeerEstadoAsync(id, peticion.Estado, usuarioActual, tenantActual, seleccion, proteccion) is not { } estado)
+        if (await LeerEstadoAsync(id, peticion.Estado, usuarioActual, tenantActual, proteccion) is not { } estado)
             return Fallo(AgenteExtensionService.EstadoInvalido);
 
         return Responder(await agente.ConfirmarAsync(estado, peticion.ConfirmacionId, aceptada, cancellationToken), proteccion);
@@ -123,21 +125,21 @@ public static class AgenteExtensionEndpoints
     /// <summary>El bucle lo corta la extensión: aquí no hay nada que deshacer, solo se comprueba que la tarea es de quien la para.</summary>
     public static async Task<IResult> PararAsync(
         Guid id, HttpRequest solicitud, ICurrentUserService usuarioActual, ITenantActual tenantActual,
-        IClienteActivoSeleccionado seleccion, IDataProtectionProvider proteccion, CancellationToken cancellationToken)
+        IDataProtectionProvider proteccion, CancellationToken cancellationToken)
     {
         if (await LeerAsync<ParadaPeticion>(solicitud, cancellationToken) is not { } peticion)
             return Fallo(AgenteExtensionService.PeticionInvalida);
 
-        return await LeerEstadoAsync(id, peticion.Estado, usuarioActual, tenantActual, seleccion, proteccion) is null
+        return await LeerEstadoAsync(id, peticion.Estado, usuarioActual, tenantActual, proteccion) is null
             ? Fallo(AgenteExtensionService.EstadoInvalido)
             : Results.NoContent();
     }
 
     private static async Task<EstadoTareaAgente?> LeerEstadoAsync(
         Guid tareaId, string? estado, ICurrentUserService usuarioActual, ITenantActual tenantActual,
-        IClienteActivoSeleccionado seleccion, IDataProtectionProvider proteccion) =>
+        IDataProtectionProvider proteccion) =>
         await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId && tenantActual.TenantId is { } tenantId
-            ? EstadoAgenteExtension.Leer(proteccion, estado, tareaId, usuarioId, tenantId, seleccion.AsignacionOperacionIdSeleccionada)
+            ? EstadoAgenteExtension.Leer(proteccion, estado, tareaId, usuarioId, tenantId)
             : null;
 
     private static IResult Responder(Result<PasoTareaAgente> resultado, IDataProtectionProvider proteccion) =>

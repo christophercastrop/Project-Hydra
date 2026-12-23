@@ -7,7 +7,7 @@ namespace CaeManager.Infrastructure.Autenticacion;
 
 /// <summary>
 /// El <c>estado</c> opaco de una tarea del agente de la extensión: cifrado con Data Protection, con caducidad propia y ligado
-/// al usuario, al Tenant, a la Asignación de Operación y a la tarea. Identifica la tarea; no autoriza nada por sí mismo.
+/// al usuario, al Tenant y a la tarea. Identifica la tarea; no autoriza nada por sí mismo: el alcance se consulta en cada paso.
 /// </summary>
 public static class EstadoAgenteExtension
 {
@@ -18,10 +18,10 @@ public static class EstadoAgenteExtension
     public static string Proteger(IDataProtectionProvider dataProtectionProvider, EstadoTareaAgente estado) =>
         CrearProtector(dataProtectionProvider).Protect(JsonSerializer.Serialize(estado), Vigencia);
 
-    /// <summary>Null si es ilegible, ha caducado o no es de esta tarea, este usuario, este Tenant y esta Asignación de Operación.</summary>
+    /// <summary>Null si es ilegible, ha caducado o no es de esta tarea, este usuario y este Tenant.</summary>
     public static EstadoTareaAgente? Leer(
         IDataProtectionProvider dataProtectionProvider, string? estado,
-        Guid tareaId, Guid usuarioId, Guid tenantId, Guid? asignacionOperacionId)
+        Guid tareaId, Guid usuarioId, Guid tenantId)
     {
         if (string.IsNullOrWhiteSpace(estado))
             return null;
@@ -33,7 +33,6 @@ public static class EstadoAgenteExtension
                 && leido.TareaId == tareaId
                 && leido.UsuarioId == usuarioId
                 && leido.TenantId == tenantId
-                && leido.AsignacionOperacionId == asignacionOperacionId
                 ? leido
                 : null;
         }

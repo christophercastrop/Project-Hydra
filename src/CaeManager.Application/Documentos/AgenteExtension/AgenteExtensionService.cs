@@ -37,7 +37,7 @@ public sealed class AgenteExtensionService(
     private static readonly Error ModeloNoDisponible = Error.Crear(CodigoModeloNoDisponible, "El agente no ha podido decidir el siguiente paso.");
 
     public async Task<Result<AperturaTareaAgente>> AbrirAsync(
-        Guid acreditacionId, string? dominio, Guid usuarioId, Guid tenantId, Guid? asignacionOperacionId,
+        Guid acreditacionId, string? dominio, Guid usuarioId, Guid tenantId,
         CancellationToken cancellationToken = default)
     {
         var host = ResolucionProveedorPlataformaCaeService.ExtraerHost(dominio);
@@ -62,7 +62,7 @@ public sealed class AgenteExtensionService(
             .OrderByDescending(id => id == acreditacionId).ThenBy(id => id)
             .ToList();
         var estado = new EstadoTareaAgente(
-            Guid.NewGuid(), usuarioId, tenantId, asignacionOperacionId, proveedor.ProveedorPlataformaCaeId, centroId, trabajadorId,
+            Guid.NewGuid(), usuarioId, tenantId, proveedor.ProveedorPlataformaCaeId, centroId, trabajadorId,
             acreditaciones, [], 0, 0, []);
 
         var datos = await CargarDatosAsync(estado, proveedor, cancellationToken);

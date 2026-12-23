@@ -167,6 +167,7 @@ excepcion Application.Documentos.Commands.MarcarAcreditacionRechazada           
 excepcion Application.Documentos.Commands.MarcarAcreditacionSubida                        = Outbound provisional  # M-3
 excepcion Application.Documentos.Commands.RestaurarAnotacionAcreditacion                  = Outbound provisional  # M-3
 excepcion Application.Documentos.Commands.ResultadoAnotacionAcreditacionDto               = Outbound provisional  # M-3
+excepcion Application.Documentos.AgenteExtension                                          = Outbound provisional  # M-3
 excepcion Application.Documentos.Queries.ObtenerAcreditacionesDelDocumento                = Outbound provisional  # M-3
 excepcion Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor                = Outbound provisional  # M-3
 excepcion Application.Documentos.Queries.ObtenerPlataformasEnUso                          = Outbound provisional  # M-3

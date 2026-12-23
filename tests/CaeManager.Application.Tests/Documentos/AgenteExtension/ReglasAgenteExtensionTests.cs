@@ -39,6 +39,13 @@ public class ReglasAgenteExtensionTests
         evaluacion.Pendiente!.Id.Should().Be(evaluacion.Accion.Confirmacion.Id);
     }
 
+    [Theory]
+    [InlineData("ASIGNAR", ClasesConfirmacionAgente.Asignacion)]
+    [InlineData("Guardar el alta", ClasesConfirmacionAgente.Alta)]
+    [InlineData("Continuar", ClasesConfirmacionAgente.Envio)]
+    public void La_clase_de_la_confirmacion_sale_de_la_etiqueta_del_boton(string etiqueta, string clase) =>
+        Pulsar(Pagina(Dni, BotonAlta with { Etiqueta = etiqueta })).Accion!.Confirmacion!.Clase.Should().Be(clase);
+
     [Fact]
     public void Regla_1_la_lectura_no_puede_librar_de_confirmacion_a_un_boton_que_no_envia_un_GET()
     {

@@ -208,14 +208,13 @@ public class AgenteExtensionEndpointsTests
         var protector = _proteccion.CreateProtector(PropositoEstado).ToTimeLimitedDataProtector();
         var claro = protector.Unprotect(Estado(tarea));
         var id = tarea.RootElement.GetProperty("tareaId").GetGuid();
-        var propio = EstadoAgenteExtension.Leer(_proteccion, Estado(tarea), id, Usuario, Tenant, null)!;
+        var propio = EstadoAgenteExtension.Leer(_proteccion, Estado(tarea), id, Usuario, Tenant)!;
 
         foreach (var estado in new[]
         {
             protector.Protect(claro, DateTimeOffset.UtcNow.AddMinutes(-1)),
             EstadoAgenteExtension.Proteger(_proteccion, propio with { UsuarioId = Guid.NewGuid() }),
             EstadoAgenteExtension.Proteger(_proteccion, propio with { TenantId = Guid.NewGuid() }),
-            EstadoAgenteExtension.Proteger(_proteccion, propio with { AsignacionOperacionId = Guid.NewGuid() }),
             EstadoAgenteExtension.Proteger(_proteccion, propio with { TareaId = Guid.NewGuid() }),
             Estado(tarea) + "x",
             "",
@@ -262,7 +261,7 @@ public class AgenteExtensionEndpointsTests
         using var cliente = Cliente(app);
         using var tarea = await AbrirAsync(cliente);
         var estado = EstadoAgenteExtension.Leer(
-            _proteccion, Estado(tarea), tarea.RootElement.GetProperty("tareaId").GetGuid(), Usuario, Tenant, null)! with { Paso = 40 };
+            _proteccion, Estado(tarea), tarea.RootElement.GetProperty("tareaId").GetGuid(), Usuario, Tenant)! with { Paso = 40 };
 
         using var paso = await LeerAsync(await PasoAsync(cliente, tarea, EstadoAgenteExtension.Proteger(_proteccion, estado)));
 
@@ -408,7 +407,6 @@ public class AgenteExtensionEndpointsTests
         builder.Services.AddSingleton<IDataProtectionProvider>(_proteccion);
         builder.Services.AddSingleton(DispatchProxy.Create<ICurrentUserService, UsuarioDelToken>());
         builder.Services.AddSingleton<ITenantActual>(new TenantDeLaPrueba());
-        builder.Services.AddSingleton<IClienteActivoSeleccionado>(new SinSeleccion());
         var app = builder.Build();
         app.UseAuthentication();
         app.UseRateLimiter();
@@ -499,13 +497,6 @@ public class AgenteExtensionEndpointsTests
     private sealed class TenantDeLaPrueba : ITenantActual
     {
         public Guid? TenantId => Tenant;
-    }
-
-    private sealed class SinSeleccion : IClienteActivoSeleccionado
-    {
-        public Guid? TenantIdSeleccionado => null;
-        public Guid? AsignacionOperacionIdSeleccionada => null;
-        public Guid? SesionPrivilegiadaIdSeleccionada => null;
     }
 
     private sealed class Transporte(Func<HttpRequestMessage, Task<HttpResponseMessage>> responder) : HttpMessageHandler

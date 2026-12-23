@@ -129,7 +129,7 @@ public static partial class ReglasAgenteExtension
     /// <summary>Regla 8, sobre una etiqueta, un texto o la ruta de una dirección.</summary>
     public static bool IndicaOperacionProhibida(string? texto) =>
         OperacionProhibida().IsMatch(string.Join(' ', Regex.Split(
-            TextoDeBusqueda.Normalizar(Limpiar(texto)), "[^a-z0-9]+").Where(p => p.Length > 0)));
+            SinTildesEnMinusculas(texto), "[^a-z0-9]+").Where(p => p.Length > 0)));
 
     /// <summary>Los DNI y NIE del texto, sin separadores y en mayúsculas.</summary>
     public static IReadOnlyList<string> DocumentosDeIdentidad(string? texto) =>
@@ -296,7 +296,7 @@ public static partial class ReglasAgenteExtension
         if (delFormulario.Any(e => e.Tipo == "archivo"))
             return ClasesConfirmacionAgente.Envio;
 
-        var etiqueta = TextoDeBusqueda.Normalizar(Limpiar(boton.Etiqueta));
+        var etiqueta = SinTildesEnMinusculas(boton.Etiqueta);
         if (etiqueta.Contains("asign", StringComparison.Ordinal))
             return ClasesConfirmacionAgente.Asignacion;
         if (Regex.IsMatch(etiqueta, @"\balta\b"))
@@ -327,6 +327,10 @@ public static partial class ReglasAgenteExtension
         string.IsNullOrWhiteSpace(documento)
             ? null
             : new string(Limpiar(documento).Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant();
+
+    // TextoDeBusqueda.Normalizar devuelve mayúsculas; los patrones de esta clase están en minúsculas.
+    private static string SinTildesEnMinusculas(string? texto) =>
+        TextoDeBusqueda.Normalizar(Limpiar(texto)).ToLowerInvariant();
 
     private static string Comparable(string? texto) =>
         new(TextoDeBusqueda.Normalizar(Limpiar(texto)).Where(char.IsLetterOrDigit).ToArray());

@@ -70,7 +70,7 @@ public sealed record ConfirmacionPendienteAgente(
 /// Tenant y a la Asignación de Operación con los que se abrió. No da autoridad: el alcance se vuelve a comprobar en cada paso.
 /// </summary>
 public sealed record EstadoTareaAgente(
-    Guid TareaId, Guid UsuarioId, Guid TenantId, Guid? AsignacionOperacionId,
+    Guid TareaId, Guid UsuarioId, Guid TenantId,
     Guid ProveedorPlataformaCaeId, Guid CentroId, Guid TrabajadorId,
     IReadOnlyList<Guid> Acreditaciones, IReadOnlyList<Guid> Adjuntadas,
     int Paso, int RechazosSeguidos, IReadOnlyList<string> Historial,

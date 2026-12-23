@@ -66,6 +66,10 @@ public class IdentificadoresDeEntidadUuidV7Tests
     /// </summary>
     private static readonly Dictionary<string, int> NoSonIdDeEntidad = new()
     {
+        // Id de la tarea del agente de la extensión y de su confirmación pendiente: viven en el estado cifrado que lleva
+        // la extensión, no en la base.
+        ["src/CaeManager.Application/Documentos/AgenteExtension/AgenteExtensionService.cs"] = 1,
+        ["src/CaeManager.Application/Documentos/AgenteExtension/ReglasAgenteExtension.cs"] = 1,
         // Clave de idempotencia del intento de salida manual. El registro genera su propio Id de entidad.
         ["src/CaeManager.Application/Inbound/AccesoFisico/Registrar/RegistrarSalidaManualCommand.cs"] = 1,
         // Sufijo del fichero temporal donde se escribe el zip de la exportación completa en autoservicio (#2008)
