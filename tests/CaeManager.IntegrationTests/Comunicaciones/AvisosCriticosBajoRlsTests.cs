@@ -21,8 +21,11 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 
 public class AvisosCriticosBajoRlsTests
 {
-    [Fact]
-    public async Task El_aviso_se_guarda_solo_en_el_Operador_CAE_y_el_reintento_no_lo_duplica()
+    /// <summary>Con <paramref name="avisoPrevio"/>, el aviso ya estaba guardado y el evento, sin confirmar.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_aviso_se_guarda_solo_en_el_Operador_CAE_y_el_reintento_no_lo_duplica(bool avisoPrevio)
     {
         var personaId = Guid.NewGuid();
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(false, serviciosAdicionales: servicios =>
@@ -55,6 +58,13 @@ public class AvisosCriticosBajoRlsTests
                 siembra.Conversaciones.Add(conversacion);
                 await siembra.SaveChangesAsync();
             }
+            if (avisoPrevio)
+                using (AmbitoTenantExplicito.Establecer(operador.Id))
+                {
+                    siembra.NotificacionesUsuario.Add(new NotificacionUsuario(personaId, "Conversación Crítica", "Aviso previo",
+                        "/comunicaciones", "Abrir conversaciones", eventoId));
+                    await siembra.SaveChangesAsync();
+                }
         }
 
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
@@ -194,7 +204,8 @@ public class AvisosCriticosBajoRlsTests
         public Task<bool> EsCuentaActivaConRolAsync(Guid usuarioId, Guid tenantId, string rol, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class TenantAmbiental : ITenantActual    {
+    private sealed class TenantAmbiental : ITenantActual
+    {
         public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
     }
 

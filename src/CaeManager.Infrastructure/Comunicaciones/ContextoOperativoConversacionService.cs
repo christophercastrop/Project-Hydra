@@ -73,6 +73,11 @@ public class ContextoOperativoConversacionService(CaeManagerDbContext db, ITenan
 
     public async Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken)
     {
+        // Dentro de una transacción ajena, un fallo al guardar los avisos solo desharía ese guardado: quien la abrió podría
+        // confirmar el evento sin avisos. Sin tocar nada, sigue pendiente y lo recoge el proceso de fondo.
+        if (db.Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("El aviso de una conversación Crítica necesita su propia transacción.");
+
         var ahora = DateTime.UtcNow;
         var propietarioTenantId = tenantActual.TenantId;
         // Se revalida también el amparo de la DelegacionTenant de origen: entre la resolución y el aviso la
