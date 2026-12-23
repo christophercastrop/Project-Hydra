@@ -119,7 +119,7 @@ public class ValidacionInboundTests : BunitContext
 
         await ElegirAgrupacion(cut, "Sin agrupar");
         cut.FindAll(".dpv-grupo").Should().BeEmpty();
-        cut.Find(".menu-acciones-disparador").TextContent.Trim().Should().Be("Agrupar: no");
+        cut.Find("[data-keytip-nombre='Agrupar']").TextContent.Trim().Should().Be("Agrupar: no");
         cut.FindAll("tr[data-documento]").Should().HaveCount(2);
     }
 
@@ -244,7 +244,7 @@ public class ValidacionInboundTests : BunitContext
             PulsarFiltro(cut, "Centre", "Tots");
             PulsarFiltro(cut, "Requeriment", "Tots");
 
-            cut.FindAll(".menu-acciones-disparador").Single(b => b.TextContent.Contains("Agrupar")).Click();
+            cut.Find("[data-keytip-nombre='Agrupa']").Click();
             cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Per Entitat").Click();
 
             cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
