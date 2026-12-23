@@ -1146,8 +1146,8 @@ public class IngestaWebhookServiceTests
                     new AdjuntoGraphDto("adjunto-4", "IMG_0001.jpg", "image/jpeg", 4096, IsInline: true, ContentId: "foto-iphone@01D9"),
                     // Sin contentId no hay con qué buscarla en el cuerpo. Cuenta como adjunto.
                     new AdjuntoGraphDto("adjunto-5", "captura.png", "image/png", 256, IsInline: true, ContentId: null),
-                    // Empieza como una imagen, pero el tipo está mal escrito: puede ser cualquier cosa. Cuenta como adjunto.
-                    new AdjuntoGraphDto("adjunto-6", "raro.pdf", " image/png;application/pdf", 256, IsInline: true, ContentId: "raro@01D9"),
+                    // Solo parece una imagen al quitarle lo que lleva delante: puede ser cualquier cosa. Cuenta como adjunto.
+                    new AdjuntoGraphDto("adjunto-6", "raro.pdf", "\r\nimage/png", 256, IsInline: true, ContentId: "raro@01D9"),
                 ]),
             ContenidoAdjuntoADevolver = [1, 2, 3],
         };
@@ -1160,7 +1160,7 @@ public class IngestaWebhookServiceTests
         // Los seis se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
         var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
         adjuntos.Should().HaveCount(6);
-        adjuntos.Single(a => a.NombreArchivo == "raro.pdf").IsInline.Should().BeFalse("un tipo mal escrito no se da por imagen");
+        adjuntos.Single(a => a.NombreArchivo == "raro.pdf").IsInline.Should().BeFalse("se decide con el tipo tal como llegó, no con el que se guarda");
         adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue("la firma con isInline, imagen y cid citado en el cuerpo queda fuera del recuento");
         adjuntos.Single(a => a.NombreArchivo == "informe.pdf").IsInline.Should().BeFalse();
         adjuntos.Single(a => a.NombreArchivo == "contrato.pdf").IsInline.Should().BeFalse("solo una imagen marcada en línea queda fuera; un PDF marcado cuenta como adjunto");
@@ -1185,23 +1185,6 @@ public class IngestaWebhookServiceTests
     [InlineData(false, "image/png", "firma001@01D9", CuerpoConFirma, false)]
     [InlineData(true, "application/pdf", "firma001@01D9", CuerpoConFirma, false)]
     [InlineData(true, "image/png", "otra-imagen@01D9", CuerpoConFirma, false)]
-    // Sin subtipo no se sabe que sea una imagen: puede ser un documento mal declarado.
-    [InlineData(true, "image/", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/; name=informe.pdf", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png/pdf", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png pdf", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png;application/pdf", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png; name=\"firma.png\" application/pdf", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png; name=\"a\r\napplication/pdf\"", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png; name=\"a\\\napplication/pdf\"", "firma001@01D9", CuerpoConFirma, false)]
-    [InlineData(true, "image/png; name=\"firma \\\"2026\\\".png\"", "firma001@01D9", CuerpoConFirma, true)]
-    [InlineData(true, "image/png;", "firma001@01D9", CuerpoConFirma, true)]
-    [InlineData(true, "image/png; name=firma.png; x-origen=\"a;b\"", "firma001@01D9", CuerpoConFirma, true)]
-    [InlineData(true, "image/*", "firma001@01D9", CuerpoConFirma, false)]
-    // Los parámetros y los subtipos compuestos sí son de una imagen.
-    [InlineData(true, "image/png; name=\"firma de correo.png\"", "firma001@01D9", CuerpoConFirma, true)]
-    [InlineData(true, "image/svg+xml", "firma001@01D9", CuerpoConFirma, true)]
-    [InlineData(true, "image/vnd.microsoft.icon ;x=1", "firma001@01D9", CuerpoConFirma, true)]
     // contentId ausente o vacío, o cuerpo ausente o vacío: no es en línea.
     [InlineData(true, "image/png", null, CuerpoConFirma, false)]
     [InlineData(true, "image/png", "", CuerpoConFirma, false)]

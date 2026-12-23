@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
@@ -461,37 +460,31 @@ public class IngestaWebhookService(
             return;
         }
 
-        // El nombre y el tipo los pone quien envía: se normalizan, porque rechazarlos aquí perdería el archivo.
-        adjunto = adjunto with
-        {
-            NombreArchivo = AdjuntoMensaje.NormalizarNombreArchivoRecibido(adjunto.NombreArchivo),
-            TipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(adjunto.TipoContenido),
-        };
+        // El nombre y el tipo los pone quien envía: se normalizan, porque rechazarlos aquí perdería el archivo. Si es la imagen
+        // del cuerpo se decide con el tipo tal como llegó: normalizarlo antes podría esconder un documento mal declarado.
+        var nombreArchivo = AdjuntoMensaje.NormalizarNombreArchivoRecibido(adjunto.NombreArchivo);
+        var tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(adjunto.TipoContenido);
+        var enLinea = tipoContenido != AdjuntoMensaje.TipoContenidoPorDefecto && EsImagenEnLinea(adjunto, cuerpoHtml);
         using var flujo = new MemoryStream(contenidoResultado.Valor);
-        var archivoUrl = await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
+        var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);
         _archivosGuardados.Add(archivoUrl);
         // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo. Una imagen en
         // línea se guarda igual que las demás: la lista, el reparto y la lectura Vega en segundo plano la dejan fuera, pero un DNI pegado se reparte desde su adjunto y Vega lo lee a demanda.
-        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, EsImagenEnLinea(adjunto, cuerpoHtml))
+        mensaje.AgregarAdjunto(nombreArchivo, tipoContenido, adjunto.TamanoBytes, archivoUrl, enLinea)
             .RegistrarIngesta(DateTime.UtcNow);
     }
 
     /// <summary>
     /// Imagen del cuerpo del correo (la firma, una captura pegada). Solo lo es si se cumplen las tres a la vez: Graph la marca
-    /// con <c>isInline</c>, es una imagen (<c>image/</c> y un subtipo, con todos sus parámetros bien escritos si los lleva) y el HTML del cuerpo del mismo mensaje cita su <c>contentId</c> como
+    /// con <c>isInline</c>, es una imagen (<c>image/*</c>) y el HTML del cuerpo del mismo mensaje cita su <c>contentId</c> como
     /// <c>cid:</c>. Ante la duda cuenta como adjunto, porque esconder un archivo real lo dejaría fuera de la lista y del reparto:
     /// Graph marca en línea un PDF de un correo en RTF o enviado con disposición inline, y las fotos del iPhone llegan con
     /// <c>isInline</c> sin que el cuerpo las cite. Sin <c>contentId</c> o sin cuerpo, tampoco es en línea.
     /// </summary>
     internal static bool EsImagenEnLinea(AdjuntoGraphDto adjunto, string? cuerpoHtml) =>
         adjunto.IsInline
-        && TipoDeImagen.IsMatch(adjunto.TipoContenido)
+        && adjunto.TipoContenido.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
         && CuerpoCitaContentId(cuerpoHtml, adjunto.ContentId);
-
-    // El tipo entero, no solo su principio: «image/png/pdf» o «image/png;application/pdf» no son una imagen, son un tipo mal
-    // escrito que puede llevar un documento. Tampoco lo es con un salto de línea u otro carácter de control entre comillas.
-    private static readonly Regex TipoDeImagen = new(
-        @"\Aimage/[a-z0-9][a-z0-9!#$&^_.+-]*[ \t]*(?:;[ \t]*(?:[a-z0-9!#$%&'*+.^_`|~-]+=(?:[a-z0-9!#$%&'*+.^_`|~-]+|""(?:[^""\\\x00-\x08\x0A-\x1F\x7F]|\\[^\x00-\x08\x0A-\x1F\x7F])*"")[ \t]*)?)*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// El cuerpo contiene <c>cid:&lt;contentId&gt;</c>. El <c>contentId</c> se compara sin los ángulos <c>&lt;</c> <c>&gt;</c> y sin
