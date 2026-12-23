@@ -31,6 +31,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     private readonly MediatorFalso _mediador = new(SegundosPrevios);
     private readonly BunitJSModuleInterop _moduloReloj;
     private readonly BunitJSModuleInterop _moduloEntorno;
+    private readonly ImportacionRetenible _js;
 
     public MedidorTiempoGestionRelojTests()
     {
@@ -39,6 +40,9 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         _moduloReloj = JSInterop.SetupModule(ModuloReloj);
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddSingleton<TimeProvider>(_reloj);
+        // Antes de SetRendererInfo, que ya cierra el registro de servicios.
+        _js = new ImportacionRetenible(JSInterop.JSRuntime);
+        Services.AddSingleton<IJSRuntime>(_js);
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
     }
 
@@ -91,7 +95,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     public async Task Un_medidor_retirado_mientras_carga_su_modulo_no_arranca_nada_en_el_navegador()
     {
         var cargado = new TaskCompletionSource();
-        Services.AddSingleton<IJSRuntime>(new ImportacionRetenida(JSInterop.JSRuntime, cargado.Task));
+        _js.Cargado = cargado.Task;
         var cut = Render<MedidorTiempoGestion>(p => p.Add(c => c.ConversacionId, Conversacion));
         cut.WaitForAssertion(() => JSInterop.Invocations["import"].Should().ContainSingle("control: está cargando el módulo"));
         await cut.InvokeAsync(async () => await cut.Instance.DisposeAsync());
@@ -103,15 +107,17 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         JSInterop.Invocations["import"].Should().ContainSingle("tampoco carga el del reloj");
     }
 
-    private sealed class ImportacionRetenida(IJSRuntime real, Task cargado) : IJSRuntime
+    private sealed class ImportacionRetenible(IJSRuntime real) : IJSRuntime
     {
+        public Task Cargado { get; set; } = Task.CompletedTask;
+
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
             InvokeAsync<TValue>(identifier, CancellationToken.None, args);
 
         public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
         {
             var valor = await real.InvokeAsync<TValue>(identifier, cancellationToken, args);
-            if (identifier == "import") await cargado;
+            if (identifier == "import") await Cargado;
             return valor;
         }
     }
