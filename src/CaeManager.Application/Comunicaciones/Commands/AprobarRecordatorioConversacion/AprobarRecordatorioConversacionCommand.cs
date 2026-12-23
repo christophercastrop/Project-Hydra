@@ -86,7 +86,7 @@ public class AprobarRecordatorioConversacionCommandHandler(
     : IRequestHandler<AprobarRecordatorioConversacionCommand, Result>
 {
     public static readonly Error ErrorYaNoAplica = Error.Crear(
-        "Recordatorio.YaNoAplica", "La conversación ya no está esperando respuesta: el recordatorio se ha descartado.");
+        "Recordatorio.YaNoAplica", "La conversación ya no está esperando respuesta: este recordatorio ya no hace falta.");
 
     public async Task<Result> Handle(AprobarRecordatorioConversacionCommand request, CancellationToken cancellationToken)
     {
