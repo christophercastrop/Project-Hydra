@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Operaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.Persistence;
@@ -10,7 +11,8 @@ namespace CaeManager.Infrastructure.Comunicaciones;
 
 /// <summary>Resolución acotada al Tenant propietario activo. Las dimensiones diferidas nunca conceden cobertura.</summary>
 public class ContextoOperativoConversacionService(CaeManagerDbContext db, ITenantActual tenantActual,
-    IDirectorioUsuariosService directorio, INotificacionUsuarioRepository notificaciones, IUnitOfWork unitOfWork)
+    IDirectorioUsuariosService directorio, INotificacionUsuarioRepository notificaciones, IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion)
     : IContextoOperativoConversacionService
 {
     public async Task<OperacionDeConversacion?> ResolverAsync(Guid propietarioTenantId, Guid? clienteEmpresarialId,
@@ -84,30 +86,49 @@ public class ContextoOperativoConversacionService(CaeManagerDbContext db, ITenan
                 && (o.VigenciaHasta == null || ahora < o.VigenciaHasta), cancellationToken))
             throw new InvalidOperationException("La Asignación de Operación ya no está vigente.");
 
-        // Mismo patrón del aviso de apoyo de cartera: guardar primero la operación de negocio en su
-        // Tenant propietario; después, avisos genéricos en el del Operador CAE. Nunca revelan el asunto ni la Empresa.
+        // Se lee antes de abrir la transacción: dentro de ella la conexión conserva el Tenant propietario y la RLS no deja
+        // ver las filas del Tenant del Operador CAE.
+        var equipo = new HashSet<Guid>();
+        List<Guid> avisados;
         using (AmbitoTenantExplicito.Establecer(operacion.OperadorCaeTenantId))
         {
-            var equipo = new HashSet<Guid>();
             // Decisión del 10-17: el aviso de lo crítico va a la Dirección CAE y al Coordinador CAE, no a todo
             // Gestor CAE del Operador CAE (muchos no tienen Asignación de Cartera sobre esa Empresa).
             foreach (var rol in new[] { "CoordinadorCae", "DireccionCae" })
                 equipo.UnionWith(await directorio.ObtenerCuentasActivasConRolAsync(operacion.OperadorCaeTenantId, rol, cancellationToken));
             if (equipo.Count == 0) throw new InvalidOperationException("El Operador CAE no tiene destinatarios activos para el aviso.");
-            var avisados = await db.NotificacionesUsuario.Where(n => n.EventoOrigenId == eventoId)
+            avisados = await db.NotificacionesUsuario.Where(n => n.EventoOrigenId == eventoId)
                 .Select(n => n.UsuarioDestinatarioId).ToListAsync(cancellationToken);
-            foreach (var personaId in equipo.Except(avisados))
-                notificaciones.Agregar(new NotificacionUsuario(personaId, "Conversación Crítica",
-                    "Hay una conversación Crítica que requiere atención del equipo del Operador CAE. Consulta tus conversaciones autorizadas.",
-                    "/comunicaciones", "Abrir conversaciones", eventoId));
-            try { await unitOfWork.SaveChangesAsync(cancellationToken); }
-            catch
-            {
-                foreach (var entrada in db.ChangeTracker.Entries<NotificacionUsuario>()
-                             .Where(e => e.State == EntityState.Added && e.Entity.EventoOrigenId == eventoId).ToList())
-                    entrada.State = EntityState.Detached;
-                throw;
-            }
         }
+
+        await transaccion.EjecutarAsync(async ct =>
+        {
+            // Si quien llama ya la tiene cargada, EF devuelve esa copia y el guardado compara la versión que él leyó.
+            var conversacion = await db.Conversaciones.SingleOrDefaultAsync(
+                c => c.TenantId == propietarioTenantId && c.AvisoCriticaPendienteId == eventoId, ct);
+            // Otro proceso ya avisó de este evento, o la conversación dejó de ser Crítica.
+            if (conversacion is null) return Result.Exito();
+
+            // La versión no basta: un reintento de la transacción vuelve a cargar la conversación, ya reasignada.
+            var operaciones = await CargarOperacionesVigentesAsync(conversacion.TenantId, ct);
+            if (Resolver(operaciones, conversacion.ClienteId) != operacion)
+                throw new InvalidOperationException("El Operador CAE del aviso ya no lleva la conversación.");
+
+            // Primero la conversación: el guardado compara su versión y retiene su fila hasta el final de la transacción.
+            // Quien la reasigna a la vez choca con este guardado o espera a que el aviso esté confirmado.
+            conversacion.ConfirmarAvisoCritica(eventoId);
+            await unitOfWork.SaveChangesAsync(ct);
+
+            // Avisos genéricos en el Tenant del Operador CAE. Nunca revelan el asunto ni la Empresa.
+            using (AmbitoTenantExplicito.Establecer(operacion.OperadorCaeTenantId))
+            {
+                foreach (var personaId in equipo.Except(avisados))
+                    notificaciones.Agregar(new NotificacionUsuario(personaId, "Conversación Crítica",
+                        "Hay una conversación Crítica que requiere atención del equipo del Operador CAE. Consulta tus conversaciones autorizadas.",
+                        "/comunicaciones", "Abrir conversaciones", eventoId));
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+            return Result.Exito();
+        }, cancellationToken);
     }
 }

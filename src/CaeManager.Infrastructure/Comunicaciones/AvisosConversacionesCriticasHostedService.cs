@@ -63,8 +63,6 @@ public class AvisosConversacionesCriticasHostedService(IServiceScopeFactory scop
                         var operacion = await contexto.ResolverAsync(tenantId, conversacion.ClienteId, conversacion.EmpresaId, cancellationToken);
                         if (operacion is null) continue;
                         await contexto.AvisarCriticaAsync(operacion, eventoId, cancellationToken);
-                        conversacion.ConfirmarAvisoCritica(eventoId);
-                        await db.SaveChangesAsync(cancellationToken);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {

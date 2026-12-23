@@ -35,7 +35,7 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         "MacrosRespuesta", "Visitas", "Empresas", "Centros", "Trabajadores", "ClasificacionesRuidoMensaje",
         "ClasificacionesRuidoDetalleGestion", "SugerenciasVisitaCorreo", "SugerenciasGestionCorreo", "DetallesSugerenciaGestionCorreo",
         "Asignaciones", "Gestiones", "AlertasCriticasConversacion", "Incidencias", "NotificacionesUsuario",
-        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook"
+        "RegistrosTiempoGestion", "ParametrosSistema", "EventosWebhook", "AsignacionesOperacion", "DelegacionesTenant"
     ];
 
     // Sin claves ajenas: solo se crean las tablas que leen estos handlers.

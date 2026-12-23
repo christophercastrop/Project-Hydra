@@ -429,7 +429,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         await using var circuito = await AbrirAsync(CambiarPrioridad, fallo);
 
         (await EnviarAsync(new CambiarPrioridadConversacionCommand(_conversacionId, PrioridadConversacion.Critica), circuito, CarteraDeDos,
-            new AvisoQueLlega())).EsExitoso.Should().BeTrue();
+            new AvisoQueLlega(circuito))).EsExitoso.Should().BeTrue();
         fallo.Intentos.Should().Be(2, "control: el primer guardado escribe la prioridad y el segundo, el que confirma el aviso, falla");
 
         (await EjecutarAsync(AsignarEjecutivo, circuito, CarteraDeDos)).EsExitoso.Should().BeTrue();
@@ -573,14 +573,18 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         hilo.Version.Should().NotBe(inicial, "nadie ha pedido solo comparar en este guardado");
     }
 
-    private sealed class AvisoQueLlega : IContextoOperativoConversacionService
+    /// <summary>Confirma el evento en la conversación del circuito, como el servicio real; sin él, el fallo no tendría dónde ocurrir.</summary>
+    private sealed class AvisoQueLlega(CaeManagerDbContext circuito) : IContextoOperativoConversacionService
     {
         public Task<OperacionDeConversacion?> ResolverAsync(
             Guid propietarioTenantId, Guid? clienteEmpresarialId, Guid? empresaId, CancellationToken cancellationToken) =>
             Task.FromResult<OperacionDeConversacion?>(new(Guid.NewGuid(), Guid.NewGuid()));
 
-        public Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public async Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken)
+        {
+            circuito.Conversaciones.Local.Single(c => c.AvisoCriticaPendienteId == eventoId).ConfirmarAvisoCritica(eventoId);
+            await circuito.SaveChangesAsync(cancellationToken);
+        }
     }
 
     private sealed class FallaUnaVez(Func<Exception> error, int intento = 1) : SaveChangesInterceptor

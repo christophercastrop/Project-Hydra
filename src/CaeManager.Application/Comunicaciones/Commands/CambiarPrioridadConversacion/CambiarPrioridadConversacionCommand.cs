@@ -47,8 +47,6 @@ public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository 
             try
             {
                 await contexto.AvisarCriticaAsync(operacion, eventoId, cancellationToken);
-                conversacion.ConfirmarAvisoCritica(eventoId);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
@@ -29,6 +30,7 @@ public class AvisosCriticosBajoRlsTests
             servicios.AddSingleton<IDirectorioUsuariosService>(new DirectorioDePrueba(personaId));
             servicios.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
             servicios.AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>();
+            servicios.AddScoped<ITransaccionDeComando, TransaccionDeComando>();
             servicios.AddScoped<IContextoOperativoConversacionService, ContextoOperativoConversacionService>();
         });
         var propietario = new Tenant("Propietario de la conversación");
@@ -87,8 +89,112 @@ public class AvisosCriticosBajoRlsTests
                 .AvisoCriticaPendienteId.Should().BeNull();
     }
 
-    private sealed class TenantAmbiental : ITenantActual
+    /// <summary>
+    /// Otra persona cambia el Cliente empresarial de la conversación cuando el proceso de fondo ya la ha cargado y ha resuelto
+    /// su Operador CAE. El anterior no conserva ningún aviso, y el ciclo siguiente avisa solo al que la lleva.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_conversacion_se_reasigna_mientras_se_avisa_solo_queda_el_aviso_del_Operador_CAE_que_la_lleva()
     {
+        ArnesDeArranqueRuntime? enUso = null;
+        var propietario = new Tenant("Propietario de la conversación");
+        var anterior = new Tenant("Operador CAE anterior");
+        var nuevo = new Tenant("Operador CAE nuevo");
+        var clienteAnterior = Empresa.CrearComoCliente("Cliente empresarial anterior", "B12345674", false, null, null);
+        var clienteNuevo = Empresa.CrearComoCliente("Cliente empresarial nuevo", "B10380202", false, null, null);
+        var conversacion = new Conversacion("Asunto", clienteAnterior.Id);
+        conversacion.CambiarPrioridad(PrioridadConversacion.Critica);
+        var eventoId = conversacion.AvisoCriticaPendienteId;
+        var directorio = new DirectorioQueReasigna(async () =>
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(propietario.Id);
+            using var otro = enUso!.Servicios.CreateScope();
+            var db = otro.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            (await db.Conversaciones.SingleAsync()).AsignarCliente(clienteNuevo.Id);
+            await db.SaveChangesAsync();
+        });
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(false, serviciosAdicionales: servicios =>
+        {
+            servicios.AddSingleton<IDirectorioUsuariosService>(directorio);
+            servicios.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+            servicios.AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>();
+            servicios.AddScoped<ITransaccionDeComando, TransaccionDeComando>();
+            servicios.AddScoped<IContextoOperativoConversacionService, ContextoOperativoConversacionService>();
+        });
+        enUso = arnes;
+        var ahora = DateTime.UtcNow;
+        var tenantAmbiental = new TenantAmbiental();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(arnes.CadenaPropietario, pg => pg.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenantAmbiental)).Options;
+        await using (var siembra = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantAmbiental))
+        {
+            siembra.Tenants.AddRange(propietario, anterior, nuevo);
+            await siembra.SaveChangesAsync();
+            using (AmbitoTenantExplicito.Establecer(propietario.Id))
+            {
+                siembra.Empresas.AddRange(clienteAnterior, clienteNuevo);
+                await siembra.SaveChangesAsync();
+                OperacionExternaAmparada.Agregar(siembra, AsignacionOperacion.Externa(propietario.Id, anterior.Id,
+                    ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteAnterior.Id), ahora.AddDays(-1), null, ahora));
+                OperacionExternaAmparada.Agregar(siembra, AsignacionOperacion.Externa(propietario.Id, nuevo.Id,
+                    ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteNuevo.Id), ahora.AddDays(-1), null, ahora));
+                siembra.Conversaciones.Add(conversacion);
+                await siembra.SaveChangesAsync();
+            }
+        }
+
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        var job = new AvisosConversacionesCriticasHostedService(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
+            new LiderSiempre(), NullLogger<AvisosConversacionesCriticasHostedService>.Instance);
+
+        await job.ProcesarAsync(CancellationToken.None);
+
+        directorio.Consultados.Should().Equal([anterior.Id], "control: el aviso iba al Operador CAE anterior");
+        (await AvisosAsync(anterior.Id)).Should().Be(0);
+        (await AvisosAsync(nuevo.Id)).Should().Be(0);
+        (await PendienteAsync()).Should().Be(eventoId);
+
+        await job.ProcesarAsync(CancellationToken.None);
+
+        (await AvisosAsync(anterior.Id)).Should().Be(0);
+        (await AvisosAsync(nuevo.Id)).Should().Be(1);
+        (await PendienteAsync()).Should().BeNull();
+
+        async Task<int> AvisosAsync(Guid tenantId)
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+            using var scope = arnes.Servicios.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>().NotificacionesUsuario.CountAsync();
+        }
+
+        async Task<Guid?> PendienteAsync()
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(propietario.Id);
+            using var scope = arnes.Servicios.CreateScope();
+            return (await scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Conversaciones.SingleAsync()).AvisoCriticaPendienteId;
+        }
+    }
+
+    /// <summary>Un Coordinador CAE por Operador CAE; la primera consulta reasigna la conversación.</summary>
+    private sealed class DirectorioQueReasigna(Func<Task> reasignar) : IDirectorioUsuariosService
+    {
+        public List<Guid> Consultados { get; } = [];
+
+        public async Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(Guid tenantId, string rol, CancellationToken cancellationToken = default)
+        {
+            if (rol != "CoordinadorCae") return [];
+            Consultados.Add(tenantId);
+            if (Consultados.Count == 1) await reasignar();
+            return [Guid.NewGuid()];
+        }
+        public Task<bool> EsVisibleEnTenantActualAsync(Guid usuarioId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> EsCuentaActivaConRolAsync(Guid usuarioId, Guid tenantId, string rol, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class TenantAmbiental : ITenantActual    {
         public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
     }
 
