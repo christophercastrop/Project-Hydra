@@ -23,9 +23,14 @@ public class BotonCopiarImportacionTests : BunitContext
         _js = new JsConImportacionRetenida(JSInterop.JSRuntime);
         Services.AddSingleton<IJSRuntime>(_js);
         Services.AddSingleton<ToastService>();
+        Services.AddLocalization();
     }
 
     private IReadOnlyList<ToastMensaje> Toasts() => Services.GetRequiredService<ToastService>().Mensajes;
+
+    private void DebeHaberAvisadoDeQueNoCopio(string etiqueta = "el DNI") =>
+        Toasts().Should().ContainSingle().Which.Should().Match<ToastMensaje>(t =>
+            t.Tono == TonoToast.Advertencia && t.Mensaje == $"No se copió {etiqueta}. Vuelve a pulsar.");
 
     private IRenderedComponent<BotonCopiar> Boton() =>
         Render<BotonCopiar>(p => p.Add(c => c.Valor, "12345678Z").Add(c => c.Etiqueta, "el DNI"));
@@ -73,7 +78,103 @@ public class BotonCopiarImportacionTests : BunitContext
     }
 
     [Fact]
-    public async Task Si_el_componente_se_destruye_mientras_espera_no_copia_ni_avisa()
+    public async Task El_boton_se_anuncia_ocupado_solo_mientras_espera()
+    {
+        var cut = Boton();
+        cut.Find("button").HasAttribute("aria-busy").Should().BeFalse();
+
+        var clic = Pulsar(cut);
+        cut.Find("button").GetAttribute("aria-busy").Should().Be("true");
+
+        _js.Ultima.SetResult(_modulo);
+        await clic;
+
+        cut.WaitForAssertion(() => cut.Find("button").HasAttribute("aria-busy").Should().BeFalse());
+    }
+
+    [Fact]
+    public async Task Si_la_importacion_no_llega_a_tiempo_avisa_y_el_boton_sigue_vivo()
+    {
+        var cut = Render<BotonCopiar>(p => p.Add(c => c.Valor, "12345678Z").Add(c => c.Etiqueta, "el DNI")
+            .Add(c => c.EsperaMaximaDelModulo, TimeSpan.FromMilliseconds(50)));
+
+        await Pulsar(cut);
+
+        _modulo.Copiados.Should().BeEmpty();
+        Toasts().Should().ContainSingle(t => t.Tono == TonoToast.Error && t.Mensaje.StartsWith("No se pudo copiar el DNI."));
+
+        _js.Ultima.SetResult(_modulo);
+        await Pulsar(cut);
+
+        _modulo.Copiados.Should().Equal("12345678Z");
+    }
+
+    [Fact]
+    public async Task Si_el_Valor_cambia_mientras_espera_no_copia_ninguno_y_pide_volver_a_pulsar()
+    {
+        var cut = Boton();
+        var clic = Pulsar(cut);
+
+        cut.Render(p => p.Add(c => c.Valor, "87654321X"));
+        _js.Ultima.SetResult(_modulo);
+        await clic;
+
+        _modulo.Copiados.Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio();
+
+        await Pulsar(cut);
+        _modulo.Copiados.Should().Equal("87654321X");
+    }
+
+    /// <summary>
+    /// El caso de los paneles de ficha: el delegado es el mismo método antes y
+    /// después, y lee la ficha que haya al ejecutarse.
+    /// </summary>
+    [Fact]
+    public async Task Si_repintan_el_boton_mientras_espera_no_llega_a_pedir_el_valor_de_la_otra_ficha()
+    {
+        var ficha = "primera";
+        var peticiones = 0;
+        Func<Task<string?>> leer = () =>
+        {
+            peticiones++;
+            return Task.FromResult<string?>(ficha);
+        };
+        var cut = Render<BotonCopiar>(p => p.Add(c => c.ValorAsync, leer).Add(c => c.Etiqueta, "la contraseña"));
+        var clic = Pulsar(cut);
+
+        ficha = "segunda";
+        cut.Render(p => p.Add(c => c.ValorAsync, leer));
+        _js.Ultima.SetResult(_modulo);
+        await clic;
+
+        peticiones.Should().Be(0);
+        _modulo.Copiados.Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio("la contraseña");
+    }
+
+    [Fact]
+    public async Task Si_retiran_el_boton_durante_la_importacion_no_pide_el_valor_y_avisa()
+    {
+        var peticiones = 0;
+        var cut = Render<BotonCopiar>(p => p.Add(c => c.Etiqueta, "la contraseña").Add(c => c.ValorAsync, () =>
+        {
+            peticiones++;
+            return Task.FromResult<string?>("s3cr3t");
+        }));
+        var clic = Pulsar(cut);
+
+        await DisposeComponentsAsync();
+        _js.Ultima.SetResult(_modulo);
+        await clic;
+
+        peticiones.Should().Be(0);
+        _modulo.Copiados.Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio("la contraseña");
+    }
+
+    [Fact]
+    public async Task Si_el_componente_se_destruye_mientras_espera_no_copia_y_avisa()
     {
         var cut = Boton();
         var clic = Pulsar(cut);
@@ -83,12 +184,12 @@ public class BotonCopiarImportacionTests : BunitContext
         await clic;
 
         _modulo.Copiados.Should().BeEmpty();
-        Toasts().Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio();
         _modulo.Liberado.Should().BeTrue("el módulo que llega tarde no se queda sin soltar");
     }
 
     [Fact]
-    public async Task Si_el_componente_se_destruye_y_la_importacion_falla_tampoco_avisa()
+    public async Task Si_el_componente_se_destruye_y_la_importacion_falla_avisa_de_que_no_copio()
     {
         var cut = Boton();
         var clic = Pulsar(cut);
@@ -97,11 +198,11 @@ public class BotonCopiarImportacionTests : BunitContext
         _js.Ultima.SetException(new JSException("no se pudo cargar el módulo"));
         await clic;
 
-        Toasts().Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio();
     }
 
     [Fact]
-    public async Task Si_el_componente_se_destruye_esperando_a_ValorAsync_no_copia_ni_avisa()
+    public async Task Si_el_componente_se_destruye_esperando_a_ValorAsync_no_copia_y_avisa()
     {
         var valor = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var cut = Render<BotonCopiar>(p => p.Add(c => c.ValorAsync, () => valor.Task));
@@ -113,11 +214,25 @@ public class BotonCopiarImportacionTests : BunitContext
         await clic;
 
         _modulo.Copiados.Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio("el valor");
+    }
+
+    [Fact]
+    public async Task Si_el_circuito_se_cierra_mientras_espera_no_avisa()
+    {
+        var cut = Boton();
+        var clic = Pulsar(cut);
+
+        await DisposeComponentsAsync();
+        _js.Ultima.SetException(new JSDisconnectedException("circuito cerrado"));
+        await clic;
+
+        _modulo.Copiados.Should().BeEmpty();
         Toasts().Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Si_queda_deshabilitado_mientras_espera_no_copia_ni_avisa()
+    public async Task Si_queda_deshabilitado_mientras_espera_no_copia_y_avisa()
     {
         var cut = Boton();
         var clic = Pulsar(cut);
@@ -128,7 +243,7 @@ public class BotonCopiarImportacionTests : BunitContext
         await clic;
 
         _modulo.Copiados.Should().BeEmpty();
-        Toasts().Should().BeEmpty();
+        DebeHaberAvisadoDeQueNoCopio();
     }
 
     [Fact]

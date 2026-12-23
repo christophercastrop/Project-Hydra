@@ -1,4 +1,6 @@
+using CaeManager.Web.Recursos;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Localization;
 using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Components.DesignSystem;
@@ -62,17 +64,25 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
     /// </summary>
     [Parameter] public string? TerminoResaltado { get; set; }
 
+    /// <summary>Cuánto espera un clic a que cargue clipboard.js antes de avisar de que no se pudo copiar.</summary>
+    [Parameter] public TimeSpan EsperaMaximaDelModulo { get; set; } = TimeSpan.FromSeconds(10);
+
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
+    // El texto localizado se pide solo al avisar: quien pinta el botón no necesita registrar la localización.
+    [Inject] private IServiceProvider Servicios { get; set; } = default!;
 
     private IJSObjectReference? _modulo;
     private Task<IJSObjectReference>? _importacion;
+    private int _asignaciones;
     private bool _copiando;
     private bool _destruido;
     private bool _copiado;
     private CancellationTokenSource? _confirmacion;
 
     private bool Deshabilitado => ValorAsync is null && string.IsNullOrEmpty(Valor);
+
+    protected override void OnParametersSet() => _asignaciones++;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -84,8 +94,10 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
         {
-            // Aquí solo se adelanta la carga: el clic vuelve a importar y, si
+            // Aquí solo se adelanta la carga: el clic vuelve a pedirla y, si
             // falla, avisa. Dejar escapar la excepción tumbaría el circuito.
+            // El navegador puede recordar el fallo de una misma dirección; en
+            // ese caso el aviso se repite hasta recargar la página.
         }
     }
 
@@ -111,25 +123,47 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
         // Sin nada que copiar el botón sale deshabilitado; el clic de un botón al que le quitaron `disabled` en el DOM no copia (CWE-602).
         if (_copiando || Deshabilitado) return;
         _copiando = true;
-        var copiaPedida = false;
+
+        // Lo pulsado, antes de la primera espera: durante ella un repintado puede
+        // reutilizar este componente para otra ficha.
+        var (valor, valorAsync, etiqueta, mensajeExito, asignaciones) = (Valor, ValorAsync, Etiqueta, MensajeExito, _asignaciones);
 
         try
         {
             // El botón se pinta habilitado antes de que termine la importación:
             // un clic temprano la espera en vez de perderse.
-            var modulo = await ImportarModuloAsync();
-            if (_destruido || Deshabilitado) return;
+            var modulo = await ImportarModuloAsync().WaitAsync(EsperaMaximaDelModulo);
+
+            // Con ValorAsync basta que el padre haya vuelto a pintar el botón: un
+            // método que lee la ficha actual es el mismo delegado para la
+            // anterior y la siguiente, así que compararlo no distingue nada.
+            var haCambiado = Valor != valor
+                || (ValorAsync is null) != (valorAsync is null)
+                || (valorAsync is not null && _asignaciones != asignaciones);
+            if (_destruido || Deshabilitado || haCambiado)
+            {
+                AvisarSinCopiar(etiqueta);
+                return;
+            }
 
             // ValorAsync dentro del mismo try que la copia: si es una petición al
             // servidor (el caso de ValorAsync), su fallo se trata igual que un
             // fallo de portapapeles — un Toast, no una excepción escapando del
             // manejador de evento hacia el circuito de Blazor.
-            var valor = ValorAsync is not null ? await ValorAsync() : Valor;
-            if (_destruido || string.IsNullOrEmpty(valor)) return;
+            if (valorAsync is not null)
+            {
+                valor = await valorAsync();
+                if (_destruido)
+                {
+                    AvisarSinCopiar(etiqueta);
+                    return;
+                }
+            }
 
-            copiaPedida = true;
+            if (string.IsNullOrEmpty(valor)) return;
+
             await modulo.InvokeVoidAsync("copiarAlPortapapeles", valor);
-            ToastService.Mostrar(MensajeExito ?? $"Se copió {Etiqueta} al portapapeles.", TonoToast.Exito);
+            ToastService.Mostrar(mensajeExito ?? $"Se copió {etiqueta} al portapapeles.", TonoToast.Exito);
             if (ConfirmarConIcono)
             {
                 _confirmacion?.Cancel();
@@ -139,22 +173,43 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
                 _ = RestablecerConfirmacionAsync(_confirmacion.Token);
             }
         }
+        catch (JSDisconnectedException)
+        {
+            // El circuito se cerró: no hay a quién avisar.
+        }
         catch (Exception)
         {
-            // Destruido mientras esperaba: nadie pidió todavía la copia y ya no hay a quién avisar.
-            if (_destruido && !copiaPedida) return;
+            // Retirado mientras esperaba: ya no hay botón ni dato que seleccionar a mano.
+            if (_destruido)
+            {
+                AvisarSinCopiar(etiqueta);
+                return;
+            }
 
             // ValorAsync es el caso de un dato que nunca se precarga (la
             // contraseña, DEC-53/DEC-62) — no hay nada visible que ofrecer
             // para copiar a mano. Con Valor, en cambio, todo llamador actual
             // ya lo pinta en pantalla (un <code>, un <p>, un CampoTexto), así
             // que sí es honesto sugerir la selección manual.
-            var sugerencia = ValorAsync is null ? " Selecciónalo y cópialo a mano." : string.Empty;
-            ToastService.Mostrar($"No se pudo copiar {Etiqueta}.{sugerencia}", TonoToast.Error);
+            var sugerencia = valorAsync is null ? " Selecciónalo y cópialo a mano." : string.Empty;
+            ToastService.Mostrar($"No se pudo copiar {etiqueta}.{sugerencia}", TonoToast.Error);
         }
         finally
         {
             _copiando = false;
+        }
+    }
+
+    private void AvisarSinCopiar(string etiqueta)
+    {
+        try
+        {
+            var comunes = Servicios.GetRequiredService<IStringLocalizer<TextosComunes>>();
+            ToastService.Mostrar(comunes["CopiaSinHacer", etiqueta], TonoToast.Advertencia);
+        }
+        catch (ObjectDisposedException)
+        {
+            // La sesión de la pantalla ya se cerró: no hay a quién avisar.
         }
     }
 
