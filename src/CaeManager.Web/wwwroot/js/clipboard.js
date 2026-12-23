@@ -1,7 +1,14 @@
 // Copia texto al portapapeles. navigator.clipboard.writeText requiere un
 // contexto seguro (HTTPS o localhost). Si falta o rechaza, se intenta el
 // respaldo con un textarea temporal, que siempre se retira del documento.
+// Las peticiones de todos los botones se cuentan aquí: un rechazo que llega
+// tarde no puede sobrescribir con el respaldo lo que se pidió copiar después.
+// No se encadenan las escrituras: la segunda perdería la activación del usuario
+// y una que no terminase bloquearía a las demás.
+let ultimaPeticion = 0;
+
 export async function copiarAlPortapapeles(texto) {
+    const peticion = ++ultimaPeticion;
     if (navigator.clipboard && window.isSecureContext) {
         try {
             await navigator.clipboard.writeText(texto);
@@ -9,6 +16,8 @@ export async function copiarAlPortapapeles(texto) {
         } catch {
             // Un permiso denegado también puede admitir el método de respaldo.
         }
+        if (peticion !== ultimaPeticion)
+            throw new Error('No se copió: hay una petición de copia posterior.');
     }
 
     const elementoPrevio = document.activeElement;

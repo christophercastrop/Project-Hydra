@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
@@ -24,6 +25,8 @@ public class BotonCopiarImportacionTests : BunitContext
         Services.AddSingleton<IJSRuntime>(_js);
         Services.AddSingleton<ToastService>();
         Services.AddLocalization();
+        // El aviso de «no se ha copiado» se comprueba con su texto en castellano.
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-ES");
     }
 
     private IReadOnlyList<ToastMensaje> Toasts() => Services.GetRequiredService<ToastService>().Mensajes;
@@ -223,7 +226,7 @@ public class BotonCopiarImportacionTests : BunitContext
         DebeHaberAvisadoDeQueNoCopio();
     }
 
-    /// <summary>Sin valor, quien lo pide ya lo ha explicado en pantalla, aunque para ello retire el botón.</summary>
+    /// <summary>Sin valor no hay copia ni aviso añadido, aunque para entonces hayan retirado el botón.</summary>
     [Fact]
     public async Task Si_retiran_el_boton_y_no_hay_valor_no_anade_otro_aviso()
     {
@@ -241,10 +244,9 @@ public class BotonCopiarImportacionTests : BunitContext
         Toasts().Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData("s3cr3t")]
-    [InlineData(null)]
-    public async Task Si_repintan_el_boton_mientras_llega_el_valor_no_copia_y_avisa(string? respuesta)
+    /// <summary>El panel repinta el botón sin retirarlo cuando falta el segundo factor.</summary>
+    [Fact]
+    public async Task Si_repintan_el_boton_y_no_hay_valor_no_anade_otro_aviso()
     {
         var peticion = new PeticionRetenida();
         var cut = Render<BotonCopiar>(p => p.Add(c => c.ValorAsync, peticion.Pedir));
@@ -253,7 +255,24 @@ public class BotonCopiarImportacionTests : BunitContext
         await Esperar(peticion.Pedidas);
 
         cut.Render(p => p.Add(c => c.ValorAsync, peticion.Pedir));
-        peticion.Respuestas[0].SetResult(respuesta);
+        peticion.Respuestas[0].SetResult(null);
+        await clic;
+
+        _modulo.Copiados.Should().BeEmpty();
+        Toasts().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_repintan_el_boton_mientras_llega_el_valor_no_copia_y_avisa()
+    {
+        var peticion = new PeticionRetenida();
+        var cut = Render<BotonCopiar>(p => p.Add(c => c.ValorAsync, peticion.Pedir));
+        _js.Ultima.SetResult(_modulo);
+        var clic = Pulsar(cut);
+        await Esperar(peticion.Pedidas);
+
+        cut.Render(p => p.Add(c => c.ValorAsync, peticion.Pedir));
+        peticion.Respuestas[0].SetResult("s3cr3t");
         await clic;
 
         _modulo.Copiados.Should().BeEmpty();
@@ -279,7 +298,63 @@ public class BotonCopiarImportacionTests : BunitContext
         await primero;
 
         _modulo.Copiados.Should().Equal("el de ahora");
-        Toasts().Should().ContainSingle(t => t.Tono == TonoToast.Exito);
+        Toasts().Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Exito);
+    }
+
+    [Fact]
+    public async Task Otra_solicitud_releva_a_la_que_aun_espera_la_importacion()
+    {
+        var cut = Boton();
+        var primero = Pulsar(cut);
+
+        cut.Render(p => p.Add(c => c.Valor, "87654321X"));
+        var segundo = Pulsar(cut);
+        _js.Ultima.SetResult(_modulo);
+        await Task.WhenAll(primero, segundo);
+
+        _modulo.Copiados.Should().Equal("87654321X");
+        Toasts().Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Exito);
+    }
+
+    [Fact]
+    public async Task Si_la_escritura_falla_avisa_de_que_no_se_copio()
+    {
+        _modulo.RetenerEscrituras = true;
+        var cut = Boton();
+        _js.Ultima.SetResult(_modulo);
+        var clic = Pulsar(cut);
+        await Esperar(_modulo.Pedidas);
+
+        // Lo que lanza clipboard.js cuando otro botón ha pedido copiar después.
+        _modulo.Escrituras[0].SetException(new JSException("hay una petición de copia posterior"));
+        await clic;
+
+        Toasts().Should().ContainSingle().Which.Should().Match<ToastMensaje>(t =>
+            t.Tono == TonoToast.Error && t.Mensaje == "No se pudo copiar el DNI. Selecciónalo y cópialo a mano.");
+    }
+
+    [Fact]
+    public async Task El_fallo_de_una_escritura_relevada_no_se_anuncia()
+    {
+        _modulo.RetenerEscrituras = true;
+        var cut = Boton();
+        _js.Ultima.SetResult(_modulo);
+        var primero = Pulsar(cut);
+        await Esperar(_modulo.Pedidas);
+
+        cut.Render(p => p.Add(c => c.Valor, "87654321X"));
+        var segundo = Pulsar(cut);
+        await Esperar(_modulo.Pedidas);
+
+        _modulo.Escrituras[0].SetException(new JSException("hay una petición de copia posterior"));
+        await primero;
+        Toasts().Should().BeEmpty();
+        cut.Find("button").GetAttribute("aria-busy").Should().Be("true");
+
+        _modulo.Escrituras[1].SetResult();
+        await segundo;
+
+        Toasts().Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Exito);
     }
 
     [Fact]

@@ -160,18 +160,17 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
                 valor = await valorAsync();
                 if (turno != _turno) return;
 
-                // Sin valor, quien lo pide ya lo ha explicado en pantalla, aunque
-                // para ello haya retirado el botón. Si lo han repintado, no.
-                var repintado = _asignaciones != asignaciones;
-                if (!repintado && string.IsNullOrEmpty(valor)) return;
-                if (repintado || _destruido)
+                // Sin valor no hay copia y el botón no añade aviso: llega así cuando
+                // no hay nada guardado o falta el segundo factor. También si la
+                // pantalla cambió de ficha mientras tanto, y entonces puede que no
+                // se avise de nada.
+                if (string.IsNullOrEmpty(valor)) return;
+                if (_destruido || _asignaciones != asignaciones)
                 {
                     AvisarSinCopiar();
                     return;
                 }
             }
-
-            if (string.IsNullOrEmpty(valor)) return;
 
             await modulo.InvokeVoidAsync("copiarAlPortapapeles", valor);
             if (turno != _turno) return;
