@@ -1,0 +1,118 @@
+using CaeManager.Application.Clientes;
+using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Common;
+using CaeManager.Infrastructure.EstadoMaterializado;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace CaeManager.Infrastructure.Persistence;
+
+/// <inheritdoc cref="IBloqueoAccesoEfectivo" />
+/// <remarks>
+/// Orden de bloqueo, siempre el mismo:
+/// <list type="number">
+/// <item>el candado compartido de cartera (<see cref="IBloqueoCarteraUsuario"/>) de la cuenta y de su equipo, por Id;</item>
+/// <item>las delegaciones entre el Tenant propietario activo y el Tenant de origen de la cuenta, y las de sus asignaciones de
+/// acceso heredadas;</item>
+/// <item>esas asignaciones heredadas;</item>
+/// <item>las Asignaciones de Operación no cerradas del Tenant de origen sobre el Tenant propietario;</item>
+/// <item>las Asignaciones de Cartera no cerradas de la cuenta y de su equipo en él.</item>
+/// </list>
+/// Las filas van con FOR SHARE y por Id: dos escrituras no se esperan entre sí, y cualquier UPDATE o DELETE de una de ellas sí
+/// espera. FOR SHARE pasa por la RLS del Tenant activo como un UPDATE, así que una fila ajena no se bloquea ni se delata. Se
+/// retienen también las suspendidas, programadas y desactivadas, para que ninguna cambie de estado a mitad.
+///
+/// <para>
+/// Cada espera tiene un tope (<see cref="TopeDeEspera"/>), solo para estos bloqueos: al terminar vuelve el que hubiera. Agotado,
+/// PostgreSQL responde 55P03 y aquí se traduce a un <see cref="Result"/> fallido; propagado, la estrategia lo trataría como
+/// transitorio y repetiría la espera. Un interbloqueo (40P01) sí se propaga, para que la estrategia repita el intento.
+/// </para>
+///
+/// <para>
+/// Con Sesión Privilegiada no bloquea nada: el acceso no sale de estas filas. Sin cuenta o sin Tenant activo tampoco, y la
+/// comprobación posterior falla cerrada.
+/// </para>
+/// </remarks>
+public class BloqueoAccesoEfectivo(
+    CaeManagerDbContext dbContext, ITenantActual tenantActual, ICurrentUserService usuarioActual,
+    ISesionPrivilegiadaActual sesionPrivilegiada, IBloqueoCarteraUsuario bloqueoCartera) : IBloqueoAccesoEfectivo
+{
+    internal const string TopeDeEspera = "5s";
+
+    public async Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException(
+                "El bloqueo del acceso solo dura lo que su transacción: tómalo dentro de ITransaccionDeComando.");
+
+        if (await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null
+            || await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+            || tenantActual.TenantId is not { } propietario)
+            return new EquipoBloqueado(new HashSet<Guid>());
+
+        var origen = await usuarioActual.ObtenerTenantOrigenIdAsync() ?? Guid.Empty;
+        try
+        {
+            var topeAnterior = await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(dbContext, TopeDeEspera);
+            var cuentas = await BloquearCuentasAsync(usuarioId, cancellationToken);
+            await BloquearFilasAsync(usuarioId, [.. cuentas], propietario, origen, cancellationToken);
+            await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(dbContext, topeAnterior);
+            return new EquipoBloqueado(cuentas);
+        }
+        catch (Exception ex) when (EsEsperaAgotada(ex))
+        {
+            return Result.Fallo<EquipoBloqueado>(BloqueoAccesoEfectivoErrores.EsperaAgotada);
+        }
+    }
+
+    private async Task<HashSet<Guid>> BloquearCuentasAsync(Guid usuarioId, CancellationToken cancellationToken)
+    {
+        // Las mismas cuentas que AlcanceDatosService suma a la cartera del Coordinador CAE. Quien se incorpore después no se
+        // añade: pedir una clave menor con las mayores ya tomadas puede acabar en interbloqueo. Lo excluye AmbitoEquipoBloqueado.
+        var cuentas = (await dbContext.Users
+            .Where(u => u.CoordinadorUsuarioId == usuarioId)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken)).ToHashSet();
+        cuentas.Add(usuarioId);
+        await bloqueoCartera.BloquearCompartidoAsync(cuentas, cancellationToken);
+        return cuentas;
+    }
+
+    private async Task BloquearFilasAsync(
+        Guid usuarioId, Guid[] cuentas, Guid propietario, Guid origen, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "DelegacionesTenant"
+            WHERE "TenantClienteId" = {propietario}
+              AND ("TenantConsultoraId" = {origen}
+                   OR "Id" IN (SELECT "DelegacionTenantId" FROM "AsignacionesOperadorDelegado" WHERE "UsuarioId" = {usuarioId}))
+            ORDER BY "Id" FOR SHARE
+            """, cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "AsignacionesOperadorDelegado"
+            WHERE "UsuarioId" = {usuarioId}
+              AND "DelegacionTenantId" IN (SELECT "Id" FROM "DelegacionesTenant" WHERE "TenantClienteId" = {propietario})
+            ORDER BY "Id" FOR SHARE
+            """, cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "AsignacionesOperacion"
+            WHERE "PropietarioTenantId" = {propietario} AND "OperadorTenantId" = {origen} AND "Estado" <> 'Cerrada'
+            ORDER BY "Id" FOR SHARE
+            """, cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "AsignacionesCartera"
+            WHERE "PropietarioTenantId" = {propietario} AND "UsuarioId" = ANY({cuentas}) AND "Estado" <> 'Cerrada'
+            ORDER BY "Id" FOR SHARE
+            """, cancellationToken);
+    }
+
+    /// <summary>EF envuelve el error transitorio cuando el contexto no tiene estrategia de reintentos.</summary>
+    private static bool EsEsperaAgotada(Exception? excepcion) =>
+        excepcion is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable }
+        || excepcion?.InnerException is { } interior && EsEsperaAgotada(interior);
+}

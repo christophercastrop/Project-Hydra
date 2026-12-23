@@ -654,7 +654,8 @@ public class AlcanceDatosService(
         // puede gestionar directamente un Tenant con una Asignación de Cartera suya —por decisión
         // o por relevo automático del principal—, sin que nadie de su equipo la tenga. Sigue
         // haciendo falta una cartera vigente: sin la suya ni la de su equipo, alcance cero.
-        var miembros = equipo?.Acotar(gestorIds) ?? gestorIds;
+        // Dentro de una escritura que retiene el acceso, solo el equipo que quedó retenido (AmbitoEquipoBloqueado).
+        var miembros = (equipo ?? AmbitoEquipoBloqueado.Actual)?.Acotar(gestorIds) ?? gestorIds;
         return await ObtenerCarteraAsync([coordinadorUsuarioId, .. miembros], cancellationToken);
     }
 
