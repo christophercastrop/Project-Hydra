@@ -103,8 +103,13 @@
     [Parameter] public EventCallback<RechazoDeAcceso> OnAccesoRechazado { get; set; }
 
     /// <summary>
-    /// El recordatorio está abierto y la persona ha cambiado su texto: se pierde si la página cierra la Conversación. Vale también tras
-    /// retirarse: es lo que se perdió, salvo que un envío en curso acabara bien después.
+    /// Dónde queda lo escrito si este componente se retira con el recordatorio a medias, y de dónde se recupera al volver a pintarse.
+    /// </summary>
+    [Parameter] public TextoRecordatorioRetenido? Retenido { get; set; }
+
+    /// <summary>
+    /// El recordatorio está abierto y la persona ha cambiado su texto: se pierde si la página cierra la Conversación. Al
+    /// retirarse, el texto pasa a <see cref="Retenido"/>, que es quien responde por él.
     /// </summary>
     public bool HayCambiosSinGuardar =>
         _abierto && _propuesta is not null && !string.Equals(_borrador, _borradorInicial, StringComparison.Ordinal);
@@ -182,8 +187,9 @@
         }
 
         var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(ConversacionId));
-        // Si los parámetros cambiaron durante la espera, esta respuesta ya no es la del hilo abierto.
-        if (clave != (ConversacionId, Estado, FechaUltimoMensajeUtc, Version)) return;
+        // Si los parámetros cambiaron durante la espera, esta respuesta ya no es la del hilo abierto. Retirado, el texto retenido es
+        // para el que se monte después.
+        if (_desechado || clave != (ConversacionId, Estado, FechaUltimoMensajeUtc, Version)) return;
 
         _cargadoPara = clave;
 
@@ -196,6 +202,25 @@
         if (!cambioDeHilo && _abierto && propuesta is null)
             ToastService.Mostrar(Textos["ToastYaNoPropuesto"], TonoToast.Info);
         AplicarPropuesta(propuesta);
+        RecuperarTexto();
+    }
+
+    /// <summary>
+    /// El formulario se retiró con texto sin guardar y la conversación vuelve a pintarse: se abre con lo escrito. Pudo cambiar mientras
+    /// tanto, así que no se aprueba sin confirmar el destinatario de ahora.
+    /// </summary>
+    private void RecuperarTexto()
+    {
+        if (Retenido?.Recuperar(ConversacionId) is not { } texto) return;
+        if (_propuesta is null)
+        {
+            ToastService.Mostrar(Textos["ToastYaNoPropuesto"], TonoToast.Info);
+            return;
+        }
+
+        _borrador = texto;
+        _porConfirmarId = Guid.NewGuid();
+        _abierto = true;
     }
 
     private void AplicarPropuesta(RecordatorioPropuestoDto? propuesta, string? borrador = null)
@@ -318,6 +343,7 @@
         var alEnviar = OnEnviado;
         var alRechazar = OnAccesoRechazado;
         var alDesfasar = OnConversacionDesfasada;
+        var retenido = Retenido;
         _enviando = true;
         _mensajeError = null;
         try
@@ -333,6 +359,8 @@
                 return;
             }
 
+            // Si el formulario se retiró durante el envío, lo que guardó ya ha salido.
+            retenido?.Olvidar(conversacionId);
             if (ConversacionId == conversacionId) AplicarPropuesta(null);
             ToastService.Mostrar(string.IsNullOrWhiteSpace(destinatario)
                 ? Textos["ToastEnviado"] : Textos["ToastEnviadoA", destinatario], TonoToast.Exito);
@@ -354,12 +382,12 @@
         }
         catch (ValidationException ex)
         {
-            _mensajeError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+            MostrarError(conversacionId, string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct()));
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al aprobar el recordatorio de la conversación {ConversacionId}.", ConversacionId);
-            _mensajeError = Textos["ErrorNoEnviado"];
+            Logger.LogError(ex, "Error al aprobar el recordatorio de la conversación {ConversacionId}.", conversacionId);
+            MostrarError(conversacionId, Textos["ErrorNoEnviado"]);
         }
         finally
         {
@@ -377,6 +405,7 @@
         var alCambiar = OnDescartadoORestaurado;
         var alRechazar = OnAccesoRechazado;
         var alDesfasar = OnConversacionDesfasada;
+        var retenido = Retenido;
         _descartando = true;
         _mensajeError = null;
         try
@@ -391,6 +420,7 @@
                 return;
             }
 
+            retenido?.Olvidar(conversacionId);
             if (ConversacionId == conversacionId) AplicarPropuesta(null);
             ToastService.Mostrar(Textos["ToastDescartado"], TonoToast.Exito, Textos["ToastDeshacer"],
                 () => DeshacerDescarteAsync(conversacionId, propuestaId, borrador, alCambiar, alRechazar));
@@ -399,7 +429,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error al descartar el recordatorio de la conversación {ConversacionId}.", conversacionId);
-            _mensajeError = Textos["ErrorNoDescartado"];
+            MostrarError(conversacionId, Textos["ErrorNoDescartado"]);
         }
         finally
         {
@@ -451,6 +481,15 @@
         }
     }
 
+    /// <summary>Dentro del formulario si sigue abierto en esa conversación; si no, en un aviso.</summary>
+    private void MostrarError(Guid conversacionId, string mensaje)
+    {
+        if (SigueAbierto(conversacionId)) _mensajeError = mensaje;
+        else ToastService.Mostrar(mensaje, TonoToast.Error);
+    }
+
+    private bool SigueAbierto(Guid conversacionId) => _abierto && !_desechado && ConversacionId == conversacionId;
+
     /// <summary>
     /// Tras un rechazo, primero se avisa a la página y después se vuelve a preguntar por la propuesta: si esa lectura falla, la página
     /// ya sabe que puede haberse perdido el acceso. Devuelve si el error aún tiene un drawer abierto en el que verse; si no, va en un aviso.
@@ -460,7 +499,7 @@
     {
         if (await PerdidaDeAcceso.AvisarAsync(alRechazar, conversacionId, error)) return false;
         await RecargarAsync(alDesfasar, conversacionId, propuestaId, borrador);
-        return _abierto && !_desechado && ConversacionId == conversacionId;
+        return SigueAbierto(conversacionId);
     }
 
     /// <summary>
@@ -477,5 +516,11 @@
         if (Desfasada) await alDesfasar.InvokeAsync();
     }
 
-    public void Dispose() => _desechado = true;
+    public void Dispose()
+    {
+        _desechado = true;
+        if (!HayCambiosSinGuardar || Retenido is null) return;
+        Retenido.Retener(ConversacionId, _borrador);
+        _borrador = _borradorInicial;
+    }
 }
