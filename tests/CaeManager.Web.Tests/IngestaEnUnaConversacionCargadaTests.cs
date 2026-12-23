@@ -113,17 +113,18 @@ public class IngestaEnUnaConversacionCargadaTests : HiloReasignadoEnOtroCircuito
             new TenantActualAmbiental { TenantId = _tenant }, alGuardar is null ? [] : [new AlGuardar(alGuardar)], []);
         var evento = await contexto.EventosWebhook.SingleAsync(e => e.Id == eventoId);
         if (canal == CanalConversacion.Correo)
-            await IngestaDeCorreo(contexto).ProcesarAsync(evento, CancellationToken.None);
+            await IngestaDeCorreo(contexto, _graph, Doble.De<IFileStorageService>()).ProcesarAsync(evento, CancellationToken.None);
         else
-            await IngestaDeWhatsApp(contexto).ProcesarAsync(evento, CancellationToken.None);
+            await IngestaDeWhatsApp(contexto, _meta, Doble.De<IFileStorageService>()).ProcesarAsync(evento, CancellationToken.None);
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado, "control del instrumento: la ingesta no falla antes de guardar");
         await contexto.SaveChangesAsync();
     }
 
     // La conversación no tiene Cliente empresarial: lo que solo se hace con él (sugerencias, relevancia) no se llama.
-    private IngestaWebhookService IngestaDeCorreo(CaeManagerDbContext contexto) => new(
-        new ConexionIntegracionRepository(contexto), new ConversacionRepository(contexto), _graph,
-        new AccesoGraphService(new CredencialIntegracionRepository(contexto), _graph), Doble.De<IFileStorageService>(),
+    internal static IngestaWebhookService IngestaDeCorreo(
+        CaeManagerDbContext contexto, IMicrosoft365GraphClient graph, IFileStorageService almacenamiento) => new(
+        new ConexionIntegracionRepository(contexto), new ConversacionRepository(contexto), graph,
+        new AccesoGraphService(new CredencialIntegracionRepository(contexto), graph), almacenamiento,
         Doble.De<ISugerenciaVisitaCorreoService>(), Doble.De<ISugerenciaGestionCorreoService>(),
         Doble.De<IResolucionParticipanteConversacionService>(),
         Doble.De<IResolucionProveedorPlataformaCaeService>((IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>)[]),
@@ -131,9 +132,10 @@ public class IngestaEnUnaConversacionCargadaTests : HiloReasignadoEnOtroCircuito
         SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
         elegibilidadResponsable: null!);
 
-    private IngestaWebhookWhatsAppService IngestaDeWhatsApp(CaeManagerDbContext contexto) => new(
+    internal static IngestaWebhookWhatsAppService IngestaDeWhatsApp(
+        CaeManagerDbContext contexto, IWhatsAppCloudApiClient meta, IFileStorageService almacenamiento) => new(
         new ConexionIntegracionRepository(contexto), new LineaWhatsAppRepository(contexto), new ConversacionRepository(contexto),
-        new ContactoWhatsAppRepository(contexto), Doble.De<IEmpresaRepository>(), _meta, Doble.De<IFileStorageService>(), contexto,
+        new ContactoWhatsAppRepository(contexto), Doble.De<IEmpresaRepository>(), meta, almacenamiento, contexto,
         SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookWhatsAppService>.Instance,
         SinEfecto.De<IIntencionConversacionService>());
 

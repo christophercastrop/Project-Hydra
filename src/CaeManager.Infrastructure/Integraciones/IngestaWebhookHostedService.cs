@@ -40,6 +40,14 @@ public class IngestaWebhookHostedService(
     /// <summary>Máximo de eventos que se procesan de un mismo tenant antes de pasar al siguiente dentro del mismo tick — ver el comentario del mismo nombre en <c>ProcesadorAnalisisDocumentoHostedService</c>.</summary>
     private const int LoteMaximoPorTenant = 50;
 
+    /// <summary>
+    /// Veces que se ingiere un evento si su guardado choca con la versión de lo que otra persona acaba de cambiar, contando la
+    /// primera. Se repite enseguida y en un ámbito nuevo, que lee lo ya confirmado: esperar <see cref="UmbralEstancado"/> puede
+    /// dejar fuera de plazo el acuse de otro correo del mismo evento. Agotadas, el evento se queda en Procesando y lo
+    /// recupera <see cref="RecuperarEstancadosAsync"/>, como con cualquier otro fallo del guardado.
+    /// </summary>
+    internal const int MaximoIngestasPorChoque = 3;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // P41c: todo lo que haga este servicio de fondo lo hace la propia
@@ -119,9 +127,12 @@ public class IngestaWebhookHostedService(
 
         var huboActividad = false;
         var procesadosEnEsteTick = 0;
+        Guid? eventoQueChoco = null;
+        var ingestasDelEvento = 0;
         try
         {
-            while (!stoppingToken.IsCancellationRequested && procesadosEnEsteTick < LoteMaximoPorTenant)
+            while (eventoQueChoco is not null
+                || (!stoppingToken.IsCancellationRequested && procesadosEnEsteTick < LoteMaximoPorTenant))
             {
                 using var ambito = ambitoFactory.CreateScope();
                 using var _ = AmbitoTenantExplicito.Establecer(tenantId);
@@ -131,11 +142,24 @@ public class IngestaWebhookHostedService(
                 // Reclamo atómico (FOR UPDATE SKIP LOCKED + "Procesando" en la
                 // misma transacción) — ver el comentario de
                 // IEventoWebhookRepository.ReclamarSiguientePendienteAsync.
-                var evento = await eventoRepositorio.ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365, stoppingToken);
-                if (evento is null) break;
+                EventoWebhook? evento;
+                if (eventoQueChoco is { } eventoId)
+                {
+                    eventoQueChoco = null;
+                    // CancellationToken.None: con el apagado ya pedido, ProcesarAsync lo ve y el evento vuelve a Pendiente abajo.
+                    evento = await eventoRepositorio.ObtenerEnProcesoAsync(eventoId, CancellationToken.None);
+                    if (evento is null) continue; // ya no está en proceso: otro lo resolvió o lo recuperó.
+                    ingestasDelEvento++;
+                }
+                else
+                {
+                    evento = await eventoRepositorio.ReclamarSiguientePendienteAsync(ProveedorIntegracion.Microsoft365, stoppingToken);
+                    if (evento is null) break;
 
-                procesadosEnEsteTick++;
-                huboActividad = true;
+                    ingestasDelEvento = 1;
+                    procesadosEnEsteTick++;
+                    huboActividad = true;
+                }
 
                 var ingesta = ambito.ServiceProvider.GetRequiredService<IngestaWebhookService>();
 
@@ -159,7 +183,7 @@ public class IngestaWebhookHostedService(
                 {
                     await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Compensación best-effort (auditoría módulo 6): los
                     // adjuntos ya subidos durante ProcesarAsync no deben
@@ -167,7 +191,15 @@ public class IngestaWebhookHostedService(
                     // nunca llega a guardarse — ver CompensacionBlobsHuerfanosIngesta.
                     await CompensacionBlobsHuerfanosIngesta.EliminarSiOrfanosAsync(
                         evento.Id, ingesta.ArchivosGuardados, ambito.ServiceProvider.GetRequiredService<IFileStorageService>(), logger);
-                    throw;
+
+                    // No se guardó nada y los acuses salen después de guardar: repetirlo no envía nada dos veces.
+                    if (ex is not DbUpdateConcurrencyException || ingestasDelEvento >= MaximoIngestasPorChoque)
+                        throw;
+                    logger.LogWarning(
+                        "El guardado del evento de webhook {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
+                        evento.Id, ingestasDelEvento, MaximoIngestasPorChoque);
+                    eventoQueChoco = evento.Id;
+                    continue;
                 }
 
                 // Tras confirmar, dentro del ámbito de este Tenant y del actor de sistema: ver AcuseAutomaticoBuzonService.

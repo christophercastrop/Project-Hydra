@@ -56,6 +56,9 @@ public class EventoWebhookRepository(CaeManagerDbContext dbContext) : IEventoWeb
         });
     }
 
+    public Task<EventoWebhook?> ObtenerEnProcesoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.EventosWebhook.SingleOrDefaultAsync(e => e.Id == id && e.Estado == EstadoEventoWebhook.Procesando, cancellationToken);
+
     public async Task<IReadOnlyList<EventoWebhook>> ObtenerEstancadosAsync(
         ProveedorIntegracion proveedor, TimeSpan umbral, CancellationToken cancellationToken = default)
     {

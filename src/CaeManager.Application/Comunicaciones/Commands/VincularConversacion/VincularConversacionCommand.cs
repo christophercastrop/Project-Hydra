@@ -103,9 +103,9 @@ public class VincularConversacionCommandHandler(
         if (!TransicionesEstadoConversacion.EsVivo(destino.Estado))
             return Result.Fallo(Error.Crear("Conversacion.DestinoNoDisponible", "La conversación de destino ya no está abierta."));
 
-        // Bloquea la fila del origen hasta confirmar y después lo relee. Comparar su versión no basta: el último intento de
-        // registrar un envío aceptado añade su mensaje sin escribir la fila (GuardarSoloLoAnadido), y la copia del circuito
-        // puede ser de esta versión y no tenerlo.
+        // Compara la versión del origen, bloquea su fila hasta confirmar y después lo relee: se absorben los mensajes que
+        // constan en la base, no los de la copia del circuito. Toda alta de mensaje renueva la versión, también la del último
+        // intento de registrar un envío aceptado, así que una que se adelante hace chocar este guardado y las demás esperan.
         repositorio.ExigirMismaVersionAlGuardar(origen);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         origen = await repositorio.ObtenerActualPorIdAsync(request.ConversacionOrigenId, cancellationToken);

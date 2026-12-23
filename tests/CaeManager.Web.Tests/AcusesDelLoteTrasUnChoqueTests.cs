@@ -111,13 +111,22 @@ public class AcusesDelLoteTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>("se decidió sin conocer el acuse que ahora consta");
     }
 
-    private AcuseAutomaticoBuzonService Servicio(CaeManagerDbContext circuito) => new(
-        new ConversacionRepository(circuito), new ConexionIntegracionRepository(circuito), _graph,
-        new AccesoGraphService(new CredencialIntegracionRepository(circuito), _graph), new SinRegistroDeSalida(), circuito,
+    private AcuseAutomaticoBuzonService Servicio(CaeManagerDbContext circuito) => Servicio(circuito, _tenant, _graph);
+
+    internal static AcuseAutomaticoBuzonService Servicio(CaeManagerDbContext circuito, Guid tenantId, IMicrosoft365GraphClient graph) => new(
+        new ConversacionRepository(circuito), new ConexionIntegracionRepository(circuito), graph,
+        new AccesoGraphService(new CredencialIntegracionRepository(circuito), graph), new SinRegistroDeSalida(), circuito,
         new SinActor(),
         new RegistroAcuseEnviado(new ConversacionRepository(circuito), circuito, circuito, circuito, new SinActor(),
-            new TenantActualAmbiental { TenantId = _tenant }, new TransaccionDeComando(circuito), NullLogger<RegistroAcuseEnviado>.Instance),
+            new TenantActualAmbiental { TenantId = tenantId }, new TransaccionDeComando(circuito), NullLogger<RegistroAcuseEnviado>.Instance),
         NullLogger<AcuseAutomaticoBuzonService>.Instance);
+
+    /// <summary>No es una entidad: en PostgreSQL la crea su migración.</summary>
+    internal static Task CrearTablaDeReservasAsync(CaeManagerDbContext contexto) => contexto.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE "ReservasAcuseBuzon" (
+            "TenantId" TEXT NOT NULL, "ConexionIntegracionId" TEXT NOT NULL, "HuellaRemitente" TEXT NOT NULL, "ReservadaEnUtc" TEXT NOT NULL,
+            PRIMARY KEY ("TenantId", "ConexionIntegracionId", "HuellaRemitente"))
+        """);
 
     /// <summary>Como los deja la ingesta: todo rastreado en el mismo contexto que envía.</summary>
     private async Task<AcusePendiente[]> CargarLoteAsync(CaeManagerDbContext circuito, Guid conexionId, Guid otroHiloId)
@@ -134,12 +143,7 @@ public class AcusesDelLoteTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     private async Task<(Guid ConexionId, Guid OtroHiloId)> SembrarLoteAsync()
     {
         await using var siembra = CrearContexto(_tenant);
-        // No es una entidad: en PostgreSQL la crea su migración.
-        await siembra.Database.ExecuteSqlRawAsync("""
-            CREATE TABLE "ReservasAcuseBuzon" (
-                "TenantId" TEXT NOT NULL, "ConexionIntegracionId" TEXT NOT NULL, "HuellaRemitente" TEXT NOT NULL, "ReservadaEnUtc" TEXT NOT NULL,
-                PRIMARY KEY ("TenantId", "ConexionIntegracionId", "HuellaRemitente"))
-            """);
+        await CrearTablaDeReservasAsync(siembra);
         var buzon = new ConexionIntegracion("cae@ejemplo.es", "Buzón CAE");
         buzon.FijarIdentidadBuzon("identidad-cae");
         buzon.MarcarIdentidadVerificada(DateTime.UtcNow);

@@ -158,12 +158,14 @@ public class BloqueoDelTitularDeLaConversacionTests : IAsyncLifetime
         await using var otraPersona = CrearContexto();
         var escrita = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var confirmar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var versionDeLaReasignacion = Guid.Empty;
         var reasignacion = new TransaccionDeComando(otraPersona).EjecutarAsync(async ct =>
         {
             var suya = await otraPersona.Conversaciones.SingleAsync(c => c.Id == _hiloId, ct);
             suya.AsignarCliente(_otroTitular);
             suya.CambiarEstado(EstadoConversacion.Cerrada, DateTime.UtcNow).EsExitoso.Should().BeTrue();
             await otraPersona.SaveChangesAsync(ct);
+            versionDeLaReasignacion = suya.Version;
             escrita.TrySetResult();
             await confirmar.Task.WaitAsync(Tope, ct);
             return Result.Exito();
@@ -191,6 +193,8 @@ public class BloqueoDelTitularDeLaConversacionTests : IAsyncLifetime
         var guardada = await lectura.Conversaciones.SingleAsync(c => c.Id == _hiloId);
         guardada.ClienteId.Should().Be(_otroTitular);
         guardada.Estado.Should().Be(EstadoConversacion.Cerrada);
+        versionDeLaReasignacion.Should().NotBeEmpty("control del instrumento");
+        guardada.Version.Should().NotBe(versionDeLaReasignacion, "quien cargó la conversación reasignada tiene que chocar: no conoce el mensaje");
     }
 
     [Theory]
