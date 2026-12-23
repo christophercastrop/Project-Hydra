@@ -1049,6 +1049,79 @@ public class IngestaWebhookServiceTests
             .Which.FechaIngestaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la ventana de la lectura por Vega se mide con la hora de ingesta (DN-K)");
     }
 
+    [Theory]
+    [MemberData(nameof(NombresDeAdjuntoRecibidos.Casos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
+    public async Task Un_adjunto_de_nombre_que_no_se_puede_guardar_se_conserva_con_el_nombre_normalizado(string recibido, string esperado)
+    {
+        var conexion = ConexionHabilitada();
+        var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
+        conexionRepositorio.Agregar(conexion);
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        var graphClient = new Microsoft365GraphClientFalso
+        {
+            MensajeIdsADevolver = ["graph-msg-1"],
+            MensajeADevolver = new MensajeGraphDto(
+                "graph-msg-1", "graph-thread-1", "Duda sobre CAE", "cliente@ejemplo.com", "<p>hola</p>", DateTime.UtcNow,
+                [], [
+                    new AdjuntoGraphDto("adjunto-1", recibido, "application/pdf", 3),
+                    new AdjuntoGraphDto("adjunto-2", "segundo.pdf", "application/pdf", 3),
+                ]),
+            ContenidoAdjuntoADevolver = [1, 2, 3],
+        };
+        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
+        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio);
+        var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
+
+        await servicio.ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
+        adjuntos.Select(a => a.NombreArchivo).Should().BeEquivalentTo([esperado, "segundo.pdf"], "el raro no arrastra al que va detrás");
+        var largo = adjuntos.Single(a => a.NombreArchivo == esperado);
+        largo.TipoContenido.Should().Be("application/pdf");
+        largo.TamanoBytes.Should().Be(3);
+        largo.FechaIngestaUtc.Should().NotBeNull();
+        servicio.ArchivosGuardados.Should().HaveCount(2).And.Contain(largo.ArchivoUrl);
+        largo.ArchivoUrl.Should().EndWith(esperado, "el almacén saca la extensión de su clave del mismo nombre normalizado");
+    }
+
+    /// <summary>Se marca en línea y el cuerpo lo cita: sin un tipo de imagen válido no se puede esconder como firma.</summary>
+    [Theory]
+    [MemberData(nameof(NombresDeAdjuntoRecibidos.TiposInvalidos), MemberType = typeof(NombresDeAdjuntoRecibidos))]
+    public async Task Un_adjunto_con_un_tipo_de_contenido_que_no_se_puede_guardar_se_conserva_como_archivo_desconocido(string tipo)
+    {
+        var conexion = ConexionHabilitada();
+        var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
+        conexionRepositorio.Agregar(conexion);
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        var graphClient = new Microsoft365GraphClientFalso
+        {
+            MensajeIdsADevolver = ["graph-msg-1"],
+            MensajeADevolver = new MensajeGraphDto(
+                "graph-msg-1", "graph-thread-1", "Duda sobre CAE", "cliente@ejemplo.com", "<img src=\"cid:raro@1\">", DateTime.UtcNow,
+                [], [
+                    new AdjuntoGraphDto("adjunto-1", "raro.pdf", tipo, 3, IsInline: true, ContentId: "raro@1"),
+                    new AdjuntoGraphDto("adjunto-2", "segundo.pdf", "application/pdf", 3),
+                ]),
+            ContenidoAdjuntoADevolver = [1, 2, 3],
+        };
+        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
+        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio);
+        var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
+
+        await servicio.ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
+        adjuntos.Should().HaveCount(2);
+        var raro = adjuntos.Single(a => a.NombreArchivo == "raro.pdf");
+        raro.TipoContenido.Should().Be("application/octet-stream");
+        raro.IsInline.Should().BeFalse("con un tipo desconocido cuenta como adjunto");
+        adjuntos.Single(a => a.NombreArchivo == "segundo.pdf").TipoContenido.Should().Be("application/pdf");
+    }
+
     [Fact]
     public async Task Guarda_la_imagen_en_linea_como_adjunto_con_su_marca_y_el_adjuntado_sin_ella()
     {
@@ -1061,7 +1134,7 @@ public class IngestaWebhookServiceTests
             MensajeIdsADevolver = ["graph-msg-1"],
             MensajeADevolver = new MensajeGraphDto(
                 "graph-msg-1", "graph-thread-1", "DNI", "cliente@ejemplo.com",
-                "<p>Saludos</p><img src=\"cid:firma001@01D9\"><img src=\"cid:contrato@01D9\">", DateTime.UtcNow,
+                "<p>Saludos</p><img src=\"cid:firma001@01D9\"><img src=\"cid:contrato@01D9\"><img src=\"cid:raro@01D9\">", DateTime.UtcNow,
                 [], [
                     // El cuerpo cita su contentId (con ángulos y otras mayúsculas): es la firma, queda fuera del recuento.
                     new AdjuntoGraphDto("adjunto-1", "firma.png", "image/png", 512, IsInline: true, ContentId: "<FIRMA001@01d9>"),
@@ -1073,6 +1146,8 @@ public class IngestaWebhookServiceTests
                     new AdjuntoGraphDto("adjunto-4", "IMG_0001.jpg", "image/jpeg", 4096, IsInline: true, ContentId: "foto-iphone@01D9"),
                     // Sin contentId no hay con qué buscarla en el cuerpo. Cuenta como adjunto.
                     new AdjuntoGraphDto("adjunto-5", "captura.png", "image/png", 256, IsInline: true, ContentId: null),
+                    // Solo parece una imagen al quitarle lo que lleva delante: puede ser cualquier cosa. Cuenta como adjunto.
+                    new AdjuntoGraphDto("adjunto-6", "raro.pdf", "\r\nimage/png", 256, IsInline: true, ContentId: "raro@01D9"),
                 ]),
             ContenidoAdjuntoADevolver = [1, 2, 3],
         };
@@ -1082,9 +1157,10 @@ public class IngestaWebhookServiceTests
 
         await servicio.ProcesarAsync(new EventoWebhook(conexion.Id, "{\"value\":[{}]}"), CancellationToken.None);
 
-        // Las cinco se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
+        // Los seis se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
         var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
-        adjuntos.Should().HaveCount(5);
+        adjuntos.Should().HaveCount(6);
+        adjuntos.Single(a => a.NombreArchivo == "raro.pdf").IsInline.Should().BeFalse("se decide con el tipo tal como llegó, no con el que se guarda");
         adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue("la firma con isInline, imagen y cid citado en el cuerpo queda fuera del recuento");
         adjuntos.Single(a => a.NombreArchivo == "informe.pdf").IsInline.Should().BeFalse();
         adjuntos.Single(a => a.NombreArchivo == "contrato.pdf").IsInline.Should().BeFalse("solo una imagen marcada en línea queda fuera; un PDF marcado cuenta como adjunto");

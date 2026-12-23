@@ -118,6 +118,29 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
             await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true)).RutaNueva);
     }
 
+    /// <summary>Hoy el almacén no guardaría esas extensiones: quitarlas aquí llevaría los dos archivos al mismo destino.</summary>
+    [Fact]
+    public async Task ConservaLasExtensionesLargasQueDistinguenDosArchivos()
+    {
+        const string uno = "tenant/documento.extension-larga-de-uno";
+        const string dos = "tenant/documento.extension-larga-de-dos";
+        await using var db = await CrearContexto(uno + ".tmp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", dos + ".tmp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        foreach (var adjunto in await db.Adjuntos.ToListAsync())
+        {
+            db.Entry(adjunto).Property("NombreArchivo").CurrentValue = "informe";
+            using (AmbitoTenantExplicito.Establecer(adjunto.TenantId))
+                await db.SaveChangesAsync();
+            await Escribir(adjunto.ArchivoUrl);
+        }
+
+        await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true);
+
+        Assert.True(File.Exists(Ruta(uno)));
+        Assert.True(File.Exists(Ruta(dos)));
+        db.ChangeTracker.Clear();
+        Assert.Equal(new[] { dos, uno }, (await db.Adjuntos.ToListAsync()).Select(a => a.ArchivoUrl).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task ReparaTambienUnaReferenciaEliminadaSinNingunaVigente()
     {

@@ -460,12 +460,17 @@ public class IngestaWebhookService(
             return;
         }
 
+        // El nombre y el tipo los pone quien envía: se normalizan, porque rechazarlos aquí perdería el archivo. Si es la imagen
+        // del cuerpo se decide con el tipo tal como llegó: normalizarlo antes podría esconder un documento mal declarado.
+        var nombreArchivo = AdjuntoMensaje.NormalizarNombreArchivoRecibido(adjunto.NombreArchivo);
+        var tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(adjunto.TipoContenido);
+        var enLinea = tipoContenido != AdjuntoMensaje.TipoContenidoPorDefecto && EsImagenEnLinea(adjunto, cuerpoHtml);
         using var flujo = new MemoryStream(contenidoResultado.Valor);
-        var archivoUrl = await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
+        var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);
         _archivosGuardados.Add(archivoUrl);
         // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo. Una imagen en
         // línea se guarda igual que las demás: la lista, el reparto y la lectura Vega en segundo plano la dejan fuera, pero un DNI pegado se reparte desde su adjunto y Vega lo lee a demanda.
-        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, EsImagenEnLinea(adjunto, cuerpoHtml))
+        mensaje.AgregarAdjunto(nombreArchivo, tipoContenido, adjunto.TamanoBytes, archivoUrl, enLinea)
             .RegistrarIngesta(DateTime.UtcNow);
     }
 

@@ -203,15 +203,19 @@ public class IngestaWebhookWhatsAppService(
             .First();
     }
 
-    /// <summary>Mensaje exige cuerpo no vacío — los tipos sin texto persisten un placeholder para no perder el hilo (ni la ventana de 24 h).</summary>
-    private static string CuerpoParaPersistir(MensajeEntranteWhatsAppDto mensaje)
-    {
-        if (!string.IsNullOrWhiteSpace(mensaje.Texto)) return mensaje.Texto;
+    /// <summary>
+    /// Mensaje exige cuerpo no vacío — los tipos sin texto persisten un placeholder para no perder el hilo (ni la ventana de 24 h).
+    /// El carácter nulo se sustituye: PostgreSQL no lo admite en un texto y rechazaría el mensaje entero.
+    /// </summary>
+    private static string CuerpoParaPersistir(MensajeEntranteWhatsAppDto mensaje) =>
+        (string.IsNullOrWhiteSpace(mensaje.Texto) ? CuerpoSinTexto(mensaje) : mensaje.Texto).Replace('\0', '\uFFFD');
 
+    private static string CuerpoSinTexto(MensajeEntranteWhatsAppDto mensaje)
+    {
         return mensaje.Tipo switch
         {
             "image" => "[Imagen]",
-            "document" => $"[Documento{(mensaje.NombreArchivo is null ? null : $": {mensaje.NombreArchivo}")}]",
+            "document" => $"[Documento{(string.IsNullOrWhiteSpace(mensaje.NombreArchivo) ? null : $": {mensaje.NombreArchivo}")}]",
             _ => $"[Contenido no soportado: {mensaje.Tipo}]",
         };
     }
@@ -228,15 +232,21 @@ public class IngestaWebhookWhatsAppService(
             return;
         }
 
-        var nombreArchivo = mensaje.NombreArchivo
-                            ?? $"whatsapp-{mensaje.Tipo}-{DateTime.UtcNow:yyyyMMddHHmmss}{ExtensionPorMime(descarga.Valor.TipoContenido)}";
+        // El nombre y el tipo los pone quien envía: se normalizan, porque rechazarlos aquí perdería el archivo. En blanco
+        // cuentan como ausentes.
+        var nombreArchivo = AdjuntoMensaje.NormalizarNombreArchivoRecibido(
+            string.IsNullOrWhiteSpace(mensaje.NombreArchivo)
+                ? $"whatsapp-{mensaje.Tipo}-{DateTime.UtcNow:yyyyMMddHHmmss}{ExtensionPorMime(descarga.Valor.TipoContenido)}"
+                : mensaje.NombreArchivo);
+        // Si el tipo del mensaje falta o no se puede guardar, el de la descarga.
+        var tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(mensaje.TipoContenido, descarga.Valor.TipoContenido);
 
         using var flujo = new MemoryStream(descarga.Valor.Contenido);
         var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);
         _archivosGuardados.Add(archivoUrl);
         // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha del mensaje de WhatsApp.
         mensajeCreado.AgregarAdjunto(
-                nombreArchivo, mensaje.TipoContenido ?? descarga.Valor.TipoContenido, descarga.Valor.Contenido.LongLength, archivoUrl)
+                nombreArchivo, tipoContenido, descarga.Valor.Contenido.LongLength, archivoUrl)
             .RegistrarIngesta(DateTime.UtcNow);
     }
 

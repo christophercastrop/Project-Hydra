@@ -13,7 +13,12 @@ namespace CaeManager.Domain.Comunicaciones;
 public class AdjuntoMensaje : EntidadConTenant, IVersionable
 {
     public const int LongitudMaximaNombreArchivo = 260;
+
     public const int LongitudMaximaTipoContenido = 150;
+
+    /// <summary>El de un archivo del que no se sabe qué es.</summary>
+    public const string TipoContenidoPorDefecto = "application/octet-stream";
+
     public const int LongitudMaximaArchivoUrl = 500;
     public const int LongitudMaximaMotivoRechazo = 500;
 
@@ -105,6 +110,65 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
         ArchivoUrl = archivoUrl;
         IsInline = isInline;
     }
+
+    /// <summary>
+    /// Nombre con el que la ingesta guarda un adjunto que llega: el recibido, sin nada que haga fallar su guardado. Quien
+    /// envía un adjunto no pasa por aquí: su nombre demasiado largo se sigue rechazando.
+    /// <para>
+    /// La extensión con la que el almacén guardará el resultado (<see cref="NombreArchivoDefinitivo.Extension"/>, que ignora
+    /// los sufijos <c>.tmp-…</c>) es la del recibido o ninguna, nunca otra: dar a un archivo un tipo que quien lo envió no
+    /// declaró lo colaría como admitido. Un nombre que pasa de <see cref="LongitudMaximaNombreArchivo"/> se normaliza antes
+    /// de mirarla, quitándole los espacios de los extremos: «….pdf » cuenta como «.pdf».
+    /// </para>
+    /// <para>
+    /// El nombre largo se corta por el final de la parte anterior a la extensión. Si no tiene, sus puntos pasan a «_» antes de
+    /// cortar, para que el corte no deje «….pdf» de un «….pdf y más texto». El carácter nulo, que PostgreSQL no admite en un
+    /// texto, pasa a «_»; no se quita, porque quitarlo convertiría «.p\0df» en «.pdf». Si está en la extensión, el nombre
+    /// queda sin ninguna.
+    /// </para>
+    /// </summary>
+    public static string NormalizarNombreArchivoRecibido(string nombreArchivo)
+    {
+        var recibido = nombreArchivo.Length <= LongitudMaximaNombreArchivo ? nombreArchivo : nombreArchivo.Trim();
+        var extension = NombreArchivoDefinitivo.Extension(recibido);
+        var nombre = recibido.Replace('\0', '_');
+        if (extension.Contains('\0'))
+        {
+            extension = string.Empty;
+            nombre = nombre.Replace('.', '_');
+        }
+
+        if (nombre.Length <= LongitudMaximaNombreArchivo)
+            return nombre;
+
+        // Una extensión acabada en espacio solo aparece aquí al quitar un sufijo temporal («.pdf .tmp-1»). El constructor
+        // recorta los extremos del nombre, así que conservarla la cambiaría por «.pdf».
+        if (extension.Length == 0 || char.IsWhiteSpace(extension[^1]))
+            return CortarSinPartirCaracter(nombre.Replace('.', '_'), LongitudMaximaNombreArchivo);
+
+        var definitivo = NombreArchivoDefinitivo.SinSufijosTemporales(nombre);
+        return CortarSinPartirCaracter(definitivo[..^extension.Length], LongitudMaximaNombreArchivo - extension.Length)
+            + definitivo[^extension.Length..];
+    }
+
+    /// <summary>
+    /// Tipo de contenido con el que la ingesta guarda un adjunto que llega: el recibido, o
+    /// <see cref="TipoContenidoPorDefecto"/> si falta, no cabe en <see cref="LongitudMaximaTipoContenido"/> o lleva el
+    /// carácter nulo. No se recorta: medio tipo de contenido es otro tipo.
+    /// </summary>
+    /// <param name="alternativo">El que vale, con las mismas condiciones, si el recibido no se puede guardar.</param>
+    public static string NormalizarTipoContenidoRecibido(string? tipoContenido, string? alternativo = null)
+    {
+        return Guardable(tipoContenido) ?? Guardable(alternativo) ?? TipoContenidoPorDefecto;
+
+        // La longitud se mira en lo recibido, como en el constructor: recortarlo antes daría por bueno uno que no cabía.
+        static string? Guardable(string? tipo) =>
+            string.IsNullOrWhiteSpace(tipo) || tipo.Length > LongitudMaximaTipoContenido || tipo.Contains('\0') ? null : tipo.Trim();
+    }
+
+    /// <summary>El texto si cabe; si no, cortado sin dejar suelta la primera mitad de un par sustituto.</summary>
+    private static string CortarSinPartirCaracter(string texto, int maximo) =>
+        texto.Length <= maximo ? texto : texto[..(char.IsHighSurrogate(texto[maximo - 1]) ? maximo - 1 : maximo)];
 
     public void FijarDestino(Guid? trabajadorId, Guid? empresaId, Guid? tipoDocumentoId)
     {

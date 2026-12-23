@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Blindaje42;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
@@ -149,11 +150,13 @@ public sealed class ReparacionAdjuntosTemporales
                 while (Path.GetExtension(nombre).StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase))
                     nombre = nombre[..^Path.GetExtension(nombre).Length];
                 var extensionesOriginales = grupo.Select(p => NombreOriginal(p.EntityEntry))
-                    .Where(n => n is not null).Select(n => NombreArchivoDefinitivo.Extension(n!))
+                    .Where(n => n is not null).Select(n => NombreArchivoDefinitivo.ExtensionCompleta(n!))
                     .Where(e => e.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
                 if (extensionesOriginales.Length > 1)
                     throw new InvalidOperationException($"Las referencias a {anterior} discrepan sobre la extensión original.");
-                var extension = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.Extension(anterior);
+                // La extensión entera, aunque hoy el almacén no la guardase: el fichero ya la lleva, y quitarla podría juntar dos
+                // archivos distintos en el mismo destino.
+                var extension = extensionesOriginales.SingleOrDefault() ?? NombreArchivoDefinitivo.ExtensionCompleta(anterior);
                 nombre = Path.GetFileNameWithoutExtension(nombre) + extension;
                 var nueva = anterior[..^(Path.GetFileName(anterior).Length)] + nombre;
                 var origen = Resolver(raiz, anterior);
