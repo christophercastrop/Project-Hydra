@@ -36,6 +36,14 @@ public interface ITrabajoAnalisisDocumentoRepository
     /// primera ya tenía en curso. <c>SKIP LOCKED</c> cierra esa ventana en la
     /// capa que de verdad la garantiza (PostgreSQL), independientemente de si
     /// la elección de líder falla.
+    ///
+    /// Si al confirmar se pierde la respuesta, se repite: devuelve el mismo trabajo si consta que se confirmó y nadie más ha
+    /// vuelto a escribir su fila, con un <see cref="TrabajoAnalisisDocumento.IniciadoEnUtc"/> nuevo; si no se confirmó, reclama
+    /// el siguiente, que puede ser él; y si lo ha escrito otro, no lo toca. Si al final no puede entregarlo, lo devuelve a la
+    /// cola sin gastar un intento antes de lanzar el fallo. Si tampoco puede devolverlo, sigue en
+    /// <see cref="EstadoTrabajoAnalisisDocumento.Procesando"/> y <see cref="TrabajoAnalisisDocumento.RecuperarSiEstancado"/>
+    /// gasta uno.
+    /// Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
     /// </summary>
     Task<TrabajoAnalisisDocumento?> ReclamarSiguientePendienteAsync(CancellationToken cancellationToken = default);
 
