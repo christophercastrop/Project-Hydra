@@ -67,10 +67,14 @@ param(
     [int]$Conservar = 14,
     [switch]$IncluirDatosSubidos,
     # Repositorio que se respalda; permite usar este guion desde otro worktree.
-    [string]$Raiz = (Split-Path -Parent $PSScriptRoot)
+    [string]$Raiz
 )
 
 $ErrorActionPreference = "Stop"
+
+# Aqui y no como valor por defecto del parametro: con powershell.exe 5.1 -File,
+# $PSScriptRoot todavia esta vacio cuando se evaluan los parametros.
+if (-not $Raiz) { $Raiz = Split-Path -Parent $PSScriptRoot }
 
 $marca = Get-Date -Format "yyyy-MM-dd_HHmm"
 $temporal = Join-Path $env:TEMP "hydra-respaldo-$marca"
