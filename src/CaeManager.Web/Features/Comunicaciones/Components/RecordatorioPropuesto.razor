@@ -39,11 +39,11 @@
     </section>
 
     @* Solo con propuesta: sin ella no hay nada que revisar, ni un aviso de navegación más en la página. *@
-    <DrawerFormulario Visible="_abierto" VisibleChanged="v => _abierto = v" Titulo="@Textos["Titulo"]"
+    <DrawerFormulario Visible="_abierto" VisibleChanged="AlCambiarVisible" Titulo="@Textos["Titulo"]"
                       Subtitulo="@Textos["Subtitulo", FormatearPropuestaEn(_propuesta.PropuestaEnUtc)]"
                       Ancho="AnchoDrawer.Ancho" HayCambios="() => _abierto && _borrador != _borradorInicial"
                       Guardando="_enviando" MensajeError="@_mensajeError" OnGuardar="AprobarAsync"
-                      MotivoGuardarDeshabilitado="@MotivoAprobarDeshabilitado" AvisoFijo="@(_porConfirmar ? AvisoPorConfirmar : null)"
+                      MotivoGuardarDeshabilitado="@MotivoAprobarDeshabilitado" AvisoFijo="@(_porConfirmarId is { } porConfirmarId ? AvisoPorConfirmar(porConfirmarId) : null)"
                       TextoGuardar="@Textos["BotonAprobarYEnviar"]" TextoGuardando="@Textos["BotonEnviando"]" TextoCancelar="@Textos["BotonCancelar"]">
         <ChildContent>
             <RejillaDatos>
@@ -79,7 +79,7 @@
     /// La de la conversación pintada. También hace volver a preguntar: un correo que entra con retraso puede cambiar el destinatario sin
     /// cambiar ni el estado ni la fecha del último mensaje.
     /// </summary>
-    [Parameter] public Guid Version { get; set; }
+    [Parameter, EditorRequired] public Guid Version { get; set; }
 
     /// <summary>La página recarga el hilo al recibirlo: el recordatorio ya es un mensaje enviado.</summary>
     [Parameter] public EventCallback OnEnviado { get; set; }
@@ -95,8 +95,11 @@
     private string _borradorInicial = string.Empty;
     private bool _abierto;
 
-    /// <summary>Con el drawer abierto cambió el destinatario o la propuesta: no se aprueba hasta confirmar el que se ve ahora.</summary>
-    private bool _porConfirmar;
+    /// <summary>
+    /// Con el drawer abierto cambió el destinatario o la propuesta: no se aprueba hasta confirmar el que se ve ahora. Cada cambio pide una
+    /// confirmación distinta, para que un clic hecho sobre el anterior no valga para el siguiente.
+    /// </summary>
+    private Guid? _porConfirmarId;
     private bool _enviando;
     private bool _descartando;
     private string? _mensajeError;
@@ -110,13 +113,14 @@
 
     private string? MotivoAprobarDeshabilitado =>
         _descartando ? Textos["MotivoDescartando"].Value
-        : _porConfirmar ? Textos["MotivoPorConfirmar"].Value
+        : _porConfirmarId is not null ? Textos["MotivoPorConfirmar"].Value
         : string.IsNullOrWhiteSpace(_borrador) ? Textos["MotivoSinTexto"].Value
         : null;
 
-    private RenderFragment AvisoPorConfirmar => @<div class="recordatorio-propuesto-aviso recordatorio-propuesto-cambio" role="status">
+    /// <summary>Con clave: el botón de una confirmación no se reutiliza en la siguiente, y un clic en camino llega con la suya.</summary>
+    private RenderFragment AvisoPorConfirmar(Guid confirmacionId) => @<div class="recordatorio-propuesto-aviso recordatorio-propuesto-cambio" role="status">
         <span>@(string.IsNullOrWhiteSpace(_propuesta?.Destinatario) ? Textos["AvisoCambioSinDestinatario"] : Textos["AvisoCambio", _propuesta.Destinatario])</span>
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado" OnClick="Confirmar">@Textos["BotonConfirmarDestinatario"]</Boton>
+        <Boton @key="confirmacionId" Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado" OnClick="() => Confirmar(confirmacionId)">@Textos["BotonConfirmarDestinatario"]</Boton>
     </div>;
 
     private static string FormatearFecha(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy");
@@ -137,11 +141,12 @@
 
         // Al cambiar de hilo la fila y el drawer del anterior no se quedan pintados mientras llega la consulta del nuevo.
         var cambioDeHilo = _cargadoPara?.Item1 != ConversacionId;
+        var soloCambioLaVersion = _cargadoPara is { } antes && (antes.Item1, antes.Item2, antes.Item3) == (ConversacionId, Estado, FechaUltimoMensajeUtc);
         if (cambioDeHilo)
         {
             _propuesta = null;
             _abierto = false;
-            _porConfirmar = false;
+            _porConfirmarId = null;
             _mensajeError = null;
             FijarBorrador();
         }
@@ -149,6 +154,10 @@
         var propuesta = await Mediator.Send(new ObtenerRecordatorioPropuestoConversacionQuery(ConversacionId));
         // Si los parámetros cambiaron durante la espera, esta respuesta ya no es la del hilo abierto.
         if (clave != (ConversacionId, Estado, FechaUltimoMensajeUtc, Version)) return;
+
+        // Mientras otra sesión lo está enviando la propuesta no consta, y vuelve si el envío falla: con el drawer abierto no se cierra ni se
+        // pierde el texto por eso. No se da por leído, para volver a preguntar; aprobar entretanto lo rechaza el servidor por la versión.
+        if (propuesta is null && _abierto && soloCambioLaVersion) return;
         _cargadoPara = clave;
 
         // El mismo hilo cambió (llegó la respuesta, otro cambió el estado) con el drawer abierto: se cierra porque ya no toca, y
@@ -164,41 +173,51 @@
         if (_abierto && propuesta is not null && (otra || propuesta.Destinatario != _propuesta?.Destinatario))
             // El drawer sigue abierto, con el texto escrito y su aviso de cambios sin guardar, pero «Aprobar y enviar» espera a que se
             // confirme: el segundo clic de un doble clic no aprueba a quien nadie ha visto ni un recordatorio que es otro.
-            _porConfirmar = true;
+            _porConfirmarId = Guid.NewGuid();
         else if (otra)
             FijarBorrador(propuesta is null ? null : string.Format(Textos["BorradorPorDefecto"], Asunto), borrador);
 
         _propuesta = propuesta;
         if (propuesta is not null) return;
         _abierto = false;
-        _porConfirmar = false;
+        _porConfirmarId = null;
     }
 
     /// <summary>Lo escrito que se conserva no pasa a ser el texto de partida: sigue contando como cambio sin guardar.</summary>
     private void FijarBorrador(string? inicial = null, string? escrito = null)
     {
         _borradorInicial = inicial ?? string.Empty;
-        _borrador = string.IsNullOrWhiteSpace(escrito) ? _borradorInicial : escrito;
+        _borrador = escrito ?? _borradorInicial;
     }
 
     private void Abrir()
     {
         // «Revisar» ya enseña el destinatario de ahora: no hay nada más que confirmar.
-        _porConfirmar = false;
+        _porConfirmarId = null;
         _mensajeError = null;
         _abierto = true;
     }
 
-    private void Confirmar()
+    /// <summary>Cerrar con cambios ya ha preguntado si se descartan: lo descartado no vuelve al abrir, y menos en otra propuesta.</summary>
+    private void AlCambiarVisible(bool visible)
     {
-        _porConfirmar = false;
+        _abierto = visible;
+        if (visible) return;
+        _porConfirmarId = null;
+        _borrador = _borradorInicial;
+    }
+
+    private void Confirmar(Guid confirmacionId)
+    {
+        if (_porConfirmarId != confirmacionId) return;
+        _porConfirmarId = null;
         _mensajeError = null;
     }
 
     private async Task AprobarAsync()
     {
         // A prueba de doble clic, como el envío del composer: un correo enviado no se deshace.
-        if (_ocupado || !_abierto || _porConfirmar || _propuesta is null || string.IsNullOrWhiteSpace(_borrador)) return;
+        if (_ocupado || !_abierto || _porConfirmarId is not null || _propuesta is null || string.IsNullOrWhiteSpace(_borrador)) return;
 
         var conversacionId = ConversacionId;
         var propuestaId = _propuesta.PropuestaId;
