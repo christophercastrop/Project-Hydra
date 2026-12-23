@@ -46,3 +46,13 @@ Para probar, usa una copia de trabajo fuera del repositorio con
 `chrome://extensions`, y repite para cada página. El resultado de cada caso
 se registra en `Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md` (repositorio de negocio), no
 aquí — este directorio es solo la herramienta, no el informe.
+
+## Portal CAE ficticio para la demo del agente (`agente/`)
+
+Servidor Node sin dependencias, solo en 127.0.0.1. Es un portal ajeno y ficticio, con aspecto propio y sin marca de TALVEG: los Centros y requisitos son inventados y se editan en `agente/datos.json`.
+
+- Arranque: `node tools/PortalPruebaExtension/agente/servidor.mjs`; abrir `http://127.0.0.1:5190/agente/buscar`.
+- Escena de fallo: añadir `?escena=dni-distinto`; la subida enseña otro DNI (99999999R) en lugar del Trabajador.
+- Empezar de cero: botón «Empezar de cero» (`POST /agente/reiniciar`).
+- Documentos: máximo 2 MB; el archivo se cuenta y se descarta, no se guarda en disco.
+- Pruebas: `node --test tools/PortalPruebaExtension/agente/servidor.test.mjs`.

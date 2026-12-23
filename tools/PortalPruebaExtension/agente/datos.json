@@ -1,0 +1,19 @@
+{
+  "aviso": "Datos inventados para la demo. No corresponden a ninguna empresa, centro ni persona real. Se pueden editar para casarlos con los nombres de TALVEG.",
+  "centros": [
+    { "id": "c-norte", "nombre": "Centro Ficticio Norte", "direccion": "Calle Ejemplo 1" },
+    { "id": "c-sur", "nombre": "Centro Ficticio Sur", "direccion": "Avenida Demo 22" },
+    { "id": "c-planta", "nombre": "Planta Ficticia Este", "direccion": "Camino de Prueba s/n" }
+  ],
+  "requisitos": [
+    { "id": "formacion-prl", "nombre": "Formación en prevención de riesgos laborales" },
+    { "id": "reconocimiento-medico", "nombre": "Reconocimiento médico de aptitud", "rechazoSimulado": true },
+    { "id": "contrato", "nombre": "Contrato de trabajo" },
+    { "id": "seguro-accidentes", "nombre": "Seguro de accidentes" }
+  ],
+  "escenaDniDistinto": {
+    "dni": "99999999R",
+    "nombre": "Otra",
+    "apellidos": "Persona Ejemplo"
+  }
+}
