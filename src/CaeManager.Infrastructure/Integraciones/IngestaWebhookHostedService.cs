@@ -49,6 +49,9 @@ public class IngestaWebhookHostedService(
     /// </summary>
     internal const int MaximoIngestasPorChoque = 3;
 
+    /// <summary>Se conserva entre ciclos: el servicio es una única instancia mientras vive el proceso.</summary>
+    private readonly EstancadosSinAplazar _sinAplazar = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // P41c: todo lo que haga este servicio de fondo lo hace la propia
@@ -220,8 +223,7 @@ public class IngestaWebhookHostedService(
                     {
                         if (stoppingToken.IsCancellationRequested)
                         {
-                            // Si el guardado llegó a confirmarse, el evento ya está Completado y esto no lo toca.
-                            await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
+                            await EventosWebhookEnProceso.ResolverGuardadoFinalCortadoAsync(evento, intentosAlReclamar, ambitoFactory, logger);
                             stoppingToken.ThrowIfCancellationRequested();
                         }
 
@@ -281,7 +283,7 @@ public class IngestaWebhookHostedService(
         // Recuperarlo puede agotar sus intentos: entonces se pierde y marca el hueco (disparador a), en el mismo guardado.
         // Si lo que falla es ese guardado, el correo no se descarta sin su marca: sigue en Procesando y se reintenta.
         return await EventosWebhookEnProceso.RecuperarEstancadosAsync(
-            ProveedorIntegracion.Microsoft365, tenantId, UmbralEstancado,
+            ProveedorIntegracion.Microsoft365, tenantId, UmbralEstancado, _sinAplazar,
             (servicios, evento) => IngestaWebhookService.RegistrarHuecoSiDescartadoAsync(
                 evento, servicios.GetRequiredService<IConexionIntegracionRepository>(), stoppingToken),
             ambitoFactory, reloj, logger, stoppingToken);

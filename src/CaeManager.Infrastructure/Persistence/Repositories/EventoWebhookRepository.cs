@@ -82,31 +82,29 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     public Task<EventoWebhook?> DevolverAPendienteAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default)
     {
         // Fuera de lo que se reintenta. Si la devolución se confirmó pero se perdió la respuesta, la estrategia de ejecución la
-        // repite, y otra réplica pudo reclamar el evento entre medias con los mismos intentos: solo la marca de inicio los
-        // distingue. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde otro solo lo saca
-        // sumando un intento, y su repetición encontraría la marca que ella misma guardó; recuperar decide por el plazo.
-        DateTime? inicioDelReclamo = null;
+        // repite, y otra réplica pudo reclamar el evento entre medias con los mismos intentos: no hay con qué distinguirlos, así
+        // que no se repite. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde otro solo lo
+        // saca sumando un intento; recuperar decide por el plazo.
+        var confirmacionIntentada = false;
 
         return CambiarEnProcesoConLaFilaBloqueadaAsync(id, evento =>
         {
-            if (evento.Intentos != intentosAlReclamar)
-                return Task.FromResult(false);
-
-            inicioDelReclamo ??= evento.IniciadoEnUtc;
-            if (evento.IniciadoEnUtc != inicioDelReclamo)
+            if (confirmacionIntentada || evento.Intentos != intentosAlReclamar)
                 return Task.FromResult(false);
 
             evento.DevolverAPendienteTrasCancelacion();
             return Task.FromResult(true);
-        }, cancellationToken);
+        }, cancellationToken, antesDeConfirmar: () => confirmacionIntentada = true);
     }
 
     /// <summary>
     /// Bloquea la fila de un evento en Procesando, deja que <paramref name="cambiar"/> decida sobre lo que hay guardado y, si
     /// devuelve true, lo guarda en la misma transacción. Null, sin escribir, si ya no está en Procesando o devuelve false.
     /// </summary>
+    /// <param name="antesDeConfirmar">Se llama con el cambio ya escrito y justo antes de confirmarlo. Un fallo anterior deshace
+    /// la transacción; uno posterior deja sin saber si se confirmó.</param>
     private Task<EventoWebhook?> CambiarEnProcesoConLaFilaBloqueadaAsync(
-        Guid id, Func<EventoWebhook, Task<bool>> cambiar, CancellationToken cancellationToken)
+        Guid id, Func<EventoWebhook, Task<bool>> cambiar, CancellationToken cancellationToken, Action? antesDeConfirmar = null)
     {
         // Cada intento empieza vaciando el contexto, así que no puede llevar nada de quien llama.
         if (dbContext.ChangeTracker.HasChanges())
@@ -135,7 +133,10 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
 
             var cambiado = evento is not null && await cambiar(evento);
             if (cambiado)
+            {
                 await dbContext.SaveChangesAsync(cancellationToken);
+                antesDeConfirmar?.Invoke();
+            }
 
             await transaccion.CommitAsync(cancellationToken);
             return cambiado ? evento : null;
@@ -143,18 +144,31 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
     }
 
     public async Task<IReadOnlyList<Guid>> ObtenerIdsEstancadosAsync(
-        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, CancellationToken cancellationToken = default)
-    {
-        var limite = DateTime.UtcNow - umbral;
-        return await (from evento in dbContext.EventosWebhook
-                      join conexion in dbContext.ConexionesIntegracion on evento.ConexionIntegracionId equals conexion.Id
-                      where evento.Estado == EstadoEventoWebhook.Procesando
-                            && evento.IniciadoEnUtc != null && evento.IniciadoEnUtc < limite
-                            && conexion.Proveedor == proveedor
-                      orderby evento.IniciadoEnUtc, evento.Id
-                      select evento.Id)
+        ProveedorIntegracion proveedor, TimeSpan umbral, int maximo, IReadOnlyCollection<Guid> excluidos,
+        CancellationToken cancellationToken = default) =>
+        await Estancados(proveedor, umbral)
+            .Where(e => !excluidos.Contains(e.Id))
+            .OrderBy(e => e.IniciadoEnUtc).ThenBy(e => e.Id)
+            .Select(e => e.Id)
             .Take(maximo)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyCollection<Guid>> FiltrarEstancadosAsync(
+        ProveedorIntegracion proveedor, TimeSpan umbral, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        await Estancados(proveedor, umbral)
+            .Where(e => ids.Contains(e.Id))
+            .Select(e => e.Id)
+            .ToListAsync(cancellationToken);
+
+    private IQueryable<EventoWebhook> Estancados(ProveedorIntegracion proveedor, TimeSpan umbral)
+    {
+        var limite = DateTime.UtcNow - umbral;
+        return from evento in dbContext.EventosWebhook
+               join conexion in dbContext.ConexionesIntegracion on evento.ConexionIntegracionId equals conexion.Id
+               where evento.Estado == EstadoEventoWebhook.Procesando
+                     && evento.IniciadoEnUtc != null && evento.IniciadoEnUtc < limite
+                     && conexion.Proveedor == proveedor
+               select evento;
     }
 
     public async Task<IReadOnlyList<EventoWebhook>> ObtenerParaRedactarAsync(

@@ -51,6 +51,9 @@ public class IngestaWebhookWhatsAppHostedService(
     /// <summary>Ver el comentario del mismo nombre en <c>IngestaWebhookHostedService</c>.</summary>
     private const int LoteMaximoPorTenant = 50;
 
+    /// <summary>Se conserva entre ciclos, como en <c>IngestaWebhookHostedService</c>.</summary>
+    private readonly EstancadosSinAplazar _sinAplazar = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // P41c: todo lo que haga este servicio de fondo lo hace la propia
@@ -213,7 +216,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     {
                         if (stoppingToken.IsCancellationRequested)
                         {
-                            await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
+                            await EventosWebhookEnProceso.ResolverGuardadoFinalCortadoAsync(evento, intentosAlReclamar, ambitoFactory, logger);
                             stoppingToken.ThrowIfCancellationRequested();
                         }
 
@@ -295,6 +298,6 @@ public class IngestaWebhookWhatsAppHostedService(
 
         // WhatsApp no tiene marca de hueco: no hay nada más que guardar con la recuperación.
         return await EventosWebhookEnProceso.RecuperarEstancadosAsync(
-            ProveedorIntegracion.WhatsApp, tenantId, UmbralEstancado, antesDeGuardar: null, ambitoFactory, reloj, logger, stoppingToken);
+            ProveedorIntegracion.WhatsApp, tenantId, UmbralEstancado, _sinAplazar, antesDeGuardar: null, ambitoFactory, reloj, logger, stoppingToken);
     }
 }

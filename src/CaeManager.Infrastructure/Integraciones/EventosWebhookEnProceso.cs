@@ -7,7 +7,7 @@ namespace CaeManager.Infrastructure.Integraciones;
 
 /// <summary>
 /// Lo que <see cref="IngestaWebhookHostedService"/> e <see cref="IngestaWebhookWhatsAppHostedService"/> hacen igual con un
-/// evento que se quedó en Procesando: recuperarlo cuando se da por estancado y devolverlo a la cola si lo corta el apagado.
+/// evento que se quedó en Procesando: recuperarlo cuando se da por estancado y, si lo corta el apagado, devolverlo a la cola.
 /// Cada operación va en un ámbito nuevo, que no comparte cambios sin guardar con ninguna otra. Quien llama ya ha
 /// establecido la coordenada del Tenant propietario (<c>AmbitoTenantExplicito</c>).
 /// </summary>
@@ -21,20 +21,31 @@ internal static class EventosWebhookEnProceso
 
     /// <summary>
     /// Recupera los eventos estancados de un proveedor, como mucho <see cref="MaximoRecuperacionesPorCiclo"/> y empezando por
-    /// los más antiguos: aplazar uno lo manda al final. El que falla no impide recuperar los demás ni ingerir la cola: se
-    /// registra y se aplaza (<see cref="IEventoWebhookRepository.AplazarRecuperacionAsync"/>). Se reintenta cada
-    /// <paramref name="umbral"/>, sin tope y sin gastar intentos: darlo por perdido sin haberlo ingerido perdería el mensaje.
+    /// los más antiguos. El que falla no impide recuperar los demás ni ingerir la cola: se registra y se aplaza
+    /// (<see cref="IEventoWebhookRepository.AplazarRecuperacionAsync"/>). Se reintenta cada <paramref name="umbral"/>, sin tope
+    /// y sin gastar intentos: darlo por perdido sin haberlo ingerido perdería el mensaje.
+    ///
+    /// Si tampoco se puede aplazar, se reintenta antes, pero detrás de los demás (<paramref name="sinAplazar"/>): que todos
+    /// lleguen a intentarse no depende de poder escribir.
     /// </summary>
     /// <returns>Cuántos no se pudieron recuperar.</returns>
     public static async Task<int> RecuperarEstancadosAsync(
-        ProveedorIntegracion proveedor, Guid tenantId, TimeSpan umbral,
+        ProveedorIntegracion proveedor, Guid tenantId, TimeSpan umbral, EstancadosSinAplazar sinAplazar,
         Func<IServiceProvider, EventoWebhook, Task>? antesDeGuardar,
         IServiceScopeFactory ambitoFactory, TimeProvider reloj, ILogger logger, CancellationToken stoppingToken)
     {
-        IReadOnlyList<Guid> candidatos;
+        List<Guid> candidatos;
         using (var ambito = ambitoFactory.CreateScope())
-            candidatos = await ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>()
-                .ObtenerIdsEstancadosAsync(proveedor, umbral, MaximoRecuperacionesPorCiclo, stoppingToken);
+        {
+            var repositorio = ambito.ServiceProvider.GetRequiredService<IEventoWebhookRepository>();
+            if (sinAplazar.Del(tenantId) is { Count: > 0 } recordados)
+                sinAplazar.ConservarSolo(tenantId, await repositorio.FiltrarEstancadosAsync(proveedor, umbral, recordados, stoppingToken));
+
+            var alFinal = sinAplazar.Del(tenantId);
+            var primero = await repositorio.ObtenerIdsEstancadosAsync(
+                proveedor, umbral, MaximoRecuperacionesPorCiclo, excluidos: alFinal, stoppingToken);
+            candidatos = [.. primero.Concat(alFinal).Take(MaximoRecuperacionesPorCiclo)];
+        }
 
         var fallidos = 0;
         foreach (var eventoId in candidatos)
@@ -83,7 +94,8 @@ internal static class EventosWebhookEnProceso
             }
             catch (Exception ex)
             {
-                // Sin aplazar, vuelve a ser candidato en el siguiente ciclo. Los demás siguen adelante igual.
+                // Sin aplazar, sigue siendo candidato en el siguiente ciclo, pero detrás de los que no se han intentado.
+                sinAplazar.MandarAlFinal(tenantId, eventoId);
                 logger.LogError(
                     "Tampoco se pudo aplazar la recuperación del evento de webhook {EventoId} de {Proveedor} del Tenant propietario {TenantId}. {Diagnostico}",
                     eventoId, proveedor, tenantId, DiagnosticoExcepcion.Describir(ex));
@@ -92,10 +104,31 @@ internal static class EventosWebhookEnProceso
     }
 
     /// <summary>
-    /// Apagado a mitad de una ingesta: el evento vuelve a Pendiente enseguida, sin gastar un intento, y no se guarda nada de lo
-    /// que la ingesta tenía sin confirmar; retomarlo la repite entera, acuse incluido. No atiende al token de parada, porque
-    /// ya se ha pedido, y no lanza: si no se puede, el evento sigue en Procesando y lo recupera
-    /// <see cref="RecuperarEstancadosAsync"/>.
+    /// El apagado cortó el guardado final de una ingesta, que pudo confirmarse sin que llegara la respuesta. El evento no se
+    /// devuelve: si quedó en espera de verificación o Retenido, otra réplica pudo reclamarlo ya con los mismos intentos, y
+    /// devolverlo le quitaría el reclamo. Si no se confirmó, sigue en Procesando y lo recupera
+    /// <see cref="RecuperarEstancadosAsync"/>, gastando un intento.
+    ///
+    /// La excepción es un guardado que anotaba un fallo: suma un intento, así que, si se confirmó, los de este reclamo ya no
+    /// valen, y si no, se puede devolver.
+    /// </summary>
+    public static Task ResolverGuardadoFinalCortadoAsync(
+        EventoWebhook evento, int intentosAlReclamar, IServiceScopeFactory ambitoFactory, ILogger logger)
+    {
+        if (evento.Intentos != intentosAlReclamar)
+            return DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
+
+        logger.LogWarning(
+            "El apagado cortó el guardado final de la ingesta del evento de webhook {EventoId} y no consta si se confirmó: si no, se recuperará cuando se dé por estancado.",
+            evento.Id);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Apagado a mitad de una ingesta, antes de su guardado final (después, <see cref="ResolverGuardadoFinalCortadoAsync"/>): el
+    /// evento vuelve a Pendiente enseguida, sin gastar un intento, y no se guarda nada de lo que la ingesta tenía sin confirmar;
+    /// retomarlo la repite entera, acuse incluido. No atiende al token de parada, porque ya se ha pedido, y no lanza: si no se
+    /// puede, el evento sigue en Procesando y lo recupera <see cref="RecuperarEstancadosAsync"/>.
     /// </summary>
     public static async Task DevolverAPendienteAsync(
         Guid eventoId, int intentosAlReclamar, IServiceScopeFactory ambitoFactory, ILogger logger)
