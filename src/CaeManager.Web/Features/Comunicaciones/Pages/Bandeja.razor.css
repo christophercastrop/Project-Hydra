@@ -1104,8 +1104,9 @@ a.bandeja-documento-citado-nombre:hover {
 }
 
 /* Lo que la persona escribía en una conversación a la que ya no tiene acceso: mismo margen lateral que el editor. */
-.bandeja-sin-acceso-respuesta,
-.bandeja-sin-acceso-nota {
+.hilo-sin-acceso-respuesta,
+.hilo-sin-acceso-nota {
+    flex-shrink: 0;
     padding: 8px 22px 14px;
 }
 

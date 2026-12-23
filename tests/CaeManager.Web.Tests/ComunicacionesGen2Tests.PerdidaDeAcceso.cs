@@ -46,13 +46,13 @@ public partial class ComunicacionesGen2Tests
         cut.Find(".composer-nota-interna textarea").InputAsync(new ChangeEventArgs { Value = texto });
 
     private static string? TextoRescatado(IRenderedComponent<Bandeja> cut, string clase) =>
-        cut.FindAll($".bandeja-sin-acceso-{clase} textarea").SingleOrDefault() is { } campo
+        cut.FindAll($".hilo-sin-acceso-{clase} textarea").SingleOrDefault() is { } campo
             ? campo.GetAttribute("value") ?? campo.TextContent
             : null;
 
     private void DebeEstarCerradaSinContenido(IRenderedComponent<Bandeja> cut)
     {
-        cut.WaitForAssertion(() => cut.Find(".bandeja-sin-acceso[role='alert']").TextContent.Should().Contain(AvisoSinAcceso));
+        cut.WaitForAssertion(() => cut.Find(".hilo-sin-acceso[role='alert']").TextContent.Should().Contain(AvisoSinAcceso));
         cut.FindAll(".bandeja-centro-titulo h2").Should().BeEmpty();
         cut.FindComponents<UnifiedTimeline>().Should().BeEmpty();
         cut.FindAll(".bandeja-cliente").Should().BeEmpty("la ficha del Cliente empresarial también es de la conversación");
@@ -64,7 +64,7 @@ public partial class ComunicacionesGen2Tests
     private static void DebeSeguirAbierta(IRenderedComponent<Bandeja> cut)
     {
         cut.Find(".bandeja-centro-titulo h2").TextContent.Should().Contain(AsuntoPerdido);
-        cut.FindAll(".bandeja-sin-acceso").Should().BeEmpty();
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
     }
 
     // ---------------------------------------------------------------- operaciones de la página
@@ -189,7 +189,7 @@ public partial class ComunicacionesGen2Tests
 
         await PulsarAsignarAsync(cut);
 
-        cut.FindAll(".bandeja-sin-acceso").Should().BeEmpty();
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
         cut.FindComponent<ComposerBar>().Instance.Texto.Should().Be("Respuesta a medias");
         cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("Nota a medias");
 
@@ -242,7 +242,7 @@ public partial class ComunicacionesGen2Tests
         if (alAplicar) await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
         else await InvocarPrivado(cut, "AbrirActualizarDocumentoAsync", AdjuntoId);
 
-        cut.WaitForAssertion(() => cut.FindAll(".bandeja-sin-acceso").Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
         cut.FindAll(".modal-actualizar-documento-formulario").Should().BeEmpty();
         ((bool)Campo(cut, "_modalActualizarDocumentoVisible")!).Should().BeFalse();
         cut.FindAll(".bandeja-centro-titulo h2").Should().BeEmpty();
@@ -266,8 +266,8 @@ public partial class ComunicacionesGen2Tests
         DebeEstarCerradaSinContenido(cut);
         TextoRescatado(cut, "respuesta").Should().Be("Para el interlocutor");
         TextoRescatado(cut, "nota").Should().Be("Solo para el equipo");
-        cut.Find(".bandeja-sin-acceso-nota").TextContent.Should().Contain("nota interna").And.Contain("solo para el equipo");
-        cut.Find(".bandeja-sin-acceso-respuesta").TextContent.Should().NotContain("Solo para el equipo");
+        cut.Find(".hilo-sin-acceso-nota").TextContent.Should().Contain("nota interna").And.Contain("solo para el equipo");
+        cut.Find(".hilo-sin-acceso-respuesta").TextContent.Should().NotContain("Solo para el equipo");
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public partial class ComunicacionesGen2Tests
         var (cut, _) = Renderizar(escenario, $"comunicaciones?conversacion={Guid.NewGuid()}");
 
         cut.WaitForAssertion(() => ((bool)Campo(cut, "_cargandoDetalle")!).Should().BeFalse());
-        cut.FindAll(".bandeja-sin-acceso").Should().BeEmpty();
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
     }
 
     // ---------------------------------------------------------------- el aviso y lo conservado
@@ -323,7 +323,7 @@ public partial class ComunicacionesGen2Tests
 
         await RecibirMensajeAsync(cut, detalle.Id);
 
-        cut.WaitForAssertion(() => cut.Find(".bandeja-sin-acceso").TextContent.Should().Contain("no se ha conservado"));
+        cut.WaitForAssertion(() => cut.Find(".hilo-sin-acceso").TextContent.Should().Contain("no se ha conservado"));
         TextoRescatado(cut, "respuesta").Should().BeNull();
         cut.Markup.Should().NotContain("Recibimos la documentación");
     }
@@ -338,11 +338,11 @@ public partial class ComunicacionesGen2Tests
         await EscribirNotaAsync(cut, "Nota de la primera");
         escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery q && q.Id == a.Id ? Ya(null) : null;
         await RecibirMensajeAsync(cut, Guid.NewGuid());
-        cut.WaitForAssertion(() => cut.FindAll(".bandeja-sin-acceso").Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
 
-        await Boton(cut, ".bandeja-centro .hilo-editor-pie button", "Descartar el texto y volver a la bandeja").ClickAsync(new MouseEventArgs());
+        await Boton(cut, ".bandeja-centro .hilo-editor-pie button", "Descartar el texto y volver a la lista").ClickAsync(new MouseEventArgs());
 
-        cut.FindAll(".bandeja-sin-acceso").Should().BeEmpty();
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
         ((bool)typeof(Bandeja).GetProperty("HayCambiosSinGuardar", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(cut.Instance)!).Should().BeFalse("no queda nada a medias por lo que preguntar");
         await InvocarPrivado(cut, "SeleccionarConversacionAsync", b.Id);
@@ -368,7 +368,7 @@ public partial class ComunicacionesGen2Tests
         await cambio;
 
         TituloAbierto(cut).Should().Be(b.Asunto);
-        cut.FindAll(".bandeja-sin-acceso").Should().BeEmpty();
+        cut.FindAll(".hilo-sin-acceso").Should().BeEmpty();
         DetallesPedidos(mediador, b.Id).Should().Be(lecturas);
     }
 

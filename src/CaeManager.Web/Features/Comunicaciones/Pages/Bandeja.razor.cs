@@ -485,6 +485,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private bool _relecturaEnSitio;
 
+    /// <summary>La ficha y los Centros en memoria son del Cliente empresarial del hilo: sin él, o con el hilo cerrado, no queda ninguno.</summary>
+    private void RetirarFichaYCentrosDelContexto()
+    {
+        _clienteActivo = null;
+        _centrosClienteActivo = [];
+    }
+
     private void TerminarRecargaDetalle()
     {
         var recarga = _recargaDetalle;
@@ -1282,9 +1289,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         DescartarConversacionAbierta();
         if (_drawerPrioridadVisible) CerrarDrawerPrioridad();
         _contextoDe = null;
-        _clienteActivo = null;
+        RetirarFichaYCentrosDelContexto();
         _macrosDisponibles = [];
-        _centrosClienteActivo = [];
         _notasInternas = [];
         _autoresNotas = new Dictionary<Guid, string>();
         _avataresNotas = new Dictionary<Guid, string>();
@@ -1313,7 +1319,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         StateHasChanged();
     }
 
-    /// <summary>«Volver a la bandeja» o «Descartar el texto»: el centro vuelve a su estado sin selección.</summary>
+    /// <summary>«Volver a la lista» o «Descartar el texto»: el centro vuelve a su estado sin selección.</summary>
     private void DescartarAvisoSinAcceso() => _cierreSinAcceso = null;
 
     /// <summary>
@@ -2340,9 +2346,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 var macros = await Mediator.Send(new ObtenerMacrosQuery(), _ciclo.Token);
                 if (carga != _cargaDetalleVigente) return;
 
-                _clienteActivo = null;
+                RetirarFichaYCentrosDelContexto();
                 _macrosDisponibles = macros;
-                _centrosClienteActivo = [];
                 RetirarCentroNoDisponible([]);
             }
 

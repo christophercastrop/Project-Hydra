@@ -58,10 +58,10 @@
     <value>Copiar nota interna</value>
   </data>
   <data name="SinAccesoDescartarTexto" xml:space="preserve">
-    <value>Descartar el texto y volver a la bandeja</value>
+    <value>Descartar el texto y volver a la lista</value>
   </data>
   <data name="SinAccesoVolver" xml:space="preserve">
-    <value>Volver a la bandeja</value>
+    <value>Volver a la lista</value>
   </data>
   <data name="AvisoPrioridadCentroRetirado" xml:space="preserve">
     <value>El Centro elegido ya no es de esta conversación. Cierra y vuelve a elegirlo en «Compartir formatos de centro».</value>

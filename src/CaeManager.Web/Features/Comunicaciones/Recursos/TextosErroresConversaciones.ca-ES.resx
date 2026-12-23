@@ -58,10 +58,10 @@
     <value>Copiar la nota interna</value>
   </data>
   <data name="SinAccesoDescartarTexto" xml:space="preserve">
-    <value>Descartar el text i tornar a la safata</value>
+    <value>Descartar el text i tornar a la llista</value>
   </data>
   <data name="SinAccesoVolver" xml:space="preserve">
-    <value>Tornar a la safata</value>
+    <value>Tornar a la llista</value>
   </data>
   <data name="AvisoPrioridadCentroRetirado" xml:space="preserve">
     <value>El Centre triat ja no és d'aquesta conversa. Tanca i torna a triar-lo a «Compartir formats de centre».</value>
