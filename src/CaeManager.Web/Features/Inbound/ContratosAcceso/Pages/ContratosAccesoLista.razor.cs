@@ -18,6 +18,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 public partial class ContratosAccesoLista
 {
     private const string PendienteVence = "vence";
+    private const string AgruparPorCentro = "centro";
+    private const string AgruparPorEmpresa = "empresa";
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
@@ -47,6 +49,9 @@ public partial class ContratosAccesoLista
     private string? _estado;
     private int _numeroPagina = 1;
     private int _tamanoPagina = 20;
+    private string? _agruparPor;
+    private IReadOnlyList<OpcionAgrupar> _opcionesAgrupar = [];
+    private readonly GruposAbiertos _gruposAbiertos = new();
 
     private ContratoAccesoFila? _renovando;
     private bool _altaVisible;
@@ -56,7 +61,8 @@ public partial class ContratosAccesoLista
         !string.IsNullOrWhiteSpace(_busqueda) || _centro.Length > 0 || _tipo.Length > 0 || _pendiente.Length > 0
         || !string.IsNullOrWhiteSpace(_estado);
 
-    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_visibles.Count / (double)_tamanoPagina));
+    private int TamanoEfectivo => AgrupacionDeLista.TamanoPedido(_agruparPor is not null, _tamanoPagina);
+    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_visibles.Count / (double)TamanoEfectivo));
 
     private IReadOnlyList<ContratoAccesoFila> Pagina { get; set; } = [];
     private bool _paginaPendiente;
@@ -69,6 +75,11 @@ public partial class ContratosAccesoLista
         _opcionesTipo = Enum.GetValues<TipoContratoAcceso>()
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
         _opcionesPendiente = [new OpcionEstado(PendienteVence, Textos["PendienteVence"].Value)];
+        _opcionesAgrupar =
+        [
+            new OpcionAgrupar(AgruparPorCentro, Textos["ColCentro"].Value),
+            new OpcionAgrupar(AgruparPorEmpresa, Textos["ColEmpresa"].Value),
+        ];
         await CargarAsync();
     }
 
@@ -149,7 +160,7 @@ public partial class ContratosAccesoLista
             _proximosAVencer = (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true)
             { SoloIndice = true })).Select(c => c.Id).ToHashSet();
         Recalcular();
-        var filas = _visibles.Skip((_numeroPagina - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
+        var filas = _visibles.Skip((_numeroPagina - 1) * TamanoEfectivo).Take(TamanoEfectivo).ToList();
         var pagina = await Resolutor.CompletarPaginaAsync(filas);
         // El resolutor conserva el orden. SequenceEqual detecta también las filas que han desaparecido.
         return pagina.Select(f => f.Contrato.Version).SequenceEqual(filas.Select(f => f.Contrato.Version))
@@ -184,7 +195,27 @@ public partial class ContratosAccesoLista
             .ThenBy(f => f.Contrato.FechaFin ?? DateOnly.MaxValue)
             .ThenBy(f => f.EmpresaNombre, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+        // OrderBy es estable: dentro de cada grupo se conserva el orden de la lista.
+        if (_agruparPor is not null)
+            _visibles = _visibles.OrderBy(NombreDeGrupo, StringComparer.CurrentCultureIgnoreCase).ToList();
         _numeroPagina = Math.Min(_numeroPagina, TotalPaginas);
+    }
+
+    private IEnumerable<FilaDeGrupo<ContratoAccesoFila>> FilasConGrupo() => GruposDeLista.Agrupar(
+        Pagina, _agruparPor is not null,
+        f => _agruparPor == AgruparPorCentro ? f.Contrato.CentroId.ToString() : f.Contrato.EmpresaContratistaId.ToString(),
+        (_, f) => NombreDeGrupo(f),
+        f => TonoDelEstado(f.Contrato) == TonoBadge.Peligro,
+        _gruposAbiertos);
+
+    private string NombreDeGrupo(ContratoAccesoFila f) => _agruparPor == AgruparPorCentro
+        ? f.CentroNombre ?? Textos["CentroNoDisponible"].Value
+        : f.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
+
+    private Task CambiarAgrupacion(string? clave)
+    {
+        _gruposAbiertos.PlegarTodos();
+        return Cambiar(() => _agruparPor = clave);
     }
 
     private bool CumpleBusqueda(ContratoAccesoFila f) =>

@@ -441,6 +441,15 @@
 }
 
 /* Desplegable de Subcontrata dentro de una lista de filas (Centro 360: Trabajadores y Vehículos). */
+/* Cabecera de grupo dentro de una tabla: la celda no añade relleno ni la tipografía de columna. */
+.tabla-datos tr.fila-grupo-tabla th {
+    padding: 0;
+    font: inherit;
+    letter-spacing: normal;
+    text-align: left;
+    text-transform: none;
+}
+
 .fila-grupo-subcontrata {
     list-style: none;
     border-top: 1px solid var(--color-border);
