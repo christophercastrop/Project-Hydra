@@ -1,0 +1,6 @@
+/* La acción de cada Centro, a la derecha en escritorio; en móvil la tabla apilada la pone a lo ancho. */
+@media (min-width: 641px) {
+    .mis-centros-accion {
+        text-align: right;
+    }
+}

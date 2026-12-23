@@ -75,4 +75,13 @@
   <data name="MisCentrosColumnaCentro" xml:space="preserve">
     <value>Centre</value>
   </data>
+  <data name="MisCentrosAbrirPorteria" xml:space="preserve">
+    <value>Obrir la porteria</value>
+  </data>
+  <data name="MisCentrosAbrirPorteriaDe" xml:space="preserve">
+    <value>Obrir la porteria de {0}</value>
+  </data>
+  <data name="MisCentrosColumnaAcciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
 </root>

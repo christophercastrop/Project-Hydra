@@ -38,13 +38,16 @@
         <p class="texto-ayuda-campo">@Textos["MisCentrosAyuda"]</p>
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos" aria-label="@Textos["MisCentrosTitulo"].Value" data-pieza="mis-centros">
-                    <thead><tr><th scope="col">@Textos["MisCentrosColumnaCentro"]</th></tr></thead>
+                <table class="tabla-datos tabla-apilada-movil" aria-label="@Textos["MisCentrosTitulo"].Value" data-pieza="mis-centros">
+                    <thead><tr><th scope="col">@Textos["MisCentrosColumnaCentro"]</th><th scope="col" class="mis-centros-accion">@Textos["MisCentrosColumnaAcciones"]</th></tr></thead>
                     <tbody>
                     @foreach (var centro in _centros)
                     {
                         <tr @key="centro.CentroId" data-centro="@centro.CentroId" class="fila-pulsable" @onclick="() => Navegacion.NavigateTo(Porteria(centro.CentroId))">
                             <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@Porteria(centro.CentroId)" @onclick:stopPropagation="true">@centro.Nombre</a></td>
+                            <td class="mis-centros-accion" @onclick:stopPropagation="true">
+                                <Boton Variante="VarianteBoton.Secundario" Href="@Porteria(centro.CentroId)" aria-label="@Textos["MisCentrosAbrirPorteriaDe", centro.Nombre].Value">@Textos["MisCentrosAbrirPorteria"]</Boton>
+                            </td>
                         </tr>
                     }
                     </tbody>

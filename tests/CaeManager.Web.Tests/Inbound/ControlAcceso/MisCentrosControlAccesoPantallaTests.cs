@@ -24,6 +24,11 @@ public class MisCentrosControlAccesoPantallaTests : BunitContext
         await cut.WaitForStateAsync(() => !cut.Markup.Contains("esqueleto-lista"), TimeSpan.FromSeconds(5));
 
         cut.Find("[data-pieza=mis-centros] tbody tr a").GetAttribute("href").Should().Be($"/inbound/porteria/{CentroId}");
+        var abrir = cut.Find(".mis-centros-accion a");
+        abrir.GetAttribute("href").Should().Be($"/inbound/porteria/{CentroId}");
+        abrir.TextContent.Trim().Should().Be("Abrir portería");
+        abrir.GetAttribute("aria-label").Should().Be("Abrir portería de Planta Zaragoza Norte");
+        cut.Find("table.tabla-apilada-movil").GetAttribute("data-pieza").Should().Be("mis-centros");
         await cut.Find($"tr[data-centro='{CentroId}']").ClickAsync(new());
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/porteria/{CentroId}");
