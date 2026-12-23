@@ -63,9 +63,9 @@
                 <table class="tabla-datos rq-tabla" aria-label="@Textos["RequisitosTitulo"]">
                     <thead><tr>
                         <th scope="col">@Textos["ColRequisito"]</th>
+                        <th scope="col" class="col-estado">@Textos["ColOrigen"]</th>
                         <th scope="col" class="rq-col-entidad">@Textos["CampoEntidad"]</th>
                         <th scope="col" class="rq-col-vigencia">@Textos["CampoVigencia"]</th>
-                        <th scope="col" class="rq-col-ia">@Textos["CampoDatosIa"]</th>
                         <th scope="col" class="rq-col-acc"><span class="sr-only">@Textos["ColAccion"]</span></th>
                     </tr></thead>
                     <tbody>
@@ -73,33 +73,17 @@
                     {
                         <tr @key="r.Id" data-requisito="@r.Id">
                             <td>
-                                <span class="pl-prin rq-trunc">@NombreRequisito(r)</span>
-                                <div class="rq-badges">
-                                    <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>
-                                    @if (r.Entidad == EntidadRequisito.Trabajador && r.TiposContratacion != CaeManager.Domain.Trabajadores.TiposContratacion.Todos)
-                                    {
-                                        <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["BadgeContratacion", TextoContrataciones(r)]</Badge>
-                                    }
-                                    @* El país solo determina los requisitos de la Empresa contratista. Para el Trabajador
-                                       decide la modalidad de contratación (decisión del 2026-11-17). *@
-                                    @if (r.Entidad == EntidadRequisito.Empresa && r.SePideA != DestinatarioRequisito.Todos)
-                                    {
-                                        <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveDestinatario(r.SePideA)]</Badge>
-                                    }
-                                    @if (r.Equivalencias.Count > 0)
-                                    {
-                                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["BadgeEquivalencias", r.Equivalencias.Count]</Badge>
-                                    }
-                                </div>
+                                <span class="pl-prin rq-trunc" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
+                            </td>
+                            <td class="col-estado">
+                                @* El origen es la pastilla; a quién se le pide de menos y las equivalencias, su motivo en una línea. *@
+                                <EstadoFila Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Texto="@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]"
+                                            Motivo="@Matices(r)" />
                             </td>
                             <td>@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
                             <td>
                                 @PlantillaRequisitosUi.Vigencia(r, Textos)
                                 <span class="pl-sec">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span>
-                            </td>
-                            <td>
-                                @* shortcut: sin backend, cablear cuando haya dónde guardar los datos que lee la IA por requisito (B-14 no los guarda). *@
-                                <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
                             </td>
                             <td class="rq-col-acc">
                                 @if (r.Origen == OrigenRequisito.LegalN1)

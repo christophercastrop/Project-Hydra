@@ -1,4 +1,4 @@
-using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
+﻿using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Components.DesignSystem;
@@ -43,6 +43,7 @@ public partial class PlantillasRequisitos
     private string _busqueda = string.Empty;
     private string? _niveles;
     private Guid? _seleccion;
+    private bool _vistaAbierta;
 
     private PlantillaRequisitosDto? _detalle;
     private bool _cargandoDetalle;
@@ -57,8 +58,7 @@ public partial class PlantillasRequisitos
 
     private bool HayFiltrosActivos => !string.IsNullOrWhiteSpace(_busqueda) || !string.IsNullOrWhiteSpace(_niveles);
 
-    private FilaPlantilla? SeleccionVisible =>
-        _visibles.FirstOrDefault(f => f.Plantilla.Id == _seleccion) ?? _visibles.FirstOrDefault();
+    private FilaPlantilla? SeleccionVisible => _visibles.FirstOrDefault(f => f.Plantilla.Id == _seleccion);
 
     private IReadOnlyList<RequisitoPlantillaDto> RequisitosActivos =>
         _detalle?.Requisitos.Where(r => r.Activo).ToList() ?? [];
@@ -140,25 +140,45 @@ public partial class PlantillasRequisitos
         _ => "ExplicaExigencia",
     };
 
-    private Task Buscar(string texto)
+    private void Buscar(string texto)
     {
         _busqueda = texto ?? string.Empty;
         Recalcular();
-        return CargarDetalleAsync();
     }
 
-    private Task CambiarNiveles(string? valor)
+    private void CambiarNiveles(string? valor)
     {
         _niveles = valor;
         Recalcular();
-        return CargarDetalleAsync();
     }
 
+    private void LimpiarFiltros()
+    {
+        _busqueda = string.Empty;
+        _niveles = null;
+        Recalcular();
+    }
+
+    /// <summary>Abre la vista rápida de la plantilla y lee sus requisitos.</summary>
     private async Task ElegirAsync(Guid id)
     {
         _seleccion = id;
+        _vistaAbierta = true;
         await CargarDetalleAsync();
     }
+
+    private void CerrarVista(bool visible)
+    {
+        if (visible)
+            return;
+        _vistaAbierta = false;
+        _seleccion = null;
+        _detalle = null;
+    }
+
+    private string SubtituloDe(FilaPlantilla f) =>
+        $"{Textos[PlantillaRequisitosUi.ClaveNivel(f.Plantilla.Tipo)]} · "
+        + (_usos.TryGetValue(f.Plantilla.Id, out var usada) ? Textos["UsadaEn", usada].Value : Textos["UsadaSinDato"].Value);
 
     private async Task CargarDetalleAsync()
     {
@@ -229,6 +249,13 @@ public partial class PlantillasRequisitos
         _detalle = null;
         ToastService.Mostrar(Textos["ToastAlta"], TonoToast.Exito);
         await CargarAsync();
+        if (_errorCarga)
+            return;
+
+        // La recién creada se abre siempre: si los filtros puestos la ocultan, se quitan.
+        if (SeleccionVisible is null)
+            LimpiarFiltros();
+        await ElegirAsync(id);
     }
 
     private void CerrarRetirar(bool visible)
@@ -271,8 +298,7 @@ public partial class PlantillasRequisitos
             }
 
             _retirando = false;
-            _seleccion = null;
-            _detalle = null;
+            CerrarVista(false);
             ToastService.Mostrar(Textos["ToastRetirada"], TonoToast.Exito);
             await CargarAsync();
         }

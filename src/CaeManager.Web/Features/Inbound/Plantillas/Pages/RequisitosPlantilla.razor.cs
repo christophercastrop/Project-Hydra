@@ -120,6 +120,21 @@ public partial class RequisitosPlantilla
     private string NombreRequisito(RequisitoPlantillaDto r) =>
         _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) ? tipo.Nombre : Textos["RequisitoNoDisponible"].Value;
 
+    /// <summary>A quién se le pide de menos que a todos y cuántas equivalencias tiene; nulo si no hay nada que matizar.</summary>
+    private string? Matices(RequisitoPlantillaDto r)
+    {
+        var partes = new List<string>(3);
+        if (r.Entidad == EntidadRequisito.Trabajador && r.TiposContratacion != CaeManager.Domain.Trabajadores.TiposContratacion.Todos)
+            partes.Add(Textos["BadgeContratacion", TextoContrataciones(r)].Value);
+        // El país solo determina los requisitos de la Empresa contratista. Para el Trabajador decide la modalidad de contratación
+        // (decisión del 2026-11-17).
+        if (r.Entidad == EntidadRequisito.Empresa && r.SePideA != DestinatarioRequisito.Todos)
+            partes.Add(Textos[PlantillaRequisitosUi.ClaveDestinatario(r.SePideA)].Value);
+        if (r.Equivalencias.Count > 0)
+            partes.Add(Textos["BadgeEquivalencias", r.Equivalencias.Count].Value);
+        return partes.Count == 0 ? null : string.Join(" · ", partes);
+    }
+
     private string TextoContrataciones(RequisitoPlantillaDto r) =>
         string.Join(", ", PlantillaRequisitosUi.Contrataciones.Where(c => r.TiposContratacion.Incluye(c)).Select(c => Textos[PlantillaRequisitosUi.ClaveContratacion(c)].Value));
 

@@ -24,9 +24,6 @@
   <data name="TituloPagina" xml:space="preserve">
     <value>Plantilles de requisits</value>
   </data>
-  <data name="Subtitulo" xml:space="preserve">
-    <value>Què es demana segons l&apos;Activitat, els riscos validats del contracte d&apos;accés, el Centre i el que exigeix el Client a totes les Empreses contractistes. En donar d&apos;alta un contracte d&apos;accés, els seus requisits són la suma d&apos;aquests nivells i dels legals, que posa TALVEG.</value>
-  </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar per plantilla</value>
   </data>
@@ -345,15 +342,6 @@
   <data name="CampoCriterio" xml:space="preserve">
     <value>Criteri d&apos;acceptació</value>
   </data>
-  <data name="CampoDatosIa" xml:space="preserve">
-    <value>Dades que llegeix la IA</value>
-  </data>
-  <data name="CampoFormulario" xml:space="preserve">
-    <value>Formulari del Centre</value>
-  </data>
-  <data name="CampoAlcance" xml:space="preserve">
-    <value>Contractes als quals s&apos;aplica</value>
-  </data>
   <data name="CatalogoAyuda" xml:space="preserve">
     <value>Tria el requisit del catàleg de tipus de document: així el nom és el mateix en tots els Centres i per a totes les Empreses contractistes. Si no hi és, escriu-lo al cercador i crea&apos;l tu; abans t&apos;avisem si ja existeix amb un altre nom o en un altre idioma.</value>
   </data>
@@ -516,15 +504,6 @@
   <data name="CriterioAyuda" xml:space="preserve">
     <value>El llegeix l&apos;Empresa contractista abans de pujar el document i el Gestor CAE en validar-lo.</value>
   </data>
-  <data name="DatosIaAyuda" xml:space="preserve">
-    <value>Quines dades del document comprova la lectura amb IA. Encara no es poden fixar per requisit.</value>
-  </data>
-  <data name="FormularioAyuda" xml:space="preserve">
-    <value>Si el Centre demana el seu propi formulari, es pujarà en PDF i es col·locarà en cada buit la dada del perfil de l&apos;Empresa contractista. Encara no està disponible.</value>
-  </data>
-  <data name="AlcanceAyuda" xml:space="preserve">
-    <value>Triar si el canvi val només per als contractes d&apos;accés nous o també per als existents. Encara no està disponible.</value>
-  </data>
   <data name="FormularioTitulo" xml:space="preserve">
     <value>Camps del formulari</value>
   </data>
@@ -560,5 +539,38 @@
   </data>
   <data name="DestinatarioAyuda" xml:space="preserve">
     <value>Si l&apos;Empresa contractista és estrangera ho decideix el seu país. Al Treballador estranger se li demana amb la contractació Estranger.</value>
+  </data>
+  <data name="AriaQuitarBusqueda" xml:space="preserve">
+    <value>Treu la cerca</value>
+  </data>
+  <data name="AriaQuitarNivel" xml:space="preserve">
+    <value>Treu el filtre de nivell</value>
+  </data>
+  <data name="BotonQuitarFiltros" xml:space="preserve">
+    <value>Treu els filtres</value>
+  </data>
+  <data name="ChipBusqueda" xml:space="preserve">
+    <value>Cerca: {0}</value>
+  </data>
+  <data name="ChipNivel" xml:space="preserve">
+    <value>Nivell: {0}</value>
+  </data>
+  <data name="ColEstado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="EstadoActiva" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="EstadoRetirada" xml:space="preserve">
+    <value>Retirada</value>
+  </data>
+  <data name="EstadoSinRequisitos" xml:space="preserve">
+    <value>Sense requisits</value>
+  </data>
+  <data name="MotivoRetirada" xml:space="preserve">
+    <value>Ja no admet canvis</value>
+  </data>
+  <data name="MotivoSinRequisitos" xml:space="preserve">
+    <value>No demana cap document</value>
   </data>
 </root>

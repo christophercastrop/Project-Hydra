@@ -1,4 +1,4 @@
-@page "/inbound/plantillas"
+﻿@page "/inbound/plantillas"
 @* Tarjeta 17 · Plantillas de requisitos (Inbound). Sin prerender, como el resto de listados interactivos. Una lectura de las
    plantillas visibles y, al elegir una, la de sus requisitos; los nombres salen de ResolutorPlantillasRequisitos. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -25,21 +25,26 @@
             }
         </Primaria>
     </CabeceraListado>
-    <p class="inbound-secundario" data-pieza="subtitulo-plantillas">@Textos["Subtitulo"]</p>
-
     @if (!_errorCarga)
     {
-        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
-            <div class="barra-filtros-pastillas-fila">
-                <div class="barra-filtros-buscador-pantalla">
-                    <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
-                    <CampoTexto Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_busqueda" ValorChanged="Buscar"
-                                aria-label="@Textos["BuscadorPlaceholder"]" data-filtro-pantalla="" />
-                </div>
-            </div>
-            <FranjaEstado Opciones="_opcionesNivel" Valor="@_niveles" ValorChanged="CambiarNiveles" Recuentos="_recuentos"
-                          EtiquetaAccesible="@Textos["FiltroNivelEtiqueta"]" />
-        </section>
+        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="Buscar" PlaceholderBuscador="@Textos["BuscadorPlaceholder"]"
+                      HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros" SinFiltrosGuardados="true">
+            <Pastillas></Pastillas>
+            <Estados>
+                <FranjaEstado Opciones="_opcionesNivel" Valor="@_niveles" ValorChanged="CambiarNiveles" Recuentos="_recuentos"
+                              EtiquetaAccesible="@Textos["FiltroNivelEtiqueta"]" />
+            </Estados>
+            <Chips>
+                @if (!string.IsNullOrWhiteSpace(_busqueda))
+                {
+                    <ChipFiltro Etiqueta="@Textos["ChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["AriaQuitarBusqueda"]" OnQuitar="() => Buscar(string.Empty)" />
+                }
+                @foreach (var nivel in _opcionesNivel.Where(o => SeleccionEstados.Separar(_niveles).Contains(o.Codigo)))
+                {
+                    <ChipFiltro @key="nivel.Codigo" Etiqueta="@Textos["ChipNivel", nivel.Etiqueta]" EtiquetaAccesible="@Textos["AriaQuitarNivel"]" OnQuitar="() => CambiarNiveles(null)" />
+                }
+            </Chips>
+        </BarraFiltros>
     }
 
     @if (_cargando)
@@ -63,162 +68,157 @@
             </Accion>
         </EstadoVacio>
     }
+    else if (_visibles.Count == 0)
+    {
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioFiltros"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["BotonQuitarFiltros"]</Boton></Accion>
+        </EstadoVacio>
+    }
     else
     {
-        <div class="pl-cuerpo">
-            <div class="pl-izq">
-                @if (_visibles.Count > 0)
-                {
-                    <TarjetaListado>
-                        <Contenido>
-                            <table class="tabla-datos pl-tabla" aria-label="@Textos["ColPlantilla"]">
-                                <thead><tr>
-                                    <th scope="col">@Textos["ColPlantilla"]</th>
-                                    <th scope="col" class="pl-col-cifra">@Textos["ColRequisitos"]</th>
-                                    <th scope="col" class="pl-col-cifra">@Textos["ColContratos"]</th>
-                                </tr></thead>
-                                <tbody>
-                                @foreach (var fila in _visibles)
+        <TarjetaListado>
+            <Contenido>
+                <table class="tabla-datos pl-tabla" aria-label="@Textos["TituloPagina"]">
+                    <thead><tr>
+                        <th scope="col">@Textos["ColPlantilla"]</th>
+                        <th scope="col" class="pl-col-cifra">@Textos["ColRequisitos"]</th>
+                        <th scope="col" class="pl-col-cifra">@Textos["ColContratos"]</th>
+                        <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var fila in _visibles)
+                    {
+                        <tr @key="fila.Plantilla.Id" data-plantilla="@fila.Plantilla.Id" aria-selected="@(fila.Plantilla.Id == _seleccion)"
+                            class="@(fila.Plantilla.Id == _seleccion ? "fila-pulsable pl-seleccionada" : "fila-pulsable")"
+                            @onclick="() => ElegirAsync(fila.Plantilla.Id)">
+                            <td>
+                                <button type="button" class="pl-fila" title="@NombreDe(fila)" @onclick="() => ElegirAsync(fila.Plantilla.Id)" @onclick:stopPropagation="true">
+                                    <span class="pl-fila-t">@NombreDe(fila)</span>
+                                    <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveNivel(fila.Plantilla.Tipo)]</span>
+                                </button>
+                            </td>
+                            <td class="pl-col-cifra"><span class="cifras">@fila.Plantilla.RequisitosActivos</span></td>
+                            <td class="pl-col-cifra">
+                                @if (_usos.TryGetValue(fila.Plantilla.Id, out var n))
                                 {
-                                    <tr @key="fila.Plantilla.Id" data-plantilla="@fila.Plantilla.Id" aria-selected="@(fila.Plantilla.Id == _seleccion)"
-                                        class="@(fila.Plantilla.Id == _seleccion ? "pl-seleccionada" : null)">
-                                        <td>
-                                            <button type="button" class="pl-fila" title="@NombreDe(fila)" @onclick="() => ElegirAsync(fila.Plantilla.Id)">
-                                                <span class="pl-fila-t">@NombreDe(fila)</span>
-                                                <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveNivel(fila.Plantilla.Tipo)]</span>
-                                            </button>
-                                        </td>
-                                        <td class="pl-col-cifra"><span class="cifras">@fila.Plantilla.RequisitosActivos</span></td>
-                                        <td class="pl-col-cifra">
-                                            @if (_usos.TryGetValue(fila.Plantilla.Id, out var n))
-                                            {
-                                                <span class="cifras">@n</span>
-                                            }
-                                            else
-                                            {
-                                                <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
-                                            }
-                                        </td>
-                                    </tr>
-                                }
-                                </tbody>
-                            </table>
-                        </Contenido>
-                    </TarjetaListado>
-                }
-                else if (HayFiltrosActivos)
-                {
-                    <p class="inbound-secundario pl-sin-coincidencias">@Textos["VacioFiltros"]</p>
-                }
-            </div>
-
-            @if (SeleccionVisible is { } elegida)
-            {
-                <section class="pl-der" aria-label="@Textos["PanelRequisitosEtiqueta"]">
-                    <div class="pl-cab">
-                        <div class="pl-cab-textos">
-                            <h2>@NombreDe(elegida)</h2>
-                            <div class="pl-meta">
-                                <span>@Textos[PlantillaRequisitosUi.ClaveNivel(elegida.Plantilla.Tipo)]</span>·
-                                @if (_usos.TryGetValue(elegida.Plantilla.Id, out var usada))
-                                {
-                                    <span>@Textos["UsadaEn", usada]</span>
+                                    <span class="cifras">@n</span>
                                 }
                                 else
                                 {
-                                    <span title="@Textos["SinDatoTitulo"]">@Textos["UsadaSinDato"]</span>
+                                    <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
                                 }
-                            </div>
-                        </div>
-                        <div class="pl-cab-acciones">
-                            @if (_detalle is { Activa: true, PuedeEditar: true })
-                            {
-                            <SoloConEscritura>
-                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos?anadir=true")">@Textos["BotonAnadir"]</Boton>
-                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _retirando = true">@Textos["BotonRetirar"]</Boton>
-                            </SoloConEscritura>
-                            }
-                        </div>
-                    </div>
-                    <p class="pl-nota">@Textos[ClaveExplicacion(elegida.Plantilla.Tipo)]</p>
-                    @if (_detalle is { Activa: false })
-                    {
-                        <p class="pl-nota" data-pieza="plantilla-retirada">@Textos["PlantillaRetiradaAviso"]</p>
+                            </td>
+                            <td class="col-estado">
+                                @if (!fila.Plantilla.Activa)
+                                {
+                                    <EstadoFila Texto="@Textos["EstadoRetirada"]" Motivo="@Textos["MotivoRetirada"]" />
+                                }
+                                else if (fila.Plantilla.RequisitosActivos == 0)
+                                {
+                                    <EstadoFila Tono="TonoBadge.Aviso" Texto="@Textos["EstadoSinRequisitos"]" Motivo="@Textos["MotivoSinRequisitos"]" />
+                                }
+                                else
+                                {
+                                    <EstadoFila Correcto="true" Texto="@Textos["EstadoActiva"]" />
+                                }
+                            </td>
+                        </tr>
                     }
-
-                    @if (_cargandoDetalle)
-                    {
-                        <EstadoCargando Filas="3" />
-                    }
-                    else if (_errorDetalle || _detalle is null)
-                    {
-                        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorDetalleDetalle"]" SinIcono="true">
-                            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => ElegirAsync(elegida.Plantilla.Id)">@Textos["BotonReintentar"]</Boton></Accion>
-                        </EstadoVacio>
-                    }
-                    else if (RequisitosActivos.Count == 0)
-                    {
-                        <p class="inbound-secundario pl-sin-coincidencias">@Textos["PlantillaSinRequisitos"]</p>
-                    }
-                    else
-                    {
-                        @* // shortcut: sin «También lo pide», mostrar los niveles coincidentes cuando se fijen el contrato y el sujeto de referencia *@
-                        <TarjetaListado>
-                            <Contenido>
-                                <table class="tabla-datos pl-tabla" aria-label="@Textos["PanelRequisitosEtiqueta"]">
-                                    <thead><tr>
-                                        <th scope="col">@Textos["ColRequisito"]</th>
-                                        <th scope="col" class="pl-col-origen">@Textos["ColOrigen"]</th>
-                                        <th scope="col" class="pl-col-tol">@Textos["ColTolerancia"]<span class="pl-sec pl-th-sec">@Textos["ColToleranciaDecision"]</span></th>
-                                        <th scope="col" class="pl-col-acc"><span class="sr-only">@Textos["ColAccion"]</span></th>
-                                    </tr></thead>
-                                    <tbody>
-                                    @foreach (var r in RequisitosActivos)
-                                    {
-                                        var legal = r.Origen == OrigenRequisito.LegalN1;
-                                        <tr @key="r.Id" data-requisito="@r.Id">
-                                            <td>
-                                                <span class="pl-prin pl-trunc" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
-                                                <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)] · @PlantillaRequisitosUi.Vigencia(r, Textos)</span>
-                                            </td>
-                                            <td>
-                                                <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>
-                                                @if (legal)
-                                                {
-                                                    @* B-16 se aplica en PanelRequerimientosContrato. Aquí se avisa de que un requisito legal N1 no admite «No aplica». *@
-                                                    <span class="pl-cand">@Textos["LegalNoAdmiteNoAplica"]</span>
-                                                }
-                                            </td>
-                                            <td><span class="pl-tol">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span></td>
-                                            <td class="pl-col-acc">
-                                                @if (legal)
-                                                {
-                                                    <span class="pl-fijo" title="@Textos["LoPoneTalvegTitulo"]">@Textos["LoPoneTalveg"]</span>
-                                                }
-                                                else
-                                                {
-                                                    <SoloConEscritura>
-                                                        @if (_detalle is { Activa: true, PuedeEditar: true })
-                                                        {
-                                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
-                                                               Href="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos?editar={r.Id}")"
-                                                               aria-label="@Textos["AccionEditarAria", NombreRequisito(r)]">@Textos["BotonEditar"]</Boton>
-                                                        }
-                                                    </SoloConEscritura>
-                                                }
-                                            </td>
-                                        </tr>
-                                    }
-                                    </tbody>
-                                </table>
-                            </Contenido>
-                        </TarjetaListado>
-                    }
-                </section>
-            }
-        </div>
+                    </tbody>
+                </table>
+            </Contenido>
+        </TarjetaListado>
     }
 </div>
+
+@* Vista rápida de la plantilla: el panel de lectura del kit, con la ficha completa en «Abrir ficha completa». *@
+@if (_vistaAbierta && SeleccionVisible is { } elegida)
+{
+    <DrawerLectura Visible="true" VisibleChanged="CerrarVista" Ancho="AnchoDrawer.Ancho" Titulo="@NombreDe(elegida)"
+                   Subtitulo="@SubtituloDe(elegida)" HrefFicha="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos")">
+        <div class="pl-vista">
+            @if (_detalle is { Activa: true, PuedeEditar: true })
+            {
+                <SoloConEscritura>
+                    <div class="pl-cab-acciones">
+                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos?anadir=true")">@Textos["BotonAnadir"]</Boton>
+                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _retirando = true">@Textos["BotonRetirar"]</Boton>
+                    </div>
+                </SoloConEscritura>
+            }
+            <p class="pl-nota">@Textos[ClaveExplicacion(elegida.Plantilla.Tipo)]</p>
+            @if (_detalle is { Activa: false })
+            {
+                <p class="pl-nota" data-pieza="plantilla-retirada">@Textos["PlantillaRetiradaAviso"]</p>
+            }
+
+            @if (_cargandoDetalle)
+            {
+                <EstadoCargando Filas="3" />
+            }
+            else if (_errorDetalle || _detalle is null)
+            {
+                <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorDetalleDetalle"]" SinIcono="true">
+                    <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => ElegirAsync(elegida.Plantilla.Id)">@Textos["BotonReintentar"]</Boton></Accion>
+                </EstadoVacio>
+            }
+            else if (RequisitosActivos.Count == 0)
+            {
+                <p class="inbound-secundario pl-sin-coincidencias">@Textos["PlantillaSinRequisitos"]</p>
+            }
+            else
+            {
+                @* // shortcut: sin «También lo pide», mostrar los niveles coincidentes cuando se fijen el contrato y el sujeto de referencia *@
+                <table class="tabla-datos pl-tabla" aria-label="@Textos["PanelRequisitosEtiqueta"]">
+                    <thead><tr>
+                        <th scope="col">@Textos["ColRequisito"]</th>
+                        <th scope="col" class="pl-col-origen">@Textos["ColOrigen"]</th>
+                        <th scope="col" class="pl-col-tol">@Textos["ColTolerancia"]<span class="pl-sec pl-th-sec">@Textos["ColToleranciaDecision"]</span></th>
+                        <th scope="col" class="pl-col-acc"><span class="sr-only">@Textos["ColAccion"]</span></th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var r in RequisitosActivos)
+                    {
+                        var legal = r.Origen == OrigenRequisito.LegalN1;
+                        <tr @key="r.Id" data-requisito="@r.Id">
+                            <td>
+                                <span class="pl-prin pl-trunc" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
+                                <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)] · @PlantillaRequisitosUi.Vigencia(r, Textos)</span>
+                            </td>
+                            <td>
+                                <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>
+                                @if (legal)
+                                {
+                                    @* B-16 se aplica en PanelRequerimientosContrato. Aquí se avisa de que un requisito legal N1 no admite «No aplica». *@
+                                    <span class="pl-cand">@Textos["LegalNoAdmiteNoAplica"]</span>
+                                }
+                            </td>
+                            <td><span class="pl-tol">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span></td>
+                            <td class="pl-col-acc">
+                                @if (legal)
+                                {
+                                    <span class="pl-fijo" title="@Textos["LoPoneTalvegTitulo"]">@Textos["LoPoneTalveg"]</span>
+                                }
+                                else
+                                {
+                                    <SoloConEscritura>
+                                        @if (_detalle is { Activa: true, PuedeEditar: true })
+                                        {
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                                   Href="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos?editar={r.Id}")"
+                                                   aria-label="@Textos["AccionEditarAria", NombreRequisito(r)]">@Textos["BotonEditar"]</Boton>
+                                        }
+                                    </SoloConEscritura>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </DrawerLectura>
+}
 
 @if (PuedeCrear)
 {

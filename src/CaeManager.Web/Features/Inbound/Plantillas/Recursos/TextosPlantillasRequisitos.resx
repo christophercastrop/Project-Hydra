@@ -24,9 +24,6 @@
   <data name="TituloPagina" xml:space="preserve">
     <value>Plantillas de requisitos</value>
   </data>
-  <data name="Subtitulo" xml:space="preserve">
-    <value>Qué se pide según la Actividad, los riesgos validados del contrato de acceso, el Centro y lo que exige el Cliente a todas las Empresas contratistas. Al dar de alta un contrato de acceso, sus requisitos son la suma de estos niveles y de los legales, que pone TALVEG.</value>
-  </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar por plantilla</value>
   </data>
@@ -345,15 +342,6 @@
   <data name="CampoCriterio" xml:space="preserve">
     <value>Criterio de aceptación</value>
   </data>
-  <data name="CampoDatosIa" xml:space="preserve">
-    <value>Datos que lee la IA</value>
-  </data>
-  <data name="CampoFormulario" xml:space="preserve">
-    <value>Formulario del Centro</value>
-  </data>
-  <data name="CampoAlcance" xml:space="preserve">
-    <value>Contratos a los que se aplica</value>
-  </data>
   <data name="CatalogoAyuda" xml:space="preserve">
     <value>Elige el requisito del catálogo de tipos de documento: así el nombre es el mismo en todos los Centros y para todas las Empresas contratistas. Si no está, escríbelo en el buscador y créalo tú; antes te avisamos si ya existe con otro nombre o en otro idioma.</value>
   </data>
@@ -516,15 +504,6 @@
   <data name="CriterioAyuda" xml:space="preserve">
     <value>Lo lee la Empresa contratista antes de subir el documento y el Gestor CAE al validarlo.</value>
   </data>
-  <data name="DatosIaAyuda" xml:space="preserve">
-    <value>Qué datos del documento comprueba la lectura con IA. Todavía no se pueden fijar por requisito.</value>
-  </data>
-  <data name="FormularioAyuda" xml:space="preserve">
-    <value>Si el Centro pide su propio formulario, se subirá en PDF y se colocará en cada hueco el dato del perfil de la Empresa contratista. Todavía no está disponible.</value>
-  </data>
-  <data name="AlcanceAyuda" xml:space="preserve">
-    <value>Elegir si el cambio vale solo para los contratos de acceso nuevos o también para los existentes. Todavía no está disponible.</value>
-  </data>
   <data name="FormularioTitulo" xml:space="preserve">
     <value>Campos del formulario</value>
   </data>
@@ -560,5 +539,38 @@
   </data>
   <data name="DestinatarioAyuda" xml:space="preserve">
     <value>Si la Empresa contratista es extranjera lo decide su país. Al Trabajador extranjero se le pide con la contratación Extranjero.</value>
+  </data>
+  <data name="AriaQuitarBusqueda" xml:space="preserve">
+    <value>Quitar la búsqueda</value>
+  </data>
+  <data name="AriaQuitarNivel" xml:space="preserve">
+    <value>Quitar el filtro de nivel</value>
+  </data>
+  <data name="BotonQuitarFiltros" xml:space="preserve">
+    <value>Quitar filtros</value>
+  </data>
+  <data name="ChipBusqueda" xml:space="preserve">
+    <value>Búsqueda: {0}</value>
+  </data>
+  <data name="ChipNivel" xml:space="preserve">
+    <value>Nivel: {0}</value>
+  </data>
+  <data name="ColEstado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="EstadoActiva" xml:space="preserve">
+    <value>Activa</value>
+  </data>
+  <data name="EstadoRetirada" xml:space="preserve">
+    <value>Retirada</value>
+  </data>
+  <data name="EstadoSinRequisitos" xml:space="preserve">
+    <value>Sin requisitos</value>
+  </data>
+  <data name="MotivoRetirada" xml:space="preserve">
+    <value>Ya no admite cambios</value>
+  </data>
+  <data name="MotivoSinRequisitos" xml:space="preserve">
+    <value>No pide ningún documento</value>
   </data>
 </root>

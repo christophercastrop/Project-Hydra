@@ -80,15 +80,15 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
         mediador.Enviadas.OfType<CrearPlantillaRequisitosCommand>().Should().BeEmpty();
         await PulsarAsync("Añadir");
 
-        cut.Find(".pl-cab h2").TextContent.Should().Contain("Planta Norte");
+        cut.Find("[role=dialog] h2").TextContent.Should().Contain("Planta Norte");
         await PulsarAsync("Retirar", ".pl-cab-acciones button");
-        await PulsarAsync("Cancelar");
-        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        await PulsarAsync("Cancelar", ".modal-contenido button");
+        cut.FindAll(".modal-contenido").Should().BeEmpty();
         mediador.Enviadas.OfType<RetirarPlantillaRequisitosCommand>().Should().BeEmpty();
 
         await PulsarAsync("Retirar", ".pl-cab-acciones button");
         mediador.Enviadas.OfType<RetirarPlantillaRequisitosCommand>().Should().BeEmpty();
-        await PulsarAsync("Retirar");
+        await PulsarAsync("Retirar", ".modal-contenido button");
 
         mediador.Enviadas.Where(p => p is ObtenerPlantillasRequisitosQuery
                 or CrearPlantillaRequisitosCommand or RetirarPlantillaRequisitosCommand)
@@ -101,6 +101,6 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         cut.FindAll("tr[data-plantilla]").Should().ContainSingle().Which
             .GetAttribute("data-plantilla").Should().Be(anterior.Id.ToString());
-        cut.Find(".pl-cab h2").TextContent.Should().Contain("Almacén");
+        cut.Find(".pl-fila-t").TextContent.Should().Contain("Almacén");
     }
 }
