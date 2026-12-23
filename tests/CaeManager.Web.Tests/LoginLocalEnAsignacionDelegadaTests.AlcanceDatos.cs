@@ -226,20 +226,22 @@ public partial class LoginLocalEnAsignacionDelegadaTests
     }
 
     /// <summary>
-    /// La clave lleva la Sesión Privilegiada: con el mismo Tenant y la misma Asignación de Operación, la respuesta «sin rol» de la
-    /// sesión no se confunde con la del contexto de negocio.
+    /// La clave lleva la Sesión Privilegiada: la respuesta «sin rol» de la sesión no se confunde con la del contexto de negocio.
+    /// Dentro de un ámbito explícito la clave no lleva el Tenant ni la Asignación de Operación seleccionados, así que entre las dos
+    /// preguntas solo cambia la Sesión Privilegiada.
     /// </summary>
     [Fact]
     public async Task Dentro_de_la_instantanea_la_Sesion_Privilegiada_se_resuelve_aparte()
     {
-        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.GestorCae, esSso: true, porOperacion: true,
-            privilegiada: true, conCartera: true);
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true, privilegiada: true);
 
         using (AbrirInstantanea())
+        using (AmbitoTenantExplicito.Establecer(escenario.TenantVisitado))
         {
+            escenario.Seleccion.SesionPrivilegiadaIdSeleccionada.Should().NotBeNull("el escenario parte de una Sesión Privilegiada");
             (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull("una Sesión Privilegiada no tiene rol de negocio");
             escenario.Seleccion.FijarDesdeExtension(escenario.TenantVisitado, escenario.Operacion.Id);
-            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.GestorCae);
+            (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.CoordinadorCae);
         }
     }
 
