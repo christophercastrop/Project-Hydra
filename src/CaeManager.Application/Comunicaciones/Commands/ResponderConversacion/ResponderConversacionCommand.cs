@@ -126,6 +126,12 @@ public class ResponderConversacionCommandHandler(
             return Result.Fallo(origen.Error);
         var sugerencia = origen.Valor;
 
+        // Antes de enviar o de guardar: un adjunto que no se pudiera registrar dejaría el hilo sin lo que salió.
+        var preparados = AdjuntosParaEnviar.Preparar(request.Adjuntos);
+        if (preparados.EsFallido)
+            return Result.Fallo(preparados.Error);
+        request = request with { Adjuntos = preparados.Valor };
+
         if (conversacion.ConexionIntegracionId is { } conexionId)
         {
             var envioResultado = await EnviarPorGraphAsync(
@@ -156,8 +162,6 @@ public class ResponderConversacionCommandHandler(
         // que en un envío real: "qué se adjuntó en este hilo" no depende de que hubiera buzón conectado.
         var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.Simulado, request.CuerpoHtml);
         OrigenContenidoEnvio.RegistrarEn(mensaje, sugerencia);
-        foreach (var adjunto in request.Adjuntos ?? [])
-            AdjuntosDeEnvioAceptado.ExigirAdjuntable(adjunto);
         foreach (var adjunto in request.Adjuntos ?? [])
             AdjuntosDeEnvioAceptado.Adjuntar(
                 mensaje, adjunto, await AdjuntosDeEnvioAceptado.AlmacenarAsync(almacenamiento, adjunto, cancellationToken));

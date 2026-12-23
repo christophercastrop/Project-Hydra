@@ -165,6 +165,12 @@ public class EnviarMensajeNuevoCommandHandler(
         if (await ComprobarDestinoAsync(clienteId, request.EmpresaId, cancellationToken) is { } fueraDeCartera)
             return Result.Fallo<Guid>(fueraDeCartera);
 
+        // Antes de enviar: un adjunto que no se pudiera registrar dejaría el hilo sin lo que salió.
+        var preparados = AdjuntosParaEnviar.Preparar(request.Adjuntos);
+        if (preparados.EsFallido)
+            return Result.Fallo<Guid>(preparados.Error);
+        request = request with { Adjuntos = preparados.Valor };
+
         // Se compara con las sugerencias de los hilos de este buzón con alguno de los destinatarios (Para o CC): son los
         // únicos en los que el proveedor puede agrupar el mensaje, y la conversación con otra contraparte no lo bloquea.
         var bloqueo = await comunicaciones.ComprobarEnvioPorBuzonAsync(

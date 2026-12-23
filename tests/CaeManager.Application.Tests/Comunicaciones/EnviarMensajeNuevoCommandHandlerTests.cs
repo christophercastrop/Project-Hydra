@@ -457,6 +457,44 @@ public class EnviarMensajeNuevoCommandHandlerTests
     }
 
     [Fact]
+    public async Task Un_adjunto_cuyo_nombre_no_se_puede_registrar_no_crea_borrador_ni_conversacion_ni_rastro_de_salida()
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var registroSalida = new RegistroExportacionFalso();
+        var (handler, conversaciones, graphClient) = CrearHandler(conexion, registroSalida: registroSalida);
+        var adjuntos = new[] { new AdjuntoParaEnviarDto(new string('a', 300) + ".pdf", "application/pdf", [9]) };
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>", Adjuntos: adjuntos),
+            CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.AdjuntoNoRegistrable");
+        graphClient.BorradoresCreados.Should().Be(0);
+        graphClient.VecesEnviado.Should().Be(0);
+        conversaciones.Conversaciones.Should().BeEmpty();
+        registroSalida.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_adjunto_sin_tipo_de_contenido_sale_y_se_guarda_como_archivo_generico()
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var (handler, conversaciones, graphClient) = CrearHandler(conexion);
+        var adjuntos = new[] { new AdjuntoParaEnviarDto("plano.dwg", "", [9]) };
+
+        var resultado = await handler.Handle(
+            new EnviarMensajeNuevoCommand(conexion.Id, ["contacto@cliente.com"], "Bienvenida", "<p>Hola</p>", Adjuntos: adjuntos),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        graphClient.UltimosAdjuntos.Should().ContainSingle()
+            .Which.TipoContenido.Should().Be(AdjuntoMensaje.TipoContenidoPorDefecto);
+        conversaciones.Conversaciones.Single().Mensajes.Single().Adjuntos.Should()
+            .ContainSingle(a => a.TipoContenido == AdjuntoMensaje.TipoContenidoPorDefecto);
+    }
+
+    [Fact]
     public async Task Un_entrante_con_el_mismo_hilo_externo_se_suma_al_hilo_existente_en_vez_de_crear_uno_nuevo()
     {
         var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();

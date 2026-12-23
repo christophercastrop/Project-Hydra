@@ -104,6 +104,106 @@ public class ResponderConversacionCommandHandlerTests
             .Which.FechaIngestaUtc.Should().BeNull("un adjunto que se envía no se ingiere: la lectura por Vega no lo lee (DN-K)");
     }
 
+    public static TheoryData<string> NombresNoRegistrables() =>
+        ["", "   ", new string('a', AdjuntoMensaje.LongitudMaximaNombreArchivo - 3) + ".pdf", "acta\0.pdf"];
+
+    [Theory]
+    [MemberData(nameof(NombresNoRegistrables))]
+    public async Task Un_adjunto_cuyo_nombre_no_se_puede_registrar_no_sale_ni_se_guarda(string nombre)
+    {
+        var (conversacion, conexion, repositorio) = ConversacionConEntrante();
+        var unitOfWork = new UnitOfWorkFalso();
+        var graphClient = new Microsoft365GraphClientFalso();
+        var handler = CrearHandlerConConexion(repositorio, conexion, unitOfWork, graphClient);
+        var adjuntos = new[]
+        {
+            new AdjuntoParaEnviarDto("bueno.pdf", "application/pdf", [1]),
+            new AdjuntoParaEnviarDto(nombre, "application/pdf", [1]),
+        };
+
+        var resultado = await handler.Handle(
+            new ResponderConversacionCommand(conversacion.Id, "<p>Adjunto</p>", conversacion.Version, adjuntos), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.AdjuntoNoRegistrable");
+        resultado.Error.Mensaje.Should().Contain("Acorta el nombre del archivo");
+        graphClient.VecesEnviado.Should().Be(0);
+        conversacion.Mensajes.Should().ContainSingle(m => m.Direccion == DireccionMensaje.Entrante);
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_remitente_simulado_un_nombre_que_no_se_puede_registrar_devuelve_fallo_y_no_persiste_nada()
+    {
+        var conversacion = new Conversacion("Duda sobre vigencia documental", clienteId: Guid.NewGuid());
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        var unitOfWork = new UnitOfWorkFalso();
+        var handler = CrearHandler(repositorio, unitOfWork, permitirRemitenteSimulado: true);
+        var adjuntos = new[] { new AdjuntoParaEnviarDto(new string('a', 300), "application/pdf", [1]) };
+
+        var resultado = await handler.Handle(
+            new ResponderConversacionCommand(conversacion.Id, "<p>Adjunto</p>", conversacion.Version, adjuntos), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.AdjuntoNoRegistrable");
+        conversacion.Mensajes.Should().BeEmpty();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_nombre_con_la_longitud_maxima_sale_y_queda_en_el_hilo()
+    {
+        var (conversacion, conexion, repositorio) = ConversacionConEntrante();
+        var graphClient = new Microsoft365GraphClientFalso();
+        var handler = CrearHandlerConConexion(repositorio, conexion, new UnitOfWorkFalso(), graphClient);
+        var nombre = new string('a', AdjuntoMensaje.LongitudMaximaNombreArchivo - 4) + ".pdf";
+
+        var resultado = await handler.Handle(
+            new ResponderConversacionCommand(
+                conversacion.Id, "<p>Adjunto</p>", conversacion.Version, [new AdjuntoParaEnviarDto(nombre, "application/pdf", [1])]),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        graphClient.VecesEnviado.Should().Be(1);
+        conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).Adjuntos.Should()
+            .ContainSingle(a => a.NombreArchivo == nombre);
+    }
+
+    public static TheoryData<string> TiposDeContenidoNoRegistrables() =>
+        ["", "   ", "application/" + new string('a', AdjuntoMensaje.LongitudMaximaTipoContenido), "application/\0pdf"];
+
+    [Theory]
+    [MemberData(nameof(TiposDeContenidoNoRegistrables))]
+    public async Task Un_tipo_de_contenido_que_no_se_puede_registrar_se_normaliza_y_el_mismo_valor_sale_y_se_guarda(string tipo)
+    {
+        var (conversacion, conexion, repositorio) = ConversacionConEntrante();
+        var graphClient = new Microsoft365GraphClientFalso();
+        var handler = CrearHandlerConConexion(repositorio, conexion, new UnitOfWorkFalso(), graphClient);
+
+        var resultado = await handler.Handle(
+            new ResponderConversacionCommand(
+                conversacion.Id, "<p>Adjunto</p>", conversacion.Version, [new AdjuntoParaEnviarDto("plano.dwg", tipo, [1])]),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        graphClient.UltimosAdjuntos.Should().ContainSingle()
+            .Which.TipoContenido.Should().Be(AdjuntoMensaje.TipoContenidoPorDefecto);
+        conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).Adjuntos.Should()
+            .ContainSingle(a => a.TipoContenido == AdjuntoMensaje.TipoContenidoPorDefecto);
+    }
+
+    private static (Conversacion, ConexionIntegracion, ConversacionRepositorioFalso) ConversacionConEntrante()
+    {
+        var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
+        var conversacion = new Conversacion("Duda sobre vigencia documental");
+        conversacion.AsociarConexion(conexion.Id, "graph-thread-1");
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@ejemplo.com", "<p>hola</p>", mensajeExternoId: "graph-msg-1");
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        return (conversacion, conexion, repositorio);
+    }
+
     [Fact]
     public async Task Devuelve_fallo_si_la_conversacion_no_existe()
     {
