@@ -203,7 +203,8 @@ public class AgenteExtensionEndpointsTests
         clases.Should().Equal("alta", "asignacion", "envio", "envio");
         portal.Recibidos.Should().BeEquivalentTo(new Dictionary<string, Guid>
         {
-            ["Formación PRL del puesto"] = Formacion, ["Contrato de Trabajo"] = Contrato,
+            ["Formación PRL del puesto"] = Formacion,
+            ["Contrato de Trabajo"] = Contrato,
         });
     }
 
@@ -246,7 +247,9 @@ public class AgenteExtensionEndpointsTests
 
             return new
             {
-                url = "http://localhost:5190/agente", titulo = _pagina + " · Portal CAE ficticio", texto,
+                url = "http://localhost:5190/agente",
+                titulo = _pagina + " · Portal CAE ficticio",
+                texto,
                 formularios = new[] { new { @ref = "f1", metodo = _pagina == "Buscar Trabajador" ? "get" : "post", texto, huella = "h-" + _pagina } },
                 elementos,
             };
@@ -286,7 +289,11 @@ public class AgenteExtensionEndpointsTests
 
         private object Lista(string referencia, string etiqueta, params string[] opciones) => new
         {
-            @ref = referencia, tipo = "lista", etiqueta, formulario = "f1", valor = _campos.GetValueOrDefault(referencia, ""),
+            @ref = referencia,
+            tipo = "lista",
+            etiqueta,
+            formulario = "f1",
+            valor = _campos.GetValueOrDefault(referencia, ""),
             opciones = opciones.Select(o => new { @ref = o, texto = o }),
         };
 
@@ -394,7 +401,8 @@ public class AgenteExtensionEndpointsTests
         using var cliente = Cliente(app);
         using var tarea = await AbrirAsync(cliente);
         var estado = EstadoAgenteExtension.Leer(
-            _proteccion, Estado(tarea), tarea.RootElement.GetProperty("tareaId").GetGuid(), Usuario, Tenant)! with { Paso = 40 };
+            _proteccion, Estado(tarea), tarea.RootElement.GetProperty("tareaId").GetGuid(), Usuario, Tenant)! with
+        { Paso = 40 };
 
         using var paso = await LeerAsync(await PasoAsync(cliente, tarea, EstadoAgenteExtension.Proteger(_proteccion, estado)));
 
@@ -445,7 +453,8 @@ public class AgenteExtensionEndpointsTests
     {
         var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            [SeleccionDecisorAgenteExtension.ClaveActivo] = activo, [SeleccionDecisorAgenteExtension.ClaveDecisor] = decisor,
+            [SeleccionDecisorAgenteExtension.ClaveActivo] = activo,
+            [SeleccionDecisorAgenteExtension.ClaveDecisor] = decisor,
         }).Build();
 
         SeleccionDecisorAgenteExtension.UsaGuion(configuracion, new Entorno(entorno)).Should().Be(esperado);

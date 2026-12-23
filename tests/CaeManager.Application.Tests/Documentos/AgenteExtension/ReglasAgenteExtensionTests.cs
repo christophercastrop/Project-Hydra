@@ -12,7 +12,10 @@ public class ReglasAgenteExtensionTests
         "Lucía Prado Ferrer", Dni, "Centro Demo Norte", "Portal CAE ficticio",
         new Dictionary<string, string>
         {
-            ["dni"] = Dni, ["nombre"] = "Lucía", ["apellidos"] = "Prado Ferrer", ["email"] = "lucia.prado@example.com",
+            ["dni"] = Dni,
+            ["nombre"] = "Lucía",
+            ["apellidos"] = "Prado Ferrer",
+            ["email"] = "lucia.prado@example.com",
         },
         [
             new DocumentoTareaAgente(Guid.NewGuid(), "Formación PRL del puesto", "d1", false),
