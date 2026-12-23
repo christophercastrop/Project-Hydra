@@ -399,7 +399,7 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
         {
             await using var lectura = CrearContexto();
             var handler = new ObtenerConversacionesQueryHandler(lectura, lectura, lectura, lectura, lectura, lectura, alcance,
-                new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant });
+                new CurrentUserServiceFalso(rol: "GestorCae"), new TenantActualAmbiental { TenantId = _tenant }, LecturaConVisibilidadPruebas.Sobre(lectura));
             var resultado = await handler.Handle(new(), CancellationToken.None);
             var filas = resultado.Elementos.ToDictionary(f => f.Id);
             filas.Should().HaveCount(4);

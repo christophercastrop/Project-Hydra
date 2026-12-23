@@ -10,6 +10,8 @@ namespace CaeManager.IntegrationTests;
 /// </summary>
 public static class LecturaConVisibilidadPruebas
 {
-    public static LecturaConVisibilidad Sobre(IComunicacionesQueryContext contexto) =>
-        new(contexto, new InvalidadorAlcanceInerte(), [], new SesionPrivilegiadaAusente(), new CoordenadaSesionPrivilegiadaAusente());
+    /// <param name="memorias">Lo que decide si Comunicaciones se acota a solo Inbound; por defecto, no se acota.</param>
+    public static LecturaConVisibilidad Sobre(IComunicacionesQueryContext contexto, MemoriasDeAutorizacion? memorias = null) =>
+        new(contexto, new InvalidadorAlcanceInerte(), [], new SesionPrivilegiadaAusente(), new CoordenadaSesionPrivilegiadaAusente(),
+            memorias ?? MemoriasDePrueba.Crear());
 }

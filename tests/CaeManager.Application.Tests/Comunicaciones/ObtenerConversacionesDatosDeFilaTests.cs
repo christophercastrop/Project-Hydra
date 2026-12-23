@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
@@ -438,7 +439,7 @@ public class ObtenerConversacionesDatosDeFilaTests
             new EmpresasQueryContextFalso(), Comunicaciones, _integraciones, new CentrosQueryContextFalso(),
             new GestionesVacias(), new VisitasVacias(),
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [_empresa], centroIdsVisibles: [_centro]),
-            new CurrentUserServiceFalso(Usuario, "GestorCae"), new SinTenant(),
+            new CurrentUserServiceFalso(Usuario, "GestorCae"), new SinTenant(), LecturaConVisibilidadPruebas.Sobre(Comunicaciones),
             directorioUsuarios: directorio);
     }
 

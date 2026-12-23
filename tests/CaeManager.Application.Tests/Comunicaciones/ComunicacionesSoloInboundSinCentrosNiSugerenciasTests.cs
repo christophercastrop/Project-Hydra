@@ -368,7 +368,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         public ObtenerConversacionesQueryHandler Bandeja(string? rolNotaInterna = "GestorCae") => new(
             new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), _centros,
             new GestionesVacias(), new VisitasFijas(_visitas), Alcance(), new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"),
-            new SinTenant(), politicaNotaInterna: rolNotaInterna is null ? null : PoliticaNotaInternaPruebas.Con(rolNotaInterna));
+            new SinTenant(), LecturaConVisibilidadPruebas.Sobre(Comunicaciones),
+            politicaNotaInterna: rolNotaInterna is null ? null : PoliticaNotaInternaPruebas.Con(rolNotaInterna));
     }
 
     private sealed class VisitasFijas(List<Visita> visitas) : IVisitasQueryContext

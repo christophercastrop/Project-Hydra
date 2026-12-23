@@ -382,7 +382,7 @@ public class RespuestaSugeridaBajoRlsTests : IAsyncLifetime
         var sesion = new SesionPrivilegiadaAusente();
         return new ObtenerRespuestaSugeridaQueryHandler(
             runtime, alcance, PoliticaNotaInternaPruebas.Con(Roles.Administrador), sesion,
-            new LecturaConVisibilidad(runtime, alcance, [], sesion, sesion));
+            new LecturaConVisibilidad(runtime, alcance, [], sesion, sesion, MemoriasDePrueba.Crear()));
     }
 
     private CurrentUserServiceFalso Usuario() => new(_usuarioId, Roles.Administrador, tenantOrigenId: _tenantSesion);

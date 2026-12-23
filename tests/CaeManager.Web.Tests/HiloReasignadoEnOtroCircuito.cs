@@ -97,6 +97,8 @@ public abstract class HiloReasignadoEnOtroCircuito : IAsyncLifetime
         servicios.AddSingleton(Doble.De<IPoliticaNotaInterna>());
         servicios.AddSingleton<ISesionPrivilegiadaActual, SinSesionPrivilegiada>();
         servicios.AddSingleton<ICoordenadaSesionPrivilegiada, SinSesionPrivilegiada>();
+        servicios.AddSingleton(new MemoriasDeAutorizacion(
+            new SinMemoria(), [], Doble.De<ICurrentUserService>(PapelActivo.SinPapel), Doble.De<ICriterioDeOutbound>(false)));
         servicios.AddSingleton<LecturaConVisibilidad>();
         return ActivatorUtilities.CreateInstance<T>(servicios.BuildServiceProvider());
     }

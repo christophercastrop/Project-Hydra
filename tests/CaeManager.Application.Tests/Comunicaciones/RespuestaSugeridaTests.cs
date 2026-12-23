@@ -79,6 +79,7 @@ public class RespuestaSugeridaTests
         servicios.AddSingleton<IPoliticaNotaInterna>(new PoliticaNotaInternaFalsa(puedeLeer));
         servicios.AddSingleton<ISesionPrivilegiadaActual>(sesion);
         servicios.AddSingleton<ICoordenadaSesionPrivilegiada>(sesion);
+        servicios.AddSingleton(MemoriasDePrueba.Crear());
         servicios.AddSingleton<LecturaConVisibilidad>();
         return ActivatorUtilities.CreateInstance<ObtenerRespuestaSugeridaQueryHandler>(servicios.BuildServiceProvider());
     }

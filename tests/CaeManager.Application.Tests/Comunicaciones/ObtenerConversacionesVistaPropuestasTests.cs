@@ -90,7 +90,7 @@ public class ObtenerConversacionesVistaPropuestasTests
                 new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), new CentrosQueryContextFalso(),
                 new GestionesVacias(), new VisitasVacias(),
                 new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: empresasEnCartera.Length == 0 ? [EmpresaVisible] : empresasEnCartera),
-                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SinTenant())
+                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SinTenant(), LecturaConVisibilidadPruebas.Sobre(Comunicaciones))
                 .Handle(consulta, CancellationToken.None);
     }
 

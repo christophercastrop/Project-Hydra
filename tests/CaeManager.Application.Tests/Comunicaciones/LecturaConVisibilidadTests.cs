@@ -12,8 +12,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Comunicaciones;
 
 /// <summary>
-/// El orden de <see cref="LecturaConVisibilidad"/>: descartar, revalidar, leer y volver a descartar, todo dentro de la
-/// instantánea estricta y en cada intento. La instantánea de verdad y las memorias reales sobre PostgreSQL las prueba
+/// El orden de <see cref="LecturaConVisibilidad"/>: descartar, revalidar, volver a decidir si se acota a solo Inbound, leer y
+/// volver a descartar, todo dentro de la instantánea estricta y en cada intento. La instantánea de verdad y las memorias reales sobre PostgreSQL las prueba
 /// <c>QueHayQueHacerBajoRlsTests</c>.
 /// </summary>
 public class LecturaConVisibilidadTests
@@ -21,6 +21,7 @@ public class LecturaConVisibilidadTests
     private const string Alcance = "descartar alcance";
     private const string Memo = "descartar memo";
     private const string Revalidar = "revalidar";
+    private const string Acotar = "acotar";
     private const string Leer = "leer";
     private const string SinAcceso = "sin acceso";
 
@@ -28,17 +29,32 @@ public class LecturaConVisibilidadTests
     private readonly List<string> _pasos = [];
     private readonly SesionDePrueba _sesion;
 
+    /// <summary>El marco de solo Inbound tal como lo ve cada descarte y cada lectura, en orden.</summary>
+    private readonly List<bool> _marcoAlDescartar = [];
+    private readonly List<bool> _marcoAlLeer = [];
+
+    /// <summary>Lo que contesta el Producto Contratado cada vez que la pieza lo pregunta.</summary>
+    private Func<bool> _cierraPorSoloInbound = () => false;
+
     public LecturaConVisibilidadTests() => _sesion = new SesionDePrueba(() => Anotar(Revalidar));
 
     /// <summary>Fuera de la instantánea el paso queda marcado, así que ninguna secuencia esperada coincide.</summary>
     private void Anotar(string paso) => _pasos.Add(_comunicaciones.DentroDeInstantanea ? paso : $"{paso} FUERA");
 
     private LecturaConVisibilidad Pieza(params IMemoPorContexto[] otras) => new(
-        _comunicaciones, new Invalidador(() => Anotar(Alcance)), [new MemoFalsa(() => Anotar(Memo)), .. otras], _sesion, _sesion);
+        _comunicaciones,
+        new Invalidador(() =>
+        {
+            Anotar(Alcance);
+            _marcoAlDescartar.Add(AmbitoComunicacionesSoloInbound.Activo);
+        }),
+        [new MemoFalsa(() => Anotar(Memo)), .. otras], _sesion, _sesion,
+        MemoriasDePrueba.Crear(cierraPorSoloInbound: () => _cierraPorSoloInbound()));
 
     private Task<string> LeerAsync(CancellationToken cancellationToken)
     {
         Anotar(Leer);
+        _marcoAlLeer.Add(AmbitoComunicacionesSoloInbound.Activo);
         return Task.FromResult("leído");
     }
 
@@ -127,6 +143,75 @@ public class LecturaConVisibilidadTests
 
         await ejecutar.Should().ThrowAsync<OperationCanceledException>();
         _pasos.Should().Equal(Alcance, Memo, Leer, Alcance, Memo);
+    }
+
+    /// <summary>
+    /// La guarda de la petición decidió con el Producto Contratado de antes; el Tenant activo pasa a solo Inbound antes de abrir
+    /// la instantánea. La lectura se acota con lo que dice la base dentro de ella, y el marco de la petición vuelve al salir.
+    /// </summary>
+    [Fact]
+    public async Task El_marco_de_solo_Inbound_se_vuelve_a_decidir_entre_la_revalidacion_y_la_lectura()
+    {
+        _sesion.HaySeleccionada = true;
+        _cierraPorSoloInbound = () =>
+        {
+            Anotar(Acotar);
+            return true;
+        };
+        using var guarda = AmbitoComunicacionesSoloInbound.Fijar(false);
+
+        await Pieza().EjecutarAsync(LeerAsync, SinAcceso, CancellationToken.None);
+
+        _pasos.Should().Equal(Alcance, Memo, Revalidar, Acotar, Leer, Alcance, Memo);
+        _marcoAlLeer.Should().Equal(true);
+        _marcoAlDescartar.Should().Equal([false, false], "al salir de la lectura el marco es el que fijó la guarda");
+        AmbitoComunicacionesSoloInbound.Activo.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_marco_de_solo_Inbound_se_restaura_tambien_si_la_lectura_falla()
+    {
+        _cierraPorSoloInbound = () => true;
+
+        var ejecutar = () => Pieza().EjecutarAsync<string>(async dentro =>
+        {
+            await LeerAsync(dentro);
+            throw new InvalidOperationException("falla la lectura");
+        }, SinAcceso, CancellationToken.None);
+
+        await ejecutar.Should().ThrowAsync<InvalidOperationException>().WithMessage("falla la lectura");
+        _marcoAlLeer.Should().Equal([true], "control: la lectura que falla iba acotada");
+        _marcoAlDescartar.Should().Equal(false, false);
+    }
+
+    [Fact]
+    public async Task Un_marco_de_solo_Inbound_ya_activo_no_se_abre()
+    {
+        var preguntas = 0;
+        _cierraPorSoloInbound = () =>
+        {
+            preguntas++;
+            return false;
+        };
+        using var guarda = AmbitoComunicacionesSoloInbound.Fijar(true);
+
+        await Pieza().EjecutarAsync(LeerAsync, SinAcceso, CancellationToken.None);
+
+        _marcoAlLeer.Should().Equal(true);
+        preguntas.Should().Be(0, "lo que acotó la guarda no depende de lo que diga ahora el Producto Contratado");
+        _marcoAlDescartar.Should().Equal(true, true);
+    }
+
+    [Fact]
+    public async Task Cada_intento_vuelve_a_decidir_el_marco_de_solo_Inbound()
+    {
+        _comunicaciones.IntentosDeLaInstantaneaEstricta = 2;
+        var preguntas = 0;
+        _cierraPorSoloInbound = () => ++preguntas == 2;
+
+        await Pieza().EjecutarAsync(LeerAsync, SinAcceso, CancellationToken.None);
+
+        _marcoAlLeer.Should().Equal([false, true], "el Tenant activo pasó a solo Inbound entre el primer intento y su repetición");
     }
 
     [Fact]

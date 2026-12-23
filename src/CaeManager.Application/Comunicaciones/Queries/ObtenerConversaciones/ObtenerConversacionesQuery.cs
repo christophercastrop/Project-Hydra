@@ -151,6 +151,7 @@ public class ObtenerConversacionesQueryHandler(
     IIntegracionesQueryContext integracionesContext,
     ICentrosQueryContext centrosContext, IGestionesQueryContext gestionesContext, IVisitasQueryContext visitasContext,
     IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, ITenantActual tenantActual,
+    LecturaConVisibilidad lecturaConVisibilidad,
     PlazosConversacionService? plazosService = null,
     IDirectorioUsuariosService? directorioUsuarios = null,
     IPoliticaNotaInterna? politicaNotaInterna = null)
@@ -158,7 +159,15 @@ public class ObtenerConversacionesQueryHandler(
 {
     private const int LongitudPreview = 140;
 
-    public async Task<ResultadoPaginado<ConversacionListaDto>> Handle(
+    // La página se decide con la visibilidad y después se leen por Id la vista previa, los adjuntos y las sugerencias: todo en
+    // la misma instantánea, o un hilo reasignado entre medias enseñaría aquí el correo que le entró después.
+    public Task<ResultadoPaginado<ConversacionListaDto>> Handle(
+        ObtenerConversacionesQuery request, CancellationToken cancellationToken) =>
+        lecturaConVisibilidad.EjecutarAsync(
+            dentro => LeerAsync(request, dentro),
+            sinAcceso: new ResultadoPaginado<ConversacionListaDto>([], 0, request.Pagina, request.TamanoPagina), cancellationToken);
+
+    private async Task<ResultadoPaginado<ConversacionListaDto>> LeerAsync(
         ObtenerConversacionesQuery request, CancellationToken cancellationToken)
     {
         var consulta = comunicacionesContext.Conversaciones.AsQueryable();

@@ -437,7 +437,8 @@ public class VisibilidadTriageTests : IAsyncLifetime
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
         var handler = new ObtenerConversacionesQueryHandler(
             contexto, contexto, contexto, contexto, contexto, contexto,
-            new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente()), usuario, tenantActual);
+            new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente()), usuario, tenantActual,
+            LecturaConVisibilidadPruebas.Sobre(contexto));
 
         return (await handler.Handle(new ObtenerConversacionesQuery(), CancellationToken.None)).Elementos;
     }
@@ -500,7 +501,8 @@ public class VisibilidadTriageTests : IAsyncLifetime
             contexto,
             alcance,
             new CurrentUserServiceFalso(usuarioId: usuarioId, rol: rol),
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            LecturaConVisibilidadPruebas.Sobre(contexto));
 
         return (await handler.Handle(new ObtenerConversacionesQuery(), CancellationToken.None)).Elementos;
     }

@@ -589,9 +589,12 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         // de usuarios, una llamada por página) NO se mide con esta siembra: PilotoOutboundSeeder no asigna conversaciones, así que ese
         // camino no emite sentencias aquí. La cifra sale de la salida del test, que el log de CI no imprime al pasar pero sí el .trx
         // (artefacto cobertura-integracion-N, línea «Conversaciones: X sentencias»): 18 medidas en la cabeza b1cd633e3 de la #2394, con
-        // el techo anterior (18) sin margen. Techo = medido + 2, como el resto de la tabla.
-        { "Conversaciones", 20, true }, // medido: 18 (CI 44754178254)
-        { "Conversación", 22, true }, // medido: 20
+        // el techo anterior (18) sin margen. Techo = medido + 2, como el resto de la tabla. La lectura en una instantánea
+        // (LecturaConVisibilidad) añade una, el «SET TRANSACTION READ ONLY» (abrir y confirmar la transacción no son comandos): 19,
+        // inferido sin medir. Volver a decidir la condición de solo Inbound no suma aquí: bajo el ámbito explícito del Tenant medido
+        // el papel es Outbound, sale sin consultar la base y no lee el Producto Contratado. En un Tenant de origen sería una más.
+        { "Conversaciones", 20, true }, // medido: 18 (CI 44754178254), antes de la instantánea
+        { "Conversación", 22, true }, // medido: 20, antes de la instantánea; con su «SET TRANSACTION READ ONLY», 21 inferido sin medir
         { "Gestiones", 5, false }, // medido: 3; el Tenant medido no tiene Gestiones
         { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector); sin alertas en el Tenant medido
         { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22

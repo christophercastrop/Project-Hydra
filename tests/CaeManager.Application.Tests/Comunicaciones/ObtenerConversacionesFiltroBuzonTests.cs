@@ -51,7 +51,7 @@ public class ObtenerConversacionesFiltroBuzonTests
         var handler = new ObtenerConversacionesQueryHandler(
             new EmpresasQueryContextFalso(), comunicaciones, integraciones, new CentrosQueryContextFalso(),
             new GestionesVacias(), new VisitasVacias(), new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Usuario, "GestorCae"),
-            new SinTenant());
+            new SinTenant(), LecturaConVisibilidadPruebas.Sobre(comunicaciones));
         return new Datos(handler, norte.Id, sur.Id, personalAjeno.Id, personalPropio.Id,
             hiloNorte, hiloNorteResuelto, hiloSur, hiloSinBuzon, hiloPersonalAjeno, hiloPersonalPropio);
     }

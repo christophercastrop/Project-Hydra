@@ -17,6 +17,10 @@ namespace CaeManager.Application.Comunicaciones;
 /// instantánea es de otro momento;</item>
 /// <item>con una Sesión Privilegiada seleccionada, la revalida contra la base. Si no resuelve (cerrada, vencida o con la
 /// concesión revocada) no lee nada y devuelve el valor sin acceso. Sin selección no pregunta;</item>
+/// <item>vuelve a decidir la condición de solo Inbound del Tenant activo (<see cref="AmbitoComunicacionesSoloInbound"/>) y la
+/// fija alrededor de la lectura. La que la guarda de servicio fijó antes del handler se decidió fuera de la instantánea. Solo
+/// estrecha: un marco ya activo no se abre (<see cref="MemoriasDeAutorizacion.VolverAAcotarComunicacionesAsync"/>). Al terminar
+/// el intento, también con excepción, queda el marco anterior;</item>
 /// <item>ejecuta la lectura;</item>
 /// <item>al salir, también con excepción o cancelación, vuelve a descartar las mismas memorias. Lo que la lectura memoizó es
 /// de la foto de la instantánea, que puede ser anterior a una revocación ya confirmada: guardado, la siguiente consulta del
@@ -31,15 +35,14 @@ namespace CaeManager.Application.Comunicaciones;
 ///
 /// <para>
 /// <b>Lo que no cubre.</b> La memo propia de <see cref="ISesionPrivilegiadaActual"/> no se descarta al salir: queda la que se
-/// revalidó dentro, con su propio vencimiento. Y el marco que la guarda de servicio fija antes del handler
-/// (<see cref="AmbitoComunicacionesSoloInbound"/>) se decidió fuera de la instantánea; las consultas que la lectura envía por
-/// el mediador lo vuelven a decidir dentro, pero una lectura directa que dependa de la condición comercial del Tenant
-/// propietario tiene que preguntarla ella.
+/// revalidó dentro, con su propio vencimiento. Y el marco solo acota lo que lo consulta (<see cref="VisibilidadConversacion"/>,
+/// <see cref="AlcanceDatosServiceExtensions"/> y las sugerencias del detalle): una lectura que se cierra entera al Tenant solo
+/// Inbound, como «Qué hay que hacer», lo pregunta ella dentro de la instantánea.
 /// </para>
 /// </summary>
 public sealed class LecturaConVisibilidad(
     IComunicacionesQueryContext comunicaciones, IInvalidadorAlcance invalidadorAlcance, IEnumerable<IMemoPorContexto> memos,
-    ISesionPrivilegiadaActual sesionPrivilegiada, ICoordenadaSesionPrivilegiada coordenadaSesion)
+    ISesionPrivilegiadaActual sesionPrivilegiada, ICoordenadaSesionPrivilegiada coordenadaSesion, MemoriasDeAutorizacion memorias)
 {
     private readonly IReadOnlyList<IMemoPorContexto> _memosQueAutorizan = [.. memos.Where(m => m is not IMemoDePresentacion)];
 
@@ -58,6 +61,7 @@ public sealed class LecturaConVisibilidad(
             {
                 if (coordenadaSesion.HaySeleccionada && await sesionPrivilegiada.RevalidarAsync(dentro) is null)
                     return sinAcceso;
+                using var ambito = AmbitoComunicacionesSoloInbound.Fijar(await memorias.VolverAAcotarComunicacionesAsync(dentro));
                 return await lectura(dentro);
             }
             finally
