@@ -449,20 +449,24 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _respuestaConContenidoAutomatico = false;
         _hiloPintadoEnEstaApertura = false;
         // Los de la apertura anterior pueden seguir en pantalla un momento, pero lo suyo no cuenta en esta.
-        _recordatorio = null;
         _reparto = null;
-        _panelesDeCargasFallidas.Clear();
-        _recordatorioRetenido = null;
+        _repartosDeCargasFallidas.Clear();
+        _borradorDeRecordatorio = null;
         CambiarContexto(conAviso: false);
     }
 
     /// <summary>
-    /// El texto de un recordatorio propuesto que se quedó sin formulario al retirarse el hilo (una relectura que falla). Uno por apertura:
-    /// el formulario de una apertura ya cerrada escribe en el suyo, y no aparece en la siguiente.
+    /// Lo escrito en el recordatorio propuesto, con su formulario a la vista o retirado por una relectura que falla. Uno por apertura: el
+    /// formulario de una apertura ya cerrada escribe en el suyo, y no aparece en la siguiente.
     /// </summary>
-    private TextoRecordatorioRetenido RecordatorioRetenido =>
-        _recordatorioRetenido ??= new TextoRecordatorioRetenido(() => _ = InvokeAsync(StateHasChanged));
-    private TextoRecordatorioRetenido? _recordatorioRetenido;
+    private BorradorDeRecordatorio BorradorDelRecordatorio => _borradorDeRecordatorio ??= new BorradorDeRecordatorio(RepintarSiSigueViva);
+    private BorradorDeRecordatorio? _borradorDeRecordatorio;
+
+    /// <summary>Un envío que acaba con la página ya retirada también borra lo escrito, y entonces no hay nada que pintar.</summary>
+    private void RepintarSiSigueViva()
+    {
+        if (!_ciclo.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+    }
 
     /// <summary>
     /// El contexto de la conversación abierta ya no es el que era. El modal de «Actualizar documentación», cargado o cargándose,
@@ -1303,23 +1307,21 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private void AnotarHiloPintado() => _hiloPintadoEnEstaApertura |= DetalleEsDeLaSeleccion;
 
-    // El recordatorio y el reparto de adjuntos, por lo que tengan a medias: si la conversación se cierra, el aviso dice que se pierde.
-    // Blazor conserva la referencia al retirarlos y solo la cambia al montar otros: retirados por una recarga, siguen diciendo lo que
-    // se perdió con ellos, también si una operación suya acaba después.
-    private RecordatorioPropuesto? _recordatorio;
+    // El reparto de adjuntos, por lo que tenga a medias: si la conversación se cierra, el aviso dice que se pierde. Blazor conserva la
+    // referencia al retirarlo y solo la cambia al montar otro: retirado por una recarga, sigue diciendo lo que se perdió con él, también
+    // si una operación suya acaba después.
     private RepartoAdjuntosPanel? _reparto;
 
     private bool HayPanelesAMedias =>
-        _recordatorioRetenido?.HayTexto == true
-        || _panelesDeCargasFallidas.Append((_recordatorio, _reparto))
-            .Any(p => p.Item1?.HayCambiosSinGuardar == true || p.Item2?.HayCambiosSinGuardar == true);
+        _borradorDeRecordatorio?.HayTexto == true
+        || _repartosDeCargasFallidas.Append(_reparto).Any(r => r?.HayCambiosSinGuardar == true);
 
     /// <summary>
-    /// Los paneles que había al empezar cada carga de esta apertura desde la última que acabó bien. Una que falla puede volver a montar
-    /// el hilo con paneles nuevos, vacíos: los cambios de los retirados se han perdido igual, y el aviso del cierre tiene que decirlo.
+    /// Los repartos que había al empezar cada carga de esta apertura desde la última que acabó bien. Una que falla puede volver a montar
+    /// el hilo con uno nuevo, vacío: los cambios de los retirados se han perdido igual, y el aviso del cierre tiene que decirlo.
     /// Los retirados sin cambios ya no pueden tenerlos: se sueltan al empezar la siguiente.
     /// </summary>
-    private readonly List<(RecordatorioPropuesto? Recordatorio, RepartoAdjuntosPanel? Reparto)> _panelesDeCargasFallidas = [];
+    private readonly List<RepartoAdjuntosPanel?> _repartosDeCargasFallidas = [];
 
     /// <summary>
     /// Las conversaciones cerradas por falta de acceso y la última carga de la lista pedida hasta entonces: esa y las anteriores
@@ -1382,7 +1384,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _notaFija?.Descartar();
         _composerNota = null;
         _notaFija = null;
-        _recordatorio = null;
         _reparto = null;
         _panelSugerencia = null;
         _medidorTiempo = null;
@@ -2403,8 +2404,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var carga = ++_cargaDetalleVigente;
         // Antes de pintar «Cargando», que desmonta el editor de la nota.
         GuardarNotaAntesDeDesmontar();
-        _panelesDeCargasFallidas.RemoveAll(p => p.Recordatorio?.HayCambiosSinGuardar != true && p.Reparto?.HayCambiosSinGuardar != true);
-        if (!_panelesDeCargasFallidas.Contains((_recordatorio, _reparto))) _panelesDeCargasFallidas.Add((_recordatorio, _reparto));
+        _repartosDeCargasFallidas.RemoveAll(r => r?.HayCambiosSinGuardar != true);
+        if (!_repartosDeCargasFallidas.Contains(_reparto)) _repartosDeCargasFallidas.Add(_reparto);
         _cargandoDetalle = true;
         _relecturaEnSitio = enSitio;
         _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2512,7 +2513,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
             _contextoDe = (id, ClienteDelDetalle(_detalle));
-            _panelesDeCargasFallidas.Clear();
+            _repartosDeCargasFallidas.Clear();
         }
         catch (OperationCanceledException)
         {
@@ -3949,7 +3950,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private bool HayCambiosSinGuardar =>
         HayCambiosActualizarDocumento || HayCambiosRedactar || HayCambiosPrioridad
-        || (!_navegandoDentroDeLaPagina && (HayRespuestaONotaAMedias || _recordatorioRetenido?.HayTexto == true || _cierreSinAcceso is { ConTexto: true }));
+        || (!_navegandoDentroDeLaPagina && (HayRespuestaONotaAMedias || _borradorDeRecordatorio?.HayTexto == true || _cierreSinAcceso is { ConTexto: true }));
 
     // Cada Drawer/Modal lee solo el suyo: cerrarlo no descarta la respuesta a medias.
     // Un vencimiento a medias no cambia el valor del formulario («»), pero es texto que se pierde al cerrar.
@@ -4019,7 +4020,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _composerNota?.Descartar();
         _notaAntesDeLaCarga = null;
         _notaFija?.Descartar();
-        _recordatorioRetenido?.Olvidar();
+        _borradorDeRecordatorio?.Olvidar();
         _cierreSinAcceso = null;
     }
 

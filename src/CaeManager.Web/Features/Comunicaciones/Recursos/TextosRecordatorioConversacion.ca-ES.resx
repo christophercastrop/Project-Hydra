@@ -82,6 +82,9 @@ Gràcies.</value>
   <data name="ToastYaNoPropuesto" xml:space="preserve">
     <value>El recordatori ja no està proposat: la conversa ha canviat.</value>
   </data>
+  <data name="ToastYaNoPropuestoSinTexto" xml:space="preserve">
+    <value>El recordatori ja no està proposat i el que havies escrit no s'ha conservat: la conversa ha canviat.</value>
+  </data>
   <data name="AvisoCambio" xml:space="preserve">
     <value>La conversa ha canviat. Ara el recordatori sortirà per a {0}.</value>
   </data>

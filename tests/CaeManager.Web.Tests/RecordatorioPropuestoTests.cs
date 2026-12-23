@@ -442,7 +442,8 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.WaitForAssertion(() => Toasts.Mensajes.Should().ContainSingle(t => t.Tono == TonoToast.Error));
         componente.FindComponent<DrawerFormulario>().Instance.MensajeError.Should().BeNullOrEmpty();
     }
-    private static void ExigeConfirmar(IRenderedComponent<RecordatorioPropuesto> componente, string aviso)
+
+IRenderedComponent<RecordatorioPropuesto> componente, string aviso)
     {
         componente.Find(".recordatorio-propuesto-cambio").TextContent.Should().Contain(aviso);
         var aprobar = componente.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Aprobar y enviar");
@@ -620,6 +621,9 @@ public class RecordatorioPropuestoTests : BunitContext
         public Result ResultadoAprobar { get; set; } = Result.Exito();
         public Result ResultadoRestaurar { get; set; } = Result.Exito();
         public TaskCompletionSource<Result>? EnvioPendiente { get; set; }
+        public TaskCompletionSource<Result>? DescartePendiente { get; set; }
+        public Func<Task<RecordatorioPropuestoDto?>>? AlConsultar { get; set; }
+        public int Consultas { get; private set; }
         public Action? AlAprobar { get; set; }
         public List<object> Enviados { get; } = [];
         private RecordatorioPropuestoDto? _resuelta;
@@ -627,12 +631,19 @@ public class RecordatorioPropuestoTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerRecordatorioPropuestoConversacionQuery)
-                return Task.FromResult((TResponse)(object?)Propuesta!);
+            {
+                Consultas++;
+                return AlConsultar is null
+                    ? Task.FromResult((TResponse)(object?)Propuesta!)
+                    : (Task<TResponse>)(object)AlConsultar();
+            }
 
             Enviados.Add(request);
             if (request is AprobarRecordatorioConversacionCommand) AlAprobar?.Invoke();
             if (request is AprobarRecordatorioConversacionCommand && EnvioPendiente is { } pendiente)
                 return pendiente.Task.ContinueWith(t => (TResponse)(object)t.Result, TaskScheduler.Current);
+            if (request is DescartarRecordatorioConversacionCommand && DescartePendiente is { } descarte)
+                return descarte.Task.ContinueWith(t => (TResponse)(object)t.Result, TaskScheduler.Current);
 
             var resultado = request switch
             {
