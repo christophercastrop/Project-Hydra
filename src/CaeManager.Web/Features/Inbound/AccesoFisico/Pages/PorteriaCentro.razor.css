@@ -17,11 +17,24 @@
     align-items: center;
 }
 
+/* El control es el campo del kit, pero su aspecto vive en CampoTexto.razor.css, que es CSS aislado y no llega aquí (como en
+   SelectorEntidad). CampoTexto no sirve: agrupa las pulsaciones y el lector termina con Intro antes de que las entregue. */
 .porteria-codigo {
     flex: 1 1 280px;
     min-width: 0;
     min-height: var(--space-12);
+    padding: 0 var(--space-4);
+    border: var(--border-control);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface);
+    color: var(--color-text);
     font: var(--font-body-lg);
+}
+
+.porteria-codigo:focus {
+    outline: var(--border-focus);
+    outline-offset: -1px;
+    box-shadow: 0 0 0 4px var(--color-primary-100);
 }
 
 /* Se usa en tableta y de pie: objetivos de toque grandes y veredicto legible a distancia. */
@@ -109,4 +122,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
+}
+
+@media (max-width: 640px) {
+    /* En el móvil el botón va a lo ancho, debajo del campo. */
+    .porteria-fila ::deep .boton {
+        flex: 1 1 100%;
+        justify-content: center;
+    }
 }
