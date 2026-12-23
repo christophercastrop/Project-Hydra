@@ -915,6 +915,39 @@ public class CentroInboundPantallasTests : BunitContext
         cut.Find("tbody tr").TextContent.Should().Contain("1 con contrato activo");
     }
 
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, "Con contrato activo", true, null)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, "Por revisar", false, "1 contrato por confirmar")]
+    [InlineData(EstadoContratoAcceso.Finalizado, "Sin contrato activo", false, null)]
+    public async Task Cada_Centro_del_listado_dice_su_estado_y_el_motivo(
+        EstadoContratoAcceso estado, string rotulo, bool correcto, string? motivo)
+    {
+        Preparar(contratos: Contrato(estado));
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        var fila = cut.FindComponent<CaeManager.Web.Components.DesignSystem.EstadoFila>().Instance;
+        fila.Texto.Should().Be(rotulo);
+        fila.Correcto.Should().Be(correcto);
+        fila.Motivo.Should().Be(motivo);
+    }
+
+    [Fact]
+    public async Task El_listado_de_Centros_filtra_por_texto_y_la_fila_abre_la_ficha()
+    {
+        Preparar(contratos: Contrato());
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+        var buscador = cut.Find("input[data-filtro-pantalla]");
+
+        await buscador.InputAsync(new ChangeEventArgs { Value = "no existe" });
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Ningún Centro con estos filtros"), Plazo);
+
+        await cut.Find("button.limpiar-filtros-barra").ClickAsync(new MouseEventArgs());
+        await cut.Find($"tr[data-centro='{CentroId}']").ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/centros/{CentroId}");
+    }
+
     [Fact]
     public async Task El_listado_de_Centros_sin_contratos_lo_dice()
     {
