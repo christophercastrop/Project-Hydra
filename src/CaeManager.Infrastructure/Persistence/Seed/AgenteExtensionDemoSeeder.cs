@@ -29,7 +29,8 @@ public static class AgenteExtensionDemoSeeder
 {
     public const string ClaveConfiguracion = "DatosPrueba:AgenteExtension";
 
-    public const string CodigoProveedor = "PORTAL-FICTICIO";
+    /// <summary>En minúsculas: así lo guarda la entidad, y con otra forma el segundo arranque no lo encontraría.</summary>
+    public const string CodigoProveedor = "portal-ficticio";
     public const string NombreProveedor = "Portal CAE ficticio";
     public const string Dominio = "localhost";
 
