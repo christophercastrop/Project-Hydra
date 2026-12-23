@@ -129,13 +129,14 @@ public class LecturaConVisibilidadTests
     }
 
     [Fact]
-    public async Task Una_cancelacion_a_mitad_de_la_lectura_se_propaga_con_las_memorias_descartadas()
+    public async Task Una_cancelacion_a_mitad_de_la_lectura_se_propaga_con_las_memorias_descartadas_y_el_marco_restaurado()
     {
         using var cancelacion = new CancellationTokenSource();
+        _cierraPorSoloInbound = () => true;
 
         var ejecutar = () => Pieza().EjecutarAsync(async dentro =>
         {
-            Anotar(Leer);
+            await LeerAsync(dentro);
             await cancelacion.CancelAsync();
             dentro.ThrowIfCancellationRequested();
             return "leído";
@@ -143,6 +144,8 @@ public class LecturaConVisibilidadTests
 
         await ejecutar.Should().ThrowAsync<OperationCanceledException>();
         _pasos.Should().Equal(Alcance, Memo, Leer, Alcance, Memo);
+        _marcoAlLeer.Should().Equal([true], "control: la lectura cancelada iba acotada");
+        _marcoAlDescartar.Should().Equal(false, false);
     }
 
     /// <summary>
