@@ -540,20 +540,8 @@
   <data name="DestinatarioAyuda" xml:space="preserve">
     <value>Si l&apos;Empresa contractista és estrangera ho decideix el seu país. Al Treballador estranger se li demana amb la contractació Estranger.</value>
   </data>
-  <data name="AriaQuitarBusqueda" xml:space="preserve">
-    <value>Treu la cerca</value>
-  </data>
-  <data name="AriaQuitarNivel" xml:space="preserve">
-    <value>Treu el filtre de nivell</value>
-  </data>
   <data name="BotonQuitarFiltros" xml:space="preserve">
     <value>Treu els filtres</value>
-  </data>
-  <data name="ChipBusqueda" xml:space="preserve">
-    <value>Cerca: {0}</value>
-  </data>
-  <data name="ChipNivel" xml:space="preserve">
-    <value>Nivell: {0}</value>
   </data>
   <data name="ColEstado" xml:space="preserve">
     <value>Estat</value>

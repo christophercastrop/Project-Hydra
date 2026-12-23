@@ -224,7 +224,6 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         var cut = Cargada(Render<PlantillasRequisitos>());
         cut.Find("tr[data-plantilla] td.col-estado").TextContent.Should().Contain("Sin requisitos").And.Contain("No pide ningún documento");
-        cut.Markup.Should().NotContain("Filtros guardados", "la pantalla no guarda filtros");
 
         cut.Find("input[data-filtro-pantalla]").Input("nada que coincida");
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ninguna plantilla coincide con el filtro."));
@@ -241,7 +240,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Altas = new(true, null, null);
         var cut = Cargada(Render<PlantillasRequisitos>());
         cut.Find("input[data-filtro-pantalla]").Input("Mantenimiento");
-        cut.WaitForAssertion(() => cut.FindAll(".limpiar-filtros-barra").Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.Find("input[data-filtro-pantalla]").GetAttribute("value").Should().Be("Mantenimiento"));
 
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
         await cut.FindAll("input[name=alta-nivel]").Single(r => r.ParentElement!.TextContent.Trim() == "Centro")
@@ -256,7 +255,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] h2").TextContent.Should().Contain("Planta Norte"));
         cut.Find("tr.pl-seleccionada").TextContent.Should().Contain("Planta Norte");
-        cut.FindAll(".limpiar-filtros-barra").Should().BeEmpty();
+        cut.FindAll("tr[data-plantilla]").Should().HaveCount(2, "el filtro que ocultaba la nueva se ha quitado");
     }
 
     [Fact]

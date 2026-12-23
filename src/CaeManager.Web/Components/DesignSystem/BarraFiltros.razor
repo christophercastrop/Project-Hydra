@@ -82,29 +82,26 @@
                 @MasFiltros
             </MenuAcciones>
         }
-        @if (!SinFiltrosGuardados)
-        {
-            @* Pastilla propia: se ofrece incluso cuando todavía no hay filtros guardados. *@
-            <MenuAcciones Etiqueta="@Comunes["FiltrosGuardados"]" Pastilla="true" Keytip="G">
-                @if (FiltrosGuardados.Count == 0)
-                {
-                    <span class="menu-filtros-titulo" role="presentation">@Comunes["FiltrosGuardadosVacio"]</span>
-                }
-                @foreach (var filtro in FiltrosGuardados)
-                {
-                    <div class="menu-filtro-guardado" role="none">
-                        <ItemMenuAccion OnClick="() => OnAplicarFiltroGuardado.InvokeAsync(filtro.Valor)">@filtro.Texto</ItemMenuAccion>
-                        @if (OnBorrarFiltroGuardado.HasDelegate)
-                        {
-                            <ItemMenuAccion Clase="menu-filtro-guardado-borrar" EtiquetaAccesible="@string.Format(Comunes["BorrarFiltroGuardado"].Value, filtro.Texto)"
-                                            OnClick="() => OnBorrarFiltroGuardado.InvokeAsync(filtro.Valor)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></ItemMenuAccion>
-                        }
-                    </div>
-                }
-                @* Sin criterios activos o sin callback, la acción se ofrece deshabilitada. *@
-                <ItemMenuAccion OnClick="@(HayFiltrosActivos && OnGuardarFiltro.HasDelegate ? OnGuardarFiltro : default)">@Comunes["GuardarFiltro"]</ItemMenuAccion>
-            </MenuAcciones>
-        }
+        @* Pastilla propia: se ofrece incluso cuando todavía no hay filtros guardados. *@
+        <MenuAcciones Etiqueta="@Comunes["FiltrosGuardados"]" Pastilla="true" Keytip="G">
+            @if (FiltrosGuardados.Count == 0)
+            {
+                <span class="menu-filtros-titulo" role="presentation">@Comunes["FiltrosGuardadosVacio"]</span>
+            }
+            @foreach (var filtro in FiltrosGuardados)
+            {
+                <div class="menu-filtro-guardado" role="none">
+                    <ItemMenuAccion OnClick="() => OnAplicarFiltroGuardado.InvokeAsync(filtro.Valor)">@filtro.Texto</ItemMenuAccion>
+                    @if (OnBorrarFiltroGuardado.HasDelegate)
+                    {
+                        <ItemMenuAccion Clase="menu-filtro-guardado-borrar" EtiquetaAccesible="@string.Format(Comunes["BorrarFiltroGuardado"].Value, filtro.Texto)"
+                                        OnClick="() => OnBorrarFiltroGuardado.InvokeAsync(filtro.Valor)"><Icono Nombre="cerrar" Tamano="TamanoIcono.Pequeno" /></ItemMenuAccion>
+                    }
+                </div>
+            }
+            @* Sin criterios activos o sin callback, la acción se ofrece deshabilitada. *@
+            <ItemMenuAccion OnClick="@(HayFiltrosActivos && OnGuardarFiltro.HasDelegate ? OnGuardarFiltro : default)">@Comunes["GuardarFiltro"]</ItemMenuAccion>
+        </MenuAcciones>
         @if (!RestablecerConHerramientas && VistaRecordada is { DifiereDeInicio: true })
         {
             <button type="button" class="restablecer-vista-barra" title="@Comunes["RestablecerVistaTitulo"]" @onclick="VistaRecordada.RestablecerAsync">@Comunes["RestablecerVista"]</button>
@@ -272,9 +269,6 @@ else
 
     /// <summary>Franja de estados (<see cref="FranjaEstado"/>) en su propia fila, entre los filtros y los chips activos. Patrón de listado del export de Design (2026-10-18).</summary>
     [Parameter] public RenderFragment? Estados { get; set; }
-
-    /// <summary>Pantalla sin filtros guardados: no se pinta la pastilla, que no podría guardar ni aplicar nada.</summary>
-    [Parameter] public bool SinFiltrosGuardados { get; set; }
 
     private bool HayMasFiltros => MasFiltros is not null;
 }

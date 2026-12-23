@@ -27,24 +27,19 @@
     </CabeceraListado>
     @if (!_errorCarga)
     {
-        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="Buscar" PlaceholderBuscador="@Textos["BuscadorPlaceholder"]"
-                      HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros" SinFiltrosGuardados="true">
-            <Pastillas></Pastillas>
-            <Estados>
-                <FranjaEstado Opciones="_opcionesNivel" Valor="@_niveles" ValorChanged="CambiarNiveles" Recuentos="_recuentos"
-                              EtiquetaAccesible="@Textos["FiltroNivelEtiqueta"]" />
-            </Estados>
-            <Chips>
-                @if (!string.IsNullOrWhiteSpace(_busqueda))
-                {
-                    <ChipFiltro Etiqueta="@Textos["ChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["AriaQuitarBusqueda"]" OnQuitar="() => Buscar(string.Empty)" />
-                }
-                @foreach (var nivel in _opcionesNivel.Where(o => SeleccionEstados.Separar(_niveles).Contains(o.Codigo)))
-                {
-                    <ChipFiltro @key="nivel.Codigo" Etiqueta="@Textos["ChipNivel", nivel.Etiqueta]" EtiquetaAccesible="@Textos["AriaQuitarNivel"]" OnQuitar="() => CambiarNiveles(null)" />
-                }
-            </Chips>
-        </BarraFiltros>
+        @* Marcado propio y no BarraFiltros: la barra obliga a guardar filtros y a recordar la vista (ratchets de listados con barra),
+           que necesitan una Pantalla admitida en Application. *@
+        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+            <div class="barra-filtros-pastillas-fila">
+                <div class="barra-filtros-buscador-pantalla">
+                    <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+                    <CampoTexto Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_busqueda" ValorChanged="Buscar"
+                                aria-label="@Textos["BuscadorPlaceholder"]" data-filtro-pantalla="" />
+                </div>
+            </div>
+            <FranjaEstado Opciones="_opcionesNivel" Valor="@_niveles" ValorChanged="CambiarNiveles" Recuentos="_recuentos"
+                          EtiquetaAccesible="@Textos["FiltroNivelEtiqueta"]" />
+        </section>
     }
 
     @if (_cargando)

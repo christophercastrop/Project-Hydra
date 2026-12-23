@@ -540,20 +540,8 @@
   <data name="DestinatarioAyuda" xml:space="preserve">
     <value>Si la Empresa contratista es extranjera lo decide su país. Al Trabajador extranjero se le pide con la contratación Extranjero.</value>
   </data>
-  <data name="AriaQuitarBusqueda" xml:space="preserve">
-    <value>Quitar la búsqueda</value>
-  </data>
-  <data name="AriaQuitarNivel" xml:space="preserve">
-    <value>Quitar el filtro de nivel</value>
-  </data>
   <data name="BotonQuitarFiltros" xml:space="preserve">
     <value>Quitar filtros</value>
-  </data>
-  <data name="ChipBusqueda" xml:space="preserve">
-    <value>Búsqueda: {0}</value>
-  </data>
-  <data name="ChipNivel" xml:space="preserve">
-    <value>Nivel: {0}</value>
   </data>
   <data name="ColEstado" xml:space="preserve">
     <value>Estado</value>
