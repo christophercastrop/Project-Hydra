@@ -438,6 +438,80 @@ public partial class ComunicacionesGen2Tests
         cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().BeEmpty("la guardó el editor del que venía");
     }
 
+    /// <summary>Abre A, sale y vuelve sin que Blazor pinte entre medias, y escribe en el editor de la primera apertura.</summary>
+    private async Task<(IRenderedComponent<Bandeja> Cut, Escenario Escenario, ComposerNotaInterna Antiguo, EventCallback<string> AlGuardarElAntiguo)>
+        VolverSinPintarYEscribirAsync(string nota)
+    {
+        var (escenario, a, _, _) = TresConversaciones();
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        var antiguo = cut.FindComponent<ComposerNotaInterna>().Instance;
+        var alGuardarElAntiguo = antiguo.OnNotaCreada;
+        await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
+        EscribirSinRepintar(antiguo, nota);
+        return (cut, escenario, antiguo, alGuardarElAntiguo);
+    }
+
+    /// <summary>El editor antiguo guarda «X» y sigue con «Y»; en el nuevo la persona vuelve a escribir «X»: es otra nota.</summary>
+    [Fact]
+    public async Task Un_guardado_del_editor_antiguo_no_borra_lo_que_se_ha_escrito_en_el_nuevo_con_el_mismo_texto()
+    {
+        var (cut, _, _, alGuardarElAntiguo) = await VolverSinPintarYEscribirAsync("Y");
+        await RecargarElHiloAsync(cut);
+        cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("Y", "control: el nuevo la hereda");
+
+        await EscribirNotaAsync(cut, "X");
+        await cut.InvokeAsync(() => alGuardarElAntiguo.InvokeAsync("X"));
+
+        cut.FindComponent<ComposerNotaInterna>().Instance.TextoSinGuardar.Should().Be("X");
+    }
+
+    [Fact]
+    public async Task La_nota_heredada_que_acaba_guardada_tras_el_cierre_se_retira_del_aviso()
+    {
+        var (cut, escenario, _, alGuardarElAntiguo) = await VolverSinPintarYEscribirAsync("Escrita al volver");
+        await RecargarElHiloAsync(cut);
+        await PerderElAccesoAsync(cut, escenario);
+        TextoRescatado(cut, "nota").Should().Be("Escrita al volver", "control: aún no se sabe si se ha guardado");
+
+        await cut.InvokeAsync(() => alGuardarElAntiguo.InvokeAsync("Escrita al volver"));
+
+        TextoRescatado(cut, "nota").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Si_al_volver_se_deniega_antes_de_pintar_el_hilo_la_nota_escrita_se_conserva()
+    {
+        var (cut, escenario, _, _) = await VolverSinPintarYEscribirAsync("Escrita al volver");
+        CampoPrivado<bool>(cut, "_hiloPintadoEnEstaApertura").Should().BeFalse("control: esta apertura no se ha visto");
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : null;
+
+        await InvocarPrivado(cut, "CargarDetalleAsync");
+
+        cut.WaitForAssertion(() => cut.FindAll(".hilo-sin-acceso").Should().ContainSingle());
+        TextoRescatado(cut, "nota").Should().Be("Escrita al volver");
+    }
+
+    /// <summary>La carga ya ha terminado y falta el pintado que cambia de editor: lo escrito en el antiguo pasa al nuevo.</summary>
+    [Fact]
+    public async Task Lo_escrito_en_el_editor_antiguo_con_la_carga_terminada_y_sin_pintar_pasa_al_nuevo()
+    {
+        var (cut, _, antiguo, _) = await VolverSinPintarYEscribirAsync("Última hora");
+        const BindingFlags privado = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        await cut.InvokeAsync(async () =>
+        {
+            typeof(Bandeja).GetMethod("AlCambiarNotaInterna", privado)!.Invoke(cut.Instance, null);
+            await (Task)typeof(Bandeja).GetMethod("OnAfterRenderAsync", privado)!.Invoke(cut.Instance, [false])!;
+        });
+        antiguo.Montado.Should().BeTrue("control: su retirada sigue aplazada");
+        cut.Render();
+
+        var nuevo = cut.FindComponent<ComposerNotaInterna>().Instance;
+        nuevo.Should().NotBeSameAs(antiguo, "control: es otro editor");
+        nuevo.TextoSinGuardar.Should().Be("Última hora");
+    }
+
     /// <summary>
     /// La recarga que falla ya ha conservado la nota y retirado el detalle, pero el editor sigue en pantalla: lo que se escribe o se
     /// borra ahí es lo que vale.
@@ -574,6 +648,26 @@ public partial class ComunicacionesGen2Tests
         cut.FindComponents<RepartoAdjuntosPanel>().Should().BeEmpty("control: el hilo se ha retirado");
 
         var antes = escenario.Interceptar;
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : antes(p);
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => TextoDelAviso(cut).Should().Contain("cambios en el recordatorio y en el reparto de adjuntos"));
+    }
+
+    /// <summary>La recarga que falla conserva el hilo y lo vuelve a montar con un reparto vacío: el cambio se ha perdido igual.</summary>
+    [Fact]
+    public async Task El_reparto_que_una_recarga_fallida_vuelve_a_montar_vacio_se_anuncia_perdido()
+    {
+        var (cut, escenario, _, _) = await AbrirConTodosLosComponentesAsync();
+        await cut.Find("input[aria-label='Fecha de emisión de seguro.pdf']").ChangeAsync(new ChangeEventArgs { Value = "2026-03-01" });
+        var anterior = cut.FindComponent<RepartoAdjuntosPanel>().Instance;
+        var antes = escenario.Interceptar;
+        escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Task.FromException<object?>(new InvalidOperationException("boom")) : antes(p);
+        await InvocarPrivado(cut, "CargarDetalleAsync");
+        var nuevo = cut.FindComponent<RepartoAdjuntosPanel>().Instance;
+        nuevo.Should().NotBeSameAs(anterior, "control: la recarga fallida ha vuelto a montar el hilo");
+        nuevo.HayCambiosSinGuardar.Should().BeFalse("control: el nuevo está vacío");
+
         escenario.Interceptar = p => p is ObtenerConversacionPorIdQuery ? Ya(null) : antes(p);
         await RecargarElHiloAsync(cut);
 

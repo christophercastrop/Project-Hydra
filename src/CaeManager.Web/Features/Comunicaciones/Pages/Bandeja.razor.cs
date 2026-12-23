@@ -451,6 +451,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // Los de la apertura anterior pueden seguir en pantalla un momento, pero lo suyo no cuenta en esta.
         _recordatorio = null;
         _reparto = null;
+        _panelesDeCargasFallidas.Clear();
         CambiarContexto(conAviso: false);
     }
 
@@ -1163,12 +1164,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// Lo que ocupa el centro tras cerrar una Conversación que la persona ya no alcanza: el aviso y, por separado, lo que ella estaba
     /// escribiendo. La respuesta y la nota interna no se juntan: una nota copiada como respuesta saldría fuera del Tenant propietario.
     /// </summary>
-    private sealed class CierreSinAcceso(Guid conversacionId, int apertura, string? respuesta, string? notaInterna)
+    private sealed class CierreSinAcceso(Guid conversacionId, int apertura, int aperturaDeLaNota, string? respuesta, string? notaInterna)
     {
         public Guid ConversacionId { get; } = conversacionId;
 
         /// <summary>La apertura que se cerró: un envío o una nota que salieron de ella y acaban bien después retiran aquí su texto.</summary>
         public int Apertura { get; } = apertura;
+
+        /// <summary>La del editor en que se escribió la nota, que puede ser una anterior de la misma Conversación.</summary>
+        public int AperturaDeLaNota { get; } = aperturaDeLaNota;
 
         public string? Respuesta { get; set; } = string.IsNullOrWhiteSpace(respuesta) ? null : respuesta;
         public string? NotaInterna { get; set; } = string.IsNullOrWhiteSpace(notaInterna) ? null : notaInterna;
@@ -1231,7 +1235,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>
     /// La apertura anterior de la misma Conversación en cuyo editor se escribió lo que ahora tiene esta: si ese editor llegó a guardarlo,
-    /// su aviso retira también lo heredado (<see cref="NotaCreadaAsync"/>).
+    /// su aviso retira también lo heredado (<see cref="NotaCreadaAsync"/>). Deja de contar en cuanto la persona escribe en el editor de
+    /// esta: desde ahí la nota es otra, aunque acabe teniendo el mismo texto.
     /// </summary>
     private int? _aperturaDeLaNotaHeredada;
 
@@ -1268,7 +1273,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private RecordatorioPropuesto? _recordatorio;
     private RepartoAdjuntosPanel? _reparto;
 
-    private bool HayPanelesAMedias => _recordatorio?.HayCambiosSinGuardar == true || _reparto?.HayCambiosSinGuardar == true;
+    private bool HayPanelesAMedias =>
+        _panelesDeCargasFallidas.Append((_recordatorio, _reparto))
+            .Any(p => p.Item1?.HayCambiosSinGuardar == true || p.Item2?.HayCambiosSinGuardar == true);
+
+    /// <summary>
+    /// Los paneles que había al empezar cada carga de esta apertura desde la última que acabó bien. Una que falla puede volver a montar
+    /// el hilo con paneles nuevos, vacíos: los cambios de los retirados se han perdido igual, y el aviso del cierre tiene que decirlo.
+    /// </summary>
+    private readonly List<(RecordatorioPropuesto? Recordatorio, RepartoAdjuntosPanel? Reparto)> _panelesDeCargasFallidas = [];
 
     /// <summary>
     /// Las conversaciones cerradas por falta de acceso y la última carga de la lista pedida hasta entonces: esa y las anteriores
@@ -1310,6 +1323,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var cierre = new CierreSinAcceso(
             id,
             _aperturaVigente,
+            EditorDeNotaVigente is { } editor && editor.Apertura != _aperturaVigente ? editor.Apertura : _aperturaDeLaNotaHeredada ?? _aperturaVigente,
             respuestaAutomatica ? null : _textoRespuesta,
             EditorDeNotaVigente is { } nota ? nota.TextoSinGuardar : _notaAntesDeLaCarga)
         {
@@ -2282,7 +2296,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private async Task NotaCreadaAsync(int apertura, Guid? conversacionId, string texto)
     {
-        if (_cierreSinAcceso is { } cierre && cierre.Apertura == apertura) cierre.NotaGuardada(texto);
+        if (_cierreSinAcceso is { } cierre && (cierre.Apertura == apertura || cierre.AperturaDeLaNota == apertura)) cierre.NotaGuardada(texto);
         if (_ciclo.IsCancellationRequested || conversacionId is null || conversacionId != _conversacionSeleccionadaId) return;
 
         if (apertura == _aperturaVigente || apertura == _aperturaDeLaNotaHeredada)
@@ -2351,6 +2365,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var carga = ++_cargaDetalleVigente;
         // Antes de pintar «Cargando», que desmonta el editor de la nota.
         GuardarNotaAntesDeDesmontar();
+        if (!_panelesDeCargasFallidas.Contains((_recordatorio, _reparto))) _panelesDeCargasFallidas.Add((_recordatorio, _reparto));
         _cargandoDetalle = true;
         _relecturaEnSitio = enSitio;
         _recargaDetalle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2368,8 +2383,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga != _cargaDetalleVigente) return;
 
             // El hilo ya se vio en esta apertura (aunque una recarga que falló lo haya retirado) y ahora no se alcanza: se cierra
-            // diciéndolo. Un enlace que nunca llegó a pintarse sigue el camino en silencio de más abajo.
-            if (detalle is null && _hiloPintadoEnEstaApertura)
+            // diciéndolo, y también si aún no se ha pintado pero ya tiene una nota escrita: se salió y se volvió a ella con el editor
+            // todavía en pantalla. Un enlace que nunca llegó a pintarse sigue el camino en silencio de más abajo.
+            if (detalle is null && (_hiloPintadoEnEstaApertura || !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga)))
             {
                 CerrarPorPerdidaDeAcceso(enfocarAviso: !enSitio);
                 return;
@@ -2457,6 +2473,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _tiposDocumentoSelector = tiposDocumento;
             _trabajadoresSelector = trabajadores;
             _contextoDe = (id, ClienteDelDetalle(_detalle));
+            _panelesDeCargasFallidas.Clear();
         }
         catch (OperationCanceledException)
         {
@@ -3872,6 +3889,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     {
         // El editor puede seguir en pantalla un momento más con el pintado que lo retira aplazado: la copia sigue a lo que se escribe.
         if (_cargandoDetalle || HiloRetiradoPorError || EditorDeNotaVigente?.Apertura != _aperturaVigente) GuardarNotaAntesDeDesmontar();
+        if (EditorDeNotaVigente?.Apertura == _aperturaVigente) _aperturaDeLaNotaHeredada = null;
     }
 
     /// <summary>

@@ -136,12 +136,13 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
             {
                 if (_modulo is null)
                 {
-                    _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/medidor-tiempo.js");
+                    _modulo = await ImportarAsync("./js/medidor-tiempo.js");
+                    if (_modulo is null) return;
                     _referencia = DotNetObjectReference.Create(this);
                     await _modulo.InvokeVoidAsync("iniciar", ClaveJs, _referencia, _segundosInactividad);
                 }
 
-                _moduloReloj ??= await JsRuntime.InvokeAsync<IJSObjectReference>("import", ModuloReloj);
+                _moduloReloj ??= await ImportarAsync(ModuloReloj);
             }
             finally
             {
@@ -150,6 +151,27 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         }
 
         await SincronizarRelojAsync();
+    }
+
+    /// <summary>
+    /// Si el medidor se retiró mientras se cargaba el módulo, <see cref="DisposeAsync"/> no lo vio: se suelta aquí y no se arranca nada
+    /// que ya nadie pararía.
+    /// </summary>
+    private async Task<IJSObjectReference?> ImportarAsync(string ruta)
+    {
+        var modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", ruta);
+        if (!_retirado) return modulo;
+
+        try
+        {
+            await modulo.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se fue; no queda nada que soltar.
+        }
+
+        return null;
     }
 
     /// <summary>

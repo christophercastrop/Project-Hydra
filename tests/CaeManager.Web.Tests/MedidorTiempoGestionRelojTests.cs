@@ -9,6 +9,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests;
 
@@ -83,6 +84,36 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         var iniciados = _moduloEntorno.Invocations["iniciar"].Select(i => (string)i.Arguments[0]!).ToList();
         iniciados.Should().HaveCount(2).And.OnlyHaveUniqueItems();
         _moduloEntorno.Invocations["detener"].Select(i => (string)i.Arguments[0]!).Should().Equal(iniciados[0]);
+    }
+
+    /// <summary>El módulo llega cuando el medidor ya se ha retirado: arrancarlo dejaría escuchas que nadie pararía.</summary>
+    [Fact]
+    public async Task Un_medidor_retirado_mientras_carga_su_modulo_no_arranca_nada_en_el_navegador()
+    {
+        var cargado = new TaskCompletionSource();
+        Services.AddSingleton<IJSRuntime>(new ImportacionRetenida(JSInterop.JSRuntime, cargado.Task));
+        var cut = Render<MedidorTiempoGestion>(p => p.Add(c => c.ConversacionId, Conversacion));
+        cut.WaitForAssertion(() => JSInterop.Invocations["import"].Should().ContainSingle("control: está cargando el módulo"));
+        await cut.InvokeAsync(async () => await cut.Instance.DisposeAsync());
+
+        await cut.InvokeAsync(() => cargado.SetResult());
+        await cut.InvokeAsync(() => { });
+
+        _moduloEntorno.Invocations["iniciar"].Should().BeEmpty();
+        JSInterop.Invocations["import"].Should().ContainSingle("tampoco carga el del reloj");
+    }
+
+    private sealed class ImportacionRetenida(IJSRuntime real, Task cargado) : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            var valor = await real.InvokeAsync<TValue>(identifier, cancellationToken, args);
+            if (identifier == "import") await cargado;
+            return valor;
+        }
     }
 
     [Fact]
