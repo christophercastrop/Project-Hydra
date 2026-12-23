@@ -1572,8 +1572,8 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Marcar incompleto", "Elige qué falta en la lista.", "Marcado como incompleto, vuelve a la Empresa contratista")]
-    [InlineData("ca-ES", "Marcar com a incomplet", "Tria què falta a la llista.", "Marcat com a incomplet, torna a l'Empresa contractista")]
+    [InlineData("es-ES", "Marcar incompleto", "Elige qué falta en la lista.", "Incompleto registrado. Al aplicarse, vuelve a la Empresa contratista")]
+    [InlineData("ca-ES", "Marcar com a incomplet", "Tria què falta a la llista.", "Incomplet registrat. Quan s'apliqui, torna a l'Empresa contractista")]
     public void Incompleto_empieza_sin_eleccion_y_Otro_no_se_anade_al_aviso(string cultura, string accion, string aviso, string mensaje)
     {
         EnIdioma(cultura, () =>
@@ -1647,7 +1647,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo."));
         comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
         comando.Lote.Should().BeNull();
-        cut.Markup.Should().Contain("Marcado como incompleto").And.Contain("Falta un anexo").And.Contain("Deshacer (");
+        cut.Markup.Should().Contain("Incompleto registrado").And.Contain("Falta un anexo").And.Contain("Deshacer (");
 
         var operaciones = _mediador.Orden.ToArray();
         var aviso = cut.FindComponent<AvisoDeshacer>().Instance;

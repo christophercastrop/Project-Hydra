@@ -168,9 +168,6 @@
   <data name="SinDetectar" xml:space="preserve">
     <value>{0} sense detectar</value>
   </data>
-  <data name="ConErrores" xml:space="preserve">
-    <value>{0} amb errors</value>
-  </data>
   <data name="DecisionRegistrada" xml:space="preserve">
     <value>Decisió registrada</value>
   </data>
@@ -505,13 +502,13 @@
     <value>document següent</value>
   </data>
   <data name="Validado" xml:space="preserve">
-    <value>Validat</value>
+    <value>Validació registrada</value>
   </data>
   <data name="Rechazado" xml:space="preserve">
-    <value>Rebutjat, torna a l'Empresa contractista</value>
+    <value>Rebuig registrat. Quan s'apliqui, torna a l'Empresa contractista</value>
   </data>
   <data name="MarcadoIncompleto" xml:space="preserve">
-    <value>Marcat com a incomplet, torna a l'Empresa contractista</value>
+    <value>Incomplet registrat. Quan s'apliqui, torna a l'Empresa contractista</value>
   </data>
   <data name="ValidadoConfirmado" xml:space="preserve">
     <value>Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.</value>
@@ -584,9 +581,6 @@
   </data>
   <data name="MasDeTresDias" xml:space="preserve">
     <value>Més de 3 dies</value>
-  </data>
-  <data name="AgruparPor" xml:space="preserve">
-    <value>Agrupar per</value>
   </data>
   <data name="SinAgrupar" xml:space="preserve">
     <value>Sense agrupar</value>
@@ -725,5 +719,17 @@
   </data>
   <data name="VistaRapidaSinLista" xml:space="preserve">
     <value>Obre «Documents per validar» per veure aquest document.</value>
+  </data>
+  <data name="ActualizarLista" xml:space="preserve">
+    <value>Actualitzar la llista</value>
+  </data>
+  <data name="EmpezarGrupo" xml:space="preserve">
+    <value>Començar per aquest grup</value>
+  </data>
+  <data name="EmpezarGrupoAria" xml:space="preserve">
+    <value>Començar pel grup {0}</value>
+  </data>
+  <data name="RegistradaSinAplicar" xml:space="preserve">
+    <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>
   </data>
 </root>

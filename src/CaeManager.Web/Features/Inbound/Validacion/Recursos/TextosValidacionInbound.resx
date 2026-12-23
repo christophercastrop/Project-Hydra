@@ -168,9 +168,6 @@
   <data name="SinDetectar" xml:space="preserve">
     <value>{0} sin detectar</value>
   </data>
-  <data name="ConErrores" xml:space="preserve">
-    <value>{0} con errores</value>
-  </data>
   <data name="DecisionRegistrada" xml:space="preserve">
     <value>Decisión registrada</value>
   </data>
@@ -505,13 +502,13 @@
     <value>siguiente documento</value>
   </data>
   <data name="Validado" xml:space="preserve">
-    <value>Validado</value>
+    <value>Validación registrada</value>
   </data>
   <data name="Rechazado" xml:space="preserve">
-    <value>Rechazado, vuelve a la Empresa contratista</value>
+    <value>Rechazo registrado. Al aplicarse, vuelve a la Empresa contratista</value>
   </data>
   <data name="MarcadoIncompleto" xml:space="preserve">
-    <value>Marcado como incompleto, vuelve a la Empresa contratista</value>
+    <value>Incompleto registrado. Al aplicarse, vuelve a la Empresa contratista</value>
   </data>
   <data name="ValidadoConfirmado" xml:space="preserve">
     <value>Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.</value>
@@ -584,9 +581,6 @@
   </data>
   <data name="MasDeTresDias" xml:space="preserve">
     <value>Más de 3 días</value>
-  </data>
-  <data name="AgruparPor" xml:space="preserve">
-    <value>Agrupar por</value>
   </data>
   <data name="SinAgrupar" xml:space="preserve">
     <value>Sin agrupar</value>
@@ -725,5 +719,17 @@
   </data>
   <data name="VistaRapidaSinLista" xml:space="preserve">
     <value>Abre «Documentos por validar» para ver este documento.</value>
+  </data>
+  <data name="ActualizarLista" xml:space="preserve">
+    <value>Actualizar la lista</value>
+  </data>
+  <data name="EmpezarGrupo" xml:space="preserve">
+    <value>Empezar por este grupo</value>
+  </data>
+  <data name="EmpezarGrupoAria" xml:space="preserve">
+    <value>Empezar por el grupo {0}</value>
+  </data>
+  <data name="RegistradaSinAplicar" xml:space="preserve">
+    <value>Todavía sin aplicar: puedes deshacerlo hasta que acabe la cuenta atrás.</value>
   </data>
 </root>

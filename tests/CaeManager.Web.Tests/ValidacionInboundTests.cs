@@ -95,13 +95,55 @@ public class ValidacionInboundTests : BunitContext
 
         var cut = Render<DocumentosPorValidar>();
 
-        foreach (var rotulo in new[] { "Documentos por validar", "Requerimiento", "Entidad", "Empresa contratista", "Centro", "Lectura con IA", "Agrupar por", "Sin agrupar", "Titular", "Subido" })
+        foreach (var rotulo in new[] { "Documentos por validar", "Requerimiento", "Entidad", "Empresa contratista", "Centro", "Lectura con IA", "Agrupar: Requerimiento", "Titular", "Subido" })
             cut.Markup.Should().Contain(rotulo);
         cut.Markup.Should().Contain("Por requerimiento, después por Empresa contratista y por orden de subida");
         cut.FindAll("td.col-estado").Select(c => c.TextContent.Trim()).Should().BeEquivalentTo("Todo correcto", "2 datos con error", "1 sin detectar");
         cut.Markup.Should().Contain("Los 2 Centros");
         cut.Markup.Should().Contain("2 documentos").And.Contain("1 documento");
-        cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(3, "uno en la cabecera y uno por grupo");
+        cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(1, "solo el primario de la cabecera");
+        cut.FindAll(".dpv-grupo-cabecera button").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-label")))
+            .Should().Equal(("Empezar por este grupo", "Empezar por el grupo Aptitud médica"), ("Empezar por este grupo", "Empezar por el grupo Formación PRL"));
+    }
+
+    [Fact]
+    public async Task Agrupar_es_una_pastilla_que_reparte_la_cola_y_admite_sin_agrupar()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto),
+            Fila(IdB, "Formación PRL", "Luis Gil", "Obras Duero", ResultadoLectura.Correcto)));
+        var cut = Render<DocumentosPorValidar>();
+
+        await ElegirAgrupacion(cut, "Por Empresa contratista");
+        cut.FindAll(".dpv-grupo-cabecera strong").Select(g => g.TextContent).Should().Equal("Montajes Ebro", "Obras Duero");
+
+        await ElegirAgrupacion(cut, "Sin agrupar");
+        cut.FindAll(".dpv-grupo").Should().BeEmpty();
+        cut.Find(".menu-acciones-disparador").TextContent.Trim().Should().Be("Agrupar: no");
+        cut.FindAll("tr[data-documento]").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Actualizar_la_lista_la_vuelve_a_leer_sin_reabrir_la_pantalla_y_conserva_la_busqueda()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+        var cut = Render<DocumentosPorValidar>();
+        await cut.InvokeAsync(() => cut.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync("ana"));
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto),
+            Fila(IdB, "Aptitud médica", "Ana Gil", "Montajes Ebro", ResultadoLectura.Correcto),
+            Fila(IdC, "Aptitud médica", "Luis Gil", "Montajes Ebro", ResultadoLectura.Correcto)));
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Actualizar la lista").ClickAsync(new());
+
+        cut.FindAll("tr[data-documento]").Select(f => f.GetAttribute("data-documento")).Should().BeEquivalentTo(IdA.ToString(), IdB.ToString());
+    }
+
+    private static async Task ElegirAgrupacion(IRenderedComponent<DocumentosPorValidar> cut, string opcion)
+    {
+        await cut.Find(".menu-acciones-disparador").ClickAsync(new());
+        await cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == opcion).ClickAsync(new());
     }
 
     [Fact]
@@ -202,7 +244,8 @@ public class ValidacionInboundTests : BunitContext
             PulsarFiltro(cut, "Centre", "Tots");
             PulsarFiltro(cut, "Requeriment", "Tots");
 
-            cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Entitat").Click();
+            cut.FindAll(".menu-acciones-disparador").Single(b => b.TextContent.Contains("Agrupar")).Click();
+            cut.FindAll("[role=menuitemradio]").Single(b => b.TextContent.Trim() == "Per Entitat").Click();
 
             cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
             cut.Find(".dpv-grupo-cabecera strong").TextContent.Should().Be("Treballadors");
@@ -303,6 +346,34 @@ public class ValidacionInboundTests : BunitContext
     // ---------------------------------------------------------------- Validación (tarjeta 8)
 
     private IRenderedComponent<ValidacionDocumento> RenderDetalle(Guid id) => Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
+
+    [Theory]
+    [InlineData(ResultadoLectura.Correcto, "Todo correcto")]
+    [InlineData(ResultadoLectura.ConError, "1 dato con error")]
+    public void La_ficha_resume_la_lectura_en_un_estado_con_su_motivo(ResultadoLectura lectura, string rotulo)
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA, lectura) with { Chequeos = [] });
+
+        var resumen = RenderDetalle(IdA).Find(".vd-resumen");
+
+        resumen.QuerySelector(".estado-fila")!.TextContent.Should().Contain(rotulo).And.Contain("Resultados correctos");
+        resumen.TextContent.Should().Contain("1 por validar");
+    }
+
+    [Fact]
+    public void La_ficha_sin_ningun_dato_leido_dice_sin_lectura_y_no_cuenta_datos_sin_detectar()
+    {
+        var documento = Documento(IdA, ResultadoLectura.SinDetectar);
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(documento with
+        {
+            Chequeos = [],
+            DatosAVerificar = [documento.DatosAVerificar[0] with { ValorDocumento = null }]
+        });
+
+        var estado = RenderDetalle(IdA).Find(".vd-resumen .estado-fila");
+
+        estado.TextContent.Trim().Should().Be("Sin lectura con IA");
+    }
 
     [Fact]
     public void El_documento_sin_backend_dice_que_no_esta_disponible()
@@ -413,6 +484,8 @@ public class ValidacionInboundTests : BunitContext
         cut.Find(".vd-acciones .vd-destino input").Change(false);
         await Pulsar(cut, "Validar");
         cut.Markup.Should().Contain("Deshacer (10 s)").And.NotContain("Decisión registrada");
+        cut.Find(".avd-mensaje").TextContent.Should().Be("Validación registrada");
+        cut.Find(".avd-detalle").TextContent.Should().Be("Todavía sin aplicar: puedes deshacerlo hasta que acabe la cuenta atrás.");
 
         var aviso = cut.FindComponent<AvisoDeshacer>().Instance;
         await cut.InvokeAsync(() => aviso.OnVencido.InvokeAsync());
