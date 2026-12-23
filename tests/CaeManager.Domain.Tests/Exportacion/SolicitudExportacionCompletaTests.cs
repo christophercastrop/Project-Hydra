@@ -66,7 +66,7 @@ public class SolicitudExportacionCompletaTests
     [Fact]
     public void Una_terminal_no_admite_otra_transicion()
     {
-        // Las transiciones no repiten estado: es lo que hace del estado un token de concurrencia sin ABA.
+        // Desde una terminal no se sale: es parte de lo que hace del estado un token de concurrencia.
         var fallida = Nueva();
         fallida.MarcarFallida("Estancada", Ahora);
         ((Action)(() => fallida.MarcarEnCurso(Ahora))).Should().Throw<InvalidOperationException>();
@@ -102,6 +102,56 @@ public class SolicitudExportacionCompletaTests
         pendiente.MarcarEnCurso(Ahora);
         var sustituirEnCurso = () => pendiente.CaducarPorSustitucion(Ahora);
         sustituirEnCurso.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Un_reclamo_sin_entregar_vuelve_a_pendiente_con_su_contrasena_y_se_puede_reclamar_otra_vez()
+    {
+        var solicitud = Nueva();
+        solicitud.MarcarEnCurso(Ahora);
+
+        solicitud.DevolverAPendiente();
+
+        solicitud.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Pendiente);
+        solicitud.IniciadaEnUtc.Should().BeNull();
+        solicitud.ContrasenaProtegida.Should().Be("protegida");
+        solicitud.MarcarEnCurso(Ahora.AddMinutes(1));
+        solicitud.IniciadaEnUtc.Should().Be(Ahora.AddMinutes(1));
+    }
+
+    [Fact]
+    public void Renovar_el_reclamo_vuelve_a_contar_su_inicio_sin_cambiar_el_estado()
+    {
+        var solicitud = Nueva();
+        solicitud.MarcarEnCurso(Ahora);
+
+        solicitud.RenovarReclamo(Ahora.AddMinutes(2));
+
+        solicitud.Estado.Should().Be(EstadoSolicitudExportacionCompleta.EnCurso);
+        solicitud.IniciadaEnUtc.Should().Be(Ahora.AddMinutes(2));
+    }
+
+    [Fact]
+    public void Solo_se_renueva_o_se_devuelve_un_reclamo_en_curso()
+    {
+        var pendiente = Nueva();
+        var fallida = Nueva();
+        fallida.MarcarFallida("x", Ahora);
+        var lista = Nueva();
+        lista.MarcarEnCurso(Ahora);
+        lista.MarcarLista("t/s.zip", 42, Ahora);
+        var caducada = Nueva();
+        caducada.MarcarEnCurso(Ahora);
+        caducada.MarcarLista("t/s.zip", 42, Ahora);
+        caducada.CaducarPorSustitucion(Ahora);
+
+        foreach (var solicitud in new[] { pendiente, fallida, lista, caducada })
+        {
+            var estado = solicitud.Estado;
+            ((Action)(() => solicitud.DevolverAPendiente())).Should().Throw<InvalidOperationException>();
+            ((Action)(() => solicitud.RenovarReclamo(Ahora))).Should().Throw<InvalidOperationException>();
+            solicitud.Estado.Should().Be(estado);
+        }
     }
 
     [Fact]

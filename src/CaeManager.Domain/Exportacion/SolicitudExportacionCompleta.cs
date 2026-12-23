@@ -11,10 +11,11 @@ namespace CaeManager.Domain.Exportacion;
 /// fallo repetible (p. ej. sin espacio) permitiría pedirla otra vez sin límite.
 ///
 /// <para>
-/// <b>Transiciones.</b> Pendiente → EnCurso → Lista → Caducada, o Pendiente/EnCurso → Fallida. Ningún estado se
-/// repite, y cada guardado que cambia la fila cambia su <see cref="Estado"/>: por eso el estado es el token de
-/// concurrencia optimista de la fila (<c>SolicitudExportacionCompletaConfiguration</c>), y una transición hecha sobre
-/// un estado leído que otro proceso ya cambió no se aplica (ASVS 4.0.3 V1.11.3 y V11.1.6).
+/// <b>Transiciones.</b> Pendiente → EnCurso → Lista → Caducada, o Pendiente/EnCurso → Fallida. El estado es el token
+/// de concurrencia optimista de la fila (<c>SolicitudExportacionCompletaConfiguration</c>), y una transición hecha sobre
+/// un estado leído que otro proceso ya cambió no se aplica (ASVS 4.0.3 V1.11.3 y V11.1.6). Fuera de esas transiciones
+/// solo hay dos cambios, ambos sobre un reclamo que todavía no ha recibido ningún generador: renovar su inicio al
+/// recuperarlo (<see cref="RenovarReclamo"/>) y devolverlo a Pendiente (<see cref="DevolverAPendiente"/>).
 /// </para>
 ///
 /// <para>
@@ -94,6 +95,27 @@ public class SolicitudExportacionCompleta : EntidadConTenant
         Exigir(EstadoSolicitudExportacionCompleta.Pendiente);
         Estado = EstadoSolicitudExportacionCompleta.EnCurso;
         IniciadaEnUtc = ahoraUtc;
+    }
+
+    /// <summary>
+    /// Vuelve a contar el inicio de un reclamo que se recupera para entregarlo, porque de él se cuenta el umbral de
+    /// estancada.
+    /// </summary>
+    public void RenovarReclamo(DateTime ahoraUtc)
+    {
+        Exigir(EstadoSolicitudExportacionCompleta.EnCurso);
+        IniciadaEnUtc = ahoraUtc;
+    }
+
+    /// <summary>
+    /// Deshace un reclamo que no se ha entregado a nadie: vuelve a la cola con su contraseña, y el generador no ha
+    /// llegado a empezar. No sirve para una generación que se interrumpe, que se da por fallida.
+    /// </summary>
+    public void DevolverAPendiente()
+    {
+        Exigir(EstadoSolicitudExportacionCompleta.EnCurso);
+        Estado = EstadoSolicitudExportacionCompleta.Pendiente;
+        IniciadaEnUtc = null;
     }
 
     public void MarcarLista(string ubicacionFichero, long tamanoBytes, DateTime ahoraUtc)
