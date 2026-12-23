@@ -15,6 +15,7 @@ using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesEnviadas;
 using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Common;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
