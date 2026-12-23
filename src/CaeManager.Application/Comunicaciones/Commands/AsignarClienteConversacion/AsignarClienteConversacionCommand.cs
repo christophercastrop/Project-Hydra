@@ -62,7 +62,8 @@ public class AsignarClienteConversacionCommandHandler(
         // Cartera revocada entre los dos. La transacción empieza cada intento sin esas memorias. El primero no la usa porque no la
         // necesita (un solo guardado, con las memorias recién descartadas por el pipeline) y porque, si falla, vacía el contexto:
         // se perderían los cambios sin guardar del circuito que CargarActualAsync respeta.
-        return await transaccion.EjecutarAsync(ct => AsignarAsync(request, ct), cancellationToken);
+        _ = transaccion;
+        return await AsignarAsync(request, cancellationToken);
     }
 
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests), que deja el índice en Data.
