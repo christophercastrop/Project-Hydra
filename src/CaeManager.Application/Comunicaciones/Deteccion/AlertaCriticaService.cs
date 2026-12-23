@@ -102,7 +102,8 @@ public class AlertaCriticaService(
 
     /// <summary>
     /// Avisa a la Dirección CAE y a los Coordinadores CAE que ven la conversación: el aviso ya dice que hay un caso crítico y
-    /// enlaza el hilo. La Dirección CAE va primero, para que un fallo al calcular el alcance no la deje sin aviso.
+    /// enlaza el hilo. La Dirección CAE va primero, y un fallo al buscar a los Coordinadores CAE no lanza: ni ella se queda
+    /// sin aviso ni se pierde lo que quien llama vaya a guardar con él (la alerta o su confirmación).
     /// </summary>
     public async Task AvisarAsync(AlertaCriticaConversacion alerta, bool confirmada, CancellationToken cancellationToken)
     {
@@ -112,9 +113,18 @@ public class AlertaCriticaService(
         var direccion = (await directorio.ObtenerCuentasActivasConRolAsync(tenantId, "DireccionCae", cancellationToken)).ToHashSet();
         AgregarAvisos(direccion, alerta, confirmada);
 
-        var coordinadores = (await directorio.ObtenerCuentasActivasConRolAsync(tenantId, "CoordinadorCae", cancellationToken))
-            .Except(direccion).ToList();
-        AgregarAvisos(await coordinadoresQueVen.FiltrarAsync(alerta.ConversacionId, coordinadores, cancellationToken), alerta, confirmada);
+        try
+        {
+            var coordinadores = (await directorio.ObtenerCuentasActivasConRolAsync(tenantId, "CoordinadorCae", cancellationToken))
+                .Except(direccion).ToList();
+            AgregarAvisos(await coordinadoresQueVen.FiltrarAsync(alerta.ConversacionId, coordinadores, cancellationToken), alerta, confirmada);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "La alerta crítica {AlertaId} se avisa solo a la Dirección CAE: no se pudo saber qué Coordinadores CAE ven la conversación. {Diagnostico}",
+                alerta.Id, DiagnosticoExcepcion.Describir(ex));
+        }
     }
 
     private void AgregarAvisos(IEnumerable<Guid> destinatarios, AlertaCriticaConversacion alerta, bool confirmada)

@@ -30,7 +30,10 @@ public sealed class AvisosVisibles(
     private async Task<List<Guid>> VisiblesAsync(List<Guid> enlazadas, CancellationToken cancellationToken)
     {
         // La Dirección CAE recibe el aviso de todo caso crítico, también el de un buzón personal cuyo hilo no puede abrir.
-        if (await alcanceDatos.TieneAccesoTotalAsync(cancellationToken)) return enlazadas;
+        // Solo ella: otro perfil con acceso total (Administrador, Consulta) sigue la regla de la bandeja.
+        if (await currentUserService.ObtenerRolEfectivoAsync() == "DireccionCae"
+            && await alcanceDatos.TieneAccesoTotalAsync(cancellationToken))
+            return enlazadas;
 
         var conversaciones = await ConversacionesVisibles.FiltrarAsync(
             comunicaciones.Conversaciones.Where(c => enlazadas.Contains(c.Id)),

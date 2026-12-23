@@ -1,3 +1,5 @@
+using System.Data.Common;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
@@ -16,13 +18,16 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.IntegrationTests.Comunicaciones;
 
 /// <summary>
 /// El aviso de una alerta crítica no llega a un Coordinador CAE sin Asignación de Cartera que alcance la conversación, y quien
-/// la pierde deja de leer el que ya tenía. Con el <see cref="AlcanceDatosService"/> real contra PostgreSQL; la RLS no se prueba aquí.
+/// la pierde deja de leer el que ya tenía. Con el <see cref="AlcanceDatosService"/> real contra PostgreSQL; con la RLS,
+/// en <see cref="AvisosDeAlertaCriticaBajoRlsTests"/>.
 /// </summary>
 public class AvisosDeAlertaCriticaFueraDeCarteraTests : IAsyncLifetime
 {
@@ -91,6 +96,36 @@ public class AvisosDeAlertaCriticaFueraDeCarteraTests : IAsyncLifetime
             .Should().Be(1, "el aviso se oculta, no se borra ni se marca como leído");
     }
 
+    [Fact]
+    public async Task Si_falla_el_alcance_de_un_Coordinador_CAE_los_demas_que_la_ven_se_conservan()
+    {
+        await using var db = CrearContexto(new FallaAlConsultarA(_conCartera));
+        var conversacion = new Conversacion("Requerimiento", _clienteEmpresarial);
+        db.Conversaciones.Add(conversacion);
+        var registro = new RegistroDeAvisos();
+
+        (await QueVen(db, registro).FiltrarAsync(conversacion.Id, [_conCartera, _conEquipo, _sinCartera], CancellationToken.None))
+            .Should().Equal([_conEquipo]);
+
+        registro.Avisos.Should().ContainSingle().Which.Should()
+            .Contain(_conCartera.ToString()).And.Contain(nameof(InvalidOperationException)).And.NotContain(FallaAlConsultarA.Texto);
+    }
+
+    [Fact]
+    public async Task Una_cancelacion_al_calcular_el_alcance_se_propaga()
+    {
+        using var cancelacion = new CancellationTokenSource();
+        await using var db = CrearContexto(new FallaAlConsultarA(_conCartera, cancelacion));
+        var conversacion = new Conversacion("Requerimiento", _clienteEmpresarial);
+        db.Conversaciones.Add(conversacion);
+
+        await FluentActions.Awaiting(() => QueVen(db).FiltrarAsync(conversacion.Id, [_conCartera, _conEquipo], cancelacion.Token))
+            .Should().ThrowAsync<Exception>();
+    }
+
+    private CoordinadoresQueVenConversacion QueVen(CaeManagerDbContext db, ILogger<CoordinadoresQueVenConversacion>? registro = null) =>
+        new(db, _tenant, new TenantSoloInboundService(db, TimeProvider.System), registro ?? NullLogger<CoordinadoresQueVenConversacion>.Instance);
+
     private async Task AvisarAsync(bool guardadaAntes, bool conCliente)
     {
         await using var db = CrearContexto();
@@ -104,7 +139,7 @@ public class AvisosDeAlertaCriticaFueraDeCarteraTests : IAsyncLifetime
 
         // Avisar no usa la detección ni la IA.
         await new AlertaCriticaService(new AlertaCriticaRepository(db, _tenant), new NotificacionUsuarioRepository(db),
-                new Directorio(_direccion, [_conCartera, _conEquipo, _sinCartera]), new CoordinadoresQueVenConversacion(db, _tenant),
+                new Directorio(_direccion, [_conCartera, _conEquipo, _sinCartera]), QueVen(db),
                 _tenant, null!, null!, null!, NullLogger<AlertaCriticaService>.Instance)
             .AvisarAsync(alerta, confirmada: false, CancellationToken.None);
         await db.SaveChangesAsync();
@@ -129,11 +164,36 @@ public class AvisosDeAlertaCriticaFueraDeCarteraTests : IAsyncLifetime
         TenantId = _tenant.TenantId!.Value
     };
 
-    private CaeManagerDbContext CrearContexto() =>
+    private CaeManagerDbContext CrearContexto(params IInterceptor[] otros) =>
         new(new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadena, p => p.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(_tenant), new ConcurrenciaOptimistaInterceptor()).Options,
+            .AddInterceptors([new TenantSelladoInterceptor(_tenant), new ConcurrenciaOptimistaInterceptor(), .. otros]).Options,
             new EphemeralDataProtectionProvider(), _tenant);
+
+    /// <summary>Falla la primera consulta que lleva a esa persona como parámetro; con una cancelación, cancela antes de fallar.</summary>
+    private sealed class FallaAlConsultarA(Guid persona, CancellationTokenSource? cancelacion = null) : DbCommandInterceptor
+    {
+        public const string Texto = "correo-personal@example.test";
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!command.Parameters.Cast<DbParameter>().Any(p => p.Value is Guid id && id == persona)) return new(result);
+            cancelacion?.Cancel();
+            throw new InvalidOperationException(Texto);
+        }
+    }
+
+    private sealed class RegistroDeAvisos : ILogger<CoordinadoresQueVenConversacion>
+    {
+        public List<string> Avisos { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning) Avisos.Add(formatter(state, exception) + exception);
+        }
+    }
 
     private sealed class Directorio(Guid direccion, IReadOnlyList<Guid> coordinadores) : IDirectorioUsuariosService
     {

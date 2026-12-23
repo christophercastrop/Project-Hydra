@@ -48,7 +48,28 @@ public class AvisosDeConversacionVisiblesTests
     public async Task La_Direccion_CAE_lee_todo_aviso_critico()
     {
         var critico = Avisar(EnlaceAConversacion.Para(Guid.NewGuid()));
-        (await LeerAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true))).Should().Equal([critico]);
+        (await LeerAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true), "DireccionCae")).Should().Equal([critico]);
+    }
+
+    /// <summary>El aviso enlaza un hilo que la bandeja no le enseña: tener acceso total no lo convierte en Dirección CAE.</summary>
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("Consulta")]
+    [InlineData(null)]
+    public async Task Otro_perfil_con_acceso_total_solo_lee_el_aviso_de_una_conversacion_que_ve(string? rol)
+    {
+        var conversacion = new Conversacion("Requerimiento", _clienteEmpresarial);
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        var visible = Avisar(EnlaceAConversacion.Para(conversacion.Id));
+        Avisar(EnlaceAConversacion.Para(Guid.NewGuid()));
+        (await LeerAsync(new AlcanceDatosServiceFalso(tieneAccesoTotal: true), rol)).Should().Equal([visible]);
+    }
+
+    [Fact]
+    public async Task La_Direccion_CAE_sin_acceso_total_sigue_la_regla_de_la_bandeja()
+    {
+        Avisar(EnlaceAConversacion.Para(Guid.NewGuid()));
+        (await LeerAsync(SinCartera(), "DireccionCae")).Should().BeEmpty();
     }
 
     [Fact]
@@ -70,9 +91,9 @@ public class AvisosDeConversacionVisiblesTests
         return aviso.Id;
     }
 
-    private async Task<List<Guid>> LeerAsync(IAlcanceDatosService alcance)
+    private async Task<List<Guid>> LeerAsync(IAlcanceDatosService alcance, string? rol = "CoordinadorCae")
     {
-        var sesion = new CurrentUserServiceFalso(_persona, "CoordinadorCae");
+        var sesion = new CurrentUserServiceFalso(_persona, rol);
         var visibles = new AvisosVisibles(LecturaConVisibilidadPruebas.Sobre(_comunicaciones), _comunicaciones, alcance, sesion,
             new IntegracionesQueryContextFalso(), new Tenant());
         var avisos = await new ObtenerNotificacionesPendientesQueryHandler(_repositorio, sesion, visibles)
