@@ -1147,7 +1147,7 @@ public class IngestaWebhookServiceTests
                     // Sin contentId no hay con qué buscarla en el cuerpo. Cuenta como adjunto.
                     new AdjuntoGraphDto("adjunto-5", "captura.png", "image/png", 256, IsInline: true, ContentId: null),
                     // Empieza como una imagen, pero el tipo está mal escrito: puede ser cualquier cosa. Cuenta como adjunto.
-                    new AdjuntoGraphDto("adjunto-6", "raro.pdf", " image/png/pdf", 256, IsInline: true, ContentId: "raro@01D9"),
+                    new AdjuntoGraphDto("adjunto-6", "raro.pdf", " image/png;application/pdf", 256, IsInline: true, ContentId: "raro@01D9"),
                 ]),
             ContenidoAdjuntoADevolver = [1, 2, 3],
         };
@@ -1190,6 +1190,10 @@ public class IngestaWebhookServiceTests
     [InlineData(true, "image/; name=informe.pdf", "firma001@01D9", CuerpoConFirma, false)]
     [InlineData(true, "image/png/pdf", "firma001@01D9", CuerpoConFirma, false)]
     [InlineData(true, "image/png pdf", "firma001@01D9", CuerpoConFirma, false)]
+    [InlineData(true, "image/png;application/pdf", "firma001@01D9", CuerpoConFirma, false)]
+    [InlineData(true, "image/png; name=\"firma.png\" application/pdf", "firma001@01D9", CuerpoConFirma, false)]
+    [InlineData(true, "image/png;", "firma001@01D9", CuerpoConFirma, true)]
+    [InlineData(true, "image/png; name=firma.png; x-origen=\"a;b\"", "firma001@01D9", CuerpoConFirma, true)]
     [InlineData(true, "image/*", "firma001@01D9", CuerpoConFirma, false)]
     // Los parámetros y los subtipos compuestos sí son de una imagen.
     [InlineData(true, "image/png; name=\"firma de correo.png\"", "firma001@01D9", CuerpoConFirma, true)]

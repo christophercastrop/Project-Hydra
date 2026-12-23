@@ -118,40 +118,27 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
             await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true)).RutaNueva);
     }
 
+    /// <summary>Hoy el almacén no guardaría esas extensiones: quitarlas aquí llevaría los dos archivos al mismo destino.</summary>
     [Fact]
-    public async Task ConUnaExtensionOriginalQueNoSeGuardaNoTomaLaDeLaReferencia()
+    public async Task ConservaLasExtensionesLargasQueDistinguenDosArchivos()
     {
-        await using var db = await CrearContexto(Temporal);
-        db.Entry(await db.Adjuntos.SingleAsync()).Property("NombreArchivo").CurrentValue = "informe." + new string('x', 20);
-        using (AmbitoTenantExplicito.Establecer((await db.Adjuntos.SingleAsync()).TenantId))
-            await db.SaveChangesAsync();
-        await Escribir(Temporal);
-
-        var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
-
-        Assert.Equal("tenant/documento", reparado.RutaNueva);
-        Assert.False(reparado.ExtensionRecuperada);
-        Assert.True(File.Exists(Ruta("tenant/documento")));
-    }
-
-    [Theory]
-    [InlineData("informe.pdf")]
-    [InlineData("informe.yyyyyyyyyyyyyyyyyyyy")]
-    public async Task RechazaReferenciasCompartidasSiSusExtensionesDiscrepanAunqueNoSeGuarden(string primero)
-    {
-        await using var db = await CrearContexto(Temporal, Temporal);
-        var adjuntos = await db.Adjuntos.ToListAsync();
-        foreach (var (adjunto, nombre) in adjuntos.Zip([primero, "informe." + new string('x', 20)]))
+        const string uno = "tenant/documento.extension-larga-de-uno";
+        const string dos = "tenant/documento.extension-larga-de-dos";
+        await using var db = await CrearContexto(uno + ".tmp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", dos + ".tmp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        foreach (var adjunto in await db.Adjuntos.ToListAsync())
         {
-            db.Entry(adjunto).Property("NombreArchivo").CurrentValue = nombre;
+            db.Entry(adjunto).Property("NombreArchivo").CurrentValue = "informe";
             using (AmbitoTenantExplicito.Establecer(adjunto.TenantId))
                 await db.SaveChangesAsync();
+            await Escribir(adjunto.ArchivoUrl);
         }
-        await Escribir(Temporal);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
+        await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true);
 
-        Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta(Temporal)));
+        Assert.True(File.Exists(Ruta(uno)));
+        Assert.True(File.Exists(Ruta(dos)));
+        db.ChangeTracker.Clear();
+        Assert.Equal(new[] { dos, uno }, (await db.Adjuntos.ToListAsync()).Select(a => a.ArchivoUrl).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -183,130 +170,9 @@ public sealed class ReparacionAdjuntosTemporalesTests : IDisposable
         var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
 
         Assert.True(reparado.DestinoOcupado);
-        Assert.False(reparado.NoSeModifica);
         Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta(Definitivo)));
         db.ChangeTracker.Clear();
         Assert.Equal(Definitivo, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
-    }
-
-    [Fact]
-    public async Task ReanudaSiElArchivoYaSeRenombroConUnaExtensionQueHoyNoSeGuarda()
-    {
-        const string renombrado = "tenant/documento.extension-de-mas-de-veinte";
-        await using var db = await CrearContexto("tenant/documento.EXTENSION-de-mas-de-veinte.tmp-0123456789abcdef0123456789abcdef");
-        await Escribir(renombrado);
-
-        var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
-
-        Assert.Equal(renombrado, reparado.RutaNueva);
-        Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta(renombrado)));
-        db.ChangeTracker.Clear();
-        Assert.Equal(renombrado, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
-    }
-
-    [Fact]
-    public async Task ReanudaConLaExtensionLargaDelNombreOriginalAntesQueConLaDeLaReferencia()
-    {
-        const string renombrado = "tenant/documento.extension-del-nombre-original";
-        await using var db = await CrearContexto(ReferenciaDeExtensionLarga);
-        await PonerNombreOriginal(db, "informe.EXTENSION-del-nombre-original");
-        await Escribir(renombrado);
-        await Escribir("tenant/documento.extension-de-mas-de-veinte");
-
-        var reparado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
-
-        Assert.Equal(renombrado, reparado.RutaNueva);
-        db.ChangeTracker.Clear();
-        Assert.Equal(renombrado, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
-    }
-
-    /// <summary>El nombre original declara otra extensión: ese archivo no lo dejó una reparación de esta referencia.</summary>
-    [Theory]
-    [InlineData("informe.pdf")]
-    [InlineData("informe.extension-del-nombre-original")]
-    public async Task NoReanudaConUnArchivoQueSoloCoincideConLaExtensionDeLaReferencia(string nombreOriginal)
-    {
-        await using var db = await CrearContexto(ReferenciaDeExtensionLarga);
-        await PonerNombreOriginal(db, nombreOriginal);
-        await Escribir("tenant/documento.extension-de-mas-de-veinte");
-
-        var informado = Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
-
-        Assert.False(informado.ExisteEnDisco);
-        Assert.False(informado.DestinoOcupado);
-        Assert.True(informado.NoSeModifica);
-        db.ChangeTracker.Clear();
-        Assert.Equal(ReferenciaDeExtensionLarga, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
-    }
-
-    [Fact]
-    public async Task SinOrigenNoEligeEntreElArchivoDeExtensionLargaYOtroSinExtension()
-    {
-        await using var db = await CrearContexto(ReferenciaDeExtensionLarga);
-        await Escribir("tenant/documento.extension-de-mas-de-veinte");
-        await File.WriteAllTextAsync(Ruta("tenant/documento"), "ajeno");
-        var avisos = new RegistroAvisos();
-
-        var informado = Assert.Single(await new ReparacionAdjuntosTemporales(db, [], avisos).EjecutarAsync(raiz, true));
-
-        Assert.True(informado.NoSeModifica);
-        Assert.Contains(avisos.Mensajes, m => m.Contains("puede ser de otro archivo"));
-        Assert.Equal("contenido intacto", await File.ReadAllTextAsync(Ruta("tenant/documento.extension-de-mas-de-veinte")));
-        db.ChangeTracker.Clear();
-        Assert.Equal(ReferenciaDeExtensionLarga, (await db.Adjuntos.SingleAsync()).ArchivoUrl);
-    }
-
-    /// <summary>
-    /// Dos temporales que van al mismo destino, y solo queda el archivo de uno: el otro no se apunta a él, tampoco en la segunda
-    /// ejecución, cuando la referencia del primero ya no es temporal.
-    /// </summary>
-    [Theory]
-    [InlineData("tenant/documento.pdf.tmp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tenant/documento.pdf.tmp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "tenant/documento.pdf")]
-    [InlineData("tenant/documento.extension-larga-de-uno.tmp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tenant/documento.extension-larga-del-otro.tmp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "tenant/documento")]
-    public async Task SinOrigenNoTomaElArchivoDeOtroTemporalConElMismoDestino(string conArchivo, string sinArchivo, string destino)
-    {
-        await using var db = await CrearContexto(conArchivo, sinArchivo);
-        foreach (var adjunto in await db.Adjuntos.ToListAsync())
-        {
-            db.Entry(adjunto).Property("NombreArchivo").CurrentValue = "informe";
-            using (AmbitoTenantExplicito.Establecer(adjunto.TenantId))
-                await db.SaveChangesAsync();
-        }
-        await Escribir(conArchivo);
-
-        for (var vez = 0; vez < 2; vez++)
-        {
-            db.ChangeTracker.Clear();
-            await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true);
-
-            db.ChangeTracker.Clear();
-            Assert.Equal(
-                new[] { destino, sinArchivo }.Order(StringComparer.Ordinal),
-                (await db.Adjuntos.ToListAsync()).Select(a => a.ArchivoUrl).Order(StringComparer.Ordinal));
-        }
-    }
-
-    [Fact]
-    public async Task AlQuitarUnaExtensionLargaNoDejaOtroSufijoTemporalAlFinal()
-    {
-        const string referencia = "tenant/documento.tmp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.extension-de-mas-de-veinte.tmp-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        await using var db = await CrearContexto(referencia);
-        await PonerNombreOriginal(db, "informe");
-        await Escribir(referencia);
-
-        Assert.Equal("tenant/documento", Assert.Single(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true)).RutaNueva);
-        Assert.Empty(await new ReparacionAdjuntosTemporales(db, []).EjecutarAsync(raiz, true));
-        Assert.True(File.Exists(Ruta("tenant/documento")));
-    }
-
-    private const string ReferenciaDeExtensionLarga = "tenant/documento.EXTENSION-de-mas-de-veinte.tmp-0123456789abcdef0123456789abcdef";
-
-    private static async Task PonerNombreOriginal(ContextoPrueba db, string nombre)
-    {
-        var adjunto = await db.Adjuntos.SingleAsync();
-        db.Entry(adjunto).Property("NombreArchivo").CurrentValue = nombre;
-        using (AmbitoTenantExplicito.Establecer(adjunto.TenantId))
-            await db.SaveChangesAsync();
     }
 
     [Fact]
