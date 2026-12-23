@@ -88,102 +88,113 @@
             <p class="porteria-confirmacion" role="status" data-pieza="porteria-confirmacion">@_confirmacion</p>
         }
 
-        @if (_comprobacion is { } c)
-        {
-            // La comprobación de estos botones. El clic llega con la suya aunque al servidor le haya dado tiempo a comprobar otra
-            // credencial, y el @key impide que el botón de una pase a ser el de la siguiente (Boton invoca su OnClick vigente).
-            // Va en las acciones y no en la sección: una región aria-live recién insertada puede no anunciarse.
-            var pintada = _claveEntrada;
-            var claves = new ClavesDeHermanos();
-            <section class="porteria-resultado porteria-@Aspecto(c.Resultado)" role="status" aria-live="polite"
-                     data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(EsDeLaCredencialAnterior ? "si" : "no")">
-                <h2 class="porteria-veredicto">@(EsDeLaCredencialAnterior ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
-                @if (HayCodigoSinComprobar)
-                {
-                    <p data-pieza="porteria-codigo-sin-comprobar">@Textos["CodigoSinComprobar"]</p>
-                }
-
-                @if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && c.SoloSalida)
-                {
-                    @* Quien tiene una entrada abierta siempre puede salir (decisión del 2026-11-25): la credencial no vale para
-                       entrar, pero la salida se registra, como No autorizado. *@
-                    <p data-pieza="porteria-solo-salida">@Textos["SoloSalidaDescripcion", c.Nombre ?? string.Empty]</p>
-                    @* El DNI parcial, como en la comprobación normal, para comprobar que quien sale es el titular de la entrada
-                       que se va a cerrar (decisión del 2026-12-05). *@
-                    <dl class="porteria-datos">
-                        <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
-                        <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
-                    </dl>
-                    <div class="porteria-acciones" @key="claves.De(pintada)">
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
-                               Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
-                    </div>
-                }
-                else if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
-                {
-                    <p>@Textos["NoValidaDescripcion"]</p>
-                }
-                else
-                {
-                    <dl class="porteria-datos">
-                        <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
-                        <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
-                        @if (c.EmpresaContratista is not null)
-                        {
-                            <div><dt>@Textos["DatoEmpresa"]</dt><dd data-dato="empresa">@c.EmpresaContratista</dd></div>
-                        }
-                        @if (c.FechaMaxima is { } fechaMaxima)
-                        {
-                            <div><dt>@Textos["DatoFechaMaxima"]</dt><dd data-dato="fecha-maxima">@Fecha(fechaMaxima)</dd></div>
-                        }
-                    </dl>
-
-                    @if (c.RequiereReemision)
+        @* El veredicto se retira en cuanto hay otro código en el campo, salvo un rojo que llegó con ese código ya esperando. La región viva es fija: una recién insertada puede no anunciarse. *@
+        <div aria-live="polite" data-pieza="porteria-anuncio">
+            @if (_esperandoVeredicto)
+            {
+                <p class="porteria-comprobando" data-pieza="porteria-comprobando">@Textos["Comprobando"]</p>
+            }
+            else if (_comprobacion is { } c && !VeredictoRetirado)
+            {
+                // La comprobación de estos botones. El clic llega con la suya aunque al servidor le haya dado tiempo a comprobar otra
+                // credencial, y el @key impide que el botón de una pase a ser el de la siguiente (Boton invoca su OnClick vigente).
+                var pintada = _claveEntrada;
+                var claves = new ClavesDeHermanos();
+                <section class="porteria-resultado porteria-@Color(c.Resultado)"
+                         data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(HayCodigoSinComprobar ? "si" : "no")">
+                    <h2 class="porteria-veredicto">@(HayCodigoSinComprobar ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
+                    @* Con otro código en el campo solo se pinta un rojo retenido, y se dice que es de la credencial anterior. *@
+                    @if (HayCodigoSinComprobar)
                     {
-                        <p>@Textos["ReemitirCarne"]</p>
+                        <p data-pieza="porteria-codigo-sin-comprobar">@Textos["CodigoSinComprobar"]</p>
                     }
-                    @if (c.RequisitosPendientes.Count > 0)
+
+                    @if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && c.SoloSalida)
                     {
-                        <h3 class="porteria-pendientes-titulo">@Textos["PendientesTitulo"]</h3>
-                        <ul class="porteria-pendientes" data-pieza="porteria-pendientes">
-                            @foreach (var pendiente in c.RequisitosPendientes)
+                        @* Quien tiene una entrada abierta siempre puede salir (decisión del 2026-11-25): la credencial no vale para
+                           entrar, pero la salida se registra, como No autorizado. *@
+                        <p data-pieza="porteria-solo-salida">@Textos["SoloSalidaDescripcion", c.Nombre ?? string.Empty]</p>
+                        @* El DNI parcial, como en la comprobación normal, para comprobar que quien sale es el titular de la entrada
+                           que se va a cerrar (decisión del 2026-12-05). *@
+                        <dl class="porteria-datos">
+                            <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
+                            <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
+                        </dl>
+                        <div class="porteria-acciones" @key="claves.De(pintada)">
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
+                                   Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                        </div>
+                    }
+                    else if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
+                    {
+                        <p>@Textos["NoValidaDescripcion"]</p>
+                    }
+                    else
+                    {
+                        <dl class="porteria-datos">
+                            <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
+                            <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
+                            @if (c.EmpresaContratista is not null)
                             {
-                                @if (pendiente.ConsulteACoordinacion)
-                                {
-                                    <li data-pendiente="coordinacion">@ConsulteACoordinacion(c.Resultado)</li>
-                                }
-                                else
-                                {
-                                    <li data-pendiente="requisito">
-                                        <span class="porteria-pendiente-nombre">@pendiente.Requisito</span>
-                                        @if (pendiente.Estado is { } estado)
-                                        {
-                                            <span class="porteria-pendiente-estado">@Estado(estado)</span>
-                                        }
-                                        @if (pendiente.FechaVencimiento is { } vencimiento)
-                                        {
-                                            <span class="porteria-pendiente-fecha">@Fecha(vencimiento)</span>
-                                        }
-                                    </li>
-                                }
+                                <div><dt>@Textos["DatoEmpresa"]</dt><dd data-dato="empresa">@c.EmpresaContratista</dd></div>
                             }
-                        </ul>
-                    }
+                            @if (c.FechaMaxima is { } fechaMaxima)
+                            {
+                                <div><dt>@Textos["DatoFechaMaxima"]</dt><dd data-dato="fecha-maxima">@Fecha(fechaMaxima)</dd></div>
+                            }
+                        </dl>
 
-                    <div class="porteria-acciones" @key="claves.De(pintada)">
-                        @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
-                        @if (PuedeEntrar(c.Resultado))
+                        @if (c.RequiereReemision)
                         {
-                            <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
-                                   Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
+                            <p>@Textos["ReemitirCarne"]</p>
                         }
-                        @* D-4: la salida se admite aunque ya no esté autorizado. *@
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
-                               Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
-                    </div>
-                }
-            </section>
-        }
+                        @if (c.RequisitosPendientes.Count > 0)
+                        {
+                            <h3 class="porteria-pendientes-titulo">@Textos["PendientesTitulo"]</h3>
+                            <ul class="porteria-pendientes" data-pieza="porteria-pendientes">
+                                @foreach (var pendiente in c.RequisitosPendientes)
+                                {
+                                    @if (pendiente.ConsulteACoordinacion)
+                                    {
+                                        <li data-pendiente="coordinacion">@ConsulteACoordinacion(c.Resultado)</li>
+                                    }
+                                    else
+                                    {
+                                        <li data-pendiente="requisito">
+                                            <span class="porteria-pendiente-nombre">@pendiente.Requisito</span>
+                                            @if (pendiente.Estado is { } estado)
+                                            {
+                                                <span class="porteria-pendiente-estado">@Estado(estado)</span>
+                                            }
+                                            @if (pendiente.FechaVencimiento is { } vencimiento)
+                                            {
+                                                <span class="porteria-pendiente-fecha">@Fecha(vencimiento)</span>
+                                            }
+                                        </li>
+                                    }
+                                }
+                            </ul>
+                        }
+
+                        <div class="porteria-acciones" @key="claves.De(pintada)">
+                            @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
+                            @if (PuedeEntrar(c.Resultado))
+                            {
+                                <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
+                                       Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
+                            }
+                            @* D-4: la salida se admite aunque ya no esté autorizado. *@
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
+                                   Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                        </div>
+                    }
+                </section>
+            }
+            else if (_comprobacion is not null)
+            {
+                <p class="porteria-comprobando" data-pieza="porteria-codigo-sin-comprobar">@Textos["CodigoSinComprobar"]</p>
+            }
+        </div>
     }
 </div>
 </LimiteDeErrores>
@@ -217,10 +228,8 @@
     // entonces apuntaría la entrada o la salida de la otra persona. Vaciar el campo devuelve lo comprobado.
     private bool HayCodigoSinComprobar => _codigo.Trim().Length > 0;
 
-    // Desde que se envía un código hasta que vuelve su veredicto, lo pintado también es de la credencial anterior.
+    // Desde que se envía un código hasta que vuelve su veredicto, en lugar del anterior se dice que se está comprobando.
     private bool _esperandoVeredicto;
-
-    private bool EsDeLaCredencialAnterior => HayCodigoSinComprobar || _esperandoVeredicto;
 
     private bool NoSePuedeRegistrar => _comprobando || HayCodigoSinComprobar;
 
@@ -335,6 +344,13 @@
     // vista y la lectura siguiente sigue en el campo para repetir Intro.
     private bool _comprobarAlTerminar;
 
+    // Con otro código en el campo el veredicto se retira: es de la credencial anterior. La excepción es un rojo cuya lectura
+    // siguiente ya estaba en el campo cuando terminó de comprobarse (con «solo salida» queda una consulta después de pintarlo):
+    // puede que nadie lo haya visto, y se queda hasta que se compruebe la siguiente.
+    private bool _rojoRetenido;
+
+    private bool VeredictoRetirado => HayCodigoSinComprobar && !_rojoRetenido;
+
     private Task ComprobarAsync() => ComprobarDesdeAsync(encadenada: false);
 
     private async Task ComprobarDesdeAsync(bool encadenada)
@@ -422,6 +438,7 @@
             // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
             _comprobacion = resultado.Valor;
             _esperandoVeredicto = false;
+            _rojoRetenido = !PuedeEntrar(resultado.Valor.Resultado);
             // Con «credencial no válida» no hay nada que registrar, salvo la salida de quien tiene una entrada abierta con ella.
             _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && !resultado.Valor.SoloSalida
                 ? null
@@ -457,6 +474,7 @@
             // La marca del Centro anterior ya se puso a cero al cambiar; apagarla ahora apagaría la del Centro nuevo.
             if (generacion == _generacion)
             {
+                _rojoRetenido &= HayCodigoSinComprobar;
                 _comprobando = false;
                 _esperandoVeredicto = false;
                 _enfocar = !_noAsignado;
@@ -613,10 +631,6 @@
         }
         return true;
     }
-
-    // Un «Puede entrar» de la credencial anterior pierde el color: es lo que se lee de lejos. El rojo se queda, que no deja pasar.
-    private string Aspecto(ResultadoComprobacionCredencial resultado) =>
-        EsDeLaCredencialAnterior && PuedeEntrar(resultado) ? "anterior" : Color(resultado);
 
     private string MensajeDeError(string codigo) =>
         codigo == RegistroAccesoErrores.CredencialNoValida.Codigo ? Textos["ErrorCredencialNoValida"].Value
