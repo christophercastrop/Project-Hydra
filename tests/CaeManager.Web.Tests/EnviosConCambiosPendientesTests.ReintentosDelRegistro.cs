@@ -199,7 +199,7 @@ public partial class EnviosConCambiosPendientesTests
         var enviado = await lectura.Mensajes.SingleAsync(m => m.ConversacionId == _hiloId && m.Direccion == DireccionMensaje.Saliente);
         hilo.FechaUltimoMensajeUtc.Should().Be(enviado.FechaUtc, "la bandeja filtra y ordena por ella");
         _trazas.Errores.Should().BeEmpty();
-        _trazas.Todas.Should().ContainSingle(t => t.Contains("solo dejaron guardar el mensaje") && t.Contains(_hiloId.ToString()));
+        _trazas.Todas.Should().ContainSingle(t => t.Contains("comprueba si su destinatario quedó identificado") && t.Contains(_hiloId.ToString()));
         circuito.ChangeTracker.HasChanges().Should().BeFalse();
         if (via == Migracion)
             (await lectura.ParticipantesConversacion.SingleAsync(p => p.ConversacionId == _hiloId)).TipoOrigen
@@ -385,6 +385,12 @@ public partial class EnviosConCambiosPendientesTests
 
         public Action? AlAdelantarLaFecha { get; set; }
 
+        /// <summary>Antes de buscar la conversación del hilo que devolvió el proveedor.</summary>
+        public Action? AlBuscarElHilo { get; set; }
+
+        /// <summary>Entre comprobar de quién es el hilo y bloquearlo.</summary>
+        public Func<Task>? AlBloquear { get; set; }
+
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
             if (metodo!.Name == nameof(IConversacionRepository.ObtenerPorIdAsync) && AlReleer is not null)
@@ -393,7 +399,17 @@ public partial class EnviosConCambiosPendientesTests
                 AlLeerElAncla?.Invoke();
             if (metodo.Name == nameof(IConversacionRepository.AdelantarFechaUltimoMensajeAsync))
                 AlAdelantarLaFecha?.Invoke();
+            if (metodo.Name == nameof(IConversacionRepository.ObtenerPorHiloExternoAsync))
+                AlBuscarElHilo?.Invoke();
+            if (metodo.Name == nameof(IConversacionRepository.BloquearSiConservaTitularAsync) && AlBloquear is not null)
+                return BloquearAsync((Conversacion)argumentos![0]!, (CancellationToken)argumentos[1]!);
             return metodo.Invoke(Real, BindingFlags.DoNotWrapExceptions, null, argumentos, null);
+        }
+
+        private async Task<bool> BloquearAsync(Conversacion conversacion, CancellationToken cancellationToken)
+        {
+            await AlBloquear!();
+            return await Real.BloquearSiConservaTitularAsync(conversacion, cancellationToken);
         }
 
         private async Task<Conversacion?> ReleerAsync(Guid id)

@@ -17,5 +17,15 @@ public sealed class EnvioReclamacionRepositorioFalso : IEnvioReclamacionReposito
             .OrderByDescending(e => e.IniciadoEnUtc)
             .FirstOrDefault());
 
+    /// <summary>A partir de esta lectura por identificador (1 = la primera), la base deja de responder.</summary>
+    public (int Desde, Exception Fallo)? FallaAlLeerPorId { get; set; }
+
+    private int _lecturasPorId;
+
+    public Task<EnvioReclamacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
+        ++_lecturasPorId >= FallaAlLeerPorId?.Desde
+            ? Task.FromException<EnvioReclamacion?>(FallaAlLeerPorId.Value.Fallo)
+            : Task.FromResult(Envios.FirstOrDefault(e => e.Id == id));
+
     public void Agregar(EnvioReclamacion envio) => Envios.Add(envio);
 }

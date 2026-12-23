@@ -381,9 +381,13 @@ public class DescarteCambiosPendientesFalso(Comunicaciones.ConversacionRepositor
 {
     public int VecesDescartado { get; private set; }
 
+    /// <summary>El circuito se cerró y con él su contexto: descartar lanza.</summary>
+    public bool Liberado { get; init; }
+
     public void DescartarCambiosPendientes()
     {
         VecesDescartado++;
+        ObjectDisposedException.ThrowIf(Liberado, this);
         conversaciones?.SoltarMensajesSinGuardar();
     }
 }

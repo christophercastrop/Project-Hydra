@@ -49,13 +49,15 @@ public class RegistroEventosConversacionSinDatosPersonalesTests
             .And.Contain($"ConversacionId={conversacionId}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
-    [Fact]
-    public async Task Un_fallo_al_registrar_Reclamacion_enviada_conserva_solo_el_diagnostico_y_la_conversacion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_fallo_al_registrar_Reclamacion_enviada_conserva_solo_el_diagnostico_y_la_conversacion(bool circuitoCerrado)
     {
         var conversacionId = Guid.NewGuid();
         var registro = new RegistroQueCapturaTodo<RegistrarEventoReclamacionEnviadaHandler>();
         var handler = new RegistrarEventoReclamacionEnviadaHandler(
-            new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro, new DescarteCambiosPendientesFalso());
+            new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro, new DescarteCambiosPendientesFalso { Liberado = circuitoCerrado });
 
         await handler.Handle(new(conversacionId, Guid.NewGuid()), CancellationToken.None);
 

@@ -34,7 +34,7 @@ public class DocumentacionGestionadaVisitaTests
         public VisitaRepositorioFalso Visitas { get; } = new();
         public CentrosQueryContextFalso Centros { get; } = new();
         public UnitOfWorkFalso UnitOfWork { get; } = new();
-        public DescarteCambiosPendientesFalso Descarte { get; } = new();
+        public DescarteCambiosPendientesFalso Descarte { get; init; } = new();
         public AlcanceDatosServiceFalso Alcance { get; set; } = new();
         public EmisorDeMensajes Emisor { get; } = new();
         public RegistroQueCapturaTodo<EnviarPaqueteAcreditacionVisitaCommandHandler> Registro { get; } = new();
@@ -71,6 +71,7 @@ public class DocumentacionGestionadaVisitaTests
     {
         public List<EnviarMensajeNuevoCommand> Enviados { get; } = [];
         public Result<Guid> Respuesta { get; set; } = Result.Exito(Guid.NewGuid());
+        public Action? AlEnviar { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -78,6 +79,7 @@ public class DocumentacionGestionadaVisitaTests
                 throw new NotSupportedException(request.GetType().Name);
 
             Enviados.Add(mensaje);
+            AlEnviar?.Invoke();
             return Task.FromResult((TResponse)(object)Respuesta);
         }
 
@@ -403,11 +405,12 @@ public class DocumentacionGestionadaVisitaTests
     /// reenviar el mismo paquete. El envío se da por bueno y la Visita se marca a mano.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Si_el_correo_sale_y_la_marca_no_se_guarda_el_envio_no_se_da_por_fallido(bool porConcurrencia)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Si_el_correo_sale_y_la_marca_no_se_guarda_el_envio_no_se_da_por_fallido(bool porConcurrencia, bool circuitoCerrado)
     {
-        var escenario = new Escenario();
+        var escenario = new Escenario { Descarte = new() { Liberado = circuitoCerrado } };
         escenario.UnitOfWork.ExcepcionAlGuardar = porConcurrencia
             ? new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException(RegistroM9Visitas.Correo)
             : new Microsoft.EntityFrameworkCore.DbUpdateException(RegistroM9Visitas.Correo);
@@ -421,6 +424,30 @@ public class DocumentacionGestionadaVisitaTests
         RegistroM9Visitas.Comprobar(escenario.Registro,
             "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada.", "VisitaId", escenario.Visita.Id,
             porConcurrencia ? "DbUpdateConcurrencyException" : "DbUpdateException");
+    }
+
+    /// <summary>
+    /// Registrar el correo puede soltar lo que el circuito tenía cargado: la marca va a la Visita releída, y solo si sigue siendo
+    /// la que se preparó.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_marca_del_paquete_enviado_va_a_la_visita_releida_si_no_ha_cambiado(bool cambio)
+    {
+        var escenario = new Escenario();
+        var releida = new Visita(escenario.Centro.Id, Fecha, Fecha.AddDays(1), null);
+        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(releida, escenario.Visita.Id);
+        if (!cambio)
+            typeof(Visita).GetProperty(nameof(Visita.Version))!.DeclaringType!.GetProperty(nameof(Visita.Version))!.SetValue(releida, escenario.Visita.Version);
+        escenario.Emisor.AlEnviar = () => escenario.Visitas.Visitas[0] = releida;
+
+        (await escenario.EnviarPaqueteAsync()).EsExitoso.Should().BeTrue("el correo ya salió");
+
+        escenario.UnitOfWork.VecesGuardado.Should().Be(cambio ? 0 : 1);
+        releida.DocumentacionGestionadaEnUtc.HasValue.Should().Be(!cambio);
+        escenario.Visita.DocumentacionGestionadaEnUtc.Should().BeNull("esa instancia ya no se guarda");
+        escenario.Registro.Entradas.Should().HaveCount(cambio ? 1 : 0);
     }
 
     /// <summary>

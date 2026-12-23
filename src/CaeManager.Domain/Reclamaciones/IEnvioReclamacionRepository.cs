@@ -9,5 +9,11 @@ public interface IEnvioReclamacionRepository
     Task<EnvioReclamacion?> ObtenerPendienteAsync(
         Guid usuarioId, string huella, DateTime iniciadoDesdeUtc, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// El envío con ese identificador, pendiente o ya registrado, rastreado por el contexto; null si no se ve. Para seguir
+    /// apuntando en él después de que un guardado fallido haya soltado lo cargado.
+    /// </summary>
+    Task<EnvioReclamacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken);
+
     void Agregar(EnvioReclamacion envio);
 }
