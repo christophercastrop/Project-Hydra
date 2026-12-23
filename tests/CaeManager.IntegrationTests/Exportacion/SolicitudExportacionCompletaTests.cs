@@ -372,6 +372,136 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
         (await FasesAsync(_tenantA, id)).Should().ContainSingle(f => f.Contains(AuditoriaExportacionCompleta.FaseFallida));
     }
 
+    // ---- El COMMIT del reclamo se guarda y se pierde la respuesta ----
+
+    [Fact]
+    public async Task Si_el_reclamo_se_confirma_y_se_pierde_la_respuesta_la_exportacion_se_genera_en_la_misma_vuelta()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var t0 = InstanteRedondo();
+        var reloj = new RelojAjustable(new DateTimeOffset(t0));
+        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
+        // El reloj avanza entre el COMMIT y el reintento: la solicitud recuperada tiene que renovar su inicio.
+        var perdida = new PerdidaDeRespuestaDelCommit(() =>
+        {
+            reloj.Avanzar(TimeSpan.FromMinutes(1));
+            return Task.CompletedTask;
+        });
+        var (servicio, _) = CrearServicio(protector, reloj, interceptor: perdida);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        perdida.Provocada.Should().BeTrue();
+        var lista = await LeerAsync(_tenantA, id);
+        lista.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        lista.IniciadaEnUtc.Should().Be(t0.AddMinutes(1));
+        FicherosDe(_tenantA).Should().ContainSingle();
+        (await FasesAsync(_tenantA, id)).Should().ContainSingle(f => f.Contains(AuditoriaExportacionCompleta.FaseLista));
+    }
+
+    [Fact]
+    public async Task Si_la_renovacion_tambien_se_confirma_sin_respuesta_la_solicitud_sigue_reconociendose()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var t0 = InstanteRedondo();
+        var reloj = new RelojAjustable(new DateTimeOffset(t0));
+        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
+        var perdida = new PierdeRespuestasDelCommit(2, () => reloj.Avanzar(TimeSpan.FromMinutes(1)));
+        var (servicio, _) = CrearServicio(protector, reloj, interceptor: perdida);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        perdida.Perdidas.Should().Be(2);
+        var lista = await LeerAsync(_tenantA, id);
+        lista.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        lista.IniciadaEnUtc.Should().Be(t0.AddMinutes(2));
+        FicherosDe(_tenantA).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_el_primer_COMMIT_del_reclamo_no_llega_y_el_segundo_queda_sin_respuesta_se_genera()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("Contrasena-1234"));
+        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: true);
+        var (servicio, _) = CrearServicio(protector, interceptor: perdida);
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        perdida.Provocada.Should().BeTrue();
+        (await LeerAsync(_tenantA, id)).Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        FicherosDe(_tenantA).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_el_reclamo_no_se_puede_entregar_vuelve_a_pendiente_y_la_vuelta_siguiente_la_genera()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var protegida = protector.Proteger("Contrasena-1234");
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protegida);
+        // Un fallo que la estrategia de ejecución no reintenta, ya confirmado el reclamo.
+        var (servicio, _) = CrearServicio(protector, interceptor: new PerdidaDeRespuestaDelCommit(
+            () => throw new InvalidOperationException("Fallo no transitorio tras confirmar.")));
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        var devuelta = await LeerAsync(_tenantA, id);
+        devuelta.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Pendiente);
+        devuelta.IniciadaEnUtc.Should().BeNull();
+        devuelta.ContrasenaProtegida.Should().Be(protegida);
+        FicherosDe(_tenantA).Should().BeEmpty();
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        (await LeerAsync(_tenantA, id)).Estado.Should().Be(EstadoSolicitudExportacionCompleta.Lista);
+        FicherosDe(_tenantA).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_apagado_al_confirmar_el_reclamo_devuelve_la_solicitud_a_pendiente()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var id = await SembrarAsync(_tenantA, DateTime.UtcNow, _ => { }, protector.Proteger("Contrasena-1234"));
+        using var parada = new CancellationTokenSource();
+        var (servicio, _) = CrearServicio(protector, interceptor: new PerdidaDeRespuestaDelCommit(() =>
+        {
+            parada.Cancel();
+            throw new OperationCanceledException(parada.Token);
+        }));
+
+        var vuelta = () => servicio.ProcesarTenantAsync(_tenantA, parada.Token);
+
+        await vuelta.Should().ThrowAsync<OperationCanceledException>();
+        var devuelta = await LeerAsync(_tenantA, id);
+        devuelta.Estado.Should().Be(EstadoSolicitudExportacionCompleta.Pendiente);
+        devuelta.ContrasenaProtegida.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Si_otro_escribe_la_fila_tras_el_reclamo_sin_respuesta_no_se_genera_ni_se_toca()
+    {
+        var protector = new ProtectorContrasenaExportacion(new EphemeralDataProtectionProvider());
+        var t0 = InstanteRedondo();
+        var id = await SembrarAsync(_tenantA, t0, _ => { }, protector.Proteger("Contrasena-1234"));
+        // Sigue EnCurso, pero escrita por otra transacción: solo xmin la distingue del reclamo propio.
+        var reescritas = 0;
+        var (servicio, _) = CrearServicio(protector, new RelojAjustable(new DateTimeOffset(t0)),
+            interceptor: new PerdidaDeRespuestaDelCommit(async () =>
+            {
+                await using var otro = CrearPropietario(_tenantA);
+                reescritas = await otro.Database.ExecuteSqlAsync(
+                    $"UPDATE \"SolicitudesExportacionCompleta\" SET \"IniciadaEnUtc\" = \"IniciadaEnUtc\" WHERE \"Id\" = {id}");
+            }));
+
+        await servicio.ProcesarTenantAsync(_tenantA, CancellationToken.None);
+
+        reescritas.Should().Be(1);
+        var ajena = await LeerAsync(_tenantA, id);
+        ajena.Estado.Should().Be(EstadoSolicitudExportacionCompleta.EnCurso);
+        ajena.IniciadaEnUtc.Should().Be(t0);
+        FicherosDe(_tenantA).Should().BeEmpty();
+    }
+
     // ---- Dos líderes a la vez: el estado es el token de concurrencia (ASVS 4.0.3 V1.11.3 y V11.1.6) ----
 
     [Fact]
@@ -914,7 +1044,25 @@ public class SolicitudExportacionCompletaTests : IAsyncLifetime
     }
 
     /// <summary>Hace fallar el guardado que caduca una exportación lista por sustitución, antes de confirmarlo.</summary>
-    private sealed class FallaAlGuardarUnaSustitucion : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    /// <summary>Pierde la respuesta de los primeros <paramref name="veces"/> COMMIT, ya confirmados.</summary>
+    private sealed class PierdeRespuestasDelCommit(int veces, Action alPerder)
+        : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
+    {
+        public int Perdidas { get; private set; }
+
+        public override Task TransactionCommittedAsync(
+            System.Data.Common.DbTransaction transaction,
+            Microsoft.EntityFrameworkCore.Diagnostics.TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (Perdidas >= veces) return Task.CompletedTask;
+            Perdidas++;
+            alPerder();
+            throw new TimeoutException("Respuesta del COMMIT perdida después de confirmar.");
+        }
+    }
+
+    private sealed class FallaAlGuardarUnaSustitucion: Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
     {
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
             Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
