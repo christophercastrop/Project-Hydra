@@ -196,6 +196,33 @@ public class PorteriaCentroTests : BunitContext
 
     private List<T> Enviadas<T>() => _mediador.Peticiones.OfType<T>().ToList();
 
+    /// <summary>
+    /// Espera a lo que el mediador ha anotado. <c>cut.WaitForAssertion</c> solo vuelve a comprobar cuando hay un repintado, y
+    /// <see cref="MediadorDePrueba"/> anota la petición después de su <c>Task.Yield</c>, con el repintado de «en vuelo» ya hecho:
+    /// si la petición queda retenida no llega otro. Por eso aquí se sondea. La aserción corre en el Dispatcher, como en bUnit, y
+    /// así no lee la lista mientras el mediador escribe en ella.
+    /// </summary>
+    private async Task EsperarEnviadasAsync(IRenderedComponent<PorteriaCentro> cut, Action asercion)
+    {
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        // Como en bUnit, una excepción sin capturar del componente hace fallar la espera aunque la petición ya esté anotada.
+        while (!Renderer.UnhandledException.IsCompleted)
+        {
+            try
+            {
+                await cut.InvokeAsync(asercion);
+                break;
+            }
+            catch (Exception) when (reloj.Elapsed < Plazo)
+            {
+                await Task.Delay(10);
+            }
+        }
+
+        if (Renderer.UnhandledException.IsCompleted)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(await Renderer.UnhandledException);
+    }
+
     [Fact]
     public async Task Verde_muestra_puede_entrar_con_los_datos_de_porteria_y_ofrece_entrada_y_salida()
     {
@@ -455,7 +482,7 @@ public class PorteriaCentroTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().HaveCount(cerradoAhora ? 1 : 0), Plazo);
         cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
         cut.Find("[data-accion=registrar-salida]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle());
     }
 
     [Fact]
@@ -472,7 +499,7 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll(".alerta-formulario").Should().BeEmpty();
         cut.FindAll("[data-pieza=porteria-centro-cerrado]").Should().ContainSingle();
         cut.Find("[data-accion=registrar-salida]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle());
     }
 
     [Fact]
@@ -505,8 +532,8 @@ public class PorteriaCentroTests : BunitContext
         _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
         await LeerAsync(cut, "con-entrada-abierta");
         cut.Find("[data-accion=registrar-salida]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which.Token
-            .Should().Be("con-entrada-abierta"), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which.Token
+            .Should().Be("con-entrada-abierta"));
     }
 
     [Fact]
@@ -518,7 +545,7 @@ public class PorteriaCentroTests : BunitContext
         await LeerAsync(cut);
         cut.Find("[data-accion=registrar-entrada]").Click();
 
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle());
         var entrada = Enviadas<RegistrarEntradaCommand>().Single();
         (entrada.CentroId, entrada.Token).Should().Be((CentroId, CodigoLeido));
         Enviadas<ComprobarCredencialQuery>().Should().ContainSingle();
@@ -536,8 +563,8 @@ public class PorteriaCentroTests : BunitContext
         _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado));
         await LeerAsync(cut);
         cut.Find("[data-accion=registrar-entrada]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token
-            .Should().Be(CodigoLeido), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token
+            .Should().Be(CodigoLeido));
     }
 
     [Fact]
@@ -579,8 +606,8 @@ public class PorteriaCentroTests : BunitContext
         Enviadas<ComprobarCredencialQuery>().Should().BeEmpty("solo Intro envía");
 
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
-            .Which.Should().Be(new ComprobarCredencialQuery(CodigoLeido, CentroId)), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
+            .Which.Should().Be(new ComprobarCredencialQuery(CodigoLeido, CentroId)));
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
             "el campo queda limpio para la credencial siguiente"), Plazo);
     }
@@ -592,8 +619,8 @@ public class PorteriaCentroTests : BunitContext
         cut.Find("[data-pieza=porteria-codigo]").Input("  " + CodigoLeido + " ");
         cut.Find("[data-accion=comprobar]").Click();
 
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
-            .Which.Token.Should().Be(CodigoLeido), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
+            .Which.Token.Should().Be(CodigoLeido));
     }
 
     [Fact]
@@ -676,7 +703,7 @@ public class PorteriaCentroTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[data-dato=nombre]").TextContent.Should().Be("Marcos Gil Soto"), Plazo);
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("no"), Plazo);
         cut.Find("[data-accion=registrar-entrada]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(Siguiente), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(Siguiente));
     }
 
     private static object ComprobacionVigente(IRenderedComponent<PorteriaCentro> cut) =>
@@ -719,8 +746,8 @@ public class PorteriaCentroTests : BunitContext
 
         // El botón de B sigue valiendo.
         cut.Find($"[data-accion={accion}]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Select(c => c.Token)
-            .Concat(Enviadas<RegistrarSalidaCommand>().Select(c => c.Token)).Should().Equal(Siguiente), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Select(c => c.Token)
+            .Concat(Enviadas<RegistrarSalidaCommand>().Select(c => c.Token)).Should().Equal(Siguiente));
     }
 
     [Theory]
@@ -736,7 +763,7 @@ public class PorteriaCentroTests : BunitContext
 
         cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().Contain("porteria-verde");
         cut.Find("[data-accion=registrar-entrada]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(CodigoLeido), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token.Should().Be(CodigoLeido));
     }
 
     [Fact]
@@ -748,7 +775,7 @@ public class PorteriaCentroTests : BunitContext
         var retenida = Retencion();
         _mediador.RetenerPrimeraComprobacion = retenida;
         var enVuelo = Intro(cut, Siguiente);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2));
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-anterior").Should().Be("si"), Plazo);
         cut.Find("[data-pieza=porteria-resultado]").ClassList.Should().NotContain("porteria-verde");
 
@@ -785,7 +812,7 @@ public class PorteriaCentroTests : BunitContext
 
         cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
         var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
             "un lector USB escribe detrás de lo que haya: la lectura se consume antes de esperar la respuesta"), Plazo);
 
@@ -796,12 +823,12 @@ public class PorteriaCentroTests : BunitContext
 
         retenida.SetResult();
         await primera;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente));
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(), Plazo);
 
         cut.Find("[data-accion=registrar-entrada]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle()
-            .Which.Token.Should().Be(Siguiente, "lo que se registra es la última credencial leída"), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle()
+            .Which.Token.Should().Be(Siguiente, "lo que se registra es la última credencial leída"));
     }
 
     [Theory]
@@ -817,7 +844,7 @@ public class PorteriaCentroTests : BunitContext
         if (registroFalla)
             _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
         var registro = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle());
 
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
@@ -834,7 +861,7 @@ public class PorteriaCentroTests : BunitContext
         }
         else
         {
-            cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
+            await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente));
             cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-resultado]").Should().ContainSingle(), Plazo);
             cut.Find("[data-pieza=porteria-confirmacion]").TextContent.Should().Be("Entrada de Lucía Ferrer Gil registrada.",
                 "la comprobación encadenada no borra la confirmación del registro anterior");
@@ -873,7 +900,7 @@ public class PorteriaCentroTests : BunitContext
         var retenida = Retencion();
         _mediador.RetenerPrimeraComprobacion = retenida;
         var enVuelo = Intro(cut, Siguiente);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2));
         cut.Find("[data-accion=registrar-salida]").HasAttribute("disabled").Should().BeTrue(
             "con otra lectura en vuelo no se registra sobre lo que está a punto de cambiar");
 
@@ -884,8 +911,8 @@ public class PorteriaCentroTests : BunitContext
 
         retenida.SetResult();
         await enVuelo;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token)
-            .Should().Equal(CodigoLeido, Siguiente, Tercera), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token)
+            .Should().Equal(CodigoLeido, Siguiente, Tercera));
         Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
     }
 
@@ -903,7 +930,7 @@ public class PorteriaCentroTests : BunitContext
 
         cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
         var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         retenida.SetResult();
@@ -914,7 +941,7 @@ public class PorteriaCentroTests : BunitContext
         cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(Siguiente);
 
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente));
     }
 
     [Fact]
@@ -1020,7 +1047,7 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync();
 
         var primera = Intro(cut, CodigoLeido);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         CambiarAlOtroCentro(cut);
 
         Soltar(retenida, conExcepcion: respuesta == "excepcion");
@@ -1047,7 +1074,7 @@ public class PorteriaCentroTests : BunitContext
         var retenida = Retencion();
         _mediador.RetenerPrimeraCarga = retenida;
         var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, CentroId));
-        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle());
 
         CambiarAlOtroCentro(cut);
         Soltar(retenida, conExcepcion: cargaFalla);
@@ -1070,9 +1097,9 @@ public class PorteriaCentroTests : BunitContext
         _mediador.CargasRetenidas.Enqueue(anterior);
         _mediador.CargasRetenidas.Enqueue(nueva);
         var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, CentroId));
-        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle());
         cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
-        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2));
 
         anterior.SetResult();
         await DejarTerminarAsync(cut);
@@ -1094,12 +1121,12 @@ public class PorteriaCentroTests : BunitContext
         _mediador.ComprobacionesRetenidas.Enqueue(nueva);
         var cut = await AbrirAsync();
         var primera = Intro(cut, CodigoLeido);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         CambiarAlOtroCentro(cut);
 
         // El Centro nuevo no espera a la comprobación del anterior: la suya sale enseguida.
         var segunda = Intro(cut, Siguiente);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2));
         anterior.SetResult();
         await primera;
         await DejarTerminarAsync(cut);
@@ -1110,7 +1137,7 @@ public class PorteriaCentroTests : BunitContext
 
         nueva.SetResult();
         await segunda;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente, Tercera), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente, Tercera));
         Enviadas<ComprobarCredencialQuery>().Skip(1).Should().OnlyContain(q => q.CentroId == OtroCentroId);
     }
 
@@ -1124,12 +1151,12 @@ public class PorteriaCentroTests : BunitContext
         _mediador.ComprobacionesRetenidas.Enqueue(nueva);
         var cut = await AbrirAsync();
         var primera = Intro(cut, CodigoLeido);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         CambiarAlOtroCentro(cut);
 
         // Cola en el torno del Centro nuevo: la tercera lectura queda pendiente de la comprobación que sigue en vuelo.
         var segunda = Intro(cut, Siguiente);
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2));
         await Intro(cut, Tercera);
         anterior.SetResult();
         await primera;
@@ -1140,8 +1167,8 @@ public class PorteriaCentroTests : BunitContext
 
         nueva.SetResult();
         await segunda;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(new[] { CodigoLeido, Siguiente, Tercera },
-            "la lectura pendiente del Centro nuevo no se pierde"), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(new[] { CodigoLeido, Siguiente, Tercera },
+            "la lectura pendiente del Centro nuevo no se pierde"));
     }
 
     [Theory]
@@ -1165,7 +1192,7 @@ public class PorteriaCentroTests : BunitContext
             _ => null,
         };
         var registro = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle());
 
         // En el Centro nuevo se lee otra credencial (ámbar) mientras el registro del anterior sigue en vuelo.
         CambiarAlOtroCentro(cut);
@@ -1196,12 +1223,12 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RegistrosRetenidos.Enqueue(anterior);
         _mediador.RegistrosRetenidos.Enqueue(nuevo);
         var registroAnterior = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle());
 
         CambiarAlOtroCentro(cut);
         await LeerAsync(cut, Siguiente);
         var registroNuevo = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().HaveCount(2));
         anterior.SetResult();
         await registroAnterior;
         await DejarTerminarAsync(cut);
@@ -1212,7 +1239,7 @@ public class PorteriaCentroTests : BunitContext
 
         nuevo.SetResult();
         await registroNuevo;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente, Tercera), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente, Tercera));
         cut.Find("[data-pieza=porteria-confirmacion]").TextContent.Should().Be("Entrada de Lucía Ferrer Gil registrada.");
         Enviadas<RegistrarEntradaCommand>().Last().CentroId.Should().Be(OtroCentroId);
     }
@@ -1230,13 +1257,13 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RegistrosRetenidos.Enqueue(anterior);
         _mediador.RegistrosRetenidos.Enqueue(nuevo);
         var registroAnterior = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle());
 
         CambiarAlOtroCentro(cut);
         await LeerAsync(cut, Siguiente);
         cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo");
         var salida = cut.Find("[data-accion=registrar-salida]").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle());
         await Intro(cut, Tercera);
         anterior.SetResult();
         await registroAnterior;
@@ -1245,8 +1272,8 @@ public class PorteriaCentroTests : BunitContext
 
         nuevo.SetResult();
         await salida;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(new[] { CodigoLeido, Siguiente, Tercera },
-            "el registro del Centro anterior no borra la lectura que esperaba en el nuevo"), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(new[] { CodigoLeido, Siguiente, Tercera },
+            "el registro del Centro anterior no borra la lectura que esperaba en el nuevo"));
     }
 
     private ElementReference CampoActual(IRenderedComponent<PorteriaCentro> cut) =>
@@ -1272,21 +1299,21 @@ public class PorteriaCentroTests : BunitContext
         {
             _mediador.RetenerPrimeraComprobacion = retenida;
             enVuelo = Intro(cut, CodigoLeido);
-            cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+            await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         }
         else
         {
             await LeerAsync(cut);
             _mediador.RetenerPrimerRegistro = retenida;
             enVuelo = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
-            cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+            await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle());
         }
         var antes = Focos().Count;
 
         var cargaNueva = Retencion();
         _mediador.CargasRetenidas.Enqueue(cargaNueva);
         cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
-        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2));
         await DejarTerminarAsync(cut);
         // Lo impide la guarda de generación de la operación en vuelo; CampoPintado y el _enfocar = false del cambio de Centro son
         // defensa en profundidad que este test no aísla.
@@ -1424,7 +1451,7 @@ public class PorteriaCentroTests : BunitContext
 
         cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
         var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle());
         if (otraLectura)
             cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
         retenida.SetResult();
@@ -1497,7 +1524,7 @@ public class PorteriaCentroTests : BunitContext
 
         await LeerAsync(cut);
         cut.Find("[data-accion=registrar-entrada]").Click();
-        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().HaveCount(3), Plazo);
+        await EsperarEnviadasAsync(cut, () => Enviadas<RegistrarEntradaCommand>().Should().HaveCount(3));
         Enviadas<RegistrarEntradaCommand>().Last().ClaveIdempotencia.Should().NotBe(claves[0]);
     }
 
