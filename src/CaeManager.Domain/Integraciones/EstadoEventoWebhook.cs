@@ -19,6 +19,8 @@ public enum EstadoEventoWebhook
     /// Su conexión lleva sin identidad verificada más de <see cref="EventoWebhook.TopeEsperaVerificacion"/>: deja
     /// de reintentarse, pero no se descarta ni se redacta. Vuelve a <see cref="Pendiente"/> cuando la conexión se
     /// verifica otra vez (<see cref="EventoWebhook.Liberar"/>).
+    /// También queda así un correo estancado que ni siquiera se puede recuperar
+    /// (<c>IEventoWebhookRepository.AplazarRecuperacionAsync</c>): descartarlo sin marcar su hueco lo perdería en silencio.
     /// </summary>
     Retenido,
 }
