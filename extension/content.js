@@ -702,7 +702,11 @@ async function mostrarEnviosPendientesAsync() {
     asegurarBarra();
     const fila = document.createElement("div");
     fila.className = "envio";
-    pintarPregunta(fila, { acreditacionId: pendiente.acreditacionId, documento: String(pendiente.documento ?? "Documento") });
+    pintarPregunta(fila, {
+      acreditacionId: pendiente.acreditacionId,
+      documento: String(pendiente.documento ?? "Documento"),
+      pulsado: pendiente.pulsado === true,
+    });
     listaBarra.appendChild(fila);
     filasDeEnvio.set(pendiente.acreditacionId, fila);
   }

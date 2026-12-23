@@ -169,8 +169,12 @@ async function recorrido(sw, numero) {
   let foto = 0;
   let cambios = 0;
   let parada = 0;
+  const recibidos = new Set(); // lo que el portal dice haber registrado, y de quién
   while (Date.now() - inicio < TOPE_MS) {
     const segundosFin = (Date.now() - inicio) / 1000;
+    const recibido = await pagina.evaluate(() => /Documento recibido/.test(document.body.innerText)
+      ? ['Requisito', 'Trabajador'].map((c) => document.body.innerText.match(new RegExp(`^${c}: (.*)$`, 'm'))?.[1]).join(' → ') : null).catch(() => null);
+    if (recibido) recibidos.add(recibido);
     // Durante una navegación el árbol desaparece: se vuelve a mirar.
     const barra = await leerBarra(cdp).catch(() => null);
     if (barra && barra.texto !== anterior) {
@@ -197,15 +201,15 @@ async function recorrido(sw, numero) {
         await pagina.close();
         return { segundos: ms / 1000, confirmaciones: confirmaciones.length, fin: texto, quieta };
       }
-      let anotado = await pulsarCuandoAparezca(pagina, cdp, 'Lo he enviado');
-      if (anotado && opciones.capturas) {
-        await dormir(800);
-        await pagina.screenshot({ path: join(opciones.capturas, `${numero}-final.png`) });
-      }
-      if (anotado && !opciones.dejar) anotado = await pulsarCuandoAparezca(pagina, cdp, 'Deshacer') && 'anotado y deshecho';
-      await dormir(700);
+      // El último documento se ofrece al salir del formulario: se contestan todos los que haya.
+      if (opciones.capturas) await pagina.screenshot({ path: join(opciones.capturas, `${numero}-final.png`) });
+      let anotados = 0;
+      let deshechos = 0;
+      for (; anotados < recibidos.size && await pulsarCuandoAparezca(pagina, cdp, 'Lo he enviado'); anotados++) await dormir(600);
+      if (!opciones.dejar)
+        for (; deshechos < anotados && await pulsarCuandoAparezca(pagina, cdp, 'Deshacer'); deshechos++) await dormir(600);
       await pagina.close();
-      return { segundos: segundosFin, confirmaciones: confirmaciones.length, fin: texto, anotado };
+      return { segundos: segundosFin, confirmaciones: confirmaciones.length, fin: texto, recibidos: [...recibidos], anotados, deshechos };
     }
     await dormir(80);
   }
