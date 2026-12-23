@@ -23,7 +23,6 @@
 .ra-pausada { opacity: .72; }
 .ra-nombre { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ra-serie { display: block; width: fit-content; margin-top: var(--space-1); border-radius: var(--radius-full); padding: 1px var(--space-2); background: var(--color-primary-50); color: var(--color-primary-700); font: var(--font-body-sm); font-weight: 600; }
-.ra-vacio { margin: 0; padding: var(--space-6) var(--space-4); text-align: center; color: var(--color-text-muted); }
 
 /* Interruptor de ajuste (role="switch"). No hay un componente compartido de interruptor de ajuste: PastillaInterruptor es una pastilla de
    filtro con aria-pressed, no un interruptor. Hasta que lo haya, mismo trazo que el de Gobierno de Inbound y los de Configuración. */

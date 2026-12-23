@@ -191,10 +191,21 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         mediador.Enviadas.Should().ContainSingle().Which.Should().Be(
             new ObtenerReclamacionRequisitosInboundQuery(Dia: null, Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
         cut.Find("[data-pieza=subtitulo]").TextContent.Should().Contain("lo que vence en los próximos 30 días");
-        var reclamar = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reclamar documentación");
-        reclamar.HasAttribute("disabled").Should().BeTrue();
-        reclamar.GetAttribute("title").Should().Contain("llegará más adelante");
-        cut.Find("[data-pieza=aviso-sin-envio]").TextContent.Should().Contain("llegará más adelante");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Reclamar"), "ningún Command envía la reclamación desde esta pantalla");
+        cut.Markup.Should().NotContain("llegará más adelante");
+    }
+
+    [Fact]
+    public async Task La_fila_de_la_Empresa_contratista_entera_despliega_sus_documentos()
+    {
+        Preparar(Moncayo());
+
+        var cut = Cargada();
+
+        await cut.Find("tbody[data-empresa] tr.fila-pulsable").ClickAsync(new MouseEventArgs());
+
+        cut.Find("tr[data-detalle]").Should().NotBeNull();
+        cut.Find("tbody[data-empresa] button").GetAttribute("aria-expanded").Should().Be("true");
     }
 
     [Fact]
@@ -383,11 +394,10 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         var abierto = cut.FindAll("tbody[data-empresa] button").First();
         abierto.GetAttribute("aria-expanded").Should().Be("true");
         abierto.GetAttribute("aria-label").Should().Be("Ocultar documentos de Montajes Moncayo S.L.");
-        cut.FindAll("tbody[data-empresa] button").Last().GetAttribute("aria-label").Should().Be("Reclamar documentación a Montajes Moncayo S.L.");
     }
 
     [Fact]
-    public async Task La_tabla_nombra_cada_fila_por_su_Empresa_contratista_y_los_botones_dicen_que_controlan_y_por_que_no_se_puede_reclamar()
+    public async Task La_tabla_nombra_cada_fila_por_su_Empresa_contratista_y_el_boton_dice_que_controla()
     {
         Preparar(Moncayo());
 
@@ -402,12 +412,6 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         await ver.ClickAsync(new MouseEventArgs());
         cut.Find("tr[data-detalle]").Id.Should().Be(controla, "el botón de desplegar controla la fila de detalle");
 
-        var reclamar = cut.FindAll("tbody[data-empresa] button").Last();
-        var motivo = reclamar.GetAttribute("aria-describedby");
-        motivo.Should().NotBeNullOrWhiteSpace();
-        var descripcion = cut.Find($"#{motivo}");
-        descripcion.GetAttribute("data-pieza").Should().Be("aviso-sin-envio", "el motivo es el texto visible de la banda");
-        descripcion.TextContent.Should().Contain("llegará más adelante");
     }
 
     // ------------------------------------------------------------ Próximos a vencer (de hoy a 30 días)

@@ -75,7 +75,14 @@
             }
         </section>
 
-        <div class="ra-tarjeta">
+        @if (_datos.Reglas.Count == 0)
+        {
+            <div data-pieza="sin-reglas"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinReglas"]" /></div>
+        }
+        else
+        {
+        <TarjetaListado>
+            <Contenido>
             <table class="tabla-datos ra-tabla" aria-label="@T["Titulo"]">
                 <thead><tr>
                     <th scope="col">@T["Regla"]</th><th scope="col">@T["Destino"]</th><th scope="col">@T["Cuando"]</th><th scope="col">@T["Canal"]</th>
@@ -150,21 +157,16 @@
             </table>
             @if (Visibles.Count == 0)
             {
-                @if (HayFiltrosActivos && _datos.Reglas.Count != 0)
-                {
-                    <div data-pieza="sin-coincidencias"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinResultados"]" /></div>
-                }
-                else
-                {
-                    <p class="ra-vacio" data-pieza="sin-reglas">@T["SinReglas"]</p>
-                }
+                <div data-pieza="sin-coincidencias"><EstadoVacio NombreIcono="vacio" Titulo="@T["SinResultados"]" /></div>
             }
-        </div>
+            </Contenido>
+        </TarjetaListado>
+        }
         <section class="ra-tarjeta ra-historial" aria-label="@T["Historial"]">
             <h2>@T["Historial"]</h2>
             @if (_datos.Historial.Count == 0)
             {
-                <p>@T["SinCambios"]</p>
+                <EstadoVacio NombreIcono="vacio" Titulo="@T["SinCambios"]" />
             }
             @foreach (var cambio in _datos.Historial)
             {
