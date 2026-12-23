@@ -165,7 +165,7 @@ public static class PeticionDeOutbound
 /// <see cref="ICriterioDeOutbound.CierraPorSoloInboundAsync"/> lo dice; no lo decide el cliente. Dentro de una petición lo
 /// vuelven a fijar, y solo para estrecharlo (<see cref="MemoriasDeAutorizacion.VolverAAcotarComunicacionesAsync"/>), cada
 /// <see cref="Comunicaciones.LecturaConVisibilidad"/> con lo que hay en su instantánea, cada envío justo antes de salir y
-/// cada reapertura de la puerta para descartar un recordatorio cuya espera terminó
+/// cada reapertura de la puerta para averiguar por qué no se pudo aprobar un recordatorio
 /// (<see cref="Comunicaciones.PuertaEnvioConversacion.ReabrirAsync"/>).
 /// Mientras está activo:
 /// <list type="bullet">

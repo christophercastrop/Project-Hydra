@@ -647,9 +647,8 @@ public class PuertaEnvioConversacionTests
 
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica");
         _graph.VecesEnviado.Should().Be(0);
-        guardados.Should().Equal(
-            [EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente, EstadoPropuestaRecordatorio.Descartada],
-            "se reservó antes de enviar: primero se suelta la reserva, siempre, y después se descarta con el acceso comprobado otra vez");
+        guardados.Should().Equal([EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Descartada],
+            "se reservó antes de enviar y la espera terminó: sin el último guardado, la base la dejaría Aprobada sin haber salido");
     }
 
     /// <summary>
@@ -713,9 +712,9 @@ public class PuertaEnvioConversacionTests
     }
 
     [Theory]
-    [InlineData(1, new[] { EstadoPropuestaRecordatorio.Descartada })]
-    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente, EstadoPropuestaRecordatorio.Descartada })]
-    public async Task Recordatorio_se_descarta_si_la_espera_termina_entre_leer_el_ancla_y_cargar_la_conversacion(
+    [InlineData(1, new EstadoPropuestaRecordatorio[0])]
+    [InlineData(2, new[] { EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente })]
+    public async Task Recordatorio_ya_no_aplica_y_no_se_escribe_si_la_espera_termina_entre_leer_el_ancla_y_cargar_la_conversacion(
         int carga, EstadoPropuestaRecordatorio[] esperados)
     {
         var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
@@ -727,7 +726,20 @@ public class PuertaEnvioConversacionTests
 
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica", "el motivo es que contestaron, no que la conversación haya cambiado");
         _graph.VecesEnviado.Should().Be(0);
-        guardados.Should().Equal(esperados);
+        guardados.Should().Equal(esperados, "solo se suelta la reserva: la descarta el proceso de fondo");
+    }
+
+    [Fact]
+    public async Task Recordatorio_que_ya_estaba_descartado_dice_que_ya_no_aplica_si_la_espera_termino()
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        propuesta!.Descartar(DateTime.UtcNow).EsExitoso.Should().BeTrue();
+        _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clientePropio, abierta.ConexionIntegracionId!.Value));
+
+        var resultado = await enviar();
+
+        NadaHaSalido(resultado, "Recordatorio.YaNoAplica");
+        _unitOfWork.TokensDeGuardado.Should().BeEmpty();
     }
 
     /// <summary>Lo que entra termina la espera y además saca la conversación de la cartera: no se dice nada de ella ni se descarta.</summary>
@@ -778,7 +790,7 @@ public class PuertaEnvioConversacionTests
     [InlineData(CambioDeAcceso.BuzonAjeno, "Conversacion.BuzonFueraDeCartera")]
     [InlineData(CambioDeAcceso.CarteraRevocada, "Conversacion.NoEncontrada")]
     [InlineData(CambioDeAcceso.SoloInbound, "Conversacion.NoEncontrada")]
-    public async Task Recordatorio_sin_acceso_al_volver_a_leer_no_se_descarta_aunque_la_espera_haya_terminado(
+    public async Task Recordatorio_sin_acceso_al_volver_a_leer_no_dice_que_la_espera_termino(
         CambioDeAcceso cambio, string codigo)
     {
         var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
@@ -808,6 +820,7 @@ public class PuertaEnvioConversacionTests
 
         NadaHaSalido(resultado, codigo);
         propuesta!.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
+        _unitOfWork.TokensDeGuardado.Should().BeEmpty();
         AmbitoComunicacionesSoloInbound.Activo.Should().BeFalse("el marco recalculado solo dura lo que la comprobación");
     }
 
@@ -815,25 +828,6 @@ public class PuertaEnvioConversacionTests
     private sealed class InvalidadorQueAplica(Action alInvalidar) : IInvalidadorAlcance
     {
         public void Invalidar() => alInvalidar();
-    }
-
-    [Fact]
-    public async Task Recordatorio_se_descarta_con_un_guardado_que_compara_la_version_y_no_se_cancela_con_el_comando()
-    {
-        var (abierta, propuesta, _) = Preparar(ViaDePrueba.Recordatorio, null);
-        using var cancelacion = new CancellationTokenSource();
-        OtraPersonaGuardaAntesDeCargar(1, () =>
-        {
-            _conversaciones.DejarDesfasada(abierta, HiloCorreo(_clientePropio, abierta.ConexionIntegracionId!.Value));
-            cancelacion.Cancel();
-        });
-
-        var resultado = await Aprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(abierta.Id, propuesta!.Id, "Hola", abierta.Version), cancelacion.Token);
-
-        resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica");
-        _unitOfWork.TokensDeGuardado.Should().Equal(CancellationToken.None);
-        _conversaciones.ConVersionExigida.Should().Equal(abierta.Id);
     }
 
     [Fact]

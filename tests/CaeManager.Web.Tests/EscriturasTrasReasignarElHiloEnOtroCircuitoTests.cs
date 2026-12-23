@@ -351,15 +351,16 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     }
 
     /// <summary>
-    /// La carrera entre comprobar y guardar, cuando la espera ya ha terminado: el choque no se cuenta como un conflicto. En el
-    /// primer guardado se aprueba la propuesta o, si la espera terminó antes, se descarta; en el segundo, el remitente simulado
-    /// registra el mensaje.
+    /// La carrera entre comprobar y guardar, cuando la espera ya ha terminado: el motivo es ese y no un conflicto, y la propuesta
+    /// no se descarta aquí. En el primer guardado se aprueba o, si la espera terminó antes, se descarta; en el segundo, el
+    /// remitente simulado registra el mensaje, y solo después se libera la reserva.
     /// </summary>
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, 2)]
-    public async Task Si_la_espera_termina_al_guardar_el_recordatorio_ya_no_aplica_y_queda_descartado(bool terminoAntes, int guardado)
+    [InlineData(false, 1, 1)]
+    [InlineData(true, 1, 1)]
+    [InlineData(false, 2, 3)]
+    public async Task Si_la_espera_termina_al_guardar_el_recordatorio_ya_no_aplica_y_sigue_pendiente(
+        bool terminoAntes, int guardado, int guardadosEsperados)
     {
         await using var circuito = await AbrirAsync(Aprobar);
         if (terminoAntes)
@@ -373,12 +374,12 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
 
         var resultado = await EjecutarAsync(Aprobar, circuito, CarteraDeDos);
 
-        guardados.Should().BeGreaterThan(guardado, "control: el cambio ajeno entra en un guardado que choca y después se guarda el descarte");
+        guardados.Should().Be(guardadosEsperados, "tras el choque no se escribe ningún descarte");
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica");
         (await circuito.SaveChangesAsync()).Should().Be(0, "no queda nada pendiente en el circuito");
         await using var comprobacion = CrearContexto(_tenant);
-        (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(EstadoPropuestaRecordatorio.Descartada);
+        (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
         (await comprobacion.Mensajes.AnyAsync(m => m.ConversacionId == _conversacionId && m.Direccion == DireccionMensaje.Saliente))
             .Should().BeFalse();
     }
@@ -386,44 +387,34 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
     private static void TerminaLaEspera(Conversacion conversacion) =>
         conversacion.CambiarEstado(EstadoConversacion.Abierta).EsExitoso.Should().BeTrue();
 
-    /// <summary>
-    /// La espera terminó y la conversación sale de la cartera justo al guardar el descarte: no se escribe sin acceso. Con el
-    /// choque en la aprobación, el descarte es el segundo guardado y sigue el conflicto original.
-    /// </summary>
+    /// <summary>La espera terminó, pero la conversación sale de la cartera justo al guardar: no se dice que terminó ni se escribe.</summary>
     [Theory]
-    [InlineData(true, "Conversacion.NoEncontrada")]
-    [InlineData(false, ConcurrenciaOptimista.CodigoConflicto)]
-    public async Task Reasignada_entre_releer_la_conversacion_y_guardar_el_descarte_no_se_escribe(bool terminoAntes, string codigo)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reasignada_al_guardar_con_la_espera_terminada_sigue_el_conflicto_y_no_se_escribe(bool terminoAntes)
     {
         await using var circuito = await AbrirAsync(Aprobar);
         if (terminoAntes)
             await CambiarDesdeOtroCircuitoAsync(Aprobar, TerminaLaEspera);
         IReadOnlyList<string>? antes = null;
-        var guardados = 0;
         circuito.SavingChanges += (_, _) =>
         {
-            guardados++;
             if (antes is not null)
                 return;
-            if (!terminoAntes && guardados == 1)
+            CambiarDesdeOtroCircuitoAsync(Aprobar, c =>
             {
-                CambiarDesdeOtroCircuitoAsync(Aprobar, TerminaLaEspera).GetAwaiter().GetResult();
-                return;
-            }
-
-            CambiarDesdeOtroCircuitoAsync(Aprobar, c => c.AsignarCliente(Guid.NewGuid())).GetAwaiter().GetResult();
+                if (!terminoAntes)
+                    TerminaLaEspera(c);
+                c.AsignarCliente(Guid.NewGuid());
+            }).GetAwaiter().GetResult();
             antes = FotoAsync().GetAwaiter().GetResult();
         };
 
         var resultado = await EjecutarAsync(Aprobar, circuito, CarteraDeDos);
 
-        antes.Should().NotBeNull("control: la reasignación entra al guardar el descarte");
-        guardados.Should().Be(terminoAntes ? 1 : 2, "el descarte choca y, al volver a comprobar el acceso, no se repite");
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be(codigo);
-        await DebeQuedarSinEscribirAsync(circuito, antes!);
+        antes.Should().NotBeNull("control: la reasignación entra entre comprobar y guardar");
+        await DebeSerConflictoAsync(circuito, resultado, antes!);
     }
-
     [Fact]
     public async Task Si_otra_persona_descarta_a_la_vez_la_propuesta_de_una_espera_terminada_el_motivo_es_el_mismo()
     {
@@ -448,28 +439,6 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         antes.Should().NotBeNull("control: el otro descarte entra antes de guardar este");
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica");
         await DebeQuedarSinEscribirAsync(circuito, antes!);
-    }
-
-    [Fact]
-    public async Task Si_la_conversacion_cambia_en_cada_intento_de_descarte_se_deja_de_intentar_con_el_conflicto_de_siempre()
-    {
-        await using var circuito = await AbrirAsync(Aprobar);
-        await CambiarDesdeOtroCircuitoAsync(Aprobar, TerminaLaEspera);
-        var guardados = 0;
-        EventHandler<SavingChangesEventArgs> cambiaSiempre = (_, _) =>
-        {
-            guardados++;
-            CambiarDesdeOtroCircuitoAsync(Aprobar, c => c.Asignar(Guid.NewGuid())).GetAwaiter().GetResult();
-        };
-        circuito.SavingChanges += cambiaSiempre;
-
-        var resultado = await EjecutarAsync(Aprobar, circuito, CarteraDeDos);
-
-        circuito.SavingChanges -= cambiaSiempre;
-        guardados.Should().Be(3);
-        await DebeSerConflictoAsync(circuito, resultado, await FotoAsync());
-        await using var comprobacion = CrearContexto(_tenant);
-        (await comprobacion.PropuestasRecordatorioConversacion.SingleAsync()).Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente);
     }
 
     /// <summary>Su envío está en curso: descartarla, o devolverla a Pendiente, permitiría un segundo correo.</summary>
