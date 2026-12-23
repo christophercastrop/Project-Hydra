@@ -249,6 +249,7 @@
             var filas = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
             if (_refresco.SinAcceso) return;
             _carnes = filas;
+            if (filas.All(c => c.TenantTceId.ToString() != _cliente)) _cliente = string.Empty;
             var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
             if (carne is not { Disponible: true, ValidoHasta: not null })
             {

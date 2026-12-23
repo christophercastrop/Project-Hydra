@@ -90,6 +90,25 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         });
 
     [Fact]
+    public void Al_cambiar_de_fechas_se_suelta_el_Centro_que_el_rango_nuevo_no_trae()
+    {
+        IngresoTecDto[] ingresos = [Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel")];
+        var doble = Registrar(ingresos);
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+        var teruel = pastilla.Opciones.Single(o => o.Texto == "Plataforma Teruel").Valor;
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(teruel));
+        cut.FindAll("tr[data-ingreso]").Should().ContainSingle();
+
+        ingresos[1] = Ingreso(trabajador: "Marta Ruiz", centro: "Nave Huesca");
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-ingreso]").Should().HaveCount(2));
+        cut.FindAll(".chip-filtro").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Buscar_y_elegir_Centro_filtran_lo_traido_sin_volver_a_consultar()
     {
         var doble = Registrar(Ingreso(), Ingreso(trabajador: "Marta Ruiz", centro: "Plataforma Teruel"));

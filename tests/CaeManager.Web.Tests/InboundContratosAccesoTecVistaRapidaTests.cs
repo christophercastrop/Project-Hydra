@@ -174,26 +174,21 @@ public sealed class InboundContratosAccesoTecVistaRapidaTests : BunitContext
         cut.WaitForAssertion(() => Fila(cut).ClassList.Should().NotContain("fila-enfocada"));
     }
 
+    // El reparto del clic de fila lo hace atajos-lista.js en el navegador; aquí se fija el marcado que necesita.
     [Fact]
-    public async Task El_enlace_del_Centro_lleva_a_la_ficha_y_no_abre_ademas_la_Vista_rapida()
-    {
-        var cut = Lista(Contrato(EstadoContratoTec.Activo));
-        var enlace = () => PulsarAsync(cut.Find("a[data-enlace-contrato]"));
-
-        cut.Find("a[data-enlace-contrato]").GetAttribute("href").Should().Be($"/inbound/mis-contratos-acceso/{ContratoId}");
-        await enlace.Should().ThrowAsync<MissingEventHandlerException>("el clic no llega a la fila");
-        Workspace.Pila.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task La_columna_de_acciones_no_abre_la_Vista_rapida()
+    public async Task La_fila_expone_un_solo_abridor_y_Aceptar_no_abre_la_Vista_rapida()
     {
         var cut = Lista(Contrato(EstadoContratoTec.PendienteDeAceptar));
+        var fila = Fila(cut);
 
-        // bUnit deja de burbujear si el botón repinta la fila, así que el corte lo fija la celda.
-        var celda = () => PulsarAsync(Fila(cut).QuerySelector("td.mc-acciones")!);
-        await celda.Should().ThrowAsync<MissingEventHandlerException>("el clic no llega a la fila");
-        await PulsarAsync(Boton(Fila(cut), "Aceptar contrato"));
+        cut.FindComponents<AtajosListaTeclado>().Should().ContainSingle();
+        fila.ClassList.Should().Contain("fila-pulsable");
+        fila.QuerySelectorAll(".nombre-abre-vista-rapida").Should().ContainSingle()
+            .Which.GetAttribute("aria-label").Should().Be("Vista rápida del contrato de Fábrica Vigo Bouzas");
+        fila.QuerySelector("a[data-enlace-contrato]")!.GetAttribute("href")
+            .Should().Be($"/inbound/mis-contratos-acceso/{ContratoId}");
+
+        await PulsarAsync(Boton(fila, "Aceptar contrato"));
 
         cut.Find("[role=dialog], [role=alertdialog]").TextContent.Should().Contain("Fábrica Vigo Bouzas");
         Workspace.Pila.Should().BeEmpty();

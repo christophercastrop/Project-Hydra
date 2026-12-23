@@ -111,7 +111,7 @@
                                 @* Pulsar la fila abre la Vista rápida; el Centro sigue llevando a la ficha completa. *@
                                 <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado" class="@ClaseFila(c.ContratoAccesoId)">
                                     @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
-                                    <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato @onclick:stopPropagation="true">@c.Centro</a></td>
+                                    <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato>@c.Centro</a></td>
                                     <td class="mc-cifras">@ContratoRecibidoUi.Vigencia(c, Textos)</td>
                                     <td class="col-estado">
                                         @* Todos en tono neutro (n.º 14), también el Activo: sin punto verde. El motivo va además en el title: la columna puede cortarlo. *@
@@ -119,7 +119,7 @@
                                         <EstadoFila Tono="TonoBadge.Neutro" Correcto="false" Texto="@Textos[ContratoRecibidoUi.ClaveEstado(c.Estado)].Value"
                                                     Motivo="@motivo" Titulo="@motivo" />
                                     </td>
-                                    <td class="mc-acciones" @onclick:stopPropagation="true">
+                                    <td class="mc-acciones">
                                         <div class="mc-acciones-grupo">
                                             @if (!_soloLectura && c.Estado == EstadoContratoTec.PendienteDeAceptar)
                                             {

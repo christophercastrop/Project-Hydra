@@ -121,6 +121,25 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         elemento.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
 
     [Fact]
+    public void Las_cifras_de_la_franja_cuentan_lo_que_dejan_la_busqueda_y_el_Cliente()
+    {
+        var cut = Pintar(new ContratosDoble(Datos()));
+        var franja = cut.FindComponent<FranjaEstado>();
+        var antes = franja.Instance.Recuentos.Values.Sum();
+        var pastilla = cut.FindComponent<PastillaFiltro>().Instance;
+
+        cut.InvokeAsync(() => pastilla.ValorChanged.InvokeAsync(pastilla.Opciones.First().Valor));
+
+        var porEstado = cut.FindAll("tbody tr[data-contrato]").GroupBy(f => f.GetAttribute("data-estado")!)
+            .ToDictionary(g => g.Key, g => g.Count());
+        franja.Instance.Recuentos.Should().BeEquivalentTo(porEstado);
+        franja.Instance.Recuentos.Values.Sum().Should().BeLessThan(antes);
+
+        cut.Find("input[type=search]").Input("nadie");
+        cut.WaitForAssertion(() => franja.Instance.Recuentos.Should().BeEmpty(), TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public void El_filtro_de_Cliente_sale_como_chip_y_Limpiar_todo_devuelve_la_lista()
     {
         var cut = Pintar(new ContratosDoble(Datos()));
