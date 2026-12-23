@@ -11,6 +11,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerMacros;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerNotasInternasConversacion;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesEnviadas;
 using CaeManager.Application.Telemetria.Commands.RegistrarTramoGestion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
@@ -137,7 +138,7 @@ public partial class ComunicacionesGen2Tests
     // ---------------------------------------------------------------- lo que la página deja de guardar
 
     private static readonly string[] ReferenciasDelHilo =
-        ["_composerNota", "_notaFija", "_recordatorio", "_reparto", "_panelSugerencia", "_medidorTiempo"];
+        ["_composerNota", "_notaFija", "_borradorDeRecordatorio", "_reparto", "_panelSugerencia", "_medidorTiempo"];
 
     [Theory]
     [InlineData("prioridad")]
@@ -234,6 +235,155 @@ public partial class ComunicacionesGen2Tests
         if (borrador is not null) TextoRescatado(cut, borrador).Should().Be("A medias");
     }
 
+    /// <summary>El recordatorio propuesto abierto con texto a medias, y la recarga que retira el hilo.</summary>
+    private async Task<(IRenderedComponent<Bandeja> Cut, Escenario Escenario, ConversacionListaDto A, ConversacionListaDto B)>
+        FallarLaRecargaConElRecordatorioAMediasAsync(bool siguePropuesto = true)
+    {
+        var (escenario, a, b, _) = TresConversaciones();
+        FijarVersion(escenario);
+        var propuesto = true;
+        var propuestaId = Guid.NewGuid();
+        object? Propuesta(object p) => propuesto && p is ObtenerRecordatorioPropuestoConversacionQuery q && q.ConversacionId == a.Id
+            ? new RecordatorioPropuestoDto(propuestaId, new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc),
+                new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), escenario.Detalle(a.Id)!.Version, "cae@mnorte.example")
+            : null;
+        escenario.Interceptar = p => p is ObtenerRecordatorioPropuestoConversacionQuery ? Ya(Propuesta(p)) : null;
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
+        await cut.FindComponent<RecordatorioPropuesto>().FindAll("button").Single(x => x.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
+        await cut.FindComponent<RecordatorioPropuesto>().Find("textarea").InputAsync(new ChangeEventArgs { Value = "Texto a medias." });
+
+        var detalle = escenario.Detalle;
+        escenario.Detalle = id => id == a.Id
+            ? detalle(id)! with { ClienteId = ClienteEbro.Id, ClienteRazonSocial = ClienteEbro.RazonSocial } : detalle(id);
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerRecordatorioPropuestoConversacionQuery => Ya(Propuesta(p)),
+            ObtenerClientePorIdQuery { Id: var ficha } when ficha == ClienteEbro.Id => Task.FromException<object?>(new InvalidOperationException("boom")),
+            _ => null
+        };
+        await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => cut.Find(".bandeja-centro .estado-vacio h3").TextContent.Trim().Should().Be("No pudimos abrir la conversación"));
+        cut.FindComponents<RecordatorioPropuesto>().Should().BeEmpty("control: el hilo se ha retirado con el recordatorio dentro");
+
+        propuesto = siguePropuesto;
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerRecordatorioPropuestoConversacionQuery => Ya(Propuesta(p)),
+            ObtenerClientePorIdQuery { Id: var ficha } when ficha == ClienteEbro.Id => Ya(FichaDeEbro()),
+            _ => null
+        };
+        return (cut, escenario, a, b);
+    }
+
+    /// <summary>Lo pintado, que es lo que ve el navegador al cerrar la pestaña, y no lo que la página respondería ahora.</summary>
+    private static bool AvisaAlCerrarLaPestana(IRenderedComponent<Bandeja> cut) =>
+        cut.FindComponents<Microsoft.AspNetCore.Components.Routing.NavigationLock>().Any(l => l.Instance.ConfirmExternalNavigation);
+
+    /// <summary>Con el recordatorio abierto y editado, abrir otra conversación (también con j o Intro) pregunta antes.</summary>
+    [Fact]
+    public async Task Abrir_otra_conversacion_con_el_recordatorio_editado_pregunta_antes()
+    {
+        var (escenario, a, b, _) = TresConversaciones();
+        FijarVersion(escenario);
+        escenario.Interceptar = p => p is ObtenerRecordatorioPropuestoConversacionQuery q && q.ConversacionId == a.Id
+            ? Ya(new RecordatorioPropuestoDto(Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc),
+                new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), escenario.Detalle(a.Id)!.Version, "cae@mnorte.example"))
+            : null;
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
+        await cut.FindComponent<RecordatorioPropuesto>().FindAll("button").Single(x => x.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
+        HayCambiosEnLaPagina(cut).Should().BeFalse("control: abierto y sin editar");
+        await cut.FindComponent<RecordatorioPropuesto>().Find("textarea").InputAsync(new ChangeEventArgs { Value = "Texto a medias." });
+
+        var seleccion = InvocarPrivado(cut, "SeleccionarConversacionAsync", b.Id);
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie button").Should().Contain(x => x.TextContent.Trim() == "Salir y descartar"));
+        TituloAbierto(cut).Should().Be(a.Asunto);
+        await cut.PulsarEnElAvisoAsync("Salir y descartar");
+        await seleccion;
+
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(b.Asunto));
+        HayCambiosEnLaPagina(cut).Should().BeFalse();
+    }
+
+    private static bool HayCambiosEnLaPagina(IRenderedComponent<Bandeja> cut) =>
+        (bool)typeof(Bandeja).GetProperty("HayCambiosSinGuardar", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
+
+    /// <summary>
+    /// La conversación cambia de Cliente empresarial y su ficha no se puede leer: el hilo se retira. Al reintentar, el recordatorio
+    /// vuelve abierto con lo escrito, y pide confirmar el destinatario de ahora antes de aprobar.
+    /// </summary>
+    [Fact]
+    public async Task El_texto_del_recordatorio_sobrevive_a_una_recarga_fallida_y_se_recupera_al_reintentar()
+    {
+        var (cut, escenario, _, _) = await FallarLaRecargaConElRecordatorioAMediasAsync();
+        HayCambiosEnLaPagina(cut).Should().BeTrue("salir ahora perdería lo escrito");
+        AvisaAlCerrarLaPestana(cut).Should().BeTrue();
+
+        // Otra recarga que lo recupera y otra que vuelve a fallar: lo escrito sigue siendo de la página.
+        var recupera = escenario.Interceptar;
+        await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => cut.FindComponents<RecordatorioPropuesto>().Should().ContainSingle());
+        escenario.Interceptar = p => p is ObtenerClientePorIdQuery { Id: var ficha } && ficha == ClienteRefrielectric.Id
+            ? Task.FromException<object?>(new InvalidOperationException("boom")) : recupera!(p);
+        var detalle = escenario.Detalle;
+        escenario.Detalle = id => detalle(id) is { } leido ? leido with { ClienteId = ClienteRefrielectric.Id, ClienteRazonSocial = ClienteRefrielectric.RazonSocial } : null;
+        await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => cut.FindComponents<RecordatorioPropuesto>().Should().BeEmpty("control: el hilo se ha vuelto a retirar"));
+        HayCambiosEnLaPagina(cut).Should().BeTrue();
+        escenario.Interceptar = recupera;
+        escenario.Detalle = detalle;
+
+        await RecargarElHiloAsync(cut);
+
+        cut.WaitForAssertion(() => cut.FindComponent<RecordatorioPropuesto>()
+            .FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Texto a medias."));
+        var recordatorio = cut.FindComponent<RecordatorioPropuesto>();
+        recordatorio.Instance.HayCambiosSinGuardar.Should().BeTrue();
+        recordatorio.FindAll(".drawer-pie button").Single(x => x.TextContent.Trim() == "Aprobar y enviar")
+            .HasAttribute("disabled").Should().BeTrue("pudo cambiar mientras no se veía");
+    }
+
+    /// <summary>Si al reintentar ya no hay recordatorio que aprobar, se dice, y la página deja de preguntar por ese texto.</summary>
+    [Fact]
+    public async Task El_texto_retenido_de_un_recordatorio_ya_resuelto_se_suelta_diciendolo()
+    {
+        var (cut, escenario, _, _) = await FallarLaRecargaConElRecordatorioAMediasAsync(siguePropuesto: false);
+        var consulta = new TaskCompletionSource<object?>();
+        var recupera = escenario.Interceptar;
+        escenario.Interceptar = p => p is ObtenerRecordatorioPropuestoConversacionQuery ? consulta.Task : recupera!(p);
+
+        await RecargarElHiloAsync(cut);
+        cut.WaitForAssertion(() => cut.FindComponents<RecordatorioPropuesto>().Should().ContainSingle());
+        AvisaAlCerrarLaPestana(cut).Should().BeTrue("control: aún no se sabe si sigue propuesto");
+        await cut.InvokeAsync(() => consulta.SetResult(null));
+
+        cut.WaitForAssertion(() => HayCambiosEnLaPagina(cut).Should().BeFalse());
+        cut.WaitForAssertion(() => AvisaAlCerrarLaPestana(cut).Should().BeFalse("la página se ha vuelto a pintar sin nada que perder"));
+        cut.FindAll(".recordatorio-propuesto").Should().BeEmpty();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.Contains("recordatorio"));
+    }
+
+    /// <summary>Abrir otra conversación pregunta por el texto retenido; descartado, no vuelve al regresar a la suya.</summary>
+    [Fact]
+    public async Task Descartar_el_texto_retenido_del_recordatorio_al_salir_no_lo_recupera_al_volver()
+    {
+        var (cut, _, a, b) = await FallarLaRecargaConElRecordatorioAMediasAsync();
+
+        var seleccion = InvocarPrivado(cut, "SeleccionarConversacionAsync", b.Id);
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie button").Should().Contain(x => x.TextContent.Trim() == "Salir y descartar"));
+        await cut.PulsarEnElAvisoAsync("Salir y descartar");
+        await seleccion;
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be(b.Asunto));
+        HayCambiosEnLaPagina(cut).Should().BeFalse();
+
+        await InvocarPrivado(cut, "SeleccionarConversacionAsync", a.Id);
+
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
+        cut.FindComponent<RecordatorioPropuesto>().Instance.HayCambiosSinGuardar.Should().BeFalse();
+    }
     /// <summary>
     /// Con la nota fija en edición, el hilo sigue pintado sin su contexto tras una recarga fallida. Al terminar esa edición se retira sin
     /// que haya otra carga: la nota interna a medias, también lo escrito después del fallo, tiene que llegar al reintento.
@@ -774,7 +924,7 @@ public partial class ComunicacionesGen2Tests
     {
         var (cut, _, _, _) = await AbrirConTodosLosComponentesAsync();
         var repartoAnterior = cut.FindComponent<RepartoAdjuntosPanel>().Instance;
-        foreach (var referencia in new[] { "_reparto", "_recordatorio", "_composerNota", "_notaFija", "_panelSugerencia", "_medidorTiempo" })
+        foreach (var referencia in new[] { "_reparto", "_composerNota", "_notaFija", "_panelSugerencia", "_medidorTiempo" })
             FijarCampoPrivado(cut, referencia, null);
         await cut.InvokeAsync(() => typeof(Bandeja).GetMethod("CambiarApertura", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, null));
         cut.FindComponent<RepartoAdjuntosPanel>().Instance.Should().BeSameAs(repartoAnterior, "control: aún no se ha vuelto a pintar");
@@ -782,7 +932,6 @@ public partial class ComunicacionesGen2Tests
         cut.Render();
 
         CampoPrivado<object?>(cut, "_reparto").Should().BeSameAs(cut.FindComponent<RepartoAdjuntosPanel>().Instance).And.NotBeSameAs(repartoAnterior);
-        CampoPrivado<object?>(cut, "_recordatorio").Should().BeSameAs(cut.FindComponent<RecordatorioPropuesto>().Instance);
         CampoPrivado<object?>(cut, "_composerNota").Should().BeSameAs(cut.FindComponent<ComposerNotaInterna>().Instance);
         CampoPrivado<object?>(cut, "_panelSugerencia").Should().BeSameAs(cut.FindComponent<RespuestaSugeridaPanel>().Instance);
         CampoPrivado<object?>(cut, "_notaFija").Should().BeSameAs(cut.FindComponent<NotaFijaContacto>().Instance);

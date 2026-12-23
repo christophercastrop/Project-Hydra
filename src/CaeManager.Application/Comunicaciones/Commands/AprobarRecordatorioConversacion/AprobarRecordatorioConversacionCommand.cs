@@ -11,8 +11,13 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
 
 /// <param name="CuerpoHtml">El borrador tal como lo dejó el Gestor CAE: es lo que se envía.</param>
+/// <param name="VersionVista">
+/// La <c>VersionConversacion</c> de la propuesta que mostraba la pantalla. El envío responde al último entrante, y uno atrasado de
+/// otro interlocutor lo cambia sin terminar la espera: si la conversación ya no está en esta versión, no sale nada. No es
+/// autoridad (el acceso se comprueba igual, y antes) y no hay valor que se salte la comparación.
+/// </param>
 [AreaDelEncargo("Comunicaciones")]
-public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml) : ICommand;
+public record AprobarRecordatorioConversacionCommand(Guid ConversacionId, Guid PropuestaId, string CuerpoHtml, Guid VersionVista) : ICommand;
 
 public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator<AprobarRecordatorioConversacionCommand>
 {
@@ -21,6 +26,7 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
         RuleFor(c => c.ConversacionId).NotEmpty().WithMessage("El recordatorio debe pertenecer a una conversación.");
         RuleFor(c => c.PropuestaId).NotEmpty().WithMessage("Falta el recordatorio que se aprueba.");
         RuleFor(c => c.CuerpoHtml).NotEmpty().WithMessage("El recordatorio no puede estar vacío.");
+        RuleFor(c => c.VersionVista).NotEmpty().WithMessage("Falta la versión de la conversación del recordatorio.");
         // Mismas reglas que ResponderConversacionCommandValidator: el envío no pasa por su pipeline (ver el handler).
         RuleFor(c => c.CuerpoHtml)
             .Must(texto => texto is null || VariablesPlantillaRespuesta.Pendientes(texto).Count == 0)
@@ -50,7 +56,9 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 /// </para>
 ///
 /// <para>
-/// La conversación se relee, así que una copia antigua del circuito no es un conflicto: aquí solo se escribe la propuesta.
+/// <b>Solo sobre la versión que se veía.</b> La conversación se relee, así que una copia antigua del circuito no es un conflicto,
+/// pero lo guardado tiene que seguir en <see cref="AprobarRecordatorioConversacionCommand.VersionVista"/>: si no, no se aprueba ni
+/// sale nada. La respuesta la vuelve a leer, y la compara otra vez con esa misma versión antes de elegir a quién responde.
 /// Los dos guardados previos al envío comparan además su versión (<see cref="IConversacionRepository.ExigirMismaVersionAlGuardar"/>):
 /// si otra persona la guarda mientras se decide, hay conflicto y no sale nada. Compararla no la renueva, para no hacer chocar
 /// el registro de un mensaje que otra persona ya haya enviado. El guardado que libera la propuesta no la compara: tiene que
@@ -91,6 +99,10 @@ public class AprobarRecordatorioConversacionCommandHandler(
             return Result.Fallo(ErrorYaNoAplica);
         }
 
+        // Después de la vigencia: si la espera terminó, el motivo es ese. Una propuesta ya resuelta la rechaza Aprobar con el suyo.
+        if (propuesta.Estado == EstadoPropuestaRecordatorio.Pendiente && conversacion.Version != request.VersionVista)
+            return Result.Fallo(PuertaEnvioConversacion.CambioAntesDeEnviar);
+
         var aprobacion = propuesta.Aprobar(ahora);
         if (aprobacion.EsFallido)
             return aprobacion;
@@ -101,7 +113,10 @@ public class AprobarRecordatorioConversacionCommandHandler(
         try
         {
             envio = await responder.Handle(
-                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml) { Recordatorio = propuesta }, cancellationToken);
+                new ResponderConversacionCommand(conversacion.Id, request.CuerpoHtml)
+                {
+                    Recordatorio = new RecordatorioAprobado(propuesta, request.VersionVista)
+                }, cancellationToken);
         }
         catch
         {

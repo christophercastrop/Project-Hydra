@@ -5,6 +5,7 @@ using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversa
 using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacionWhatsApp;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -167,7 +168,7 @@ public class PuertaEnvioConversacionTests
         _conversaciones.DejarDesfasada(rastreada, new Conversacion("Documentación pendiente", clienteId: _clienteAjeno));
 
         var resultado = await Aprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola", rastreada.Version), CancellationToken.None);
 
         NadaHaSalido(resultado, "Conversacion.NoEncontrada");
         propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente, "la puerta va antes de Aprobar y de Descartar, que guardan");
@@ -613,6 +614,70 @@ public class PuertaEnvioConversacionTests
     }
 
     /// <summary>
+    /// Un correo atrasado de otro interlocutor, posterior al último entrante pero anterior al inicio de la espera, no la termina:
+    /// la propuesta sigue vigente y el destinatario es otro.
+    /// </summary>
+    [Fact]
+    public async Task Recordatorio_solo_sale_al_destinatario_que_se_veia_al_aprobarlo()
+    {
+        var (abierta, propuesta, _) = Preparar(ViaDePrueba.Recordatorio, null);
+        var vista = await VerPropuestaAsync(abierta, propuesta!);
+        vista.Destinatario.Should().Be("contacto@contraparte.es");
+        LlegaAtrasadoElCorreoDeOtroInterlocutor(abierta);
+
+        var conLaAnterior = await AprobarConAsync(abierta, vista);
+
+        NadaHaSalido(conLaAnterior, "Conversacion.CambioAntesDeEnviar");
+        abierta.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
+        propuesta!.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente, "se puede revisar y aprobar otra vez");
+
+        var releida = await VerPropuestaAsync(abierta, propuesta);
+        releida.Destinatario.Should().Be("otro@contraparte.es");
+
+        (await AprobarConAsync(abierta, releida)).EsExitoso.Should().BeTrue();
+
+        _graph.VecesEnviado.Should().Be(1);
+        _graph.UltimoMensajeExternoIdRespondido.Should().Be("msg-b", "es el mensaje del destinatario que se mostraba");
+    }
+
+    /// <summary>La respuesta vuelve a leer la conversación: sin comparar esa copia, el correo que entra ahí decidiría a quién sale.</summary>
+    [Fact]
+    public async Task Recordatorio_no_sale_si_el_correo_de_otro_interlocutor_entra_entre_reservarlo_y_releer_la_conversacion()
+    {
+        var (abierta, propuesta, enviar) = Preparar(ViaDePrueba.Recordatorio, null);
+        _conversaciones.AlLeerAncla = n =>
+        {
+            if (n == 2) LlegaAtrasadoElCorreoDeOtroInterlocutor(abierta);
+        };
+        var guardados = EstadosEnCadaGuardado(propuesta!);
+
+        var resultado = await enviar();
+
+        resultado.Error.Codigo.Should().Be("Conversacion.CambioAntesDeEnviar");
+        _graph.VecesEnviado.Should().Be(0);
+        abierta.Mensajes.Should().NotContain(m => m.Direccion == DireccionMensaje.Saliente);
+        guardados.Should().Equal([EstadoPropuestaRecordatorio.Aprobada, EstadoPropuestaRecordatorio.Pendiente],
+            "la espera sigue: la propuesta se libera para aprobarla con el destinatario nuevo a la vista");
+    }
+
+    private static void LlegaAtrasadoElCorreoDeOtroInterlocutor(Conversacion conversacion) =>
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "otro@contraparte.es", "<p>Hola</p>",
+            DateTime.UtcNow.AddDays(-10.5), "msg-b");
+
+    private async Task<RecordatorioPropuestoDto> VerPropuestaAsync(Conversacion conversacion, PropuestaRecordatorioConversacion propuesta)
+    {
+        var contexto = new ComunicacionesQueryContextFalso();
+        contexto.ListaConversaciones.Add(conversacion);
+        contexto.ListaMensajes.AddRange(conversacion.Mensajes);
+        contexto.ListaPropuestasRecordatorioConversacion.Add(propuesta);
+        return (await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, Alcance(), LecturaConVisibilidadPruebas.Sobre(contexto))
+            .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None))!;
+    }
+
+    private Task<Result> AprobarConAsync(Conversacion conversacion, RecordatorioPropuestoDto vista) => Aprobar().Handle(
+        new AprobarRecordatorioConversacionCommand(conversacion.Id, vista.PropuestaId, "Hola", vista.VersionConversacion), CancellationToken.None);
+
+    /// <summary>
     /// Con qué estado llega la propuesta a la base en cada guardado: lo que queda en la instancia sin guardar no cuenta.
     /// </summary>
     private List<EstadoPropuestaRecordatorio> EstadosEnCadaGuardado(PropuestaRecordatorioConversacion propuesta)
@@ -654,7 +719,7 @@ public class PuertaEnvioConversacionTests
                 abierta = HiloCorreo(_clientePropio, Buzon(clienteDelBuzon).Id, fechaUtc: DateTime.UtcNow.AddDays(-11));
                 var propuesta = EsperarYProponer(abierta);
                 return (abierta, propuesta, () => Aprobar().Handle(
-                    new AprobarRecordatorioConversacionCommand(abierta.Id, propuesta.Id, "Hola"), CancellationToken.None));
+                    new AprobarRecordatorioConversacionCommand(abierta.Id, propuesta.Id, "Hola", abierta.Version), CancellationToken.None));
         }
     }
 
@@ -680,7 +745,7 @@ public class PuertaEnvioConversacionTests
         var guardados = EstadosEnCadaGuardado(propuesta);
 
         var resultado = await Aprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(rastreada.Id, propuesta.Id, "Hola", rastreada.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Recordatorio.YaNoAplica", "llegó la respuesta y el circuito no la había visto");
         guardados.Should().Equal([EstadoPropuestaRecordatorio.Descartada], "el descarte queda guardado");

@@ -66,7 +66,7 @@ public class RecordatorioConversacionCommandHandlerTests
         var (conversacion, propuesta) = Sembrar();
 
         var resultado = await CrearAprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola, ¿pudisteis revisarlo?"),
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola, ¿pudisteis revisarlo?", conversacion.Version),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -102,7 +102,7 @@ public class RecordatorioConversacionCommandHandlerTests
 
         var resultado = await new AprobarRecordatorioConversacionCommandHandler(
                 _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
-            .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         estadoAlEnviar.Should().Be(EstadoPropuestaRecordatorio.Aprobada,
@@ -118,7 +118,7 @@ public class RecordatorioConversacionCommandHandlerTests
 
         var accion = () => new AprobarRecordatorioConversacionCommandHandler(
                 _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte)
-            .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            .Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         await accion.Should().ThrowAsync<HttpRequestException>();
         propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Pendiente,
@@ -131,7 +131,7 @@ public class RecordatorioConversacionCommandHandlerTests
         var (conversacion, propuesta) = Sembrar();
 
         var resultado = await CrearAprobar(SinCarteraSobreElCliente()).Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
@@ -146,7 +146,7 @@ public class RecordatorioConversacionCommandHandlerTests
         var (conversacion, propuesta) = Sembrar();
 
         var resultado = await CrearAprobar(permitirRemitenteSimulado: false).Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Conversacion.SinBuzonConectado");
@@ -161,7 +161,7 @@ public class RecordatorioConversacionCommandHandlerTests
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@contraparte.es", "<p>Enviado.</p>");
 
         var resultado = await CrearAprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(AprobarRecordatorioConversacionCommandHandler.ErrorYaNoAplica.Codigo);
@@ -174,11 +174,11 @@ public class RecordatorioConversacionCommandHandlerTests
     {
         var (conversacion, propuesta) = Sembrar();
         var handler = CrearAprobar();
-        (await handler.Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None))
+        (await handler.Handle(new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
         var segunda = await handler.Handle(
-            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version), CancellationToken.None);
 
         segunda.EsFallido.Should().BeTrue();
         segunda.Error.Codigo.Should().Be(PropuestaRecordatorioConversacion.ErrorYaResuelta.Codigo);
@@ -192,11 +192,23 @@ public class RecordatorioConversacionCommandHandlerTests
         var (otra, _) = Sembrar();
 
         var resultado = await CrearAprobar().Handle(
-            new AprobarRecordatorioConversacionCommand(otra.Id, propuesta.Id, "Hola"), CancellationToken.None);
+            new AprobarRecordatorioConversacionCommand(otra.Id, propuesta.Id, "Hola", otra.Version), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Recordatorio.NoEncontrado");
         otra.Mensajes.Should().BeEmpty();
+    }
+
+    /// <summary>Sin versión no hay con qué comparar: se rechaza en vez de darla por buena.</summary>
+    [Fact]
+    public void Aprobar_sin_la_version_vista_no_es_valido()
+    {
+        var validador = new AprobarRecordatorioConversacionCommandValidator();
+        var completo = new AprobarRecordatorioConversacionCommand(Guid.NewGuid(), Guid.NewGuid(), "Hola", Guid.NewGuid());
+
+        validador.Validate(completo).IsValid.Should().BeTrue();
+        validador.Validate(completo with { VersionVista = Guid.Empty }).Errors.Should().ContainSingle()
+            .Which.PropertyName.Should().Be(nameof(AprobarRecordatorioConversacionCommand.VersionVista));
     }
 
     [Fact]
@@ -306,6 +318,7 @@ public class RecordatorioConversacionCommandHandlerTests
 
         dto!.Destinatario.Should().Be("real@empresa.example",
             "el envío responde al último entrante con id externo: ni a uno sin id ni a un saliente");
+        dto.VersionConversacion.Should().Be(conversacion.Version, "aprobar la devuelve para que solo salga al destinatario mostrado");
     }
 
     /// <summary>

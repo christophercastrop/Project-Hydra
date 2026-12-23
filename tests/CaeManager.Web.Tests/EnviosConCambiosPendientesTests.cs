@@ -575,7 +575,8 @@ public partial class EnviosConCambiosPendientesTests : HiloReasignadoEnOtroCircu
         CorreoDeVega => new ResponderConversacionCommand(_hiloId, Texto, RespuestaSugeridaId: _respuestaDeVegaId),
         WhatsApp => new ResponderConversacionWhatsAppCommand(_hiloId, Texto),
         Migracion => new MigrarConversacionACorreoCommand(_hiloId, "contacto@ejemplo.es", Texto),
-        Recordatorio => new AprobarRecordatorioConversacionCommand(_hiloId, _propuestaId, Texto),
+        // La pantalla acaba de leer la propuesta: lo que se mide aquí es lo que el circuito tenía sin guardar.
+        Recordatorio => new AprobarRecordatorioConversacionCommand(_hiloId, _propuestaId, Texto, VersionAsync().GetAwaiter().GetResult()),
         _ => throw new ArgumentOutOfRangeException(nameof(via), via, null)
     };
 

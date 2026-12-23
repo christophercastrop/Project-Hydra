@@ -82,6 +82,30 @@ Gràcies.</value>
   <data name="ToastYaNoPropuesto" xml:space="preserve">
     <value>El recordatori ja no està proposat: la conversa ha canviat.</value>
   </data>
+  <data name="ToastYaNoPropuestoSinTexto" xml:space="preserve">
+    <value>El recordatori ja no està proposat i el que havies escrit no s'ha conservat: la conversa ha canviat.</value>
+  </data>
+  <data name="AvisoCambio" xml:space="preserve">
+    <value>La conversa ha canviat. Ara el recordatori sortirà per a {0}.</value>
+  </data>
+  <data name="AvisoCambioSinDestinatario" xml:space="preserve">
+    <value>La conversa ha canviat i el recordatori no té destinatari.</value>
+  </data>
+  <data name="BotonConfirmarDestinatario" xml:space="preserve">
+    <value>Confirmar destinatari</value>
+  </data>
+  <data name="AvisoDesfasada" xml:space="preserve">
+    <value>La conversa ha canviat des que la vas obrir. Actualitza-la abans d'aprovar.</value>
+  </data>
+  <data name="BotonActualizarConversacion" xml:space="preserve">
+    <value>Actualitzar conversa</value>
+  </data>
+  <data name="MotivoDesfasada" xml:space="preserve">
+    <value>Actualitza la conversa abans d'aprovar.</value>
+  </data>
+  <data name="MotivoPorConfirmar" xml:space="preserve">
+    <value>Confirma el destinatari abans d'aprovar.</value>
+  </data>
   <data name="MotivoDescartando" xml:space="preserve">
     <value>S&apos;està descartant el recordatori.</value>
   </data>

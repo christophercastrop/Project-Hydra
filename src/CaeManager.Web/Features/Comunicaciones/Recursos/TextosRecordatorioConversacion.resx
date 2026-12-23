@@ -82,6 +82,30 @@ Gracias.</value>
   <data name="ToastYaNoPropuesto" xml:space="preserve">
     <value>El recordatorio ya no está propuesto: la conversación ha cambiado.</value>
   </data>
+  <data name="ToastYaNoPropuestoSinTexto" xml:space="preserve">
+    <value>El recordatorio ya no está propuesto y lo que habías escrito no se ha conservado: la conversación ha cambiado.</value>
+  </data>
+  <data name="AvisoCambio" xml:space="preserve">
+    <value>La conversación ha cambiado. Ahora el recordatorio saldrá para {0}.</value>
+  </data>
+  <data name="AvisoCambioSinDestinatario" xml:space="preserve">
+    <value>La conversación ha cambiado y el recordatorio no tiene destinatario.</value>
+  </data>
+  <data name="BotonConfirmarDestinatario" xml:space="preserve">
+    <value>Confirmar destinatario</value>
+  </data>
+  <data name="AvisoDesfasada" xml:space="preserve">
+    <value>La conversación ha cambiado desde que la abriste. Actualízala antes de aprobar.</value>
+  </data>
+  <data name="BotonActualizarConversacion" xml:space="preserve">
+    <value>Actualizar conversación</value>
+  </data>
+  <data name="MotivoDesfasada" xml:space="preserve">
+    <value>Actualiza la conversación antes de aprobar.</value>
+  </data>
+  <data name="MotivoPorConfirmar" xml:space="preserve">
+    <value>Confirma el destinatario antes de aprobar.</value>
+  </data>
   <data name="MotivoDescartando" xml:space="preserve">
     <value>Se está descartando el recordatorio.</value>
   </data>

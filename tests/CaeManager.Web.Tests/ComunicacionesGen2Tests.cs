@@ -3105,11 +3105,12 @@ public partial class ComunicacionesGen2Tests : BunitContext
     {
         var (escenario, a, _, c) = TresConversaciones();
         var aprobacion = Retenida();
+        var version = FijarVersion(escenario);
         escenario.Interceptar = p => p switch
         {
             ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == a.Id => Ya(new RecordatorioPropuestoDto(
                 Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
-                "cae@mnorte.example")),
+                version, "cae@mnorte.example")),
             CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion.AprobarRecordatorioConversacionCommand => aprobacion.Task,
             _ => null
         };
@@ -3139,6 +3140,102 @@ public partial class ComunicacionesGen2Tests : BunitContext
             "con la misma apertura se recarga el hilo con el recordatorio enviado (control); con otra conversación abierta, no");
         if (cambiaApertura)
             cut.FindComponent<ComposerNotaInterna>().Instance.TieneTextoSinGuardar.Should().BeTrue("la nota interna de C sigue escrita");
+    }
+
+    /// <summary>
+    /// Entra un correo entre que la página lee el hilo y pregunta por el recordatorio: la propuesta ya es de la versión nueva. «Revisar» hace
+    /// que la página vuelva a leer el hilo, sin perder la respuesta a medias, y lo que se aprueba lleva la versión que se ha pintado.
+    /// </summary>
+    [Fact]
+    public async Task Revisar_un_recordatorio_de_una_version_sin_pintar_vuelve_a_leer_el_hilo()
+    {
+        var (escenario, a, _, _) = TresConversaciones();
+        FijarVersion(escenario);
+        var nueva = Guid.NewGuid();
+        var propuestaId = Guid.NewGuid();
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == a.Id => Ya(new RecordatorioPropuestoDto(
+                propuestaId, new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
+                nueva, "cae@mnorte.example")),
+            CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion.AprobarRecordatorioConversacionCommand => Ya(Result.Exito()),
+            // Cede, como una lectura real: la página pinta el hilo nuevo antes de volver al recordatorio.
+            ObtenerConversacionPorIdQuery q => LeerCediendoAsync(q.Id),
+            _ => null
+        };
+        async Task<object?> LeerCediendoAsync(Guid id)
+        {
+            await Task.Yield();
+            return escenario.Detalle(id);
+        }
+
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
+        FijarVersion(escenario, nueva);
+        var detallesAntes = DetallesPedidos(mediador, a.Id);
+
+        await cut.FindComponent<RecordatorioPropuesto>().FindAll("button").Single(b => b.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
+
+        DetallesPedidos(mediador, a.Id).Should().Be(detallesAntes + 1);
+        var recordatorio = cut.FindComponent<RecordatorioPropuesto>();
+        recordatorio.Instance.Version.Should().Be(nueva, "el hilo pintado es el de la propuesta");
+        await recordatorio.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Aprobar y enviar").ClickAsync(new MouseEventArgs());
+        mediador.Enviados.OfType<CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion.AprobarRecordatorioConversacionCommand>()
+            .Should().ContainSingle().Which.VersionVista.Should().Be(nueva);
+    }
+
+    /// <summary>
+    /// Llega un mensaje y, con esa relectura en curso, el recordatorio pide la suya: la segunda sustituye a la primera sin desmontar el
+    /// drawer, y el texto que el Gestor CAE había escrito sigue ahí.
+    /// </summary>
+    [Fact]
+    public async Task Dos_relecturas_solapadas_no_pierden_el_texto_del_recordatorio()
+    {
+        var (escenario, a, _, _) = TresConversaciones();
+        var version = FijarVersion(escenario);
+        var propuestaId = Guid.NewGuid();
+        TaskCompletionSource<object?>? notas = null;
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == a.Id => Ya(new RecordatorioPropuestoDto(
+                propuestaId, new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc),
+                version, "cae@mnorte.example")),
+            ObtenerNotasInternasConversacionQuery => notas?.Task,
+            _ => null
+        };
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
+        var recordatorio = cut.FindComponent<RecordatorioPropuesto>();
+        await recordatorio.FindAll("button").Single(b => b.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
+        await recordatorio.Find("textarea").InputAsync(new ChangeEventArgs { Value = "Texto a medias." });
+        string? Escrito() => cut.FindComponent<RecordatorioPropuesto>()
+            .FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor;
+
+        version = FijarVersion(escenario, Guid.NewGuid());
+        notas = Retenida();
+        var detallesAntes = DetallesPedidos(mediador, a.Id);
+        var delMensaje = RecibirMensajeAsync(cut, a.Id);
+        cut.WaitForAssertion(() => DetallesPedidos(mediador, a.Id).Should().Be(detallesAntes + 1, "la relectura del mensaje está en curso"));
+        var delRecordatorio = cut.InvokeAsync(() => recordatorio.Instance.OnConversacionDesfasada.InvokeAsync());
+        cut.WaitForAssertion(() => DetallesPedidos(mediador, a.Id).Should().Be(detallesAntes + 2, "la del recordatorio la sustituye"));
+
+        Escrito().Should().Be("Texto a medias.", "con las dos en curso el drawer sigue montado");
+        await cut.InvokeAsync(() => notas.SetResult(escenario.NotasInternas.ToList()));
+        await Task.WhenAll(delMensaje, delRecordatorio);
+
+        cut.WaitForAssertion(() => cut.FindComponent<RecordatorioPropuesto>().Instance.Version.Should().Be(version));
+        Escrito().Should().Be("Texto a medias.");
+    }
+
+    /// <summary>Todas las lecturas del detalle devuelven la misma versión, como el servidor mientras nadie cambia la conversación.</summary>
+    private static Guid FijarVersion(Escenario escenario, Guid? version = null)
+    {
+        var fijada = version ?? Guid.NewGuid();
+        var detalle = escenario.Detalle;
+        escenario.Detalle = id => detalle(id) is { } leido ? leido with { Version = fijada } : null;
+        return fijada;
     }
 
     /// <summary>

@@ -527,6 +527,9 @@ public partial class ComunicacionesGen2Tests
 
     private static readonly Guid AdjuntoDelReparto = Guid.NewGuid();
 
+    /// <summary>La del hilo pintado y la de su recordatorio: con versiones distintas no se podría aprobar.</summary>
+    private static readonly Guid VersionDelHilo = Guid.NewGuid();
+
     /// <summary>
     /// Las lecturas de los componentes del hilo, con algo que accionar en cada uno. La alerta (que abre su modal al entrar), el medidor
     /// y los Centros solo están en el caso que los acciona.
@@ -536,7 +539,7 @@ public partial class ComunicacionesGen2Tests
         ObtenerIntencionConversacionQuery => Ya(new IntencionConversacionDto(
             IntencionCae.ConsultaRequisitos, IntencionCae.ConsultaRequisitos, ConfianzaIntencion.Alta, false, null, null)),
         ObtenerRecordatorioPropuestoConversacionQuery => Ya(new RecordatorioPropuestoDto(
-            conversacionId, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddDays(-1), "carmen.ruiz@refrielectric.es")),
+            conversacionId, DateTime.UtcNow.AddDays(-3), DateTime.UtcNow.AddDays(-1), VersionDelHilo, "carmen.ruiz@refrielectric.es")),
         ObtenerRepartoAdjuntosQuery => Ya(new List<AdjuntoRepartoDto>
         {
             new(AdjuntoDelReparto, Guid.NewGuid(), "seguro.pdf", "application/pdf", 1234, EstadoRepartoAdjunto.Pendiente, null, null, null, null, null, null, null, null),
@@ -567,7 +570,7 @@ public partial class ComunicacionesGen2Tests
         var escenario = new Escenario { NotaContacto = NotaDeCarmen() };
         var conversacion = Conversacion(AsuntoPerdido, ClienteRefrielectric, estado: EstadoConversacion.EsperandoRespuestaExterna);
         escenario.Conversaciones.Add(conversacion);
-        var detalle = componente == "documentacion" ? ConAdjuntoTc2(DetalleDe(conversacion)) : DetalleDe(conversacion);
+        var detalle = (componente == "documentacion" ? ConAdjuntoTc2(DetalleDe(conversacion)) : DetalleDe(conversacion)) with { Version = VersionDelHilo };
         escenario.Detalle = _ => detalle;
         escenario.Sugerencia = PropuestaPara(detalle);
         escenario.Interceptar = p => RespuestaDeComponente(p, conversacion.Id, componente);

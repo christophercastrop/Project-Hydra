@@ -839,6 +839,9 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         var propuestaDelHilo = await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conPropuesta), CancellationToken.None);
         propuestaDelHilo.Should().NotBeNull();
         propuestaDelHilo!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario);
+        propuestaDelHilo.VersionConversacion.Should().Be(
+            await contextoHilo.Conversaciones.Where(c => c.Id == conPropuesta).Select(c => c.Version).SingleAsync(),
+            "aprobar la compara con la guardada");
         foreach (var sinFila in new[] { sinPropuesta, descartada, esperaTerminada })
             (await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(sinFila), CancellationToken.None))
                 .Should().BeNull("la vista no la lista, así que el hilo tampoco enseña la fila «Propuesto»");
