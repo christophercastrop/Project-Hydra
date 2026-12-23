@@ -206,24 +206,23 @@ public partial class EnviosConCambiosPendientesTests
                 .Should().Be(TipoParticipanteOrigen.Desconocido, "sin comparar la versión no se sabe de qué Cliente empresarial es la conversación");
     }
 
+    /// <summary>Con un nombre que no se puede registrar no sale nada: antes salía y el hilo quedaba sin ese archivo.</summary>
     [Fact]
-    public async Task Un_adjunto_con_metadatos_que_no_se_pueden_guardar_no_se_almacena_ni_pierde_el_mensaje()
+    public async Task Un_adjunto_con_un_nombre_que_no_se_puede_guardar_no_se_envia_ni_se_almacena_ninguno()
     {
         await using var circuito = await AbrirAsync(Correo);
         var almacen = new AlmacenQueFalla("ninguno");
         var largo = new string('n', AdjuntoMensaje.LongitudMaximaNombreArchivo) + ".pdf";
 
-        (await EnviarAceptadoAsync(
-            new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf(largo), Pdf("dos.pdf"), new("tres.pdf", " ", [1])]), circuito,
-            servicios => servicios.AddSingleton<IFileStorageService>(almacen))).EsExitoso.Should().BeTrue();
+        var resultado = await EnviarAceptadoAsync(
+            new ResponderConversacionCommand(_hiloId, Texto, await VersionAsync(), [Pdf("uno.pdf"), Pdf(largo)]), circuito,
+            servicios => servicios.AddSingleton<IFileStorageService>(almacen));
 
-        almacen.Guardados.Should().Equal("dos.pdf");
+        resultado.Error.Codigo.Should().Be("Conversacion.AdjuntoNoRegistrable");
+        ProveedorDe(Correo).Aceptados.Should().Be(0);
+        almacen.Guardados.Should().BeEmpty();
         await using var lectura = CrearContexto(_tenant);
-        (await SalientesAsync(lectura)).Should().Be(1);
-        (await lectura.AdjuntosMensaje.SingleAsync()).NombreArchivo.Should().Be("dos.pdf");
-        _trazas.Errores.Should().HaveCount(2);
-        _trazas.Errores.Should().Contain(t => t.Contains("adjunto número 1")).And.Contain(t => t.Contains("adjunto número 3"));
-        _trazas.Todas.Should().NotContain(t => t.Contains(largo) || t.Contains("tres.pdf"));
+        (await SalientesAsync(lectura)).Should().Be(0);
     }
 
     /// <summary>
