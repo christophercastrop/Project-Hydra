@@ -1017,7 +1017,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     {
         if (_conversacionSeleccionadaId is not { } id) return;
         ConversacionDetalleDto? actual = null;
-        var enSitio = false;
+        // Si ya hay una relectura en el sitio en curso, la que la sustituye tampoco desmonta lo que se esté escribiendo.
+        var enSitio = _cargandoDetalle && _relecturaEnSitio && _detalle?.Id == id;
         if (!_cargandoDetalle && _detalle is { } enPantalla && enPantalla.Id == id)
         {
             enSitio = true;
