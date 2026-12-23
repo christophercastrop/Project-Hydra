@@ -71,14 +71,15 @@ public static class AgenteExtensionDemoSeeder
                 $"{ClaveConfiguracion} se apoya en {GestorCaeCarteraMultiTenantSeeder.ClaveConfiguracion}: activa también esa clave.");
 
         Guid gestoraId;
+        Guid proveedorId;
         using (AmbitoTenantExplicito.Establecer(operadorId))
         {
             gestoraId = await dbContext.Users
                 .Where(u => u.Email == GestorCaeCarteraMultiTenantSeeder.EmailGestorCae)
                 .Select(u => u.Id).SingleAsync(cancellationToken);
+            // El proveedor es de catálogo, pero su registro de auditoría necesita un Tenant: el del Operador CAE externo.
+            proveedorId = await SembrarProveedorAsync(dbContext, cancellationToken);
         }
-
-        var proveedorId = await SembrarProveedorAsync(dbContext, cancellationToken);
 
         using (AmbitoTenantExplicito.Establecer(beneficiarioId))
         {
