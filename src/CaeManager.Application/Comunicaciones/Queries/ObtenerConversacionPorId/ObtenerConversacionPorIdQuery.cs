@@ -388,13 +388,14 @@ public class ObtenerConversacionPorIdQueryHandler(
 
         // El nombre del Cliente empresarial ya vino con la conversación.
         var nombresEmpresa = new Dictionary<Guid, string>();
-        if (conversacion is { ClienteId: { } clienteId, ClienteRazonSocial: { } razonSocial }) nombresEmpresa.Add(clienteId, razonSocial);
+        var empresaEnPosicionCliente = conversacion.ClienteId;
+        if (empresaEnPosicionCliente is { } idDeEsaEmpresa && conversacion.ClienteRazonSocial is { } razonSocial) nombresEmpresa.Add(idDeEsaEmpresa, razonSocial);
         var (documentosCitados, actualizacionesPorDocumento) = await ObtenerDocumentosCitadosAsync(
             eventosCrudos, lineasReclamadas, participantes, empresaIdsDeParticipantes,
             mensajes.SelectMany(m => m.SugerenciasGestion).ToList(), nombresTipoDocumento, nombresTrabajador, nombresEmpresa, cancellationToken);
         var (eventos, visitasDelHilo) = await ObtenerEventosAsync(eventosCrudos, lineasReclamadas, actualizacionesPorDocumento, nombresCentro, cartera, cancellationToken);
         var sugerenciaVinculacion = await ObtenerSugerenciaVinculacionAsync(
-            conversacion.Id, conversacion.ClienteId, conversacion.Canal, conversacion.Estado, conversacion.FechaUltimoMensajeUtc, cancellationToken);
+            conversacion.Id, empresaEnPosicionCliente, conversacion.Canal, conversacion.Estado, conversacion.FechaUltimoMensajeUtc, cancellationToken);
 
         return new ConversacionDetalleDto(
             conversacion.Id, conversacion.ClienteId, conversacion.ClienteRazonSocial, conversacion.Asunto,
