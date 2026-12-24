@@ -71,7 +71,7 @@ public partial class ValidacionDocumento : IDisposable
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
-    /// <summary>Forma parte de la clave del visor: tras un conflicto, la ficha releída no se queda junto al archivo anterior.</summary>
+    /// <summary>Parte de la clave del visor: sube cuando lo que enseña puede no ser ya el original, por un conflicto o porque el servidor rechaza la huella del certificado examinado.</summary>
     private int _conflictos;
     private bool _plazoDeshacerVencido;
     private AplicacionVeredicto? _aplicacion;
@@ -780,7 +780,12 @@ public partial class ValidacionDocumento : IDisposable
             if (respuesta.Valor is not { } registrado)
             {
                 recargar = respuesta.EsConflicto;
-                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id) BorrarConclusion();
+                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id)
+                {
+                    // El certificado examinado no es el original de ahora: el visor deja de enseñarlo y vuelve a ofrecer «Ver certificado».
+                    BorrarConclusion();
+                    _conflictos++;
+                }
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }

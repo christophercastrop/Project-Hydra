@@ -140,16 +140,16 @@ public partial class ValidacionInboundTests : BunitContext
         await Pulsar(cut, "Pendientes");
 
         var foco = JSInterop.VerifyFocusAsyncInvoke();
-        Referencia(cut.Find("input[type=search]")).Should().Be(((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id);
+        ((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id.Should().Be(Referencia("_campoBusquedaPendientes"));
 
         await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.OnAtajo.InvokeAsync("Escape"));
 
         cut.FindAll("input[type=search]").Should().BeEmpty();
         var vuelta = JSInterop.VerifyFocusAsyncInvoke(calledTimes: 2)[1];
-        Referencia(cut.Find(".vd-pendientes-boton")).Should().Be(((Microsoft.AspNetCore.Components.ElementReference)vuelta.Arguments[0]!).Id);
+        ((Microsoft.AspNetCore.Components.ElementReference)vuelta.Arguments[0]!).Id.Should().Be(Referencia("_botonPendientes"));
 
-        static string? Referencia(AngleSharp.Dom.IElement elemento) =>
-            elemento.Attributes.Single(a => a.Name.StartsWith("blazor:elementreference")).Value;
+        string Referencia(string campo) => ((Microsoft.AspNetCore.Components.ElementReference)typeof(ValidacionDocumento)
+            .GetField(campo, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(cut.Instance)!).Id;
     }
 
     // ---------------------------------------------------------------- Documentos por validar (tarjeta 10)
