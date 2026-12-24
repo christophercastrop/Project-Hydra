@@ -23,6 +23,12 @@ public class CotejoEmpleadorDocumentoTests
     [InlineData("Montajes Norte, S.L.", "Montajes Norte")]
     [InlineData("Grúas Ibáñez y Cía S.A.", "GRUAS IBAÑEZ & CIA, SOCIEDAD ANONIMA")]
     [InlineData("Olivar Sur S. Coop.", "Olivar Sur, Sociedad Cooperativa")]
+    [InlineData("Olivar Sur S. Coop. And.", "Olivar Sur, Sociedad Cooperativa Andaluza")]
+    [InlineData("Olivar Sur, S. Coop. Mad.", "Olivar Sur, S. Coop.")]
+    [InlineData("Olivar Sur, S.Coop. Ltda. Extremeña", "Olivar Sur")]
+    [InlineData("Peritos Sur, Sociedad Civil Profesional", "Peritos Sur, S.C.P.")]
+    [InlineData("Montajes Norte S.A.L.", "Montajes Norte, Sociedad Anónima Laboral")]
+    [InlineData("Minas de Sal", "Minas de Sal, S.L.")]
     [InlineData("MUELLER MONTAGE GMBH", "Müller Montage GmbH")]
     [InlineData("Muller Montage", "Müller Montage GmbH")]
     public void La_misma_razon_social_escrita_de_otra_forma_coincide(string leida, string razonSocial) =>
@@ -34,6 +40,8 @@ public class CotejoEmpleadorDocumentoTests
     [InlineData("Montajes Norte Servicios S.L.", "Montajes Norte, S.L.")]
     [InlineData("Montajes Norte S.L.", "Montajes Norte Servicios, S.L.")]
     [InlineData("Consultores SAP", "Consultores")]
+    [InlineData("Grupo Sal", "Grupo, S.A.")]
+    [InlineData("Olivar Sur S. Coop. And.", "Olivar Sur, S.L.")]
     [InlineData("S.L.", "Montajes Norte, S.L.")]
     public void Otra_razon_social_no_coincide_aunque_una_contenga_a_la_otra(string leida, string razonSocial) =>
         Cotejar(leida, null, razonSocial, Cif).Should().Be(ResultadoCotejoEmpleador.NoCoincide);
@@ -56,6 +64,26 @@ public class CotejoEmpleadorDocumentoTests
     public void Solo_con_el_identificador_fiscal_se_coteja(string identificador, ResultadoCotejoEmpleador esperado) =>
         Cotejar(null, identificador, "Montajes Norte, S.L.", Cif).Should().Be(esperado);
 
+    /// <summary>Con el rótulo delante el identificador decide igual, aunque el nombre leído sea el comercial.</summary>
+    [Theory]
+    [InlineData("CIF: ")]
+    [InlineData("NIF ")]
+    [InlineData("N.I.F. ")]
+    [InlineData("C.I.F. nº ")]
+    [InlineData("NIF/CIF: ")]
+    [InlineData("NIF-IVA: ES")]
+    [InlineData("NIF")]
+    [InlineData("Código de identificación fiscal: ")]
+    public void Un_identificador_con_rotulo_se_coteja_igual(string rotulo)
+    {
+        Cotejar(null, rotulo + OtroCif, "Montajes Norte, S.L.", Cif).Should().Be(ResultadoCotejoEmpleador.NoCoincide);
+        Cotejar("Marca Comercial", rotulo + Cif, "Montajes Norte, S.L.", Cif).Should().Be(ResultadoCotejoEmpleador.Coincide);
+    }
+
+    [Fact]
+    public void El_mismo_identificador_repetido_es_uno_solo() =>
+        Cotejar(null, $"CIF {OtroCif} / NIF ES{OtroCif}", "Montajes Norte, S.L.", Cif).Should().Be(ResultadoCotejoEmpleador.NoCoincide);
+
     /// <summary>El identificador manda sobre la razón social, en los dos sentidos.</summary>
     [Fact]
     public void El_identificador_fiscal_manda_sobre_la_razon_social()
@@ -65,8 +93,8 @@ public class CotejoEmpleadorDocumentoTests
     }
 
     /// <summary>
-    /// Ni el número personal de un A1, ni un DNI o NIE, ni un CIF mal leído dicen que el empleador sea otro: decide la razón
-    /// social, y si tampoco se leyó, no se afirma nada.
+    /// Ni el número personal de un A1, ni un DNI o NIE, ni un CIF mal leído, ni dos identificadores distintos dicen que el
+    /// empleador sea otro: decide la razón social, y si tampoco se leyó, no se afirma nada.
     /// </summary>
     [Theory]
     [InlineData("65 170839 J 003")]
@@ -74,6 +102,13 @@ public class CotejoEmpleadorDocumentoTests
     [InlineData("X1234567L")]
     [InlineData("B12345670")]
     [InlineData("DE123456789")]
+    [InlineData("DNI: 87654321X")]
+    [InlineData("N.I.F. 87654321-X")]
+    [InlineData("NIF87654321X")]
+    [InlineData("NIE X1234567L")]
+    [InlineData("CIF: B10380186 / CIF: B12345674")]
+    [InlineData("CIF B10380186, DNI 87654321X")]
+    [InlineData("B10380186 o B12345674")]
     public void Un_identificador_que_no_es_el_nif_de_una_empresa_nunca_da_no_coincide(string identificador)
     {
         Cotejar(null, identificador, "Montajes Norte, S.L.", Cif).Should().Be(ResultadoCotejoEmpleador.SinCotejar);

@@ -16,6 +16,9 @@ namespace CaeManager.Domain.Documentos;
 /// <item>Forma jurídica por familias: «S.L.», «S.L.U.», «S.R.L.», «S.L.P.» y «Sociedad Limitada Unipersonal» son la misma;
 /// «S.A.», otra. Si uno de los dos nombres no la dice, no cuenta. Si las dos la dicen y son distintas, no casan:
 /// «Norte, S.L.» no es «Norte, S.A.». Una forma que no está en la lista se queda en el nombre.</item>
+/// <item>Las cooperativas son una sola familia, lleven o no el apellido autonómico («S. Coop. And.», «S. Coop. Mad.»).</item>
+/// <item>«Sal» escrito como una palabra es parte del nombre («Minas de Sal»); «S.A.L.», con puntos o espacios, es la forma
+/// jurídica.</item>
 /// <item>El nombre tiene que ser el mismo entero: «Grupo Norte» no es «Grupo Norte Servicios».</item>
 /// </list>
 /// </summary>
@@ -41,6 +44,9 @@ internal sealed partial class RazonSocialNormalizada
         // solo «Limitada».
         for (var desde = 1; desde < palabras.Count; desde++)
         {
+            if (desde == palabras.Count - 1 && palabras[desde] == "SAL")
+                break;
+
             if (FormaJuridica(string.Concat(palabras.Skip(desde))) is { } forma)
                 return new(NormalizadorNombrePersona.Transcribir(string.Concat(palabras.Take(desde))), forma);
         }
@@ -76,7 +82,7 @@ internal sealed partial class RazonSocialNormalizada
         : final switch
         {
             "CB" or "COMUNIDADDEBIENES" => "CB",
-            "SC" or "SCP" or "SOCIEDADCIVIL" or "SOCIEDADCIVILPARTICULAR" or "SOCIEDADCIVILPRIVADA" => "SC",
+            "SC" or "SCP" or "SOCIEDADCIVIL" or "SOCIEDADCIVILPARTICULAR" or "SOCIEDADCIVILPRIVADA" or "SOCIEDADCIVILPROFESIONAL" => "SC",
             "LDA" or "LTDA" or "UNIPESSOALLDA" => "LDA",
             "GMBH" => "GMBH",
             "SARL" => "SARL",
@@ -89,6 +95,8 @@ internal sealed partial class RazonSocialNormalizada
     [GeneratedRegex("^(SA|(SOCIEDAD|SDAD)ANONIMA)(L|LABORAL)?(U|(SOCIEDAD)?UNIPERSONAL)?$")]
     private static partial Regex RegexAnonima();
 
-    [GeneratedRegex("^((S|SDAD|SOCIEDAD)?COOP(ERATIVA)?(LIMITADA|LTDA|L)?|SCL|SCCL)$")]
+    [GeneratedRegex("^((S|SDAD|SOCIEDAD)?COOP(ERATIVA)?(LIMITADA|LTDA|L)?"
+        + "(AND(ALUZA)?|ARAG(ONESA)?|ASTUR(IANA)?|BALEAR|CANARIA|CANTABRA|CAT(ALANA)?|CL|CLM|EXT(REMENA)?|GAL(EGA|LEGA)?"
+        + "|MAD(RILENA)?|MUR(CIANA)?|NAV(ARRA)?|RIOJANA|VASCA|V(ALENCIANA)?)?(LIMITADA|LTDA|L)?|SCL|SCCL)$")]
     private static partial Regex RegexCooperativa();
 }

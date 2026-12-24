@@ -908,32 +908,53 @@ public class AlertasEnRevisionIaTests
     }
 
     /// <summary>
-    /// Las alertas que la pantalla no enseña en otro sitio caben enteras para que la persona las vea todas, no solo para que
-    /// quede alguna. El tipo, la fecha introducida y la firma, que van detrás, también salen en la comparación campo a campo
-    /// de la Revisión IA; con ellas el peor caso teórico pasa del máximo y el recorte se lleva la cola, nunca la primera
-    /// alerta (ver <see cref="Al_recortar_el_motivo_se_conservan_las_alertas_que_la_pantalla_no_ensena_en_otro_sitio"/>).
-    /// El peor caso se mide por
-    /// quien escribe el motivo, porque la suma del catálogo entero no es alcanzable: cada revisión la crea una sola
-    /// verificación (y nada reescribe su motivo), <see cref="MotivosRevisionIa.SinContraste"/> excluye las alertas del
-    /// contraste, y en la validación oficial la firma alterada sale antes del cotejo.
+    /// Con todas las alertas que pueden coincidir en una lectura, el motivo cabe en el máximo y se reconocen todas, enteras
+    /// o en su forma breve. El peor caso se mide por quien escribe el motivo, porque la suma del catálogo entero no es
+    /// alcanzable: cada revisión la crea una sola verificación, <see cref="MotivosRevisionIa.SinContraste"/> excluye las
+    /// alertas del contraste, y el nombre y el tipo no pueden a la vez faltar y no coincidir.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void El_peor_caso_de_la_lectura_ia_cabe_entero_en_el_motivo(bool conContraste)
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    public void El_peor_caso_de_la_lectura_ia_cabe_en_el_motivo_y_conserva_todas_sus_alertas(
+        bool conContraste, bool nombreLeido, bool tipoLeido)
     {
         var contraste = conContraste ? new ContrasteTextoDocumentoDto(true, true, []) : null;
         var peorCaso = new MetadatosDocumentoExtraidosDto(
-            "Formación", FechaLeida, null, true, 96, null, contraste, PaginasSinLeer: int.MaxValue, NombreTitularDetectado: "Otra Persona", NombreEmpleadorDetectado: "Otra Empresa");
+            tipoLeido ? "Otro tipo" : null, FechaLeida.AddDays(1), null, false, 1, null, contraste, PaginasSinLeer: int.MaxValue,
+            NombreTitularDetectado: nombreLeido ? "Otra Persona" : null, NombreEmpleadorDetectado: "Otra Empresa");
+        List<(string Entera, string Breve)> esperadas =
+        [
+            (MotivosRevisionIa.LecturaParcial(int.MaxValue), "[Lectura parcial]"),
+            nombreLeido ? (MotivosRevisionIa.TitularNoCoincide, "[Nombre discrepante]") : (MotivosRevisionIa.TitularNoLeido, "[Nombre no leído]"),
+            (MotivosRevisionIa.EmpleadorNoCoincide, "[Empleador no coincide]"),
+            tipoLeido ? (MotivosRevisionIa.TipoNoCoincide, "[Otro tipo]") : (MotivosRevisionIa.TipoNoLeido, "[Sin tipo]"),
+            (MotivosRevisionIa.FechaIntroducidaNoCoincide, "[Otra fecha]"),
+            (MotivosRevisionIa.SinEvidenciaDeFirma, "[Sin firma]"),
+        ];
+        if (conContraste)
+            esperadas.AddRange([
+                (MotivosRevisionIa.TextoDirigidoAlLector, "[Texto dirigido al lector]"),
+                (MotivosRevisionIa.NoAptoORestriccion, "[No apto o restricción]"),
+                (MotivosRevisionIa.FechaEmisionNoEscrita, "[Fecha no escrita]")]);
+        else
+            esperadas.Add((MotivosRevisionIa.SinContraste, "[Sin contraste]"));
 
-        var alertas = VerificacionIaDocumentoService.ComputarMotivos(DocumentoLeido(), TipoEsperado(), peorCaso, Titular())
-            .Where(MotivosRevisionIa.ContieneAlerta)
-            .ToList();
+        var motivos = VerificacionIaDocumentoService.ComputarMotivos(DocumentoLeido(), TipoEsperado(), peorCaso, Titular());
+        var revision = RevisionPara(motivos);
 
-        alertas.Should().HaveCount(conContraste ? 6 : 4, "control positivo: están todas las que pueden coincidir");
-        string.Join("; ", alertas).Length.Should().BeLessThanOrEqualTo(RevisionIaDocumento.LongitudMaximaMotivo);
+        motivos.Where(MotivosRevisionIa.ContieneAlerta).Should().BeEquivalentTo(
+            esperadas.Select(e => e.Entera), "control positivo: están todas las que pueden coincidir");
+        revision.Motivo.Length.Should().BeLessThanOrEqualTo(RevisionIaDocumento.LongitudMaximaMotivo);
+        esperadas.Should().OnlyContain(e => revision.Motivo.Contains(e.Entera) || revision.Motivo.Contains(e.Breve));
+        revision.TieneAlertaDeterminista.Should().BeTrue();
     }
-
     [Fact]
     public void El_peor_caso_de_la_validacion_oficial_cabe_entero_en_el_motivo()
     {

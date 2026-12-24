@@ -34,11 +34,13 @@ public interface IExtraccionMetadatosDocumentoIaService
 /// <paramref name="PaginasSinLeer"/> son las páginas que ni la IA ni el contraste
 /// vieron (ver <see cref="ExtraccionEstructuradaDto.PaginasSinLeer"/>).
 /// <paramref name="NombreTitularDetectado"/> es el nombre de la persona a la que se refiere el documento, tal como lo
-/// leyó la IA; null si no leyó ninguno. Solo se coteja con el Trabajador (<c>CotejoTitularDocumento</c>): no se
-/// persiste ni entra en el motivo de la revisión.
+/// leyó la IA; null si no leyó ninguno. Solo se coteja con el Trabajador (<c>CotejoTitularDocumento</c>): no se guarda en
+/// la revisión ni en su motivo, pero sí forma parte de la extracción en caché (<c>ExtraccionIaCache</c>), como los demás
+/// campos leídos.
 /// <paramref name="NombreEmpleadorDetectado"/> y <paramref name="IdentificadorEmpleadorDetectado"/> son la razón social y la
 /// identificación fiscal de quien emplea a esa persona según el documento; null si no las dice. Solo se cotejan con la
-/// Empresa del Trabajador (<c>CotejoEmpleadorDocumento</c>), con la misma regla: de ellas solo queda la alerta.
+/// Empresa del Trabajador (<c>CotejoEmpleadorDocumento</c>): en la revisión solo queda la alerta y, como el nombre
+/// anterior, forman parte de la extracción en caché.
 /// </summary>
 public record MetadatosDocumentoExtraidosDto(
     string? TipoDetectado,

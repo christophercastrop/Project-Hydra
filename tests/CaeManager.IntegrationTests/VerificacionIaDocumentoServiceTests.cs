@@ -210,6 +210,39 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         revision.TieneTitularCotejado.Should().BeTrue("la alerta de titular no cambia");
     }
 
+    /// <summary>
+    /// La Empresa del Trabajador también puede ser una subcontrata, y su CIF decide aunque el documento lleve otro nombre: sin
+    /// la subcontrata o sin el CIF de la ficha, cada caso dejaría la alerta.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "REFORMAS SUR SL", null)]
+    [InlineData(false, "Marca Comercial", "B10380186")]
+    public async Task El_empleador_leido_coincide_con_la_subcontrata_o_por_el_cif_de_la_ficha(
+        bool deSubcontrata, string nombre, string? identificador)
+    {
+        var empresa = deSubcontrata
+            ? Empresa.CrearComoSubcontrata("Reformas Sur, S.L.", "B10380186", "Estandar")
+            : new Empresa("Reformas Sur, S.L.", "B10380186");
+        _dbContext.Empresas.Add(empresa);
+        var trabajador = deSubcontrata
+            ? Trabajador.DeSubcontrata(empresa.Id, "Alvaro", "Sanchez Martin", "77189989B")
+            : Trabajador.DeEmpresa(empresa.Id, "Alvaro", "Sanchez Martin", "77189989B");
+        _dbContext.Trabajadores.Add(trabajador);
+        var fechaEmision = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(trabajador.Id, _tipoApto.Id, fechaEmision, VigenciaDocumento.NoCaduca, "archivo.pdf");
+        _dbContext.Documentos.Add(documento);
+        await _dbContext.SaveChangesAsync();
+
+        var extraido = new MetadatosDocumentoExtraidosDto(
+            _tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision),
+            NombreTitularDetectado: trabajador.NombreCompleto,
+            NombreEmpleadorDetectado: nombre, IdentificadorEmpleadorDetectado: identificador);
+        await CrearServicio(new ExtraccionIaFalsa(Result.Exito(extraido))).ProcesarDocumentoAsync(Encargo(documento));
+
+        var revision = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
+        revision.TieneAlertaDeterminista.Should().BeFalse(revision.Motivo);
+    }
+
     /// <summary>Caso C7 del piloto contra la base de datos: sin nombre leído no hay prueba de titular.</summary>
     [Fact]
     public async Task Sin_nombre_leido_la_revision_lleva_la_alerta_de_titular()

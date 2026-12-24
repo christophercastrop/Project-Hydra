@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Documentos;
@@ -26,8 +27,12 @@ public enum ResultadoCotejoEmpleador
 /// lo mismo el número personal de un A1, que no es un identificador fiscal español. Solo sirve para coincidir, cuando la
 /// Empresa del Trabajador es un autónomo con ese DNI o NIE. En ese caso su razón social es un nombre de persona y también
 /// se admite en la forma «APELLIDOS, NOMBRE» (<see cref="CotejoTitularDocumento"/>).
+///
+/// <b>Dos casos aceptados.</b> Si la Empresa es un autónomo y el documento da su mismo nombre con otro DNI, coincide: es la
+/// consecuencia de que un DNI ajeno nunca decida. Si un Trabajador autónomo figura como su propio empleador y su Empresa en
+/// la ficha es otra, no coincide: la comparación es siempre con la Empresa de la ficha.
 /// </summary>
-public static class CotejoEmpleadorDocumento
+public static partial class CotejoEmpleadorDocumento
 {
     /// <param name="razonSocial">La de la Empresa del Trabajador; vacía si no la hay, y entonces ningún empleador leído coincide.</param>
     public static ResultadoCotejoEmpleador Cotejar(
@@ -52,8 +57,27 @@ public static class CotejoEmpleadorDocumento
             : ResultadoCotejoEmpleador.NoCoincide;
     }
 
+    /// <summary>
+    /// El identificador del texto leído, sin su rótulo («CIF: …», «N.I.F. …»). <c>null</c> si no es exactamente uno: con dos
+    /// distintos, o con cualquier otra cosa que no se entienda, el identificador no decide.
+    /// </summary>
+    private static ClaveIdentificador? Clave(string? texto)
+    {
+        var claves = RegexRotulo().Replace((texto ?? string.Empty).ToUpperInvariant(), "|")
+            .Split(['|', ':', '/', ',', ';', '(', ')', '\n'])
+            .Where(parte => parte.Any(char.IsLetterOrDigit))
+            .Select(ClaveSinRotulo)
+            .Distinct()
+            .ToList();
+        return claves is [var unica] ? unica : null;
+    }
+
+    // Un rótulo puede ir pegado al identificador («NIFB…»), pero no ser el principio de otra palabra.
+    [GeneratedRegex(@"(?<![\p{L}\d])(?:C[\s.]*I[\s.]*F|N[\s.]*I[\s.]*[FE]|D[\s.]*N[\s.]*I|IVA|VAT|N[\s.]*[º°]|(?:C[OÓ]DIGO|N[UÚ]MERO)\s+DE\s+IDENTIFICACI[OÓ]N\s+FISCAL)(?!\p{L}{2})[\s.]*")]
+    private static partial Regex RegexRotulo();
+
     /// <summary>El número de IVA intracomunitario español es el NIF con «ES» delante.</summary>
-    private static ClaveIdentificador? Clave(string? identificador)
+    private static ClaveIdentificador? ClaveSinRotulo(string identificador)
     {
         var limpio = ValidadorIdentificacion.Normalizar(identificador);
         return ClaveIdentificador.DesdeDocumentoEspanol(
