@@ -26,18 +26,59 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 public partial class ContratosAccesoBajoRuntimeTests
 {
     private (ObtenerRiesgosContratoQueryHandler Consulta, GestionarRiesgoContratoCommandHandler Cambios)
-        OperacionesDeRiesgo(CaeManagerDbContext db)
+        OperacionesDeRiesgo(CaeManagerDbContext db, Guid? gestorCae = null)
     {
+        var actor = gestorCae ?? _administrador;
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
-        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        var usuario = new CurrentUserServiceFalso(
+            actor, gestorCae is null ? Roles.Administrador : Roles.GestorCae, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
         var permiso = new AutorizacionInbound(usuario);
-        var auditoria = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_administrador));
+        var auditoria = new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(actor));
         var cartera = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
         var consulta = new ObtenerRiesgosContratoQueryHandler(db, db, tenant, usuario, auditoria, cartera, cartera, permiso, new LineaRiesgos());
         var cambios = new GestionarRiesgoContratoCommandHandler(new ContratoAccesoRepository(db),
             new RiesgosContrato(db), db, db, tenant, usuario, auditoria, cartera, cartera, permiso,
             new TransaccionDeComando(db), db, new BandejaSalidaEventos(db, TimeProvider.System), TimeProvider.System);
         return (consulta, cambios);
+    }
+
+    [Fact]
+    public async Task Riesgo_del_contrato_sigue_la_cartera_del_Gestor_CAE_en_las_tres_operaciones()
+    {
+        var catalogo = RiesgoCatalogo.Nuevo("rx9", "Riesgo de cartera");
+        await using (var carga = Contexto(_propietario.Id))
+        {
+            carga.CatalogoRiesgos.Add(catalogo);
+            await carga.SaveChangesAsync();
+        }
+
+        await using var db = Contexto(_propietario.Id, _administrador);
+        var (consulta, cambios) = OperacionesDeRiesgo(db);
+        var version = (await consulta.Handle(new(_contratoVigente), default))!.VersionContrato;
+        GestionarRiesgoContratoCommand Pedir(CambioRiesgoContrato cambio) => new(_contratoVigente, version, cambio);
+        (await cambios.Handle(Pedir(new CambioRiesgoContrato.Proponer(catalogo.Id)), default)).EsExitoso
+            .Should().BeTrue("control: quien tiene el contrato a su alcance sí lo propone");
+        var pendiente = (await consulta.Handle(new(_contratoVigente), default))!.Riesgos.Single();
+
+        var gestor = Guid.NewGuid();
+        await using (var deGestor = Contexto(_propietario.Id, gestor))
+        {
+            var (_, sinCartera) = OperacionesDeRiesgo(deGestor, gestor);
+            CambioRiesgoContrato[] operaciones =
+            [
+                new CambioRiesgoContrato.Proponer(catalogo.Id, "Otro"),
+                new CambioRiesgoContrato.Reutilizar(_contratoVigente, version, pendiente.Id, pendiente.Version),
+                new CambioRiesgoContrato.Decidir(pendiente.Id, pendiente.Version, Validar: true),
+                new CambioRiesgoContrato.Decidir(pendiente.Id, pendiente.Version, Validar: false),
+            ];
+            foreach (var operacion in operaciones)
+                (await sinCartera.Handle(Pedir(operacion), default)).Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado", $"{operacion}");
+        }
+
+        var despues = (await consulta.Handle(new(_contratoVigente), default))!.Riesgos.Should().ContainSingle().Subject;
+        (despues.Id, despues.Version, despues.Validado, despues.Descartado).Should().Be((pendiente.Id, pendiente.Version, false, false));
+        (await db.EventosBandejaSalida.AnyAsync(e => e.AgregadoId == _contratoVigente && e.Tipo == RecalcularCumplimientoInbound.TipoEstable))
+            .Should().BeFalse("sin decisión no se publica el recálculo");
     }
 
     [Theory]
