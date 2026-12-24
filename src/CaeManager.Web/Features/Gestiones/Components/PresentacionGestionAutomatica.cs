@@ -17,6 +17,16 @@ public static class PresentacionGestionAutomatica
         _ => "AutoEstadoSustituida"
     };
 
+    /// <summary>El tono de estas pantallas, en los tonos de la insignia del design system.</summary>
+    public static CaeManager.Web.Components.DesignSystem.TonoBadge TonoInsignia(string tono) => tono switch
+    {
+        "aviso" => CaeManager.Web.Components.DesignSystem.TonoBadge.Advertencia,
+        "info" => CaeManager.Web.Components.DesignSystem.TonoBadge.Info,
+        "exito" => CaeManager.Web.Components.DesignSystem.TonoBadge.Exito,
+        "peligro" => CaeManager.Web.Components.DesignSystem.TonoBadge.Peligro,
+        _ => CaeManager.Web.Components.DesignSystem.TonoBadge.Neutro
+    };
+
     public static string TonoEstado(EstadoGestionAutomatica e) => e switch
     {
         EstadoGestionAutomatica.EnCurso => "aviso",
