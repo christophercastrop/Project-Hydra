@@ -205,6 +205,71 @@ public class CierreEventosTerminadosBajoRlsTests
             "la reapertura queda auditada a nombre de la persona que la hizo");
     }
 
+    /// <summary>
+    /// Alguien edita un evento mientras el proceso lo cierra: ese evento y sus participantes esperan juntos al pase siguiente,
+    /// y los demás eventos de su Tenant propietario se cierran en este. El que choca es el primero que se intenta.
+    /// </summary>
+    [Fact]
+    public async Task Un_evento_que_cambia_mientras_se_cierra_no_deja_sin_cerrar_los_demas_de_su_Tenant()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var tenant = new Tenant("Tenant propietario con una edición simultánea");
+        Proyecto queChoca, otro;
+        ProyectoTecnico participanteDelQueChoca, participanteDelOtro;
+        ConflictoDeVersionAlGuardar<Proyecto>? conflicto = null;
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
+            datosDePruebaActivos: false,
+            serviciosAdicionales: s => s.ConfigureDbContext<CaeManagerDbContext>(o => o.AddInterceptors(conflicto!)));
+
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()))
+        {
+            propietarioBd.Tenants.Add(tenant);
+            await propietarioBd.SaveChangesAsync();
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                var (club, estadio) = await SembrarClienteYCentroAsync(propietarioBd, "Club Deportivo Springfield", "G10380186");
+                queChoca = Proyecto.Crear(club, estadio, "Jornada 1", hoy.AddDays(-9), hoy.AddDays(-8), null, TipoProyecto.Evento);
+                otro = Proyecto.Crear(club, estadio, "Jornada 2", hoy.AddDays(-4), hoy.AddDays(-2), null, TipoProyecto.Evento);
+                propietarioBd.Proyectos.AddRange(queChoca, otro);
+                var ana = Trabajador.DeEmpresa(club, "Ana", "Vidal Ruiz", "45678912S");
+                propietarioBd.Trabajadores.Add(ana);
+                await propietarioBd.SaveChangesAsync();
+                participanteDelQueChoca = new ProyectoTecnico(queChoca.Id, ana.Id, hoy.AddDays(-9));
+                participanteDelOtro = new ProyectoTecnico(otro.Id, ana.Id, hoy.AddDays(-4));
+                propietarioBd.ProyectosTecnicos.AddRange(participanteDelQueChoca, participanteDelOtro);
+                await propietarioBd.SaveChangesAsync();
+            }
+        }
+
+        conflicto = new ConflictoDeVersionAlGuardar<Proyecto>(
+            () => CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()), queChoca.Id);
+        var job = new CierreEventosTerminadosHostedService(
+            arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
+            new LiderSiempre(),
+            NullLogger<CierreEventosTerminadosHostedService>.Instance);
+
+        async Task<(DateOnly? Cierre, DateOnly? Baja)> Leer(Proyecto evento, ProyectoTecnico participante)
+        {
+            await using var verificacion = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+            var cierre = await verificacion.Proyectos.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == evento.Id);
+            var baja = await verificacion.ProyectosTecnicos.IgnoreQueryFilters().AsNoTracking().SingleAsync(t => t.Id == participante.Id);
+            return (cierre.FechaCierreReal, baja.FechaBaja);
+        }
+
+        await job.ProcesarAsync(CancellationToken.None);
+
+        conflicto.Provocado.Should().BeTrue("precondición: el guardado chocó con la edición simultánea");
+        (await Leer(queChoca, participanteDelQueChoca)).Should().Be(((DateOnly?)null, (DateOnly?)null),
+            "el evento que chocó y su participante quedan como estaban, los dos");
+        (await Leer(otro, participanteDelOtro)).Should().Be(((DateOnly?)hoy.AddDays(-2), (DateOnly?)hoy.AddDays(-2)),
+            "el choque de otro evento no lo deja abierto");
+
+        await job.ProcesarAsync(CancellationToken.None);
+
+        (await Leer(queChoca, participanteDelQueChoca)).Should().Be(((DateOnly?)hoy.AddDays(-8), (DateOnly?)hoy.AddDays(-8)),
+            "el pase siguiente lo cierra con sus participantes");
+    }
+
     private static async Task<(Guid Cliente, Guid Centro)> SembrarClienteYCentroAsync(
         CaeManagerDbContext propietarioBd, string nombre, string cif)
     {

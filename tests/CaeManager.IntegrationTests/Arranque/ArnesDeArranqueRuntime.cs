@@ -53,16 +53,29 @@ internal sealed class ArnesDeArranqueRuntime : IAsyncDisposable
     /// Migra como propietario —las migraciones necesitan DDL que el rol
     /// restringido no tiene, igual que en producción— y devuelve el contenedor ya
     /// apuntando a la identidad de tráfico.
+    ///
+    /// <para>
+    /// La base llega ya migrada, como clon de la plantilla, y ese <c>MigrateAsync</c> no aplica nada: lo que miden los tests que
+    /// usan este arnés empieza después de migrar, y la plantilla se migra igual que aquí, como propietario. El arranque que
+    /// también migra lo prueban <c>IdentidadDeBootstrapTests</c>, <c>ConexionRuntimeRealTests</c> y <c>Migraciones/</c>, con su
+    /// propia base sin crear.
+    /// </para>
     /// </summary>
+    /// <param name="baseSinMigrar">
+    /// <c>true</c> si lo que se prueba es el propio migrador: la base no existe y las migraciones se aplican aquí de verdad.
+    /// </param>
     internal static async Task<ArnesDeArranqueRuntime> CrearAsync(
         bool datosDePruebaActivos,
         bool segundoTenantActivo = false,
         ITenantActual? tenantActualPersonalizado = null,
         IActorAuditoria? actorAuditoriaPersonalizado = null,
         ICurrentUserService? currentUserServicePersonalizado = null,
-        Action<IServiceCollection>? serviciosAdicionales = null)
+        Action<IServiceCollection>? serviciosAdicionales = null,
+        bool baseSinMigrar = false)
     {
-        var cadenaPropietario = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+        var cadenaPropietario = baseSinMigrar
+            ? BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia()
+            : BaseDatosPostgresDePruebas.CadenaConexionDeClon();
 
         {
             var construccion = new DbContextOptionsBuilder<CaeManagerDbContext>()

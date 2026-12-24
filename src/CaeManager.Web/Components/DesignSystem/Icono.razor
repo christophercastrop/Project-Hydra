@@ -123,6 +123,13 @@
             <line x1="12" y1="17" x2="12.01" y2="17" />
         </g>,
 
+        // Reloj de arena: vencido, pero dentro del margen que se concede. Distinto de "advertencia" (por vencer).
+        "tolerancia" => @<g>
+            <path d="M6.5 3h11M6.5 21h11" />
+            <path d="M8 3v3.2a4 4 0 0 0 1.6 3.2L12 12l2.4-2.6A4 4 0 0 0 16 6.2V3" />
+            <path d="M8 21v-3.2a4 4 0 0 1 1.6-3.2L12 12l2.4 2.6A4 4 0 0 1 16 17.8V21" />
+        </g>,
+
         "reloj" => @<g>
             <circle cx="12" cy="12" r="9" />
             <polyline points="12 7 12 12 15 14" />

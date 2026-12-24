@@ -12,14 +12,18 @@ namespace CaeManager.Web.Features.AltaAutonoma.Registro;
 /// los hace <see cref="ServicioRegistroAlta"/> aquí, fuera de la petición. Mismo diseño que
 /// <see cref="RecuperacionContrasena"/>: cola acotada, sin esperar si está llena, y tres envíos por correo y hora
 /// (§ 4.1 del plan) con <see cref="LimiteSolicitudesPorCuenta"/>: cupo propio por correo, sin colisiones prácticas,
-/// y un estado acotado.
+/// y un estado acotado. Igual que allí, un envío que falla devuelve su plaza y, al parar, se atiende lo ya encolado.
 /// </summary>
 public sealed class ColaRegistroAlta(
     IServiceScopeFactory scopes, TimeProvider reloj, ILogger<ColaRegistroAlta> logger) : BackgroundService
 {
     private static readonly TimeSpan IntervaloAvisoColaLlena = TimeSpan.FromMinutes(1);
 
-    private sealed record Solicitud(DatosRegistroAlta Datos, string CorreoNormalizado, Uri BasePublica);
+    private sealed record Solicitud(DatosRegistroAlta Datos, string CorreoNormalizado, Uri BasePublica)
+    {
+        /// <summary>Ventana de cupo que gastó; se escribe y se lee bajo el cerrojo.</summary>
+        public long InicioVentanaTicks { get; set; }
+    }
 
     private readonly LimiteSolicitudesPorCuenta _limite = new(reloj);
     private readonly Channel<Solicitud> _cola = Channel.CreateBounded<Solicitud>(new BoundedChannelOptions(256)
@@ -30,9 +34,14 @@ public sealed class ColaRegistroAlta(
     private readonly object _cerrojo = new();
     private DateTimeOffset _ultimoAvisoColaLlena = DateTimeOffset.MinValue;
     private int _descartadasDesdeElAviso;
+    private volatile bool _interrumpido;
+    private volatile bool _parando;
 
     /// <summary>Tiempo máximo de cada registro: un SMTP colgado no bloquea la cola.</summary>
     public TimeSpan TiempoMaximoPorRegistro { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Al parar la aplicación, lo que se espera a que salga lo ya encolado.</summary>
+    public TimeSpan PlazoAlParar { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Solo para pruebas: sustituye el tratamiento real de cada registro.</summary>
     public Func<DatosRegistroAlta, Uri, CancellationToken, Task>? ProcesadorDePrueba { get; init; }
@@ -46,14 +55,40 @@ public sealed class ColaRegistroAlta(
         lock (_cerrojo)
         {
             if (!_limite.HayCupo(correoNormalizado)) return;
-            if (!_cola.Writer.TryWrite(new Solicitud(datos, correoNormalizado, basePublica)))
+            var solicitud = new Solicitud(datos, correoNormalizado, basePublica);
+            if (!_cola.Writer.TryWrite(solicitud))
             {
-                AvisarColaLlena();
+                if (_parando) logger.LogWarning("Se descartó un registro del alta autónoma: la aplicación se está parando.");
+                else AvisarColaLlena();
                 return;
             }
 
-            _limite.Consumir(correoNormalizado);
+            solicitud.InicioVentanaTicks = _limite.Consumir(correoNormalizado);
         }
+    }
+
+    private void DevolverCupo(Solicitud solicitud)
+    {
+        lock (_cerrojo)
+            _limite.Devolver(solicitud.CorreoNormalizado, solicitud.InicioVentanaTicks);
+    }
+
+    /// <summary>
+    /// Deja de admitir registros y atiende los ya encolados durante <see cref="PlazoAlParar"/>. Lo que no quepa en el plazo
+    /// se cuenta en el registro de la aplicación.
+    /// </summary>
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _parando = true;
+        _cola.Writer.TryComplete();
+        if (ExecuteTask is { } procesamiento)
+            await Task.WhenAny(procesamiento, Task.Delay(PlazoAlParar, cancellationToken));
+
+        await base.StopAsync(cancellationToken);
+
+        var sinAtender = _cola.Reader.Count + (_interrumpido ? 1 : 0);
+        if (sinAtender > 0)
+            logger.LogWarning("La aplicación se paró con {SinAtender} registros del alta autónoma sin terminar.", sinAtender);
     }
 
     private void AvisarColaLlena()
@@ -79,27 +114,33 @@ public sealed class ColaRegistroAlta(
             {
                 using var limiteDeTiempo = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 limiteDeTiempo.CancelAfter(TiempoMaximoPorRegistro);
-                await (ProcesadorDePrueba ?? ProcesarAsync)(solicitud.Datos, solicitud.BasePublica, limiteDeTiempo.Token);
+                if (ProcesadorDePrueba is { } prueba)
+                    await prueba(solicitud.Datos, solicitud.BasePublica, limiteDeTiempo.Token);
+                else if (!await ProcesarAsync(solicitud.Datos, solicitud.BasePublica, limiteDeTiempo.Token))
+                    DevolverCupo(solicitud);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
+                _interrumpido = true;
                 return;
             }
             catch (OperationCanceledException)
             {
+                DevolverCupo(solicitud);
                 logger.LogWarning("Se agotó el tiempo máximo para procesar un registro del alta autónoma; se pasa al siguiente.");
             }
             catch (Exception ex)
             {
+                DevolverCupo(solicitud);
                 logger.LogError("No se pudo procesar un registro del alta autónoma. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
 
-    private async Task ProcesarAsync(DatosRegistroAlta datos, Uri basePublica, CancellationToken cancellationToken)
+    private async Task<bool> ProcesarAsync(DatosRegistroAlta datos, Uri basePublica, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<ServicioRegistroAlta>().IniciarAsync(datos, basePublica, cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<ServicioRegistroAlta>().IniciarAsync(datos, basePublica, cancellationToken);
     }
 }
 

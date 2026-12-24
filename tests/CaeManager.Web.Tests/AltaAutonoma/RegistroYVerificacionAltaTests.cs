@@ -200,6 +200,72 @@ public class RegistroYVerificacionAltaTests : BunitContext
             .And.Contain(nameof(TimeoutException)).And.Contain(nameof(La_cola_continua_tras_un_fallo_y_registra_los_tipos_y_la_pila));
     }
 
+    [Fact]
+    public async Task Un_registro_cuyo_envio_falla_devuelve_su_plaza_y_la_suma_de_intentos_sigue_acotada()
+    {
+        const string correo = "ana@empresa.test";
+        const int maximo = CaeManager.Web.Services.LimiteSolicitudesPorCuenta.MaximoPorVentana
+            + CaeManager.Web.Services.LimiteSolicitudesPorCuenta.MaximoDevolucionesPorVentana;
+        var intentos = 0;
+        using var servicios = new ServiceCollection().BuildServiceProvider();
+        using var cola = new ColaRegistroAlta(
+            servicios.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger<ColaRegistroAlta>.Instance)
+        {
+            ProcesadorDePrueba = (_, _, _) =>
+            {
+                Interlocked.Increment(ref intentos);
+                throw new IOException("El correo no está disponible.");
+            },
+        };
+
+        await cola.StartAsync(CancellationToken.None);
+        try
+        {
+            var limite = DateTime.UtcNow.AddSeconds(10);
+            while (Volatile.Read(ref intentos) < maximo && DateTime.UtcNow < limite)
+            {
+                cola.Encolar(Datos(correo), SolicitudAlta.NormalizarCorreo(correo), Base);
+                await Task.Delay(10);
+            }
+
+            for (var i = 0; i < 10; i++)
+            {
+                cola.Encolar(Datos(correo), SolicitudAlta.NormalizarCorreo(correo), Base);
+                await Task.Delay(20);
+            }
+        }
+        finally
+        {
+            await cola.StopAsync(CancellationToken.None);
+        }
+
+        intentos.Should().Be(maximo, "tres plazas y tres devoluciones por correo y hora, por mucho que falle el envío");
+    }
+
+    [Fact]
+    public async Task Al_parar_se_atienden_los_registros_que_ya_estaban_encolados()
+    {
+        var procesados = new ConcurrentQueue<string>();
+        using var servicios = new ServiceCollection().BuildServiceProvider();
+        using var cola = new ColaRegistroAlta(
+            servicios.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger<ColaRegistroAlta>.Instance)
+        {
+            PlazoAlParar = TimeSpan.FromSeconds(20),
+            ProcesadorDePrueba = async (datos, _, ct) =>
+            {
+                await Task.Delay(20, ct);
+                procesados.Enqueue(datos.Correo);
+            },
+        };
+        for (var i = 0; i < 5; i++)
+            cola.Encolar(Datos($"cuenta{i}@empresa.test"), SolicitudAlta.NormalizarCorreo($"cuenta{i}@empresa.test"), Base);
+
+        await cola.StartAsync(CancellationToken.None);
+        await cola.StopAsync(CancellationToken.None);
+
+        procesados.Should().HaveCount(5, "quien se registró ya vio la respuesta");
+    }
+
     private static DatosRegistroAlta Datos(string correo) => new(correo, "AQAAAAIAAYagAAAAEHashDePrueba", "203.0.113.9", "Navegador de prueba");
 
     internal sealed class AccesoQueCuenta : IAccesoSolicitudesAlta
