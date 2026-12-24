@@ -58,7 +58,7 @@
     <value>Documentos de tus contratos de acceso</value>
   </data>
   <data name="AvVence" xml:space="preserve">
-    <value>Vence pronto</value>
+    <value>Por vencer</value>
   </data>
   <data name="AvVenceEl" xml:space="preserve">
     <value>Vence el {0}</value>

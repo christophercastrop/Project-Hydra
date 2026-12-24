@@ -58,7 +58,7 @@
     <value>Documents dels teus contractes d’accés</value>
   </data>
   <data name="AvVence" xml:space="preserve">
-    <value>Venç aviat</value>
+    <value>Per vèncer</value>
   </data>
   <data name="AvVenceEl" xml:space="preserve">
     <value>Venç el {0}</value>
