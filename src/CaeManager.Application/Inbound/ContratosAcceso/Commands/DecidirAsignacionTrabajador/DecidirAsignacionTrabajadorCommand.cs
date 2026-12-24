@@ -170,7 +170,7 @@ public class DecidirAsignacionTrabajadorCommandHandler(
             async Task<Error?> ComprobarCarteraAsync()
             {
                 invalidadorAlcance.Invalidar();
-                var equipo = new EquipoBloqueado(bloqueados);
+                var equipo = new EquipoBloqueado(actor.ActorRealUsuarioId, bloqueados);
                 if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct, equipo))
                     return null;
                 if (!equipo.HayIncorporaciones)

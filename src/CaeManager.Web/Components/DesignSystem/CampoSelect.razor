@@ -4,6 +4,7 @@
         <label for="@_id">@Etiqueta</label>
     }
     <select id="@_id" class="campo-select @(TieneError ? "campo-input-error" : null)" value="@Valor" disabled="@Deshabilitado" @onchange="ManejarCambioAsync"
+            aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)"
             aria-invalid="@(TieneError ? "true" : null)" aria-describedby="@(TieneError ? IdMensajeError : null)">
         @ChildContent
     </select>
@@ -17,6 +18,9 @@
     private readonly string _id = $"campo-select-{Guid.NewGuid():N}";
 
     [Parameter] public string? Etiqueta { get; set; }
+
+    /// <summary>Nombre accesible cuando no hay etiqueta visible.</summary>
+    [Parameter] public string? EtiquetaAccesible { get; set; }
     [Parameter] public string Valor { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }

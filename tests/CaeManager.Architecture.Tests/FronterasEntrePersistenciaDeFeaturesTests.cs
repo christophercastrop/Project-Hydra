@@ -506,15 +506,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerCatalogoKpisQueryHandler", "IProyectosQueryContext"),
         ("Dashboard.ObtenerCatalogoKpisQueryHandler", "ITrabajadoresQueryContext"),
         ("Dashboard.ObtenerCatalogoKpisQueryHandler", "IVisitasQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IAsignacionesQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ICentrosQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IClientesQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IConfiguracionQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IDocumentosQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IEmpresasQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ISubcontratasQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ITiposDocumentoQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ITrabajadoresQueryContext"),
         // Cuadro de dirección (incremento 2): recuentos del mes por Tenant beneficiario.
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "ICentrosQueryContext"),
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "IComunicacionesQueryContext"),
@@ -563,6 +554,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IDocumentosQueryContext"),
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Dashboard.ObtenerPreferenciaDashboardQueryHandler", "IPreferenciaDashboardUsuarioRepository"),
+        // Próximo vencimiento del cierre de Inicio: las tres lecturas que ya hacía el desglose para ese mismo dato.
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "IDocumentosQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITrabajadoresQueryContext"),
         ("Dashboard.ObtenerPulsoEquipoQueryHandler", "IDocumentosQueryContext"),
         // Dividir PDF lee el catálogo de la Empresa gestionada para reconocer tipo y titular; no escribe en esas features.
         ("HerramientasPdf.ObtenerCatalogoDivisionPdfQueryHandler", "IEmpresasQueryContext"),

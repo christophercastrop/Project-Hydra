@@ -214,7 +214,7 @@ public class EnviarReclamacionEmpresaCommandHandler(
         // Con pendientes y sin nada que venza, la sección de vencimientos sobra; sin pendientes sale como siempre (aunque esté vacía).
         if (lista.Count > 0 || pendientes is not { Count: > 0 })
         {
-            builder.Append("<p>Los siguientes documentos de coordinación de actividades empresariales están próximos a vencer o ya han vencido. Por favor, gestiona su renovación lo antes posible:</p>");
+            builder.Append("<p>Los siguientes documentos de coordinación de actividades empresariales están por vencer o ya han vencido. Por favor, gestiona su renovación lo antes posible:</p>");
             builder.Append("<table style=\"border-collapse:collapse;width:100%\"><thead><tr>")
                 .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">Documento</th>")
                 .Append("<th style=\"text-align:left;border-bottom:1px solid #ccc;padding:4px\">Vencimiento</th>")

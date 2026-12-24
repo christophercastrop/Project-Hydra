@@ -37,11 +37,15 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// renovado no caduca; sin ella y sin fecha, queda
 /// <see cref="VigenciaDocumento.SinConfirmar"/> (ver
 /// <see cref="CalculadoraEstadoDocumento.ResolverVigencia"/>).
+///
+/// <paramref name="VencimientoRevisado"/>: quien corrige ha visto el campo del vencimiento, así que vacío significa que el
+/// documento no trae fecha propia. Sin él, y sin archivo nuevo, se mantiene la propia que constaba
+/// (<see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>).
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record RenovarDocumentoCommand(
     Guid Id, DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? ArchivoUrl, string? Comentarios,
-    Guid Version = default, bool NoCaduca = false) : ICommand<Guid>
+    Guid Version = default, bool NoCaduca = false, bool VencimientoRevisado = false) : ICommand<Guid>
 {
     /// <summary>
     /// El Id con el que nace el Documento nuevo al renovar con un archivo distinto; sin archivo distinto no nace ninguno
@@ -125,16 +129,27 @@ public class RenovarDocumentoCommandHandler(
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
 
+        // Al corregir el mismo archivo sin escribir otra fecha se mantiene la propia del documento, si llega antes que la
+        // calculada, salvo que quien corrige haya vaciado el campo a la vista; un archivo nuevo trae la suya.
+        var propia = !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico
+            ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses)
+            : null;
+        var retiraLaPropia = request.VencimientoRevisado && request.FechaVencimientoManual is null && propia is not null;
+        var fechaVencimiento = request.FechaVencimientoManual ?? (retiraLaPropia ? null : propia);
+
         // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
         // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
         var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
-            && request.Comentarios != documento.Comentarios && !request.NoCaduca
+            && request.Comentarios != documento.Comentarios && !request.NoCaduca && !retiraLaPropia
             && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
         var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
                 tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
-                request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
+                request.FechaEmision, fechaVencimiento, request.NoCaduca);
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo<Guid>(fechasIncoherentes);
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: un archivo nuevo entra como Documento, así que se valida por la firma de su
         // contenido real (no basta el nombre) antes de sustituir al vigente. Si no hay archivo nuevo no hay nada que validar.

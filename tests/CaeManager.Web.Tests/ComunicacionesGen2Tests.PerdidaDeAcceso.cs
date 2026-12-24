@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.AlertasCriticas;
 using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 using CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
@@ -308,6 +309,27 @@ public partial class ComunicacionesGen2Tests
         DebeEstarCerradaSinContenido(cut);
         TextoRescatado(cut, "nota").Should().BeNull("la nota se guardó: no está a medias");
     }
+
+    [Fact]
+    public async Task Si_no_se_sabe_si_la_nota_se_guardo_se_dice_y_el_texto_sigue_en_el_editor()
+    {
+        var (escenario, _, _) = HiloAbierto();
+        var hilo = escenario.Interceptar;
+        escenario.Interceptar = p => p is CrearNotaInternaConversacionCommand
+            ? Task.FromException<object?>(new ConfirmacionDeComandoInciertaException(new TimeoutException()))
+            : hilo(p);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, AsuntoPerdido);
+
+        await AccionarAsync(cut, "nota");
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().StartWith("No sabemos si la nota interna se ha guardado.");
+        ((string)CampoDe(cut.FindComponent<ComposerNotaInterna>().Instance, "_texto")!).Should().Be("Nota a medias");
+    }
+
+    private static object? CampoDe(object instancia, string nombre) =>
+        instancia.GetType().GetField(nombre, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(instancia);
 
     [Fact]
     public async Task Un_enlace_a_una_conversacion_que_nunca_se_llego_a_ver_no_dice_que_se_ha_perdido()

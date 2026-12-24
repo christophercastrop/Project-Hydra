@@ -43,7 +43,7 @@ public class GestorCaeCarteraMultiTenantTests(WebAppFixtureGestorCaeCarteraMulti
     private const string BadgeRechazada = "Rechazada por plataforma";
     private const string BadgePendienteDeEnvio = "Pendiente de envío";
     private const string BadgeVencidaEnPlataforma = "Vencida en plataforma";
-    private const string BadgeProximo = "Próximo";
+    private const string BadgeProximo = "Por vencer";
 
     /// <summary>
     /// Primera espera de cada test: puede caer sobre la fixture recién arrancada
