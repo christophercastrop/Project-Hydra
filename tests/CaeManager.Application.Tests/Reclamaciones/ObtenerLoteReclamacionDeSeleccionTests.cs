@@ -155,7 +155,7 @@ public class ObtenerLoteReclamacionDeSeleccionTests
         var pendientes = PendientesDeReclamacionPruebas.Crear(_documentos, _tipos, _trabajadores, _asignaciones, _centros, _empresas, alcance);
         var vacia = new SeleccionDeReclamacion(origen, []);
 
-        (await mediador.Send(new ObtenerLoteReclamacionQuery(IncluirPendientesSinFecha: true, Seleccion: vacia))).Should().BeEmpty();
+        (await mediador.Send(new ObtenerLoteReclamacionQuery(IncluirPendientesSinFecha: true) { Seleccion = vacia })).Should().BeEmpty();
         (await mediador.Send(new ObtenerLoteReclamacionEmpresaQuery(IncluirPendientesSinFecha: true, EmpresaIds: []))).Should().BeEmpty();
         (await pendientes.ListarDeSeleccionParaClientesAsync(vacia, null, CancellationToken.None)).Should().BeEmpty();
         (await pendientes.ListarDeSeleccionParaEmpresasAsync([], null, CancellationToken.None)).Should().BeEmpty();
@@ -184,7 +184,7 @@ public class ObtenerLoteReclamacionDeSeleccionTests
         var delCertificado = Contacto("Dueña del certificado", _certificado.Id, _formacion.Id);
         var deLaAltura = Contacto("Dueño de la altura", _altura.Id);
 
-        var soloAna = await Mediador(new AlcanceDatosServiceFalso()).Send(new ObtenerLoteReclamacionQuery(Seleccion: new(OrigenSeleccionReclamacion.Trabajadores, [_ana.Id])));
+        var soloAna = await Mediador(new AlcanceDatosServiceFalso()).Send(new ObtenerLoteReclamacionQuery { Seleccion = new(OrigenSeleccionReclamacion.Trabajadores, [_ana.Id]) });
         var lotes = await LotesAsync(OrigenSeleccionReclamacion.Trabajadores, [_ana.Id, _sara.Id]);
 
         soloAna.Single(l => l.ClienteId == _clienteNorte.Id).Destinatarios!.Select(d => d.ContactoId).Should().Contain(deLaAltura.Id, "control: la agenda sí asigna la altura");
@@ -292,7 +292,7 @@ public class ObtenerLoteReclamacionDeSeleccionTests
         var validador = new ObtenerLoteReclamacionQueryValidator();
         var id = Guid.NewGuid();
         var conSeleccion = new ObtenerLoteReclamacionQuery(
-            TipoDocumentoIds: [id], IncluirPendientesSinFecha: true, Seleccion: new(OrigenSeleccionReclamacion.Trabajadores, [id]));
+            TipoDocumentoIds: [id], IncluirPendientesSinFecha: true) { Seleccion = new(OrigenSeleccionReclamacion.Trabajadores, [id]) };
 
         validador.Validate(conSeleccion).IsValid.Should().BeTrue();
         validador.Validate(conSeleccion with { CentroId = id }).IsValid.Should().BeFalse();
