@@ -1503,7 +1503,7 @@ public class AccesoCuentaEscenaTests : BunitContext
     }
 
     /// <summary>
-    /// «No he sido yo» quita la contraseña y revoca las sesiones, no solo rota el sello; después salen
+    /// «No he sido yo» invalida la contraseña y revoca las sesiones, no solo rota el sello; después salen
     /// la señal de incidente, el enlace de contraseña nueva y el aviso al Administrador.
     /// </summary>
     [Fact]
@@ -1528,7 +1528,60 @@ public class AccesoCuentaEscenaTests : BunitContext
     }
 
     /// <summary>
-    /// La contraseña ya no está y el enlace ya no sirve cuando falla la revocación: la señal de seguridad,
+    /// La contraseña anterior deja de valer, pero la cuenta sigue activada: conserva un hash, que es lo que
+    /// la distingue de una pendiente de activación. El enlace del correo crea la contraseña nueva.
+    /// </summary>
+    [Fact]
+    public async Task No_he_sido_yo_invalida_la_contrasena_conserva_la_cuenta_activada_y_el_enlace_crea_la_nueva()
+    {
+        var escena = new EscenaNoHeSidoYo(this);
+        var hashAnterior = _almacen.HashContrasena;
+        (await _usuarios.CheckPasswordAsync(escena.Usuario, "Abcdefghijk1")).Should().BeTrue("control: la contraseña valía antes");
+
+        (await escena.ConfirmarAsync()).Should().Be(ResultadoNoHeSidoYo.Protegida);
+
+        escena.Usuario.PasswordHash.Should().NotBeNullOrEmpty("sin hash figuraría como pendiente de activación");
+        _almacen.HashContrasena.Should().Be(escena.Usuario.PasswordHash, "el hash nuevo queda guardado").And.NotBe(hashAnterior);
+        escena.Usuario.SecurityStamp.Should().NotBe("sello-inicial", "el sello rota con la contraseña");
+        (await _usuarios.CheckPasswordAsync(escena.Usuario, "Abcdefghijk1")).Should().BeFalse();
+
+        var restablecida = await _usuarios.ResetPasswordAsync(escena.Usuario, escena.TokenDelEnlaceDelCorreo(), "Lmnopqrstuv2");
+
+        restablecida.Succeeded.Should().BeTrue("el enlace del correo sigue sirviendo");
+        (await _usuarios.CheckPasswordAsync(escena.Usuario, "Lmnopqrstuv2")).Should().BeTrue();
+    }
+
+    /// <summary>Si la contraseña no se puede sustituir, no se sigue: ni sesiones, ni señal, ni correos.</summary>
+    [Fact]
+    public async Task No_he_sido_yo_si_no_se_guarda_la_contrasena_sustituida_no_sigue()
+    {
+        var escena = new EscenaNoHeSidoYo(this);
+        var hashAnterior = _almacen.HashContrasena;
+        _almacen.ResultadoUpdate = IdentityResult.Failed(new IdentityError { Description = "fallo simulado al guardar" });
+
+        (await escena.ConfirmarAsync()).Should().Be(ResultadoNoHeSidoYo.EnlaceNoValido);
+
+        _almacen.HashContrasena.Should().Be(hashAnterior);
+        _sesiones.CerradasTodas.Should().BeEmpty();
+        escena.Senales.NoReconocidos.Should().BeEmpty();
+        escena.Correos.Enviados.Should().BeEmpty();
+        escena.Registro.Errores.Should().ContainSingle().Which.Should().Contain("no se pudo invalidar la contraseña");
+    }
+
+    /// <summary>A una cuenta que solo entra con Microsoft no se le crea ninguna contraseña local.</summary>
+    [Fact]
+    public async Task No_he_sido_yo_no_crea_contrasena_en_una_cuenta_que_solo_entra_con_Microsoft()
+    {
+        var escena = new EscenaNoHeSidoYo(this, conContrasena: false);
+
+        (await escena.ConfirmarAsync()).Should().Be(ResultadoNoHeSidoYo.ProtegidaCuentaMicrosoft);
+
+        escena.Usuario.PasswordHash.Should().BeNull();
+        _almacen.HashContrasena.Should().BeNull();
+    }
+
+    /// <summary>
+    /// La contraseña ya no vale y el enlace ya no sirve cuando falla la revocación: la señal de seguridad,
     /// el enlace y el aviso salen igualmente, el fallo queda como error y nadie lee que las sesiones
     /// estén cerradas.
     /// </summary>
@@ -1948,13 +2001,19 @@ public class AccesoCuentaEscenaTests : BunitContext
         public Task<ResultadoNoHeSidoYo> ConfirmarAsync() =>
             _vigilancia.ConfirmarNoHeSidoYoAsync(Usuario.Id.ToString(), WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("token")));
 
-        /// <summary>Contra lo guardado, como cuando la persona abra el enlace en otra petición.</summary>
-        public async Task<bool> ElEnlaceDelCorreoEsValidoAsync()
+        /// <summary>El token de restablecimiento que lleva el enlace del correo a la persona.</summary>
+        public string TokenDelEnlaceDelCorreo()
         {
             var cuerpo = Correos.Enviados.Single(c => c.Destinatario == Usuario.Email).Cuerpo;
             var codigo = cuerpo[(cuerpo.IndexOf("code=", StringComparison.Ordinal) + "code=".Length)..];
             codigo = codigo[..codigo.IndexOf('"')];
-            var token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(codigo));
+            return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(codigo));
+        }
+
+        /// <summary>Contra lo guardado, como cuando la persona abra el enlace en otra petición.</summary>
+        public async Task<bool> ElEnlaceDelCorreoEsValidoAsync()
+        {
+            var token = TokenDelEnlaceDelCorreo();
             Contexto.ChangeTracker.Clear();
             var guardada = await _usuarios.FindByIdAsync(Usuario.Id.ToString());
             return await _usuarios.VerifyUserTokenAsync(guardada!, _usuarios.Options.Tokens.PasswordResetTokenProvider,
@@ -2379,12 +2438,17 @@ public class AccesoCuentaEscenaTests : BunitContext
         /// la persistencia de <c>DebeCambiarContrasena</c> (la página la fija
         /// ANTES de llamar, sobre la misma instancia), así que ya no hay una
         /// segunda escritura explícita separada. <see cref="ResultadoUpdate"/>
-        /// gobierna esa única llamada.
+        /// gobierna esa única llamada. Como en el <c>UserStore</c> de EF, un
+        /// guardado correcto persiste también el hash que lleve la entidad.
         /// </summary>
         public Task<IdentityResult> UpdateAsync(ApplicationUser user, CancellationToken ct)
         {
             if (GuardadosCorrectos is not { } guardados)
+            {
+                if (ResultadoUpdate.Succeeded)
+                    _hashContrasena = user.PasswordHash ?? _hashContrasena;
                 return Task.FromResult(ResultadoUpdate);
+            }
 
             if (guardados == 0)
             {
@@ -2394,6 +2458,7 @@ public class AccesoCuentaEscenaTests : BunitContext
 
             GuardadosCorrectos = guardados - 1;
             _selloGuardado = user.SecurityStamp;
+            _hashContrasena = user.PasswordHash ?? _hashContrasena;
             return Task.FromResult(IdentityResult.Success);
         }
 
@@ -2409,6 +2474,7 @@ public class AccesoCuentaEscenaTests : BunitContext
         public Task SetPasswordHashAsync(ApplicationUser user, string? passwordHash, CancellationToken ct)
         {
             _hashContrasena = passwordHash;
+            user.PasswordHash = passwordHash;
             return Task.CompletedTask;
         }
 
