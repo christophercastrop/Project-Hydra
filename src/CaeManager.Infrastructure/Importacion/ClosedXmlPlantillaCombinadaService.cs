@@ -3,7 +3,9 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using ClosedXML.Excel;
 using Microsoft.Extensions.Options;
@@ -35,6 +37,9 @@ namespace CaeManager.Infrastructure.Importacion;
 /// Advertencia y no Omitido porque la fila sí entra: Omitidos es lo que no se
 /// importó (la interfaz lo rotula "se omitirán"), mismo criterio que la hoja
 /// Empresas con una asociación a cliente inexistente.
+///
+/// Un campo que no cabe en su columna omite solo su fila, con el nombre del campo en el motivo: el guardado es uno para
+/// todo el archivo y una sola fila así impediría importar las demás.
 /// </summary>
 public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, ITrabajadoresQueryContext trabajadoresContext, IOptions<OpcionesLimitesImportacion>? limites = null) : IPlantillaCombinadaService
 {
@@ -206,6 +211,12 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
+            if (CampoDemasiadoLargo(("Razón social", razonSocial, Empresa.LongitudMaximaRazonSocial)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, Resumir(razonSocial), largo));
+                continue;
+            }
+
             if (!cifsVistos.Add(cif))
             {
                 omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, "Identificación fiscal duplicada dentro del propio archivo."));
@@ -243,6 +254,12 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             var razonSocial = TextoCelda(hoja.Cell(fila, 1));
             if (string.IsNullOrWhiteSpace(razonSocial)) break;
             if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (CampoDemasiadoLargo(("Razón social", razonSocial, Empresa.LongitudMaximaRazonSocial)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, Resumir(razonSocial), largo));
+                continue;
+            }
 
             var citados = (TextoCelda(hoja.Cell(fila, 2)) ?? "")
                 .Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -320,6 +337,18 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
+            var codigoCentro = TextoCelda(hoja.Cell(fila, 4));
+            var direccion = TextoCelda(hoja.Cell(fila, 5));
+            var contacto = TextoCelda(hoja.Cell(fila, 6));
+
+            if (CampoDemasiadoLargo(
+                ("Nombre", nombre, Centro.LongitudMaximaNombre), ("Código", codigoCentro, Centro.LongitudMaximaCodigo),
+                ("Dirección", direccion, Centro.LongitudMaximaDireccion), ("Contacto", contacto, Centro.LongitudMaximaContacto)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Resumir(nombre), largo));
+                continue;
+            }
+
             if (!nombresClientesDisponibles.Contains(cliente))
             {
                 omitidos.Add(new ItemImportacionDto(
@@ -340,10 +369,6 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 omitidos.Add(new ItemImportacionDto(HojaCentros, fila, nombre, "Este Cliente ya tiene un centro con este nombre dentro del propio archivo."));
                 continue;
             }
-
-            var codigoCentro = TextoCelda(hoja.Cell(fila, 4));
-            var direccion = TextoCelda(hoja.Cell(fila, 5));
-            var contacto = TextoCelda(hoja.Cell(fila, 6));
 
             var resultadoContrato = FechaCeldaAyudante.Leer(hoja.Cell(fila, 7));
             if (resultadoContrato.Estado == EstadoCeldaFecha.Ilegible)
@@ -394,6 +419,15 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
+            var email = TextoCelda(hoja.Cell(fila, 6));
+            if (CampoDemasiadoLargo(
+                ("Nombre", nombre, Trabajador.LongitudMaximaNombre), ("Apellidos", apellidos, Trabajador.LongitudMaximaApellidos),
+                ("Email", email, Trabajador.LongitudMaximaEmail)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaTrabajadores, fila, $"{Resumir(nombre)} {Resumir(apellidos)} ({dni})", largo));
+                continue;
+            }
+
             // Criterio único del documento del Trabajador: los marcadores («PENDIENTE», «SIN DNI»...) se omiten con su motivo.
             var documento = CriterioDocumentoIdentidadTrabajador.Clasificar(dni);
             if (!documento.EsValido)
@@ -425,7 +459,6 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                     HojaTrabajadores, fila, $"{nombre} {apellidos} ({dni})",
                     $"La fecha de nacimiento «{resultadoNacimiento.ValorBruto}» no se pudo interpretar; el trabajador se importó sin ese dato."));
             }
-            var email = TextoCelda(hoja.Cell(fila, 6));
 
             if (documento.SeGuardaComoPasaporte)
                 advertencias.Add(new ItemImportacionDto(HojaTrabajadores, fila, $"{nombre} {apellidos} ({dni})",
@@ -437,6 +470,20 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         return resultado;
     }
+
+    /// <summary>
+    /// El motivo de la fila cuyo campo no cabe en su columna, con las longitudes del dominio, o <c>null</c> si caben todos.
+    /// Va antes de los conjuntos de repetidos: una fila omitida no ocupa la clave de la que venga después.
+    /// </summary>
+    private static string? CampoDemasiadoLargo(params (string Campo, string? Valor, int Maximo)[] campos)
+    {
+        foreach (var (campo, valor, maximo) in campos)
+            if (valor?.Length > maximo) return $"«{campo}» supera los {maximo} caracteres permitidos.";
+        return null;
+    }
+
+    /// <summary>Un valor que no cabe en su columna tampoco cabe entero en la lista de filas omitidas.</summary>
+    private static string Resumir(string texto) => texto.Length <= 80 ? texto : texto[..80] + "…";
 
     private static string? TextoCelda(IXLCell celda)
     {

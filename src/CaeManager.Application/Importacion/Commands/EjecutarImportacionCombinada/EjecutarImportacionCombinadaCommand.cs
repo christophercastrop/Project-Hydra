@@ -251,7 +251,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     }
                     // El CIF es la clave con la que se encontró la Empresa, así que se reescribe el suyo: la importación
                     // nunca cambia un CIF (DECISION_LOG 2026-12-05, IUsoCifEmpresaContratista).
-                    existente.ActualizarComoCliente(fila.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    try
+                    {
+                        existente.ActualizarComoCliente(fila.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        // El Cliente queda como estaba y el nombre del archivo no se registra: no llegó a ser el suyo.
+                        omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
+                        continue;
+                    }
                     razonesSocialesEscritas.Add(existente.RazonSocial);
                     clientesActualizados++;
                 }
@@ -270,7 +279,15 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     // nacían invisibles para `asociacionesActuales`, que filtra
                     // por EsCritico != null: ninguna importación posterior
                     // podía volver a cerrarlas.
-                    existente.ActualizarComoCliente(existente.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    try
+                    {
+                        existente.ActualizarComoCliente(existente.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
+                        continue;
+                    }
                     clientesActualizados++;
                 }
 
@@ -587,8 +604,15 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 if (codigoCentro != existente.CodigoCentro || direccion != existente.Direccion
                     || contacto != existente.Contacto || contratoVigenteHasta != existente.ContratoVigenteHasta)
                 {
-                    existente.Actualizar(existente.Nombre, codigoCentro, direccion, contacto, contratoVigenteHasta);
-                    centrosActualizados++;
+                    try
+                    {
+                        existente.Actualizar(existente.Nombre, codigoCentro, direccion, contacto, contratoVigenteHasta);
+                        centrosActualizados++;
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        omitidosEnEscritura.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
+                    }
                 }
 
                 continue;
@@ -689,8 +713,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
                 if (fechaNacimiento != existente.FechaNacimiento || email != existente.Email)
                 {
-                    existente.Actualizar(existente.Nombre, existente.Apellidos, fechaNacimiento, email, existente.Observaciones, existente.Alias);
-                    trabajadoresActualizados++;
+                    try
+                    {
+                        existente.Actualizar(existente.Nombre, existente.Apellidos, fechaNacimiento, email, existente.Observaciones, existente.Alias);
+                        trabajadoresActualizados++;
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        omitidosEnEscritura.Add(new ItemImportacionDto(
+                            "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", ex.Message));
+                    }
                 }
 
                 continue;
