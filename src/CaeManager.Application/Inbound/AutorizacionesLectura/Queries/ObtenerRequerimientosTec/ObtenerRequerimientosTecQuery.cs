@@ -478,6 +478,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 Sucesor = (Guid?)null
             });
         }
+
         // Cada requerimiento consulta solo los documentos de su sujeto y de su tipo, no los de todo el Tenant TEC.
         var documentosPorId = documentos.ToDictionary(d => d.Id);
         var documentosDeTrabajador = documentos.ToLookup(d => (d.TrabajadorId, d.TipoDocumentoId));
