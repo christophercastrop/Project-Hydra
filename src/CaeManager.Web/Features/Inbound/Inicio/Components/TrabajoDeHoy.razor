@@ -125,11 +125,12 @@
     // por visita: deja una traza por contrato en cada Tenant propietario, y recargar el panel no debe repetirlas.
     protected override async Task OnParametersSetAsync()
     {
-        if (!_puedeContar || !PanelListo || _token.IsCancellationRequested)
+        // Si ya se salió de la pantalla, LeerAsync no llega a consultar: la puerta no deja pasar un token cancelado.
+        if (!_puedeContar || !PanelListo)
             return;
 
         _puedeContar = false;
-        // Aquí un recuento nulo solo puede ser un fallo: el bloque no se pinta sin la validación habilitada ni sin la capacidad.
+        // Sin recuento no se afirma que no quede nada: puede haber fallado la lectura o haber cambiado algo mientras se leía.
         if ((await LeerAsync(ParteInicioInbound.DocumentosPorValidar))?.DocumentosPorValidar is { } documentos)
         {
             _documentos = documentos;
@@ -145,11 +146,19 @@
     {
         try
         {
-            return await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(parte), _token), _token);
+            var inicio = await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(parte), _token), _token);
+            // La consulta no da la cifra si durante la lectura cambian la cartera, el Tenant, el día, la capacidad o la opción de
+            // validación. No es un fallo, pero quien mira se queda sin ella: se deja constancia, sin decir de quién.
+            var sinCifra = parte == ParteInicioInbound.DocumentosPorValidar
+                ? inicio?.DocumentosPorValidar is null
+                : inicio?.Reclamaciones is null;
+            if (sinCifra && !_token.IsCancellationRequested)
+                Registro.LogWarning("La lectura del Inicio Inbound terminó sin fallo y sin la cifra pedida ({Parte}).", parte);
+            return inicio;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_token.IsCancellationRequested || Puerta.Cerrada)
         {
-            // Se salió de la pantalla o se cortó el circuito: no es un fallo que registrar.
+            // Se salió de la pantalla o se cortó el circuito: no es un fallo que registrar. Otra cancelación sí lo es.
         }
         catch (Exception error) when (!_token.IsCancellationRequested)
         {

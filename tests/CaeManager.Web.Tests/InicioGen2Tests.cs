@@ -1744,6 +1744,7 @@ public partial class InicioGen2Tests : BunitContext
         public Task<InicioInboundDto?>? InicioInboundPendiente { get; set; }
         public Task<InicioInboundDto?>? RecuentoInboundPendiente { get; set; }
         public Task? KpisPendientes { get; set; }
+        public Exception? FalloKpis { get; set; }
         public CancellationToken TokenInicioInbound { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -1769,6 +1770,8 @@ public partial class InicioGen2Tests : BunitContext
                     return Task.FromResult((TResponse)(object?)NombreCuenta!);
                 case ObtenerPerfilVocabularioActualQuery:
                     return Task.FromResult((TResponse)(object)Perfil);
+                case ObtenerKpisDashboardQuery when FalloKpis is { } falloKpis:
+                    return Task.FromException<TResponse>(falloKpis);
                 case ObtenerKpisDashboardQuery:
                     return KpisPendientes is { } panel
                         ? panel.ContinueWith(_ => (TResponse)(object)Kpis, TaskScheduler.Default)
