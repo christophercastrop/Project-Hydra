@@ -2,7 +2,7 @@
     Patrón estándar de confirmación destructiva (ver Project-Hydra-Negocio/tecnico/docs/archive/design/UX_PATTERNS.md, "Eliminar").
     Nunca usar confirm() del navegador — siempre este diálogo.
 *@
-<Modal @ref="_modal" HayCambios="HayCambios" Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" CerrarAlHacerClicFuera="!EnProgreso">
+<Modal @ref="_modal" HayCambios="HayCambios" Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" CerrarAlHacerClicFuera="!EnProgreso" CierreBloqueado="EnProgreso">
     <ChildContent>
         <p>@Mensaje</p>
         @ChildContent

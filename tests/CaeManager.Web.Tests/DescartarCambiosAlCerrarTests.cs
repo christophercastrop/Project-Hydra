@@ -27,6 +27,7 @@ public class DescartarCambiosAlCerrarTests : BunitContext
 
     private bool _visible = true;
     private bool _hayCambios;
+    private bool _bloqueado;
 
     private IRenderedComponent<IComponent> Renderizar(Contenedor contenedor) => contenedor switch
     {
@@ -34,12 +35,14 @@ public class DescartarCambiosAlCerrarTests : BunitContext
             .Add(x => x.Visible, _visible)
             .Add(x => x.VisibleChanged, v => _visible = v)
             .Add(x => x.Titulo, "Nueva empresa")
+            .Add(x => x.CierreBloqueado, _bloqueado)
             .Add(x => x.HayCambios, () => _hayCambios)
             .AddChildContent("<p>Formulario</p>")),
         _ => Render<Modal>(p => p
             .Add(x => x.Visible, _visible)
             .Add(x => x.VisibleChanged, v => _visible = v)
             .Add(x => x.Titulo, "Guardar filtro")
+            .Add(x => x.CierreBloqueado, _bloqueado)
             .Add(x => x.HayCambios, () => _hayCambios)
             .AddChildContent("<p>Formulario</p>")),
     };
@@ -76,6 +79,46 @@ public class DescartarCambiosAlCerrarTests : BunitContext
 
     private static bool Preguntando(IRenderedComponent<IComponent> cut) =>
         cut.FindAll("h2").Any(h => h.TextContent.Trim() == Pregunta);
+
+    [Theory]
+    [InlineData(Contenedor.Drawer, true)]
+    [InlineData(Contenedor.Drawer, false)]
+    [InlineData(Contenedor.Modal, true)]
+    [InlineData(Contenedor.Modal, false)]
+    public async Task Con_una_orden_en_curso_ningun_gesto_cierra_ni_pregunta(Contenedor contenedor, bool hayCambios)
+    {
+        _hayCambios = hayCambios;
+        _bloqueado = true;
+        var cut = Renderizar(contenedor);
+
+        cut.Find($".{Clase(contenedor)}-cerrar").HasAttribute("disabled").Should().BeTrue();
+        await CerrarConAsync(cut, contenedor, "escape");
+        await CerrarConAsync(cut, contenedor, "fondo");
+        // La X con un clic que salió antes del repintado, y «Cancelar», llegan por aquí.
+        await cut.InvokeAsync(() => cut.Instance is Drawer drawer ? drawer.SolicitarCierreAsync() : ((Modal)cut.Instance).SolicitarCierreAsync());
+
+        _visible.Should().BeTrue();
+        Preguntando(cut).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Contenedor.Drawer)]
+    [InlineData(Contenedor.Modal)]
+    public async Task Si_la_orden_empieza_con_la_pregunta_abierta_la_pregunta_se_retira(Contenedor contenedor)
+    {
+        _hayCambios = true;
+        var cut = Renderizar(contenedor);
+        await CerrarConAsync(cut, contenedor, "x");
+        Preguntando(cut).Should().BeTrue();
+
+        if (cut is IRenderedComponent<Drawer> drawer)
+            drawer.Render(p => p.Add(x => x.CierreBloqueado, true));
+        else
+            ((IRenderedComponent<Modal>)cut).Render(p => p.Add(x => x.CierreBloqueado, true));
+
+        Preguntando(cut).Should().BeFalse();
+        _visible.Should().BeTrue();
+    }
 
     [Theory]
     [MemberData(nameof(Gestos))]

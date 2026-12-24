@@ -23,7 +23,7 @@
                     @BajoTitulo
                 </div>
                 @AccionesCabecera
-                <button type="button" class="drawer-cerrar" aria-label="Cerrar" @onclick="SolicitarCierreAsync"><Icono Nombre="cerrar" /></button>
+                <button type="button" class="drawer-cerrar" aria-label="Cerrar" disabled="@CierreBloqueado" @onclick="SolicitarCierreAsync"><Icono Nombre="cerrar" /></button>
             </div>
             @if (Pasos is not null)
             {
@@ -94,6 +94,13 @@
     [Parameter] public bool CerrarAlHacerClicFuera { get; set; } = true;
 
     /// <summary>
+    /// Hay una orden en curso (un guardado, una confirmación): la X se deshabilita y tampoco cierran Escape, el fondo ni
+    /// <see cref="SolicitarCierreAsync"/>. Cerrar entonces haría creer que no se guardó, cuando la orden ya enviada sigue. A diferencia
+    /// de <see cref="CerrarAlHacerClicFuera"/>, que también es falso con un error a la vista, ahí la X sigue siendo la salida.
+    /// </summary>
+    [Parameter] public bool CierreBloqueado { get; set; }
+
+    /// <summary>
     /// True solo si el mousedown que originó el click en curso empezó en la
     /// superposición (no en el panel). Evita cerrar el drawer cuando el
     /// usuario selecciona texto arrastrando desde dentro del panel y suelta
@@ -161,6 +168,9 @@
     /// </summary>
     public Task SolicitarCierreAsync()
     {
+        // El botón deshabilitado no basta: el clic pudo salir del navegador antes de que llegara el repintado.
+        if (CierreBloqueado) return Task.CompletedTask;
+
         if (HayCambios?.Invoke() == true)
         {
             _confirmandoDescarte = true;
@@ -175,14 +185,16 @@
     protected override void OnParametersSet()
     {
         // Cerrado desde fuera mientras preguntaba (p. ej. terminó un guardado): la
-        // pregunta no puede reaparecer sola al volver a abrirlo.
-        if (!Visible)
+        // pregunta no puede reaparecer sola al volver a abrirlo. Y si empieza un guardado con
+        // la pregunta abierta, se retira: «Descartar cambios» ya no podría cumplirlo.
+        if (!Visible || CierreBloqueado)
             _confirmandoDescarte = false;
     }
 
     private Task DescartarYCerrarAsync()
     {
         _confirmandoDescarte = false;
+        if (CierreBloqueado) return Task.CompletedTask;
         return CerrarAsync();
     }
 
