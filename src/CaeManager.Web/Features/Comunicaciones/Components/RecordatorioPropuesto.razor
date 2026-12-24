@@ -438,7 +438,7 @@
                 return;
             }
 
-            // También si el formulario se retiró durante el envío: lo escrito ya ha salido.
+            // También si el formulario se retiró durante el envío: lo escrito ya ha salido o, si es incierto, no se puede volver a aprobar.
             escrito?.Olvidar(conversacionId);
             if (ConversacionId == conversacionId) AplicarPropuesta(null);
             if (incierto)

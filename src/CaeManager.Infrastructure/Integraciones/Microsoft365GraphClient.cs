@@ -12,6 +12,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.Timeout;
 
 namespace CaeManager.Infrastructure.Integraciones;
 
@@ -487,7 +488,8 @@ public class Microsoft365GraphClient(
                 ? Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "No pudimos conectar con Microsoft.")
                 : EnvioIncierto.Correo;
         }
-        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, CancellationToken.None))
+        // Aquí no se atiende a ningún token: cualquier cancelación viene del transporte, y el mensaje pudo salir.
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al enviar el correo {MensajeId}: no se sabe si salió. {Diagnostico}",
                 mensajeId, DiagnosticoExcepcion.Describir(ex));

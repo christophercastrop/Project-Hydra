@@ -88,6 +88,24 @@ public class ReintentosDeEnvioHttpTests
         red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(1);
     }
 
+    /// <summary>Una cancelación que nadie pidió, sea del tipo que sea, no dice si el mensaje salió.</summary>
+    [Theory]
+    [InlineData(Envio.RespuestaGraph)]
+    [InlineData(Envio.EnvioDeBorradorGraph)]
+    [InlineData(Envio.TextoWhatsApp)]
+    public async Task Un_envio_que_cancela_el_transporte_es_incierto(Envio envio)
+    {
+        var red = new Red((peticion, _, _) => EsElEnvio(envio, peticion)
+            ? throw new OperationCanceledException()
+            : Task.FromResult(Correcta(peticion)));
+        await using var servicios = Componer(red);
+
+        var resultado = await EnviarAsync(servicios, envio);
+
+        AfirmarIncierto(envio, resultado, red);
+        red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(1);
+    }
+
     [Theory]
     [InlineData(Envio.RespuestaGraph, null)]
     [InlineData(Envio.TextoWhatsApp, null)]
@@ -143,7 +161,10 @@ public class ReintentosDeEnvioHttpTests
     [InlineData(Envio.RespuestaGraph, 120, 1)]
     [InlineData(Envio.EnvioDeBorradorGraph, 120, 1)]
     [InlineData(Envio.TextoWhatsApp, 120, 1)]
-    public async Task Un_429_consta_como_no_enviado(Envio envio, int? segundosDeEspera, int intentos)
+    [InlineData(Envio.TextoWhatsApp, 1, 3)]
+    [InlineData(Envio.TextoWhatsApp, 6, 1)]
+    [InlineData(Envio.TextoWhatsApp, 120, 1, true)]
+    public async Task Un_429_consta_como_no_enviado(Envio envio, int? segundosDeEspera, int intentos, bool comoFecha = false)
     {
         var red = new Red((peticion, _, _) =>
         {
@@ -152,7 +173,9 @@ public class ReintentosDeEnvioHttpTests
 
             var rechazo = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") };
             if (segundosDeEspera is { } segundos)
-                rechazo.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(segundos));
+                rechazo.Headers.RetryAfter = comoFecha
+                    ? new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddSeconds(segundos))
+                    : new RetryConditionHeaderValue(TimeSpan.FromSeconds(segundos));
             return Task.FromResult(rechazo);
         });
         await using var servicios = Componer(red);

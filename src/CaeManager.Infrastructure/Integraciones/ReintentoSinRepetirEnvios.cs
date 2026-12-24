@@ -20,8 +20,10 @@ internal static class ReintentoSinRepetirEnvios
     private const string HostDeTokens = "login.microsoftonline.com";
 
     /// <summary>
-    /// Lo más que se espera para repetir un envío tras un <c>429</c>. Una espera mayor podría agotar el plazo total, y
-    /// ese tiempo agotado ocultaría que el proveedor lo rechazó: se devuelve el <c>429</c>.
+    /// Lo más que se espera para repetir un <c>POST</c> restringido tras un <c>429</c>, también el que solo crea un
+    /// borrador o una suscripción. Una espera mayor podría agotar el plazo total, y ese tiempo agotado ocultaría que el
+    /// proveedor lo rechazó: se devuelve el <c>429</c>. Dos esperas así caben en el plazo de los clientes que la usan
+    /// (30 s por intento, 60 s en total); con un plazo más corto hay que bajarla.
     /// </summary>
     private static readonly TimeSpan EsperaMaxima = TimeSpan.FromSeconds(5);
 

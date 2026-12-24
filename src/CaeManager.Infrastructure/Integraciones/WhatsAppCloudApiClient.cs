@@ -8,6 +8,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.Timeout;
 
 namespace CaeManager.Infrastructure.Integraciones;
 
@@ -274,7 +275,8 @@ public class WhatsAppCloudApiClient(
                 ? Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta.")
                 : EnvioIncierto.WhatsApp);
         }
-        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, CancellationToken.None))
+        // Aquí no se atiende a ningún token: cualquier cancelación viene del transporte, y el mensaje pudo salir.
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
         {
             logger.LogError("Meta no respondió a tiempo al enviar WhatsApp por la línea {PhoneNumberId}: no se sabe si salió. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
