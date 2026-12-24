@@ -120,6 +120,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None);
 
         AfirmarTiempoAgotado(llamada, resultado);
+        AfirmarQueElBorradorSeQueda(llamada, red);
     }
 
     /// <summary>El plazo que vence es el de <c>HttpClient</c>: llega como <c>TaskCanceledException</c>.</summary>
@@ -135,6 +136,14 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None);
 
         AfirmarTiempoAgotado(llamada, resultado);
+        AfirmarQueElBorradorSeQueda(llamada, red);
+    }
+
+    /// <summary>El correo pudo salir: borrar el borrador podría borrar el correo enviado.</summary>
+    private static void AfirmarQueElBorradorSeQueda(Llamada llamada, Red red)
+    {
+        if (Entregan.Contains(llamada))
+            red.Peticiones.Should().NotContain(p => p.Metodo == HttpMethod.Delete);
     }
 
     /// <summary>Cerrar la pantalla durante la entrega no la corta: el resultado se sabe y se puede registrar.</summary>
@@ -223,8 +232,7 @@ public class TiempoAgotadoDeProveedorHttpTests
 
         await enviar.Should().ThrowAsync<OperationCanceledException>();
         red.Peticiones.Should().NotContain(p => p.Ruta.EndsWith("/send", StringComparison.Ordinal));
-        if (conMarca)
-            red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"));
+        red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"));
     }
 
     [Theory]
@@ -400,7 +408,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await tarea.WaitAsync(GuardaDePrueba);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed");
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotBe(EnvioIncierto.Codigo);
         if (llamada is Llamada.EnvioDeRespuestaConMarca or Llamada.EnvioDeBorradorNuevo)
             red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"), "Microsoft no lo envió");
     }
@@ -419,7 +427,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await LlamarAsync(servicios, llamada, CancellationToken.None).WaitAsync(GuardaDePrueba);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotEndWith(".Transitorio");
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotEndWith(".Transitorio").And.NotBe(EnvioIncierto.Codigo);
     }
 
     [Fact]
@@ -451,7 +459,7 @@ public class TiempoAgotadoDeProveedorHttpTests
         var resultado = await LlamarAsync(servicios, Llamada.TextoWhatsApp, CancellationToken.None).WaitAsync(GuardaDePrueba);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed");
+        resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotBe(EnvioIncierto.Codigo);
     }
 
     /// <summary>Las carpetas hijas son un complemento: si Microsoft las niega, se listan las principales.</summary>

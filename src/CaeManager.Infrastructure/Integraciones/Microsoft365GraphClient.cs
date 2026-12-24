@@ -692,12 +692,22 @@ public class Microsoft365GraphClient(
             // Puerta entre crear y enviar: crear el borrador es una llamada a Graph, y mientras tanto la conexión puede
             // haber pasado a ConError o haberse desconectado. Si ya no está operativa (o no se puede comprobar), el
             // borrador no sale: se borra y el envío falla como cualquier otro envío desde un buzón sin verificar.
-            if (!await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken))
+            try
             {
-                logger.LogWarning(
-                    "La conexión dejó de estar operativa entre crear el borrador {MensajeId} y enviarlo: no se envía.", mensajeExternoId);
-                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, cancellationToken);
-                return Result.Fallo<MensajeEnviadoGraphDto>(ErroresBuzonSinVerificar.Crear());
+                if (!await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken))
+                {
+                    logger.LogWarning(
+                        "La conexión dejó de estar operativa entre crear el borrador {MensajeId} y enviarlo: no se envía.", mensajeExternoId);
+                    await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
+                    return Result.Fallo<MensajeEnviadoGraphDto>(ErroresBuzonSinVerificar.Crear());
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
+                throw;
             }
 
             using var peticionEnvio = NuevaPeticionGraph(
@@ -707,7 +717,6 @@ public class Microsoft365GraphClient(
             // inmutable se leería como Id normal y la llamada fallaría.
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
 
-            cancellationToken.ThrowIfCancellationRequested();
             if (await EntregarAsync(peticionEnvio, mensajeExternoId, "No pudimos enviar el mensaje.") is { } errorDeEntrega)
             {
                 // Con un resultado incierto el correo pudo salir: el borrador no se toca.

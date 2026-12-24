@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Integraciones;
@@ -33,6 +34,8 @@ public class ReintentosDeEnvioHttpTests
     [InlineData(Envio.BorradorGraph, HttpStatusCode.ServiceUnavailable)]
     [InlineData(Envio.EnvioDeBorradorGraph, HttpStatusCode.ServiceUnavailable)]
     [InlineData(Envio.EnvioDeBorradorGraph, HttpStatusCode.GatewayTimeout)]
+    [InlineData(Envio.EnvioDeBorradorGraph, HttpStatusCode.RequestTimeout)]
+    [InlineData(Envio.TextoWhatsApp, HttpStatusCode.RequestTimeout)]
     [InlineData(Envio.TextoWhatsApp, HttpStatusCode.ServiceUnavailable)]
     [InlineData(Envio.TextoWhatsApp, HttpStatusCode.InternalServerError)]
     public async Task Un_envio_con_respuesta_ambigua_sale_una_sola_vez(Envio envio, HttpStatusCode estado)
@@ -126,6 +129,39 @@ public class ReintentosDeEnvioHttpTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().EndWith(".ErrorRed");
+        red.Peticiones.Any(p => p.Metodo == HttpMethod.Delete).Should().Be(envio == Envio.EnvioDeBorradorGraph);
+    }
+
+    /// <summary>
+    /// Un 429 rechaza sin procesar: agotados los reintentos, consta que no salió. Si pide esperar más de lo que cabe en el
+    /// plazo, no se espera: el tiempo agotado haría pasar por incierto lo que fue un rechazo.
+    /// </summary>
+    [Theory]
+    [InlineData(Envio.RespuestaGraph, null, 3)]
+    [InlineData(Envio.EnvioDeBorradorGraph, null, 3)]
+    [InlineData(Envio.TextoWhatsApp, null, 3)]
+    [InlineData(Envio.RespuestaGraph, 120, 1)]
+    [InlineData(Envio.EnvioDeBorradorGraph, 120, 1)]
+    [InlineData(Envio.TextoWhatsApp, 120, 1)]
+    public async Task Un_429_consta_como_no_enviado(Envio envio, int? segundosDeEspera, int intentos)
+    {
+        var red = new Red((peticion, _, _) =>
+        {
+            if (!EsElEnvio(envio, peticion))
+                return Task.FromResult(Correcta(peticion));
+
+            var rechazo = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") };
+            if (segundosDeEspera is { } segundos)
+                rechazo.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(segundos));
+            return Task.FromResult(rechazo);
+        });
+        await using var servicios = Componer(red);
+
+        var resultado = await EnviarAsync(servicios, envio);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().EndWith(".ErrorEnvio");
+        red.Peticiones.Count(p => EsElEnvio(envio, p)).Should().Be(intentos);
         red.Peticiones.Any(p => p.Metodo == HttpMethod.Delete).Should().Be(envio == Envio.EnvioDeBorradorGraph);
     }
 

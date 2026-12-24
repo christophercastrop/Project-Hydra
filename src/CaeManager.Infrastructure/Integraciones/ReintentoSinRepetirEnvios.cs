@@ -19,6 +19,12 @@ internal static class ReintentoSinRepetirEnvios
     // El canje de tokens es un POST que no entrega nada a nadie: repetirlo no duplica.
     private const string HostDeTokens = "login.microsoftonline.com";
 
+    /// <summary>
+    /// Lo más que se espera para repetir un envío tras un <c>429</c>. Una espera mayor podría agotar el plazo total, y
+    /// ese tiempo agotado ocultaría que el proveedor lo rechazó: se devuelve el <c>429</c>.
+    /// </summary>
+    private static readonly TimeSpan EsperaMaxima = TimeSpan.FromSeconds(5);
+
     public static void Restringir(HttpRetryStrategyOptions reintento)
     {
         var esTransitorio = reintento.ShouldHandle;
@@ -39,8 +45,13 @@ internal static class ReintentoSinRepetirEnvios
     /// timeout o una conexión cortada a medias no dicen si el envío se aceptó.
     /// </summary>
     private static bool NoLlegoAProcesarse(Outcome<HttpResponseMessage> resultado) =>
-        resultado.Result?.StatusCode == HttpStatusCode.TooManyRequests ||
+        (resultado.Result is { StatusCode: HttpStatusCode.TooManyRequests } rechazo && EsperaPedida(rechazo) <= EsperaMaxima) ||
         (resultado.Exception is HttpRequestException fallo && FalloAntesDeEnviar(fallo));
+
+    private static TimeSpan EsperaPedida(HttpResponseMessage respuesta) =>
+        respuesta.Headers.RetryAfter is { } espera
+            ? espera.Delta ?? espera.Date - DateTimeOffset.UtcNow ?? TimeSpan.Zero
+            : TimeSpan.Zero;
 
     /// <summary>Un fallo al resolver, conectar o negociar TLS ocurre antes de enviar nada.</summary>
     internal static bool FalloAntesDeEnviar(HttpRequestException fallo) =>

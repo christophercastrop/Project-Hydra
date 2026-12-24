@@ -169,7 +169,8 @@ public class RecordatorioPropuestoTests : BunitContext
     {
         Proponer();
         _mediator.ResultadoAprobar = Result.Fallo(EnvioIncierto.Correo);
-        var componente = Renderizar();
+        var recargas = 0;
+        var componente = Renderizar(alEnviar: () => recargas++);
         Revisar(componente);
 
         Pulsar(componente, "Aprobar y enviar");
@@ -178,6 +179,7 @@ public class RecordatorioPropuestoTests : BunitContext
             t.Mensaje == "No sabemos si el recordatorio salió. Compruébalo en Enviados de Outlook antes de volver a escribir.");
         componente.Markup.Should().NotContain("No se ha enviado");
         componente.FindAll(".recordatorio-propuesto").Should().BeEmpty("no queda nada que volver a aprobar");
+        recargas.Should().Be(1, "la lista de la página dejaría de ofrecerlo solo al refrescarse");
         componente.FindAll(".drawer-pie").Should().BeEmpty();
     }
 
