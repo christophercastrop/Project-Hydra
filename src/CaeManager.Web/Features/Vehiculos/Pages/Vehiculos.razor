@@ -238,8 +238,8 @@
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                  HayErroresDeCampo="@(_erroresCampo.Count > 0)" OnGuardar="GuardarAsync"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]">
-    <div class="campo">
-        <label>@Textos["EtiquetaEmpleador"]</label>
+    <div class="campo" role="group" aria-labelledby="vehiculo-tipo-empleador">
+        <label id="vehiculo-tipo-empleador">@Textos["EtiquetaEmpleador"]</label>
         <div class="lista-seleccion-multiple">
             <label class="campo-checkbox">
                 <input type="radio" name="tipo-empleador" checked="@(_tipoEmpleador == "empresa")" @onchange="SeleccionarTipoEmpresa" />

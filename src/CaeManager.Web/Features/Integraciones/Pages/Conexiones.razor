@@ -296,8 +296,8 @@
         }
         else
         {
-            <div class="campo">
-                <label>Gestores CAE del reparto</label>
+            <div class="campo" role="group" aria-labelledby="linea-gestores-reparto">
+                <label id="linea-gestores-reparto">Gestores CAE del reparto</label>
                 @foreach (var gestor in _gestores)
                 {
                     <label class="opcion-pool-linea">
