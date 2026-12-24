@@ -394,8 +394,8 @@ public class ObtenerCatalogoKpisQueryHandler(
     private async Task<Dictionary<Guid, int>> ContarTecnicosAsignadosProyectoPorClienteAsync(
         IReadOnlyList<Guid> clienteIds, DateOnly inicio, DateOnly fin, CancellationToken cancellationToken) =>
         (await (
-            from proyecto in proyectosContext.Proyectos
-            where clienteIds.Contains(proyecto.ClienteId) && proyecto.Tipo != TipoProyecto.Evento
+            from proyecto in proyectosContext.Proyectos.Where(ObraFacturable.EnMesQueEmpiezaEl(inicio))
+            where clienteIds.Contains(proyecto.ClienteId)
             join tecnico in proyectosContext.ProyectosTecnicos on proyecto.Id equals tecnico.ProyectoId
             where tecnico.FechaAlta <= fin && (tecnico.FechaBaja == null || tecnico.FechaBaja >= inicio)
             select new { proyecto.ClienteId, tecnico.TrabajadorId })

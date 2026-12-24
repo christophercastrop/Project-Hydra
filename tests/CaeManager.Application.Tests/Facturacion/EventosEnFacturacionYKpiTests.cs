@@ -24,7 +24,8 @@ namespace CaeManager.Application.Tests.Facturacion;
 /// Decisión de producto de 2026-10-15 sobre los Proyectos de tipo Evento: no cuentan para la facturación, así que
 /// <see cref="ObtenerResumenFacturacionQuery"/> y la estimación de facturación del catálogo de KPI
 /// (<see cref="ObtenerCatalogoKpisQueryHandler"/>) los excluyen de los tres conceptos de Proyecto (técnicos,
-/// gestiones y días abiertos). Cada test pone una obra y un evento y exige que solo cuente la obra.
+/// gestiones y días abiertos). Cada test pone una obra y un evento y exige que solo cuente la obra. Las dos consultas
+/// cuentan los técnicos de una obra hasta el mes de su cierre (<see cref="ObraFacturable"/>).
 /// </summary>
 public class EventosEnFacturacionYKpiTests
 {
@@ -245,6 +246,80 @@ public class EventosEnFacturacionYKpiTests
         Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, PrecioTecnico);
 
         (await EstimacionDeKpiAsync(InicioMarzo, FinMarzo)).Should().Be(PrecioTecnico, "técnicos únicos por cliente");
+    }
+
+    [Fact]
+    public async Task Los_tecnicos_de_una_obra_abierta_cuentan_todos_los_meses()
+    {
+        Tecnico(Obra(new DateOnly(2026, 2, 10), null), new DateOnly(2026, 2, 10));
+
+        await ExigirTecnicosPorMesAsync(febrero: 1, marzo: 1, abril: 1);
+    }
+
+    /// <summary>Cerrar la obra no da de baja a sus técnicos: lo que deja de contarlos es la fecha de cierre.</summary>
+    [Fact]
+    public async Task Los_tecnicos_sin_baja_de_una_obra_cerrada_cuentan_hasta_el_mes_del_cierre()
+    {
+        var obra = Obra(new DateOnly(2026, 2, 10), new DateOnly(2026, 3, 1));
+        Tecnico(obra, new DateOnly(2026, 2, 10));
+        Tecnico(obra, new DateOnly(2026, 2, 12));
+
+        await ExigirTecnicosPorMesAsync(febrero: 2, marzo: 2, abril: 0);
+    }
+
+    [Fact]
+    public async Task Una_baja_anterior_al_cierre_de_la_obra_sigue_mandando()
+    {
+        var obra = Obra(new DateOnly(2026, 2, 10), new DateOnly(2026, 3, 31));
+        Tecnico(obra, new DateOnly(2026, 2, 10), baja: new DateOnly(2026, 2, 28));
+        Tecnico(obra, new DateOnly(2026, 2, 10));
+
+        await ExigirTecnicosPorMesAsync(febrero: 2, marzo: 1, abril: 0);
+    }
+
+    [Fact]
+    public async Task Los_tecnicos_de_una_obra_reabierta_vuelven_a_contar()
+    {
+        var obra = Obra(new DateOnly(2026, 2, 10), new DateOnly(2026, 2, 20));
+        Tecnico(obra, new DateOnly(2026, 2, 10));
+        await ExigirTecnicosPorMesAsync(febrero: 1, marzo: 0, abril: 0);
+
+        obra.Reabrir(new DateOnly(2026, 3, 1));
+
+        await ExigirTecnicosPorMesAsync(febrero: 1, marzo: 1, abril: 1);
+    }
+
+    [Fact]
+    public async Task Un_tecnico_de_una_obra_cerrada_sigue_contando_por_otra_abierta_del_mismo_Cliente_empresarial()
+    {
+        var trabajador = Guid.NewGuid();
+        Tecnico(Obra(new DateOnly(2026, 2, 10), new DateOnly(2026, 2, 20)), new DateOnly(2026, 2, 10), trabajadorId: trabajador);
+        Tecnico(Obra(new DateOnly(2026, 2, 1), null), new DateOnly(2026, 2, 1), trabajadorId: trabajador);
+
+        await ExigirTecnicosPorMesAsync(febrero: 1, marzo: 1, abril: 1);
+    }
+
+    /// <summary>
+    /// Exige los técnicos de febrero, marzo y abril de 2026 en las dos consultas que los cuentan, y que el trimestre de
+    /// la estimación sea la suma de sus tres meses.
+    /// </summary>
+    private async Task ExigirTecnicosPorMesAsync(int febrero, int marzo, int abril)
+    {
+        if (_contextos.Tarifas.Count == 0) Tarifa(ConceptoFacturable.TecnicoAsignadoProyecto, PrecioTecnico);
+        int[] esperados = [febrero, marzo, abril];
+        var resumen = new List<int>();
+        var estimacion = new List<decimal>();
+        foreach (var mes in new[] { 2, 3, 4 })
+        {
+            var inicio = new DateOnly(2026, mes, 1);
+            resumen.Add(Unidades(await ResumenAsync(2026, mes), ConceptoFacturable.TecnicoAsignadoProyecto));
+            estimacion.Add(await EstimacionDeKpiAsync(inicio, inicio.AddMonths(1).AddDays(-1)));
+        }
+
+        resumen.Should().Equal(esperados, "resumen de facturación de febrero, marzo y abril");
+        estimacion.Should().Equal(esperados.Select(n => n * PrecioTecnico), "facturación estimada de febrero, marzo y abril");
+        (await EstimacionDeKpiAsync(new DateOnly(2026, 2, 1), new DateOnly(2026, 4, 30)))
+            .Should().Be(esperados.Sum() * PrecioTecnico, "la estimación de un periodo suma sus meses");
     }
 
     [Theory]
