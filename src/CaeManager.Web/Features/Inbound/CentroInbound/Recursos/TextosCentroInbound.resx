@@ -81,6 +81,12 @@
   <data name="ResumenAptitud" xml:space="preserve">
     <value>En tolerancia: {0} · No aptos: {1}</value>
   </data>
+  <data name="ContadorApto" xml:space="preserve">
+    <value>apto</value>
+  </data>
+  <data name="ContadorAptos" xml:space="preserve">
+    <value>aptos</value>
+  </data>
   <data name="ContadorNoAptos" xml:space="preserve">
     <value>no aptos</value>
   </data>

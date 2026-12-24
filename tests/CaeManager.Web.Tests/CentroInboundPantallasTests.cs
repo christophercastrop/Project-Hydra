@@ -276,25 +276,58 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "de 1 Trabajador", "1 no apto", "1 contrato", "1 documento")]
-    [InlineData("ca-ES", "/ 1 Treballador", "1 no apte", "1 contracte", "1 document")]
+    [InlineData("es-ES", "de 1 Trabajador", "1 apto", "1 contrato", "1 documento")]
+    [InlineData("ca-ES", "/ 1 Treballador", "1 apte", "1 contracte", "1 document")]
     public async Task Los_indicadores_y_las_pestañas_del_Centro_concuerdan_en_singular(
-        string idioma, string total, string noApto, string contrato, string documento)
+        string idioma, string total, string apto, string contrato, string documento)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
-            Preparar(aptos: [Apto("Pilar Sanjuán Aznar", EstadoAptitudHoy.NoApto, "Certificado de aptitud")],
+            Preparar(aptos: [Apto("Pilar Sanjuán Aznar", EstadoAptitudHoy.Apto)],
                 docs: [Documento("Normas del Centro", alDia: false)], contratos: Contrato());
             var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
             cut.Find("[data-kpi=aptos] .cin-de").TextContent.Should().Be(total);
             cut.Find("[data-kpi=informacion] .inbound-kpi-valor").TextContent.Trim().Should().Be(documento);
             cut.FindAll("[role=tab] .pestanas-contador").Select(c => c.TextContent.Trim())
-                .Should().Equal(noApto, contrato, documento);
+                .Should().Equal(apto, contrato, documento);
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_pestaña_Aptos_hoy_cuenta_los_aptos_como_la_tarjeta_y_no_los_marca_en_alerta(bool proyeccionCompleta)
+    {
+        // Tres aptos y un No apto: cantidades distintas, para que contar los No aptos no pueda pasar.
+        EstadoAptitudInbound[] estados =
+        [
+            EstadoAptitudInbound.Apto, EstadoAptitudInbound.Apto, EstadoAptitudInbound.NoApto,
+            proyeccionCompleta ? EstadoAptitudInbound.EnTolerancia : EstadoAptitudInbound.Apto,
+        ];
+        Preparar(aptosDelBackend: estados.Select((estado, i) => new AptoHoyDto(Guid.NewGuid(), $"Trabajador {i}", "****678Z",
+            ContratoId, EmpresaId, null, estado, null, null, null, null, ProyeccionCompleta: proyeccionCompleta)).ToArray(),
+            contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Find("[data-kpi=aptos] .inbound-kpi-valor").TextContent.Trim().Should().StartWith("3 ");
+        var contador = cut.FindAll("[role=tab]")[0].QuerySelector(".pestanas-contador")!;
+        contador.TextContent.Trim().Should().Be("3 aptos");
+        contador.ClassList.Should().NotContain("pestanas-contador-alerta");
+    }
+
+    [Fact]
+    public async Task Sin_datos_de_aptitud_la_pestaña_Aptos_hoy_va_sin_contador()
+    {
+        Preparar(aptos: null, contratos: Contrato());
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.FindAll("[role=tab]")[0].QuerySelector(".pestanas-contador").Should().BeNull();
     }
 
     [Fact]

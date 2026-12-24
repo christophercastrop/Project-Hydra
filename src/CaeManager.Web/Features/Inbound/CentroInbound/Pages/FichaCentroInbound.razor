@@ -66,7 +66,7 @@
                 else
                 {
                     var noAptos = ContarPorEstado(_aptos, EstadoAptitudHoy.NoApto);
-                    <span class="inbound-kpi-valor">@(_aptos.Count - noAptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
+                    <span class="inbound-kpi-valor">@ContarAptosHoy(_aptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
                     @if (ProyeccionCompleta)
                     {
                         var enTolerancia = ContarPorEstado(_aptos, EstadoAptitudHoy.EnTolerancia);
