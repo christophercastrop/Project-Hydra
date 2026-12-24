@@ -90,13 +90,14 @@
     {
         <TarjetaListado>
             <Contenido>
+                <div class="cac-marco">
                 <table class="tabla-datos cac-tabla" aria-label="@Textos["TituloPagina"]" aria-busy="@(_actualizacion is not null ? "true" : "false")">
                     <thead><tr>
                         <th scope="col" class="cac-col-contrato">@Textos["ColContrato"]</th>
                         <th scope="col" class="cac-col-empresas">@Textos["ColEmpresas"]</th>
                         <th scope="col" class="cac-col-vigencia">@Textos["ColVigencia"]</th>
                         <th scope="col" class="cac-col-limite">@Textos["ColLimite"]</th>
-                        <th scope="col" class="col-estado cac-col-estado">@Textos["ColEstado"]</th>
+                        <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
                         <th scope="col" class="cac-col-ficha"><span class="visually-hidden">@Textos["ColFicha"]</span></th>
                     </tr></thead>
                     <tbody>
@@ -150,6 +151,7 @@
                     }
                     </tbody>
                 </table>
+                </div>
             </Contenido>
             <Pie>
                 <PaginadorSimple PresentacionMaqueta="true" PaginaActual="_numeroPagina" TotalPaginas="TotalPaginas" TotalElementos="_visibles.Count"

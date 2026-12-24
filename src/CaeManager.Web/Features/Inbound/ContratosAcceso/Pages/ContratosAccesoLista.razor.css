@@ -1,10 +1,10 @@
-/* Listado de contratos de acceso: columnas fijas, para que un nombre largo no mueva las demás. */
-.cac-tabla { width: 100%; min-width: 940px; table-layout: fixed; }
-.cac-col-contrato { width: 23%; }
-.cac-col-empresas { width: 21%; }
-.cac-col-vigencia { width: 17%; }
-.cac-col-limite { width: 15%; }
-.cac-col-estado { width: 18%; }
-.cac-col-ficha { width: 6%; text-align: right; }
+/* Listado de contratos de acceso: columnas fijas, para que un nombre largo no mueva las demás. Estado mide lo de todos los
+   listados (list-page.css) y las columnas sin ancho se reparten el resto. El mínimo cabe en la tarjeta a 1440 px con el panel de
+   Configuración al lado; con menos sitio se desplaza la tabla dentro de la tarjeta, no la página. Solo entonces,
+   porque un contenedor con desplazamiento propio deja sin pegar la cabecera (list-page.css). */
+@media (max-width: 1439px) { .cac-marco { overflow-x: auto; } }
+.cac-tabla { width: 100%; min-width: 760px; table-layout: fixed; }
+.cac-col-contrato { width: 22%; }
+.cac-col-ficha { width: 64px; text-align: right; }
 .cac-trunc { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
