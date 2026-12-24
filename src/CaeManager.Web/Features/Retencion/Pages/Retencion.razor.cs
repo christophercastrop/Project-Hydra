@@ -167,18 +167,31 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
         }
     }
 
+    /// <summary>Solicitud que se está anotando como avisada: mientras corre, un segundo clic no vuelve a enviar la orden.</summary>
+    private Guid? _marcandoAvisadoId;
+
     private async Task MarcarAvisadoAsync(SolicitudPurgaDto solicitud)
     {
-        var resultado = await Mediator.Send(new MarcarTenantAvisadoCommand(solicitud.Id));
+        if (_marcandoAvisadoId is not null) return;
+        _marcandoAvisadoId = solicitud.Id;
 
-        if (resultado.EsFallido)
+        try
         {
-            ToastService.MostrarError(resultado.Error);
-            return;
-        }
+            var resultado = await Mediator.Send(new MarcarTenantAvisadoCommand(solicitud.Id));
 
-        ToastService.Mostrar("Anotado que se avisó a la organización.", TonoToast.Exito);
-        await CargarAsync();
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
+            ToastService.Mostrar("Anotado que se avisó a la organización.", TonoToast.Exito);
+            await CargarAsync();
+        }
+        finally
+        {
+            _marcandoAvisadoId = null;
+        }
     }
 
     private void AbrirProgramar(SolicitudPurgaDto solicitud)
