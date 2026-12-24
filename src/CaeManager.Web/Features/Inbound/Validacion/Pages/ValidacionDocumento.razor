@@ -159,7 +159,8 @@
                 @if (_anterior is null && doc.Paginas.Count == 0 && !string.IsNullOrEmpty(doc.UrlDescarga))
                 {
                     @* Con clave propia: otro documento es otro visor, y ningún otro cambio de la pantalla lo vuelve a crear. *@
-                    <VisorDocumentoValidacion @key="doc.UrlDescarga" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
+                    var clavesVisor = new ClavesDeHermanos();
+                    <VisorDocumentoValidacion @key="clavesVisor.De(doc.UrlDescarga)" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
                                               EsCertificado="@doc.SoloConclusionAptitud" OnVolverADecision="EnfocarDecisionAsync" />
                 }
                 else if (PaginasVisibles.Count == 0)
