@@ -1923,6 +1923,24 @@ jobs:
           PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
         run: bash scripts/ci-puerto-postgres.sh
 
+      # Sin espera a disco, por lo mismo que en tests-integracion (ver «SIN
+      # FSYNC» allí). Aquí no hace falta reiniciar: los dos ajustes se recargan.
+      - name: Quitar la espera a disco del clúster de pruebas
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+          for i in $(seq 1 10); do
+            valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SELECT current_setting('fsync') || ' ' || current_setting('full_page_writes')")
+            [ "$valor" = "off off" ] && exit 0
+            sleep 1
+          done
+          echo "::error::fsync y full_page_writes no quedaron en off (valen '$valor')"
+          exit 1
+
       # El paquete Microsoft.Playwright genera un playwright.ps1 en el output
       # del proyecto que lo referencia — se usa ese, no una instalación
       # global, para no acoplar la versión de los navegadores a nada fuera
