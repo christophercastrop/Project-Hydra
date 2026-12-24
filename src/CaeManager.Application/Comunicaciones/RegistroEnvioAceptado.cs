@@ -59,16 +59,21 @@ internal enum ResultadoRegistro
 /// se haya cerrado, como los anteriores: el mensaje es de ese hilo. Si el proveedor lo agrupó en una, solo si sigue siendo de
 /// quien envía. Todos los intentos renuevan su versión: quien la cargó antes de que constara el mensaje choca al guardarla, y lo
 /// que decidió sin conocerlo no prospera.
+/// Si entre medias otra persona vinculó a otra la conversación de la que salió, el intento siguiente escribe donde están ahora sus
+/// mensajes (<see cref="DestinoDeVinculacion"/>), con todo lo que lleva; si no se puede determinar, en la suya, y queda una traza.
+/// Si en el último de los que comparan no se puede cargar esa otra, o en el que bloquea no se puede averiguar cuál es, bloquearla o
+/// cargarla, queda un intento, en una transacción nueva, que escribe en la suya. Comparte <see cref="Tope"/> con los demás: si lo
+/// agotan antes, no se ejecuta.
 /// Con él guardado, la fecha del último mensaje de la conversación se adelanta aparte, sin tocar nada más de ella.
 /// Cuando no se consigue queda una traza para reconciliarlo a mano, sin datos personales.
 /// </para>
 ///
 /// <para>
 /// No vuelve a pasar <see cref="PuertaEnvioConversacion"/>: el envío ya se autorizó. Tampoco amplía nada: lee con el filtro de
-/// Tenant y la RLS del propio circuito y solo escribe en la misma conversación del mismo Tenant propietario (o, si el mensaje no
-/// salió de ninguna, en la que admita quien lo envía, que la vuelve a comprobar en cada intento). Justo antes de cada
-/// guardado comprueba que el circuito siga con la identidad que autorizó el envío: con otra, aunque sea del mismo Tenant
-/// propietario, no lo empieza.
+/// Tenant y la RLS del propio circuito y solo escribe en la misma conversación del mismo Tenant propietario, en la que se quedó con
+/// sus mensajes si conserva su titular o, si el mensaje no salió de ninguna, en la que admita quien lo envía, que la vuelve a
+/// comprobar en cada intento. Justo antes de cada guardado comprueba que el circuito siga con la identidad que autorizó el
+/// envío: con otra, aunque sea del mismo Tenant propietario, no lo empieza.
 /// </para>
 ///
 /// <para>
@@ -93,6 +98,12 @@ internal sealed class RegistroEnvioAceptado(
     /// <summary>Para lo que se hace después de los intentos, también con <see cref="Tope"/> agotado.</summary>
     private static readonly TimeSpan TopeDelFinal = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// El intento en curso falló al averiguar a cuál se vinculó la conversación, al bloquearla o al cargarla: no llegó a guardar
+    /// nada. Empieza en falso en cada uno.
+    /// </summary>
+    private bool _falloAlSeguirElVinculo;
+
     /// <param name="anadirMensaje">
     /// Añade el mensaje a la conversación que recibe, con el identificador y la fecha del intento. Se ejecuta una vez por
     /// intento, sobre la conversación recién leída, así que no puede tener efectos fuera de ella.
@@ -105,11 +116,78 @@ internal sealed class RegistroEnvioAceptado(
     {
         async Task<DestinoDelRegistro?> BuscarAsync(int intento, CancellationToken cancellationToken)
         {
-            var destino = intento == 1 ? conversacion : await repositorio.ObtenerPorIdAsync(conversacion.Id, cancellationToken);
-            return destino is null || (intento > 1 && destino.TenantId != envio.TenantPropietarioId) ? null : new(destino, EsNueva: false);
+            // Vincularla renueva su versión: si pasó después de cargarla, este intento choca y no hace falta mirarlo.
+            if (intento == 1)
+                return new(conversacion, EsNueva: false);
+
+            var guardada = intento > MaximoIntentos + 1
+                ? null
+                : await DondeRegistrarAsync(conversacion.Id, envio, intento, cancellationToken);
+            var destinoId = guardada?.ConversacionId ?? conversacion.Id;
+            Conversacion? destino;
+            try
+            {
+                destino = await repositorio.ObtenerPorIdAsync(destinoId, cancellationToken);
+            }
+            catch (Exception) when (destinoId != conversacion.Id)
+            {
+                _falloAlSeguirElVinculo = true;
+                throw;
+            }
+
+            if (destino is null || destino.TenantId != envio.TenantPropietarioId)
+                return null;
+            // Lo decidido vale para esa versión: si alguien la guardó antes de cargarla, el guardado no chocaría.
+            return guardada is null || guardada.Version == destino.Version
+                ? new(destino, EsNueva: false)
+                : throw new DbUpdateConcurrencyException("La conversación cambió entre decidir que se escribe en ella y cargarla.");
         }
 
         return (await IntentarAsync(conversacion.Id, BuscarAsync, envio, anadirMensaje, transaccion, tope)).Resultado;
+    }
+
+    /// <summary>
+    /// La conversación en la que consta un mensaje que salió de <paramref name="origenId"/>: ella misma, o la que se quedó con sus
+    /// mensajes si se vinculó mientras salía. Null si no se sabe: se escribe en la suya.
+    /// </summary>
+    private async Task<ConversacionParaRegistrar?> DondeRegistrarAsync(
+        Guid origenId, EnvioAceptado envio, int intento, CancellationToken cancellationToken)
+    {
+        var vinculacion = new DestinoDeVinculacion(repositorio, comunicaciones);
+        try
+        {
+            var hallada = await vinculacion.BuscarAsync(origenId, envio.TenantPropietarioId, cancellationToken);
+            if (intento <= MaximoIntentos)
+                return hallada;
+
+            // El que no compara la versión tiene bloqueada la de origen; la de destino también puede vincularse a otra o cambiar de
+            // titular. Se bloquea y se vuelve a buscar, en el orden de la vinculación: primero la de origen y después la de destino.
+            for (var vuelta = 1; hallada is not null && hallada.ConversacionId != origenId; vuelta++)
+            {
+                if (vuelta > DestinoDeVinculacion.MaximoVinculos
+                    || !await repositorio.BloquearYRenovarVersionAsync(hallada.ConversacionId, cancellationToken))
+                    return null;
+                var bloqueada = hallada.ConversacionId;
+                hallada = await vinculacion.BuscarAsync(origenId, envio.TenantPropietarioId, cancellationToken);
+                if (hallada?.ConversacionId == bloqueada)
+                    break;
+            }
+
+            return hallada;
+        }
+#pragma warning disable CA1031 // El mensaje ya salió: no saber si su conversación se vinculó no puede dejarlo sin registrar.
+        catch (Exception) when (intento == MaximoIntentos && !cancellationToken.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            // El anterior también falló, y sin un choque no habrá otro. Consta en la suya, y al comprobarlo queda la traza.
+            return null;
+        }
+        catch (Exception) when (intento > MaximoIntentos)
+        {
+            // Tras un error de la base, en esta transacción ya no se puede escribir: lo hace otro intento en una nueva.
+            _falloAlSeguirElVinculo = true;
+            throw;
+        }
     }
 
     /// <summary>
@@ -156,19 +234,16 @@ internal sealed class RegistroEnvioAceptado(
 
         // Por el identificador local consta aunque una vinculación lo haya llevado a otra conversación; con otra dirección u
         // otro canal es una colisión, no este mensaje. Por el del proveedor, solo si es este mismo envío: otro mensaje del
-        // Tenant con ese identificador no dice que este conste. Se construye en cada uso, dentro de su protección: con el
-        // circuito cerrado, el contexto ya está liberado y pedirle los mensajes lanza.
+        // Tenant con ese identificador no dice que este conste. Se mira en la que se escribió y en la de la que salió. Se construye
+        // en cada uso, dentro de su protección: con el circuito cerrado, el contexto ya está liberado y pedirle los mensajes lanza.
         IQueryable<Mensaje> ElMensaje() => comunicaciones.Mensajes.AsNoTracking().Where(m =>
             m.TenantId == envio.TenantPropietarioId && m.Canal == envio.Canal && m.Direccion == DireccionMensaje.Saliente &&
             (m.Id == mensajeId ||
-             (envio.MensajeExternoId != null && m.MensajeExternoId == envio.MensajeExternoId && m.ConversacionId == conversacionId)));
+             (envio.MensajeExternoId != null && m.MensajeExternoId == envio.MensajeExternoId
+                 && (m.ConversacionId == conversacionId || m.ConversacionId == conversacionFija))));
 
-        async Task<(ResultadoRegistro, Guid?)> ConstaEnAsync(Guid donde, bool soloElMensaje, CancellationToken cancellationToken)
-        {
-            // Una vinculación puede haberlo llevado a otra: la traza habla de la conversación de la que salió.
-            var deReferencia = conversacionFija ?? donde;
-            return (await ConstaAsync(ElMensaje, envio, deReferencia, soloElMensaje, cancellationToken), deReferencia);
-        }
+        async Task<(ResultadoRegistro, Guid?)> ConstaEnAsync(Guid donde, bool soloElMensaje, CancellationToken cancellationToken) =>
+            (await ConstaAsync(ElMensaje, envio, donde, soloElMensaje, cancellationToken), donde);
 
         using var reloj = new CancellationTokenSource(tope ?? Tope);
         Exception? fallo = null;
@@ -182,6 +257,7 @@ internal sealed class RegistroEnvioAceptado(
             // Una repetición de la base: no se sabe si la vez anterior llegó a confirmarse.
             guardadoIncierto |= guardando;
             guardando = false;
+            _falloAlSeguirElVinculo = false;
 
             if (!await SigueLaIdentidadAsync(envio))
                 return (Paso.OtraIdentidad, null);
@@ -247,11 +323,17 @@ internal sealed class RegistroEnvioAceptado(
         }
 
         // Los intentos van seguidos: ante un corte, la espera la ponen los reintentos de la base, dentro del tope.
-        for (var intento = 1; intento <= MaximoIntentos + 1 && !reloj.IsCancellationRequested; intento++)
+        for (var intento = 1; intento <= MaximoIntentos + 2 && !reloj.IsCancellationRequested; intento++)
         {
-            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa.
-            if (intento > MaximoIntentos && fallo is not DbUpdateConcurrencyException)
-                break;
+            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa. Si lo que
+            // falló en el anterior fue seguir el vínculo, el que queda es el que bloquea sin seguirlo.
+            if (intento > MaximoIntentos)
+            {
+                if (_falloAlSeguirElVinculo)
+                    intento = MaximoIntentos + 2;
+                else if (intento > MaximoIntentos + 1 || fallo is not DbUpdateConcurrencyException)
+                    break;
+            }
 
             guardando = false;
             try
@@ -260,7 +342,7 @@ internal sealed class RegistroEnvioAceptado(
                     ? await DarPasoBloqueandoAsync(intento, reloj.Token)
                     : await DarPasoAsync(intento, bloqueando: false, reloj.Token);
                 if (paso == Paso.OtraIdentidad)
-                    return (IdentidadCambiada(envio, conversacionId), null);
+                    return (IdentidadCambiada(envio, conversacionFija ?? conversacionId), null);
 
                 if (paso == Paso.SinDestino)
                 {
@@ -294,7 +376,7 @@ internal sealed class RegistroEnvioAceptado(
 
         logger.LogError(
             "El mensaje se envió por {Canal} pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
-            envio.Proveedor, conversacionId, fallo is null ? null : DiagnosticoExcepcion.Describir(fallo));
+            envio.Proveedor, conversacionFija ?? conversacionId, fallo is null ? null : DiagnosticoExcepcion.Describir(fallo));
         // Sin que conste, un hilo buscado no se devuelve: ningún fallo dice si siguió siendo de quien envía.
         return (seSabe && !guardadoIncierto ? ResultadoRegistro.NoConsta : ResultadoRegistro.Incierto, conversacionFija);
     }
@@ -340,10 +422,11 @@ internal sealed class RegistroEnvioAceptado(
     /// se lee ni se escribe más.
     ///
     /// <para>
-    /// Vincular la conversación a otra mueve los mensajes que hubiera; si este llegó después, se queda donde casi nadie lo
-    /// verá. Que el guardado choque no lo evita: el intento siguiente lo añade a esta misma conversación.
+    /// Vincular la conversación a otra mueve los mensajes que hubiera, y un intento posterior escribe ya en la de destino. Cuando
+    /// no se pudo determinar cuál es, o ha cambiado de titular, el mensaje se queda donde casi nadie lo verá: de eso avisa la traza.
     /// </para>
     /// </summary>
+    /// <param name="conversacionId">En la que está el mensaje, que puede no ser de la que salió.</param>
     /// <param name="soloElMensaje">Se guardó sin la fila de la conversación.</param>
     private async Task<ResultadoRegistro> ConstaAsync(
         Func<IQueryable<Mensaje>> elMensaje, EnvioAceptado envio, Guid conversacionId, bool soloElMensaje, CancellationToken cancellationToken)
