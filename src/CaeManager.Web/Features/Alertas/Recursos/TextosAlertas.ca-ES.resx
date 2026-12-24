@@ -55,13 +55,13 @@
     <value>Última reclamació: {0}.</value>
   </data>
   <data name="HaceTiempoHoy" xml:space="preserve">
-    <value>hoy</value>
+    <value>avui</value>
   </data>
   <data name="HaceTiempoDiasUno" xml:space="preserve">
-    <value>hace {0} día</value>
+    <value>fa {0} dia</value>
   </data>
   <data name="HaceTiempoDiasVarios" xml:space="preserve">
-    <value>hace {0} días</value>
+    <value>fa {0} dies</value>
   </data>
   <data name="EnlaceVerEnComunicaciones" xml:space="preserve">
     <value>Veure a Comunicacions</value>
@@ -88,7 +88,7 @@
     <value>Venciment</value>
   </data>
   <data name="ColumnaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="ColumnaTipoDocumento" xml:space="preserve">
     <value>Tipus de document</value>
@@ -115,16 +115,16 @@
     <value>Enviar reclamació</value>
   </data>
   <data name="FiltroEstadoEtiqueta" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="FiltroEstadoTodos" xml:space="preserve">
-    <value>Todos</value>
+    <value>Tots</value>
   </data>
   <data name="FiltroEstadoFaltante" xml:space="preserve">
     <value>Pendent</value>
   </data>
   <data name="FiltroEstadoVencido" xml:space="preserve">
-    <value>Vencido</value>
+    <value>Vençut</value>
   </data>
   <data name="FiltroEstadoUrgente" xml:space="preserve">
     <value>Per vèncer (urgent)</value>
@@ -160,7 +160,7 @@
     <value>Tot el que demanen els teus Centres està en regla.</value>
   </data>
   <data name="EnlaceVerPdf" xml:space="preserve">
-    <value>Ver PDF</value>
+    <value>Veure PDF</value>
   </data>
   <data name="SinAdjunto" xml:space="preserve">
     <value>Sin adjunto</value>

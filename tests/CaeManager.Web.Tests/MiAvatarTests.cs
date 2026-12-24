@@ -228,7 +228,7 @@ public class MiAvatarTests : BunitContext
 
         var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
         aviso.Tono.Should().Be(TonoToast.Error);
-        aviso.Mensaje.Should().Be("No pudimos guardar el avatar.");
+        aviso.Mensaje.Should().Be("No pudimos guardar el avatar. Vuelve a intentarlo.");
         aviso.TextoAccion.Should().Be("Reintentar");
         cut.FindAll(".mi-emblema-guardar").Should().ContainSingle("la pantalla sigue en pie");
         _registro.DebeRegistrarDiagnostico("No se pudo guardar el avatar de la cuenta", nameof(InvalidOperationException));

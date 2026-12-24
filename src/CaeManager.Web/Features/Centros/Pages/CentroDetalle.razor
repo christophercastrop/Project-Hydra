@@ -136,7 +136,7 @@
                                     En la vista «Vehículos» el mismo buscador filtra los Vehículos.
                                 *@
                                 <div class="barra-filtros" hidden="@(_pestana != PestanaTrabajadores)">
-                                    <CampoTexto Placeholder="@Textos[verVehiculos ? "BuscarVehiculo360" : "BuscarTrabajadorCentro360"]" Valor="@_busqueda" ValorChanged="Buscar" />
+                                    <CampoTexto aria-label="@Textos[verVehiculos ? "BuscarVehiculo360" : "BuscarTrabajadorCentro360"]" Placeholder="@Textos[verVehiculos ? "BuscarVehiculo360" : "BuscarTrabajadorCentro360"]" Valor="@_busqueda" ValorChanged="Buscar" />
                                     @if (HayFiltrosActivos)
                                     {
                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="LimpiarFiltros">@Textos["LimpiarFiltrosCentro360"]</Boton>

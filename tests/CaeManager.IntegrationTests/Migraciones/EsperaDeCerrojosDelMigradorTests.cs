@@ -25,7 +25,7 @@ public sealed class EsperaDeCerrojosDelMigradorTests
     public async Task Conserva_solo_el_prefijo_confirmado_y_completa_las_pendientes_al_soltar_el_cerrojo(
         string cerrojo, bool bloqueaHistorial)
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, baseSinMigrar: true);
         var cadena = arnes.CadenaPropietario;
         await using var db = ContextoMigraciones(cadena);
         await db.GetService<IMigrator>().MigrateAsync(Anterior);
@@ -87,7 +87,7 @@ public sealed class EsperaDeCerrojosDelMigradorTests
     [Fact]
     public async Task La_sesion_de_siembra_conserva_su_limite_despues_de_migrar()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, baseSinMigrar: true);
         await using var ambito = arnes.Servicios.CreateAsyncScope();
         var servicios = ambito.ServiceProvider;
         var configuracion = servicios.GetRequiredService<IConfiguration>();

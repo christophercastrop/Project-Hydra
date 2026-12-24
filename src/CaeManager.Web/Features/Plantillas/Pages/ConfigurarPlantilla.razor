@@ -84,8 +84,8 @@
             </CampoSelect>
 
             <div class="campo">
-                <label>PDF de la plantilla</label>
-                <InputFile OnChange="ManejarArchivoSeleccionadoAsync" accept=".pdf" />
+                <label for="configurar-plantilla-pdf">PDF de la plantilla</label>
+                <InputFile id="configurar-plantilla-pdf" OnChange="ManejarArchivoSeleccionadoAsync" accept=".pdf" />
                 @if (!string.IsNullOrWhiteSpace(_nombreArchivoSeleccionado))
                 {
                     <span class="detalle-tecnico">@_nombreArchivoSeleccionado</span>

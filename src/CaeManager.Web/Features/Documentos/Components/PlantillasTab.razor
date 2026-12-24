@@ -202,8 +202,8 @@ else
         El PDF nuevo sustituye al actual. Los campos ya configurados se copian como punto de partida — revísalos y ajústalos antes de confirmar.
     </p>
     <div class="campo">
-        <label>PDF de la nueva versión</label>
-        <InputFile OnChange="ManejarArchivoNuevaVersionAsync" accept=".pdf" />
+        <label for="plantillas-pdf-nueva-version">PDF de la nueva versión</label>
+        <InputFile id="plantillas-pdf-nueva-version" OnChange="ManejarArchivoNuevaVersionAsync" accept=".pdf" />
         @if (!string.IsNullOrWhiteSpace(_nombreArchivoNuevaVersion))
         {
             <span class="detalle-tecnico">@_nombreArchivoNuevaVersion</span>

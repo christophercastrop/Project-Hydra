@@ -120,10 +120,9 @@
     font: var(--font-label-md);
     font-weight: 600;
     cursor: pointer;
-    transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+    transition: background-color var(--motion-fast) var(--ease-standard);
 }
 
 .pendiente-rol-cerrar-sesion:hover {
     background-color: var(--color-primario-fondo-hover);
-    transform: translateY(-1px);
 }
