@@ -1647,9 +1647,10 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* «Sin confirmar»: cuenta como al día, con aviso. Mismo ámbar que el aviso del panel Documentación base. */
+/* «Sin confirmar»: cuenta como al día, con aviso. Ámbar mezclado con el color del texto: solo, se queda en
+   4,26:1 sobre la fila bajo el puntero en el tema claro. */
 .celda-documento-vigencia-sin-confirmar {
-    color: var(--color-warning-700);
+    color: color-mix(in srgb, var(--color-warning-700) 85%, var(--color-text));
 }
 
 /*
@@ -2273,8 +2274,8 @@
 .estado-documento-plataforma { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .nombre-plataforma-centro { color: var(--color-text-muted); }
 .indicador-talveg[data-estado="Peligro"] { color: var(--color-danger-700); background: var(--color-danger-50); border-color: currentColor; }
-.indicador-talveg[data-estado="Advertencia"],
-.indicador-talveg[data-estado="Tolerancia"] { color: var(--color-warning-700); background: var(--color-warning-50); border-color: currentColor; }
+.indicador-talveg[data-estado="Advertencia"] { color: var(--color-warning-700); background: var(--color-warning-50); border-color: currentColor; }
+.indicador-talveg[data-estado="Tolerancia"] { color: var(--color-tolerancia-700); background: var(--color-tolerancia-50); border-color: currentColor; }
 .indicador-talveg[data-estado="Exito"] { color: var(--color-success-700); background: var(--color-success-50); border-color: currentColor; }
 @container (max-width: 640px) {
     .tabla-plataforma-centro { padding-left: var(--space-4); }

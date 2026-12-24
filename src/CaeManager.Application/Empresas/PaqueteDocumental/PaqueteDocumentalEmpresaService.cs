@@ -88,7 +88,7 @@ public interface IPaqueteDocumentalEmpresaService
     /// Tope síncrono. La maqueta genera en segundo plano por encima de 200 archivos y avisa en la campana; hasta que exista
     /// esa generación, por encima del tope no se arma el zip en memoria (OWASP API4:2023, consumo de recursos).
     /// </summary>
-    const int MaximoArchivos = 200;
+    const int MaximoArchivos = ArmadoPaqueteDocumental.MaximoArchivos;
 }
 
 public sealed class PaqueteEmpresaDemasiadoGrandeException(int archivos)
@@ -174,7 +174,7 @@ public class PaqueteDocumentalEmpresaService(
         // «ZIP con carpetas por Trabajador» (maqueta § C): Empresa/<Tipo> y Trabajadores/<Nombre Apellidos>/<Tipo>.
         // El paquete de la Visita omite con un aviso en el registro el documento cuyo archivo no se abre; este sale de la mano
         // del Gestor CAE hacia el Cliente, así que lo dice dentro del zip, en un índice en la raíz (fuera de las carpetas
-        // Empresa/ y Trabajadores/, con las que no puede chocar). El paquete de la Visita no cambia.
+        // Empresa/ y Trabajadores/, con las que no puede chocar).
         var noIncluidos = new List<string>();
         var zip = await ArmadoPaqueteDocumental.ConstruirZipAsync(grupos, documento =>
         {
@@ -205,7 +205,7 @@ public class PaqueteDocumentalEmpresaService(
     /// Tope de bytes del zip en memoria, además del de archivos (OWASP API4:2023): 200 archivos de hasta 10 MiB no caben en
     /// el presupuesto de memoria de documentos. Pasado el tope, la descarga responde como demasiado grande.
     /// </summary>
-    public const long MaximoBytes = 200L * 1024 * 1024;
+    public const long MaximoBytes = ArmadoPaqueteDocumental.MaximoBytes;
 
     /// <summary>El tope que se aplica; solo los tests lo bajan, para probar el corte sin armar 200 MiB.</summary>
     internal long MaximoBytesZip { get; init; } = MaximoBytes;

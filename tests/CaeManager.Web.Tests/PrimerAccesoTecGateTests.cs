@@ -118,9 +118,9 @@ public class PrimerAccesoTecGateTests : BunitContext
             cut.Find(".au-casilla input").Change(true);
         var guardado = Boton(cut, marcada ? "Dar permiso" : "Continuar sin autorizar").ClickAsync(new MouseEventArgs());
 
-        cut.Find(".modal-cerrar").Click();
-        if (marcada)
-            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios").Click();
+        // La X no cierra mientras guarda (salvo que tarde); un cierre que llegue por otra vía tampoco puede callar el resultado.
+        cut.Find(".modal-cerrar").HasAttribute("aria-disabled").Should().BeTrue();
+        await cut.InvokeAsync(() => cut.FindComponent<Modal>().Instance.VisibleChanged.InvokeAsync(false));
         cut.FindAll("[role=dialog]").Should().ContainSingle("todavía no se sabe si se guardó");
 
         enVuelo.SetResult();

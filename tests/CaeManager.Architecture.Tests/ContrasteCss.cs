@@ -77,6 +77,17 @@ internal static class ContrasteCss
             if (valor.Equals("white", StringComparison.OrdinalIgnoreCase)) return "#ffffff";
             if (valor.Equals("black", StringComparison.OrdinalIgnoreCase)) return "#000000";
 
+            // Mezcla de dos colores opacos: color-mix(in srgb, A N%, B). Con transparent, ver ResolverSobre.
+            var mezcla = Regex.Match(valor, @"^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+?)\s*\)$");
+            if (mezcla.Success)
+            {
+                var primero = IntentarResolver(mezcla.Groups[1].Value, tema, profundidad + 1);
+                var segundo = IntentarResolver(mezcla.Groups[3].Value, tema, profundidad + 1);
+                return primero is null || segundo is null
+                    ? null
+                    : Componer(primero, double.Parse(mezcla.Groups[2].Value, CultureInfo.InvariantCulture) / 100.0, segundo);
+            }
+
             // var(--x) y var(--x, #fallback): sin declaración del token manda el fallback, como en el navegador.
             var v = Regex.Match(valor, @"^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?))?\s*\)$");
             if (!v.Success) return null;

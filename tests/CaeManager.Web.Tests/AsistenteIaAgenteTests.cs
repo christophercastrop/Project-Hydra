@@ -16,6 +16,7 @@ using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Web.Features.AsistenteIa;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -59,12 +60,21 @@ public class AsistenteIaAgenteTests : BunitContext
 
         public IEnumerable<T> De<T>() => Recibidos.OfType<T>();
 
+        /// <summary>Si está puesta, las respuestas esperan a que termine: deja una orden en vuelo.</summary>
+        public Task? Retener { get; set; }
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Recibidos.Add(request);
             if (!Guion.TryGetValue(request.GetType(), out var respuesta))
                 throw new InvalidOperationException($"El guion no contempla {request.GetType().Name}.");
-            return Task.FromResult((TResponse)respuesta(request));
+            return Retener is { } retener ? ResponderDespues(retener) : Task.FromResult((TResponse)respuesta(request));
+
+            async Task<TResponse> ResponderDespues(Task espera)
+            {
+                await espera;
+                return (TResponse)respuesta(request);
+            }
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
@@ -495,6 +505,29 @@ public class AsistenteIaAgenteTests : BunitContext
 
         panel.Find(".asistente-borrador-descartar").Click();
         _mediador.De<DescartarTareaAsistenteCommand>().Should().ContainSingle().Which.TareaId.Should().Be(TareaId);
+    }
+
+    [Fact]
+    public async Task Dos_clics_en_Descartar_del_historial_mandan_una_sola_orden()
+    {
+        Configurar(anthropic: true, agenteReal: true);
+        GuionDeAgente(PlanConfirmable());
+        var borrador = new ResumenTareaAsistenteDto(TareaId, EstadoTareaAsistente.PlanEnBorrador, "alta de un centro", DateTime.UtcNow);
+        _mediador.Guion[typeof(ListarTareasAsistenteQuery)] = _ => Result.Exito<IReadOnlyList<ResumenTareaAsistenteDto>>([borrador]);
+        var panel = Abrir();
+        panel.Find("button[aria-label='Borradores y conversaciones anteriores']").Click();
+        var enVuelo = new TaskCompletionSource();
+        _mediador.Retener = enVuelo.Task;
+
+        var primero = panel.Find(".asistente-borrador-descartar").ClickAsync(new MouseEventArgs());
+        panel.Find(".asistente-borrador-descartar").HasAttribute("disabled").Should().BeTrue();
+        var segundo = panel.Find(".asistente-borrador-descartar").ClickAsync(new MouseEventArgs());
+        await panel.InvokeAsync(enVuelo.SetResult);
+        await primero;
+        await segundo;
+
+        _mediador.De<DescartarTareaAsistenteCommand>().Should().ContainSingle();
+        panel.Find(".asistente-borrador-descartar").HasAttribute("disabled").Should().BeFalse("al terminar se puede volver a usar");
     }
 
     [Fact]
