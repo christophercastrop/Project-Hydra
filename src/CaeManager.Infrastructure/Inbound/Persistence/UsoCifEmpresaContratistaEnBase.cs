@@ -47,8 +47,9 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// comprobar la Asignación de Cartera sin la respuesta memoizada de antes de esperar.
 /// </para>
 /// <para>
-/// Residual declarado: una transacción que actualice un contrato en que la Empresa participa y después inserte otro hijo de
-/// la Empresa, a la vez que este cambio, cierra un ciclo de bloqueos; PostgreSQL deshace uno (40P01). Si es este, la
+/// Residual declarado: dos operaciones simultáneas con este cambio pueden cerrar un ciclo de bloqueos: una transacción que
+/// actualice un contrato en que la Empresa participa y después inserte otro hijo de la Empresa, y la decisión sobre una
+/// asignación de uno de sus Trabajadores, que bloquea primero el contrato. PostgreSQL deshace una (40P01). Si es este, la
 /// estrategia de reintentos lo repetiría y el segundo intento se niega (500): repetir el cambio de CIF lo resuelve.
 /// </para>
 /// </summary>
