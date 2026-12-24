@@ -66,7 +66,7 @@ public partial class ComprobarCredencialTests
             case "dos niveles":
                 var delCliente = PlantillaRequisitos.ParaExigenciasDe(_cliente);
                 delCliente.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(
-                    OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 6, null, true, null, DestinatarioRequisito.Todos,
+                    OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 6, null, true, null, DestinatarioRequisito.Todos,
                     TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
                 _plantillas.Plantillas.Add(delCliente);
                 break;

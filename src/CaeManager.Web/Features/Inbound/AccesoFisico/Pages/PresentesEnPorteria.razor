@@ -129,9 +129,10 @@
         {
             <p class="presentes-texto presentes-ayuda">@Textos["DentroAyuda"]</p>
             <ul class="presentes-lista" data-pieza="presentes-lista">
+                @{ var claves = new ClavesDeHermanos(); }
                 @foreach (var persona in visibles)
                 {
-                    <li class="presentes-fila" @key="persona.EntradaParaSalidaManualId ?? (object)persona">
+                    <li class="presentes-fila" @key="claves.De(persona.EntradaParaSalidaManualId ?? (object)persona)">
                         <div class="presentes-datos">
                             <span class="presentes-nombre" data-dato="nombre">@persona.Trabajador</span>
                             <span data-dato="empresa">@persona.EmpresaContratista</span>
@@ -179,7 +180,7 @@
             <span data-cuando="rechazada">@Textos["ConexionSinSesion"]</span>
             @if (_copia is not null)
             {
-                <span data-pieza="presentes-hora-copia">@SegunElDia(_leidaUtc, Textos["ListaDeHoy", Hora(_leidaUtc)].Value, Textos["ListaDeAyer", Hora(_leidaUtc)].Value, Textos["ListaDel", Dia(_leidaUtc), Hora(_leidaUtc)].Value)</span>
+                <span data-pieza="presentes-hora-copia">@ListaSegunElDia(_leidaUtc)</span>
                 <span class="presentes-no-recargar" data-cuando="perdida" data-pieza="presentes-no-recargar">@Textos["NoRecargues"]</span>
             }
         </div>
@@ -210,7 +211,7 @@
                     <div class="presentes-datos">
                         <span class="presentes-nombre" data-copia="nombre">@persona.Trabajador</span>
                         <span data-copia="empresa">@persona.EmpresaContratista</span>
-                        <span class="presentes-hora" data-copia="entrada">@SegunElDia(persona.EntradaUtc, Textos["EntroHoy", Hora(persona.EntradaUtc)].Value, Textos["EntroAyer", Hora(persona.EntradaUtc)].Value, Textos["EntroElDia", Dia(persona.EntradaUtc), Hora(persona.EntradaUtc)].Value)</span>
+                        <span class="presentes-hora" data-copia="entrada">@EntradaSegunElDia(persona.EntradaUtc)</span>
                     </div>
                 </li>
             }
@@ -293,6 +294,12 @@
         @<div data-dia="@dia" data-fecha="@(dia is null ? null : Fecha(_leidaUtc))" data-titulo="@($"{titulo} — {Marca.Nombre}")">
             <CabeceraPagina Titulo="@titulo" Kicker="@(_copia?.Centro ?? Textos["Grupo"].Value)" />
         </div>;
+
+    private RenderFragment ListaSegunElDia(DateTime utc) =>
+        SegunElDia(utc, Textos["ListaDeHoy", Hora(utc)].Value, Textos["ListaDeAyer", Hora(utc)].Value, Textos["ListaDel", Dia(utc), Hora(utc)].Value);
+
+    private RenderFragment EntradaSegunElDia(DateTime utc) =>
+        SegunElDia(utc, Textos["EntroHoy", Hora(utc)].Value, Textos["EntroAyer", Hora(utc)].Value, Textos["EntroElDia", Dia(utc), Hora(utc)].Value);
 
     private static RenderFragment SegunElDia(DateTime utc, string hoy, string ayer, string otro) =>
         @<span>

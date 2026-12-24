@@ -80,8 +80,10 @@ public class IdentificadorDeDespliegueTests
         // Con la otra opción encendida: no sirve para esta.
         Dictionary<string, string?> variables = new()
         {
-            [Opcion] = "true", ["Inbound__PorteriaReconocimientoMedico__Habilitada"] = opcion,
-            ["Despliegue__Identificador"] = una, ["Despliegue:Identificador"] = otra
+            [Opcion] = "true",
+            ["Inbound__PorteriaReconocimientoMedico__Habilitada"] = opcion,
+            ["Despliegue__Identificador"] = una,
+            ["Despliegue:Identificador"] = otra
         };
         var antes = variables.Keys.ToDictionary(k => k, Environment.GetEnvironmentVariable);
         try

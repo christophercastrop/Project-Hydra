@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeCo
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 using FluentAssertions;
 using MediatR;
@@ -253,7 +254,7 @@ public class PresentesEnPorteriaTests : BunitContext
         Task Tocar() => cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [])!);
 
         // El segundo toque puede llegar al servidor antes de que el navegador reciba el botón deshabilitado: se invoca el manejador.
-        var primero = Tocar();
+        var primero = cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
         await Tocar();
         cut.WaitForAssertion(() => cut.Find("[data-accion=registrar-salida-sin-carne]").HasAttribute("disabled").Should().BeTrue(), Plazo);
         suelta.SetResult();
@@ -473,7 +474,9 @@ public class PresentesEnPorteriaTests : BunitContext
         PasaUnMinuto();
 
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal", "Marta Serra Pons"), Plazo);
-        cut.Find("input[type=search]").GetAttribute("value").Should().Be("serra");
+        // CampoTexto no devuelve al navegador lo que se teclea: si el atributo cambiara, la página habría vuelto a imponer un valor.
+        cut.FindComponent<BuscadorLista>().Instance.Valor.Should().Be("serra");
+        cut.Find("input[type=search]").GetAttribute("value").Should().BeEmpty();
         cut.Find("[data-pieza=presentes-actualizada]").TextContent.Should().Be("Actualizado a las 14:01");
         cut.Find(".cabecera-listado-contador").TextContent.Should().Be("3");
     }

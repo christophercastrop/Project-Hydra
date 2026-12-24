@@ -167,10 +167,10 @@ public partial class ComprobarCredencialTests
         respuesta.EsExitoso.Should().BeTrue();
         respuesta.Valor.Should().BeEquivalentTo(dentro
             ? ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z")
-            : ComprobacionCredencialDto.NoValida);
+            : ComprobacionCredencialDto.Caducado, "el código es auténtico y lo único que falla es la fecha");
         _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be(dentro
             ? "{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}"
-            : "{\"Resultado\":\"CredencialNoValida\"}");
+            : "{\"Resultado\":\"CarneCaducado\"}");
     }
 
     [Fact]
@@ -790,6 +790,7 @@ public partial class ComprobarCredencialTests
                 "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
                 nameof(ILectorUltimoRegistroAcceso),
                 nameof(IPendientesValidacionInboundQueryContext), nameof(IVeredictosInboundQueryContext), nameof(TimeProvider),
+                nameof(DisponibilidadReconocimientoMedicoEnPorteria),
             ],
             "la única escritura es la fila de auditoría de cada comprobación (O0-1), por el repositorio de las lecturas auditadas, "
             + "que guarda solo esa fila y falla cerrado con cambios ajenos pendientes; de la bitácora solo lee la última fila, para "

@@ -352,7 +352,7 @@ public class PorteriaCentroTests : BunitContext
 
             var resultado = cut.Find("[data-pieza=porteria-resultado]");
             resultado.GetAttribute("data-estado").Should().Be("rojo");
-            resultado.QuerySelector("h2")!.TextContent.Should().Be(veredicto);
+            resultado.QuerySelector("h2")!.TextContent.Trim().Should().Be(veredicto);
             resultado.QuerySelectorAll("p").Select(p => p.TextContent).Should().Equal([descripcion, siSale]);
             cut.FindAll("[data-dato], .porteria-acciones, [data-accion^=registrar-]").Should().BeEmpty();
 
@@ -1111,7 +1111,7 @@ public class PorteriaCentroTests : BunitContext
         var aLaVista = cut.Find("[data-pieza=porteria-resultado]");
         aLaVista.GetAttribute("data-estado").Should().Be("rojo");
         aLaVista.GetAttribute("data-anterior").Should().Be("si");
-        aLaVista.QuerySelector("h2")!.TextContent.Should().StartWith("Credencial anterior: ");
+        aLaVista.QuerySelector("h2")!.TextContent.Trim().Should().StartWith("Credencial anterior: ");
         if (rojo == ResultadoComprobacionCredencial.NoAutorizado)
             aLaVista.QuerySelector("[data-accion=registrar-salida]")!.HasAttribute("disabled").Should().BeTrue();
         else
@@ -1588,6 +1588,33 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
     }
 
+    // Vencido y además falsificado, revocado o de otra serie llega como no válida: en ningún idioma se dice que esté caducado.
+    [Theory]
+    [InlineData("es-ES", "Credencial no válida", "Vuelve a leerla. Si se repite, consulta a coordinación.")]
+    [InlineData("ca-ES", "Credencial no vàlida", "Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.")]
+    public async Task Una_credencial_no_valida_no_dice_en_ningun_idioma_que_este_caducada(
+        string cultura, string veredicto, string descripcion)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.NoValida);
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            var resultado = cut.Find("[data-pieza=porteria-resultado]");
+            resultado.GetAttribute("data-estado").Should().Be("rojo");
+            resultado.QuerySelector("h2")!.TextContent.Trim().Should().Be(veredicto);
+            resultado.QuerySelector("p")!.TextContent.Should().Be(descripcion);
+            resultado.TextContent.Should().NotContainEquivalentOf("caduca");
+            cut.FindAll("[data-dato], [data-accion^=registrar-]").Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
     // Verde, ámbar y rojo en los dos idiomas: el color, el veredicto y el rótulo del requisito de salud. En verde el backend no
     // manda requisitos pendientes; aquí se le pasa uno para medir que la página tampoco contradiría «Puede entrar» con él.
     [Theory]
