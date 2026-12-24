@@ -57,7 +57,8 @@ public static class ListadoContratosAcceso
         filas.GroupBy(f => f.Contrato.ContratoGeneralId ?? f.Contrato.Id)
             .Select(g => g.ToList())
             .Select(g => new ContratoAccesoGrupo(
-                g.OrderBy(f => Peso(f.Contrato.Estado)).ThenBy(f => f.Contrato.FechaInicio).ThenBy(f => f.Contrato.Id).First(), g))
+                g.OrderBy(f => Peso(f.Contrato.Estado)).ThenBy(f => f.Contrato.FechaInicio)
+                    .ThenByDescending(f => f.Contrato.Id == g[0].Contrato.ContratoGeneralId).ThenBy(f => f.Contrato.Id).First(), g))
             .ToList();
 
     // Un contrato general está Activo mientras lo esté con alguna Empresa contratista.
