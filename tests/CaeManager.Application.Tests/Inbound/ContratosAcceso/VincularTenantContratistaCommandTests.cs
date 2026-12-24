@@ -557,7 +557,7 @@ public class VincularTenantContratistaCommandTests
             typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.Estado))!
                 .SetValue(hija, EstadoParticipacionContrato.Retirada);
         if (caso == "Eliminada")
-            typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.EstaEliminado))!.SetValue(hija, true);
+            typeof(CaeManager.Domain.Common.EntidadBase).GetProperty(nameof(CaeManager.Domain.Common.EntidadBase.EstaEliminado))!.SetValue(hija, true);
         if (caso == "Finalizado")
             contrato.Finalizar(inicio.AddDays(30));
 

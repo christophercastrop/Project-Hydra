@@ -65,7 +65,7 @@ public class EditarClienteYSubcontrataCifContratoVinculadoTests
         var resultado = await Ejecutar(comando, empresa, puerto, CifNuevo);
 
         resultado.Error!.Codigo.Should().Be("Empresa.CifDeSubcontratistaConLimite");
-        resultado.Error.Mensaje.Should().Contain("quita sus límites").And.NotContainAny("Tenant", "TEC", "TCE", "Inbound");
+        resultado.Error.Mensaje.Should().Contain("quita los límites").And.NotContainAny("Tenant", "TEC", "TCE", "Inbound");
         _unidad.VecesGuardado.Should().Be(0);
         empresa.Cif.Should().Be(CifActual);
     }
