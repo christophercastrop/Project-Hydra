@@ -19,10 +19,11 @@ public record PropuestaIntencionCae(IntencionCae Intencion, ConfianzaIntencion C
 
 public interface IDeteccionIntencionCaeService
 {
-    /// <param name="texto">
-    /// Asunto y cuerpo en texto plano, sin recortar. Quien implementa lo enmascara y después acota lo que sale.
+    /// <param name="asuntoYCuerpo">
+    /// Asunto y cuerpo tal como llegaron, sin recortar. Quien implementa los pasa a texto plano, los enmascara y
+    /// después acota lo que sale.
     /// </param>
-    Task<Result<PropuestaIntencionCae>> DetectarAsync(string texto, CancellationToken cancellationToken = default);
+    Task<Result<PropuestaIntencionCae>> DetectarAsync(string asuntoYCuerpo, CancellationToken cancellationToken = default);
 }
 
 public interface IIntencionConversacionService
@@ -66,13 +67,14 @@ public class IntencionConversacionService(
             return;
 
         var mensaje = entrantes[0];
-        // Texto plano antes de cualquier tope: el contenido de <style> y <script> no es del mensaje y no lo gasta.
-        var texto = conversacion.Asunto + "\n" + TextoPlanoDeCorreo.De(mensaje.CuerpoHtml);
+        var asuntoYCuerpo = conversacion.Asunto + "\n" + mensaje.CuerpoHtml;
+        // Para casar las entidades. Si este análisis agota su plazo, la excepción sale antes de enviar nada.
+        var texto = TextoPlanoDeCorreoEntrante.Separado(asuntoYCuerpo);
         // Fallo cerrado: sin Nivel 0 o sin respuesta del proveedor no se propone nada. Las reglas por palabras
         // no sustituyen a la IA: con confianza Alta contaminarían las métricas sin que nadie las confirmara.
         if (!await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return;
-        var resultado = await deteccion.DetectarAsync(texto, cancellationToken);
+        var resultado = await deteccion.DetectarAsync(asuntoYCuerpo, cancellationToken);
         if (resultado.EsFallido) return;
         var propuesta = resultado.Valor;
 

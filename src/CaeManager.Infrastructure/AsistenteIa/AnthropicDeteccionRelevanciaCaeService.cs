@@ -49,7 +49,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
         de identidad, CIF, correos electrónicos y teléfonos están sustituidos por marcadores como
         [DOC_1] o [TEL_1]: nunca intentes deducir su valor real.
 
-        El cuerpo puede contener etiquetas HTML — ignóralas, interpreta solo el contenido visible.
+        De cada mensaje se incluye el principio, en texto plano; los más largos llegan cortados.
 
         Devuelve exclusivamente un objeto JSON, sin texto adicional, sin explicaciones, sin bloques
         de código markdown, con este formato exacto:
@@ -80,6 +80,12 @@ public class AnthropicDeteccionRelevanciaCaeService(
 
         var correo = PromptCorreoEntrante.PrepararAcotado(
             mensajes.Select(m => (m.Encabezado, m.CuerpoHtml)).ToList(), LongitudMaximaTranscripcion);
+        if (correo is null)
+        {
+            return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
+                "DeteccionRelevanciaCae.SinTextoAnalizable", "No pudimos analizar la conversación automáticamente."));
+        }
+
         var solicitud = new SolicitudAnthropic(
             config.Para(RutasAnthropic.RelevanciaCae).Modelo,
             config.MaxTokensRespuesta,

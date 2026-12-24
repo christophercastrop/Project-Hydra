@@ -84,19 +84,6 @@ public static partial class EnmascaradorIdentificadores
     }
 
     /// <summary>
-    /// Enmascara el siguiente texto de una misma salida: el mismo valor conserva el
-    /// marcador que ya tenía en <paramref name="previo"/> y uno nuevo recibe el siguiente
-    /// número libre. Devuelve el texto de este paso y la tabla acumulada, que restaura
-    /// los marcadores de todos.
-    /// </summary>
-    public static TextoEnmascarado EnmascararContinuando(TextoEnmascarado previo, string? texto)
-    {
-        var tabla = new TablaMarcadores(previo.Identificadores);
-        var enmascarado = tabla.Aplicar(texto);
-        return new TextoEnmascarado(enmascarado, [.. previo.Identificadores, .. tabla.Identificadores]);
-    }
-
-    /// <summary>
     /// Enmascara varios textos con la tabla de marcadores de uno ya enmascarado: el
     /// mismo valor recibe el mismo marcador en todos, y uno nuevo recibe el siguiente
     /// número libre. Sirve para que el nombre de un candidato que lleva un teléfono
@@ -108,6 +95,137 @@ public static partial class EnmascaradorIdentificadores
     {
         var tabla = new TablaMarcadores(referencia.Identificadores);
         return textos.Select(t => tabla.Aplicar(t)).ToList();
+    }
+
+    /// <summary>
+    /// Enmascara un texto de <see cref="TextoPlanoDeCorreoEntrante.ConCosturas"/>, donde cada costura es una
+    /// etiqueta que pudo separar dos palabras («612345678|Juan») o partir una («612|345|678»). El texto se
+    /// lee de las tres formas de <see cref="Lectura"/> y se oculta <b>todo</b> lo que se reconozca en
+    /// cualquiera de ellas. El resultado ya no lleva costuras.
+    /// <para>
+    /// La tabla continúa la de <paramref name="previo"/>: el mismo valor conserva su marcador en todos los
+    /// textos de una salida y uno nuevo recibe el siguiente número libre. <paramref name="otrosTramos"/> busca,
+    /// en lo que esta clase no reconoció, lo que se oculta con <paramref name="sinMarcador"/>.
+    /// </para>
+    /// </summary>
+    public static TextoEnmascarado EnmascararConCosturas(
+        TextoEnmascarado previo,
+        string texto,
+        Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos,
+        string sinMarcador)
+    {
+        texto = DesactivarMarcadores(texto);
+        var salida = Leer(texto, Lectura.Unida);
+        var hallazgos = new[] { salida, Leer(texto, Lectura.Separada), Leer(texto, Lectura.CifrasUnidas) }
+            .DistinctBy(v => v.Texto)
+            .SelectMany(v => Hallazgos(v, otrosTramos))
+            .OrderBy(h => h.Inicio)
+            .ToList();
+
+        var tabla = new TablaMarcadores(previo.Identificadores);
+        var resultado = new System.Text.StringBuilder(salida.Texto.Length);
+        var cursor = 0;
+        for (var i = 0; i < hallazgos.Count;)
+        {
+            // Los que se solapan se ocultan juntos: quedarse con uno dejaría a la vista el resto del otro.
+            var (inicio, fin, mejor) = (hallazgos[i].Inicio, hallazgos[i].Fin, hallazgos[i]);
+            for (i++; i < hallazgos.Count && hallazgos[i].Inicio < fin; i++)
+            {
+                fin = Math.Max(fin, hallazgos[i].Fin);
+                if (hallazgos[i].Peso > mejor.Peso)
+                    mejor = hallazgos[i];
+            }
+
+            for (; cursor < salida.Texto.Length && salida.Origen[cursor] < inicio; cursor++)
+                resultado.Append(salida.Texto[cursor]);
+            resultado.Append(mejor.Tipo is { } tipo ? tabla.MarcadorDe(mejor.Valor, tipo) : sinMarcador);
+            while (cursor < salida.Texto.Length && salida.Origen[cursor] < fin)
+                cursor++;
+        }
+
+        resultado.Append(salida.Texto, cursor, salida.Texto.Length - cursor);
+        return new TextoEnmascarado(resultado.ToString(), [.. previo.Identificadores, .. tabla.Identificadores]);
+    }
+
+    /// <summary>Qué se supone que hacía cada etiqueta al leer un texto con costuras.</summary>
+    private enum Lectura
+    {
+        /// <summary>La etiqueta partía una palabra; la que venía escrita como texto, separaba dos. Es la que sale.</summary>
+        Unida,
+
+        /// <summary>Al revés que <see cref="Unida"/>.</summary>
+        Separada,
+
+        /// <summary>Partía un número si está entre dos cifras, y separaba en los demás casos.</summary>
+        CifrasUnidas,
+    }
+
+    /// <summary>Una lectura del texto con costuras: <c>Origen</c> dice de qué posición sale cada carácter.</summary>
+    private sealed record TextoLeido(string Texto, IReadOnlyList<int> Origen);
+
+    /// <summary>Un tramo del texto con costuras que hay que ocultar; sin tipo, va sin marcador restaurable.</summary>
+    private sealed record Hallazgo(int Inicio, int Fin, string Valor, TipoIdentificadorEnmascarado? Tipo)
+    {
+        public int Peso => Tipo is null ? 0 : Valor.Length;
+    }
+
+    private static TextoLeido Leer(string texto, Lectura lectura)
+    {
+        var leido = new System.Text.StringBuilder(texto.Length);
+        var origen = new List<int>(texto.Length);
+        for (var i = 0; i < texto.Length; i++)
+        {
+            var desde = i;
+            if (TextoPlanoDeCorreoEntrante.EsCostura(texto[i]))
+            {
+                while (i + 1 < texto.Length && TextoPlanoDeCorreoEntrante.EsCostura(texto[i + 1]))
+                    i++;
+                var une = lectura switch
+                {
+                    Lectura.Unida => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta),
+                    Lectura.Separada => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiquetaEscapada),
+                    _ => desde > 0 && char.IsDigit(texto[desde - 1]) && i + 1 < texto.Length && char.IsDigit(texto[i + 1]),
+                };
+                if (une)
+                    continue;
+            }
+
+            leido.Append(TextoPlanoDeCorreoEntrante.EsCostura(texto[i]) ? ' ' : texto[i]);
+            origen.Add(desde);
+
+            bool Solo(char costura) => texto.AsSpan(desde, i - desde + 1).IndexOfAnyExcept(costura) < 0;
+        }
+
+        return new TextoLeido(leido.ToString(), origen);
+    }
+
+    private static IEnumerable<Hallazgo> Hallazgos(
+        TextoLeido leido, Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos)
+    {
+        Hallazgo De(int inicio, int longitud, TipoIdentificadorEnmascarado? tipo) => new(
+            leido.Origen[inicio], leido.Origen[inicio + longitud - 1] + 1, leido.Texto.Substring(inicio, longitud), tipo);
+
+        var tramos = BuscarTramos(leido.Texto);
+        var resto = leido.Texto.ToCharArray();
+        foreach (var tramo in tramos)
+            Array.Fill(resto, ']', tramo.Inicio, tramo.Longitud);
+
+        return tramos.Select(t => De(t.Inicio, t.Longitud, t.Tipo))
+            .Concat(otrosTramos(new string(resto)).Select(t => De(t.Inicio, t.Longitud, null)));
+    }
+
+    // Mismo motivo que en TablaMarcadores.Aplicar, sobre la lectura que sale: «[DOC|_1]» sería un marcador.
+    private static string DesactivarMarcadores(string texto)
+    {
+        var salida = Leer(texto, Lectura.Unida);
+        var caracteres = texto.ToCharArray();
+        foreach (Match m in RegexMarcadorLiteral().Matches(salida.Texto))
+        {
+            caracteres[salida.Origen[m.Index]] = '(';
+            caracteres[salida.Origen[m.Index + m.Length - 1]] = ')';
+        }
+
+        return new string(caracteres);
     }
 
     private sealed class TablaMarcadores
@@ -149,26 +267,30 @@ public static partial class EnmascaradorIdentificadores
             foreach (var tramo in tramos)
             {
                 resultado.Append(texto, cursor, tramo.Inicio - cursor);
-                var original = texto.Substring(tramo.Inicio, tramo.Longitud);
-                var normalizado = Normalizar(original, tramo.Tipo);
-
-                // El mismo documento escrito dos veces es la misma persona: el mismo
-                // marcador. Si recibiera dos, el modelo podría tratarlas como dos.
-                if (!_porValor.TryGetValue((tramo.Tipo, normalizado), out var marcador))
-                {
-                    var prefijo = Prefijo(tramo.Tipo);
-                    _contadores[prefijo] = _contadores.GetValueOrDefault(prefijo) + 1;
-                    marcador = $"[{prefijo}_{_contadores[prefijo]}]";
-                    _porValor[(tramo.Tipo, normalizado)] = marcador;
-                    _identificadores.Add(new IdentificadorEnmascarado(marcador, original, normalizado, tramo.Tipo));
-                }
-
-                resultado.Append(marcador);
+                resultado.Append(MarcadorDe(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo));
                 cursor = tramo.Inicio + tramo.Longitud;
             }
 
             resultado.Append(texto, cursor, texto.Length - cursor);
             return resultado.ToString();
+        }
+
+        /// <summary>
+        /// El mismo documento escrito dos veces es la misma persona: el mismo marcador. Si recibiera dos,
+        /// el modelo podría tratarlas como dos.
+        /// </summary>
+        public string MarcadorDe(string original, TipoIdentificadorEnmascarado tipo)
+        {
+            var normalizado = Normalizar(original, tipo);
+            if (_porValor.TryGetValue((tipo, normalizado), out var marcador))
+                return marcador;
+
+            var prefijo = Prefijo(tipo);
+            _contadores[prefijo] = _contadores.GetValueOrDefault(prefijo) + 1;
+            marcador = $"[{prefijo}_{_contadores[prefijo]}]";
+            _porValor[(tipo, normalizado)] = marcador;
+            _identificadores.Add(new IdentificadorEnmascarado(marcador, original, normalizado, tipo));
+            return marcador;
         }
 
         private static int NumeroDe(string marcador) =>

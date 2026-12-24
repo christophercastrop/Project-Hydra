@@ -31,7 +31,7 @@ public class AnthropicDeteccionIntencionCaeService(
         """;
 
     public async Task<Result<PropuestaIntencionCae>> DetectarAsync(
-        string cuerpoConversacion, CancellationToken cancellationToken = default)
+        string asuntoYCuerpo, CancellationToken cancellationToken = default)
     {
         var config = opciones.Value;
 
@@ -41,7 +41,14 @@ public class AnthropicDeteccionIntencionCaeService(
                 "DeteccionIntencionCae.NoConfigurado", "La detección automática de intención CAE no está disponible ahora mismo."));
         }
 
-        var correo = PromptCorreoEntrante.PrepararAcotado([(string.Empty, cuerpoConversacion)], LongitudMaximaTexto);
+        var correo = PromptCorreoEntrante.PrepararAcotado([(string.Empty, asuntoYCuerpo)], LongitudMaximaTexto);
+        if (correo is null)
+        {
+            logger.LogWarning("El correo no tiene texto que se pueda analizar: no se detecta su intención CAE.");
+            return Result.Fallo<PropuestaIntencionCae>(Error.Crear(
+                "DeteccionIntencionCae.SinTextoAnalizable", "No pudimos analizar el primer mensaje automáticamente."));
+        }
+
         var solicitud = new SolicitudAnthropic(
             config.Para(RutasAnthropic.RelevanciaCae).Modelo,
             config.MaxTokensRespuesta,
