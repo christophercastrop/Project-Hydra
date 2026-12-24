@@ -306,6 +306,29 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_unico_PDF_firmado_se_guarda_como_llego_y_uno_sin_comprobar_avisa_antes()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var almacen = new AlmacenEnMemoria();
+        var adaptador = Adaptador(new MediadorDePrueba([fila]), almacen);
+        var firmado = HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(PdfDeUnaPagina());
+        var raro = new SolicitudSubidaTec(fila.Id,
+            [Archivo("raro.pdf", HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada())], Emision, null, null);
+
+        var avisada = await adaptador.SubirAsync(raro);
+
+        avisada.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        avisada.Mensaje.Should().Contain("«raro.pdf»").And.EndWith("Para subirlo igualmente, vuelve a pulsar «Subir documento».");
+        almacen.IntentosDeGuardado.Should().Be(0);
+        (await adaptador.SubirAsync(raro)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+
+        almacen.Guardados.Clear();
+        (await adaptador.SubirAsync(new SolicitudSubidaTec(fila.Id, [Archivo("certificado.pdf", firmado)], Emision, null, null)))
+            .Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        almacen.Guardados.Should().ContainSingle().Which.Value.Should().Equal(firmado);
+    }
+
+    [Fact]
     public async Task PDF_imagen_y_Word_se_guardan_en_orden_en_un_unico_documento()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");

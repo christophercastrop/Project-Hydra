@@ -232,9 +232,9 @@
         <DialogoConfirmacion
             Visible="_avisoFirmasAlUnir is not null"
             VisibleChanged="v => v ? Task.CompletedTask : DescartarUnionSinConfirmarAsync()"
-            Titulo="@TextosUnionArchivosSubidos.Texto("FirmasTitulo")"
+            Titulo="@TextosUnionArchivosSubidos.Texto(_archivosElegidos.Count > 1 ? "FirmasTitulo" : "FirmaTitulo")"
             Mensaje="@(_avisoFirmasAlUnir ?? string.Empty)"
-            TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto("UnirIgualmente")"
+            TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto(_archivosElegidos.Count > 1 ? "UnirIgualmente" : "AdjuntarIgualmente")"
             OnConfirmar="ConfirmarUnionSinFirmasAsync" />
     </Dialogos>
 </DrawerFormulario>

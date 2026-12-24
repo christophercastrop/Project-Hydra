@@ -240,7 +240,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                     if (_unionAvisada != huella)
                     {
                         _unionAvisada = huella;
-                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto("SubirOtraVezParaUnir")}");
+                        var repetir = contenidos.Count > 1 ? "SubirOtraVezParaUnir" : "SubirOtraVezParaAdjuntar";
+                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto(repetir)}");
                     }
                 }
             }
@@ -266,7 +267,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         return (await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct), null);
     }
 
-    /// <summary>La unión de la que ya se avisó que no conserva firmas digitales. Este servicio vive lo que la sesión de la persona.</summary>
+    /// <summary>La subida de la que ya se avisó que su PDF no conserva firmas digitales. Este servicio vive lo que la sesión de la persona.</summary>
     private string? _unionAvisada;
 
     private static string HuellaDeLaUnion(Guid requerimientoId, IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos) =>

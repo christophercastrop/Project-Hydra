@@ -27,4 +27,16 @@
   <data name="SubirOtraVezParaUnir" xml:space="preserve">
     <value>Para unirlos igualmente, vuelve a pulsar «Subir documento».</value>
   </data>
+  <data name="FirmaTitulo" xml:space="preserve">
+    <value>Firma digital del archivo</value>
+  </data>
+  <data name="FirmaSinComprobar" xml:space="preserve">
+    <value>No hemos podido comprobar si {0} lleva firma digital. Si la lleva, el PDF que se guarda no la conserva.</value>
+  </data>
+  <data name="AdjuntarIgualmente" xml:space="preserve">
+    <value>Adjuntar igualmente</value>
+  </data>
+  <data name="SubirOtraVezParaAdjuntar" xml:space="preserve">
+    <value>Para subirlo igualmente, vuelve a pulsar «Subir documento».</value>
+  </data>
 </root>

@@ -27,4 +27,16 @@
   <data name="SubirOtraVezParaUnir" xml:space="preserve">
     <value>Per unir-los igualment, torna a prémer «Puja un document».</value>
   </data>
+  <data name="FirmaTitulo" xml:space="preserve">
+    <value>Signatura digital de l'arxiu</value>
+  </data>
+  <data name="FirmaSinComprobar" xml:space="preserve">
+    <value>No hem pogut comprovar si {0} porta signatura digital. Si en porta, el PDF que es desa no la conserva.</value>
+  </data>
+  <data name="AdjuntarIgualmente" xml:space="preserve">
+    <value>Adjunta igualment</value>
+  </data>
+  <data name="SubirOtraVezParaAdjuntar" xml:space="preserve">
+    <value>Per pujar-lo igualment, torna a prémer «Puja un document».</value>
+  </data>
 </root>

@@ -78,6 +78,36 @@ public class ConversorArchivosPdfTests
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }
 
+    private static Task<PdfCombinado> UnificarAsync(params byte[][] pdfs) => ConversorArchivosPdf.UnificarAsync(
+        [.. pdfs.Select((pdf, i) => (pdf, $"archivo-{i}.PDF"))], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
+
+    [Fact]
+    public async Task Solo_un_unico_PDF_con_firma_digital_se_devuelve_con_sus_mismos_bytes()
+    {
+        var firmado = HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdfConPaginas(1));
+        var sinFirma = CrearPdfConPaginas(1);
+        var indeterminado = HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada();
+
+        (await UnificarAsync(firmado)).Contenido.Should().Equal(firmado);
+
+        (await UnificarAsync(sinFirma)).Contenido.Should().NotEqual(sinFirma);
+        var reescrito = await UnificarAsync(indeterminado);
+        reescrito.Contenido.Should().NotEqual(indeterminado);
+        reescrito.Firmas.Should().Equal(FirmaEnArchivoSubido.NoSeSabe);
+        var unido = await UnificarAsync(firmado, sinFirma);
+        using var flujo = new MemoryStream(unido.Contenido);
+        using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        documento.PageCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_unico_PDF_firmado_con_demasiadas_paginas_tambien_se_rechaza()
+    {
+        var firmado = HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdfConPaginas(2001));
+
+        await FluentActions.Awaiting(() => UnificarAsync(firmado)).Should().ThrowAsync<InvalidDataException>();
+    }
+
     // La lectura de /Count y su plazo se prueban en LectorRecuentoPaginasPdfSinAbrirTests.
     [Fact]
     public async Task La_subida_admite_dos_mil_paginas_aunque_Unir_tenga_otro_tope()

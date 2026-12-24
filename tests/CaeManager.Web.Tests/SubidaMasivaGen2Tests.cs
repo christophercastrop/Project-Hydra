@@ -157,6 +157,23 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task La_fila_avisa_si_no_se_sabe_si_el_archivo_lleva_firma_digital_y_calla_si_consta()
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        var cut = Render<SubidaMasiva>();
+
+        await ProcesarAsync(cut, "raro.pdf", HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada());
+        await ProcesarAsync(cut, "firmado.pdf", HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdf()));
+        await ProcesarAsync(cut, "normal.pdf");
+        cut.Render();
+
+        FilaDe(cut, "raro.pdf").TextContent.Should().Contain("No hemos podido comprobar si «raro.pdf» lleva firma digital.");
+        FilaDe(cut, "firmado.pdf").TextContent.Should().NotContain("firma digital");
+        FilaDe(cut, "normal.pdf").TextContent.Should().NotContain("firma digital");
+        await DisposeComponentsAsync();
+    }
+
+    [Fact]
     public async Task Los_filtros_del_lote_muestran_solo_el_estado_elegido_y_ver_todos_lo_restauran()
     {
         var cut = Render<SubidaMasiva>();
@@ -1331,13 +1348,13 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     /// En el Dispatcher del renderer: el metodo llama a StateHasChanged, y fuera de el lanza (medido 2026-09-12).
     /// Lee un archivo que ya esta en memoria (el paso de «Leyendo…»), sin pasar por la subida de bytes.
     /// </summary>
-    private static async Task ProcesarAsync(IRenderedComponent<SubidaMasiva> cut, string nombre)
+    private static async Task ProcesarAsync(IRenderedComponent<SubidaMasiva> cut, string nombre, byte[]? contenido = null)
     {
         var item = AgregarItem(cut, nombre, "Procesando");
         var metodo = typeof(SubidaMasiva).GetMethod("LeerItemAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         // La reserva de la lectura (vacía aquí: el original ya está en memoria) que LeerItemAsync amplía si hay imágenes.
         using var reservaLectura = await cut.Services.GetRequiredService<IPresupuestoMemoriaDocumentos>().ReservarAsync(0);
-        await cut.InvokeAsync(() => (Task)metodo.Invoke(cut.Instance, [item, CrearPdf(), reservaLectura, 1, CancellationToken.None])!)
+        await cut.InvokeAsync(() => (Task)metodo.Invoke(cut.Instance, [item, contenido ?? CrearPdf(), reservaLectura, 1, CancellationToken.None])!)
             .WaitAsync(TimeSpan.FromSeconds(10));
     }
 

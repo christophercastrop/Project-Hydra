@@ -11,6 +11,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Documentos;
+using CaeManager.Web.Documentos.Recursos;
 using CaeManager.Web.Features.Documentos.Recursos;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -132,6 +133,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
         /// <summary>El PDF ya convertido, en un temporal: se borra al confirmar, al descartar o al cerrar la pantalla.</summary>
         public ArchivoTemporal? Pdf { get; set; }
+
+        /// <summary>Aviso si no se pudo saber si el archivo lleva firma digital, que el PDF guardado no conservaría.</summary>
+        public string? AvisoFirma { get; set; }
 
         /// <summary>URI <c>data:</c> de la miniatura; sus bytes descuentan del tope de la pantalla (<see cref="BytesMiniatura"/>).</summary>
         public string? MiniaturaDataUri { get; set; }
@@ -689,9 +693,11 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         {
             using (var decodificacion = ConversorArchivosPdf.ReservarDecodificacion(PresupuestoMemoria, reservaLectura, entrada))
             {
-                // Un archivo por fila: no hay unión de la que avisar.
-                contenidoPdf = (await ConversorArchivosPdf.UnificarAsync(entrada, ConversorWordPdf, Combinador,
-                    reservaLectura, decodificacion, cancellationToken: token)).Contenido;
+                var unificado = await ConversorArchivosPdf.UnificarAsync(entrada, ConversorWordPdf, Combinador,
+                    reservaLectura, decodificacion, cancellationToken: token);
+                contenidoPdf = unificado.Contenido;
+                // Nada se crea sin que una persona confirme la fila: el aviso se lee en ella.
+                item.AvisoFirma = TextosUnionArchivosSubidos.AvisoDeFirmas([nombreArchivo], unificado.Firmas);
             }
 
             if (!EsVigente(carga)) return;

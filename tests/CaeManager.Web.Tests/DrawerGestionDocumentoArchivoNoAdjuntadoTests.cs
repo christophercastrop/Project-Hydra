@@ -353,7 +353,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
             InputFileContent.CreateFromBinary(archivo.Contenido, archivo.Nombre, contentType: "application/pdf"))]);
 
     private static IRenderedComponent<DialogoConfirmacion> AvisoDeFirmas(IRenderedComponent<DrawerGestionDocumento> cut) =>
-        cut.FindComponents<DialogoConfirmacion>().Single(dialogo => dialogo.Instance.TextoBotonConfirmar == "Unir igualmente");
+        cut.FindComponents<DialogoConfirmacion>().Single(dialogo => dialogo.Instance.TextoBotonConfirmar is "Unir igualmente" or "Adjuntar igualmente");
 
     private static byte[] Firmado() => HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdf());
 
@@ -410,6 +410,42 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
 
         cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
         AvisoDeFirmas(cut).Instance.Mensaje.Should().StartWith("No hemos podido comprobar").And.Contain("«raro.pdf»");
+        AvisoDeFirmas(cut).Instance.TextoBotonConfirmar.Should().Be("Unir igualmente");
+    }
+
+    [Fact]
+    public async Task Un_unico_PDF_del_que_no_se_sabe_si_lleva_firma_se_adjunta_tras_confirmar_el_aviso()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-raro");
+        var original = HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada();
+
+        SubirVarios(cut, (original, "raro.pdf"));
+
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+        var aviso = AvisoDeFirmas(cut).Instance;
+        aviso.Titulo.Should().Be("Firma digital del archivo");
+        aviso.TextoBotonConfirmar.Should().Be("Adjuntar igualmente");
+        aviso.Mensaje.Should().Be("No hemos podido comprobar si «raro.pdf» lleva firma digital. Si la lleva, el PDF que se guarda no la conserva.");
+        _almacen.ContenidoGuardado.Should().NotEqual(original);
+
+        await cut.InvokeAsync(() => aviso.OnConfirmar.InvokeAsync());
+        await PulsarGuardarAsync(cut);
+
+        _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-raro");
+    }
+
+    [Fact]
+    public async Task Un_unico_PDF_con_firma_digital_se_guarda_con_los_bytes_que_llegaron()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-firmado");
+        var firmado = Firmado();
+
+        SubirVarios(cut, (firmado, "certificado.pdf"));
+
+        cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
+        _almacen.ContenidoGuardado.Should().Equal(firmado);
     }
 
     [Theory]
