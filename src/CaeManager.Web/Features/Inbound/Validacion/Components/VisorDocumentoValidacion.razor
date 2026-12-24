@@ -9,7 +9,7 @@
    le da una clave. La dirección se fija al crearla y no cambia, porque cada petición deja una apertura en el registro de
    accesos del Tenant propietario. El iframe es hijo único de su marco para que ningún otro cambio lo vuelva a insertar. *@
 
-<div class="vdv">
+<div @ref="_raiz" class="vdv" role="group" aria-label="@TipoDocumento" tabindex="-1">
     @if (_estado == Estado.SinAbrir)
     {
         <div class="vdv-aviso">
@@ -20,12 +20,12 @@
     else if (_estado == Estado.Fallo)
     {
         <div class="vdv-aviso">
-            <p @ref="_aviso" role="alert" tabindex="-1">@TextosValidacion["SinPaginasConDescarga"]</p>
+            <p role="alert">@TextosValidacion["SinPaginasConDescarga"]</p>
         </div>
     }
     else
     {
-        <div @ref="_hueco" class="vdv-hueco" tabindex="-1">
+        <div class="vdv-hueco">
             <div class="vdv-marco">
                 @if (_estado is Estado.Cargando or Estado.Visible)
                 {
@@ -64,10 +64,8 @@
     private string _direccion = string.Empty;
     private IDisposable? _avisos;
     private IJSObjectReference? _modulo;
-    private ElementReference _hueco;
-    private ElementReference _aviso;
+    private ElementReference _raiz;
     private ElementReference _iframe;
-    private bool _enfocarHueco;
     private bool _desechado;
 
     protected override void OnInitialized()
@@ -80,19 +78,14 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && _estado == Estado.Preparando) await AbrirAsync();
-        if (_enfocarHueco && _estado is (Estado.Cargando or Estado.Fallo))
-        {
-            // El botón pulsado ya no existe: sin esto, el foco se pierde.
-            _enfocarHueco = false;
-            await (_estado == Estado.Fallo ? _aviso : _hueco).FocusAsync();
-        }
     }
 
     private async Task VerCertificadoAsync()
     {
         if (_estado != Estado.SinAbrir) return;
         _estado = Estado.Preparando;
-        _enfocarHueco = true;
+        // El botón pulsado va a desaparecer. El foco pasa a la raíz, que sigue ahí se vea o no el certificado.
+        await _raiz.FocusAsync();
         await AbrirAsync();
     }
 

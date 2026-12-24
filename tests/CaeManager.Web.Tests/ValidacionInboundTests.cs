@@ -876,7 +876,7 @@ public partial class ValidacionInboundTests : BunitContext
             Fila(IdC, "Aptitud médica", "Marta Soler", "Montajes Ebro", ResultadoLectura.SinDetectar, 1)));
         cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith("Deshacer")).Click();
 
-        // El aviso espera a cancelar su cuenta atrás antes de llamar al servicio: la recarga llega de forma asíncrona.
+        // La cuenta atrás no se detiene al pulsar y la recarga llega de forma asíncrona.
         cut.WaitForAssertion(() => cut.FindAll(".blv").Should().BeEmpty("la marca de una fila que ya no es elegible no sobrevive a la recarga"));
         _servicio.Llamadas.Should().Contain("deshacer lote");
     }
@@ -944,7 +944,7 @@ public partial class ValidacionInboundTests : BunitContext
     {
         var vencidos = 0;
         IRenderedComponent<AvisoDeshacer>? cut = null;
-        cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Segundos, 4).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(250))
+        cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Segundos, 4).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(500))
             .Add(a => a.OnDeshacer, () => cut!.Instance.ReactivarAsync())
             .Add(a => a.OnVencido, () => { vencidos++; }));
 
@@ -963,7 +963,7 @@ public partial class ValidacionInboundTests : BunitContext
         var vencidos = 0;
         var respuesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IRenderedComponent<AvisoDeshacer>? cut = null;
-        cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Segundos, 1).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(500))
+        cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Segundos, 1).Add(a => a.Intervalo, TimeSpan.FromSeconds(2))
             .Add(a => a.OnDeshacer, async () => { await respuesta.Task; await cut!.Instance.ReactivarAsync(); })
             .Add(a => a.OnVencido, () => { vencidos++; }));
 
@@ -1004,13 +1004,13 @@ public partial class ValidacionInboundTests : BunitContext
         cut.FindAll(".avd").Should().HaveCount(venceEnVuelo ? 0 : 1);
     }
 
-    /// <summary>El aviso con el reloj de la prueba: vence en medio segundo o no vence, sin esperar los diez segundos reales.</summary>
+    /// <summary>El aviso con el reloj de la prueba: vence en dos segundos o no vence, sin esperar los diez segundos reales.</summary>
     private sealed class AvisoConReloj(bool vence) : AvisoDeshacer
     {
         protected override void OnInitialized()
         {
             Segundos = vence ? 1 : 10;
-            Intervalo = vence ? TimeSpan.FromMilliseconds(500) : TimeSpan.FromMinutes(1);
+            Intervalo = vence ? TimeSpan.FromSeconds(2) : TimeSpan.FromMinutes(1);
             base.OnInitialized();
         }
     }

@@ -158,9 +158,10 @@
                 }
                 @if (_anterior is null && doc.Paginas.Count == 0 && !string.IsNullOrEmpty(doc.UrlDescarga))
                 {
-                    @* Con clave propia: otro documento es otro visor, y ningún otro cambio de la pantalla lo vuelve a crear. *@
+                    @* Con clave propia: otro documento es otro visor, y tras un conflicto se vuelve a pedir el original, que puede haber cambiado.
+                       Ningún otro cambio de la pantalla lo vuelve a crear. *@
                     var clavesVisor = new ClavesDeHermanos();
-                    <VisorDocumentoValidacion @key="clavesVisor.De(doc.UrlDescarga)" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
+                    <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
                                               EsCertificado="@doc.SoloConclusionAptitud" OnVolverADecision="EnfocarDecisionAsync" />
                 }
                 else if (PaginasVisibles.Count == 0)

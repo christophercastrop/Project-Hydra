@@ -71,6 +71,8 @@ public partial class ValidacionDocumento : IDisposable
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
+    /// <summary>Forma parte de la clave del visor: tras un conflicto, la ficha releída no se queda junto al archivo anterior.</summary>
+    private int _conflictos;
     private bool _plazoDeshacerVencido;
     private AplicacionVeredicto? _aplicacion;
 
@@ -826,6 +828,7 @@ public partial class ValidacionDocumento : IDisposable
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
             if (recargar && !_desechada && documentoId == Id)
             {
+                _conflictos++;
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
                 await CargarAsync(() =>
                 {
