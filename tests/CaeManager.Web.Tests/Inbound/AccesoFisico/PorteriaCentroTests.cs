@@ -286,8 +286,7 @@ public class PorteriaCentroTests : BunitContext
             await LeerAsync(cut);
 
             var dato = cut.Find("[data-dato=dentro-desde]");
-            dato.TextContent.Should().Be(new DateTime(2026, 12, 24, 8, 15, 0).ToString("g", info));
-            dato.TextContent.Should().Contain("8:15").And.NotContain("7:15", "la hora es la peninsular, no la UTC");
+            dato.TextContent.Should().Be("24/12/2026 08:15", "la hora es la peninsular, no la UTC, con el formato único en pantalla");
             dato.ParentElement!.QuerySelector("dt")!.TextContent.Should().Be(rotulo);
         }
         finally
