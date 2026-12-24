@@ -120,11 +120,11 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         fila.QuerySelector("[data-celda='avance']")!.TextContent.Should().Contain("2/6");
         fila.QuerySelector("[data-barra-avance]")!.GetAttribute("aria-valuenow").Should().Be("2");
         fila.QuerySelector("[data-rechazo]").Should().NotBeNull("la Gestión con un paso rechazado lo dice");
-        fila.QuerySelectorAll("[data-celda='plataformas'] .ga-chip").Select(c => c.TextContent).Should().Equal("Nalanda", "Dokify");
-        fila.QuerySelector("[data-celda='estado']")!.TextContent.Should().Be("En curso");
+        fila.QuerySelectorAll("[data-celda='plataformas'] .ga-chip").Select(c => c.TextContent.Trim()).Should().Equal("Nalanda", "Dokify");
+        fila.QuerySelector("[data-celda='estado']")!.TextContent.Trim().Should().Be("En curso");
         fila.QuerySelector("[data-accion-fila]")!.TextContent.Trim().Should().Be("Continuar");
 
-        cut.Find($"tr[data-gestion-id='{pendiente}'] [data-celda='estado']").TextContent.Should().Be("Pendiente de validar");
+        cut.Find($"tr[data-gestion-id='{pendiente}'] [data-celda='estado']").TextContent.Trim().Should().Be("Pendiente de validar");
         cut.FindAll($"tr[data-gestion-id='{pendiente}'] [data-rechazo]").Should().BeEmpty();
     }
 
@@ -139,7 +139,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
 
         cut.FindAll("h1").Should().ContainSingle();
         cut.Find(".contenedor-pagina header.cabecera-pagina h1.titulo-pagina").TextContent.Should().Be("Gestiones automáticas");
-        cut.Find("header.cabecera-pagina p.cabecera-pagina-descripcion").TextContent.Should().NotBeNullOrWhiteSpace();
+        cut.Find(".contenedor-pagina p.ga-entradilla").TextContent.Should().NotBeNullOrWhiteSpace();
         cut.FindAll(".ga-cabecera").Should().BeEmpty("la cabecera a mano se sustituyó por la del design system");
     }
 
@@ -159,22 +159,92 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     public void Listado_filtra_por_estado_con_en_curso_por_defecto_y_cada_boton_dice_cuantas_hay()
     {
         var m = Montar();
-        m.Listado = new ListadoGestionesAutomaticasDto([], new Dictionary<EstadoGestionAutomatica, int>
-        { [EstadoGestionAutomatica.EnCurso] = 5, [EstadoGestionAutomatica.PendienteDeValidar] = 2, [EstadoGestionAutomatica.Cerrada] = 7, [EstadoGestionAutomatica.Sustituida] = 1 });
+        var cerrada = Guid.NewGuid();
+        m.Listado = new ListadoGestionesAutomaticasDto(
+            [
+                Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso), Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso),
+                Fila(cerrada, EstadoGestionAutomatica.Cerrada, hechos: 6, validados: 6)
+            ],
+            Recuentos());
 
         var cut = Render<GestionesAutomaticas>();
-        cut.WaitForAssertion(() => cut.FindAll("[data-filtro-estado]").Count.Should().Be(4));
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Count.Should().Be(2, "por defecto, En curso (§ 5.2)"));
 
-        m.EstadoPedido.Should().Be(EstadoGestionAutomatica.EnCurso, "por defecto, En curso (§ 5.2)");
-        cut.FindAll("[data-filtro-estado]").Select(b => b.TextContent.Replace("\n", " ").Trim())
-            .Should().Equal("En curso 5", "Pendiente de validar 2", "Cerrada 7", "Sustituida 1");
-        cut.Find("[data-filtro-estado='EnCurso']").GetAttribute("aria-pressed").Should().Be("true");
+        m.EstadoPedido.Should().BeNull("la consulta se pide sin estado: los recuentos salen de las mismas filas");
+        Franja(cut).Should().Equal("Todas 3", "2 En curso", "0 Pendiente de validar", "1 Cerrada", "0 Sustituida");
+        cut.Find(".franja-estado [data-estado='EnCurso']").GetAttribute("aria-pressed").Should().Be("true");
 
-        cut.Find("[data-filtro-estado='Cerrada']").Click();
+        cut.Find(".franja-estado [data-estado='EnCurso']").Click();
+        cut.FindAll("tbody tr").Count.Should().Be(3, "sin ningún estado marcado se ven todas");
 
-        m.EstadoPedido.Should().Be(EstadoGestionAutomatica.Cerrada);
-        cut.Find("[data-filtro-estado='Cerrada']").GetAttribute("aria-pressed").Should().Be("true");
-        cut.Find("[data-filtro-estado='EnCurso']").GetAttribute("aria-pressed").Should().Be("false");
+        cut.Find(".franja-estado [data-estado='Cerrada']").Click();
+        cut.Find("tbody tr").GetAttribute("data-gestion-id").Should().Be(cerrada.ToString());
+        cut.FindAll("tbody tr").Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Listado_los_filtros_reducen_las_filas_y_los_recuentos_a_la_vez()
+    {
+        var m = Montar();
+        var alta = Guid.NewGuid();
+        var otraEmpresa = Guid.NewGuid();
+        m.Listado = new ListadoGestionesAutomaticasDto(
+            [
+                Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso),
+                Fila(alta, EstadoGestionAutomatica.EnCurso) with
+                {
+                    Origen = OrigenGestionAutomatica.AltaDocumento, EmpresaGestionadaId = otraEmpresa,
+                    EmpresaGestionadaNombre = "Montajes Jalón S.L.", Plataformas = ["CTAIMA"], TitularNombre = "Íñigo Pérez"
+                }
+            ],
+            Recuentos());
+        var cut = Render<GestionesAutomaticas>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Count.Should().Be(2));
+
+        foreach (var (pastilla, valor) in new[]
+        {
+            ("Origen", nameof(OrigenGestionAutomatica.AltaDocumento)), ("Empresa gestionada", otraEmpresa.ToString()), ("Plataforma", "CTAIMA")
+        })
+        {
+            await Elegir(cut, pastilla, valor);
+            cut.FindAll("tbody tr").Select(f => f.GetAttribute("data-gestion-id")).Should().Equal([alta.ToString()], pastilla);
+            Franja(cut)[1].Should().Be("1 En curso", pastilla);
+            await Elegir(cut, pastilla, string.Empty);
+        }
+
+        var barra = cut.FindComponent<BarraFiltros>();
+        await cut.InvokeAsync(() => barra.Instance.BusquedaChanged.InvokeAsync("inigo"));
+        cut.FindAll("tbody tr").Count.Should().Be(1, "la búsqueda no distingue tildes ni mayúsculas");
+        Franja(cut)[0].Should().Be("Todas 1");
+
+        await cut.InvokeAsync(() => barra.Instance.BusquedaChanged.InvokeAsync("no está"));
+        cut.Find("[data-estado='vacio']").TextContent.Should().Contain("Ninguna Gestión con estos filtros").And.NotContain("Sin Gestiones");
+        cut.Find("[data-estado='vacio'] button").Click();
+        cut.FindAll("tbody tr").Count.Should().Be(2);
+    }
+
+    [Fact]
+    public void Listado_ninguna_fila_lleva_accion_primaria_y_la_empresa_que_no_consta_se_dice()
+    {
+        var m = Montar();
+        m.Listado = new ListadoGestionesAutomaticasDto(
+            [Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso) with { EmpresaGestionadaId = null, EmpresaGestionadaNombre = null }],
+            Recuentos());
+
+        var cut = Render<GestionesAutomaticas>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().NotBeEmpty());
+
+        cut.FindAll(".boton-primario").Should().BeEmpty();
+        cut.Find(".ga-empresa").TextContent.Should().Be("No consta");
+    }
+
+    private static List<string> Franja(IRenderedComponent<GestionesAutomaticas> cut) =>
+        cut.FindAll(".franja-estado button").Select(b => System.Text.RegularExpressions.Regex.Replace(b.TextContent, @"\s+", " ").Trim()).ToList();
+
+    private static Task Elegir(IRenderedComponent<GestionesAutomaticas> cut, string etiqueta, string valor)
+    {
+        var pastilla = cut.FindComponents<PastillaFiltro>().Single(p => p.Instance.Etiqueta == etiqueta);
+        return cut.InvokeAsync(() => pastilla.Instance.ValorChanged.InvokeAsync(valor));
     }
 
     [Fact]
@@ -261,7 +331,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find(".cabecera-pagina-titular [data-estado-gestion]").TextContent.Should().Be("En curso");
         cut.Find(".cabecera-pagina-descripcion [data-origen]").TextContent.Should().StartWith("Nació al renovar");
         cut.Find("header.cabecera-pagina .acciones-cabecera [data-ver-documento]").GetAttribute("href").Should().Be($"documentos/{DocumentoId}");
-        cut.FindAll("header.cabecera-pagina .acciones-cabecera .gp-boton-primario, header.cabecera-pagina .acciones-cabecera button.boton-primario")
+        cut.FindAll("header.cabecera-pagina .acciones-cabecera .boton-primario")
             .Should().BeEmpty("la cabecera no lleva un primario: el de la pantalla es el del pie del paso abierto");
     }
 
@@ -1031,12 +1101,12 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, Detalle(pasos));
 
         cut.FindAll("[role='menu']").Should().BeEmpty();
-        cut.Find(".gp-menu-boton").Click();
+        cut.Find(".acciones-cabecera .menu-acciones-disparador").Click();
 
-        cut.Find("[data-menu-centro]").GetAttribute("href").Should().Be($"centros/{pasos[0].CentroId}");
-        cut.Find("[data-menu-centro]").TextContent.Should().Be("Ver en Centro 360 · Planta Norte");
-        cut.Find("[data-menu-titular]").GetAttribute("href").Should().Be($"trabajadores/{TrabajadorId}");
-        cut.Find("[data-menu-titular]").TextContent.Should().Be("Ver ficha de Laura Gil Pardo");
+        cut.Find(".gp-menu-centro").GetAttribute("href").Should().Be($"centros/{pasos[0].CentroId}");
+        cut.Find(".gp-menu-centro").TextContent.Should().Be("Ver en Centro 360 · Planta Norte");
+        cut.Find(".gp-menu-titular").GetAttribute("href").Should().Be($"trabajadores/{TrabajadorId}");
+        cut.Find(".gp-menu-titular").TextContent.Should().Be("Ver ficha de Laura Gil Pardo");
     }
 
     [Fact]
@@ -1048,8 +1118,8 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, d);
 
         cut.Find("[data-campo='GpCampoCif']").TextContent.Should().Contain("CIF del titular").And.Contain("B50331406");
-        cut.Find(".gp-menu-boton").Click();
-        cut.Find("[data-menu-titular]").GetAttribute("href").Should().Be($"empresas/{EmpresaId}");
+        cut.Find(".acciones-cabecera .menu-acciones-disparador").Click();
+        cut.Find(".gp-menu-titular").GetAttribute("href").Should().Be($"empresas/{EmpresaId}");
     }
 
     // ---------- detalle: estados de pantalla ----------
