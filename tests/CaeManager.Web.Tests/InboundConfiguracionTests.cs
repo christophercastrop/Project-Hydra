@@ -1488,7 +1488,7 @@ public class InboundConfiguracionTests : BunitContext
         CatalogoMenuLateral.Visibles(ContextoMenu(false, Roles.Administrador)).Select(g => g.Grupo.Id).Should().NotContain("inbound-config");
 
         var admin = CatalogoMenuLateral.Visibles(ContextoMenu(true, Roles.Administrador)).Single(g => g.Grupo.Id == "inbound-config");
-        admin.Grupo.Titulo.Should().Be("Avisos y reglas");
+        admin.Grupo.ClaveTitulo.Should().Be("MenuGrupoInboundAvisos");
         admin.Enlaces.Select(e => e.Ruta).Should().Contain(["inbound/reglas-aviso", "inbound/gobierno"]);
 
         var gestor = CatalogoMenuLateral.Visibles(ContextoMenu(true, Roles.GestorCae)).Single(g => g.Grupo.Id == "inbound-config");

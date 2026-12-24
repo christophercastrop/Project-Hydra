@@ -917,23 +917,14 @@
   <data name="MenuAsignacionesPendientes" xml:space="preserve">
     <value>{0} assignacions de treballadors pendents de decisió</value>
   </data>
-  <data name="MenuInboundContratos" xml:space="preserve">
-    <value>Contractes d&apos;accés</value>
-  </data>
   <data name="MenuInboundValidacion" xml:space="preserve">
     <value>Documents per validar</value>
   </data>
   <data name="MenuInboundBitacora" xml:space="preserve">
     <value>Bitàcola d&apos;ingressos</value>
   </data>
-  <data name="MenuInboundCentros" xml:space="preserve">
-    <value>Els meus centres</value>
-  </data>
   <data name="MenuInboundInformacionCentro" xml:space="preserve">
     <value>Informació del Centre</value>
-  </data>
-  <data name="MenuInboundPlantillas" xml:space="preserve">
-    <value>Plantilles de requisits</value>
   </data>
   <data name="MenuInboundReglasAviso" xml:space="preserve">
     <value>Regles d&apos;avís</value>

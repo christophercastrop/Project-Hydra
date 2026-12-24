@@ -933,23 +933,14 @@
   <data name="MenuAsignacionesPendientes" xml:space="preserve">
     <value>{0} asignaciones de trabajadores pendientes de decisión</value>
   </data>
-  <data name="MenuInboundContratos" xml:space="preserve">
-    <value>Contratos de acceso</value>
-  </data>
   <data name="MenuInboundValidacion" xml:space="preserve">
     <value>Documentos por validar</value>
   </data>
   <data name="MenuInboundBitacora" xml:space="preserve">
     <value>Bitácora de ingresos</value>
   </data>
-  <data name="MenuInboundCentros" xml:space="preserve">
-    <value>Mis centros</value>
-  </data>
   <data name="MenuInboundInformacionCentro" xml:space="preserve">
     <value>Información del Centro</value>
-  </data>
-  <data name="MenuInboundPlantillas" xml:space="preserve">
-    <value>Plantillas de requisitos</value>
   </data>
   <data name="MenuInboundReglasAviso" xml:space="preserve">
     <value>Reglas de aviso</value>

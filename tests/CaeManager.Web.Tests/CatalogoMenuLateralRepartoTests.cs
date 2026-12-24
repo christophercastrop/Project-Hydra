@@ -312,10 +312,16 @@ public class CatalogoMenuLateralRepartoTests
     {
         foreach (var vista in Enum.GetValues<CaeManager.Application.VistaDemo.VistaDemo>())
         {
-            var vistos = Pintados(Contexto(rol, lineaInbound: true) with { Vista = vista }).SelectMany(g => g.Enlaces).Select(e => e.Id).ToList();
+            var contexto = Contexto(rol, lineaInbound: true) with { Vista = vista };
+            var vistos = Pintados(contexto).SelectMany(g => g.Enlaces).Select(e => e.Id).ToList();
 
             if (vistos.Contains("inbound-reglas-aviso"))
                 vistos.Should().Contain("inbound-configuracion", $"rol {rol}, lente {vista}");
+
+            // El destino sigue al rol real: Consulta no gestiona documentos y entra por Contratos de acceso.
+            if (vistos.Contains("inbound-configuracion"))
+                CatalogoMenuLateral.Enlaces.Single(e => e.Id == "inbound-configuracion").RutaPara(contexto).Should().Be(
+                    rol == Roles.Consulta ? "inbound/contratos" : "inbound/plantillas", $"rol {rol}, lente {vista}");
         }
     }
 }

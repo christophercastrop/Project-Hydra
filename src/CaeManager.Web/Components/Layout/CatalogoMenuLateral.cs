@@ -64,7 +64,7 @@ public enum LineaMenu
     /// <summary>Negocio, Operación y Control.</summary>
     Outbound,
 
-    /// <summary>Inbound y su Configuración.</summary>
+    /// <summary>Inbound, con sus avisos y reglas.</summary>
     Inbound,
 }
 
@@ -242,7 +242,7 @@ public static class CatalogoMenuLateral
 
         // Avisos y reglas (pantallas 18 y 20 del plan): Reglas de aviso y Gobierno del Tenant TCE. No se llama «Configuración» porque ese es el nombre de la entrada que reúne requisitos, contratos y Centros. Mismo gate que «Inbound» (línea vigente), pero
         // sin el rol Consulta: ninguna de sus páginas lo autoriza. «Reglas de aviso» hereda esta condición (un test la compara con el [Authorize] de su página); Gobierno añade la suya.
-        new("inbound-config", "Avisos y reglas", AbiertoPorDefecto: true,
+        new("inbound-config", "MenuGrupoInboundAvisos", AbiertoPorDefecto: true,
             c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound,
             ClaveTitulo: "MenuGrupoInboundAvisos"),
 
@@ -405,7 +405,7 @@ public static class CatalogoMenuLateral
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
         // Contratos de acceso (#179, maqueta A3Contratos). La entrada hereda del grupo EsTenantTecInbound y el rol Administrador.
-        // Icono «adjunto», no el «solicitud» de la maqueta: ya lo usa «inbound-contratos» y un test exige un icono propio por enlace.
+        // Icono «adjunto», no el «solicitud» de la maqueta: lo usaba «Contratos de acceso» de Inbound y un test exige un icono propio por enlace.
         // shortcut: sin contador de contratos pendientes (la maqueta lo dibuja), no hay Query que lo dé; añadirlo cuando exista.
         new("inbound-mis-contratos-acceso", "inbound-tec", "inbound/mis-contratos-acceso", "adjunto", "MenuInboundMisContratosAcceso",
             ClaveRotulo: "MenuInboundMisContratosAcceso"),
@@ -524,6 +524,13 @@ public static class CatalogoMenuLateral
         // (CatalogoSeccionesMenu); Roles tampoco se ofrece a quien administra por un Encargo no pleno.
         new("equipo-usuarios", "usuarios", "usuarios", "SeccionUsuarios", FuenteRotuloSubopcion.TextosComunes,
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeUsuarios)),
+        // Apartados de «Configuración» de la validación de contratistas: la lupa los sigue encontrando.
+        new("inbound-config-requisitos", "inbound-configuracion", "inbound/plantillas", "SeccionRequisitos", FuenteRotuloSubopcion.TextosComunes,
+            Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeRevisionIa)),
+        new("inbound-config-contratos", "inbound-configuracion", "inbound/contratos", "SeccionContratosAcceso", FuenteRotuloSubopcion.TextosComunes,
+            Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeIncidencias)),
+        new("inbound-config-centros", "inbound-configuracion", "inbound/centros", "SeccionCentrosValidacion", FuenteRotuloSubopcion.TextosComunes,
+            Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeIncidencias)),
         new("equipo-roles", "usuarios", "roles", "SeccionRoles", FuenteRotuloSubopcion.TextosComunes,
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeRoles)
                             && !CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(c.Usuario)),
