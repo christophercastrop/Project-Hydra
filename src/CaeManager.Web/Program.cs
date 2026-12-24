@@ -1772,6 +1772,7 @@ app.MapCopiaCertificadoAptitudEndpoints();
 app.MapInformacionCentroTecEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).
 app.MapBitacoraIngresosEndpoints();
+app.MapContratosAccesoEndpoints();
 // La importación masiva de Empresas contratistas (IN-34) comprueba papel, operación, GestionarInbound y autoridad de carga
 // masiva antes de analizar el XLSX. El pipeline y el comando repiten esas comprobaciones. El alta mínima comprueba el
 // alcance de Empresas contratistas por fila.

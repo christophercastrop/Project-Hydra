@@ -25,7 +25,7 @@
     <value>Dar de alta</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Buscar por Empresa contratista, CIF o Centro</value>
+    <value>Filtrar: Contrato, Empresa o Centro</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centro</value>
@@ -33,14 +33,8 @@
   <data name="FiltroTipo" xml:space="preserve">
     <value>Tipo</value>
   </data>
-  <data name="FiltroPendiente" xml:space="preserve">
-    <value>Pendiente</value>
-  </data>
   <data name="FiltroTodos" xml:space="preserve">
     <value>Todos</value>
-  </data>
-  <data name="PendienteVence" xml:space="preserve">
-    <value>Vence en 30 días</value>
   </data>
   <data name="FranjaEstadoEtiqueta" xml:space="preserve">
     <value>Estado del contrato de acceso</value>
@@ -54,9 +48,6 @@
   <data name="ChipTipo" xml:space="preserve">
     <value>Tipo: {0}</value>
   </data>
-  <data name="ChipPendiente" xml:space="preserve">
-    <value>Pendiente: {0}</value>
-  </data>
   <data name="QuitarBusqueda" xml:space="preserve">
     <value>Quitar la búsqueda</value>
   </data>
@@ -65,9 +56,6 @@
   </data>
   <data name="QuitarTipo" xml:space="preserve">
     <value>Quitar el filtro de tipo</value>
-  </data>
-  <data name="QuitarPendiente" xml:space="preserve">
-    <value>Quitar el filtro de pendiente</value>
   </data>
   <data name="EstadoPendienteDeConfirmar" xml:space="preserve">
     <value>Pendiente de confirmar</value>
@@ -132,9 +120,6 @@
   <data name="ColTrabajadores" xml:space="preserve">
     <value>Trabajadores</value>
   </data>
-  <data name="ColPendiente" xml:space="preserve">
-    <value>Pendiente</value>
-  </data>
   <data name="ColEstado" xml:space="preserve">
     <value>Estado</value>
   </data>
@@ -194,15 +179,6 @@
   </data>
   <data name="TrabajadoresDeCupo" xml:space="preserve">
     <value>{0} · {1}</value>
-  </data>
-  <data name="PendienteAlDia" xml:space="preserve">
-    <value>Al día</value>
-  </data>
-  <data name="PendienteSolicitudes" xml:space="preserve">
-    <value>{0} solicitudes</value>
-  </data>
-  <data name="PendienteRequerimientos" xml:space="preserve">
-    <value>{0} requerimientos</value>
   </data>
   <data name="EstadoMotivoEsperaContratista" xml:space="preserve">
     <value>Espera a la Empresa contratista</value>
@@ -274,13 +250,10 @@
     <value>Paginación de contratos de acceso</value>
   </data>
   <data name="VacioFiltrosTitulo" xml:space="preserve">
-    <value>Ningún contrato de acceso coincide con los filtros.</value>
+    <value>Ningún resultado con estos filtros</value>
   </data>
   <data name="VacioFiltrosDescripcion" xml:space="preserve">
-    <value>Prueba a quitar algún filtro o a cambiar la búsqueda.</value>
-  </data>
-  <data name="BotonQuitarFiltros" xml:space="preserve">
-    <value>Quitar filtros</value>
+    <value>Prueba con otras palabras o quita algún filtro.</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
     <value>Aún no hay contratos de acceso</value>
@@ -1572,28 +1545,23 @@
   <data name="VistaAbrirRequerimientos" xml:space="preserve">
     <value>Ver documentos requeridos</value>
   </data>
-  <data name="GrupoUnRechazado" xml:space="preserve">
-    <value>1 rechazado</value>
-  </data>
-  <data name="GrupoVariosRechazados" xml:space="preserve">
-    <value>{0} rechazados</value>
-  </data>
-  <data name="GrupoUnPorConfirmar" xml:space="preserve">
-    <value>1 pendiente de confirmar</value>
-  </data>
-  <data name="GrupoVariosPorConfirmar" xml:space="preserve">
-    <value>{0} pendientes de confirmar</value>
-  </data>
-  <data name="GrupoUnSuspendido" xml:space="preserve">
-    <value>1 suspendido</value>
-  </data>
-  <data name="GrupoVariosSuspendidos" xml:space="preserve">
-    <value>{0} suspendidos</value>
-  </data>
-  <data name="GrupoUnFinSuperado" xml:space="preserve">
-    <value>1 con el fin superado</value>
-  </data>
-  <data name="GrupoVariosFinSuperado" xml:space="preserve">
-    <value>{0} con el fin superado</value>
-  </data>
+  <data name="ColContrato" xml:space="preserve"><value>Contrato</value></data>
+  <data name="ColEmpresas" xml:space="preserve"><value>Empresas contratistas</value></data>
+  <data name="ColLimite" xml:space="preserve"><value>Límite de Trabajadores</value></data>
+  <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
+  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa</value></data>
+  <data name="ChipEmpresa" xml:space="preserve"><value>Empresa contratista: {0}</value></data>
+  <data name="QuitarEmpresa" xml:space="preserve"><value>Quitar el filtro de Empresa contratista</value></data>
+  <data name="NombrePorTipo" xml:space="preserve"><value>Contrato {0}</value></data>
+  <data name="ContratoGeneral" xml:space="preserve"><value>Contrato general</value></data>
+  <data name="VariasEmpresas" xml:space="preserve"><value>{0} Empresas contratistas</value></data>
+  <data name="GeneralUnaSinVincular" xml:space="preserve"><value>{0} Empresa contratista sin vincular</value></data>
+  <data name="GeneralVariasSinVincular" xml:space="preserve"><value>{0} Empresas contratistas sin vincular</value></data>
+  <data name="BotonDarDeAltaContrato" xml:space="preserve"><value>Dar de alta contrato</value></data>
+  <data name="BuscadorAria" xml:space="preserve"><value>Filtrar: Contrato, Empresa contratista o Centro</value></data>
+  <data name="PulsaParaCopiar" xml:space="preserve"><value>Pulsa para copiar</value></data>
+  <data name="CopiarCifAria" xml:space="preserve"><value>Copiar el CIF {0}</value></data>
+  <data name="ExportColInicio" xml:space="preserve"><value>Inicio</value></data>
+  <data name="ExportColFin" xml:space="preserve"><value>Fin</value></data>
+  <data name="ExportColMotivo" xml:space="preserve"><value>Motivo</value></data>
 </root>

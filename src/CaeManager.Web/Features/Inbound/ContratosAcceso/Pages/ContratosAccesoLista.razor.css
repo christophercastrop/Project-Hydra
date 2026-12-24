@@ -1,0 +1,9 @@
+/* Listado de contratos de acceso: columnas fijas, para que un nombre largo no mueva las demás. */
+.cac-tabla { width: 100%; min-width: 940px; table-layout: fixed; }
+.cac-col-contrato { width: 23%; }
+.cac-col-empresas { width: 21%; }
+.cac-col-vigencia { width: 17%; }
+.cac-col-limite { width: 15%; }
+.cac-col-estado { width: 18%; }
+.cac-col-ficha { width: 6%; text-align: right; }
+.cac-trunc { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
