@@ -58,8 +58,14 @@
     /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
     public static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Sin el panel de miniaturas y ajustado al ancho del hueco. Es solo para el lector del navegador, que no lo manda al servidor;
+    /// el lector que no lo entienda abre el PDF a su manera.
+    /// </summary>
+    private const string AlAbrirElPdf = "#navpanes=0&view=FitH";
+
     private readonly Guid _visor = Guid.NewGuid();
-    private readonly CancellationTokenSource _plazo = new();
+    private ITimer? _plazo;
     private Estado _estado;
     private string _direccion = string.Empty;
     private IDisposable? _avisos;
@@ -70,7 +76,7 @@
 
     protected override void OnInitialized()
     {
-        _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor);
+        _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor) + AlAbrirElPdf;
         _avisos = Aperturas.AlEntregarAlVisor(_visor, entrega => _ = InvokeAsync(() => Recibir(entrega)));
         _estado = EsCertificado ? Estado.SinAbrir : Estado.Preparando;
     }
@@ -106,7 +112,8 @@
             return;
         }
         _estado = sinLector ? Estado.Fallo : Estado.Cargando;
-        if (!sinLector) _ = VigilarPlazoAsync();
+        // Un temporizador, y no una espera: al desecharlo no deja nada pendiente en la cola de la pantalla.
+        if (!sinLector) _plazo = Reloj.CreateTimer(_ => _ = InvokeAsync(AlVencerPlazo), null, PlazoDeCarga, Timeout.InfiniteTimeSpan);
         StateHasChanged();
     }
 
@@ -149,32 +156,18 @@
         }
     }
 
-    private async Task VigilarPlazoAsync()
+    private void AlVencerPlazo()
     {
-        try
-        {
-            // Al desechar el visor, el plazo termina ahí mismo: sin contexto no deja nada en la cola de la pantalla.
-            await Task.Delay(PlazoDeCarga, Reloj, _plazo.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        await InvokeAsync(() =>
-        {
-            if (_desechado || _estado != Estado.Cargando) return;
-            _estado = Estado.Fallo;
-            StateHasChanged();
-        });
+        if (_desechado || _estado != Estado.Cargando) return;
+        _estado = Estado.Fallo;
+        StateHasChanged();
     }
 
     public async ValueTask DisposeAsync()
     {
         _desechado = true;
         _avisos?.Dispose();
-        _plazo.Cancel();
-        _plazo.Dispose();
+        _plazo?.Dispose();
         await DesecharModuloAsync();
     }
 

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -50,8 +51,9 @@ public class AprobarRecordatorioConversacionCommandValidator : AbstractValidator
 ///
 /// <para>
 /// <b>Como mucho un envío.</b> La propuesta se marca Aprobada y se guarda <i>antes</i> de enviar: si otra persona la
-/// aprueba a la vez, su guardado choca con el token de concurrencia y no envía nada. Si el envío falla, la propuesta vuelve
-/// a Pendiente para poder reintentarlo. Si la conversación ya salió de la espera (llegó la respuesta, cambió el estado),
+/// aprueba a la vez, su guardado choca con el token de concurrencia y no envía nada. Si consta que el correo no salió, la
+/// propuesta vuelve a Pendiente para poder reintentarlo; si no se sabe (<see cref="EnvioIncierto"/>), se queda Aprobada para
+/// que no salga dos veces. Si la conversación ya salió de la espera (llegó la respuesta, cambió el estado),
 /// la propuesta se descarta y no se envía: también si salió después de aprobarla, porque el envío vuelve a comprobar la
 /// vigencia justo antes de llamar a Graph.
 /// </para>
@@ -137,6 +139,16 @@ public class AprobarRecordatorioConversacionCommandHandler(
             if (ex is DbUpdateConcurrencyException && await ChocoPorqueTerminoLaEsperaAsync(request))
                 return Result.Fallo(ErrorYaNoAplica);
             throw;
+        }
+
+        if (envio.EsFallido && EnvioIncierto.Es(envio.Error))
+        {
+            // Pudo salir: se queda Aprobada, porque ofrecerla otra vez permitiría enviar dos veces el mismo recordatorio.
+            descarteCambios.DescartarCambiosPendientes();
+            logger.LogWarning(
+                "No consta si el recordatorio {PropuestaId} de la conversación {ConversacionId} salió: la propuesta se queda Aprobada.",
+                request.PropuestaId, request.ConversacionId);
+            return envio;
         }
 
         if (envio.EsFallido)

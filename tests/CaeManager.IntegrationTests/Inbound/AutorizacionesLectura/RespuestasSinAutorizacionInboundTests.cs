@@ -576,7 +576,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         var trabajador = _asignacion.TrabajadorId;
         var tipo = _requisito.TipoDocumentoId;
         var fechas = new FechasDocumentoVistas(_documento.FechaEmision, _documento.FechaVencimiento);
-        var respaldo = _excepcion.DocumentoRespaldoId;
+        var respaldo = _excepcion.DocumentoRespaldoId!.Value;
         var version = _plantilla.Version;
 
         yield return new(c.CentroId, ContratoAccesoErrores.CentroNoEncontrado,

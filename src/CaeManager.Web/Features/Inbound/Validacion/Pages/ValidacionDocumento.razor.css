@@ -117,6 +117,7 @@
 .vd-propuesta { padding: 10px; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-sm); font-size: 13px; }
 .vd-propuesta p { margin: 0 0 4px; }
 .vd-botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vd-motivo-botones { flex: 0 0 100%; }
 .vd-frontera { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--color-surface-subtle); font-size: 12px; }
 .vd-frontera p { margin: 4px 0 0; }
 .vd-pie { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }

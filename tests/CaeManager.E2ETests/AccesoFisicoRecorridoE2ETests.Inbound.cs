@@ -173,37 +173,23 @@ public partial class AccesoFisicoRecorridoE2ETests
     {
         const string notas = "Inspección de cubiertas en Huesca";
         await AbrirAsync(gestora, "contratos");
-        await gestora.Locator(".cabecera-listado-primaria").GetByRole(AriaRole.Button, new() { Name = "Dar de alta" }).ClickAsync();
-        var alta = gestora.GetByRole(AriaRole.Dialog);
-        await alta.GetByLabel("Empresa contratista", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{EmpresaContratista} ({Ayudas.GenerarCifValido(8_300_001)})" });
-        var contacto = alta.Locator("[data-pieza=contacto-contratista]");
-        await contacto.GetByLabel("Nombre y apellidos").FillAsync("Ana Montes");
-        await contacto.GetByLabel("Correo").FillAsync(EmailUsuarioMoncayo);
-        await BotonDelDialogo(gestora, "Continuar").ClickAsync();
-
-        var centros = await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{CentroHuesca} · Centros Delta Sur S.A." });
+        var alta = await AltaContratoE2E.AbrirAsync(gestora);
+        await AltaContratoE2E.ElegirEmpresaAsync(alta, EmpresaContratista);
+        await AltaContratoE2E.RellenarContactoAsync(alta, "Ana Montes", EmailUsuarioMoncayo);
+        await AltaContratoE2E.ContinuarAlContratoAsync(alta);
         var hoy = Ayudas.HoyDeNegocio();
-        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
-        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddMonths(6));
-        await alta.GetByLabel("Notas").FillAsync(notas);
-        await BotonDelDialogo(gestora, "Continuar").ClickAsync();
-        await BotonDelDialogo(gestora, "Dar de alta contrato de acceso").ClickAsync();
-        await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        var centro = await AltaContratoE2E.TerminarAsync(alta, CentroHuesca, hoy, hoy.AddMonths(6), notas: notas);
 
         // El contrato anterior de Moncayo en Huesca está finalizado.
-        var fila = gestora.GetByRole(AriaRole.Row, new() { Name = CentroHuesca })
-            .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true }) });
-        await Expect(fila).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
-        var id = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
-        await fila.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }).ClickAsync();
+        var fila = AltaContratoE2E.Filas(gestora, EmpresaContratista, CentroHuesca, "Activo");
+        var id = await AltaContratoE2E.IdAsync(fila);
+        await AltaContratoE2E.AbrirFichaAsync(fila);
         await Expect(gestora.Locator("[data-pieza=notas-contrato]")).ToHaveTextAsync(notas, new() { Timeout = EsperaMs });
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Vincular contrato" }).ClickAsync();
         await Expect(gestora.Locator("[data-pieza=dialogo-vincular][data-fase=Atajo]")).ToContainTextAsync(EmpresaContratista, new() { Timeout = EsperaMs });
         await BotonDelDialogo(gestora, "Vincular contrato").ClickAsync();
         await Expect(gestora.Locator("[data-pieza=vinculo-contrato]")).ToContainTextAsync("Vinculado", new() { Timeout = EsperaMs });
-        return (id, Assert.Single(centros));
+        return (id, centro);
     }
 
     private async Task AbrirContratoPropioAsync(IPage moncayo, string contrato)

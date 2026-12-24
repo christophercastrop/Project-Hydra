@@ -140,7 +140,7 @@ public partial class ValidacionInboundTests : BunitContext
         await Pulsar(cut, "Pendientes");
 
         var foco = JSInterop.VerifyFocusAsyncInvoke();
-        ((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id.Should().Be(Referencia("_campoBusquedaPendientes"));
+        foco.Arguments[0].ShouldBeElementReferenceTo(cut.Find("input[type=search]"));
 
         await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.OnAtajo.InvokeAsync("Escape"));
 

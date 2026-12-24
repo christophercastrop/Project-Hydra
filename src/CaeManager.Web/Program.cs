@@ -350,6 +350,7 @@ builder.Services.AddScoped<CaeManager.Web.Features.Cumplimiento.VentanasObligato
 // implementación vacía (marca «shortcut: sin backend»). La línea Inbound la lee LineaInboundVigenteQuery y falla cerrado.
 CaeManager.Web.Features.Inbound.InboundServicios.Registrar(builder.Services, builder.Configuration);
 CaeManager.Web.Features.Comunicaciones.ComunicacionesServicios.Registrar(builder.Services);
+CaeManager.Web.Features.Visitas.VisitasServicios.Registrar(builder.Services);
 builder.Services.AddScoped<CaeManager.Application.VistaDemo.ISolicitudVistaDemo, CaeManager.Web.Services.VistaDemoCookie>();
 builder.Services.AddScoped<CaeManager.Application.VistaDemo.IVistaDemoActual, CaeManager.Infrastructure.Autorizacion.VistaDemoActual>();
 builder.Services.AddScoped<CaeManager.Web.Services.TemaCookie>();
@@ -1778,6 +1779,7 @@ app.MapCopiaCertificadoAptitudEndpoints();
 app.MapInformacionCentroTecEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).
 app.MapBitacoraIngresosEndpoints();
+app.MapContratosAccesoEndpoints();
 // La importación masiva de Empresas contratistas (IN-34) comprueba papel, operación, GestionarInbound y autoridad de carga
 // masiva antes de analizar el XLSX. El pipeline y el comando repiten esas comprobaciones. El alta mínima comprueba el
 // alcance de Empresas contratistas por fila.

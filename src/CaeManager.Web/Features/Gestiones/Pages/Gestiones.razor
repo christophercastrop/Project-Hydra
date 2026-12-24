@@ -11,6 +11,7 @@
 @using CaeManager.Application.Common
 @using CaeManager.Domain.Gestiones
 @using CaeManager.Web.Components.Workspace
+@using CaeManager.Web.Features.Comunicaciones.Components
 @using CaeManager.Web.Features.Gestiones.Components
 @using CaeManager.Web.Features.Gestiones.Recursos
 @using Microsoft.Extensions.Localization
@@ -231,6 +232,9 @@
                 <div class="celda-vista-rapida-gestion vista-rapida-tipo-documento"><span>@Textos["ListaTipoDocumento"]</span><strong>@vista.TipoDocumentoNombre</strong></div>
                 <div class="celda-vista-rapida-gestion"><span>@Textos["ColumnaCreada"]</span><strong>@(vista.CreadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy"))</strong></div>
             </div>
+
+            @* Al completar o reabrir cambia el estado y la lista se vuelve a leer: una tarea desaparece cuando el hecho consta. *@
+            <QueHayQueHacer GestionId="vista.Id" Revision="@vista.Estado" />
 
             <div class="enlaces-vista-rapida-gestion">
                 <button type="button" class="enlace-vista-rapida-gestion" @onclick='() => AbrirWorkspaceAsync(EntidadWorkspace.Trabajador, vista.TrabajadorId, vista.TrabajadorNombre, "informacion")'>

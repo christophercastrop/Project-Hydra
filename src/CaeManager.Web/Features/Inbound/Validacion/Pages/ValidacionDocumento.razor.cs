@@ -226,7 +226,8 @@ public partial class ValidacionDocumento : IDisposable
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
-            if (_doc is { SoloConclusionAptitud: true }) return TextosValidacion["AyudaValidarCertificado"];
+            if (_doc is { SoloConclusionAptitud: true })
+                return TextosValidacion[FaltaConclusion && _huellaDescargada is not null ? "AyudaElegirConclusion" : "AyudaValidarCertificado"];
             return Lectura switch
             {
                 ResultadoLectura.Correcto => TextosValidacion["AyudaCorrecto"],
@@ -235,6 +236,15 @@ public partial class ValidacionDocumento : IDisposable
             };
         }
     }
+
+    /// <summary>Por qué no se puede pulsar «Validar documento». <c>null</c> si se puede, o si solo se está esperando una respuesta.</summary>
+    private string? MotivoSinValidar => PuedeActuar && !PuedeValidar && _modo == ModoVeredicto.Ninguno ? TextoAyuda : null;
+
+    /// <summary>Por qué no se puede rechazar ni marcar incompleto, si no depende de lo que haga el Gestor CAE en la pantalla.</summary>
+    private string? MotivoSoloValidar =>
+        !PuedeActuar || PuedeRechazarOMarcarIncompleto ? null
+        : _doc is { SoloConclusionAptitud: true } ? TextosValidacion["SoloSePuedeValidar"]
+        : TextosValidacion["FechasInvertidas"];
 
     private string? SiguienteTexto
     {

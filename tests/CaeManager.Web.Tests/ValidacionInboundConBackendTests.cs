@@ -1444,6 +1444,37 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "Para validar, abre el certificado", "Para validar, elige la conclusión de aptitud.",
+        "Este certificado no se puede rechazar ni marcar como incompleto.")]
+    [InlineData("ca-ES", "Per validar, obre el certificat", "Per validar, tria la conclusió d'aptitud.",
+        "Aquest certificat no es pot rebutjar ni marcar com a incomplet.")]
+    public void La_barra_de_botones_dice_por_que_no_se_pueden_pulsar_con_un_certificado(string idioma, string sinVer, string sinConclusion, string soloValidar) =>
+        EnIdioma(idioma, () =>
+        {
+            _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+            var cut = Detalle(DocA);
+            string[] Motivos() => [.. cut.FindAll(".vd-botones p").Select(p => p.TextContent)];
+            var validar = () => cut.Find(".vd-botones .boton-primario");
+
+            Motivos().Should().HaveCount(2);
+            Motivos()[0].Should().StartWith(sinVer);
+            validar().GetAttribute("aria-describedby").Should().Be("vd-sin-validar");
+
+            Descargar(cut, [1]);
+            Motivos().Should().Equal(sinConclusion, soloValidar);
+            cut.Find("#vd-sin-validar").TextContent.Should().Be(sinConclusion);
+
+            ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
+            validar().HasAttribute("disabled").Should().BeFalse();
+            validar().HasAttribute("aria-describedby").Should().BeFalse();
+            Motivos().Should().Equal(soloValidar);
+        });
+
+    [Fact]
+    public void La_barra_de_botones_no_da_motivos_cuando_se_puede_decidir() =>
+        Detalle(DocA).FindAll(".vd-botones p").Should().BeEmpty();
+
+    [Theory]
     [InlineData(true, "Lo subiste tú: lo valida otra persona.")]
     [InlineData(false, "Para validar, abre el certificado en pantalla o descárgalo, revísalo y elige después su conclusión.")]
     public void La_conclusion_no_pasa_al_siguiente_certificado_y_quien_lo_subio_no_lo_valida(bool propio, string ayuda)
@@ -1499,6 +1530,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find(".vd-acciones a[href='/inbound/validacion']").TextContent.Should().Contain("Volver a Documentos por validar");
         foreach (var accion in new[] { "Validar documento", "Rechazar documento", "Marcar incompleto" })
             cut.FindAll("button").Single(b => b.TextContent.Trim() == accion).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll(".vd-botones p").Select(p => p.TextContent).Should().Equal("No se puede validar con las fechas del original.",
+            "No se puede registrar ninguna decisión hasta que se corrijan las fechas en el documento original.");
         var atajos = cut.FindComponent<AtajosValidacion>().Instance;
         foreach (var tecla in new[] { "v", "r", "i" })
             await cut.InvokeAsync(() => atajos.RecibirAtajo(tecla));

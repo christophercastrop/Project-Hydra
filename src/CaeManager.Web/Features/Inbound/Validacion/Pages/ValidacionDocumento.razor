@@ -432,7 +432,7 @@
                         </div>
                         <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">@TextosValidacion["VolverACola"]</Boton>
                     }
-                    else
+                    else if (MotivoSinValidar is null)
                     {
                         <p class="@($"vd-ayuda vd-ayuda-{ClaseAyuda}")">@TextoAyuda</p>
                     }
@@ -454,7 +454,17 @@
                     }
 
                     <div class="vd-botones">
-                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
+                        @* La barra se queda fija al desplazarse: el motivo de un botón que no se puede pulsar va dentro, a la vista. *@
+                        @if (MotivoSinValidar is { } sinValidar)
+                        {
+                            <p id="vd-sin-validar" class="@($"vd-ayuda vd-ayuda-{ClaseAyuda} vd-motivo-botones")">@sinValidar</p>
+                        }
+                        @if (MotivoSoloValidar is { } soloValidar)
+                        {
+                            <p class="vd-ayuda vd-motivo-botones">@soloValidar</p>
+                        }
+                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
+                               aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
                         <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
                                aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazoPorFechas)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"

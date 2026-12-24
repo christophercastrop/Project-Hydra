@@ -36,6 +36,12 @@
   <data name="AyudaValidarCertificado" xml:space="preserve">
     <value>Per validar, obre el certificat en pantalla o descarrega'l, revisa'l i tria'n després la conclusió.</value>
   </data>
+  <data name="AyudaElegirConclusion" xml:space="preserve">
+    <value>Per validar, tria la conclusió d'aptitud.</value>
+  </data>
+  <data name="SoloSePuedeValidar" xml:space="preserve">
+    <value>Aquest certificat no es pot rebutjar ni marcar com a incomplet.</value>
+  </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar amb la conclusió «{0}»</value>
   </data>
