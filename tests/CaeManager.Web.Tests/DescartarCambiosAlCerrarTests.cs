@@ -154,22 +154,20 @@ public class DescartarCambiosAlCerrarTests : BunitContext
     [Theory]
     [InlineData(Contenedor.Drawer)]
     [InlineData(Contenedor.Modal)]
-    public async Task Si_la_pantalla_rechaza_cerrar_el_panel_se_oculta_y_vuelve_al_terminar_la_orden(Contenedor contenedor)
+    public async Task Si_la_pantalla_rechaza_cerrar_el_panel_sigue_a_la_vista_y_la_pregunta_ya_dijo_que_hay_que_recargar(Contenedor contenedor)
     {
         _enCurso = true;
         _laPantallaRechazaCerrar = true;
         var cut = Renderizar(contenedor);
-        bool Oculto() => cut.Find($".{Clase(contenedor)}-superposicion").HasAttribute("hidden");
         _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto);
         await CerrarConAsync(cut, contenedor, "x");
-        Oculto().Should().BeFalse("todavía está preguntando");
+        cut.Markup.Should().Contain("Si esta ventana no se cierra, recarga la página.");
 
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar sin esperar").ClickAsync(new MouseEventArgs());
-        _visible.Should().BeTrue("la pantalla no deja cerrar mientras dura la orden");
-        Oculto().Should().BeTrue("la salida ofrecida tiene que serlo");
 
-        PonerEnCurso(cut, false);
-        Oculto().Should().BeFalse("la orden terminó sin cerrar: hay algo que ver, por ejemplo un error");
+        _visible.Should().BeTrue("la guarda de la pantalla manda");
+        cut.FindAll("h2").Should().ContainSingle("la pregunta se retira y se puede volver a pedir");
+        cut.Find($".{Clase(contenedor)}-cerrar").HasAttribute("aria-disabled").Should().BeFalse();
     }
 
     [Fact]

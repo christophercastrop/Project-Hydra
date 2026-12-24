@@ -9,11 +9,6 @@
     padding: var(--space-4);
 }
 
-/* Cerrado sin esperar a una operación en curso (EsperaDeCierre): el display de arriba anularía el atributo. */
-.modal-superposicion[hidden] {
-    display: none;
-}
-
 /* Nivel Overlay (06 § 3): flota sobre el contenido con relación espacial
    real, y por eso es de los pocos sitios donde la sombra está permitida. */
 .modal-contenido {

@@ -11,11 +11,6 @@
     z-index: 1040;
 }
 
-/* Cerrado sin esperar a una operación en curso (EsperaDeCierre): el display de arriba anularía el atributo. */
-.drawer-superposicion[hidden] {
-    display: none;
-}
-
 /* El panel ya entra con su propia animación; el velo funde con @starting-style. */
 @media (prefers-reduced-motion: no-preference) {
     .drawer-superposicion {

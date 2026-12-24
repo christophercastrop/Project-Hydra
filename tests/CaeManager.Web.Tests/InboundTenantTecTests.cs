@@ -1628,7 +1628,7 @@ public sealed class InboundTenantTecTests : BunitContext
         {
             cut.WaitForAssertion(() => doble.Revocados.Should().Equal(OtroClienteEmpresarialId));
             // La X no cierra durante el envío (salvo que tarde); si el cierre llega, la página debe responder igual.
-            await cut.InvokeAsync(() => cut.FindComponent<Modal>().Instance.VisibleChanged.InvokeAsync(false));
+            await cut.InvokeAsync(() => cut.FindComponents<Modal>().Single(m => m.Instance.Visible).Instance.VisibleChanged.InvokeAsync(false));
             cut.FindAll("[role=dialog]").Should().BeEmpty();
             cut.Find(otraFila).Click();
             cut.FindAll("[role=dialog]").Should().BeEmpty();

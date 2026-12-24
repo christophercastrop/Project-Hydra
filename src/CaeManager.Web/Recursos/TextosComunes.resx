@@ -134,7 +134,7 @@
     <value>¿Cerrar sin esperar?</value>
   </data>
   <data name="CerrarSinEsperarMensaje" xml:space="preserve">
-    <value>La operación sigue en curso y puede completarse aunque cierres. Antes de repetirla, comprueba el resultado.</value>
+    <value>La operación sigue en curso y puede completarse aunque cierres. Si esta ventana no se cierra, recarga la página. Antes de repetir la operación, comprueba el resultado.</value>
   </data>
   <data name="CerrarSinEsperarSeguir" xml:space="preserve">
     <value>Seguir esperando</value>
