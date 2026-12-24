@@ -75,10 +75,11 @@ jobs:
     # escribe (permissions: write), y el runner propio es persistente y ejecuta
     # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
-    # El análisis de C# tarda ~10-12 min (medido en las PR del 2026-10-25); el
-    # tope evita que un cuelgue del extractor retenga la cola hasta el timeout
-    # de checks de la cola de fusión (60 min).
-    timeout-minutes: 30
+    # El análisis de C# tarda de 20 a 30 min (siete runs en verde del 2026-12-24),
+    # y otros tres se cortaron a los 30 sin dar resultado. Como el check es
+    # obligatorio, un corte bloquea la fusión sin que haya un hallazgo: el tope
+    # solo está para un cuelgue del extractor.
+    timeout-minutes: 45
     # Las PR de forks y de Dependabot reciben un GITHUB_TOKEN de solo lectura:
     # la subida del SARIF fallaría sin que el código tenga nada. Sus cambios se
     # analizan igualmente en el push a main.
