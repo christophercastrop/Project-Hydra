@@ -379,7 +379,7 @@
     <value>Cuota y gestiones por mes</value>
   </data>
   <data name="EvolucionNota" xml:space="preserve">
-    <value>Barras: cuota. Línea: gestiones del mes.</value>
+    <value>Barres: quota. Línia: gestions del mes. En els mesos tancats, la quota compta els estrangers com estaven en el tancament.</value>
   </data>
   <data name="SerieFacturacion" xml:space="preserve">
     <value>Facturación</value>

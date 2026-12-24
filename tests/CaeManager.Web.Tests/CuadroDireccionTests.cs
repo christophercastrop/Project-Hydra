@@ -346,6 +346,19 @@ public partial class CuadroDireccionTests : BunitContext
             .Contain("octubre de 2026").And.Contain("1 de noviembre a las 00:00");
     }
 
+    /// <summary>
+    /// Un mes con cierre vigente se valora con los extranjeros que guardó su foto; la pestaña «Facturación» los cuenta en
+    /// vivo. La gráfica lo dice para que dos importes del mismo mes no parezcan un error.
+    /// </summary>
+    [Fact]
+    public void La_grafica_de_cuota_dice_que_los_meses_cerrados_cuentan_los_extranjeros_del_cierre()
+    {
+        var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
+
+        cut.Find("[data-tarjeta=g-evolucion] p.cuadro-nota").TextContent.Should()
+            .Contain("En los meses cerrados, la cuota cuenta los extranjeros como estaban al cierre.");
+    }
+
     [Fact]
     public void El_rotulo_parcial_dice_hasta_cuando_lo_es()
     {

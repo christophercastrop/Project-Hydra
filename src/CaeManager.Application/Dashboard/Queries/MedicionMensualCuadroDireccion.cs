@@ -204,12 +204,13 @@ public class MedicionMensualCuadroDireccion(
 
     /// <summary>
     /// Unidades de la visita de Trabajador extranjero (decisión de Chris, 2026-10-20): una por Trabajador en cada
-    /// Visita no cancelada cuyo día de inicio cae en [<paramref name="desde"/>, <paramref name="hasta"/>), si su
-    /// documento es de extranjero. Los límites son días civiles (el 1 del mes y el 1 del siguiente), no instantes
-    /// UTC: la medianoche de Madrid en UTC cae el día anterior. Es el único punto que decide qué cuenta como
-    /// extranjero aquí; hoy aplica el criterio vigente de la pantalla «Facturación»
-    /// (<see cref="ValidadorIdentificacion.EsDocumentoDeExtranjero"/> sobre el documento actual del Trabajador). Cuando
-    /// la Visita congele el documento del Trabajador, este método pasará a leer esa foto.
+    /// Visita no cancelada cuyo día de inicio cae en [<paramref name="desde"/>, <paramref name="hasta"/>), si la
+    /// asignación quedó marcada como extranjero cobrable. Los límites son días civiles (el 1 del mes y el 1 del
+    /// siguiente), no instantes UTC: la medianoche de Madrid en UTC cae el día anterior. Lee la foto que la asignación
+    /// guardó al crearse (<c>VisitaTrabajador.EsExtranjeroCobrable</c>, <see cref="CaeManager.Domain.Trabajadores.CriterioExtranjeroCobrable"/>), el
+    /// mismo criterio que <see cref="ObtenerExtranjerosDelMesQuery"/>: corregir después el documento o la casilla del
+    /// Trabajador, o eliminarlo, no cambia un mes ya gestionado. Vale para lo que se mide en vivo; un mes con cierre
+    /// vigente conserva la cifra que guardó su foto, contada con el criterio que regía al cerrarlo.
     /// </summary>
     private async Task<int> ContarVisitasTrabajadorExtranjeroAsync(
         CaeManager.Application.Visitas.IVisitasQueryContext visitas, DateOnly desde, DateOnly hasta, DateTime corteUtc, CancellationToken cancellationToken) =>
@@ -217,7 +218,8 @@ public class MedicionMensualCuadroDireccion(
 
     /// <summary>
     /// Una fila por Trabajador en cada Visita no cancelada creada hasta <paramref name="corteUtc"/> cuyo día de inicio
-    /// cae en [<paramref name="desde"/>, <paramref name="hasta"/>): su día, su alta y si el documento es de extranjero.
+    /// cae en [<paramref name="desde"/>, <paramref name="hasta"/>): su día, su alta y si es de extranjero cobrable. No une
+    /// con Trabajadores: el Tenant propietario lo fijan el filtro global y la RLS de las dos tablas que lee.
     /// </summary>
     private async Task<IReadOnlyList<VisitaDeTrabajador>> LeerVisitasDeTrabajadorAsync(
         CaeManager.Application.Visitas.IVisitasQueryContext visitas, DateOnly desde, DateOnly hasta, DateTime corteUtc, CancellationToken cancellationToken)
@@ -226,11 +228,10 @@ public class MedicionMensualCuadroDireccion(
             .Where(v => !v.EstaCancelada && v.CreadoEnUtc <= corteUtc && v.FechaInicio >= desde && v.FechaInicio < hasta)
             .Select(v => new { v.Id, v.FechaInicio, v.CreadoEnUtc });
         var filas = await visitas.VisitasTrabajadores
-            .Join(visitasDelPeriodo, vt => vt.VisitaId, v => v.Id, (vt, v) => new { vt.TrabajadorId, v.FechaInicio, v.CreadoEnUtc })
-            .Join(trabajadoresContext.Trabajadores, x => x.TrabajadorId, t => t.Id, (x, t) => new { x.FechaInicio, x.CreadoEnUtc, t.Dni })
+            .Join(visitasDelPeriodo, vt => vt.VisitaId, v => v.Id, (vt, v) => new { v.FechaInicio, v.CreadoEnUtc, vt.EsExtranjeroCobrable })
             .ToListAsync(cancellationToken);
         return filas
-            .Select(f => new VisitaDeTrabajador(f.FechaInicio, f.CreadoEnUtc, ValidadorIdentificacion.EsDocumentoDeExtranjero(f.Dni)))
+            .Select(f => new VisitaDeTrabajador(f.FechaInicio, f.CreadoEnUtc, f.EsExtranjeroCobrable))
             .ToList();
     }
 

@@ -65,7 +65,6 @@ src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx 
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstadoParcialTitulo = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EtiquetaMomento = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EtiquetasDatos = 1
-src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EvolucionNota = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EvolucionTitulo = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: ExpandirFila = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: ExportarNoDisponible = 1
