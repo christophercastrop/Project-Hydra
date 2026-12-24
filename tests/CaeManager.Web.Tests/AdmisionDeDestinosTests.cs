@@ -130,7 +130,7 @@ public class AdmisionDeDestinosTests
         }
     }
 
-    private sealed class UsuarioInbound : ICurrentUserService
+    internal sealed class UsuarioInbound : ICurrentUserService
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.Inbound);
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);

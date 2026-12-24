@@ -155,6 +155,25 @@ public class RecordatorioConversacionCommandHandlerTests
     }
 
     [Fact]
+    public async Task Si_no_se_sabe_si_salio_la_propuesta_sigue_aprobada_y_no_se_puede_enviar_otra_vez()
+    {
+        var (conversacion, propuesta) = Sembrar();
+        var responder = new ResponderQueObserva(() => Result.Fallo(EnvioIncierto.Correo));
+        var handler = new AprobarRecordatorioConversacionCommandHandler(
+            _conversaciones, new ConexionIntegracionRepositorioFalso(), _propuestas, new AlcanceDatosServiceFalso(), responder, _unitOfWork, _descarte, MemoriasDePrueba.Crear(), NullLogger<AprobarRecordatorioConversacionCommandHandler>.Instance);
+        var comando = new AprobarRecordatorioConversacionCommand(conversacion.Id, propuesta.Id, "Hola", conversacion.Version);
+
+        var resultado = await handler.Handle(comando, CancellationToken.None);
+        var repetido = await handler.Handle(comando, CancellationToken.None);
+
+        resultado.Error.Should().Be(EnvioIncierto.Correo);
+        propuesta.Estado.Should().Be(EstadoPropuestaRecordatorio.Aprobada);
+        _descarte.VecesDescartado.Should().BeGreaterThan(0, "lo que el envío dejó a medias no puede guardarlo otro comando");
+        repetido.EsFallido.Should().BeTrue();
+        responder.Envios.Should().Be(1, "el correo pudo salir: repetirlo lo duplicaría");
+    }
+
+    [Fact]
     public async Task Si_la_respuesta_ya_llego_no_envia_y_descarta_la_propuesta()
     {
         var (conversacion, propuesta) = Sembrar();

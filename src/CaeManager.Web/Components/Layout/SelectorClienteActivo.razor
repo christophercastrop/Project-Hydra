@@ -124,7 +124,38 @@
                        con ellas encima va sin rótulo (solo aria-label). *@
                     @* Si todas las empresas ya están en Fijadas o Recientes, o la búsqueda no encuentra nada, la lista principal
                        queda vacía: sin cabecera ni lista, y «Ninguna empresa coincide» solo al buscar. *@
-                    @if (Filtrados.Any())
+                    @* Con los dos servicios en la cartera, la lista principal va en dos grupos titulados, Acredita y Valida (lienzo
+                       «4 · Inicio de cada día»); el título dice el papel, así que sus filas no repiten pastilla ni subtítulo. *@
+                    @if (AgrupaPorPapel)
+                    {
+                        @foreach (var grupo in GruposPorPapel)
+                        {
+                            @if (grupo.Papel is { } papelGrupo)
+                            {
+                                <h6 class="selector-tenant-grupo selector-tenant-grupo-papel" id="selector-tenant-@TextoPapel(papelGrupo).ToLowerInvariant()">
+                                    @TextoPapel(papelGrupo)
+                                    <span>@Textos[papelGrupo == CaeManager.Domain.Operaciones.ServicioCae.Inbound ? "SelectorTenantSubInbound" : "SelectorTenantSubOutbound"]</span>
+                                </h6>
+                                <div role="listbox" aria-orientation="vertical" class="selector-tenant-lista"
+                                     aria-labelledby="selector-tenant-@TextoPapel(papelGrupo).ToLowerInvariant()">
+                                    @foreach (var cliente in grupo.Clientes)
+                                    {
+                                        @Opcion(cliente, false, papelEnTitulo: true)
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div role="listbox" aria-orientation="vertical" class="selector-tenant-lista" aria-label="@Textos["SelectorTenantTodas"]">
+                                    @foreach (var cliente in grupo.Clientes)
+                                    {
+                                        @Opcion(cliente, false)
+                                    }
+                                </div>
+                            }
+                        }
+                    }
+                    else if (Filtrados.Any())
                     {
                         @if (Buscando || !HayGruposArriba)
                         {
@@ -162,7 +193,7 @@
 
 @code {
     /// <param name="atajo">1…5 si la empresa está entre las cinco primeras fijadas (Alt + ese número); 0 si no.</param>
-    private RenderFragment Opcion(ClienteAutorizadoDto cliente, bool esOrigen, int atajo = 0) => __builder =>
+    private RenderFragment Opcion(ClienteAutorizadoDto cliente, bool esOrigen, int atajo = 0, bool papelEnTitulo = false) => __builder =>
     {
         var esActivo = EsActiva(cliente);
         var pendientes = Pendientes(cliente);
@@ -195,12 +226,12 @@
                     {
                         <span class="selector-tenant-sub">@Textos["SelectorTenantOrigen"]</span>
                     }
-                    else if (cliente.Servicio is { } papelSub)
+                    else if (!papelEnTitulo && cliente.Servicio is { } papelSub)
                     {
                         <span class="selector-tenant-sub">@Textos[papelSub == CaeManager.Domain.Operaciones.ServicioCae.Inbound ? "SelectorTenantSubInbound" : "SelectorTenantSubOutbound"]</span>
                     }
                 </span>
-                @if (cliente.Servicio is { } papelFila)
+                @if (!papelEnTitulo && cliente.Servicio is { } papelFila)
                 {
                     @Pastilla(papelFila)
                 }

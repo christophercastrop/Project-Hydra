@@ -90,15 +90,15 @@ public partial class AccesoFisicoRecorridoE2ETests
             paso = "Pasos 12 y 13: crear la cuenta de portería y asignarle el Centro de Trabajo";
             var porteria = await CrearPorteriaAsync(cliente, contextoPorteria, centro);
             paso = "Antes del paso 14: llegar por el menú a las pantallas del Cliente empresarial";
-            await AbrirPorElMenuAsync(cliente, "Contratos de acceso", "contratos");
-            await AbrirPorElMenuAsync(cliente, "Mis centros", "centros");
+            await AbrirPorConfiguracionAsync(cliente, "configuracion-contratos", "Contratos de acceso", "contratos");
+            await AbrirPorConfiguracionAsync(cliente, "configuracion-centros", "Mis centros", "centros");
             await AbrirPorElMenuAsync(cliente, "Documentos por validar", "validacion");
-            await AbrirPorElMenuAsync(cliente, "Plantillas de requisitos", "plantillas");
+            await AbrirPorConfiguracionAsync(cliente, "configuracion-requisitos", "Plantillas de requisitos", "plantillas");
             await AbrirPorElMenuAsync(cliente, "Bitácora de ingresos", "bitacora");
 
             paso = "Pasos 14 y 15: dar de alta y vincular el contrato de acceso";
             var contrato = await CrearEmpresaYContratoAsync(
-                cliente, Demo.Contratista, Demo.CifContratista, Demo.CorreoContratista, Demo.Centro, Demo.Cliente);
+                cliente, Demo.Contratista, Demo.CifContratista, Demo.CorreoContratista, Demo.Centro);
             await IntentarVincularPorCifAsync(cliente, Demo.CifContratista);
             await EsperarEstadoVisibleAsync(
                 cliente.GetByRole(AriaRole.Region, new() { Name = "Vínculo con la Empresa contratista", Exact = true }), "Vinculado");
@@ -237,6 +237,15 @@ public partial class AccesoFisicoRecorridoE2ETests
         await NavegacionPrincipal(pagina).GetByRole(AriaRole.Link, new() { Name = rotulo }).ClickAsync();
         await Expect(pagina).ToHaveURLAsync(new Regex($@"/inbound/{ruta}(\?.*)?$"), new() { Timeout = EsperaMs });
         await Expect(pagina).ToHaveTitleAsync(new Regex($"^{Regex.Escape(rotulo)} — "), new() { Timeout = EsperaMs });
+    }
+
+    /// <summary>Menú «Configuración» y, en su panel lateral, el apartado.</summary>
+    private async Task AbrirPorConfiguracionAsync(IPage pagina, string apartado, string titulo, string ruta)
+    {
+        await NavegacionPrincipal(pagina).Locator("[data-enlace=inbound-configuracion] a").ClickAsync();
+        await pagina.Locator($"[data-testid=panel-configuracion] a[data-pestana={apartado}]").ClickAsync();
+        await Expect(pagina).ToHaveURLAsync(new Regex($@"/inbound/{ruta}(\?.*)?$"), new() { Timeout = EsperaMs });
+        await Expect(pagina).ToHaveTitleAsync(new Regex($"^{Regex.Escape(titulo)} — "), new() { Timeout = EsperaMs });
     }
 
     private async Task ContratarValidaAsync(IPage beneficiario)

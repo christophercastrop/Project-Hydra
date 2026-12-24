@@ -5,7 +5,7 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 
 /// <summary>
 /// La única escritura de la cola que no pasa por el <c>ChangeTracker</c>: solo la marca de inicio de un evento, que no es entrada
-/// del estado materializado.
+/// del estado materializado. Sí es testigo del reclamo: quien tuviera el evento cargado choca al guardarlo.
 /// </summary>
 public partial class EventoWebhookRepository
 {

@@ -65,14 +65,7 @@ public partial class ContratoAccesoDetalle
     private int _revisionTrabajadores;
     private int Pendientes => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ?? 0;
     private int Rechazadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada) ?? 0;
-    private string TotalConfirmadas
-    {
-        get
-        {
-            var confirmadas = _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
-            return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
-        }
-    }
+    private int TotalConfirmadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
     private readonly SerieDeLecturas _serie = new();
     private int _lecturaFicha;
     private string? _horaAsignaciones;
@@ -89,6 +82,7 @@ public partial class ContratoAccesoDetalle
     private bool _envioSinEstado;
     private bool _editandoCondiciones;
     private bool _editandoFinYNotas;
+    private bool _dandoDeAlta;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
@@ -112,7 +106,7 @@ public partial class ContratoAccesoDetalle
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
-    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
+    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas || _dandoDeAlta;
     private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true && _actividades?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
@@ -145,6 +139,25 @@ public partial class ContratoAccesoDetalle
 
     // Finalizar desde Activo o Suspendido y con el contrato ya empezado (el cierre no puede ser anterior al inicio): ContratoAccesoUi.PuedeFinalizar.
     private bool PuedeFinalizar => _fila is { } f && ContratoAccesoUi.PuedeFinalizar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
+
+    // Un Finalizado no se reabre: se da de alta otro con la misma Empresa contratista y el mismo Centro ya elegidos.
+    private bool PuedeDarDeAltaDeNuevo => _puedeEscribir && _fila is { } f && f.Contrato.Estado == EstadoContratoAcceso.Finalizado;
+
+    private Task AbrirContratoNuevoAsync(Guid contratoId)
+    {
+        _dandoDeAlta = false;
+        ToastService.Mostrar(Textos["ToastAlta"], TonoToast.Exito);
+        Navegacion.NavigateTo($"/inbound/contratos/{contratoId}");
+        return Task.CompletedTask;
+    }
+
+    private Task ContratosNuevosAsync(int cantidad)
+    {
+        _dandoDeAlta = false;
+        ToastService.Mostrar(Textos["ToastAltaAgrupada", cantidad], TonoToast.Exito);
+        Navegacion.NavigateTo("/inbound/contratos");
+        return Task.CompletedTask;
+    }
 
     // DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.
     private bool PuedeEliminar => _fila is { } f && ContratoAccesoUi.PuedeEliminar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
@@ -263,6 +276,7 @@ public partial class ContratoAccesoDetalle
         _vinculando = false;
         _editandoCondiciones = false;
         _editandoFinYNotas = false;
+        _dandoDeAlta = false;
         _accion = AccionContrato.Ninguna;
         _enProgreso = false;
         _errorAccion = null;

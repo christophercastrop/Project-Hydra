@@ -178,6 +178,24 @@ public partial class SelectorClienteActivo
 
     private bool Buscando => !string.IsNullOrWhiteSpace(_busqueda);
 
+    /// <summary>La cartera tiene los dos servicios y no se está buscando: la lista principal va en grupos por papel.</summary>
+    private bool AgrupaPorPapel => !Buscando
+        && _entradas.Any(c => !c.EsOrigen && c.Servicio == CaeManager.Domain.Operaciones.ServicioCae.Outbound)
+        && _entradas.Any(c => !c.EsOrigen && c.Servicio == CaeManager.Domain.Operaciones.ServicioCae.Inbound);
+
+    /// <summary>Primero, sin título, las entradas sin papel; después los grupos Acredita y Valida.</summary>
+    private IEnumerable<(CaeManager.Domain.Operaciones.ServicioCae? Papel, IReadOnlyList<ClienteAutorizadoDto> Clientes)> GruposPorPapel
+    {
+        get
+        {
+            var lista = Filtrados.ToList();
+            return new CaeManager.Domain.Operaciones.ServicioCae?[]
+                    { null, CaeManager.Domain.Operaciones.ServicioCae.Outbound, CaeManager.Domain.Operaciones.ServicioCae.Inbound }
+                .Select(papel => (papel, (IReadOnlyList<ClienteAutorizadoDto>)lista.Where(c => c.Servicio == papel).ToList()))
+                .Where(grupo => grupo.Item2.Count > 0);
+        }
+    }
+
     /// <summary>Línea bajo el buscador: cuántas Empresas gestionadas coinciden, o la ayuda de teclado si no hay texto.</summary>
     private string AyudaDelBuscador => Buscando
         ? Textos["SelectorTenantConteo", Filtrados.Count(), _totalCartera].Value

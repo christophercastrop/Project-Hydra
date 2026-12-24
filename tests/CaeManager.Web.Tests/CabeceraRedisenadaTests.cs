@@ -364,7 +364,8 @@ public class CabeceraRedisenadaTests : BunitContext
         var cut = RenderMigas("/inbound/centros");
 
         var migas = cut.FindAll("li.miga");
-        migas.Select(m => m.TextContent.Trim()).Should().Equal("Validación de contratistas", "Mis centros");
+        migas.Select(m => m.TextContent.Trim()).Should().Equal("Validación de contratistas", "Configuración", "Centros");
+        cut.FindAll("[data-testid=migas-pagina] a").Should().BeEmpty("la sección con panel no tiene pantalla propia a la que subir");
         cut.Markup.Should().NotContain("MenuGrupoInbound");
     }
 

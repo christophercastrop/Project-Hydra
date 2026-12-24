@@ -153,7 +153,7 @@ public partial class ContratosAccesoPantallasTests
     {
         var cut = VistaRapida(new MediadorDePrueba { Contratos = [Contrato()], FallaLaActividad = true });
 
-        cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Sin dato · Cupo de 10").And.NotContain("0 · Cupo");
+        cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Sin dato · Límite de 10").And.NotContain("0 · Límite");
     }
 
     [Theory]
@@ -655,15 +655,13 @@ public partial class ContratosAccesoPantallasTests
         Workspace.EstaAbierto.Should().BeFalse("con el menú cerrado, Escape es del panel");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Dar_de_alta_desde_el_listado_cierra_antes_la_Vista_rapida(bool desdeLaFila)
+    [Fact]
+    public async Task Dar_de_alta_desde_el_listado_cierra_antes_la_Vista_rapida()
     {
         var lista = ListadoInteractivo(new MediadorDePrueba { Contratos = [Contrato(EstadoContratoAcceso.Finalizado, fin: FinFuturo)] });
         var marco = await MarcoDesdeElListadoAsync(lista);
 
-        await lista.FindAll(desdeLaFila ? "tr[data-contrato] button" : "button").First(b => b.TextContent.Trim() == "Dar de alta")
+        await lista.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta contrato")
             .ClickAsync(new MouseEventArgs());
 
         lista.WaitForAssertion(() => lista.FindAll("[role=dialog]").Should().ContainSingle());
@@ -677,30 +675,19 @@ public partial class ContratosAccesoPantallasTests
     [InlineData(Roles.GestorCae, true)]
     [InlineData(Roles.GestorCae, false)]
     [InlineData(Roles.Consulta, false)]
-    public async Task La_fila_y_su_boton_abren_la_Vista_rapida_y_el_nombre_conserva_el_enlace_a_la_ficha(string rol, bool conLaFila)
+    public async Task La_fila_y_el_nombre_abren_una_sola_Vista_rapida_y_la_ficha_tiene_su_enlace(string rol, bool conLaFila)
     {
         this.ConRolDeEscritura(rol);
         Preparar(Contrato(fin: FinFuturo));
         var cut = Cargada(Render<ContratosAccesoLista>());
 
-        await cut.Find(conLaFila ? "tr[data-contrato]" : "button[aria-label='Vista rápida del contrato de Montajes Moncayo S.L.']")
+        await cut.Find(conLaFila ? "tr[data-contrato]" : "button.enlace-nombre-fila")
             .ClickAsync(new MouseEventArgs());
 
         Workspace.Pila.Should().ContainSingle().Which.Should().Be(
             new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, ContratoId, "Contrato de acceso", "informacion"));
         cut.WaitForAssertion(() => cut.Find("tr[data-contrato]").ClassList.Should().Contain("fila-enfocada"));
-        cut.Find("a.enlace-nombre-fila").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
-    }
-
-    [Fact]
-    public async Task El_nombre_de_la_fila_no_abre_ademas_la_Vista_rapida()
-    {
-        Preparar(Contrato(fin: FinFuturo));
-        var cut = Cargada(Render<ContratosAccesoLista>());
-
-        var enlace = () => cut.Find("a.enlace-nombre-fila").ClickAsync(new MouseEventArgs());
-        await enlace.Should().ThrowAsync<MissingEventHandlerException>("el clic no llega a la fila");
-        Workspace.Pila.Should().BeEmpty();
+        cut.Find("td.cac-col-ficha a").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
     }
 
     [Theory]

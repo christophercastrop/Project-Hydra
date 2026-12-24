@@ -1,6 +1,70 @@
-.acciones-validacion {
+/* Lienzo «4 · Inicio de cada día»: solo disposición; las piezas salen del design system. */
+.in-hoy {
+    margin-bottom: var(--space-6);
+}
+
+.in-titulo {
+    margin: 0;
+    font: 600 18px/26px var(--font-family);
+}
+
+.in-subtitulo {
+    margin: var(--space-1) 0 var(--space-4);
+    color: var(--color-text-muted);
+}
+
+.in-pasos {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.in-paso {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+}
+
+.in-n {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-full);
+    color: var(--color-text-muted);
+    font: 600 14px/20px var(--font-family);
+}
+
+.in-actual {
+    border-color: var(--color-primary-400);
+}
+
+.in-actual .in-n {
+    border-color: var(--color-primary-400);
+    color: var(--color-primary-500);
+}
+
+.in-txt {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.in-txt h3 {
+    margin: 0;
+    font: 600 16px/24px var(--font-family);
+}
+
+.in-txt p {
+    margin: var(--space-1) 0 0;
+    color: var(--color-text-muted);
 }

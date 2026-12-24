@@ -212,6 +212,7 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     /// <summary><c>null</c>: quien consulta no tiene esta lectura, o ningún módulo aporta la pestaña.</summary>
     private object? _conversaciones;
     private PestanaConversacionesDeCentro? PestanaHablado => PestanasHablado.FirstOrDefault();
+    private BloqueComoSeEntraDeCentro? BloqueComoSeEntra => BloquesComoSeEntra.FirstOrDefault();
     private bool _errorConversaciones;
     private int _documentosPorReclamar;
 

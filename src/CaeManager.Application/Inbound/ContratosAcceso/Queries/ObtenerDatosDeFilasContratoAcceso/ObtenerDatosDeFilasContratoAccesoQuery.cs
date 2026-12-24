@@ -22,7 +22,7 @@ public sealed record EmpresaParaBusquedaDto(string RazonSocial, string? Cif);
 public record DatosFilaContratoAccesoDto(
     Guid ContratoAccesoId, string? EmpresaNombre, string? EmpresaCif, string? CentroNombre, string? ClienteEmpresarialNombre)
 {
-    /// <summary>Solo para la ficha. Las Empresas contratistas no visibles no aportan ninguna entrada.</summary>
+    /// <summary>Para la ficha y el listado de Centros. Las Empresas contratistas no visibles no aportan ninguna entrada.</summary>
     public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; init; }
     public IReadOnlyList<EmpresaParaBusquedaDto> EmpresasParaBusqueda { get; init; } = [];
 }

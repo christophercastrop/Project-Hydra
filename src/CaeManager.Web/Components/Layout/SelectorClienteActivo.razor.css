@@ -304,6 +304,18 @@ html[data-menu-compacto] .barra-lateral .selector-tenant-disparador .selector-te
     color: var(--color-text-muted);
     font: 600 10px/14px var(--font-family);
 }
+/* Título de grupo por papel (Acredita / Valida): el nombre destacado y, debajo, qué se hace en él. */
+.selector-tenant-grupo-papel {
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.selector-tenant-grupo-papel span {
+    display: block;
+    font-weight: 400;
+    color: var(--color-text-muted);
+}
+
 /* Pastilla de papel (D-4; maqueta «Interfaz Outbound e Inbound», V1-Gestor y V2-Gestor: .io-chip.out e .io-chip.in). */
 .selector-tenant-papel {
     flex-shrink: 0;

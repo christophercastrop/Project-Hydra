@@ -878,6 +878,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // sin pasar por Outbound (ADR-013 § 4.3). Solo el Tenant propietario actual, con filtro de Tenant y RLS debajo. Las
         // Relaciones Empresariales solo se leen para saber si una Empresa contraparte tiene rol (AlcanceEmpresasContratistas).
         ("ContratosAcceso.ObtenerEmpresasContratistasQueryHandler", "IEmpresasQueryContext"),
+        // Listado de Empresas contratistas del Cliente empresarial: las mismas Empresas contraparte libres que el selector, sin la
+        // excepción de lectura de ese selector. Solo lectura y solo desde el lado de gestión.
+        ("ContratosAcceso.ObtenerListadoEmpresasContratistasQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler", "IEmpresaRepository"),
         ("ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler", "IEmpresasQueryContext"),
         // Control de acceso (Inbound AF-01): el Centro asignado se comprueba o se nombra, solo por su Id y su nombre.
@@ -1127,6 +1130,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
         // Lee el catálogo de tipos de documento del Tenant TCE para ofrecer los elegibles en un contrato de acceso visible.
         ("ContratosAcceso.ObtenerTiposDocumentoParaIncluirQueryHandler", "ITiposDocumentoQueryContext"),
+        // En el alta el contrato aún no existe: el Cliente empresarial del Centro decide el alcance de quien pregunta.
+        ("ContratosAcceso.ObtenerTiposDocumentoParaIncluirQueryHandler", "ICentrosQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
