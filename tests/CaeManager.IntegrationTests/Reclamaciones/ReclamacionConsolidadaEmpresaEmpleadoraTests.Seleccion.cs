@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Reclamaciones;
+using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSeleccion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpresaEmpleadora;
@@ -7,6 +8,7 @@ using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
@@ -26,6 +28,8 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
     private const string Formacion = "Formación de oficio";
     private const string Altura = "Trabajo en altura";
     private const string SinConfirmarDeAna = "Entrega de equipos";
+    private const string CorreoDelCertificado = "certificado@cliente-norte.test";
+    private const string CorreoDeEquipos = "equipos@cliente-norte.test";
 
     private sealed record EscenarioDeSeleccion(
         Guid Tenant, Guid ClienteNorteId, Guid ClienteSurId, Guid AlfaId, Guid BetaId, Guid NorteId, Guid SurId, Guid AnaId, Guid BeaId, Guid SaraId)
@@ -88,6 +92,12 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
             Documento.DeTrabajador(ana.Id, certificado.Id, alta, vence), Documento.DeTrabajador(bea.Id, certificado.Id, alta, vence),
             Documento.DeTrabajador(sara.Id, certificado.Id, alta, vence), Documento.DeEmpresa(alfa.Id, plan.Id, alta, vence),
             Documento.DeTrabajador(ana.Id, equipos.Id, alta, VigenciaDocumento.SinConfirmar));
+        // En la agenda del Cliente Norte, la entrega de equipos (que solo tiene Ana) es de otra persona.
+        var delCertificado = ContactoAgenda.DeCliente(clienteNorte.Id, "Dueña del certificado", CorreoDelCertificado);
+        delCertificado.EstablecerTiposDocumento([certificado.Id, formacion.Id]);
+        var deEquipos = ContactoAgenda.DeCliente(clienteNorte.Id, "Dueño de los equipos", CorreoDeEquipos);
+        deEquipos.EstablecerTiposDocumento([equipos.Id]);
+        c.ContactosAgenda.AddRange(delCertificado, deEquipos);
         await c.SaveChangesAsync();
 
         return new(tenant, clienteNorte.Id, clienteSur.Id, alfa.Id, beta.Id, norte.Id, sur.Id, ana.Id, bea.Id, sara.Id);
@@ -117,6 +127,34 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
         SinFechaDe(lotes, e.AnaId).Should().BeEquivalentTo(Formacion, Altura, SinConfirmarDeAna);
         SinFechaDe(lotes, e.SaraId).Should().Equal(Formacion);
         SinFechaDe(lotes, e.BeaId).Should().BeEmpty("Bea no está marcada");
+    }
+
+    [Fact]
+    public async Task El_lote_del_Cliente_empresarial_de_una_seleccion_mixta_se_envia_a_los_contactos_que_ofrece()
+    {
+        var e = await SembrarSeleccionAsync();
+        var conversacionId = await SembrarBuzonYConversacionAsync(e.Tenant, e.AlfaId);
+        var contexto = Runtime(e.Tenant);
+        var arnes = new Arnes(contexto, new AlcanceDatosServiceFalso(), conversacionId);
+
+        var lotes = await arnes.DeSeleccion.Handle(
+            new ObtenerLoteReclamacionDeSeleccionQuery(OrigenSeleccionReclamacion.Trabajadores, [e.AnaId, e.SaraId]), CancellationToken.None);
+        var lote = lotes.Single(l => l.TitularId == e.ClienteNorteId);
+        lote.Destinatarios.Should().ContainSingle("lo de Ana, equipos incluidos, va a su Empresa").Which.Email.Should().Be(CorreoDelCertificado);
+
+        var resultado = await arnes.EnvioAlCliente.Handle(
+            new EnviarReclamacionCommand(
+                lote.TitularId, [.. lote.Documentos.Select(d => d.DocumentoId)],
+                ContactoIdsSeleccionados: [.. lote.Destinatarios!.Select(d => d.ContactoId)],
+                Pendientes: [.. lote.PendientesSinFecha!.Select(p => p.ComoPedido())]),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : null);
+        arnes.Mediador.Envios.Should().ContainSingle().Which.Destinatarios.Should().Equal(CorreoDelCertificado);
+        arnes.Correo.Enviados.Should().BeEmpty("el envío real lo hace EnviarMensajeNuevoCommand, que aquí es un doble");
+        var reclamacion = (await contexto.ReclamacionesDocumentales.Include(r => r.Documentos).ToListAsync()).Should().ContainSingle().Subject;
+        reclamacion.ClienteId.Should().Be(e.ClienteNorteId);
+        reclamacion.Documentos.Should().HaveCount(lote.Documentos.Count + lote.PendientesSinFecha!.Count);
     }
 
     [Theory]
@@ -180,7 +218,7 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
     [InlineData(OrigenSeleccionReclamacion.Empresas)]
     [InlineData(OrigenSeleccionReclamacion.Centros)]
     [InlineData(OrigenSeleccionReclamacion.ClientesEmpresariales)]
-    public async Task El_rol_Cliente_no_reclama_a_ninguna_Empresa_desde_un_listado(OrigenSeleccionReclamacion origen)
+    public async Task El_rol_Cliente_que_solo_ve_Trabajadores_de_Empresa_no_recibe_ningun_lote(OrigenSeleccionReclamacion origen)
     {
         var e = await SembrarSeleccionAsync();
         // El rol Cliente (portal): ve lo de su Cliente empresarial y no gestiona ninguna Empresa.
@@ -191,6 +229,37 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests
         var lotes = await LotesDeAsync(e, origen, [e.IdDe(origen, norte: true), e.IdDe(origen, norte: false)], portal);
 
         lotes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(OrigenSeleccionReclamacion.Trabajadores)]
+    [InlineData(OrigenSeleccionReclamacion.Empresas)]
+    [InlineData(OrigenSeleccionReclamacion.Centros)]
+    [InlineData(OrigenSeleccionReclamacion.ClientesEmpresariales)]
+    public async Task El_rol_Cliente_que_ve_un_Trabajador_de_Subcontrata_solo_recibe_el_lote_de_su_Cliente_empresarial(OrigenSeleccionReclamacion origen)
+    {
+        var e = await SembrarSeleccionAsync();
+        var portal = new AlcanceDatosServiceFalso(
+            clienteIds: [e.ClienteNorteId], centroIds: [e.NorteId], empresaIds: [e.AlfaId], trabajadorIds: [e.AnaId, e.SaraId],
+            empresaIdsParaGestion: [], ladoDeGestion: false);
+        var marcados = origen == OrigenSeleccionReclamacion.Trabajadores
+            ? [e.AnaId, e.BeaId, e.SaraId]
+            : new List<Guid> { e.IdDe(origen, norte: true), e.IdDe(origen, norte: false) };
+
+        var lotes = await LotesDeAsync(e, origen, marcados, portal);
+
+        if (origen == OrigenSeleccionReclamacion.Empresas)
+        {
+            lotes.Should().BeEmpty("un Trabajador de Subcontrata no es de ninguna Empresa marcada");
+            return;
+        }
+
+        var lote = lotes.Should().ContainSingle().Subject;
+        lote.TitularId.Should().Be(e.ClienteNorteId);
+        lote.EmpresaEmpleadora.Should().BeNull();
+        ConDocumentos(lotes).Should().Equal(e.SaraId);
+        SinFechaDe(lotes, e.SaraId).Should().Equal(Formacion);
+        SinFechaDe(lotes, e.AnaId).Should().BeEmpty("lo de Ana es de su Empresa, que el portal no gestiona");
     }
 
     [Theory]
