@@ -55,10 +55,10 @@
     <value>Dom</value>
   </data>
   <data name="LeyendaVencidoOUrgente" xml:space="preserve">
-    <value>Algun vençut o urgent</value>
+    <value>Algun vençut o per vèncer (urgent)</value>
   </data>
   <data name="LeyendaProximo" xml:space="preserve">
-    <value>Algun pròxim, cap de pitjor</value>
+    <value>Algun per vèncer, cap de pitjor</value>
   </data>
   <data name="LeyendaVigente" xml:space="preserve">
     <value>Tot vigent</value>

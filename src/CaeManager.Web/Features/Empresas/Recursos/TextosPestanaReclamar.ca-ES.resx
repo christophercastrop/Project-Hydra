@@ -33,7 +33,7 @@
     <comment>Título del estado sin nada que reclamar.</comment>
   </data>
   <data name="NadaQueReclamarDescripcion" xml:space="preserve">
-    <value>No hi ha documents vençuts, pendents ni a punt de vèncer que reclamar, ni de l&apos;Empresa ni dels seus Treballadors, dins de la teva cartera.</value>
+    <value>No hi ha documents vençuts, pendents ni per vèncer que reclamar, ni de l&apos;Empresa ni dels seus Treballadors, dins de la teva cartera.</value>
     <comment>Descripción del estado sin nada que reclamar.</comment>
   </data>
   <data name="ResumenEmpresa" xml:space="preserve">
@@ -69,7 +69,7 @@
     <comment>Estado Vencido.</comment>
   </data>
   <data name="EstadoPorVencer" xml:space="preserve">
-    <value>A punt de vèncer</value>
+    <value>Per vèncer</value>
     <comment>Estado Por vencer.</comment>
   </data>
   <data name="EstadoPendiente" xml:space="preserve">
@@ -225,7 +225,7 @@
     <comment>Fila de pendiente de subir: titular y Centro.</comment>
   </data>
   <data name="NotaPie" xml:space="preserve">
-    <value>Només es reclama el que falta a TALVEG: Vençut, Pendent i A punt de vèncer. El que és vigent a TALVEG i falta a la plataforma del Client va a part i no es reclama. Delegació i Ofici no filtren els documents d&apos;Empresa.</value>
+    <value>Només es reclama el que falta a TALVEG: Vençut, Pendent i Per vèncer. El que és vigent a TALVEG i falta a la plataforma del Client va a part i no es reclama. Delegació i Ofici no filtren els documents d&apos;Empresa.</value>
     <comment>Nota al pie de la pestaña.</comment>
   </data>
   <data name="ReclamadoHoy" xml:space="preserve">

@@ -187,6 +187,9 @@
   <data name="Documento360AvisoHistorial" xml:space="preserve">
     <value>Aquest document és a l'historial: un altre el va substituir el {0}.</value>
   </data>
+  <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
+    <value>Aquest tipus de document calcula el venciment des de l&apos;emissió, i aquesta data és la màxima. Escriu-ne una altra només si el document venç abans.</value>
+  </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Veure el document vigent</value>
   </data>
@@ -263,7 +266,7 @@
     <value>Ha canviat el dia mentre es generava l'exportació. Torna a exportar.</value>
   </data>
   <data name="RevIaSiAceptasConFecha" xml:space="preserve">
-    <value>En acceptar, s&apos;aplicarà la data d&apos;emissió detectada i es recalcularà el venciment quan el tipus de document ho faci automàticament.</value>
+    <value>En acceptar, s&apos;aplicarà la data d&apos;emissió detectada i es recalcularà el venciment quan el tipus de document ho faci automàticament. Si consta un venciment anterior al calculat, val el que arribi abans.</value>
   </data>
   <data name="RevIaArchivoSinComprobar" xml:space="preserve">
     <value>No hem pogut comprovar si el fitxer d&apos;aquest document es pot obrir i sense veure&apos;l no s&apos;accepta la lectura. Torna a carregar la pàgina, corregeix-la a mà o descarta la lectura.</value>
@@ -406,8 +409,8 @@
   <data name="GrupoSinVigencia" xml:space="preserve"><value>{0} sense vigència</value></data>
   <data name="GrupoVencidoUno" xml:space="preserve"><value>1 vençut</value></data>
   <data name="GrupoVencidos" xml:space="preserve"><value>{0} vençuts</value></data>
-  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 urgent</value></data>
-  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} urgents</value></data>
+  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 per vèncer (urgent)</value></data>
+  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} per vèncer (urgent)</value></data>
   <data name="GrupoDocumentoUno" xml:space="preserve"><value>1 document</value></data>
   <data name="GrupoDocumentos" xml:space="preserve"><value>{0} documents</value></data>
   <data name="GrupoClienteEmpresarialDocumentos" xml:space="preserve"><value>Client · {0}</value></data>
@@ -660,7 +663,7 @@
     <value>La IA ha llegit: {0}</value>
   </data>
   <data name="RevIaGuardarAyuda" xml:space="preserve">
-    <value>Desar corregeix la data i tanca l&apos;avís en una sola operació. El venciment es recalcula només quan el tipus ho fa automàticament.</value>
+    <value>Desar corregeix la data i tanca l&apos;avís en una sola operació. El venciment es recalcula només quan el tipus ho fa automàticament; si en consta un d&apos;anterior al calculat, val el que arribi abans.</value>
   </data>
   <data name="RevIaDescartarTitulo" xml:space="preserve">
     <value>Descarta la lectura de la IA</value>

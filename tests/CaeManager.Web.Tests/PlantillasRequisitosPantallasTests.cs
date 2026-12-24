@@ -236,7 +236,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         FiltrarSinCoincidencias(cut, "nada que coincida");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar filtros").Click();
-        cut.FindAll("tr[data-plantilla]").Should().ContainSingle();
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-plantilla]").Should().ContainSingle());
     }
 
     [Fact]
