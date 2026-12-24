@@ -138,6 +138,23 @@ public partial class InicioGen2Tests
     }
 
     [Fact]
+    public void Una_cancelacion_ajena_a_salir_de_la_pantalla_no_se_registra_como_fallo()
+    {
+        var mediador = PrepararInicioInbound();
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
+        mediador.FalloInicioInbound = new OperationCanceledException();
+
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        bloque.FindAll("ol > li").Should().HaveCount(4);
+        mediador.ConsultasInicioInbound.Should().Be(1);
+        registro.Entradas.Should().BeEmpty();
+        Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>()
+            .Which.CapturadasSinMensaje.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Las_tareas_salen_sin_esperar_a_las_cifras_y_salir_cancela_la_consulta()
     {
         var mediador = PrepararInicioInbound();
