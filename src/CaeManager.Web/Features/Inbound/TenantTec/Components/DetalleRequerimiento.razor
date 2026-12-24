@@ -40,6 +40,10 @@
                     @if (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado)
                     {
                         <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
+                        @if (r.SeResuelveEnQuienLee)
+                        {
+                            <p><a href="/inbound/quien-lee" data-enlace-quien-lee>@Textos["DetQuienLee"]</a></p>
+                        }
                     }
                     @if (r.Sustituta is { } sustituta)
                     {

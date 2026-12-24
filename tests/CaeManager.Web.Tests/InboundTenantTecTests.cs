@@ -1361,8 +1361,12 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true,
             new RespuestaSubidaTec(ResultadoSubidaTec.Subido, siguiente.Id, siguiente.Nombre)));
+        // Antes de la recarga la pantalla no ofrece subir la siguiente: su «Gestionar» abre la ficha, sin «Subir documento».
+        var antes = Render<Requerimientos>();
+        antes.Find($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Click();
+        antes.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim())
+            .Should().Contain("Cerrar").And.NotContain("Subir documento");
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
-        siguiente.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
             InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
         EscribirEmision(cut);

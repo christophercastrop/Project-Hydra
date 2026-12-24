@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Inbound.TenantTec;
@@ -352,6 +353,37 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var cut = Render<Requerimientos>(parametros);
         cut.FindAll("[role=tab]").ElementAtOrDefault(1)?.Click();
         return cut;
+    }
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, true, true, true)]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, true, false, true)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, true, false, false)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, false, true, false)]
+    [InlineData(EstadoLecturaTenantTce.SinConfirmar, true, false, false)]
+    public void La_ficha_de_un_Guardado_enlaza_a_Quien_lee_solo_si_alli_se_puede_resolver(
+        EstadoLecturaTenantTce lectura, bool cuentaPropia, bool puedeConceder, bool enlace)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true);
+        var panorama = LecturaParaEntregaTec.Panorama(ContratoId, lectura) with
+        {
+            TieneCuentaPropiaAdministradora = cuentaPropia,
+            Autorizante = puedeConceder ? new EmpresaAutorizanteTec("Montajes Moncayo S.L.", "B00000000") : null,
+        };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]) { Panorama = panorama });
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = PintarTodos();
+        cut.WaitForAssertion(() => cut.Find("tbody tr"));
+        cut.Find("tbody .req-nombre").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            var ficha = cut.Find("[role=dialog]");
+            ficha.TextContent.Should().Contain("Guardado");
+            ficha.QuerySelectorAll("a[data-enlace-quien-lee][href='/inbound/quien-lee']").Should().HaveCount(enlace ? 1 : 0);
+        });
     }
 
     private IRenderedComponent<Requerimientos> PantallaCon(RequerimientoTecDto dto, EstadoLecturaTenantTce lectura, bool subir)

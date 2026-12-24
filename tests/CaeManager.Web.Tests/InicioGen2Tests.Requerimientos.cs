@@ -51,7 +51,7 @@ public partial class InicioGen2Tests
     /// <param name="respuesta">Las filas, o la tarea que las traerá.</param>
     private IRenderedComponent<Inicio> ConLecturaDeRequerimientos(object respuesta,
         string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null,
-        QuienLeeDto? panorama = null)
+        object? panorama = null)
     {
         var registro = InboundServicios.Registrar(new ServiceCollection())
             .Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
@@ -60,7 +60,8 @@ public partial class InicioGen2Tests
         Services.AddLogging();
         var filtro = new FiltroTec(esTec);
         Services.AddSingleton<IEsTenantTecInbound>(filtro);
-        var lector = new MediadorPorFuncion(p => p is ObtenerQuienLeeQuery ? panorama : respuesta);
+        var lector = new MediadorPorFuncion(p => p is not ObtenerQuienLeeQuery ? respuesta
+            : panorama is Exception fallo ? throw fallo : panorama);
         Services.AddSingleton<ISender>(lector);
 
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 }, ProximoVencimiento = proximo },
@@ -219,6 +220,17 @@ public partial class InicioGen2Tests
         var cut = ConLecturaDeRequerimientos(new[] { fila }, panorama: LecturaParaEntregaTec.Panorama(fila.ContratoAccesoId, lectura));
 
         cut.FindAll(EnlacesRequerimientos).Should().HaveCount(avisos);
+    }
+
+    [Fact]
+    public void Si_no_se_puede_saber_quien_lee_el_aviso_no_se_pierde()
+    {
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", true,
+            estadoDocumento: EstadoDocumento.Urgente, vence: new DateOnly(2027, 1, 8));
+
+        var cut = ConLecturaDeRequerimientos(new[] { fila }, panorama: new InvalidOperationException("Fallo de lectura"));
+
+        cut.FindAll(EnlacesRequerimientos).Should().ContainSingle();
     }
 
     [Fact]

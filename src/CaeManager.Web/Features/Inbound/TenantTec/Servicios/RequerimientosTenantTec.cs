@@ -118,7 +118,8 @@ public sealed record RequerimientoTec(
     bool OtroOriginalVigente = false,
     ProblemaTipoPropioTec? ProblemaTipo = null,
     ImpedimentoSubidaTec? Impedimento = null,
-    DateOnly? InicioContrato = null);
+    DateOnly? InicioContrato = null,
+    bool SeResuelveEnQuienLee = false);
 
 /// <summary>Por qué un requerimiento no admite subir desde la pantalla, aunque haya un tipo de documento utilizable.</summary>
 public enum ImpedimentoSubidaTec

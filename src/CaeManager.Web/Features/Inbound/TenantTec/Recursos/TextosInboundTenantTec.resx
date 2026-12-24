@@ -1574,6 +1574,9 @@
   <data name="ReqContratoEmpieza" xml:space="preserve">
     <value>El contrato empieza el {0}</value>
   </data>
+  <data name="DetQuienLee" xml:space="preserve">
+    <value>Abrir «Quién lee mis documentos»</value>
+  </data>
   <data name="ReqGestionar" xml:space="preserve">
     <value>Gestionar</value>
   </data>
