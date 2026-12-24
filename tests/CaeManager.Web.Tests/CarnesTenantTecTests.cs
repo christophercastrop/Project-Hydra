@@ -28,7 +28,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     private static readonly object CandadoFuente = new();
     private static readonly DateOnly FechaMaximaQr = new(2026, 11, 24);
     private static readonly TextosCarnePdf TextosPdf = new(
-        "Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026", "Fin",
+        "Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026",
         fecha => $"Carné válido hasta el {PresentacionTenantTec.Fecha(fecha)}", "Portería comprueba los documentos en cada entrada.",
         "Descargar el carné no registra la entrada.",
         new TextosTarjetaCarne("Carné de acceso", "DNI", "Acceso hasta", "Centros y fin de acceso", n => $"{n} Centros",
@@ -326,23 +326,50 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Con_un_QR_por_Centro_cada_pagina_imprime_su_fecha_de_fin_y_la_validez_de_su_QR()
+    public void Con_un_QR_por_Centro_cada_pagina_imprime_su_Centro_y_la_validez_de_su_QR()
     {
         var carne = CarneConDistintasFechas("token-planta", "token-almacen", "token-taller");
 
         var paginas = LeerTextoDelPdf(carne);
 
         paginas.Should().HaveCount(3);
-        paginas[0].Should().Contain("Centros: Planta Norte (Fin: 23/11/2026)").And.Contain("Carné válido hasta el 23/11/2026. Portería comprueba los documentos en cada entrada.")
+        paginas[0].Should().Contain("Centros: Planta Norte").And.Contain("Carné válido hasta el 23/11/2026. Portería comprueba los documentos en cada entrada.")
             .And.NotContain("Almacén Plaza").And.NotContain("Taller Central").And.NotContain("24/11/2026");
-        paginas[1].Should().Contain("Centros: Almacén Plaza (Fin: 31/01/2027)").And.Contain("Carné válido hasta el 24/11/2026. Portería comprueba los documentos en cada entrada.")
+        paginas[1].Should().Contain("Centros: Almacén Plaza").And.Contain("Carné válido hasta el 24/11/2026. Portería comprueba los documentos en cada entrada.")
             .And.NotContain("Planta Norte").And.NotContain("Taller Central");
         paginas[2].Should().Contain("Centros: Taller Central").And.Contain("Carné válido hasta el 24/11/2026")
-            .And.NotContain("Fin:");
+            .And.NotContain("Planta Norte").And.NotContain("Almacén Plaza");
+        paginas.Should().OnlyContain(pagina => !pagina.Contains("Fin:"));
+    }
+
+    public static TheoryData<string[]> CodigosDeUnContratoLargo => new() { new[] { TokenSecreto }, new[] { "token-planta", "token-almacen" } };
+
+    [Theory]
+    [MemberData(nameof(CodigosDeUnContratoLargo))]
+    public void Con_un_contrato_de_mas_de_un_ano_ninguna_fecha_del_PDF_pasa_de_la_que_acepta_el_codigo(string[] tokens)
+    {
+        var finDelContrato = FechaMaximaQr.AddYears(2);
+        var carne = Carne("Luis Gómez Ara", "Logística Delta Sur", true, tokens) with
+        {
+            Centros = [new("Planta Norte", finDelContrato, FechaMaximaQr.AddDays(3)), new("Almacén Plaza", finDelContrato, FechaMaximaQr)],
+        };
+
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+
+        documento.NumberOfPages.Should().Be(tokens.Length);
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var admitida = GeneradorPdfCarne.CentrosDeLaPagina(carne, i).Max(c => c.ValidoHastaQr)!.Value;
+            // El texto en el orden en que se dibuja: la fecha girada de la tarjeta también sale seguida.
+            var fechas = System.Text.RegularExpressions.Regex.Matches(documento.GetPage(i + 1).Text, @"\d{2}/\d{2}/\d{4}")
+                .Select(m => DateOnly.ParseExact(m.Value, PresentacionTenantTec.FormatoFecha, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+
+            fechas.Should().Contain(admitida).And.OnlyContain(fecha => fecha <= admitida, "el papel no promete más días que el código");
+        }
     }
 
     [Fact]
-    public void La_pantalla_y_el_PDF_descargado_muestran_la_misma_validez_firmada_junto_a_cada_Centro_del_QR_compartido()
+    public void La_pantalla_y_el_PDF_descargado_muestran_la_misma_validez_firmada_y_solo_la_pantalla_el_fin_del_contrato()
     {
         var carne = CarneConDistintasFechas(TokenSecreto);
         Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
@@ -360,22 +387,28 @@ public sealed class CarnesTenantTecTests : BunitContext
         cut.Find("tbody tr button").Click();
 
         cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
-        string[] esperados =
+        string[] enPantalla =
         [
             "Planta Norte (Fin: 23/11/2026 · Carné válido hasta el 23/11/2026)",
             "Almacén Plaza (Fin: 31/01/2027 · Carné válido hasta el 24/11/2026)",
+            "Taller Central (Carné válido hasta el 24/11/2026)",
+        ];
+        string[] enPapel =
+        [
+            "Planta Norte (Carné válido hasta el 23/11/2026)",
+            "Almacén Plaza (Carné válido hasta el 24/11/2026)",
             "Taller Central (Carné válido hasta el 24/11/2026)",
         ];
         using var documento = PdfPigDocument.Open(pdf.ToArray());
         var pagina = documento.GetPages().Should().ContainSingle().Subject;
         var textoPdf = string.Join(" ", pagina.GetWords().Select(palabra => palabra.Text));
         textoPdf.Split("Carné válido hasta el ").Should().HaveCount(4, "hay una fecha firmada por Centro y ninguna para el carné entero");
-        textoPdf.Should().Contain($"Centros: {string.Join(", ", esperados)}");
+        textoPdf.Should().Contain($"Centros: {string.Join(", ", enPapel)}");
         textoPdf.Split("Portería comprueba los documentos en cada entrada.").Should().HaveCount(2, "el aviso sale una vez por página");
         pagina.Text.Should().Contain("Emitido el 23/11/2026", "la tarjeta lleva la fecha de emisión");
 
         var centrosEnPantalla = cut.Find("tbody td:nth-child(3)").TextContent.Trim();
-        centrosEnPantalla.Should().Be(string.Join(" · ", esperados));
+        centrosEnPantalla.Should().Be(string.Join(" · ", enPantalla));
         cut.Find("tbody td:nth-child(5)").TextContent.Should().NotContain("Carné válido hasta el");
     }
 
@@ -442,7 +475,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         for (var i = 1; i <= 3; i++)
         {
             var validoHasta = i == 1 ? "23/11/2026" : "24/11/2026";
-            texto.Should().Contain($"Planta {i} (Fin: {i:00}/01/2027 · Carné válido hasta el {validoHasta})");
+            texto.Should().Contain($"Planta {i} (Carné válido hasta el {validoHasta})");
         }
         texto.Should().Contain(TextosPdf.FechaDatos).And.Contain(TextosPdf.Aviso);
 

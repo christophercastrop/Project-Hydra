@@ -7,7 +7,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>Los textos del carné, ya traducidos: el PDF no conoce el idioma.</summary>
 public sealed record TextosCarnePdf(
-    string Titulo, string Empresa, string Puesto, string Centros, string FechaDatos, string FinAcceso,
+    string Titulo, string Empresa, string Puesto, string Centros, string FechaDatos,
     Func<DateOnly, string> ValidoHastaQr, string PorteriaComprueba, string Aviso, TextosTarjetaCarne Tarjeta);
 
 /// <summary>Los textos propios de las dos caras de la tarjeta y la indicación para recortarla.</summary>
@@ -87,8 +87,9 @@ public static class GeneradorPdfCarne
                 Linea($"{textos.Puesto}: {carne.Puesto}", fuenteDato, XBrushes.Black, 16);
             var centros = CentrosDeLaPagina(carne, indice);
             var validezPorCentro = PresentacionTenantTec.MuestraValidezQrPorCentro(centros);
+            // Sin el fin del contrato: puede ser posterior a la fecha que acepta el código, y el papel no promete más que él.
             var rotulos = centros.Select(centro => PresentacionTenantTec.CentroDelCarne(
-                centro, textos.FinAcceso, validezPorCentro ? textos.ValidoHastaQr : null));
+                centro, rotuloFin: null, validezPorCentro ? textos.ValidoHastaQr : null));
             Linea($"{textos.Centros}: {string.Join(", ", rotulos)}", fuenteDato, XBrushes.Black, 24);
 
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
