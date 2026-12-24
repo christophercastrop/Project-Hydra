@@ -1,5 +1,9 @@
 using Bunit;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Application.Configuracion.Commands.GuardarFiltro;
+using CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada;
+using CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada;
+using CaeManager.Application.Configuracion.Queries;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Incidencias.Commands.EditarIncidencia;
@@ -99,6 +103,13 @@ public partial class IncidenciasGen2Tests : BunitContext
 
         public IReadOnlyList<CentroSelectorDto> CentrosSelector { get; set; } = [];
 
+        /// <summary>Cuántas peticiones de Centros fallan antes de ceder el control, es decir, sin devolver tarea.</summary>
+        public int FallosSincronosDeCentros { get; set; }
+
+        public List<FiltroGuardadoDto> FiltrosGuardados { get; } = [];
+
+        public string? VistaRecordada { get; set; }
+
         public Result RespuestaEditar { get; set; } = Result.Exito();
 
         public TaskCompletionSource<Result>? RespuestaEditarPendiente { get; set; }
@@ -144,7 +155,26 @@ public partial class IncidenciasGen2Tests : BunitContext
                     return Task.FromResult((TResponse)(object)Detalles[q.Id]);
 
                 case ObtenerCentrosParaSelectorQuery:
+                    if (FallosSincronosDeCentros > 0)
+                    {
+                        FallosSincronosDeCentros--;
+                        throw new InvalidOperationException("Fallo de Centros simulado.");
+                    }
+
                     return Task.FromResult((TResponse)(object)CentrosSelector);
+
+                case ObtenerFiltrosGuardadosQuery:
+                    return Task.FromResult((TResponse)(object)(IReadOnlyList<FiltroGuardadoDto>)FiltrosGuardados.ToList());
+
+                case GuardarFiltroCommand:
+                    return Task.FromResult((TResponse)(object)Result.Exito(Guid.NewGuid()));
+
+                case ObtenerVistaRecordadaQuery:
+                    return Task.FromResult((TResponse)(object)VistaRecordada!);
+
+                case GuardarVistaRecordadaCommand:
+                case OlvidarVistaRecordadaCommand:
+                    return Task.FromResult((TResponse)(object)Result.Exito());
 
                 case ObtenerTrabajadoresParaSelectorQuery:
                     return Task.FromResult((TResponse)(object)TrabajadoresSelector);

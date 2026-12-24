@@ -49,7 +49,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
 
     /// <summary>Los Centros que ofrece el filtro: los visibles para quien mira (la consulta del selector los acota).</summary>
     private IReadOnlyList<CentroSelectorDto> _centrosDeFiltro = [];
-    private Task? _cargaCentrosDeFiltro;
+    private Task<bool>? _cargaCentrosDeFiltro;
 
     private bool _cargando = true;
     private bool _errorCarga;
@@ -203,18 +203,12 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     private IReadOnlyList<OpcionEstado> OpcionesGravedad =>
         Enum.GetValues<GravedadIncidencia>().Select(g => new OpcionEstado(g.ToString(), ObtenerEtiquetaGravedad(g))).ToList();
 
-    /// <summary>Dos Centros con el mismo nombre se distinguen por su Cliente empresarial.</summary>
-    private IReadOnlyList<OpcionEstado> OpcionesCentro
-    {
-        get
-        {
-            var repetidos = _centrosDeFiltro.GroupBy(c => c.Nombre).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-            return _centrosDeFiltro
-                .OrderBy(c => c.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                .Select(c => new OpcionEstado(c.Id.ToString(), repetidos.Contains(c.Nombre) ? $"{c.Nombre} ({c.ClienteRazonSocial})" : c.Nombre))
-                .ToList();
-        }
-    }
+    /// <summary>Con el mismo rótulo que el selector del alta: el nombre solo no distingue dos Centros homónimos.</summary>
+    private IReadOnlyList<OpcionEstado> OpcionesCentro =>
+        _centrosDeFiltro
+            .OrderBy(c => c.Nombre, StringComparer.CurrentCultureIgnoreCase)
+            .Select(c => new OpcionEstado(c.Id.ToString(), $"{c.Nombre} ({c.ClienteRazonSocial} — {c.EmpresaRazonSocial})"))
+            .ToList();
 
     private string EtiquetaChipTipo => Textos["ChipTipo", OpcionesTipo.First(o => o.Valor == _tipoFiltro).Texto];
 
@@ -276,15 +270,16 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     /// Se pide una vez y ANTES de la lista, no en paralelo: comparten el contexto de datos del circuito. Si falla, la lista
     /// carga igual y la siguiente carga lo vuelve a intentar.
     /// </summary>
-    private async Task CargarCentrosDeFiltroAsync()
+    private async Task<bool> CargarCentrosDeFiltroAsync()
     {
         try
         {
             _centrosDeFiltro = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+            return true;
         }
         catch (Exception)
         {
-            _cargaCentrosDeFiltro = null;
+            return false;
         }
     }
 
@@ -305,7 +300,9 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
 
         try
         {
-            await (_cargaCentrosDeFiltro ??= CargarCentrosDeFiltroAsync());
+            // El olvido va aquí y no dentro de la carga: si fallara sin llegar a ceder, la asignación de abajo lo pisaría.
+            var centros = _cargaCentrosDeFiltro ??= CargarCentrosDeFiltroAsync();
+            if (!await centros && _cargaCentrosDeFiltro == centros) _cargaCentrosDeFiltro = null;
 
             var pagina = (request.StartIndex / _paginacion.ItemsPerPage) + 1;
 
