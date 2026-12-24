@@ -427,6 +427,7 @@ public sealed class InboundTenantTecTests : BunitContext
         BotonDelDialogo(cut, "Mover después").Click();
         cut.FindAll(".sub-archivos li > span")
             .Select(e => e.TextContent).Should().Equal("dos.pdf", "uno.pdf");
+        ConfirmarMismoDocumento(cut);
 
         BotonDelDialogo(cut, "Subir documento").Click();
 
@@ -520,6 +521,9 @@ public sealed class InboundTenantTecTests : BunitContext
     private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
         cut.FindAll(".sub-campos input")[0].Input(fecha);
 
+    // Con varios archivos hay que confirmar que son páginas de un mismo documento.
+    private static void ConfirmarMismoDocumento(IRenderedComponent<IComponent> cut) => cut.Find("#sub-mismo-documento").Change(true);
+
     private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
@@ -530,6 +534,7 @@ public sealed class InboundTenantTecTests : BunitContext
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
         cut.FindAll(".sub-campos input")[1].Input("2099-01-02");
+        ConfirmarMismoDocumento(cut);
         cut.Find(".sub-comentarios textarea").Input("Dos páginas");
         return cut;
     }
@@ -753,6 +758,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         EscribirEmision(cut);
+        ConfirmarMismoDocumento(cut);
 
         var guardar = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.OnGuardar;
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
@@ -1354,6 +1360,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
             InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
         EscribirEmision(cut);
+        ConfirmarMismoDocumento(cut);
 
         lista.Datos =
         [

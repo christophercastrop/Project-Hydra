@@ -822,6 +822,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             InputFileContent.CreateFromText("sin firma", "incorrecto.pdf"),
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(180), "reverso.pdf", contentType: "application/pdf"));
         cut.FindAll(".sub-campos input")[0].Input(Emision.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        cut.Find("#sub-mismo-documento").Change(true);
         BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("2 (incorrecto.pdf)"));
@@ -829,6 +830,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
         cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
         BotonDelDialogo(cut, "Mover después").Click();
+        cut.Find("#sub-mismo-documento").Change(true);
         BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));

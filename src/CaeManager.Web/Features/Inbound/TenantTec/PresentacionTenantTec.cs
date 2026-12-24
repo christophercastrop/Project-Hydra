@@ -166,6 +166,15 @@ public static class PresentacionTenantTec
             _ => "ReqTipoNoUtilizable",
         }, tipo];
 
+    /// <summary>Por qué no se puede subir desde la pantalla y qué hacer, para la ficha del requerimiento.</summary>
+    public static string Impedimento(IStringLocalizer<TextosInboundTenantTec> textos, ImpedimentoSubidaTec impedimento, int vigentes) =>
+        impedimento switch
+        {
+            ImpedimentoSubidaTec.DocumentoDelCentro => textos["DetDocumentoDelCentro"],
+            ImpedimentoSubidaTec.DocumentoDelCliente => textos["DetDocumentoDelCliente"],
+            _ => textos["DetVariosVigentes", vigentes],
+        };
+
     /// <summary>Un requerimiento que admite ahora un documento nuevo. Qué pasa con el Validado lo dice <see cref="AvisoSustitucion"/>.</summary>
     public static bool AdmiteSubida(RequerimientoTec requerimiento) =>
         requerimiento.Accion == AccionRequerimientoTec.Subir;

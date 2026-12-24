@@ -1,6 +1,7 @@
 @using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
 @using CaeManager.Domain.Documentos
 @using CaeManager.Infrastructure.Identity
+@using CaeManager.Web.Components.Inicio
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using CaeManager.Web.Services
@@ -31,6 +32,7 @@
 
 @code {
     [CascadingParameter] private Task<AuthenticationState>? Autenticacion { get; set; }
+    [CascadingParameter] private PendientesDeInicio? Pendientes { get; set; }
 
     private sealed record Aviso(Guid Id, string Nombre, string Sujeto, string ClienteEmpresarial, string Centro, string Situacion);
     private readonly CancellationTokenSource _salida = new();
@@ -52,11 +54,15 @@
             || !usuario.IsInRole(Roles.Administrador) || PaginasExcluidasDelEncargo.RigenLasExclusiones(usuario))
             return;
 
+        var participa = false;
         try
         {
             // Mismo filtro de presentación que el menú «Mis Clientes».
             if (!await TenantTec.EsAsync(ct) || ct.IsCancellationRequested || Tenant.TenantId != tenantId)
                 return;
+
+            participa = true;
+            Declarar(Textos["AvInicioComprobando"]);
 
             // La consulta comprueba ParticipanteTec y la autoridad efectiva. Sin AvisarSinPermiso no
             // registra referencias para corregir documentos ni distingue una denegación de una lista vacía.
@@ -70,6 +76,13 @@
                 if (situacion.Length > 0)
                     _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, fila.SujetoNombre, fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
             }
+
+            Declarar(_avisos.Count switch
+            {
+                0 => null,
+                1 => Textos["AvInicioUno"].Value,
+                var cuantos => Textos["AvInicioVarios", cuantos].Value,
+            });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -78,9 +91,15 @@
         catch (Exception ex)
         {
             _avisos.Clear();
+            // Sin saber si quedan documentos, el Inicio no puede decir que no hay nada pendiente.
+            if (participa && !ct.IsCancellationRequested && Tenant.TenantId == tenantId)
+                Declarar(Textos["AvInicioFallo"]);
             Registro.LogWarning("No se pudieron leer los requerimientos de Inicio ({Tipo}).", ex.GetType().Name);
         }
     }
+
+    private void Declarar(string? texto) =>
+        Pendientes?.Declarar(texto is null ? null : new(texto, "/inbound/requerimientos", Textos["AvInicioVer"]));
 
     private string Describir(RequerimientoTecDto fila)
     {
@@ -110,6 +129,7 @@
         _ = InvokeAsync(() =>
         {
             _avisos.Clear();
+            Declarar(null);
             StateHasChanged();
         });
     }

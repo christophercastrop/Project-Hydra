@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using MediatR;
 using Microsoft.Extensions.Localization;
@@ -111,8 +112,20 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             RevisionParaElPago: revision,
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
-            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null);
+            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null,
+            Impedimento: ImpedimentoDe(f));
     }
+
+    /// <summary>
+    /// Lee lo que la consulta ya decidió: solo da motivo si <see cref="RequerimientoTecDto.AdmiteSubida"/> es falso y ningún otro
+    /// texto lo explica. No mira el veredicto, para que en salud el motivo no diga nada de él.
+    /// </summary>
+    private static ImpedimentoSubidaTec? ImpedimentoDe(RequerimientoTecDto f) =>
+        f.AdmiteSubida || f.OtroOriginalVigente || f.ProblemaTipoPropio is not null ? null
+        : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoCentro)) ? ImpedimentoSubidaTec.DocumentoDelCentro
+        : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoTce)) ? ImpedimentoSubidaTec.DocumentoDelCliente
+        : f.DocumentosVigentes > 1 ? ImpedimentoSubidaTec.VariosVigentes
+        : null;
 
     /// <summary>
     /// Con una evidencia Aceptada, <see cref="RequerimientoTecDto.PendienteDeValidacion"/> es el único original vigente y sin

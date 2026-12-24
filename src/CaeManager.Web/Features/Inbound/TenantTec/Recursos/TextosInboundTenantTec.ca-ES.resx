@@ -57,6 +57,21 @@
   <data name="AvDocumentos" xml:space="preserve">
     <value>Documents dels teus contractes d’accés</value>
   </data>
+  <data name="AvInicioComprobando" xml:space="preserve">
+    <value>S’estan comprovant els documents dels teus contractes d’accés…</value>
+  </data>
+  <data name="AvInicioFallo" xml:space="preserve">
+    <value>No s’han pogut comprovar els documents dels teus contractes d’accés.</value>
+  </data>
+  <data name="AvInicioUno" xml:space="preserve">
+    <value>Tens 1 document dels teus contractes d’accés per gestionar.</value>
+  </data>
+  <data name="AvInicioVarios" xml:space="preserve">
+    <value>Tens {0} documents dels teus contractes d’accés per gestionar.</value>
+  </data>
+  <data name="AvInicioVer" xml:space="preserve">
+    <value>Veure requeriments</value>
+  </data>
   <data name="AvVence" xml:space="preserve">
     <value>Venç aviat</value>
   </data>
@@ -197,6 +212,15 @@
   </data>
   <data name="DetNivelExige" xml:space="preserve">
     <value>Exigeix {0} · venç el {1}</value>
+  </data>
+  <data name="DetDocumentoDelCentro" xml:space="preserve">
+    <value>Aquest Centre demana un document propi i encara no es pot pujar des d’aquí. Pregunta al teu Client com lliurar-lo.</value>
+  </data>
+  <data name="DetDocumentoDelCliente" xml:space="preserve">
+    <value>El teu Client demana un document propi i encara no es pot pujar des d’aquí. Pregunta-li com lliurar-lo.</value>
+  </data>
+  <data name="DetVariosVigentes" xml:space="preserve">
+    <value>Des d’aquí no pots pujar cap altre document: en tens {0} de vigents d’aquest tipus. A Documents, deixa només el que vulguis lliurar.</value>
   </data>
   <data name="DetNoHayQueSubir" xml:space="preserve">
     <value>No cal pujar cap document.</value>
@@ -741,6 +765,9 @@
   <data name="SbCombinacion" xml:space="preserve">
     <value>Els arxius es combinen en un únic PDF en l’ordre de la llista.</value>
   </data>
+  <data name="SbMismoDocumento" xml:space="preserve">
+    <value>Confirmo que els {0} arxius són pàgines del mateix document ({1}).</value>
+  </data>
   <data name="SbDespues" xml:space="preserve">
     <value>Mou després</value>
   </data>
@@ -818,6 +845,9 @@
   </data>
   <data name="SbCheckEspera" xml:space="preserve">
     <value>Tria un arxiu per comprovar-lo.</value>
+  </data>
+  <data name="SbCheckMismoDocumento" xml:space="preserve">
+    <value>Confirma que els arxius són pàgines del mateix document.</value>
   </data>
   <data name="SbCheckFechaMal" xml:space="preserve">
     <value>La data de venciment és anterior a avui: el document ja ha caducat.</value>

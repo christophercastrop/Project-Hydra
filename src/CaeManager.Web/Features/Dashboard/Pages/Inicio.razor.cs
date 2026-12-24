@@ -12,6 +12,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Features.Bandeja;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Services;
@@ -597,10 +598,17 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             ? Textos["CentrosBloqueadosKpiUno"]
             : Textos["CentrosBloqueadosKpiVarios", k.CentrosBloqueados];
 
-    private string TextoCierreAtencion =>
+    private PendientesDeInicio? _pendientesDeModulos;
+
+    /// <summary>Lo que declaran los componentes de los módulos (<see cref="ComponenteDeInicio"/>) a partir de su propia lectura.</summary>
+    private PendientesDeInicio PendientesDeModulos => _pendientesDeModulos ??= new(() => _ = InvokeAsync(StateHasChanged));
+
+    private string TextoCierreAtencion => ConProximoVencimiento("Nada pendiente ahora mismo.");
+
+    private string ConProximoVencimiento(string texto) =>
         _proximoVencimiento is { } proximo
-            ? $"Nada pendiente ahora mismo. Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
-            : "Nada pendiente ahora mismo.";
+            ? $"{texto} Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
+            : texto;
 
     private static string TextoDias(int dias) => dias switch
     {

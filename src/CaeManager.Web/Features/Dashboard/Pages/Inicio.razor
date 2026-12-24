@@ -37,7 +37,7 @@
         </Acciones>
     </CabeceraPagina>
 
-    <ComponentesDeInicio AntesDelPanel="true" />
+    <ComponentesDeInicio AntesDelPanel="true" Pendientes="PendientesDeModulos" />
 
     @if (_error)
     {
@@ -119,7 +119,18 @@
                     <span class="inicio-seccion-meta">@resumenAtencion</span>
                 }
             </div>
-            @if (bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0)
+            @if (bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0 && PendientesDeModulos.Actual is { } pendiente)
+            {
+                @* La cola está vacía, pero un módulo tiene trabajo que la cola no cuenta: ni marca de éxito ni «nada pendiente». *@
+                <div class="inicio-cierre" data-estado="pendiente-de-modulo">
+                    <span class="inicio-cierre-marca inicio-cierre-marca-neutra" aria-hidden="true">
+                        <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                    </span>
+                    <p class="inicio-cierre-texto">@ConProximoVencimiento(pendiente.Texto)</p>
+                    <a class="inicio-cierre-enlace" href="@pendiente.Ruta">@pendiente.TextoEnlace →</a>
+                </div>
+            }
+            else if (bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0)
             {
                 @* Cierre verificado (DDL-071): "nada pendiente" solo tranquiliza si dice
                    también qué viene después — el próximo vencimiento conocido. El mockup
@@ -395,5 +406,5 @@
 
 @* Punto de extensión del Núcleo: lo que cada módulo registra para el Inicio (el aviso de contrato nuevo, por ejemplo). Va
    fuera de las ramas de arriba para que salga también con el panel cargando o en error. *@
-<ComponentesDeInicio />
+<ComponentesDeInicio Pendientes="PendientesDeModulos" />
 </LimiteDeErrores>

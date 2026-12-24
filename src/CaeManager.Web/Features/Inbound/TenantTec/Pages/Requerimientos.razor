@@ -364,7 +364,7 @@
     }
 
     private static IReadOnlyList<RequerimientoTec> Ordenar(IReadOnlyList<RequerimientoTec> filas) =>
-        filas.OrderBy(f => f.Nombre).ThenBy(f => f.ReferenciaEntidad).ThenBy(f => f.Id).ToList();
+        filas.OrderBy(Urgencia).ThenBy(FechaQueApremia).ThenBy(f => f.Nombre).ThenBy(f => f.ReferenciaEntidad).ThenBy(f => f.Id).ToList();
 
     private void RetirarDatos()
     {
@@ -470,7 +470,8 @@
 
     private Task CambiarClienteAsync(string clienteEmpresarial)
     {
-        SeleccionarClienteEmpresarial(clienteEmpresarial);
+        // Los filtros siguen puestos y a la vista: quien revisa varios Clientes busca lo mismo en cada uno.
+        _cliente = clienteEmpresarial;
         Recalcular();
         return Task.CompletedTask;
     }

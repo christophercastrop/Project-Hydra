@@ -83,7 +83,8 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
 /// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
 /// documento vigente no es el que enseña la fila. <paramref name="ProblemaTipo"/> dice por qué no se ofrece subir cuando el
-/// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE.
+/// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE, e <paramref name="Impedimento"/>, por las
+/// demás causas que dependen de lo pedido y de los documentos propios, nunca del veredicto.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -114,7 +115,21 @@ public sealed record RequerimientoTec(
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
     bool OtroOriginalVigente = false,
-    ProblemaTipoPropioTec? ProblemaTipo = null);
+    ProblemaTipoPropioTec? ProblemaTipo = null,
+    ImpedimentoSubidaTec? Impedimento = null);
+
+/// <summary>Por qué un requerimiento no admite subir desde la pantalla, aunque haya un tipo de documento utilizable.</summary>
+public enum ImpedimentoSubidaTec
+{
+    /// <summary>Hay más de un documento propio vigente del tipo: no se sabe cuál sustituiría la subida.</summary>
+    VariosVigentes,
+
+    /// <summary>El Cliente empresarial pide un documento hecho para él.</summary>
+    DocumentoDelCliente,
+
+    /// <summary>El Centro pide un documento hecho para él.</summary>
+    DocumentoDelCentro,
+}
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.

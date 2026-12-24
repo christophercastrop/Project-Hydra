@@ -202,6 +202,13 @@
             {
                 <p class="det-sub">@TextoConversion</p>
             }
+            @if (_archivos.Count > 1)
+            {
+                <label class="campo-checkbox sub-mismo-documento" for="sub-mismo-documento">
+                    <input type="checkbox" id="sub-mismo-documento" @bind="_mismoDocumento" disabled="@_subiendo" />
+                    <span>@Textos["SbMismoDocumento", _archivos.Count, r.ReferenciaEntidad]</span>
+                </label>
+            }
 
             <div class="sub-campos">
                 @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
@@ -267,6 +274,8 @@
     private bool _emisionNoValida;
     private bool _vencimientoNoValida;
     private string _comentarios = string.Empty;
+    // Los archivos se unen en un solo documento: quien sube confirma que lo son. Vale para la lista que veía al marcarlo.
+    private bool _mismoDocumento;
     private bool _subiendo;
     private string? _error;
     private RespuestaSubidaTec? _respuesta;
@@ -342,6 +351,7 @@
         _emisionNoValida = false;
         _vencimientoNoValida = false;
         _comentarios = string.Empty;
+        _mismoDocumento = false;
         _error = null;
         _respuesta = null;
         _exigeReabrir = false;
@@ -386,6 +396,7 @@
         foreach (var archivo in e.GetMultipleFiles(LimitesUnionPdf.MaximoFicheros))
             _archivos.Add(new Adjunto(selector, archivo));
 
+        _mismoDocumento = false;
         _selectores.Insert(0, new());
         _enfocarSelector = true;
         _anuncio = Textos["SbAnadidos", e.FileCount, _archivos.Count];
@@ -402,6 +413,7 @@
         if (_subiendo || _respuesta is not null || indice < 0 || destino < 0 || destino >= _archivos.Count)
             return;
 
+        _mismoDocumento = false;
         _archivos.RemoveAt(indice);
         if (desplazamiento != 0)
         {
@@ -450,6 +462,9 @@
                 : ("error", "✕", Textos["SbFalloArchivo", i + 1, archivo.Name, error]));
         }
 
+        if (_archivos.Count > 1 && !_mismoDocumento)
+            lista.Add(("espera", "·", Textos["SbCheckMismoDocumento"]));
+
         // El servidor rechaza una emisión futura o sin indicar: se dice aquí, antes de subir, en vez de un error al pulsar.
         if (_emision is not { } emision)
         {
@@ -475,7 +490,7 @@
         return lista;
     }
 
-    // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo, sin fecha de emisión o con una comprobación en error.
+    // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo, con varios sin confirmar que son un mismo documento, sin fecha de emisión o con una comprobación en error.
     private string? MotivoSinSubir =>
         !Subida.Disponible ? Textos["SbNoDisponible"]
         : _exigeReabrir ? Textos["SbReabrir"]

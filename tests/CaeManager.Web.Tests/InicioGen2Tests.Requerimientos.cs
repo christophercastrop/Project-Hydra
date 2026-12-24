@@ -3,6 +3,7 @@ using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Inicio;
@@ -43,7 +44,12 @@ public partial class InicioGen2Tests
     }
 
     private IRenderedComponent<Inicio> ConRequerimientos(IReadOnlyList<RequerimientoTecDto> filas,
-        string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true)
+        string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null) =>
+        ConLecturaDeRequerimientos(filas, rol, cultura, esTec, proximo);
+
+    /// <param name="respuesta">Las filas, o la tarea que las traerá.</param>
+    private IRenderedComponent<Inicio> ConLecturaDeRequerimientos(object respuesta,
+        string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null)
     {
         var registro = InboundServicios.Registrar(new ServiceCollection())
             .Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
@@ -52,10 +58,11 @@ public partial class InicioGen2Tests
         Services.AddLogging();
         var filtro = new FiltroTec(esTec);
         Services.AddSingleton<IEsTenantTecInbound>(filtro);
-        var lector = new MediadorPorFuncion(_ => filas);
+        var lector = new MediadorPorFuncion(_ => respuesta);
         Services.AddSingleton<ISender>(lector);
 
-        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: rol, cultura: cultura);
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 }, ProximoVencimiento = proximo },
+            rol: rol, cultura: cultura);
         cut.FindComponents<AvisoRequerimientosAlInicio>().Should().ContainSingle();
         filtro.Consultas.Should().Be(rol == Roles.Administrador ? 1 : 0);
         if (rol == Roles.Administrador && esTec)
@@ -63,6 +70,84 @@ public partial class InicioGen2Tests
         else
             lector.Enviadas.Should().BeEmpty();
         return cut;
+    }
+
+    private const string NadaPendiente = "Nada pendiente ahora mismo.";
+    private const string CierrePendiente = "[data-estado=pendiente-de-modulo]";
+
+    private static string Cierre(IRenderedComponent<Inicio> cut) =>
+        cut.FindAll(".inicio-cierre:not([data-estado=sin-reclamaciones]) .inicio-cierre-texto").Should().ContainSingle().Which.TextContent.Trim();
+
+    [Theory]
+    [InlineData(1, "es-ES", "Tienes 1 documento de tus contratos de acceso por gestionar.", "Ver requerimientos →")]
+    [InlineData(2, "es-ES", "Tienes 2 documentos de tus contratos de acceso por gestionar.", "Ver requerimientos →")]
+    [InlineData(2, "ca-ES", "Tens 2 documents dels teus contractes d’accés per gestionar.", "Veure requeriments →")]
+    public void Con_documentos_de_contratos_por_gestionar_el_cierre_los_cuenta_y_no_dice_que_no_hay_nada_pendiente(
+        int cuantos, string cultura, string texto, string enlace)
+    {
+        var cut = ConRequerimientos(
+            [.. Enumerable.Range(0, cuantos).Select(_ => PendienteDeSubir()), Validado(EstadoDocumento.Vigente)], cultura: cultura);
+
+        Cierre(cut).Should().Be(texto);
+        cut.Markup.Should().NotContain(NadaPendiente);
+        cut.Find(CierrePendiente + " a").GetAttribute("href").Should().Be("/inbound/requerimientos");
+        cut.Find(CierrePendiente + " a").TextContent.Trim().Should().Be(enlace);
+        cut.FindAll(CierrePendiente + " .inicio-cierre-marca-neutra").Should().ContainSingle("no es una buena noticia: sin marca de éxito");
+    }
+
+    [Fact]
+    public void El_cierre_con_documentos_por_gestionar_conserva_el_proximo_vencimiento()
+    {
+        var cut = ConRequerimientos([PendienteDeSubir()],
+            proximo: new ProximoVencimientoDto("A. García", "Formación PRL", new DateOnly(2026, 8, 28), 12));
+
+        Cierre(cut).Should().Be("Tienes 1 documento de tus contratos de acceso por gestionar. "
+            + "Próximo vencimiento: Formación PRL de A. García, el 28/08/2026 (en 12 días).");
+    }
+
+    [Fact]
+    public async Task Mientras_se_leen_los_requerimientos_el_cierre_no_adelanta_que_no_hay_nada_pendiente()
+    {
+        var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTecDto>>();
+        var cut = ConLecturaDeRequerimientos(lectura.Task);
+        Cierre(cut).Should().Be("Comprobando los documentos de tus contratos de acceso…");
+
+        await cut.InvokeAsync(() => lectura.SetResult([]));
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(NadaPendiente));
+    }
+
+    [Fact]
+    public void Si_no_se_pueden_leer_los_requerimientos_el_cierre_lo_dice()
+    {
+        Cierre(ConRequerimientos([PendienteDeSubir(), null!])).Should().Be("No se han podido comprobar los documentos de tus contratos de acceso.");
+    }
+
+    [Theory]
+    [InlineData(Roles.Administrador, false)]
+    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.Consulta, true)]
+    public void Para_los_demas_perfiles_y_Tenants_el_cierre_no_cambia(string rol, bool esTec)
+    {
+        var cut = ConRequerimientos([PendienteDeSubir()], rol, esTec: esTec);
+
+        Cierre(cut).Should().Be(NadaPendiente);
+        cut.FindAll(CierrePendiente).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_retirar_la_seleccion_del_Tenant_se_retira_tambien_el_pendiente_declarado()
+    {
+        var cambios = 0;
+        var pendientes = new PendientesDeInicio(() => cambios++);
+        var seleccion = new SeleccionDeRequerimientos();
+        var cut = RenderizarAviso(seleccion, pendientes: pendientes).Aviso;
+        pendientes.Actual!.Texto.Should().Be("Tienes 1 documento de tus contratos de acceso por gestionar.");
+
+        await cut.InvokeAsync(seleccion.Retirar);
+
+        pendientes.Actual.Should().BeNull();
+        cambios.Should().Be(3, "comprobando, el recuento y la retirada");
     }
 
     [Theory]
@@ -175,7 +260,7 @@ public partial class InicioGen2Tests
     }
 
     private (IRenderedComponent<AvisoRequerimientosAlInicio> Aviso, FiltroTec Filtro, MediadorPorFuncion Lector) RenderizarAviso(
-        SeleccionDeRequerimientos seleccion, bool porEncargo = false)
+        SeleccionDeRequerimientos seleccion, bool porEncargo = false, PendientesDeInicio? pendientes = null)
     {
         var filtro = new FiltroTec(true);
         var lector = new MediadorPorFuncion(_ => new[] { PendienteDeSubir() });
@@ -188,7 +273,11 @@ public partial class InicioGen2Tests
         autorizacion.SetAuthorized("ana").SetRoles(Roles.Administrador);
         if (porEncargo)
             autorizacion.SetClaims(new Claim(RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoAdministracion, Guid.NewGuid().ToString()));
-        return (Render<AvisoRequerimientosAlInicio>(), filtro, lector);
+        return (Render<AvisoRequerimientosAlInicio>(p =>
+        {
+            if (pendientes is not null)
+                p.AddCascadingValue(pendientes);
+        }), filtro, lector);
     }
 
     [Fact]

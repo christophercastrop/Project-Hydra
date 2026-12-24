@@ -57,6 +57,21 @@
   <data name="AvDocumentos" xml:space="preserve">
     <value>Documentos de tus contratos de acceso</value>
   </data>
+  <data name="AvInicioComprobando" xml:space="preserve">
+    <value>Comprobando los documentos de tus contratos de acceso…</value>
+  </data>
+  <data name="AvInicioFallo" xml:space="preserve">
+    <value>No se han podido comprobar los documentos de tus contratos de acceso.</value>
+  </data>
+  <data name="AvInicioUno" xml:space="preserve">
+    <value>Tienes 1 documento de tus contratos de acceso por gestionar.</value>
+  </data>
+  <data name="AvInicioVarios" xml:space="preserve">
+    <value>Tienes {0} documentos de tus contratos de acceso por gestionar.</value>
+  </data>
+  <data name="AvInicioVer" xml:space="preserve">
+    <value>Ver requerimientos</value>
+  </data>
   <data name="AvVence" xml:space="preserve">
     <value>Vence pronto</value>
   </data>
@@ -197,6 +212,15 @@
   </data>
   <data name="DetNivelExige" xml:space="preserve">
     <value>Exige {0} · vence el {1}</value>
+  </data>
+  <data name="DetDocumentoDelCentro" xml:space="preserve">
+    <value>Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.</value>
+  </data>
+  <data name="DetDocumentoDelCliente" xml:space="preserve">
+    <value>Tu Cliente pide un documento propio y todavía no se puede subir desde aquí. Pregúntale cómo entregarlo.</value>
+  </data>
+  <data name="DetVariosVigentes" xml:space="preserve">
+    <value>Desde aquí no puedes subir otro documento: tienes {0} vigentes de este tipo. En Documentos, deja solo el que quieras entregar.</value>
   </data>
   <data name="DetNoHayQueSubir" xml:space="preserve">
     <value>No hay que subir ningún documento.</value>
@@ -741,6 +765,9 @@
   <data name="SbCombinacion" xml:space="preserve">
     <value>Los archivos se combinan en un único PDF en el orden de la lista.</value>
   </data>
+  <data name="SbMismoDocumento" xml:space="preserve">
+    <value>Confirmo que los {0} archivos son páginas del mismo documento de {1}.</value>
+  </data>
   <data name="SbDespues" xml:space="preserve">
     <value>Mover después</value>
   </data>
@@ -818,6 +845,9 @@
   </data>
   <data name="SbCheckEspera" xml:space="preserve">
     <value>Elige un archivo para comprobarlo.</value>
+  </data>
+  <data name="SbCheckMismoDocumento" xml:space="preserve">
+    <value>Confirma que los archivos son páginas del mismo documento.</value>
   </data>
   <data name="SbCheckFechaMal" xml:space="preserve">
     <value>La fecha de vencimiento es anterior a hoy: el documento ya está caducado.</value>

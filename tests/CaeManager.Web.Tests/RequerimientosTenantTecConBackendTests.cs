@@ -889,6 +889,73 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         }
     }
 
+    private const string VariosVigentes =
+        "Desde aquí no puedes subir otro documento: tienes 2 vigentes de este tipo. En Documentos, deja solo el que quieras entregar.";
+
+    private static RequerimientoTecDto NoAdmite(RequerimientoTecDto fila, int vigentes, params string[] ambitos) => fila with
+    {
+        AdmiteSubida = false,
+        DocumentosVigentes = vigentes,
+        Niveles = ambitos.Select(a => new NivelRequerimientoTecDto(Guid.NewGuid(), "DeCentro", a)).ToList(),
+    };
+
+    [Theory]
+    [InlineData(2, new[] { "GeneralTec" }, "es", VariosVigentes)]
+    [InlineData(2, new[] { "GeneralTec" }, "ca-ES", "Des d’aquí no pots pujar cap altre document: en tens 2 de vigents d’aquest tipus. A Documents, deixa només el que vulguis lliurar.")]
+    [InlineData(0, new[] { "GeneralTec", "EspecificoCentro" }, "es", "Este Centro pide un documento propio y todavía no se puede subir desde aquí. Pregunta a tu Cliente cómo entregarlo.")]
+    [InlineData(0, new[] { "EspecificoCentro" }, "ca-ES", "Aquest Centre demana un document propi i encara no es pot pujar des d’aquí. Pregunta al teu Client com lliurar-lo.")]
+    [InlineData(0, new[] { "EspecificoTce" }, "es", "Tu Cliente pide un documento propio y todavía no se puede subir desde aquí. Pregúntale cómo entregarlo.")]
+    public async Task La_ficha_dice_por_que_no_se_puede_subir_y_la_fila_no(int vigentes, string[] ambitos, string cultura, string texto)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var dto = NoAdmite(Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: vigentes > 0), vigentes, ambitos);
+            Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+            Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+            Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+            var cut = Render<Requerimientos>();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
+            cut.Find("tbody").TextContent.Should().NotContain(texto);
+            cut.Find("tbody .req-nombre").Click();
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog] [data-impedimento-subida]").TextContent.Trim().Should().Be(texto));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Si_se_puede_subir_o_ya_hay_otra_explicacion_la_ficha_no_anade_un_segundo_motivo()
+    {
+        var fila = NoAdmite(Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true), 2, "GeneralTec");
+
+        var filas = await Adaptador(new MediadorDePrueba([
+            fila,
+            fila with { AdmiteSubida = true },
+            fila with { OtroOriginalVigente = true },
+            fila with { ProblemaTipoPropio = ProblemaTipoPropioTec.Falta },
+            fila with { DocumentosVigentes = 1 },
+        ])).ListarAsync();
+
+        filas.Select(f => f.Impedimento).Should().Equal(ImpedimentoSubidaTec.VariosVigentes, null, null, null, null);
+    }
+
+    [Fact]
+    public async Task En_el_certificado_de_aptitud_el_motivo_es_el_mismo_con_cualquier_veredicto()
+    {
+        var fila = NoAdmite(Fila("Aptitud médica", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true), 2, "GeneralTec") with
+        { EsAptitudMedica = true };
+
+        var filas = await Adaptador(new MediadorDePrueba([fila, fila with { Veredicto = Aceptado() }, fila with { Veredicto = RechazadoPor(null) }])).ListarAsync();
+
+        filas.Select(f => f.Impedimento).Should().HaveCount(3).And.OnlyContain(i => i == ImpedimentoSubidaTec.VariosVigentes);
+    }
+
     [Fact]
     public async Task La_ruta_de_subida_no_abre_el_formulario_de_un_requerimiento_que_no_la_admite()
     {

@@ -64,6 +64,11 @@
                     {
                         <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
                     }
+                    @if (r.Impedimento is { } impedimento)
+                    {
+                        @* Solo aquí: la fila no lleva textos de motivo (Chris, 2026-12-23). *@
+                        <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
+                    }
                     @if (sinNingunDocumento)
                     {
                         @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
