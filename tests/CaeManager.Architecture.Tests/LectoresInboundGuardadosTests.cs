@@ -574,11 +574,6 @@ public class LectoresInboundGuardadosTests
         if (razor)
             return LimpiadorDeComentarios.Quitar(texto, razor: true).Contains(nombre, StringComparison.Ordinal) ? [1] : [];
 
-        // Analizar un fuente con Roslyn tres veces cuesta mucho más que buscar el nombre en él: 270 s de prueba en CI al
-        // recorrer src entero. Si el texto no lo contiene, ningún token puede nombrarlo.
-        if (!PuedeNombrar(texto, nombre))
-            return [];
-
         // Debug, Release y sin símbolos, como SinTransaccionesFueraDeEfTests.Cadenas: un new bajo #if !DEBUG solo existe en
         // Release, y el IL que ven los tests es el de Debug. Cada token cuenta una vez.
         var lineas = new List<int>();
@@ -603,30 +598,6 @@ public class LectoresInboundGuardadosTests
         }
 
         return lineas;
-    }
-
-    /// <summary>
-    /// Falso solo si es imposible que un token del fuente valga <paramref name="nombre"/>: no aparece literal y el texto no
-    /// lleva nada que el compilador convierta en otras letras (un escape <c>\u</c>, <c>\U</c> o <c>\x</c>) ni que ignore
-    /// dentro de un identificador (un carácter de formato).
-    /// </summary>
-    private static bool PuedeNombrar(string texto, string nombre) =>
-        texto.Contains(nombre, StringComparison.Ordinal)
-        || texto.Contains(@"\u", StringComparison.Ordinal)
-        || texto.Contains(@"\U", StringComparison.Ordinal)
-        || texto.Contains(@"\x", StringComparison.Ordinal)
-        || texto.Any(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
-
-    [Fact]
-    public void Control_el_atajo_por_texto_no_pierde_un_nombre_escrito_con_escapes()
-    {
-        const string nombre = nameof(LectorPerfilesInboundEnBase);
-        var cola = nombre[1..];
-        Menciones($"class C {{ object F(Db db) => new \\u004C{cola}(db); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
-        Menciones($"class C {{ object F(Db db) => new \\U0000004C{cola}(db); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
-        Menciones($"class C {{ object T => Type.GetType(\"X.\\x004C{cola}\"); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
-        Menciones($"class C {{ object F(Db db) => new L\u200D{cola}(db); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
-        PuedeNombrar("class C { }", nombre).Should().BeFalse("control: el atajo se salta un fuente que no lo nombra");
     }
 
     private sealed record Analisis(List<string> Fallos, List<string> Guardados);
