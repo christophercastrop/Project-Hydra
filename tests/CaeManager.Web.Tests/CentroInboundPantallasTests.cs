@@ -1058,7 +1058,7 @@ public class CentroInboundPantallasTests : BunitContext
 
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
-        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Crear centro");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Crear Centro");
     }
 
     [Fact]
@@ -1082,12 +1082,12 @@ public class CentroInboundPantallasTests : BunitContext
         _mediador.Propios = new(true, []);
         var cut = await CargadaAsync(Render<CentrosInbound>());
         cut.Markup.Should().Contain("Crea el primer centro de tu organización");
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
         var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
         await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
         _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
 
-        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain("Nave norte"), Plazo);
         _mediador.Altas.Should().ContainSingle().Which.Nombre.Should().Be("Nave norte");
@@ -1101,12 +1101,12 @@ public class CentroInboundPantallasTests : BunitContext
         _mediador.Propios = new(true, []);
         var cut = await CargadaAsync(Render<CentrosInbound>());
         await cut.Find("input[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "Zaragoza" });
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
         var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
         await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
         _mediador.Propios = new(true, [new(Guid.NewGuid(), "Nave norte")]);
 
-        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => cut.FindAll("tbody tr").Should().HaveCount(2), Plazo);
         cut.Find("table").TextContent.Should().Contain("Nave norte");
@@ -1119,11 +1119,11 @@ public class CentroInboundPantallasTests : BunitContext
         _mediador.Propios = new(true, []);
         _mediador.RespuestaAlta = Result.Fallo<Guid>(CentroPropioErrores.NombreDuplicado);
         var cut = await CargadaAsync(Render<CentrosInbound>());
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
         var drawer = cut.FindComponent<CaeManager.Web.Features.Inbound.CentroInbound.Components.AltaCentroPropioDrawer>();
         await drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Find("input").InputAsync(new() { Value = "Nave norte" });
 
-        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear centro").ClickAsync(new MouseEventArgs());
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Crear Centro").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => drawer.Markup.Should().Contain("Tu organización ya tiene un centro con este nombre."), Plazo);
         drawer.FindComponents<CaeManager.Web.Components.DesignSystem.CampoTexto>()[0].Instance.Valor.Should().Be("Nave norte");
