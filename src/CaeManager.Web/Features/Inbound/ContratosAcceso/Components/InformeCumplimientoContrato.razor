@@ -4,12 +4,14 @@
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 @inject MediatR.IMediator Mediator
 
+@* Se abre y se cierra desde el menú de la cabecera del listado; cada apertura vuelve a leer el informe. *@
+@if (Visible)
+{
 <section data-pieza="informe-cumplimiento" aria-label="@Textos["InformeTitulo"]">
-    <Boton Variante="VarianteBoton.Secundario" OnClick="AlternarAsync" Deshabilitado="_cargando"
-           aria-expanded="@(_abierto ? "true" : "false")">@Textos[_abierto ? "InformeOcultar" : "InformeVer"]</Boton>
-    @if (_abierto)
-    {
-        <h2>@Textos["InformeTitulo"]</h2>
+        <div class="inbound-vinculo-cabecera">
+            <h2>@Textos["InformeTitulo"]</h2>
+            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["InformeOcultar"]</Boton>
+        </div>
         <p class="inbound-secundario">@Textos["InformePoblacion"]</p>
         <p class="inbound-secundario">@Textos["InformeRecuento"]</p>
         <p class="inbound-secundario">@Textos["InformeActualizacion"]</p>
@@ -68,12 +70,12 @@
                 </table>
             </div>
         }
-    }
 </section>
+}
 
 @code {
     private InformeCumplimientoInboundDto? _informe;
-    private bool _abierto;
+    private bool _visibleAntes;
     private bool _cargando;
     private bool _error;
 
@@ -83,10 +85,14 @@
         <td>@recuento.TotalAlDia</td><td>@recuento.TotalNoAlDia</td>
     </text>;
 
-    private async Task AlternarAsync()
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+
+    protected override Task OnParametersSetAsync()
     {
-        _abierto = !_abierto;
-        if (_abierto) await CargarAsync();
+        var seAbre = Visible && !_visibleAntes;
+        _visibleAntes = Visible;
+        return seAbre ? CargarAsync() : Task.CompletedTask;
     }
 
     private async Task CargarAsync()

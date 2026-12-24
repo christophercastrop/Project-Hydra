@@ -1,0 +1,30 @@
+/* Paso «Requisitos y control» del alta de un contrato de acceso. */
+.rda-paso { display: flex; flex-direction: column; gap: var(--space-4); }
+.rda-intro { margin: 0; color: var(--color-text-muted); }
+.rda-grupos { border: var(--border-default); border-radius: var(--radius-md); overflow: hidden; }
+.rda-grupo + .rda-grupo { border-top: var(--border-default); }
+.rda-grupo h3 { margin: 0; }
+.rda-abre { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: var(--space-1) var(--space-4); border: 0; background-color: transparent; color: var(--color-text); font: var(--font-label-md); text-align: left; cursor: pointer; }
+.rda-abre:hover { background-color: var(--color-surface-hover); }
+.rda-abre:focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: -2px; }
+.rda-abre small { margin-left: auto; color: var(--color-text-muted); font: var(--font-body-sm); white-space: nowrap; }
+.rda-chevron { display: inline-flex; transition: transform 120ms ease; }
+.rda-chevron-plegado { transform: rotate(-90deg); }
+.rda-lista { margin: 0; padding: 0; border-top: var(--border-default); background-color: var(--color-surface-subtle); list-style: none; }
+.rda-lista:empty { display: none; }
+.rda-lista > li { padding: var(--space-3) var(--space-4); }
+.rda-lista > li + li { border-top: var(--border-default); }
+.rda-fila { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.rda-nombre { min-width: 0; font: var(--font-label-md); }
+.rda-nombre small { display: block; color: var(--color-text-muted); font: var(--font-body-sm); }
+.rda-no .rda-nombre { color: var(--color-text-muted); }
+.rda-acciones { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+.rda-ley { flex: none; color: var(--color-text-muted); font: var(--font-body-sm); white-space: nowrap; }
+.rda-exento { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-3); padding: var(--space-4); border: var(--border-default); border-radius: var(--radius-md); background-color: var(--color-surface); }
+.rda-anadir { display: flex; flex-direction: column; gap: var(--space-2); }
+.rda-anadir p { margin: 0; }
+.rda-botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+@media (max-width: 640px) {
+    .rda-fila { flex-direction: column; align-items: flex-start; }
+}

@@ -5,4 +5,5 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="EnUso" xml:space="preserve"><value>Aquest document no es pot modificar perquè s'està fent servir en un requeriment. Per canviar les dates, la vigència o el fitxer, puja'n una versió nova.</value></data>
+  <data name="VencimientoAnteriorALaEmision" xml:space="preserve"><value>La data de venciment ({0}) és anterior a la d'emissió ({1}). Corregeix les dates o torna a pujar el document amb les correctes. Si el document ja està desat, el seu venciment es corregeix a la fitxa del document.</value></data>
 </root>

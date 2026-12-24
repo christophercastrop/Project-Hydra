@@ -7194,13 +7194,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("Estado")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<DateTime?>("IniciadoEnUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Intentos")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<string>("MotivoDescarte")
@@ -9801,6 +9804,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("ContratoGeneralId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9808,6 +9814,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int?>("CupoTrabajadores")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CupoTrabajadoresSubcontratista")
                         .HasColumnType("integer");
 
                     b.Property<DateTime?>("EliminadoEnUtc")
@@ -9842,6 +9851,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<int?>("NivelMaxSubcontrata")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Nombre")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<string>("Notas")
                         .HasMaxLength(1000)
@@ -9888,6 +9901,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "CentroId", "ClienteEmpresarialId");
 
+                    b.HasIndex("TenantId", "ContratoGeneralId", "EmpresaContratistaId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ContratosAcceso_EmpresaEnGeneral")
+                        .HasFilter("\"ContratoGeneralId\" IS NOT NULL AND NOT \"EstaEliminado\" AND \"FechaCierreReal\" IS NULL AND \"Estado\" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido')");
+
                     b.ToTable("ContratosAcceso", null, t =>
                         {
                             t.HasCheckConstraint("CK_ContratosAcceso_CierreNoAnteriorAlInicio", "\"FechaCierreReal\" IS NULL OR \"FechaCierreReal\" >= \"FechaInicio\"");
@@ -9895,6 +9913,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_ContratosAcceso_ContactoCompleto", "(\"ContactoNombre\" IS NULL) = (\"ContactoCorreo\" IS NULL) AND (\"ContactoNombre\" IS NULL OR \"ContactoNombre\" ~ '[^[:space:]]') AND (\"ContactoCorreo\" IS NULL OR \"ContactoCorreo\" ~ '[^[:space:]]')");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
+
+                            t.HasCheckConstraint("CK_ContratosAcceso_CupoSubcontratistaPositivo", "\"CupoTrabajadoresSubcontratista\" IS NULL OR \"CupoTrabajadoresSubcontratista\" > 0");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_CuposNoNegativos", "(\"CupoTrabajadores\" IS NULL OR \"CupoTrabajadores\" >= 0) AND (\"CupoSubcontratas\" IS NULL OR \"CupoSubcontratas\" >= 0)");
 
@@ -9904,9 +9924,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_ContratosAcceso_FinalizadoConCierre", "\"Estado\" <> 'Finalizado' OR \"FechaCierreReal\" IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_ContratosAcceso_MotivoSiHayCupo", "(\"CupoTrabajadores\" IS NULL AND \"CupoSubcontratas\" IS NULL) = (\"MotivoCupo\" IS NULL) AND (\"MotivoCupo\" IS NULL OR \"MotivoCupo\" ~ '[^[:space:]]')");
+                            t.HasCheckConstraint("CK_ContratosAcceso_MotivoSiHayCupo", "(\"CupoTrabajadores\" IS NULL AND \"CupoSubcontratas\" IS NULL AND \"CupoTrabajadoresSubcontratista\" IS NULL) = (\"MotivoCupo\" IS NULL) AND (\"MotivoCupo\" IS NULL OR \"MotivoCupo\" ~ '[^[:space:]]')");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_NivelMaxSubcontrata", "\"NivelMaxSubcontrata\" IS NULL OR \"NivelMaxSubcontrata\" BETWEEN 0 AND 5");
+
+                            t.HasCheckConstraint("CK_ContratosAcceso_NombreNoEnBlanco", "\"Nombre\" IS NULL OR \"Nombre\" ~ '[^[:space:]]'");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_PaisEmpresaContratista", "\"PaisEmpresaContratista\" IS NULL OR \"PaisEmpresaContratista\" ~ '^[A-Z]{2}$'");
 
@@ -12151,7 +12173,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("DocumentoRespaldoId")
+                    b.Property<Guid?>("DocumentoRespaldoId")
+                        .IsRequired()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("EliminadoEnUtc")
@@ -12205,6 +12228,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("ExcepcionesRequisito", null, t =>
                         {
+                            t.HasCheckConstraint("CK_ExcepcionesRequisito_CargoConRespaldo", "\"DocumentoRespaldoId\" <> '00000000-0000-0000-0000-000000000000' OR \"AutorizadoPorCargo\" = 'Sin indicar'");
+
                             t.HasCheckConstraint("CK_ExcepcionesRequisito_NuncaN1", "\"NivelOrigenRequisito\" IN ('N2', 'N3')");
 
                             t.HasCheckConstraint("CK_ExcepcionesRequisito_TextosObligatorios", "btrim(\"Motivo\") <> '' AND btrim(\"AutorizadoPorNombre\") <> '' AND btrim(\"AutorizadoPorCargo\") <> ''");
@@ -16800,6 +16825,59 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaAutorizacionContrato", b =>
+                {
+                    b.Property<bool>("VigenteHoy")
+                        .HasColumnType("boolean");
+
+                    b.ToTable((string)null);
+                });
+
+            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaDocumentoContrato", b =>
+                {
+                    b.Property<Guid>("DocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("EstadoVigencia")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("EvidenciaAnteriorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaEmision")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("SoloConclusionAptitud")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("SubidoPorQuienLee")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("SubidoUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TipoDocumentoNombre")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TrabajadorApellidos")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TrabajadorDni")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("TrabajadorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TrabajadorNombre")
+                        .HasColumnType("text");
+
+                    b.ToTable((string)null);
+                });
+
             modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.LectorVeredictosTecEnBase+FilaEnlazada", b =>
                 {
                     b.Property<string>("CausaRechazo")
@@ -16853,60 +16931,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable((string)null);
 
-                    b.ToFunction("app_inbound_tec_veredictos_v3", f => f.HasSchema("public"));
-                });
-
-            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaAutorizacionContrato", b =>
-                {
-                    b.Property<bool>("VigenteHoy")
-                        .HasColumnType("boolean");
-
-                    b.ToTable((string)null);
-                });
-
-            modelBuilder.Entity("CaeManager.Infrastructure.Inbound.Autorizacion.FuncionesLecturaDocumentalInbound+FilaDocumentoContrato", b =>
-                {
-                    b.Property<Guid>("DocumentoId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("EstadoVigencia")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid?>("EvidenciaAnteriorId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("FechaEmision")
-                        .HasColumnType("date");
-
-                    b.Property<DateOnly?>("FechaVencimiento")
-                        .HasColumnType("date");
-
-                    b.Property<bool>("SoloConclusionAptitud")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("SubidoPorQuienLee")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateTime>("SubidoUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("TipoDocumentoNombre")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("TrabajadorApellidos")
-                        .HasColumnType("text");
-
-                    b.Property<string>("TrabajadorDni")
-                        .HasColumnType("text");
-
-                    b.Property<Guid?>("TrabajadorId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("TrabajadorNombre")
-                        .HasColumnType("text");
-
-                    b.ToTable((string)null);
+                    b.ToFunction("app_inbound_tec_veredictos_v3");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
@@ -18423,13 +18448,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "ContratoAccesoId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("CaeManager.Domain.Documentos.Documento", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "DocumentoRespaldoId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();

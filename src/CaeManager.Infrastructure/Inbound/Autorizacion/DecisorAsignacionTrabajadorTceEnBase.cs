@@ -33,12 +33,12 @@ public class DecisorAsignacionTrabajadorTceEnBase(CaeManagerDbContext dbContext)
     }
 
     public async Task<RespuestaDecisionAsignacion> DecidirAsync(
-        Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
+        Guid contratoAccesoId, Guid asignacionId, bool confirmar, CancellationToken cancellationToken = default)
     {
         string respuesta;
         try
         {
-            var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, {superarCupo}) AS \"Value\"").ToListAsync(cancellationToken);
+            var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, false) AS \"Value\"").ToListAsync(cancellationToken);
             respuesta = filas.Single();
         }
         catch (PostgresException excepcion) when (excepcion.SqlState == PostgresErrorCodes.InsufficientPrivilege)

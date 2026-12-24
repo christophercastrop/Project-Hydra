@@ -1,5 +1,7 @@
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
@@ -9,6 +11,14 @@ namespace CaeManager.Web.Tests;
 public partial class ContratosAccesoPantallasTests
 {
     private const string Informe = "[data-pieza=informe-cumplimiento]";
+
+    // El informe se abre y se cierra desde «Más acciones» de la cabecera.
+    private static async Task AlternarInformeAsync(IRenderedComponent<ContratosAccesoLista> cut, string opcion)
+    {
+        await cut.Find(".menu-acciones button").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").Single(b => b.TextContent.Trim() == opcion).ClickAsync(new MouseEventArgs());
+        cut.WaitForState(() => cut.FindComponent<InformeCumplimientoContrato>().FindComponents<EstadoCargando>().Count == 0, TimeSpan.FromSeconds(5));
+    }
 
     [Fact]
     public async Task El_informe_conserva_las_dos_Empresas_contratistas_y_distingue_los_totales_de_Centro_y_general()
@@ -24,7 +34,7 @@ public partial class ContratosAccesoPantallasTests
 
         var cut = Cargada(Render<ContratosAccesoLista>());
         mediador.Enviadas.OfType<ObtenerInformeCumplimientoInboundQuery>().Should().BeEmpty();
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut, "Ver informe de cumplimiento");
 
         cut.Find(Informe).TextContent.Should().Contain("confirmada y vigente").And.Contain("no se recalculan")
             .And.Contain("requisitos obligatorios").And.Contain("por contrato")
@@ -48,7 +58,7 @@ public partial class ContratosAccesoPantallasTests
         var mediador = Preparar(Contrato());
         mediador.LeerInforme = () => throw new InvalidOperationException("detalle interno");
         var cut = Cargada(Render<ContratosAccesoLista>());
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut, "Ver informe de cumplimiento");
         cut.Find(Informe).TextContent.Should().Contain("No se ha podido leer").And.NotContain("detalle interno");
         mediador.LeerInforme = () => null;
         await cut.FindAll($"{Informe} button").Single(b => b.TextContent.Contains("Reintentar")).ClickAsync(new MouseEventArgs());
@@ -56,8 +66,9 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Informe} table").Should().BeEmpty();
 
         mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut, "Ocultar informe de cumplimiento");
+        cut.FindAll(Informe).Should().BeEmpty();
+        await AlternarInformeAsync(cut, "Ver informe de cumplimiento");
         cut.Find(Informe).TextContent.Should().Contain("No hay datos que mostrar").And.NotContain("no disponible");
     }
 
@@ -67,7 +78,7 @@ public partial class ContratosAccesoPantallasTests
         var mediador = Preparar(Contrato());
         mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;
         var cut = Cargada(Render<ContratosAccesoLista>());
-        await cut.Find($"{Informe} button").ClickAsync(new MouseEventArgs());
+        await AlternarInformeAsync(cut, "Ver informe de cumplimiento");
 
         cut.Find(Informe).TextContent.Should().Contain("Los totales solo incluyen los datos que puedes consultar")
             .And.Contain("No hay datos que mostrar en el informe de hoy.")

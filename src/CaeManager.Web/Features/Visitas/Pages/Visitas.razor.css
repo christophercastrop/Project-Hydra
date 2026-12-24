@@ -51,22 +51,21 @@
 
 /* El estado de Visitas necesita menos ancho que el motivo documental de otros listados.
    Libera espacio para la identidad de la Visita a 1280 px, también con selección múltiple.
-   124 px de celda = 92 de contenido (16 px de padding por lado). Medido con Segoe UI (la fuente real si
-   Inter no está instalada): «Tramo Estándar» 82,7 px, «Tramo Urgente» 80,1 px y la pastilla «Cancelada»
-   76,3 px. Con 80 px de contenido el motivo estándar, el más común, salía con elipsis. */
+   128 px de celda = 96 de contenido (16 px de padding por lado). Medido con Inter, a 12 px y peso 500: «Tramo
+   Estándar» 90,4 px y «Tramo Urgente» 85,7 px. Si no cupiera, el motivo estándar, el más común, saldría con elipsis. */
 ::deep .tabla-datos th.col-estado-visitas,
 ::deep .tabla-datos td.col-estado-visitas {
-    width: 124px;
-    min-width: 124px;
-    max-width: 124px;
+    width: 128px;
+    min-width: 128px;
+    max-width: 128px;
 }
 
 /* El contenido tiene una caja propia: min/max-width sobre la celda no limita
    el ancho intrínseco que participa en el reparto automático de la tabla. */
 .visitas-estado-acotado {
     display: block;
-    width: 92px;
-    max-width: 92px;
+    width: 96px;
+    max-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -74,7 +73,7 @@
 
 .visitas-estado-acotado ::deep .estado-fila {
     width: 100%;
-    max-width: 92px;
+    max-width: 96px;
 }
 
 .visitas-estado-acotado ::deep .badge,
@@ -388,9 +387,9 @@
 .visitas-lista .visitas-celda-acciones { flex-wrap: wrap; }
 .visitas-lista .visitas-estado-acotado { width: auto; max-width: none; white-space: normal; }
 .visitas-lista .visitas-estado-acotado ::deep .estado-fila { max-width: none; }
-/* En la fila principal el estado sigue acotado a la caja de 92 px: el motivo de cancelación es texto libre y, sin tope, ensancharía la celda. */
-.visitas-lista td.col-estado-visitas .visitas-estado-acotado { width: 92px; max-width: 92px; white-space: nowrap; }
-.visitas-lista td.col-estado-visitas .visitas-estado-acotado ::deep .estado-fila { max-width: 92px; }
+/* En la fila principal el estado sigue acotado a la caja de 96 px: el motivo de cancelación es texto libre y, sin tope, ensancharía la celda. */
+.visitas-lista td.col-estado-visitas .visitas-estado-acotado { width: 96px; max-width: 96px; white-space: nowrap; }
+.visitas-lista td.col-estado-visitas .visitas-estado-acotado ::deep .estado-fila { max-width: 96px; }
 /* La fila de grupo (solo th) también es un bloque de ancho completo: sin display propio, list-page.css la oculta
    (.tabla-datos tbody tr:not(:has(td:not(:empty))), pensada para las filas vacías de QuickGrid) y, si no, sería table-row. */
 .tabla-datos.visitas-lista tbody tr.visitas-grupo { display: block; width: 100%; }

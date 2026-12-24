@@ -535,7 +535,10 @@ else
     {
         var texto = Textos["DetalleSeAplicaA", Alcance(r, e)].Value;
         texto += e.VigenteHasta is { } hasta ? Textos["DetalleHasta", MascaraFecha.Formatear(hasta)].Value : Textos["DetallePermanente"].Value;
-        texto += Textos["DetalleAutorizado", e.AutorizadoPorNombre, e.AutorizadoPorCargo].Value;
+        // Sin cargo solo está lo decidido al dar de alta el contrato.
+        texto += e.AutorizadoPorCargo is { } cargo
+            ? Textos["DetalleAutorizado", e.AutorizadoPorNombre, cargo].Value
+            : Textos["DetalleAutorizadoSinCargo", e.AutorizadoPorNombre].Value;
         // El tipo del Documento que se registró, que trae la lectura: no depende de que siga siendo elegible ni del contrato abierto.
         if (!string.IsNullOrWhiteSpace(e.DocumentoRespaldoTipoNombre))
             texto += Textos["DetalleRespaldo", e.DocumentoRespaldoTipoNombre].Value;
@@ -562,7 +565,7 @@ else
     {
         RequisitoId = r.RequisitoId, Excepcion = e, Desde = e.VigenteDesde,
         ConVigencia = e.VigenteHasta is not null, Hasta = e.VigenteHasta, Motivo = e.Motivo,
-        AutorizaNombre = e.AutorizadoPorNombre, AutorizaCargo = e.AutorizadoPorCargo, Respaldo = e.DocumentoRespaldoId,
+        AutorizaNombre = e.AutorizadoPorNombre, AutorizaCargo = e.AutorizadoPorCargo ?? string.Empty, Respaldo = e.DocumentoRespaldoId,
     };
 
     private void Descartar()
@@ -644,8 +647,8 @@ else
         var repetidas = basicas.GroupBy(t => t).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var textos = Distinguir(_respaldos.Select((d, i) => repetidas.Contains(basicas[i]) ? OpcionAmpliada(d) : basicas[i]).ToList());
         var opciones = _respaldos.Select((d, i) => (Id: d.DocumentoId, Texto: textos[i])).ToList();
-        if (f.Excepcion is { } e && opciones.All(o => o.Id != e.DocumentoRespaldoId))
-            opciones.Insert(0, (Id: e.DocumentoRespaldoId, Texto: Textos["RespaldoActual"].Value));
+        if (f.Excepcion?.DocumentoRespaldoId is { } actual && opciones.All(o => o.Id != actual))
+            opciones.Insert(0, (Id: actual, Texto: Textos["RespaldoActual"].Value));
         return opciones;
     }
 
@@ -692,20 +695,26 @@ else
         if (string.IsNullOrWhiteSpace(f.Motivo)) return Textos["FaltaMotivo"];
         if (f.Motivo.Trim().Length > ExcepcionRequisito.LongitudMaximaMotivo) return Textos["MotivoLargo", ExcepcionRequisito.LongitudMaximaMotivo];
         if (string.IsNullOrWhiteSpace(f.AutorizaNombre)) return Textos["FaltaAutoriza"];
-        if (string.IsNullOrWhiteSpace(f.AutorizaCargo)) return Textos["FaltaCargo"];
+        if (string.IsNullOrWhiteSpace(f.AutorizaCargo) && !SigueSinRespaldo(f)) return Textos["FaltaCargo"];
         if (f.AutorizaNombre.Trim().Length > ExcepcionRequisito.LongitudMaximaAutorizador
             || f.AutorizaCargo.Trim().Length > ExcepcionRequisito.LongitudMaximaAutorizador)
             return Textos["AutorizaLargo", ExcepcionRequisito.LongitudMaximaAutorizador];
         if (f.ConVigencia && (f.HastaNoValida || f.Hasta is null)) return Textos["FaltaHasta"];
         if (f.ConVigencia && _datos is not null && f.Hasta < _datos.Hoy) return Textos["HastaAnterior"];
-        if (f.Respaldo is null) return Textos["FaltaRespaldo"];
+        if (f.Respaldo is null && !SigueSinRespaldo(f)) return Textos["FaltaRespaldo"];
         if (SinCambios(f)) return Textos["SinCambios"];
         return null;
     }
 
+    // Lo decidido al dar de alta el contrato no tiene cargo ni respaldo: se puede retirar o corregir sin completarlos.
+    private static bool SigueSinRespaldo(Formulario f) =>
+        f is { Excepcion: { DocumentoRespaldoId: null }, Respaldo: null } && string.IsNullOrWhiteSpace(f.AutorizaCargo);
+
+    private static string? TextoONulo(string texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
+
     private static bool SinCambios(Formulario f) =>
         f.Excepcion is { } e
-        && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == e.AutorizadoPorCargo
+        && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == (e.AutorizadoPorCargo ?? string.Empty)
         && f.Respaldo == e.DocumentoRespaldoId && (f.ConVigencia ? f.Hasta : null) == e.VigenteHasta;
 
     private string TextoExcepcion(RequisitoNoAplicaContratoDto r, Formulario f, bool guardado)
@@ -772,7 +781,7 @@ else
 
     private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)
     {
-        if (_form is not { } f || Falta(f) is not null || f.Respaldo is not { } respaldo) return;
+        if (_form is not { } f || Falta(f) is not null) return;
 
         // Cambiar el fin conserva la visita. Salir del contrato y volver al mismo abre otra.
         var visita = _visita;
@@ -785,13 +794,13 @@ else
             if (f.Excepcion is { } e)
             {
                 var resultado = await Mediator.Send(new EditarNoAplicaRequisitoCommand(
-                    e.ExcepcionId, e.Version, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
+                    e.ExcepcionId, e.Version, f.Motivo.Trim(), f.AutorizaNombre.Trim(), TextoONulo(f.AutorizaCargo), f.Respaldo, hasta));
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
             else
             {
                 var resultado = await Mediator.Send(new MarcarNoAplicaRequisitoCommand(
-                    ContratoId, f.RequisitoId, f.TrabajadorId, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
+                    ContratoId, f.RequisitoId, f.TrabajadorId, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), f.Respaldo!.Value, hasta));
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
 

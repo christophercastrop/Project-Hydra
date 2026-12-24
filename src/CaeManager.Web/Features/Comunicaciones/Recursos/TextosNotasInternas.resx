@@ -36,6 +36,9 @@
   <data name="ToastErrorGuardar" xml:space="preserve">
     <value>No pudimos guardar la nota interna. Intenta nuevamente.</value>
   </data>
+  <data name="ToastNotaSinConfirmar" xml:space="preserve">
+    <value>No sabemos si la nota interna se ha guardado. Vuelve a cargar la página para comprobarlo antes de guardarla otra vez.</value>
+  </data>
   <data name="AutorDesconocido" xml:space="preserve">
     <value>Miembro del equipo</value>
   </data>

@@ -64,7 +64,13 @@ public class RenovarContratoAccesoCommandHandler(
 
         try
         {
-            contrato.Renovar(request.NuevaFechaFin, usuarioId, reloj.GetUtcNow().UtcDateTime);
+            var ahora = reloj.GetUtcNow().UtcDateTime;
+            contrato.Renovar(request.NuevaFechaFin, usuarioId, ahora);
+            await ContratoGeneral.PropagarAsync(contrato, OrigenCambioVigencia.Renovacion, usuarioId, ahora, repositorio, cancellationToken);
+        }
+        catch (ParticipacionPosteriorAlNuevoFinException)
+        {
+            return Result.Fallo(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
         }
         catch (ArgumentException ex)
         {
@@ -75,7 +81,8 @@ public class RenovarContratoAccesoCommandHandler(
             return Result.Fallo(ContratoAccesoErrores.TransicionNoPermitida(ex.Message));
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken) is { } choque)
+            return Result.Fallo(choque);
 
         return Result.Exito();
     }

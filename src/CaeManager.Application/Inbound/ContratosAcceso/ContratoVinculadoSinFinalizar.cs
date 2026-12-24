@@ -50,6 +50,21 @@ public static class ContratoVinculadoSinFinalizar
     public static Expression<Func<ContratoAcceso, bool>> ReferenciaDelAtajo(Guid empresaId) =>
         Y(SinEstadoFinal, VinculadoPorElContrato(empresaId));
 
+    /// <summary>
+    /// Sin estado final, vinculado, con algún límite de Trabajadores y con la Empresa como subcontratista activa. Su CIF dice
+    /// qué Trabajadores cuentan con ella y cuáles con la Empresa contratista, y desde este Tenant no se ven: cambiarlo podría
+    /// dejar superado un límite sin saberlo.
+    /// </summary>
+    public static Expression<Func<ContratoAcceso, bool>> ConSubcontratistaYLimite(Guid empresaId) =>
+        Y(SinEstadoFinal, c =>
+            c.TenantContratistaId != null
+            && (c.CupoTrabajadores != null || c.CupoTrabajadoresSubcontratista != null)
+            && c.Participaciones.Any(p =>
+                !p.EstaEliminado
+                && p.EmpresaContratistaId == empresaId
+                && p.ParticipacionPadreId != null
+                && p.Estado == EstadoParticipacionContrato.Activa));
+
     private static Expression<Func<ContratoAcceso, bool>> VinculadoPorElContrato(Guid empresaId) => c =>
         c.EmpresaContratistaId == empresaId && c.TenantContratistaId != null;
 
