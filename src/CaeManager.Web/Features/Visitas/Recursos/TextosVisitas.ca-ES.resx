@@ -768,6 +768,12 @@
   <data name="ContactoCorreo" xml:space="preserve">
     <value>Correu</value>
   </data>
+  <data name="CopiarTelefonoContacto" xml:space="preserve">
+    <value>Copia el telèfon</value>
+  </data>
+  <data name="CopiarCorreoContacto" xml:space="preserve">
+    <value>Copia el correu</value>
+  </data>
   <data name="Visita360ContactoSinInformar" xml:space="preserve">
     <value>Aquesta visita no té contacte.</value>
   </data>

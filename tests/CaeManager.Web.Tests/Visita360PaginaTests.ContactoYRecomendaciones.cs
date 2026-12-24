@@ -33,7 +33,9 @@ public partial class Visita360PaginaTests
             .Should().Equal("Información", "Contacto en el Centro", "Nota interna");
         var caja = cut.Find(".visita360-contacto");
         caja.TextContent.Should().Contain("Pedro Salas").And.Contain("954 555 010").And.Contain("pedro@centro.example");
-        caja.QuerySelectorAll("button").Should().HaveCount(puedeEditar ? 1 : 0);
+        caja.QuerySelectorAll("button.visita360-enlace").Should().HaveCount(puedeEditar ? 1 : 0);
+        caja.QuerySelectorAll("button.boton-copiar").Select(b => b.GetAttribute("aria-label"))
+            .Should().Equal("Copiar teléfono 954 555 010", "Copiar correo pedro@centro.example");
         cut.FindComponents<EditarContactoVisitaDrawer>().Should().HaveCount(puedeEditar ? 1 : 0);
     }
 
