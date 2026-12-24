@@ -43,8 +43,10 @@ namespace CaeManager.Infrastructure.Persistence.ContextoRls;
 /// chequeo de <c>/salud</c> tampoco puede leerla, responde Degraded. Tope: la
 /// última firma es anterior a su <c>valida_hasta</c> menos <see cref="Ttl"/>, así
 /// que ningún token sobrevive a su clave. Solo cubre el error de lectura: si la
-/// base responde que no hay clave, o la rechaza por desconocida o retirada
-/// (<see cref="InvalidarClave"/>), la clave en memoria se descarta. La autoridad
+/// lectura termina sin clave, porque la base no tiene ninguna vigente o porque
+/// este proceso no puede usar ninguna de las que tiene, o si la base rechaza la
+/// clave por desconocida o retirada (<see cref="InvalidarClave"/>), la clave en
+/// memoria se descarta. La autoridad
 /// es la base, que busca la clave cada vez que valida un token: el de una clave
 /// retirada no da acceso a ninguna fila aunque este proceso la conserve.
 /// </para>
@@ -282,7 +284,9 @@ public sealed class FirmanteContextoRls
     /// (<see cref="Rotacion"/> o más), y desde «contraer» eso es tráfico sin filas.
     /// Se descarta la clave de esa base y se marca el token de la conexión como
     /// vencido, para que el siguiente comando fuera de transacción lo vuelva a
-    /// firmar con la clave que lea de nuevo. El comando que falló no se repite.
+    /// firmar con la clave que lea de nuevo. Si la última lectura falló hace menos
+    /// de <see cref="EsperaTrasFallo"/>, la relectura espera a que pase ese plazo y
+    /// mientras tanto no se firma. El comando que falló no se repite.
     /// </summary>
     public void InvalidarClave(DbConnection conexion)
     {
@@ -334,8 +338,9 @@ public sealed class FirmanteContextoRls
             {
                 leida = await _leerClave(conexion, ct);
 
-                // La base respondió que no hay clave: la anterior deja de
-                // valer ya, también si el registro de abajo falla.
+                // La base no tiene clave vigente o este proceso no puede usar
+                // ninguna de las que tiene: en ambos casos la anterior se
+                // descarta ya, también si el registro de abajo falla.
                 if (leida is null)
                     _clavePorBase.TryRemove(baseDeDatos, out _);
 
@@ -357,7 +362,9 @@ public sealed class FirmanteContextoRls
                 // queda más vigencia que la duración del token; si no, falla
                 // cerrado. Se consulta AHORA en memoria, no la copia de antes de
                 // leer: si InvalidarClave la descartó mientras tanto ya no está,
-                // y aquí nunca se vuelve a guardar.
+                // y este camino de error nunca la vuelve a guardar. Una lectura
+                // correcta en vuelo sí guarda lo que leyó: si esa clave ya no
+                // vale, la base la rechaza y se descarta otra vez.
                 _falloPorBase[baseDeDatos] = _reloj.GetUtcNow();
                 if (ClaveAnteriorUtilizable(baseDeDatos) is { } anterior)
                 {
