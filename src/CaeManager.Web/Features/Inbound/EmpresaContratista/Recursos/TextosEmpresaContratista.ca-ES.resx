@@ -67,6 +67,6 @@
   <data name="AltaObligatorioRazonSocial" xml:space="preserve"><value>Escriu la raó social.</value></data>
   <data name="AltaError" xml:space="preserve"><value>No s'ha pogut donar d'alta. Torna-ho a provar.</value></data>
   <data name="AltaCreada" xml:space="preserve"><value>{0} donada d'alta.</value></data>
-  <data name="AltaReutilizada" xml:space="preserve"><value>{0} ja existia; es conserven les seves dades.</value></data>
+  <data name="AltaReutilizada" xml:space="preserve"><value>{0} ja existia: es conserven les seves dades i no es desen l'activitat ni el SPA triats. Si no la veus a la llista, encara no té cap contracte d'accés que puguis veure.</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Fitxa 360</value></data>
 </root>

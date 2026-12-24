@@ -14,9 +14,11 @@ public record EmpresaContratistaListadoDto(
 
 /// <summary>
 /// Las Empresas contratistas de quien mira: las que participan en algún contrato de acceso de su Asignación de Cartera y las
-/// Empresas contraparte libres (<see cref="AlcanceEmpresasContratistas"/>). No usa la excepción de lectura A-2 del selector de
-/// alta, que no vale para la lista ni la ficha, y no ofrece Clientes empresariales ni Subcontratas de Outbound sin contrato de
-/// acceso visible, aunque la Asignación de Cartera las vea. Solo desde el lado de gestión.
+/// Empresas contraparte libres (<see cref="AlcanceEmpresasContratistas"/>). Una contraparte libre que solo participa en
+/// contratos fuera de su cartera no sale: la lista diría que no tiene contratos. No usa la excepción de lectura A-2 del selector
+/// de alta, que no vale para la lista ni la ficha: fuera del papel Inbound, la razón social, el CIF, el CNAE y el SPA se limitan
+/// a la lectura de Empresas de quien mira (<see cref="EmpresasContratistasInbound"/>, R1-06). No ofrece Clientes empresariales
+/// ni Subcontratas de Outbound sin contrato de acceso visible. Solo desde el lado de gestión.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerListadoEmpresasContratistasQuery : IRequest<IReadOnlyList<EmpresaContratistaListadoDto>>;
@@ -25,6 +27,7 @@ public class ObtenerListadoEmpresasContratistasQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUserService,
     IAutorizacionInbound autorizacionInbound,
     ITenantActual tenantActual)
     : IRequestHandler<ObtenerListadoEmpresasContratistasQuery, IReadOnlyList<EmpresaContratistaListadoDto>>
@@ -40,15 +43,23 @@ public class ObtenerListadoEmpresasContratistasQueryHandler(
         if (tenantActual.TenantId is not { } tenantId)
             return [];
 
-        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(
-            contratosContext.ContratosAcceso.AsNoTracking(), alcanceDatos, cancellationToken);
-        var conContratoVisible = await visibles.Where(c => c.TenantId == tenantId).SelectMany(c => c.Participaciones)
-            .Where(p => p.Estado == EstadoParticipacionContrato.Activa)
-            .Select(p => p.EmpresaContratistaId).Distinct().ToListAsync(cancellationToken);
+        var delTenant = contratosContext.ContratosAcceso.AsNoTracking().Where(c => c.TenantId == tenantId);
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(delTenant, alcanceDatos, cancellationToken);
+        var enVisibles = await visibles.SelectMany(c => c.Participaciones)
+            .Select(p => new { p.EmpresaContratistaId, p.Estado }).ToListAsync(cancellationToken);
+        var idsEnVisibles = enVisibles.Select(p => p.EmpresaContratistaId).Distinct().ToList();
+        var conContratoVisible = enVisibles.Where(p => p.Estado == EstadoParticipacionContrato.Activa)
+            .Select(p => p.EmpresaContratistaId).Distinct().ToList();
+        var soloEnContratosAjenos = await delTenant.SelectMany(c => c.Participaciones)
+            .Select(p => p.EmpresaContratistaId).Where(id => !idsEnVisibles.Contains(id)).Distinct()
+            .ToListAsync(cancellationToken);
+
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresasContext.Empresas.AsNoTracking(), alcanceDatos, currentUserService, cancellationToken);
 
         return await AlcanceEmpresasContratistas
-            .Elegibles(empresasContext.Empresas.AsNoTracking(), empresasContext.RelacionesEmpresariales, conContratoVisible)
-            .Where(e => e.TenantId == tenantId)
+            .Elegibles(presentables, empresasContext.RelacionesEmpresariales, conContratoVisible)
+            .Where(e => e.TenantId == tenantId && !soloEnContratosAjenos.Contains(e.Id))
             .OrderBy(e => e.RazonSocial)
             .Select(e => new EmpresaContratistaListadoDto(e.Id, e.RazonSocial, e.Cif, e.Cnae, e.OrganizacionSpa))
             .ToListAsync(cancellationToken);

@@ -227,10 +227,13 @@
             : activos.Count > 0 ? EstadoCentro.ConContratoActivo
             : EstadoCentro.SinContratoActivo;
         var primero = contratos.First();
+        var participantes = activos.SelectMany(f => f.Contrato.Participaciones
+            .Where(p => p.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoParticipacionContrato.Activa)
+            .Select(p => (p.EmpresaContratistaId, Nombre: f.NombresPorParticipacion?.GetValueOrDefault(p.Id)))).ToList();
         return new FilaCentro(centroId, primero.CentroNombre, primero.ClienteNombre,
-            activos.Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado,
+            participantes.Select(p => p.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado,
             sinVincular, esperanContratista, finSuperado, suspendidos,
-            activos.Select(f => f.EmpresaNombre).OfType<string>().Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList());
+            participantes.Select(p => p.Nombre).OfType<string>().Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 
     private RenderFragment BotonCrear => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["AltaCentroAbrir"]</Boton></SoloConEscritura>;
@@ -253,7 +256,7 @@
         try
         {
             var contratos = await Mediator.Send(new CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso.ObtenerContratosAccesoQuery());
-            var resueltos = await Resolutor.ResolverAsync(contratos);
+            var resueltos = await Resolutor.ResolverConParticipantesAsync(contratos);
             var propios = await Mediator.Send(new ObtenerCentrosPropiosQuery());
             _puedeCrear = propios.PuedeCrear;
             var conContrato = contratos.Select(c => c.CentroId).ToHashSet();

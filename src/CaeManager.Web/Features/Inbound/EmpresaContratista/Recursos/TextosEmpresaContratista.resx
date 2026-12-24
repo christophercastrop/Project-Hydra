@@ -67,6 +67,6 @@
   <data name="AltaObligatorioRazonSocial" xml:space="preserve"><value>Escribe la razón social.</value></data>
   <data name="AltaError" xml:space="preserve"><value>No se ha podido dar de alta. Inténtalo de nuevo.</value></data>
   <data name="AltaCreada" xml:space="preserve"><value>{0} dada de alta.</value></data>
-  <data name="AltaReutilizada" xml:space="preserve"><value>{0} ya existía; se conservan sus datos.</value></data>
+  <data name="AltaReutilizada" xml:space="preserve"><value>{0} ya existía: se conservan sus datos y no se guardan la actividad ni el SPA elegidos. Si no la ves en la lista, todavía no tiene un contrato de acceso que puedas ver.</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
 </root>

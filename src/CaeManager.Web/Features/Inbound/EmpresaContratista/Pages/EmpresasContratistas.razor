@@ -1,13 +1,13 @@
 @page "/inbound/empresas-contratistas"
-@* Listado, ficha y alta de las Empresas contratistas de quien mira. El estado documental y el cumplimiento salen del informe de
-   cumplimiento, que solo trae datos a quien valida: sin ellos la fila enseña «—», nunca «Al día». *@
+@* Listado, ficha y alta de las Empresas contratistas de quien mira. El estado documental, el cumplimiento y los Trabajadores salen
+   del informe de cumplimiento, que solo trae datos a quien valida y solo cubre los contratos en vigor ya vinculados: sin dato o con
+   cobertura parcial la fila enseña «—», nunca cero ni «Al día». Un requisito pendiente conocido sí marca la fila como pendiente. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
 @using CaeManager.Application.Inbound.ContratosAcceso.Informes
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas
-@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso
 @using CaeManager.Domain.Empresas
 @using CaeManager.Domain.Inbound.ContratosAcceso
@@ -119,7 +119,7 @@
                                         <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
                                     }
                                 </td>
-                                <td>@fila.Trabajadores</td>
+                                <td data-trabajadores="">@(fila.Trabajadores?.ToString() ?? "—")</td>
                                 <td>
                                     @if (fila.Porcentaje is { } porcentaje)
                                     {
@@ -162,7 +162,7 @@
             <dt>@Textos["FichaActividad"]</dt>
             <dd>@Actividad(abierta.Empresa.Cnae)</dd>
             <dt>@Textos["FichaSpa"]</dt>
-            <dd>@(abierta.Empresa.OrganizacionSpa ?? Textos["SinDato"].Value)</dd>
+            <dd>@Spa(abierta.Empresa.OrganizacionSpa)</dd>
         </dl>
         <h3>@Textos["FichaContratos"]</h3>
         @if (abierta.TodosLosContratos.Count == 0)
@@ -196,7 +196,7 @@
     private enum Estado { Pendiente, AlDia, SinContratos }
 
     private sealed record Fila(EmpresaContratistaListadoDto Empresa, IReadOnlyList<ContratoAccesoFila> Contratos,
-        IReadOnlyList<ContratoAccesoFila> TodosLosContratos, IReadOnlyList<string> Centros, int Trabajadores,
+        IReadOnlyList<ContratoAccesoFila> TodosLosContratos, IReadOnlyList<string> Centros, int? Trabajadores,
         int? Porcentaje, int SinCumplir, Estado? Estado);
 
     private IReadOnlyList<Fila> _filas = [];
@@ -249,6 +249,9 @@
         cnae is null ? Textos["SinDato"].Value
         : CatalogoCnae.Clases.TryGetValue(cnae, out var nombre) ? $"{cnae} · {nombre}" : cnae;
 
+    private string Spa(string? spa) =>
+        spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Textos["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
+
     private string Vigencia(ContratoAccesoFila contrato) => contrato.Contrato.FechaFin is { } fin
         ? Textos["FichaVigenciaHasta", contrato.Contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
         : Textos["FichaVigencia", contrato.Contrato.FechaInicio.ToString("d")].Value;
@@ -275,24 +278,28 @@
             var empresas = await Mediator.Send(new ObtenerListadoEmpresasContratistasQuery());
             var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery());
             var resueltos = await Resolutor.ResolverAsync(contratos);
-            var actividad = await Mediator.Send(new ObtenerActividadContratosAccesoQuery(contratos.Select(c => c.Id).ToList()));
             var informe = await Mediator.Send(new ObtenerInformeCumplimientoInboundQuery());
-            var recuentos = informe?.TotalesPorEmpresaContratista.ToDictionary(t => t.EmpresaContratistaId, t => t.Recuento) ?? [];
+            var totales = informe?.TotalesPorEmpresaContratista.ToDictionary(t => t.EmpresaContratistaId) ?? [];
 
             _filas = empresas.Select(empresa =>
             {
                 var suyos = resueltos.Where(f => f.Contrato.Participaciones.Any(p =>
                     p.EmpresaContratistaId == empresa.Id && p.Estado == EstadoParticipacionContrato.Activa)).ToList();
-                var enVigor = suyos.Where(f => f.Contrato.Estado == EstadoContratoAcceso.Activo).ToList();
-                var recuento = recuentos.GetValueOrDefault(empresa.Id);
-                var total = recuento is null ? 0 : recuento.TotalAlDia + recuento.TotalNoAlDia;
+                var enVigor = suyos.Where(f => f.Contrato.Estado == EstadoContratoAcceso.Activo && f.Contrato.VigenteHoy).ToList();
+                var suTotal = enVigor.Count == 0 ? null : totales.GetValueOrDefault(empresa.Id);
+                // El informe solo cuenta los contratos vinculados con su Empresa principal en un Centro visible.
+                var cubierto = enVigor.All(f => f.Contrato.Vinculado && f.Contrato.EmpresaContratistaId == empresa.Id
+                    && f.CentroNombre is not null);
+                var alDia = suTotal?.Recuento.TotalAlDia ?? 0;
+                var sinCumplir = suTotal?.Recuento.TotalNoAlDia ?? 0;
+                var total = cubierto ? alDia + sinCumplir : 0;
                 Estado? estado = enVigor.Count == 0 ? Estado.SinContratos
-                    : total == 0 ? null
-                    : recuento!.TotalNoAlDia > 0 ? Estado.Pendiente : Estado.AlDia;
+                    : sinCumplir > 0 ? Estado.Pendiente
+                    : total > 0 ? Estado.AlDia : null;
                 return new Fila(empresa, enVigor, suyos,
                     enVigor.Select(f => f.CentroNombre ?? Textos["CentroNoDisponible"].Value).Distinct().ToList(),
-                    enVigor.Sum(f => actividad.GetValueOrDefault(f.Contrato.Id)),
-                    total == 0 ? null : recuento!.TotalAlDia * 100 / total, recuento?.TotalNoAlDia ?? 0, estado);
+                    enVigor.Count == 0 ? 0 : cubierto ? suTotal?.TrabajadoresConfirmados : null,
+                    total == 0 ? null : alDia * 100 / total, sinCumplir, estado);
             }).OrderBy(f => f.Estado ?? Estado.AlDia).ThenBy(f => f.Empresa.RazonSocial, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch (Exception)

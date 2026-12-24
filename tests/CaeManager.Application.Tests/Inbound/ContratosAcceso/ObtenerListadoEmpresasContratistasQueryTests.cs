@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
@@ -37,13 +38,54 @@ public class ObtenerListadoEmpresasContratistasQueryTests
     private AlcanceDatosServiceFalso CarteraSoloA() =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
 
-    private async Task<IReadOnlyList<EmpresaContratistaListadoDto>> ListarAsync(AlcanceDatosServiceFalso alcance, bool sinTenant = false) =>
+    private async Task<IReadOnlyList<EmpresaContratistaListadoDto>> ListarAsync(
+        AlcanceDatosServiceFalso alcance, bool sinTenant = false, PapelActivo papel = PapelActivo.Inbound) =>
         await new ObtenerListadoEmpresasContratistasQueryHandler(
-                _contratos, _empresas, alcance, new AutorizacionInboundQuePermite(), new TenantActualFijo(sinTenant ? null : _tenant))
+                _contratos, _empresas, alcance, new UsuarioConPapel(papel), new AutorizacionInboundQuePermite(),
+                new TenantActualFijo(sinTenant ? null : _tenant))
             .Handle(new ObtenerListadoEmpresasContratistasQuery(), CancellationToken.None);
 
-    private void Contrato(Guid clienteId, Guid tenantId) => _contratos.ListaContratos.Add(
-        TenantDeEntidad.Fijar(ContratoAcceso.Crear(clienteId, Guid.NewGuid(), _subcontrataB.Id, Inicio, null, null), tenantId));
+    private void Contrato(Guid clienteId, Guid tenantId, Guid? empresaId = null) => _contratos.ListaContratos.Add(
+        TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(clienteId, Guid.NewGuid(), empresaId ?? _subcontrataB.Id, Inicio, null, null), tenantId));
+
+    [Fact]
+    public async Task La_Empresa_libre_con_contratos_solo_en_otra_cartera_no_sale_como_si_no_tuviera_ninguno()
+    {
+        Contrato(_clienteB.Id, _tenant, _libre.Id);
+
+        (await ListarAsync(CarteraSoloA())).Select(e => e.Id).Should().NotContain(_libre.Id);
+
+        Contrato(_clienteA.Id, _tenant, _libre.Id);
+
+        (await ListarAsync(CarteraSoloA())).Select(e => e.Id).Should().Contain(_libre.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fuera_del_papel_Inbound_solo_salen_los_datos_de_las_Empresas_que_ya_puede_leer(bool laPuedeLeer)
+    {
+        Contrato(_clienteA.Id, _tenant);
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id],
+            empresaIdsVisibles: laPuedeLeer ? [_subcontrataB.Id] : [], subcontrataIdsVisibles: []);
+
+        var ids = (await ListarAsync(alcance, papel: PapelActivo.TenantDeOrigen)).Select(e => e.Id).ToList();
+
+        ids.Contains(_subcontrataB.Id).Should().Be(laPuedeLeer);
+        ids.Should().NotContain(_libre.Id);
+    }
+
+    private sealed class UsuarioConPapel(PapelActivo papel) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
 
     [Fact]
     public async Task Sin_Tenant_resuelto_la_lista_sale_vacia()

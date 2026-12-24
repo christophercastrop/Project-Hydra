@@ -307,11 +307,11 @@
                                         <div class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, TextosContrato)</div>
                                     </td>
                                     <td>
-                                        @if (_asignados is null)
+                                        @if (_asignados is null || !_asignados.TryGetValue(contrato.Id, out var asignados))
                                         {
                                             <span title="@SinDatoTitulo">@SinDato</span>
                                         }
-                                        else if (_asignados.GetValueOrDefault(contrato.Id) is var asignados && asignados > 0)
+                                        else if (asignados > 0)
                                         {
                                             <span>@asignados</span>
                                         }
