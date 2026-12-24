@@ -118,17 +118,24 @@ public class SeedersBajoRuntimeTests(SeedersBajoRuntimeTests.DemoSembrada demo) 
 
         foreach (var (email, rol) in esperados)
         {
-            // AspNetUsers tiene RLS (P1-M1) y el test no conoce el Tenant de
-            // Refrielectric: lo resuelve el mismo camino que el login.
+            // AspNetUsers y AspNetUserRoles tienen RLS y el test no conoce el Tenant de
+            // Refrielectric: cuenta y rol se leen por el mismo camino que el login. El
+            // contexto es nuevo, así que el rol sale de la base y no de lo que la siembra
+            // dejó rastreado.
             ApplicationUser? usuario;
+            IList<string> rolesDeLaCuenta = [];
             using (CaeManager.Infrastructure.Identity.AmbitoIdentificacionSinTenant.Abrir())
+            {
                 usuario = await gestorUsuarios.FindByEmailAsync(email);
+                if (usuario is not null)
+                    rolesDeLaCuenta = await gestorUsuarios.GetRolesAsync(usuario);
+            }
 
             usuario.Should().NotBeNull(
                 $"MEDIDO: el guion de la demo entra con {email} — si el seeder no lo creó, " +
                 "la sesión de demo no tiene con qué empezar");
 
-            (await gestorUsuarios.IsInRoleAsync(usuario!, rol)).Should().BeTrue(
+            rolesDeLaCuenta.Should().Contain(rol,
                 $"MEDIDO: {email} tiene que llevar el rol {rol} — sin rol aterriza en " +
                 "/cuenta/pendiente-de-rol, que no es ninguna de las pantallas del guion");
 
