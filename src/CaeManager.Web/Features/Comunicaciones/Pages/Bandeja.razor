@@ -331,6 +331,10 @@
                                 <span>@TextosLista["PropuestasCabecera"]</span>
                             </div>
                         }
+                        @if (_listaSinActualizar)
+                        {
+                            @AvisoListaSinActualizar
+                        }
                         @if (_errorCargaLista)
                         {
                             <EstadoVacio SinIcono="true" Titulo="@TextosLista["ErrorBuzon"]" Descripcion="@TextosLista["ErrorBuzonAyuda"]">
@@ -372,6 +376,10 @@
                 </p>
 
                 <div class="bandeja-lista">
+                    @if (_listaSinActualizar)
+                    {
+                        @AvisoListaSinActualizar
+                    }
                     @if (_errorCargaLista)
                     {
                         <EstadoVacio Titulo="No pudimos cargar el buzón" Descripcion="Intenta nuevamente en unos segundos.">
@@ -466,6 +474,10 @@
                         <DistintivoVega />
                         <span>@TextosLista["PropuestasCabecera"]</span>
                     </div>
+                }
+                @if (_listaSinActualizar)
+                {
+                    @AvisoListaSinActualizar
                 }
                 @if (_errorCargaLista)
                 {
@@ -854,3 +866,11 @@
     <AvisoCambiosSinGuardar HayCambios="() => HayCambiosSinGuardar" AlDescartar="CerrarFormulariosDescartando" />
 </CascadingValue>
 </LimiteDeErrores>
+
+@code {
+    // La relectura de fondo ha fallado: la lista anterior sigue a la vista, y se dice.
+    private RenderFragment AvisoListaSinActualizar => @<div class="bandeja-lista-sin-actualizar" role="status">
+        <p class="bandeja-cargando-texto">@TextosLista["ListaSinActualizar"]</p>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="CargarListaAsync">@TextosLista["RecargarLista"]</Boton>
+    </div>;
+}

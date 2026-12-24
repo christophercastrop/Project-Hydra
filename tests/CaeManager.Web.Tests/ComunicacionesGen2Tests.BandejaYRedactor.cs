@@ -75,7 +75,7 @@ public partial class ComunicacionesGen2Tests
         cut.Markup.Should().Contain("No se ha podido actualizar la lista");
 
         escenario.Interceptar = _ => null;
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar lista").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar la lista").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().NotContain("No se ha podido actualizar la lista");
         AsuntosVisibles(cut).Should().HaveCount(3);

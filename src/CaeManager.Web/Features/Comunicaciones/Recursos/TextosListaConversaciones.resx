@@ -136,4 +136,5 @@
   <data name="SinPropuestas" xml:space="preserve"><value>Sin propuestas</value></data>
   <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega propone un recordatorio cuando una conversación de correo lleva dos días laborables esperando respuesta.</value></data>
   <data name="NombreAsignarClienteEmpresarial" xml:space="preserve"><value>Asignar Cliente empresarial</value></data>
+  <data name="ListaSinActualizar" xml:space="preserve"><value>No se ha podido actualizar la lista: puede faltar lo más reciente.</value></data>
 </root>

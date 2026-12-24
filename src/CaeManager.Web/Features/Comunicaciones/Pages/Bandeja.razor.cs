@@ -1042,7 +1042,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     {
         var hayMensajes = _hayMensajesSinRevisar;
         _hayMensajesSinRevisar = false;
-        await CargarListaAsync();
+        await LeerListaAsync(deFondo: true);
         // Refresco ligero: NO pasa por SeleccionarConversacionAsync para no perder lo que el Gestor CAE esté escribiendo a mitad
         // de una respuesta cuando llega un mensaje nuevo.
         if (hayMensajes) await RevisarHiloAbiertoAsync();
@@ -1571,13 +1571,28 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             await CargarListaAsync();
     }
 
-    private async Task CargarBuzonPersonalAsync()
+    /// <summary>La consulta de la lista que está pintada: una relectura de fondo de esa misma consulta se hace en el sitio.</summary>
+    private ObtenerConversacionesQuery? _listaPintada;
+    private bool _buzonPersonalPintado;
+
+    /// <summary>La última relectura de fondo falló: la lista anterior sigue a la vista y puede faltar lo más reciente.</summary>
+    private bool _listaSinActualizar;
+
+    private Task CargarBuzonPersonalAsync() => LeerBuzonPersonalAsync(deFondo: false);
+
+    private async Task LeerBuzonPersonalAsync(bool deFondo)
     {
         if (_ciclo.IsCancellationRequested) return;
+        // En el sitio solo con la lista ya a la vista: sin esqueleto, y si falla no se retira.
+        var enSitio = deFondo && !_cargandoLista && !_errorCargaLista && _buzonPersonalPintado;
         var carga = ++_cargaListaVigente;
-        _cargandoLista = true;
-        _errorCargaLista = false;
-        StateHasChanged();
+        if (!enSitio)
+        {
+            _cargandoLista = true;
+            _errorCargaLista = false;
+            _listaSinActualizar = false;
+            StateHasChanged();
+        }
 
         try
         {
@@ -1585,6 +1600,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga != _cargaListaVigente) return;
 
             _mensajesBuzonPersonal = mensajes.Where(m => !_cerradasDelBuzonPersonal.Contains(m.ConversacionId)).ToList();
+            _buzonPersonalPintado = true;
+            _listaSinActualizar = false;
         }
         catch (OperationCanceledException)
         {
@@ -1597,7 +1614,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaListaVigente) return;
 
-            _errorCargaLista = true;
+            if (enSitio) _listaSinActualizar = true;
+            else _errorCargaLista = true;
         }
         finally
         {
@@ -1609,29 +1627,40 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
-    private async Task CargarListaAsync()
+    private Task CargarListaAsync() => LeerListaAsync(deFondo: false);
+
+    /// <param name="deFondo">La pide la página sola (aviso de tiempo real o refresco de plazos), no la persona.</param>
+    private async Task LeerListaAsync(bool deFondo)
     {
         // En «Mi buzón personal» la lista de la vista es el buzón: un aviso de tiempo real, un reintento o una acción sobre un
         // hilo abierto desde el buzón no puede cargar la lista de Clientes, que además dejaría de ser vigente la carga del buzón en
         // vuelo y apagaría su indicador con el buzón vacío (inventario de la revisión Codex r6 de la #2167).
         if (_vista == "personal")
         {
-            await CargarBuzonPersonalAsync();
+            await LeerBuzonPersonalAsync(deFondo);
             return;
         }
 
         if (_ciclo.IsCancellationRequested) return;
+        // Con los mismos filtros y página que lo pintado, la relectura de fondo no enseña el esqueleto ni vacía las cifras.
+        var enSitio = deFondo && !_cargandoLista && !_errorCargaLista
+            && _listaPintada == ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja);
         var carga = ++_cargaListaVigente;
-        _cargandoLista = true;
-        _errorCargaLista = false;
-        _recuentosCanal = new int?[3];
-        StateHasChanged();
+        if (!enSitio)
+        {
+            _cargandoLista = true;
+            _errorCargaLista = false;
+            _listaSinActualizar = false;
+            _recuentosCanal = new int?[3];
+            StateHasChanged();
+        }
 
         try
         {
             // Los filtros de la consulta que se envía, no los de cuando vuelve: «sin filtros» es una propiedad de esta carga.
             var sinFiltrosAlPedir = !HayFiltrosActivos;
-            var resultado = await Mediator.Send(ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja), _ciclo.Token);
+            var consulta = ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja);
+            var resultado = await Mediator.Send(consulta, _ciclo.Token);
 
             // Guarda de carga vigente: si mientras esta consulta viajaba se
             // pidió otra —otro filtro, otra página, la otra vista—, lo que
@@ -1651,6 +1680,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _conversaciones = SinCerradas(resultado.Elementos, carga);
             _totalConversaciones = resultado.TotalElementos - (resultado.Elementos.Count - _conversaciones.Count);
             _cargaListaAplicada = carga;
+            _listaPintada = consulta;
+            _listaSinActualizar = false;
         }
         catch (OperationCanceledException)
         {
@@ -1665,7 +1696,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaListaVigente) return;
 
-            _errorCargaLista = true;
+            if (enSitio) _listaSinActualizar = true;
+            else _errorCargaLista = true;
         }
         finally
         {
@@ -1678,7 +1710,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         // La lista ya se ve: las cifras (chips de canal y, con el panel abierto, las del selector de vistas) se piden después y no se
         // esperan aquí; un fallo suyo no tumba la lista.
-        if (carga == _cargaListaVigente && !_errorCargaLista) _ = CargarRecuentosTrasListaAsync(carga);
+        if (carga == _cargaListaVigente && !_errorCargaLista && !_listaSinActualizar) _ = CargarRecuentosTrasListaAsync(carga);
     }
 
     /// <summary>
