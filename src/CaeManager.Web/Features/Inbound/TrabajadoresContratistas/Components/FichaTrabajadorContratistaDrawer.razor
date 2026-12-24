@@ -1,0 +1,97 @@
+@* Ficha de un Trabajador de una Empresa contratista: alta, corrección o solo lectura. Copia el patrón de Trabajadores.razor.
+   El puesto es texto libre: el catálogo de Oficios es de la Empresa contratista y no se lee desde aquí. *@
+@using CaeManager.Domain.Trabajadores
+@using CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosTrabajadoresContratistas> Textos
+
+<DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" HayCambios="() => HayCambiosSinGuardar"
+                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)"
+                  SinContenido="@(EsAlta && _empresas.Count == 0 ? SinEmpresas : null)" MotivoGuardarDeshabilitado="@(EsAlta && _empresas.Count == 0 ? Textos["SinEmpresasTitulo"].Value : null)" MostrarGuardar="@(EsAlta || PuedeCorregir)"
+                  AvisoFijo="@(DocumentoCambiado ? AvisoDocumento : null)" PieExtra="@(_pideRecargar ? BotonRecargar : null)"
+                  TextoGuardar="@Textos[EsAlta ? "DarDeAlta" : "GuardarTrabajador"]"
+                  TextoCancelar="@Textos[EsAlta || PuedeCorregir ? "Cancelar" : "Cerrar"]" OnGuardar="GuardarAsync">
+    @if (EsAlta)
+    {
+        <div>
+            <CampoSelect Etiqueta="@Textos["EmpresaContratista"]" Valor="@_empresaId" ValorChanged="ElegirEmpresa">
+                <option value="">@Textos["EligeEmpresaOpcion"]</option>
+                @foreach (var empresa in _empresas)
+                {
+                    <option value="@empresa.Id">@empresa.Texto</option>
+                }
+            </CampoSelect>
+            @if (ErrorDe(CampoEmpresa) is { } errorEmpresa)
+            {
+                <p class="campo-mensaje-error" aria-live="polite">@errorEmpresa</p>
+            }
+        </div>
+    }
+    else
+    {
+        <CampoInfo Etiqueta="@Textos["EmpresaContratista"]" Valor="@NombreEmpresa" />
+    }
+
+    @if (EsAlta || PuedeCorregir)
+    {
+        <CampoTexto Etiqueta="@Textos["Nombre"]" Valor="@_nombre" ValorChanged="v => Escribir(CampoNombre, () => _nombre = v)" MensajeError="@ErrorDe(CampoNombre)" />
+        <CampoTexto Etiqueta="@Textos["Apellidos"]" Valor="@_apellidos" ValorChanged="v => Escribir(CampoApellidos, () => _apellidos = v)" MensajeError="@ErrorDe(CampoApellidos)" />
+        <CampoTexto Etiqueta="@Textos["DocumentoIdentidad"]" Valor="@_dni" ValorChanged="v => Escribir(CampoDni, () => _dni = v)" OnBlur="ValidarDocumento" MensajeError="@ErrorDe(CampoDni)" />
+        @if (SeGuardaComoPasaporte)
+        {
+            <p class="inbound-secundario" data-pista="documento">@Textos["AvisoPasaporte"]</p>
+        }
+        <CampoTexto Etiqueta="@Textos["PuestoOpcional"]" Valor="@_puesto" ValorChanged="v => Escribir(CampoPuesto, () => _puesto = v)" MensajeError="@ErrorDe(CampoPuesto)" />
+        @if (EsAlta)
+        {
+            <CampoSelect Etiqueta="@Textos["TipoContratacion"]" Valor="@_tipoContratacion" ValorChanged="v => _tipoContratacion = v">
+                @foreach (var tipo in new[] { nameof(TipoContratacion.CuentaAjena), nameof(TipoContratacion.Autonomo), nameof(TipoContratacion.Voluntario) })
+                {
+                    <option value="@tipo">@Textos[$"Contratacion{tipo}"]</option>
+                }
+            </CampoSelect>
+        }
+    }
+    else if (Trabajador is not null)
+    {
+        <CampoInfo Etiqueta="@Textos["Trabajador"]" Valor="@($"{Trabajador.Nombre} {Trabajador.Apellidos}")" />
+        <CampoInfo Etiqueta="@Textos["DocumentoIdentidad"]" Valor="@(Trabajador.Dni ?? Textos["DniNoVisible"].Value)" />
+        <CampoInfo Etiqueta="@Textos["Puesto"]" Valor="@(Trabajador.Puesto ?? Textos["SinPuesto"].Value)" />
+        <p class="inbound-secundario">@Textos["SoloLectura"]</p>
+    }
+
+    @if (_contratos.Count > 0)
+    {
+        <fieldset class="campo" data-pieza="contratos-trabajador">
+            <legend>@Textos["ContratosEnLosQueEntra"]</legend>
+            <div class="lista-seleccion-multiple">
+                @foreach (var opcion in _contratos)
+                {
+                    <label class="campo-checkbox" @key="opcion.ContratoId" data-contrato="@opcion.ContratoId">
+                        <input type="checkbox" checked="@(opcion.Asignado || _destinos.Contains(opcion.ContratoId))" disabled="@(opcion.Motivo is not null)"
+                               @onchange="() => Alternar(opcion.ContratoId)" />
+                        <span>@opcion.Centro<span class="inbound-secundario">@opcion.Detalle</span></span>
+                    </label>
+                }
+            </div>
+        </fieldset>
+    }
+    @if (CentrosLlenos.Length > 0)
+    {
+        <p class="alerta-info" role="status">@Textos[EsAlta ? "LimiteAlcanzadoAlta" : "LimiteAlcanzadoCorreccion", CentrosLlenos]</p>
+    }
+    @if (PuedeCorregir && !Trabajador!.Correccion!.AdmiteAsignar)
+    {
+        <p class="alerta-info">@Textos["AsignarTrasConfirmar"]</p>
+    }
+</DrawerFormulario>
+
+@code {
+    private RenderFragment SinEmpresas =>
+        @<EstadoVacio NombreIcono="empresas" Titulo="@Textos["SinEmpresasTitulo"]" Descripcion="@Textos["SinEmpresasDescripcion"]" />;
+
+    private RenderFragment AvisoDocumento => @<p class="alerta-info" role="status" data-aviso="documento">@Textos["AvisoCambioDocumento"]</p>;
+
+    private RenderFragment BotonRecargar =>
+        @<Boton Variante="VarianteBoton.Secundario" OnClick="RecargarAsync">@Textos["RecargarLista"]</Boton>;
+}

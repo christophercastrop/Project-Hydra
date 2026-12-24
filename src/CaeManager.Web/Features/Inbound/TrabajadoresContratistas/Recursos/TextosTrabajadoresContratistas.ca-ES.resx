@@ -108,4 +108,154 @@
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rebutjat</value>
   </data>
+  <data name="DarDeAlta" xml:space="preserve">
+    <value>Donar d'alta Treballador</value>
+  </data>
+  <data name="EditarTrabajador" xml:space="preserve">
+    <value>Editar Treballador</value>
+  </data>
+  <data name="FichaTrabajador" xml:space="preserve">
+    <value>Fitxa del Treballador</value>
+  </data>
+  <data name="GuardarTrabajador" xml:space="preserve">
+    <value>Desar Treballador</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancel·lar</value>
+  </data>
+  <data name="Cerrar" xml:space="preserve">
+    <value>Tancar</value>
+  </data>
+  <data name="AbrirFicha" xml:space="preserve">
+    <value>Obrir la fitxa de {0}</value>
+  </data>
+  <data name="Nombre" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="Apellidos" xml:space="preserve">
+    <value>Cognoms</value>
+  </data>
+  <data name="DocumentoIdentidad" xml:space="preserve">
+    <value>DNI, NIE o passaport</value>
+  </data>
+  <data name="Puesto" xml:space="preserve">
+    <value>Lloc de treball</value>
+  </data>
+  <data name="PuestoOpcional" xml:space="preserve">
+    <value>Lloc de treball (opcional)</value>
+  </data>
+  <data name="SinPuesto" xml:space="preserve">
+    <value>Sense lloc de treball</value>
+  </data>
+  <data name="ChipPuesto" xml:space="preserve">
+    <value>Lloc de treball: {0}</value>
+  </data>
+  <data name="TipoContratacion" xml:space="preserve">
+    <value>Tipus de contractació</value>
+  </data>
+  <data name="ContratacionCuentaAjena" xml:space="preserve">
+    <value>Per compte d'altri</value>
+  </data>
+  <data name="ContratacionAutonomo" xml:space="preserve">
+    <value>Autònom</value>
+  </data>
+  <data name="ContratacionVoluntario" xml:space="preserve">
+    <value>Voluntari</value>
+  </data>
+  <data name="EligeEmpresaOpcion" xml:space="preserve">
+    <value>Tria l'Empresa contractista</value>
+  </data>
+  <data name="EmpresaConCif" xml:space="preserve">
+    <value>{0} · CIF {1}</value>
+  </data>
+  <data name="ContratosEnLosQueEntra" xml:space="preserve">
+    <value>Contractes en què entra</value>
+  </data>
+  <data name="ContratoDesde" xml:space="preserve">
+    <value>Des del {0}</value>
+  </data>
+  <data name="PlazasOcupadas" xml:space="preserve">
+    <value>{0} de {1} Treballadors</value>
+  </data>
+  <data name="SinLimite" xml:space="preserve">
+    <value>Sense límit</value>
+  </data>
+  <data name="YaAsignado" xml:space="preserve">
+    <value>Ja assignat</value>
+  </data>
+  <data name="SiguePorConfirmar" xml:space="preserve">
+    <value>Per confirmar</value>
+  </data>
+  <data name="RetiradoDelContrato" xml:space="preserve">
+    <value>Retirat: només l'Empresa contractista pot tornar a assignar-lo</value>
+  </data>
+  <data name="LimiteLleno" xml:space="preserve">
+    <value>Límit assolit</value>
+  </data>
+  <data name="LimiteAlcanzadoAlta" xml:space="preserve">
+    <value>Límit assolit a {0}. Pots donar d'alta el Treballador, però no assignar-lo a aquest Centre fins que quedi una plaça.</value>
+  </data>
+  <data name="LimiteAlcanzadoCorreccion" xml:space="preserve">
+    <value>Límit assolit a {0}. No el pots assignar a aquest Centre fins que quedi una plaça.</value>
+  </data>
+  <data name="AsignarTrasConfirmar" xml:space="preserve">
+    <value>El podràs assignar a altres contractes quan la seva assignació estigui confirmada.</value>
+  </data>
+  <data name="AvisoPasaporte" xml:space="preserve">
+    <value>No coincideix amb un DNI ni un NIE: es desarà com a passaport.</value>
+  </data>
+  <data name="AvisoCambioDocumento" xml:space="preserve">
+    <value>Si canvies el document d'identitat, les credencials d'accés que tingui aquest Treballador deixen de valer fins que es validi una altra vegada la seva documentació amb el número nou i es tornin a emetre.</value>
+  </data>
+  <data name="DniNoVisible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>No pots corregir aquest Treballador. Si l'Empresa contractista el torna a assignar, ho podràs fer.</value>
+  </data>
+  <data name="SinEmpresasTitulo" xml:space="preserve">
+    <value>No hi ha contractes d'accés actius</value>
+  </data>
+  <data name="SinEmpresasDescripcion" xml:space="preserve">
+    <value>Per donar d'alta un Treballador cal un contracte actiu i vinculat amb la seva Empresa contractista.</value>
+  </data>
+  <data name="SinTrabajadoresConAlta" xml:space="preserve">
+    <value>Dona d'alta el primer o espera que una Empresa contractista assigni els seus.</value>
+  </data>
+  <data name="ErrorEmpresa" xml:space="preserve">
+    <value>Tria l'Empresa contractista.</value>
+  </data>
+  <data name="ErrorNombre" xml:space="preserve">
+    <value>Escriu el nom.</value>
+  </data>
+  <data name="ErrorApellidos" xml:space="preserve">
+    <value>Escriu els cognoms.</value>
+  </data>
+  <data name="YaDadoDeAlta" xml:space="preserve">
+    <value>Ja està donat d'alta: {0}.</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No sabem si s'ha desat. Recarrega la llista i comprova-ho abans de tornar a desar.</value>
+  </data>
+  <data name="RecargarLista" xml:space="preserve">
+    <value>Recarregar llista</value>
+  </data>
+  <data name="DadoDeAlta" xml:space="preserve">
+    <value>«{0}» donat d'alta.</value>
+  </data>
+  <data name="DadoDeAltaSinAsignar" xml:space="preserve">
+    <value>«{0}» donat d'alta, sense assignar a cap Centre.</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>«{0}» desat.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>«{0}» ja tenia aquestes dades.</value>
+  </data>
+  <data name="SiguenPorConfirmar" xml:space="preserve">
+    <value>Continuen per confirmar: {0}.</value>
+  </data>
+  <data name="EstadoSinAsignar" xml:space="preserve">
+    <value>Sense assignar</value>
+  </data>
 </root>

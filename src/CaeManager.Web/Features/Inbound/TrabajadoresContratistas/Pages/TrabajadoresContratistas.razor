@@ -4,6 +4,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@using CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Components
 @using CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Recursos
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
@@ -15,7 +16,14 @@
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["Trabajadores"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design">
-    <CabeceraListado Titulo="@Textos["Trabajadores"]" Contador="@(_cargando || _errorCarga || _sinPermiso ? null : _filas.Count)" />
+    <CabeceraListado Titulo="@Textos["Trabajadores"]" Contador="@(_cargando || _errorCarga || _sinPermiso ? null : _filas.Count)">
+        <Primaria>
+            @if (PuedeEscribir)
+            {
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirFicha(null)">@Textos["DarDeAlta"]</Boton></SoloConEscritura>
+            }
+        </Primaria>
+    </CabeceraListado>
 
     @if (_cargando)
     {
@@ -33,7 +41,7 @@
     }
     else if (_filas.Count == 0)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinTrabajadores"]" Descripcion="@Textos["SinTrabajadoresDescripcion"]" />
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinTrabajadores"]" Descripcion="@Textos[PuedeEscribir ? "SinTrabajadoresConAlta" : "SinTrabajadoresDescripcion"]" />
     }
     else
     {
@@ -48,6 +56,11 @@
                                 ValorChanged="v => _empresa = v" Opciones="OpcionesEmpresa" />
                 <PastillaFiltro Etiqueta="@Textos["Centro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
                                 ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
+                @if (PuedeEscribir)
+                {
+                    <PastillaFiltro Etiqueta="@Textos["Puesto"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_puesto"
+                                    ValorChanged="v => _puesto = v" Opciones="OpcionesPuesto" />
+                }
             </div>
 
             <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
@@ -72,6 +85,11 @@
                         var chip = Textos["ChipCentro", TextoOpcion(OpcionesCentro, _centro)].Value;
                         <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => _centro = string.Empty" />
                     }
+                    @if (_puesto.Length > 0)
+                    {
+                        var chip = Textos["ChipPuesto", _puesto].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => _puesto = string.Empty" />
+                    }
                     <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltros">@Comunes["LimpiarTodo"]</button>
                 </div>
             }
@@ -95,16 +113,34 @@
                             <th scope="col">@Textos["Dni"]</th>
                             <th scope="col">@Textos["EmpresaContratista"]</th>
                             <th scope="col">@Textos["Centros"]</th>
+                            @if (PuedeEscribir)
+                            {
+                                <th scope="col">@Textos["Puesto"]</th>
+                            }
                             <th scope="col" class="col-estado">@Textos["Estado"]</th>
                         </tr></thead>
                         <tbody>
                         @foreach (var fila in visibles)
                         {
                             <tr @key="claves.De((fila.TrabajadorId, fila.EmpresaId))" data-trabajador="@fila.TrabajadorId">
-                                <td><span class="nombre-fila-entidad">@fila.Nombre</span></td>
-                                <td>@(fila.Dni ?? Textos["DniAlConfirmar"].Value)</td>
+                                <td>
+                                    @if (PuedeEscribir)
+                                    {
+                                        <button type="button" class="enlace-nombre-fila nombre-fila-entidad" aria-label="@Textos["AbrirFicha", fila.Nombre]"
+                                                @onclick="() => AbrirFicha(fila.Trabajador)">@fila.Nombre</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="nombre-fila-entidad">@fila.Nombre</span>
+                                    }
+                                </td>
+                                <td>@(fila.Dni ?? Textos[PuedeEscribir ? "DniNoVisible" : "DniAlConfirmar"].Value)</td>
                                 <td>@(fila.Empresa ?? Textos["EmpresaNoDisponible"].Value)</td>
                                 <td>@(fila.NombresDeCentros ?? Textos["SinAsignar"].Value)</td>
+                                @if (PuedeEscribir)
+                                {
+                                    <td>@(fila.Trabajador.Puesto ?? Textos["SinPuesto"].Value)</td>
+                                }
                                 <td class="col-estado">
                                     <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)" Correcto="fila.Estado == EstadoTrabajador.Confirmado" />
                                 </td>
@@ -117,4 +153,10 @@
         }
     }
 </div>
+
+@if (PuedeEscribir)
+{
+    <FichaTrabajadorContratistaDrawer Visible="_fichaVisible" VisibleChanged="v => _fichaVisible = v" Trabajador="_abierto"
+                                      Trabajadores="_trabajadores" Contratos="_contratos" AlCambiar="CargarAsync" />
+}
 </LimiteDeErrores>

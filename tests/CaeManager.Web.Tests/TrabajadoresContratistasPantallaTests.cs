@@ -2,11 +2,15 @@ using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.TrabajadoresContratistas;
+using CaeManager.Application.Inbound.TrabajadoresContratistas.Commands;
 using CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.ObtenerTrabajadoresContratistas;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Pages;
@@ -20,7 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CaeManager.Web.Tests;
 
 /// <summary>El listado de Trabajadores de las Empresas contratistas que ve la Gestora CAE del Cliente empresarial. Datos ficticios.</summary>
-public class TrabajadoresContratistasPantallaTests : BunitContext
+public partial class TrabajadoresContratistasPantallaTests : BunitContext
 {
     private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(5);
     private static readonly Guid EmpresaId = Guid.NewGuid();
@@ -30,6 +34,7 @@ public class TrabajadoresContratistasPantallaTests : BunitContext
     private static readonly ContratoAccesoDto Este = Contrato(OtraEmpresaId);
 
     private readonly MediadorDePrueba _mediador = new();
+    private bool _escritura;
 
     public TrabajadoresContratistasPantallaTests()
     {
@@ -39,6 +44,7 @@ public class TrabajadoresContratistasPantallaTests : BunitContext
         Services.AddScoped<IMediator>(_ => _mediador);
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<ToastService>();
+        Services.AddSingleton(new DisponibilidadEscrituraTrabajadoresContratistas("Development", () => _escritura ? "true" : null, () => null));
     }
 
     private sealed class MediadorDePrueba : IMediator
@@ -46,6 +52,10 @@ public class TrabajadoresContratistasPantallaTests : BunitContext
         public IReadOnlyList<TrabajadorContratistaDto>? Trabajadores { get; set; } = [];
         public bool Falla { get; set; }
         public int LecturasDeContratos { get; private set; }
+        public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [Norte, Sur, Este];
+        public List<object> Escrituras { get; } = [];
+        public Func<Result<ResultadoEscrituraTrabajadorContratista>> AlEscribir { get; set; } =
+            () => Result.Exito(new ResultadoEscrituraTrabajadorContratista(Guid.NewGuid(), false, []));
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -56,11 +66,14 @@ public class TrabajadoresContratistasPantallaTests : BunitContext
                     return Falla ? throw new InvalidOperationException("Lectura no disponible") : (TResponse)(object)Trabajadores!;
                 case ObtenerContratosAccesoQuery:
                     LecturasDeContratos++;
-                    return (TResponse)(object)(IReadOnlyList<ContratoAccesoDto>)[Norte, Sur, Este];
+                    return (TResponse)(object)Contratos;
                 case ObtenerDatosDeFilasContratoAccesoQuery q:
                     return (TResponse)(object)q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                         id, id == Este.Id ? "Andamios Ebro S.L." : "Montajes Moncayo S.L.", "B12345674",
                         id == Norte.Id ? "Planta Norte" : id == Sur.Id ? "Almacén Sur" : "Nave Este", null)).ToList();
+                case DarDeAltaTrabajadorContratistaCommand or CorregirTrabajadorContratistaCommand:
+                    Escrituras.Add(request);
+                    return (TResponse)(object)AlEscribir();
                 default:
                     throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
             }
