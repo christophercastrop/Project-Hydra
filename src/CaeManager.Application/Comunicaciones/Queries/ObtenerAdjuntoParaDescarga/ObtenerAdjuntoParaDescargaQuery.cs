@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,15 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerAdjuntoParaDescar
 /// escribir en <c>RegistrosAuditoria</c>, y lo que no se puede registrar no se
 /// entrega. Mejor un 404 decidido aquí que un 500 por un 42501.
 /// </para>
+///
+/// <para>
+/// El paquete documental que TALVEG adjunta por sí mismo al hilo al crear una Visita sigue la misma regla de rol que su descarga
+/// (<see cref="ObtenerPaqueteDocumentalVisitaQueryHandler.RolesQueObtienenElPaquete"/>): Consulta lee el hilo y ve que
+/// está, pero no obtiene el lote (<see cref="PaqueteDocumentalEnHilo"/>). Se reconoce por el mensaje que lo lleva, no por el nombre del archivo: saliente y con el
+/// dominio reservado de <see cref="RemitentesSinEnvioReal.DominioReservado"/>, que solo escribe TALVEG. Un correo entrante
+/// que diga venir de ese dominio no es el paquete. Un correo que una persona envía desde un buzón conectado es contenido
+/// del hilo, con sus adjuntos, y sigue la regla general de la conversación.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerAdjuntoParaDescargaQuery(Guid Id) : IRequest<AdjuntoParaDescargaDto?>;
@@ -49,11 +59,24 @@ public class ObtenerAdjuntoParaDescargaQueryHandler(
             join mensaje in comunicacionesContext.Mensajes on adjunto.MensajeId equals mensaje.Id
             join conversacion in comunicacionesContext.Conversaciones on mensaje.ConversacionId equals conversacion.Id
             where adjunto.Id == request.Id
-            select new { adjunto.Id, adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.ArchivoUrl, conversacion.ClienteId, conversacion.EmpresaId, conversacion.ConexionIntegracionId })
+            select new
+            {
+                adjunto.Id,
+                adjunto.NombreArchivo,
+                adjunto.TipoContenido,
+                adjunto.ArchivoUrl,
+                conversacion.ClienteId,
+                conversacion.EmpresaId,
+                conversacion.ConexionIntegracionId,
+                mensaje.Direccion,
+                mensaje.Remitente,
+            })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (fila is null) return null;
         if (!await AccesoATriage.AdjuntoAlcanzableAsync(alcanceDatos, currentUserService, fila.ClienteId, fila.EmpresaId, fila.ConexionIntegracionId, cancellationToken)) return null;
+        if (PaqueteDocumentalEnHilo.LoLleva(fila.Direccion, fila.Remitente)
+            && !PaqueteDocumentalEnHilo.LoObtiene(await currentUserService.ObtenerRolEfectivoAsync())) return null;
 
         await registroAcceso.RegistrarAsync(nameof(AdjuntoMensaje), fila.Id, cancellationToken);
 
