@@ -92,8 +92,8 @@ public class ObtenerVehiculosQueryHandler(
             consulta = consulta.Where(x => x.vehiculo.SubcontrataId == request.SubcontrataId);
 
         // Filtrar u ordenar por el estado documental obliga a conocer, de cada
-        // Vehículo visible, el peor vencimiento de sus Documentos — pero ese
-        // agregado (MIN por propietario) se pide a SQL con una subconsulta
+        // Vehículo visible, el peor estado de sus Documentos — pero ese agregado
+        // (MIN de EstadoDocumentalFiltro.ClaveDeDocumento) se pide a SQL con una subconsulta
         // correlacionada en vez de materializar todos los Vehículos visibles
         // (hallazgo Módulo 8, PR #389 § 4.1), igual que ObtenerTrabajadoresQuery.
         var necesitaEstadoCompleto =

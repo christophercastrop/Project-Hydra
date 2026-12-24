@@ -286,8 +286,8 @@ public class ObtenerTrabajadoresQueryHandler(
 
         // El estado documental se deriva de los Documentos, así que filtrar u
         // ordenar por él exige conocer, para cada Trabajador visible, el peor
-        // vencimiento de sus Documentos ANTES de paginar — pero ese peor
-        // vencimiento (MIN por propietario) sí se puede pedir a SQL con una
+        // estado de sus Documentos ANTES de paginar — pero ese peor estado (MIN de
+        // EstadoDocumentalFiltro.ClaveDeDocumento) sí se puede pedir a SQL con una
         // subconsulta correlacionada, igual que ObtenerDocumentosQuery traduce
         // su filtro de Estado a un rango de fechas (DocumentosPaginacionEnSqlTests).
         // Antes esto materializaba TODOS los Trabajadores visibles en memoria
