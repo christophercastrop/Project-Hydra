@@ -81,7 +81,7 @@ public static class DecisionesTenantTecErrores
 
     /// <summary>El límite de Trabajadores impide asignar al Centro; el alta del Trabajador no depende de él.</summary>
     public static Error LimiteAlcanzado(bool deSubcontratista) => Error.Crear(
-        "DecisionesTenantTec.LimiteAlcanzado",
+        deSubcontratista ? "DecisionesTenantTec.LimiteDeSubcontratistaAlcanzado" : "DecisionesTenantTec.LimiteAlcanzado",
         (deSubcontratista
             ? "Se supera el límite de Trabajadores de esa subcontratista en este contrato de acceso."
             : "Se supera el límite de Trabajadores de tu empresa en este contrato de acceso, que cuenta también a los de una subcontratista que no figura en él.")

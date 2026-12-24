@@ -592,7 +592,8 @@ public class DecisionesTenantTecHandlersTests
 
         foreach (var error in new[] { lote.Error, singular.Error })
         {
-            error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+            error.Codigo.Should().Be(deSubcontratista
+                ? "DecisionesTenantTec.LimiteDeSubcontratistaAlcanzado" : "DecisionesTenantTec.LimiteAlcanzado");
             error.Mensaje.Should().Contain(texto);
         }
         _lector.LimitesPedidos.Should().HaveCount(2).And.OnlyContain(p => p.SequenceEqual(new[] { ana.Id }));
