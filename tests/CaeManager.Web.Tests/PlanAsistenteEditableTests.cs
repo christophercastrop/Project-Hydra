@@ -71,7 +71,7 @@ public class PlanAsistenteEditableTests : BunitContext
         cut.Render();
         Manejador().Should().Be(antes, "repintar conserva el elemento, y con él lo que se hubiera elegido");
 
-        vista.Rechazos++;
+        vista.Rechazar(VistaPlanAsistente.ControlTenant);
         cut.Render();
 
         Manejador().Should().NotBe(antes, "solo un elemento nuevo deja de enseñar la opción que no se admitió");
@@ -94,6 +94,8 @@ public class PlanAsistenteEditableTests : BunitContext
             TareaId = Guid.NewGuid(),
             Version = Guid.NewGuid(),
             Cartera = [TenantA],
+            TenantPantalla = TenantA.TenantId,
+            Opciones = new OpcionesPlanAsistenteDto(TenantA, new Dictionary<string, IReadOnlyList<OpcionDatoPlanDto>>(StringComparer.Ordinal)),
             FocoDado = true,
         };
 

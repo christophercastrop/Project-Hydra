@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Verificacion;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tests.Common;
@@ -175,6 +176,43 @@ public class OmisionesDeAnalisisIaTests
         resultado.Should().BeNull();
         extraccion.Llamadas.Should().Be(1);
         _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Un archivo sin texto en ninguna página falla con el tipo que <see cref="SeguimientoReintentosAnalisisIa"/> no
+    /// reintenta; cualquier otro fallo de la lectura sigue siendo reintentable.
+    /// </summary>
+    [Theory]
+    [InlineData("DocumentAIRouter.DocumentoSinTexto", EstadoTrabajoAnalisisDocumento.Fallido)]
+    [InlineData("DocumentAIRouter.SinProveedor", EstadoTrabajoAnalisisDocumento.Pendiente)]
+    public async Task Solo_la_lectura_sin_texto_deja_el_trabajo_sin_reintentos(string codigo, EstadoTrabajoAnalisisDocumento estado)
+    {
+        var tipo = Tipo(AmbitoAplicacion.Trabajador);
+        var almacen = new FileStorageServiceFalso();
+        var documento = DeTrabajador(tipo.Id, await almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "apto.pdf"));
+        var servicio = new VerificacionIaDocumentoService(
+            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
+            almacen, new LecturaFallida(codigo),
+            Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
+            new Instruccion(true), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),
+            Prohibido<IUnitOfWork>(),
+            new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
+        var trabajo = new TrabajoAnalisisDocumento(documento.Id, null, TipoAnalisisDocumento.VerificacionIa, documento.Version);
+
+        var fallo = await Assert.ThrowsAnyAsync<Exception>(() => servicio.ProcesarDocumentoAsync(EncargoVerificacionIa.De(trabajo)));
+        using var seguimiento = new SeguimientoReintentosAnalisisIa(new AlertaOperativaFalsa());
+        seguimiento.AlEmpezarIntento(trabajo.Id);
+        seguimiento.RegistrarFallo(trabajo, fallo);
+
+        trabajo.Estado.Should().Be(estado);
+        _llamadasProhibidas.Should().BeEmpty();
+    }
+
+    private sealed class LecturaFallida(string codigo) : IExtraccionMetadatosDocumentoIaService
+    {
+        public Task<Result<MetadatosDocumentoExtraidosDto>> ExtraerAsync(
+            byte[] contenidoPdf, string nombreTipoDocumento, Guid? documentoId = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Fallo<MetadatosDocumentoExtraidosDto>(Error.Crear(codigo, "fallo de prueba")));
     }
 
     private void VincularCliente(TipoDocumento tipo, bool lecturaActiva)

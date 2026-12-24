@@ -115,7 +115,16 @@ public partial class PlanAsistente
 
     private static string Texto(ChangeEventArgs e) => e.Value?.ToString() ?? string.Empty;
 
-    private Task CambiarAsync(ValorDatoPlanDto valor) => Ocupado ? Task.CompletedTask : OnCambiarDato.InvokeAsync(valor);
+    /// <summary>
+    /// Con una operación en curso los controles se deshabilitan, pero un cambio puede llegar antes de que el navegador
+    /// lo sepa (y el propio navegador lo envía al deshabilitar un campo a medio escribir). No se encola: se descarta a la vista.
+    /// </summary>
+    private Task CambiarAsync(ValorDatoPlanDto valor)
+    {
+        if (!Ocupado) return OnCambiarDato.InvokeAsync(valor);
+        Vista.DescartarCambio(valor.Campo);
+        return Task.CompletedTask;
+    }
 
     private Task CambiarSeleccionAsync(string campo, ChangeEventArgs e) =>
         CambiarAsync(new ValorDatoPlanDto(campo, Id: Guid.TryParse(Texto(e), out var id) ? id : null));
@@ -175,7 +184,9 @@ public partial class PlanAsistente
 
     private async Task ElegirTenant(Guid tenantId)
     {
-        if (!Ocupado)
+        if (Ocupado)
+            Vista.DescartarCambio(VistaPlanAsistente.ControlTenant);
+        else
             await OnElegirTenant.InvokeAsync(tenantId);
     }
 

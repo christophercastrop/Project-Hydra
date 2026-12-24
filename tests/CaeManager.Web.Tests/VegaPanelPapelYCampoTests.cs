@@ -4,9 +4,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.AsistenteIa;
+using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Web.Features.AsistenteIa;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -21,14 +23,18 @@ public class VegaPanelPapelYCampoTests : BunitContext
 
     private sealed class MediadorDePreguntas : IMediator
     {
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            Task.FromResult((TResponse)(object)(request switch
+        /// <summary>Tarda, como la de verdad: con todo síncrono el foco se pediría antes de pintar la caja nueva.</summary>
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            return (TResponse)(object)(request switch
             {
                 PreguntarAlAsistenteQuery => Result.Exito("Respuesta de prueba"),
                 ObtenerClientesAutorizadosQuery => (IReadOnlyList<ClienteAutorizadoDto>)
                     [new ClienteAutorizadoDto(Tenant, "Hotel Mirador", EsOrigen: true)],
                 _ => throw new InvalidOperationException($"No se contempla {request.GetType().Name}."),
-            }));
+            });
+        }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             throw new NotSupportedException();
@@ -71,7 +77,7 @@ public class VegaPanelPapelYCampoTests : BunitContext
 
     [Theory]
     [InlineData(PapelActivo.Inbound)]
-    [InlineData(PapelActivo.OperacionNoAutorizada)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza)]
     public async Task Sin_panel_que_ensenar_no_se_recupera_ni_se_marca_Vega_como_abierta(PapelActivo papel)
     {
         ConPapel(papel);
@@ -115,7 +121,10 @@ public class VegaPanelPapelYCampoTests : BunitContext
             panel.Find("textarea.asistente-textarea").GetAttribute("blazor:elementreference")
                 .Should().NotBeNullOrEmpty().And.NotBe(antes);
             _modulo.Invocations["prepararCampo"].Count.Should().Be(2);
-            _modulo.VerifyInvoke("enfocarSiEstaLibre").Arguments[1].Should().Be(false);
+            var foco = _modulo.VerifyInvoke("enfocarSiEstaLibre");
+            foco.Arguments[0].Should().BeOfType<ElementReference>().Which.Id
+                .Should().Be(panel.Find("textarea.asistente-textarea").GetAttribute("blazor:elementreference"), "el foco va a la caja nueva");
+            foco.Arguments[1].Should().Be(false);
         });
     }
 }

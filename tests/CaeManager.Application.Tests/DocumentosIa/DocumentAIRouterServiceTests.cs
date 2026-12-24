@@ -566,6 +566,58 @@ public class DocumentAIRouterServiceTests
 
         resultado.EsExitoso.Should().BeTrue();
         proveedor.UltimoTextoRecibidoParaEstructurar.Should().Contain("texto de la página interior");
+        resultado.Valor.PaginasSinLeer.Should().Be(4);
+        resultado.Valor.NotasValidacion.Should().Contain("en blanco o ilegibles: 1, 2, 3, 6.");
+    }
+
+    /// <summary>
+    /// Un PDF digital con una página sin texto: se lee, y esa página consta como no leída porque el OCR responde lo
+    /// mismo ante una en blanco y ante una ilegible.
+    /// </summary>
+    [Fact]
+    public async Task Un_digital_con_una_pagina_sin_texto_se_lee_y_dice_cual_no_se_pudo_leer()
+    {
+        var proveedor = new ProveedorIaFalso(
+            "anthropic", CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada,
+            resultadoTexto: Result.Exito(new TextoExtraccionDto("")),
+            resultadoEstructurado: Result.Exito(new ExtraccionEstructuradaDto("Nómina", new Dictionary<string, string?>(), 88, "Nota del modelo.")));
+        var (router, _, auditoria, _) = CrearRouterConDependencias(
+            Clasificacion(TipoContenidoDocumento.Mixto, true, false, true),
+            Result.Exito<IReadOnlyList<string>>(["texto p1", "", "texto p3"]), proveedor);
+
+        var resultado = await router.ProcesarAsync([1, 2, 3], "nomina.pdf", "Nómina");
+
+        resultado.EsExitoso.Should().BeTrue();
+        proveedor.UltimoTextoRecibidoParaEstructurar.Should().Contain("texto p1").And.Contain("texto p3");
+        resultado.Valor.PaginasSinLeer.Should().Be(1);
+        resultado.Valor.NotasValidacion.Should().StartWith("Nota del modelo.").And.Contain("en blanco o ilegibles: 2.").And.Contain("no apto");
+        auditoria.Auditorias.Should().ContainSingle().Which.Incidencias.Should().Contain("en blanco o ilegibles: 2.");
+
+        var repetida = await router.ProcesarAsync([1, 2, 3], "nomina.pdf", "Nómina");
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(1, "la segunda viene de la caché");
+        repetida.Valor.PaginasSinLeer.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_ampliacion_tras_unas_primeras_paginas_en_blanco_se_devuelve_ese_fallo_y_consta_lo_pagado()
+    {
+        var lecturas = 0;
+        var proveedor = new ProveedorIaFalso(
+            "anthropic", CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada,
+            textoPorNombreArchivo: _ => ++lecturas > 5
+                ? Result.Fallo<TextoExtraccionDto>(Error.Crear("DocumentAIProvider.ErrorApi", "proveedor caído"))
+                : Result.Exito(new TextoExtraccionDto("", CosteEstimado: 0.01m)));
+        var (router, cache, auditoria, _) = CrearRouterConDependencias(
+            Clasificacion(TipoContenidoDocumento.Escaneado, new bool[8]), Result.Exito("no se usa"), proveedor);
+
+        var resultado = await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Reconocimiento médico");
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("DocumentAIProvider.ErrorApi", "un fallo del proveedor se reintenta; no es un documento sin texto");
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(0);
+        var registro = auditoria.Auditorias.Should().ContainSingle().Subject;
+        registro.CosteEstimadoOcr.Should().Be(0.05m, "cuatro páginas iniciales y una de la ampliación");
+        registro.ProveedoresInvocados.Should().Be("anthropic");
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public class BotonAsistenteIaTests : BunitContext
 
     [Theory]
     [InlineData(PapelActivo.Inbound)]
-    [InlineData(PapelActivo.OperacionNoAutorizada)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza)]
     public void No_se_ofrece_Vega_con_un_papel_que_no_admite_el_panel(PapelActivo papel)
     {
         ConClave(true, papel);

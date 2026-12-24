@@ -40,11 +40,35 @@ public sealed class VistaPlanAsistente
     /// <summary>Por qué el plan no está guardado (y, por tanto, no se puede confirmar), si es el caso.</summary>
     public string? ErrorGuardado { get; set; }
 
+    /// <summary>El control del Tenant en <see cref="Rechazos"/>; los demás llevan el nombre de su dato.</summary>
+    public const string ControlTenant = "tenant";
+
+    private readonly Dictionary<string, int> _rechazos = new(StringComparer.Ordinal);
+
     /// <summary>
-    /// Cambios que el servidor no ha admitido. Es la clave de los controles del plan: se vuelven a crear con lo que
-    /// el plan sigue teniendo, porque lo que se ve tiene que ser lo que se ejecutaría.
+    /// Cambios de un control que no han entrado en el plan. Es la clave de ese control: se vuelve a crear con lo que
+    /// el plan sigue teniendo, porque lo que se ve tiene que ser lo que se ejecutaría. Va por control para no
+    /// recrear los demás.
     /// </summary>
-    public int Rechazos { get; set; }
+    public int Rechazos(string control) => _rechazos.GetValueOrDefault(control);
+
+    public void Rechazar(string control) => _rechazos[control] = Rechazos(control) + 1;
+
+    /// <summary>
+    /// Llegó un cambio con otra operación en curso y no se ha aplicado. Va aparte de <see cref="ErrorGuardado"/>, que
+    /// la operación en curso vacía o sustituye al terminar.
+    /// </summary>
+    public bool CambioSinAplicar { get; private set; }
+
+    /// <summary>El cambio de <paramref name="control"/> no se aplica: el control vuelve a lo que tiene el plan y se avisa.</summary>
+    public void DescartarCambio(string control)
+    {
+        Rechazar(control);
+        CambioSinAplicar = true;
+    }
+
+    /// <summary>Empieza una operación nueva sobre el plan: el aviso de la anterior deja de valer.</summary>
+    public void OlvidarAvisoDeCambio() => CambioSinAplicar = false;
 
     /// <summary>
     /// Confirmar ya recibió el foco una vez. Vive en la vista (en el hilo) y no en el componente:

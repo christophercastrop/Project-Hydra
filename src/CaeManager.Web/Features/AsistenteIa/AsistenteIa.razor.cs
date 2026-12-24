@@ -291,7 +291,10 @@ public partial class AsistenteIa : IDisposable
 
         _campoPreparado = _campo.Id;
         if (_campoJs is not null)
+        {
             await _campoJs.InvokeVoidAsync("dispose");
+            await _campoJs.DisposeAsync();
+        }
         _campoJs = await _modulo.InvokeAsync<IJSObjectReference>("prepararCampo", _campo);
     }
 
@@ -758,7 +761,7 @@ public partial class AsistenteIa : IDisposable
         if (resultado.EsFallido)
         {
             vista.ErrorGuardado = resultado.Error.Mensaje;
-            vista.Rechazos++;
+            if (valorNuevo is not null) vista.Rechazar(valorNuevo.Campo);
             return;
         }
 
@@ -771,9 +774,14 @@ public partial class AsistenteIa : IDisposable
 
     private async Task CambiarDatoAsync(VistaPlanAsistente vista, ValorDatoPlanDto valor)
     {
-        if (_enviando || !vista.Editable) return;
+        if (_enviando || !vista.Editable)
+        {
+            vista.DescartarCambio(valor.Campo);
+            return;
+        }
 
         _enviando = true;
+        vista.OlvidarAvisoDeCambio();
         try
         {
             await CompletarAsync(vista, valor);
@@ -794,6 +802,7 @@ public partial class AsistenteIa : IDisposable
         if (_enviando || !vista.PuedeConfirmar || TenantEfectivoCambiado()) return;
 
         _enviando = true;
+        vista.OlvidarAvisoDeCambio();
         try
         {
             vista.ErrorGuardado = null;
@@ -868,9 +877,15 @@ public partial class AsistenteIa : IDisposable
     /// </summary>
     private async Task ElegirTenantAsync(VistaPlanAsistente vista, Guid tenantId)
     {
-        if (_enviando || vista.TareaId is null || TenantEfectivoCambiado()) return;
+        if (TenantEfectivoCambiado()) return;
+        if (_enviando || vista.TareaId is null)
+        {
+            vista.DescartarCambio(VistaPlanAsistente.ControlTenant);
+            return;
+        }
 
         _enviando = true;
+        vista.OlvidarAvisoDeCambio();
         try
         {
             vista.ErrorGuardado = null;
@@ -878,12 +893,12 @@ public partial class AsistenteIa : IDisposable
             if (propuesta.EsFallido)
             {
                 vista.ErrorGuardado = propuesta.Error.Mensaje;
-                vista.Rechazos++;
+                vista.Rechazar(VistaPlanAsistente.ControlTenant);
             }
             else if (propuesta.Valor.Situacion != SituacionPlan.Propuesto)
             {
                 vista.ErrorGuardado = Textos["OrdenNoEntendida"];
-                vista.Rechazos++;
+                vista.Rechazar(VistaPlanAsistente.ControlTenant);
             }
             else
             {
@@ -1019,7 +1034,11 @@ public partial class AsistenteIa : IDisposable
         try
         {
             if (_suscripcionAtajo is not null) await _suscripcionAtajo.InvokeVoidAsync("dispose");
-            if (_campoJs is not null) await _campoJs.InvokeVoidAsync("dispose");
+            if (_campoJs is not null)
+            {
+                await _campoJs.InvokeVoidAsync("dispose");
+                await _campoJs.DisposeAsync();
+            }
             if (_modulo is not null) await _modulo.DisposeAsync();
         }
         catch (JSDisconnectedException)

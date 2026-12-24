@@ -49,7 +49,7 @@
                gestionada abierta en «Trabajando en». *@
             <div class="plan-tenants">
                 <label class="plan-dato-campo" for="@IdControl("tenant")">@Textos["Plan_ElegirTenantEtiqueta"]</label>
-                <select @key="Vista.Rechazos" id="@IdControl("tenant")" class="plan-control" disabled="@Ocupado"
+                <select @key="Vista.Rechazos(VistaPlanAsistente.ControlTenant)" id="@IdControl("tenant")" class="plan-control" disabled="@Ocupado"
                         @onchange="CambiarTenantAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
                     @if (TenantSeleccionado is null)
                     {
@@ -85,7 +85,7 @@
                         <label class="plan-dato-campo" for="@IdControl(dato.Campo)">
                             @Textos[$"Campo_{dato.Campo}"]@if (dato.Obligatorio){<span aria-hidden="true"> *</span>}
                         </label>
-                        <span class="plan-dato-valor plan-dato-editable" @key="Vista.Rechazos">
+                        <span class="plan-dato-valor plan-dato-editable" @key="Vista.Rechazos(dato.Campo)">
                             @switch (tipo)
                             {
                                 case TipoDatoPlan.Seleccion:
@@ -211,6 +211,8 @@
             <div class="plan-aviso plan-aviso-peligro" role="alert">@Vista.ErrorGuardado</div>
         }
 
+        @AvisoCambioSinAplicar
+
         <div class="plan-acciones">
             <button type="button" class="plan-confirmar" @ref="_botonConfirmar" aria-disabled="@(Vista.PuedeConfirmar && !Ocupado ? "false" : "true")" @onclick="ConfirmarAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
                 @TextoBotonConfirmar<span class="plan-kbd" aria-hidden="true">@Textos["Plan_TeclaEnter"]</span>
@@ -260,6 +262,8 @@ else if (Vista.Estado == EstadoVistaPlan.Confirmado)
             <div class="plan-aviso plan-aviso-peligro" role="alert">@Vista.ErrorGuardado</div>
         }
 
+        @AvisoCambioSinAplicar
+
         @if (Vista.Ejecucion is not { Terminada: true })
         {
             <div class="plan-acciones">
@@ -275,4 +279,10 @@ else
     <div class="plan plan-cerrado plan-anulado" role="group" aria-label="@Titulo">
         <p class="plan-nota" role="status">@Textos["Plan_Descartado"]</p>
     </div>
+}
+@code {
+    private RenderFragment AvisoCambioSinAplicar => @<text>@if (Vista.CambioSinAplicar)
+        {
+            <div class="plan-aviso plan-aviso-peligro" role="alert">@Textos["Plan_CambioSinAplicar"]</div>
+        }</text>;
 }

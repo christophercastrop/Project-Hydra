@@ -101,6 +101,38 @@ public class VegaPanelE2ETests(WebAppFixtureConVega fixture)
         await Expect(Campo(page)).ToBeFocusedAsync();
     }
 
+    /// <summary>
+    /// La regla de foco de vega.js, con el módulo que sirve la aplicación: el foco se mueve si no está en ninguna parte
+    /// o, cuando se admite, si está dentro del panel; nunca si la persona está en otro control de la página.
+    /// </summary>
+    [Theory]
+    [InlineData("fuera", true, false)]
+    [InlineData("fuera", false, false)]
+    [InlineData("dentro", true, true)]
+    [InlineData("dentro", false, false)]
+    [InlineData("en ninguna parte", true, true)]
+    [InlineData("en ninguna parte", false, true)]
+    public async Task El_foco_solo_se_mueve_si_esta_libre_o_dentro_de_Vega(string foco, bool dentroDeVega, bool seMueve)
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var page = await contexto.NewPageAsync();
+        await page.GotoAsync($"{fixture.BaseUrl}/cuenta/login");
+
+        var recibeElFoco = await page.EvaluateAsync<bool>("""
+            async ([foco, dentroDeVega]) => {
+                const { enfocarSiEstaLibre } = await import('/js/vega.js');
+                document.body.insertAdjacentHTML('beforeend',
+                    '<input id="e2e-fuera"><div class="vega-panel"><input id="e2e-dentro"><button id="e2e-destino">Confirmar</button></div>');
+                document.activeElement?.blur();
+                if (foco !== 'en ninguna parte') document.getElementById('e2e-' + foco).focus();
+                enfocarSiEstaLibre(document.getElementById('e2e-destino'), dentroDeVega);
+                return document.activeElement?.id === 'e2e-destino';
+            }
+            """, new object[] { foco, dentroDeVega });
+
+        Assert.Equal(seMueve, recibeElFoco);
+    }
+
     private static ILocator Panel(IPage page) => page.GetByRole(AriaRole.Complementary, new() { Name = "Vega", Exact = true });
     private static ILocator Campo(IPage page) => Panel(page).GetByRole(AriaRole.Textbox, new() { Name = "Mensaje para Vega" });
 
