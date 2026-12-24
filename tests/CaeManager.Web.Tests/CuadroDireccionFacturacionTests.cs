@@ -293,6 +293,17 @@ public partial class CuadroDireccionTests
         cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).Click();
 
     [Fact]
+    public void El_drawer_dice_desde_cuando_vale_la_tarifa_y_que_conserva_un_mes_cerrado()
+    {
+        var pie = AbrirTarifas(TenantA, out _).FindAll("p.tarifas-nota").Last().TextContent;
+
+        pie.Should().Contain("los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor")
+            .And.Contain("Los meses cerrados conservan su tarifa, sus Centros y sus Obras")
+            .And.Contain("la pestaña Facturación cuenta los extranjeros en vivo")
+            .And.NotContain("desde el mes en curso", "los meses anteriores sin cerrar también se recalculan");
+    }
+
+    [Fact]
     public void Las_tarifas_de_una_Empresa_viajan_en_un_solo_comando()
     {
         var cut = AbrirTarifas(TenantB, out var mediador);

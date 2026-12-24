@@ -57,7 +57,6 @@ src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx 
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstacionalNota = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstacionalSinDatos = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstacionalTitulo = 1
-src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstadoCerradoTitulo = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstadoEnEsperaTercero = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstadoEsperandoExterna = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: EstadoEstimadoTitulo = 1

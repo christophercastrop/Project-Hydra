@@ -361,6 +361,16 @@ public partial class CuadroDireccionTests : BunitContext
     }
 
     [Fact]
+    public void El_rotulo_cerrado_dice_que_se_congelo_y_que_se_sigue_contando()
+    {
+        var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
+
+        cut.Find(".cuadro-mes .cuadro-estado").GetAttribute("title").Should()
+            .Contain("se congelaron al cierre del mes")
+            .And.Contain("salvo las gestiones de extranjeros y la pestaña Facturación, que cuentan los extranjeros en vivo");
+    }
+
+    [Fact]
     public void El_rotulo_parcial_dice_hasta_cuando_lo_es()
     {
         var cut = Pintar(Cuadro(EstadoCifraMensual.Parcial), Roles.DireccionCae, out _);

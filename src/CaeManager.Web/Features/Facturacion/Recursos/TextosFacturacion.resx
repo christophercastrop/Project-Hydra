@@ -58,7 +58,7 @@
     <value>Cerrado</value>
   </data>
   <data name="EstadoCerradoDetalle" xml:space="preserve">
-    <value>Unidades y tarifas congeladas al cierre.</value>
+    <value>Tarifas, Centros, Obras y extranjeros de la cuota congelados al cierre; el Excel de extranjeros los cuenta en vivo.</value>
   </data>
   <data name="EstadoSinCerrar" xml:space="preserve">
     <value>Sin cerrar</value>
@@ -280,7 +280,7 @@
     <value>$ / unidad</value>
   </data>
   <data name="DrawerNota" xml:space="preserve">
-    <value>Los cambios valen desde ahora: los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor; los meses cerrados conservan las unidades y la tarifa que tenían al cerrarse. El Cliente empresarial nuevo no se cobra.</value>
+    <value>Los cambios valen desde ahora: los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor. Los meses cerrados conservan su tarifa, sus Centros y sus Obras, y la cuota usa los extranjeros contados al cierre; el Excel de extranjeros los cuenta en vivo. El Cliente empresarial nuevo no se cobra.</value>
   </data>
   <data name="GuardarTarifas" xml:space="preserve">
     <value>Guardar tarifas</value>

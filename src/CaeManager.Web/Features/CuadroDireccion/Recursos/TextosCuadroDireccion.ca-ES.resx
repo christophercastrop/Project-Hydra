@@ -34,7 +34,7 @@
     <value>Estimado: el mes terminó y sus cifras se han reconstruido con los datos de hoy, porque no tiene cierre mensual. El primer cierre real en TALVEG es octubre de 2026, el 1 de noviembre a las 00:00, hora de Madrid.</value>
   </data>
   <data name="EstadoCerradoTitulo" xml:space="preserve">
-    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes.</value>
+    <value>Tancat el dia 1 a les 00:00, hora de Madrid: són les xifres que es van congelar en el tancament del mes, excepte les gestions d'estrangers i la pestanya Facturació, que compten els estrangers en viu.</value>
   </data>
   <data name="EtiquetaMomento" xml:space="preserve">
     <value>Mes del cuadro</value>
@@ -1210,7 +1210,7 @@
     <value>No hi ha canvis per desar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Els canvis s&apos;apliquen des del mes en curs. Els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client empresarial nou no es cobra.</value>
+    <value>Els canvis valen des d'ara: els mesos sense tancar, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos tancats conserven la seva tarifa, els seus Centres i les seves Obres; la pestanya Facturació compta els estrangers en viu. El Client empresarial nou no es cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
     <value>Documents exigits als seus Treballadors als seus Centres que estan al dia; els que falten compten en contra (el mateix que el llistat d'Empreses)</value>

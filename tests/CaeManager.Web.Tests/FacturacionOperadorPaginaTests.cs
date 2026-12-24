@@ -108,6 +108,9 @@ public class FacturacionOperadorPaginaTests : BunitContext
             Linea(ConceptoTarifaOperadorCae.ObraNueva, 1, 0m),
         ];
 
+        /// <summary>El estado del mes en el total de la serie; sin él lo da el calendario.</summary>
+        public EstadoCifraMensual? EstadoDelTotal { get; set; }
+
         /// <summary>Las filas del Excel «Exportar extranjeros del mes» de Ebro.</summary>
         public int AsignacionesEbro { get; set; } = 14;
 
@@ -125,7 +128,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
                         throw ErrorEnSerie;
                     // Ebro tiene tarifa; Rubén no. Sin tarifas (Coordinador CAE) la serie no lleva facturación.
                     var conTarifas = Tarifas is not null;
-                    return new SerieCuadroDireccionDto([],
+                    return new SerieCuadroDireccionDto(EstadoDelTotal is { } estado ? [new PuntoSerieCuadroDto(q.Anyo, q.Mes, estado, Cifras(3, 1, 230), null)] : [],
                     [
                         new SerieTenantCuadroDto(Ebro, "Obras y Estructuras del Ebro S.L.",
                             [new PuntoSerieCuadroDto(q.Anyo, q.Mes, EstadoCifraMensual.Parcial, Cifras(2, 1, 212), conTarifas ? LineasDeEbro : null)]),
@@ -500,6 +503,23 @@ public class FacturacionOperadorPaginaTests : BunitContext
 
     private static async Task GuardarAsync(IRenderedComponent<FacturacionPagina> cut) =>
         await cut.FindAll("button").Single(b => Texto(b) == "Guardar tarifas").ClickAsync(new MouseEventArgs());
+
+    /// <summary>
+    /// En esta página la cuota de un mes cerrado sale de lo que se guardó al cierre, extranjeros incluidos; solo el Excel de
+    /// extranjeros los cuenta en vivo. El estado del mes y la nota del drawer dicen las dos cosas.
+    /// </summary>
+    [Fact]
+    public async Task Un_mes_cerrado_dice_que_se_congelo_y_que_se_cuenta_en_vivo()
+    {
+        var (cut, _) = Renderizar(new Escenario { EstadoDelTotal = EstadoCifraMensual.Existe });
+
+        cut.Find(".fct-estado-detalle").TextContent.Should().Be(
+            "Tarifas, Centros, Obras y extranjeros de la cuota congelados al cierre; el Excel de extranjeros los cuenta en vivo.");
+
+        await AbrirTarifasDeEbroAsync(cut);
+        cut.Markup.Should().Contain("Los meses cerrados conservan su tarifa, sus Centros y sus Obras, y la cuota usa los extranjeros contados al cierre")
+            .And.Contain("los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor");
+    }
 
     [Fact]
     public async Task Editar_una_tarifa_existente_solo_envia_el_concepto_que_cambio_y_el_toast_dice_cual()
