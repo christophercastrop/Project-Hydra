@@ -2862,7 +2862,17 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 return;
             }
 
-            _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? formatos : $"{_textoRespuesta}{formatos}";
+            // Por WhatsApp (y al pasar ese hilo a correo, que convierte lo escrito) el redactor es texto: el resumen entra sin
+            // etiquetas. La respuesta de correo sigue como estaba.
+            if (_detalle?.Canal == CanalConversacion.WhatsApp)
+            {
+                var resumen = VariablesPlantillaRespuesta.HtmlATexto(formatos) ?? string.Empty;
+                _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? resumen : $"{_textoRespuesta.TrimEnd()}\n\n{resumen}";
+            }
+            else
+            {
+                _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? formatos : $"{_textoRespuesta}{formatos}";
+            }
             _respuestaConContenidoAutomatico = true;
         }
         catch (OperationCanceledException)
@@ -3081,7 +3091,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = await Mediator.Send(new MigrarConversacionACorreoCommand(
-                conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega), _ciclo.Token);
+                conversacionId, enviado.EmailFallback!.Trim(), VariablesPlantillaRespuesta.TextoPlanoAHtml(enviado.Texto), sugerenciaDeVega), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 await RechazarAsync(resultado.Error, enviado.Vigencia);
@@ -3974,7 +3984,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var resultado = await Mediator.Send(new EnviarMensajeNuevoCommand(
-                _conexionRedactarId.Value, destinatarios, _redactarAsunto, _redactarCuerpo), _ciclo.Token);
+                _conexionRedactarId.Value, destinatarios, _redactarAsunto, VariablesPlantillaRespuesta.TextoPlanoAHtml(_redactarCuerpo)), _ciclo.Token);
 
             if (resultado.EsFallido)
             {
