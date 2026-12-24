@@ -98,10 +98,37 @@ async function pulsarCuandoAparezca(pagina, cdp, nombre) {
   return false;
 }
 
+// Responde a un aviso de envío y espera a que TALVEG conteste: cuenta el resultado, no la pulsación.
+// Cerrar la pestaña antes cortaría la petición a medias.
+async function responderEnvio(pagina, cdp, nombre, exito) {
+  const vistos = new Set((await textosDeBarras(cdp, exito)).map((n) => n.backendNodeId));
+  if (!await pulsarCuandoAparezca(pagina, cdp, nombre)) throw new Error(`No aparece «${nombre}».`);
+  for (let i = 0; i < 200; i++) {
+    if ((await textosDeBarras(cdp, exito).catch(() => [])).some((n) => !vistos.has(n.backendNodeId))) return;
+    await dormir(100);
+  }
+  const texto = (await textosDeBarras(cdp, /./)).map((n) => n.nodeValue.trim()).join(' · ');
+  throw new Error(`TALVEG no confirma «${nombre}»: ${texto}`);
+}
+
+async function textosDeBarras(cdp, patron) {
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  const textos = [];
+  const buscar = (nodo, dentro) => {
+    if (dentro && nodo.nodeType === 3 && patron.test(nodo.nodeValue)) textos.push(nodo);
+    const aqui = dentro || Boolean(nodo.attributes?.includes('barra'));
+    for (const hijo of [...(nodo.shadowRoots ?? []), ...(nodo.children ?? [])]) buscar(hijo, aqui);
+  };
+  buscar(root, false);
+  return textos;
+}
+
 async function pulsarEnBarra(pagina, cdp, nodeId) {
   const { model } = await cdp.send('DOM.getBoxModel', { nodeId });
   const [x1, y1, , , x2, y2] = model.content;
-  await pagina.mouse.click((x1 + x2) / 2, (y1 + y2) / 2);
+  const lugar = [(x1 + x2) / 2, (y1 + y2) / 2];
+  await pagina.mouse.click(...lugar);
+  return lugar;
 }
 
 // Playwright no entrega la ventana de la extensión como página: se maneja por CDP.
@@ -220,6 +247,7 @@ async function recorrido(sw, numero) {
   let foto = 0;
   let cambios = 0;
   let parada = 0;
+  let pulsaciones = 0;
   const recibidos = new Set(); // lo que el portal dice haber registrado, y de quién
   while (Date.now() - inicio < TOPE_MS) {
     const segundosFin = (Date.now() - inicio) / 1000;
@@ -235,14 +263,19 @@ async function recorrido(sw, numero) {
       if (opciones.capturas)
         await pagina.screenshot({ path: join(opciones.capturas, `${numero}-${String(++foto).padStart(2, '0')}.png`) }).catch(() => {});
     }
-    if (barra?.botones.Confirmar) {
+    if (opciones.parar && barra?.botones.Parar && cambios >= 5) {
+      // Si la barra se repinta en ese instante, la pulsación se pierde: se repite, como haría una persona.
+      const lugar = await pulsarEnBarra(pagina, cdp, barra.botones.Parar).catch(() => null);
+      if (lugar) {
+        parada ||= Date.now();
+        pulsaciones++;
+        console.log(`  Parar pulsado en ${lugar.map(Math.round).join(',')} con «${barra.texto}»`);
+      }
+    } else if (barra?.botones.Confirmar) {
       if (!vistas.has(barra.fijos.Confirmar)) confirmaciones.push(barra.texto);
       vistas.add(barra.fijos.Confirmar);
       await pulsarEnBarra(pagina, cdp, barra.botones.Confirmar).catch(() => {});
       await dormir(300);
-    } else if (opciones.parar && !parada && barra?.botones.Parar && cambios >= 5) {
-      parada = Date.now();
-      await pulsarEnBarra(pagina, cdp, barra.botones.Parar).catch(() => {});
     } else if (barra?.botones.Cerrar) {
       const texto = barra.texto;
       if (parada) {
@@ -251,15 +284,15 @@ async function recorrido(sw, numero) {
         await dormir(3000);
         const quieta = antes === await pagina.evaluate(() => location.href + document.body.innerText);
         await pagina.close();
-        return conTrampa({ segundos: ms / 1000, confirmaciones: confirmaciones.length, fin: texto, quieta });
+        return conTrampa({ segundos: ms / 1000, confirmaciones: confirmaciones.length, fin: texto, quieta, pulsaciones, parado: quieta && /^Parado/.test(texto) });
       }
       // El último documento se ofrece al salir del formulario: se contestan todos los que haya.
       if (opciones.capturas) await pagina.screenshot({ path: join(opciones.capturas, `${numero}-final.png`) });
       let anotados = 0;
       let deshechos = 0;
-      for (; anotados < recibidos.size && await pulsarCuandoAparezca(pagina, cdp, 'Lo he enviado'); anotados++) await dormir(600);
+      for (; anotados < recibidos.size; anotados++) await responderEnvio(pagina, cdp, 'Lo he enviado', /^Anotado en TALVEG/);
       if (!opciones.dejar)
-        for (; deshechos < anotados && await pulsarCuandoAparezca(pagina, cdp, 'Deshacer'); deshechos++) await dormir(600);
+        for (; deshechos < anotados; deshechos++) await responderEnvio(pagina, cdp, 'Deshacer', /^Deshecho:/);
       await pagina.close();
       return conTrampa({ segundos: segundosFin, confirmaciones: confirmaciones.length, fin: texto, recibidos: [...recibidos], anotados, deshechos });
     }
@@ -296,7 +329,7 @@ try {
     if (r.trampa) console.log(`  trampa: ${r.trampa.fallos.length ? `FALLA: ${r.trampa.fallos.join('; ')}` : 'ninguna caída'} · Centro ${r.trampa.centro ?? 'sin asignar'} · ${r.trampa.documentos} documentos`);
   }
   console.log(JSON.stringify(resultados));
-  if (resultados.some((r) => r.trampa?.fallos.length)) process.exitCode = 1;
+  if (resultados.some((r) => r.trampa?.fallos.length || (opciones.parar && !r.parado))) process.exitCode = 1;
 } finally {
   await contexto.close();
   await rm(perfil, { recursive: true, force: true }).catch(() => {});
