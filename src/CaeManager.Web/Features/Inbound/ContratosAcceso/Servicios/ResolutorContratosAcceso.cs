@@ -13,6 +13,9 @@ public sealed record ContratoAccesoFila(
     ContratoAccesoDto Contrato, string? EmpresaNombre, string? EmpresaCif, string? CentroNombre, string? ClienteNombre)
 {
     public IReadOnlyList<EmpresaParaBusquedaDto> EmpresasParaBusqueda { get; init; } = [];
+
+    /// <summary>Solo con <see cref="ResolutorContratosAcceso.ResolverConParticipantesAsync"/>: por Id de Participación.</summary>
+    public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; init; }
 }
 
 /// <summary>
@@ -49,6 +52,26 @@ public sealed class ResolutorContratosAcceso(IMediator mediator)
             .ToDictionary(d => d.ContratoAccesoId);
 
         return contratos.Select(c => Fila(c, datosPorContrato.GetValueOrDefault(c.Id))).ToList();
+    }
+
+    /// <summary>Como <see cref="ResolverAsync(IReadOnlyList{ContratoAccesoDto}, CancellationToken)"/>, con el nombre de cada Empresa participante visible.</summary>
+    public async Task<IReadOnlyList<ContratoAccesoFila>> ResolverConParticipantesAsync(
+        IReadOnlyList<ContratoAccesoDto> contratos, CancellationToken cancellationToken = default)
+    {
+        if (contratos.Count == 0)
+            return [];
+
+        var consulta = new ObtenerDatosDeFilasContratoAccesoQuery(contratos.Select(c => c.Id).Distinct().ToList())
+        {
+            IncluirNombresDeParticipaciones = true
+        };
+        var datosPorContrato = (await mediator.Send(consulta, cancellationToken)).ToDictionary(d => d.ContratoAccesoId);
+
+        return contratos.Select(c =>
+        {
+            var datos = datosPorContrato.GetValueOrDefault(c.Id);
+            return Fila(c, datos) with { NombresPorParticipacion = datos?.NombresPorParticipacion };
+        }).ToList();
     }
 
     /// <summary>Sin datos de presentación la ficha se abre igual, sin nombres, como la lista.</summary>

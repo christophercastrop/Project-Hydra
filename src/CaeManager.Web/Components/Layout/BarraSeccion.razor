@@ -88,7 +88,8 @@
         // esta barra del marco no la pinta nunca, en ninguna de las tres rutas.
         var contexto = new ContextoMenuLateral(_usuario, _vista, false, false, default, VariosTenants: false);
         var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, contexto);
-        return seccion is { Seccion.Id: CatalogoSeccionesMenu.IdSeccionDocumentos } ? null : seccion;
+        // Las secciones con panel lateral las pinta PanelConfiguracion.
+        return seccion is { Seccion.Id: CatalogoSeccionesMenu.IdSeccionDocumentos } or { Seccion.ConPanel: true } ? null : seccion;
     }
 
     public void Dispose() => Navigation.LocationChanged -= AlCambiarDeRuta;

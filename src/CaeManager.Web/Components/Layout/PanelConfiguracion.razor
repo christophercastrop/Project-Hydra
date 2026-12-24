@@ -1,0 +1,138 @@
+@using CaeManager.Web.Components
+@using CaeManager.Web.Recursos
+@using CaeManager.Web.Services
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IServiceProvider Servicios
+@inject IStringLocalizer<TextosComunes> Textos
+@inherits IsloteInteractivo
+
+@*
+    Panel lateral de «Configuración» (lienzo «Inbound · Configuración»): los apartados de la sección, agrupados
+    y con una línea de ayuda. Sale de CatalogoSeccionesMenu, con los roles de la autorización de cada pantalla.
+
+    Solo señala: cada apartado es un enlace corriente y la pantalla de destino decide quién entra. Se pinta en
+    la pantalla de un apartado y no en sus fichas, que tienen su propio recorrido.
+
+    Vive en el marco (Núcleo) y no en Features/Inbound: el marco no depende de Inbound.
+*@
+<LimiteDeErrores Islote="this">
+@if (_seccion is { } seccion)
+{
+    <nav class="panel-configuracion" aria-label="@Textos["SeccionPanelAriaEtiqueta", Textos[seccion.Seccion.ClaveRotulo].Value]"
+         data-testid="panel-configuracion">
+        <h2>@Textos[seccion.Seccion.ClaveRotulo]</h2>
+        @foreach (var grupo in seccion.Pestanas.GroupBy(v => v.Pestana.ClaveGrupo))
+        {
+            @if (grupo.Key is { } claveGrupo)
+            {
+                <h3>@Textos[claveGrupo]</h3>
+            }
+            <ul>
+                @foreach (var visible in grupo)
+                {
+                    <li>
+                        <a class="panel-configuracion-entrada" href="@visible.Pestana.Ruta" data-pestana="@visible.Pestana.Id"
+                           aria-current="@(visible.Activa ? "page" : null)">
+                            <span>@Textos[visible.Pestana.ClaveRotulo]</span>
+                            @if (visible.Pestana.ClaveDescripcion is { } claveDescripcion)
+                            {
+                                <small>@Textos[claveDescripcion]</small>
+                            }
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    </nav>
+}
+</LimiteDeErrores>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+
+    private SeccionVisible? _seccion;
+    private ContextoMenuLateral? _contexto;
+    private Task<AuthenticationState>? _estadoEvaluado;
+    private int _turno;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += AlCambiarDeRuta;
+
+    // La identidad nueva invalida el contexto leído: se vuelve a pedir en la siguiente pantalla con panel.
+    protected override Task OnParametersSetAsync()
+    {
+        if (_estadoEvaluado is not null && ReferenceEquals(_estadoEvaluado, EstadoAutenticacion)) return Task.CompletedTask;
+        _estadoEvaluado = EstadoAutenticacion;
+        _contexto = null;
+        _seccion = null;
+        return ActualizarAsync();
+    }
+
+    private void AlCambiarDeRuta(object? sender, LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            var turno = _turno + 1; // el que va a tomar ActualizarAsync
+            try
+            {
+                await ActualizarAsync();
+                StateHasChanged();
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelar no es fallar: el panel se vuelve a pedir en la siguiente navegación.
+            }
+            catch (Exception ex)
+            {
+                // Sin límite por encima (es raíz): se registra y se queda sin panel, no se tumba la pantalla.
+                LimiteDeErrores.Registrar(Servicios, ex);
+                if (turno != _turno) return;
+                _seccion = null;
+                StateHasChanged();
+            }
+        });
+
+    // La consulta puede terminar después de otra navegación o de otra identidad: solo escribe la última pedida.
+    private async Task ActualizarAsync()
+    {
+        var turno = ++_turno;
+        var seccion = await ResolverAsync(Navigation.Uri, turno);
+        if (turno == _turno)
+            _seccion = seccion;
+    }
+    private async Task<SeccionVisible?> ResolverAsync(string uri, int turno)
+    {
+        var ruta = Navigation.ToBaseRelativePath(uri).Split('?', '#')[0].Trim('/');
+        var consulta = QueryHelpers.ParseQuery(new Uri(uri).Query);
+        var pestana = consulta.TryGetValue("pestana", out var valor) ? valor.ToString() : null;
+
+        // El marco está en todas las páginas: fuera de la sección con panel no se consulta nada.
+        if (CatalogoSeccionesMenu.PestanaDe(ruta, pestana) is not { Seccion.ConPanel: true, Pestana: var propia }
+            || !propia.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        // El mismo contexto que la paleta y los atajos: roles, lente de demo y papel activo en el Tenant.
+        var contexto = _contexto;
+        if (contexto is null)
+        {
+            contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
+            if (contexto is null || turno != _turno) return null;
+            _contexto = contexto;
+        }
+
+        // Sin la línea contratada el menú no ofrece la sección y el servidor niega sus pantallas: tampoco hay panel.
+        if (!contexto.LineaInboundVigente) return null;
+
+        var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, contexto);
+        if (seccion is null || !seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        // Con papel Inbound las páginas del Núcleo y de Outbound se deniegan (Usuarios entre ellas): no se ofrecen.
+        return contexto.ConPapelInbound
+            ? seccion with { Pestanas = [.. seccion.Pestanas.Where(v => RutaTrasCambioDeTenant.SeAbreConPapelInbound(v.Pestana.Ruta))] }
+            : seccion;
+    }
+    public void Dispose() => Navigation.LocationChanged -= AlCambiarDeRuta;
+}

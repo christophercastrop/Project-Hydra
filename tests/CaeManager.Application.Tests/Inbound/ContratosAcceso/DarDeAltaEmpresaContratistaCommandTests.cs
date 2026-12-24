@@ -37,6 +37,38 @@ public class DarDeAltaEmpresaContratistaCommandTests
 
     public DarDeAltaEmpresaContratistaCommandTests() => _repositorio.TenantPropietarioId = _tenant;
 
+    [Fact]
+    public async Task El_alta_guarda_la_actividad_y_el_SPA_de_la_Empresa_nueva()
+    {
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(
+            CifLibre, "Montajes Moncayo S.L.", "43.21", DarDeAltaEmpresaContratistaCommand.SinSpa), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var empresa = _repositorio.Empresas.Single();
+        empresa.Cnae.Should().Be("43.21");
+        empresa.OrganizacionSpa.Should().Be(DarDeAltaEmpresaContratistaCommand.SinSpa);
+        empresa.EsPropia.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_CIF_que_ya_existe_no_cambia_la_actividad_ni_el_SPA()
+    {
+        var existente = Sembrar(Empresa.CrearComoContraparte("Montajes Moncayo S.L.", CifContraparte, "43.21"));
+
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(
+            CifContraparte, "Otro nombre", "81.21", "Otro SPA"), CancellationToken.None);
+
+        resultado.Valor.Reutilizada.Should().BeTrue();
+        existente.Cnae.Should().Be("43.21");
+        existente.OrganizacionSpa.Should().BeNull();
+    }
+
+    [Fact]
+    public void El_validador_rechaza_una_actividad_fuera_de_la_CNAE() =>
+        new DarDeAltaEmpresaContratistaCommandValidator()
+            .Validate(new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L.", "99.999"))
+            .IsValid.Should().BeFalse();
+
     /// <summary>Quien mira, con el papel con el que opera el Tenant activo (B-02b); por defecto, su propio Tenant de origen.</summary>
     private sealed class Usuario(PapelActivo papel) : ICurrentUserService
     {

@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.CentrosPropios;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Domain.Common;
@@ -46,6 +47,8 @@ public class CentroInboundPantallasTests : BunitContext
         public Guid? OtroCentro { get; set; }
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; init; } = [];
         public IReadOnlyList<AptoHoyDto> AptosHoy { get; init; } = [];
+        public Dictionary<Guid, int> Asignados { get; } = [];
+        public Dictionary<Guid, string> Participantes { get; } = [];
         public List<ObtenerContratosAccesoQuery> PeticionesContratos { get; } = [];
         public List<ObtenerQueSeLePediraInboundQuery> PeticionesRequisitos { get; } = [];
         public Func<ObtenerQueSeLePediraInboundQuery, Result<QueSeLePediraInboundDto>> Requisitos { get; set; } =
@@ -106,7 +109,11 @@ public class CentroInboundPantallasTests : BunitContext
                     id, "Montajes Moncayo S.L.", "B12345674",
                     Nombres.TryGetValue(id, out var nombres) ? nombres.Centro : "Planta Zaragoza Norte",
                     Nombres.ContainsKey(id) ? nombres.Cliente
-                        : Propios.Centros.Any(c => c.Id == CentroId) ? null : "Logística Delta Sur S.A.")).ToList(),
+                        : Propios.Centros.Any(c => c.Id == CentroId) ? null : "Logística Delta Sur S.A.")
+                {
+                    NombresPorParticipacion = q.IncluirNombresDeParticipaciones ? Participantes : null,
+                }).ToList(),
+                ObtenerActividadContratosAccesoQuery => Asignados,
                 // FichaNoEncontrada lee el conjunto autorizado del usuario: sin ninguna empresa no hay selector de Tenant y pinta el
                 // estado vacío con «Ir a la lista». Antes la respuesta era la excepción de «petición no prevista», que la ficha
                 // también convierte en el estado vacío, de modo que estos tests pasaban por el camino de error.
@@ -173,7 +180,8 @@ public class CentroInboundPantallasTests : BunitContext
 
     private static ContratoAccesoDto Contrato(EstadoContratoAcceso estado = EstadoContratoAcceso.Activo) =>
         new(ContratoId, ClienteId, CentroId, EmpresaId, new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31), null, true, true, null,
-            Guid.NewGuid(), estado, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, null, []);
+            Guid.NewGuid(), estado, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, null,
+            [new ParticipacionContratoAccesoDto(Guid.NewGuid(), EmpresaId, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)]);
 
     private InformacionFalsa _informacion = new(null);
     private MediadorDePrueba _mediador = new();
@@ -708,6 +716,49 @@ public class CentroInboundPantallasTests : BunitContext
         Cuenta(noVigente.Id).Should().Be("—");
         Cuenta(sinVincular.Id).Should().Be("—");
         Cuenta(compartido.Id).Should().Be("2");
+    }
+
+    [Theory]
+    [InlineData(null, "—")]
+    [InlineData(0, "Sin asignar")]
+    [InlineData(4, "4")]
+    public async Task Sin_dato_de_asignaciones_el_contrato_no_dice_Sin_asignar(int? asignados, string esperado)
+    {
+        Preparar(contratos: Contrato());
+        if (asignados is { } cuantos)
+            _mediador.Asignados[ContratoId] = cuantos;
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+
+        cut.Find($"[data-contrato='{ContratoId}'] td:nth-child(5)").TextContent.Trim().Should().Be(esperado);
+    }
+
+    [Fact]
+    public async Task El_listado_de_Centros_nombra_tambien_a_las_Empresas_participantes()
+    {
+        var principal = Guid.NewGuid();
+        var participante = Guid.NewGuid();
+        Preparar(contratos: Contrato() with
+        {
+            Participaciones =
+            [
+                new(principal, EmpresaId, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null),
+                new(participante, Guid.NewGuid(), EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null),
+            ],
+        });
+        _mediador.Participantes[principal] = "Montajes Moncayo S.L.";
+        _mediador.Participantes[participante] = "Pinturas Ebro S.L.";
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        cut.Markup.Should().Contain("Montajes Moncayo S.L.").And.Contain("Pinturas Ebro S.L.");
+        cut.Find("tbody tr").TextContent.Should().Contain("2 con contrato activo");
+
+        var ficha = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        ficha.Find("[data-kpi=empresas]").TextContent.Should().Contain("2 con contrato activo");
+        await ficha.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        ficha.Find($"[data-contrato='{ContratoId}'] td:nth-child(1)").TextContent.Should()
+            .Contain("Montajes Moncayo S.L.").And.Contain("Pinturas Ebro S.L.");
     }
 
     [Fact]

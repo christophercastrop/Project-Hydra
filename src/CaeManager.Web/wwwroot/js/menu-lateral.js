@@ -245,7 +245,7 @@ new MutationObserver(function (cambios) {
     const nuevo = cambios.some(c => [...c.addedNodes].some(n =>
         n.nodeType === 1 && (n.matches('.nav-principal') || n.querySelector('.nav-principal'))));
     // El contador interactivo puede aparecer, cambiar de cifra o desaparecer sin navegación.
-    if (!nuevo && cambios.some(c => c.target.closest?.('[data-enlace="inbound-contratos"]'))) {
+    if (!nuevo && cambios.some(c => c.target.closest?.('[data-enlace="inbound-configuracion"]'))) {
         actualizarTooltips();
     }
     if (!nuevo || pendiente) return;
