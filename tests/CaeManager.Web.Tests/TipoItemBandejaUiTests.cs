@@ -67,7 +67,7 @@ public class TipoItemBandejaUiTests
             DocumentoId: Guid.NewGuid(), TipoDocumentoId: Guid.NewGuid(), RequisitoId: null, ProveedorNombre: "Dokify");
 
         TipoItemBandejaUi.Tono(proximo).Should().Be(TonoBadge.Neutro);
-        TipoItemBandejaUi.Texto(proximo).Should().Be("Próximo");
+        TipoItemBandejaUi.Texto(proximo).Should().Be("Por vencer");
         TipoItemBandejaUi.TextoAccion(proximo).Should().Be("Ver documento");
 
         TipoItemBandejaUi.Tono(seguimiento).Should().Be(TonoBadge.Neutro);

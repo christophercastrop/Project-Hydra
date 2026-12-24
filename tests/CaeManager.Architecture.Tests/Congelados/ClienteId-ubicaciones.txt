@@ -116,7 +116,6 @@ src/CaeManager.Application/Dashboard/Queries/ObtenerCatalogoKpisQuery.cs :: clie
 src/CaeManager.Application/Dashboard/Queries/ObtenerCatalogoKpisQuery.cs :: clienteIds = 14
 src/CaeManager.Application/Dashboard/Queries/ObtenerCatalogoKpisQuery.cs :: clienteIdsVisibles = 3
 src/CaeManager.Application/Dashboard/Queries/ObtenerDashboardEjecutivoQuery.cs :: ClienteId = 2
-src/CaeManager.Application/Dashboard/Queries/ObtenerDesgloseDashboardQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Dashboard/Queries/ObtenerExtranjerosDelMesQuery.cs :: ClienteId = 3
 src/CaeManager.Application/Dashboard/Queries/ObtenerKpisBpoQuery.cs :: ClienteId = 10
 src/CaeManager.Application/Dashboard/Queries/ObtenerKpisBpoQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1

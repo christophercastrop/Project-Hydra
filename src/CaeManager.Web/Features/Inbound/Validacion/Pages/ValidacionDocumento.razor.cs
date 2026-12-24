@@ -126,8 +126,10 @@ public partial class ValidacionDocumento : IDisposable
     private bool _alPasar;
 
     // Tras un conflicto se relee el documento y el campo en el que se escribía desaparece: hasta que vuelve con su texto y con
-    // el foco, lo que se teclea no son atajos ni se pasa a otro documento.
-    private bool _recuperandoBorrador;
+    // el foco, lo que se teclea no son atajos ni se pasa a otro documento. Se cuentan: otro conflicto puede llegar antes de que
+    // acabe de recuperarse el anterior.
+    private int _recuperaciones;
+    private bool _recuperandoBorrador => _recuperaciones > 0;
 
     private CancellationTokenSource? _lectura;
     private bool _errorSelector;
@@ -864,12 +866,13 @@ public partial class ValidacionDocumento : IDisposable
                 _conflictos++;
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
                 var recuperado = false;
-                _recuperandoBorrador = borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto;
+                var conBorrador = borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto;
+                if (conBorrador) _recuperaciones++;
                 try
                 {
                     await CargarAsync(() =>
                     {
-                        if (_doc?.Id != documentoId || !PuedeRechazarOMarcarIncompleto || !_recuperandoBorrador) return;
+                        if (_doc?.Id != documentoId || !PuedeRechazarOMarcarIncompleto || !conBorrador) return;
                         (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
                         recuperado = true;
                     });
@@ -877,7 +880,7 @@ public partial class ValidacionDocumento : IDisposable
                 }
                 finally
                 {
-                    _recuperandoBorrador = false;
+                    if (conBorrador) _recuperaciones--;
                 }
             }
             await PonerColaAlDiaAsync();

@@ -324,6 +324,8 @@ public partial class DocumentosPorValidar : IDisposable
         _lecturaCola?.Cancel();
         _cargando = false;
         _numeroPagina = 1;
+        // Con la persona de la dirección aún sin resolver, la cola que hay es la de antes y recortarla aquí la dejaría entera.
+        if (_cola is not null && FiltraPorPersona && _persona is null) return CargarAsync();
         if (_cola is not null)
         {
             _cola = LogicaValidacionInbound.Paginar(_cola, new(1, _tamanoPagina, Filtros, _agrupar), _cola.Ahora);

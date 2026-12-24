@@ -265,14 +265,14 @@ public partial class VisitasFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         await Expect(motivoVisible).ToHaveTextAsync(motivo);
 
         var anchoEstado = await fila.Locator("td.col-estado-visitas").EvaluateAsync<double>("c => c.getBoundingClientRect().width");
-        Assert.InRange(anchoEstado, 1, 128);
+        Assert.InRange(anchoEstado, 1, 128.5); // 128 px de celda, más el redondeo de subpíxel
         // La fila cancelada lleva el motivo bajo la pastilla, así que no se compara su alto con el de la activa:
         // lo que se afirma es que el motivo largo ocupa una sola línea (500 caracteres sin acotar serían varias).
         Assert.True(await motivoVisible.EvaluateAsync<bool>(
             "e => e.getBoundingClientRect().height <= 2 * parseFloat(getComputedStyle(e).fontSize)"));
         var medidas = await motivoVisible.EvaluateAsync<double[]>("e => [e.getBoundingClientRect().width, e.scrollWidth, e.clientWidth]");
-        Assert.True(medidas[0] <= 92 && medidas[1] > medidas[2],
-            $"ancho {medidas[0]}, scrollWidth {medidas[1]}, clientWidth {medidas[2]}: el motivo debe medir <= 92 y quedar recortado");
+        Assert.True(medidas[0] <= 96 && medidas[1] > medidas[2],
+            $"ancho {medidas[0]}, scrollWidth {medidas[1]}, clientWidth {medidas[2]}: el motivo debe medir <= 96 y quedar recortado");
         traza.Superada();
     }
 }

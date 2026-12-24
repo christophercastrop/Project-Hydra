@@ -82,7 +82,7 @@
     <value>Documents vençuts</value>
   </data>
   <data name="CarteraCifraUrgentes" xml:space="preserve">
-    <value>Documents urgents</value>
+    <value>Documents per vèncer (urgent)</value>
   </data>
   <data name="CarteraColumnaEmpresa" xml:space="preserve">
     <value>Empresa que gestiones</value>
@@ -91,7 +91,7 @@
     <value>Vençuts</value>
   </data>
   <data name="CarteraColumnaUrgentes" xml:space="preserve">
-    <value>Urgents</value>
+    <value>Per vèncer (urgent)</value>
   </data>
   <data name="CarteraColumnaCumplimiento" xml:space="preserve">
     <value>Compliment documental</value>

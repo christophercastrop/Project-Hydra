@@ -664,7 +664,7 @@
     <value>En tolerància</value>
   </data>
   <data name="Estado360PorVencer" xml:space="preserve">
-    <value>A punt de vèncer</value>
+    <value>Per vèncer</value>
   </data>
   <data name="Estado360SinConfirmar" xml:space="preserve">
     <value>Sense confirmar</value>

@@ -18,8 +18,10 @@
 @using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
 @using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
 @using CaeManager.Web.Recursos
+@using CaeManager.Web.Features.Comunicaciones.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosComunes> Comunes
+@inject IStringLocalizer<TextosSugerenciasIa> TextosSugerencias
 
 @if (TieneAlgo)
 {
@@ -176,16 +178,16 @@
         return
         [
             new CampoRevision(
-                "Centro", centroNombreEditado, s.CentroNombre, s.ConfianzaCentro, centroRequiere,
+                TextosSugerencias["NombreCampoCentro"], centroNombreEditado, s.CentroNombre, s.ConfianzaCentro, centroRequiere,
                 centroRequiere ? EditorCentro() : null),
             new CampoRevision(
-                "Fechas", FormatearFechas(_fechaInicioEditada, _fechaFinEditada), FormatearFechas(s.FechaInicioSugerida, s.FechaFinSugerida),
+                TextosSugerencias["NombreCampoFechas"], FormatearFechas(_fechaInicioEditada, _fechaFinEditada), FormatearFechas(s.FechaInicioSugerida, s.FechaFinSugerida),
                 s.ConfianzaFechas, fechasRequieren, fechasRequieren ? EditorFechas() : null),
         ];
     }
 
     private RenderFragment EditorCentro() => @<div class="accion-editor-centro">
-        <CampoSelect Valor="@_centroEditado" ValorChanged="v => _centroEditado = v">
+        <CampoSelect EtiquetaAccesible="@TextosSugerencias["NombreCampoCentro"]" Valor="@_centroEditado" ValorChanged="v => _centroEditado = v">
             <option value="">Sin determinar — se elige después en el formulario…</option>
             @foreach (var centro in CentrosDisponibles)
             {
@@ -266,15 +268,15 @@
         return
         [
             new CampoRevision(
-                "Trabajador", trabajadorNombreEditado, s.TrabajadorNombre, s.ConfianzaTrabajador, trabajadorRequiere,
+                TextosSugerencias["NombreCampoTrabajador"], trabajadorNombreEditado, s.TrabajadorNombre, s.ConfianzaTrabajador, trabajadorRequiere,
                 trabajadorRequiere ? EditorTrabajador() : null, Obligatorio: true),
             new CampoRevision(
-                "Tipo de documento", tipoDocumentoNombreEditado, s.TipoDocumentoNombre, s.ConfianzaTipoDocumento, tipoDocumentoRequiere,
+                TextosSugerencias["NombreCampoTipoDocumento"], tipoDocumentoNombreEditado, s.TipoDocumentoNombre, s.ConfianzaTipoDocumento, tipoDocumentoRequiere,
                 tipoDocumentoRequiere ? EditorTipoDocumento() : null, Obligatorio: true),
         ];
     }
 
-    private RenderFragment EditorTrabajador() => @<CampoSelect Valor="@_trabajadorEditado" ValorChanged="v => _trabajadorEditado = v">
+    private RenderFragment EditorTrabajador() => @<CampoSelect EtiquetaAccesible="@TextosSugerencias["NombreCampoTrabajador"]" Valor="@_trabajadorEditado" ValorChanged="v => _trabajadorEditado = v">
         <option value="">Selecciona un trabajador…</option>
         @foreach (var trabajador in EtiquetasSelectorTrabajador.Construir(TrabajadoresDisponibles))
         {
@@ -282,7 +284,7 @@
         }
     </CampoSelect>;
 
-    private RenderFragment EditorTipoDocumento() => @<CampoSelect Valor="@_tipoDocumentoEditado" ValorChanged="v => _tipoDocumentoEditado = v">
+    private RenderFragment EditorTipoDocumento() => @<CampoSelect EtiquetaAccesible="@TextosSugerencias["NombreCampoTipoDocumento"]" Valor="@_tipoDocumentoEditado" ValorChanged="v => _tipoDocumentoEditado = v">
         <option value="">Selecciona un tipo de documento…</option>
         @foreach (var tipo in TiposDocumentoDisponibles)
         {
