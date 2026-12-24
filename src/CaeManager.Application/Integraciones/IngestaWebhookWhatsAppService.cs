@@ -18,7 +18,8 @@ namespace CaeManager.Application.Integraciones;
 ///
 /// Enrutamiento híbrido de conversaciones nuevas (decisión 2026-08-04):
 /// 1) teléfono→Cliente vía <see cref="ContactoWhatsApp"/> (catálogo
-///    autoalimentado) → gestor de cartera (Cliente.EjecutivoUsuarioId);
+///    autoalimentado) → Gestor CAE de referencia del Cliente empresarial
+///    (Cliente.EjecutivoUsuarioId);
 /// 2) si no, el modo de la línea: GestorFijo → su comercial dueño;
 ///    PoolInbound → el miembro con menos conversaciones WhatsApp
 ///    abiertas/pendientes asignadas (reparto equitativo por carga);
@@ -28,8 +29,11 @@ namespace CaeManager.Application.Integraciones;
 ///    conversación queda en la cola de triage (ClienteId null).
 /// En 1) y 2) solo se asigna a quien puede atender al Cliente empresarial de
 /// la conversación (<see cref="ResponsableBuzonElegible"/>, la misma regla
-/// que el correo): quien no puede se descarta, se sigue con el siguiente y,
-/// si no queda nadie, la conversación queda sin asignar.
+/// que el correo) o, si no se conoce, ver la cola de triaje: quien no puede
+/// se descarta, se sigue con el siguiente y, si no queda nadie, la
+/// conversación queda sin asignar. Si no se puede comprobar, el evento se
+/// reintenta; solo cuando ya se renuncia a todo salvo al mensaje, la
+/// conversación entra sin asignar y queda anotado.
 ///
 /// Devuelve los avisos de mensaje nuevo para que el hosted service los
 /// publique DESPUÉS de SaveChanges — la ingesta no publica ni conoce a los
@@ -253,7 +257,7 @@ public class IngestaWebhookWhatsAppService(
         var esNueva = conversacion is null;
         if (conversacion is null)
         {
-            var destino = await ResolverAsignacionAsync(conexion, linea, mensaje.Telefono, cancellationToken);
+            var destino = await ResolverAsignacionAsync(evento, conexion, linea, mensaje.Telefono, alcance, cancellationToken);
             conversacion = Conversacion.CrearWhatsApp(
                 mensaje.Telefono, conexion.Id, destino.ClienteId, destino.EjecutivoId);
             conversacionRepositorio.Agregar(conversacion);
@@ -296,29 +300,41 @@ public class IngestaWebhookWhatsAppService(
     private sealed record DestinoAsignacion(Guid? ClienteId, Guid? EjecutivoId);
 
     private async Task<DestinoAsignacion> ResolverAsignacionAsync(
-        ConexionIntegracion conexion, LineaWhatsApp linea, string telefono, CancellationToken cancellationToken)
+        EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, string telefono, Alcance alcance,
+        CancellationToken cancellationToken)
     {
+        // Leg 2: si el contacto es desconocido, el ClienteId de la conexión
+        // (línea dedicada a un cliente, § 12.2) resuelve el cliente y el modo
+        // de la línea decide quién la atiende.
+        var clienteEmpresarial = conexion.ClienteId;
+        Guid? gestorDeReferencia = null;
+
         // Leg 1: el teléfono ya se resolvió alguna vez contra un Cliente →
-        // directo al gestor de cartera (modelo outbound).
+        // directo al Gestor CAE de referencia de ese Cliente empresarial.
         var contacto = await contactoRepositorio.ObtenerPorTelefonoAsync(telefono, cancellationToken);
         if (contacto is not null)
         {
             var cliente = await empresaRepositorio.ObtenerPorIdAsync(contacto.ClienteId, cancellationToken);
             if (cliente is not null)
-            {
-                var ejecutivoId = cliente.EjecutivoUsuarioId is { } gestorId
-                    && await PuedeAtenderAsync(gestorId, linea, cliente.Id, cancellationToken)
-                        ? gestorId
-                        : await ElegirDestinoDeLineaAsync(linea, cliente.Id, cancellationToken);
-                return new DestinoAsignacion(cliente.Id, ejecutivoId);
-            }
+                (clienteEmpresarial, gestorDeReferencia) = (cliente.Id, cliente.EjecutivoUsuarioId);
         }
 
-        // Leg 2: el modo de la línea decide quién la atiende. El ClienteId de
-        // la conexión (línea dedicada a un cliente, § 12.2) resuelve el
-        // cliente aunque el contacto sea desconocido.
-        var deLaConexion = conexion.ClienteId;
-        return new DestinoAsignacion(deLaConexion, await ElegirDestinoDeLineaAsync(linea, deLaConexion, cancellationToken));
+        try
+        {
+            var ejecutivoId = gestorDeReferencia is { } gestorId
+                && await PuedeAtenderAsync(gestorId, linea, clienteEmpresarial, cancellationToken)
+                    ? gestorId
+                    : await ElegirDestinoDeLineaAsync(linea, clienteEmpresarial, cancellationToken);
+            return new DestinoAsignacion(clienteEmpresarial, ejecutivoId);
+        }
+        catch (Exception ex) when (alcance == Alcance.SoloElMensaje && !cancellationToken.IsCancellationRequested)
+        {
+            // Nadie volverá a intentarlo: vale más el mensaje sin asignar, a la vista en la bandeja, que perderlo.
+            logger.LogError(
+                "No se pudo comprobar quién puede atender la conversación nueva de la conexión {ConexionId} (evento {EventoId}): entra sin asignar porque es el último intento. {Diagnostico}",
+                linea.ConexionIntegracionId, evento.Id, DiagnosticoExcepcion.Describir(ex));
+            return new DestinoAsignacion(clienteEmpresarial, null);
+        }
     }
 
     /// <param name="clienteEmpresarial">El de la conversación, que con un contacto conocido no es el de la conexión.</param>
@@ -351,9 +367,9 @@ public class IngestaWebhookWhatsAppService(
     }
 
     /// <summary>
-    /// La regla del correo (<see cref="ResponsableBuzonElegible"/>): una conversación en manos de quien ya no tiene acceso
-    /// quedaría oculta para el resto, y sin asignar sigue visible en la bandeja. Lee las cuentas con el mismo Tenant activo
-    /// con el que esta ingesta acaba de leer la línea.
+    /// La regla del correo (<see cref="ResponsableBuzonElegible"/>) y, sin Cliente empresarial, la de la cola de triaje: una
+    /// conversación en manos de quien no tiene acceso quedaría oculta para el resto, y sin asignar sigue visible en
+    /// la bandeja. Lee las cuentas con el mismo Tenant activo con el que esta ingesta acaba de leer la línea.
     /// </summary>
     private async Task<bool> PuedeAtenderAsync(
         Guid usuarioId, LineaWhatsApp linea, Guid? clienteEmpresarial, CancellationToken cancellationToken)

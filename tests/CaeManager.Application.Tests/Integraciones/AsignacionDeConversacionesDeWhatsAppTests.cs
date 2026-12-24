@@ -6,6 +6,7 @@ using CaeManager.Application.Tests.Comunicaciones;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Operaciones;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -14,7 +15,8 @@ namespace CaeManager.Application.Tests.Integraciones;
 
 /// <summary>
 /// A quién se asigna una conversación nueva de WhatsApp: solo a quien puede atender al Cliente empresarial de esa conversación,
-/// con la regla real de <see cref="ResponsableBuzonElegible"/>, que es la misma del correo. Quien no puede se descarta y se
+/// con la regla real de <see cref="ResponsableBuzonElegible"/>, que es la misma del correo, y si no se conoce, solo a quien ve la
+/// cola de triaje. Quien no puede se descarta y se
 /// sigue con el siguiente; si no queda nadie, la conversación entra sin asignar y el mensaje no se pierde.
 /// </summary>
 public class AsignacionDeConversacionesDeWhatsAppTests
@@ -40,7 +42,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     [InlineData("no alcanzable")]
     [InlineData("desactivada")]
     [InlineData("sin rol de gestión")]
-    public async Task Una_linea_con_gestor_fijo_que_no_puede_atender_deja_la_conversacion_sin_asignar(string caso)
+    public async Task Una_linea_cuyo_Gestor_CAE_fijo_no_puede_atender_deja_la_conversacion_sin_asignar(string caso)
     {
         var fijo = Guid.NewGuid();
         _cuentas.Distintas[fijo] = caso switch { "desactivada" => Desactivada, "sin rol de gestión" => SinRolDeGestion, _ => null };
@@ -82,11 +84,11 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     [Theory]
     [InlineData(ModoAsignacionLinea.GestorFijo)]
     [InlineData(ModoAsignacionLinea.PoolInbound)]
-    public async Task Si_el_Gestor_CAE_del_contacto_conocido_no_puede_atender_decide_la_linea(ModoAsignacionLinea modo)
+    public async Task Si_el_Gestor_CAE_de_referencia_del_Cliente_empresarial_no_puede_atender_decide_la_linea(ModoAsignacionLinea modo)
     {
-        var (gestorDelContacto, deLaLinea) = (Guid.NewGuid(), Guid.NewGuid());
-        _cuentas.Distintas[gestorDelContacto] = Desactivada;
-        var cliente = ContactoDe("Acme SL", "B12345674", gestorDelContacto);
+        var (deReferencia, deLaLinea) = (Guid.NewGuid(), Guid.NewGuid());
+        _cuentas.Distintas[deReferencia] = Desactivada;
+        var cliente = ContactoDe("Acme SL", "B12345674", deReferencia);
 
         var conversacion = await IngerirAsync(Linea(modo, deLaLinea, [deLaLinea]));
 
@@ -129,6 +131,36 @@ public class AsignacionDeConversacionesDeWhatsAppTests
         conversacion.EjecutivoAsignadoId.Should().Be(conCartera ? gestor : null);
     }
 
+    /// <summary>Sin Cliente empresarial la conversación va a la cola de triaje, que solo ve quien alcanza el Tenant entero.</summary>
+    [Theory]
+    [InlineData("sin cartera", false)]
+    [InlineData("un solo Cliente empresarial", false)]
+    [InlineData("el Tenant entero", true)]
+    public async Task Sin_Cliente_empresarial_solo_se_asigna_a_un_Gestor_CAE_que_alcanza_el_Tenant_entero(string cartera, bool seAsigna)
+    {
+        var gestor = Guid.NewGuid();
+        CuentaDeGestorCae(gestor, cartera);
+
+        (await IngerirAsync(Linea(ModoAsignacionLinea.GestorFijo, gestor))).EjecutivoAsignadoId.Should().Be(seAsigna ? gestor : null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_Cliente_empresarial_el_grupo_sigue_hasta_quien_ve_la_cola_de_triaje(bool hayQuienLaVe)
+    {
+        var (sinCartera, conCartera) = (Guid.NewGuid(), Guid.NewGuid());
+        CuentaDeGestorCae(conCartera, hayQuienLaVe ? "el Tenant entero" : "un solo Cliente empresarial");
+        _cuentas.Distintas[sinCartera] = new DestinoCartera(true, "GestorCae", null, false, _tenant);
+        var conexion = Linea(ModoAsignacionLinea.PoolInbound, grupo: [sinCartera, conCartera]);
+        ConCarga(conexion, conCartera, 1);
+
+        var conversacion = await IngerirAsync(conexion);
+
+        conversacion.EjecutivoAsignadoId.Should().Be(hayQuienLaVe ? conCartera : null);
+        conversacion.Mensajes.Should().ContainSingle("el mensaje entra igual");
+    }
+
     /// <summary>Un evento que ya falló guarda cada mensaje por separado, y en el último intento reduce lo que hace con él.</summary>
     [Theory]
     [InlineData(1)]
@@ -164,11 +196,90 @@ public class AsignacionDeConversacionesDeWhatsAppTests
         _conversaciones.Conversaciones.Should().ContainSingle().Which.EjecutivoAsignadoId.Should().Be(gestor);
     }
 
-    private static WhatsAppCloudApiClientFalso ConUnMensaje() => new()
+    /// <summary>
+    /// En el último intento ya nadie volverá a mirar el mensaje: cuando se renuncia a todo salvo a él, entra sin asignar y con
+    /// el Cliente empresarial del contacto, y queda anotado como error.
+    /// </summary>
+    [Fact]
+    public async Task Si_tampoco_en_el_ultimo_intento_se_pueden_leer_las_cuentas_el_mensaje_entra_sin_asignar()
+    {
+        var cliente = ContactoDe("Acme SL", "B12345674", gestorId: Guid.NewGuid());
+        var conexion = Linea(ModoAsignacionLinea.GestorFijo, Guid.NewGuid());
+        var evento = ConFallosPrevios(conexion, EventoWebhook.MaximoIntentos - 1);
+        _cuentas.FalloAlLeer = new InvalidOperationException("Corte de la base de datos.");
+
+        await CrearServicio(ConUnMensaje()).ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.DescartadoDefinitivo);
+        var conversacion = _conversaciones.Conversaciones.Should().ContainSingle().Subject;
+        conversacion.EjecutivoAsignadoId.Should().BeNull();
+        conversacion.ClienteId.Should().Be(cliente.Id);
+        conversacion.Mensajes.Should().ContainSingle();
+        _registro.Errores.Should().ContainSingle(e => e.Contains("sin asignar") && e.Contains(evento.Id.ToString()));
+    }
+
+    /// <summary>Un lote que se quedó a medias: lo ya guardado conserva su asignación y lo que falta se asigna con la misma regla.</summary>
+    [Fact]
+    public async Task Al_retomar_un_lote_a_medias_solo_se_asigna_lo_que_faltaba()
+    {
+        const string otroTelefono = "+34600111333";
+        var (deReferencia, deLaLinea) = (Guid.NewGuid(), Guid.NewGuid());
+        ContactoDe("Acme SL", "B12345674", deReferencia);
+        var evento = ConFallosPrevios(Linea(ModoAsignacionLinea.GestorFijo, deLaLinea), 1);
+        (_cuentas.FalloAlLeer, _cuentas.SoloFallaAlLeer) = (new InvalidOperationException("Corte de la base de datos."), deLaLinea);
+
+        await CrearServicio(ConMensajesDe(Telefono, otroTelefono)).ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        _conversaciones.Conversaciones.Should().ContainSingle().Which.EjecutivoAsignadoId.Should().Be(deReferencia);
+
+        _cuentas.FalloAlLeer = null;
+        _cuentas.Distintas[deReferencia] = Desactivada;
+        await CrearServicio(ConMensajesDe(Telefono, otroTelefono)).ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        _conversaciones.Conversaciones.Select(c => (c.TelefonoContacto, c.EjecutivoAsignadoId, c.Mensajes.Count))
+            .Should().BeEquivalentTo([(Telefono, (Guid?)deReferencia, 1), (otroTelefono, (Guid?)deLaLinea, 1)]);
+    }
+
+    private static WhatsAppCloudApiClientFalso ConUnMensaje() => ConMensajesDe(Telefono);
+
+    private static WhatsAppCloudApiClientFalso ConMensajesDe(params string[] telefonos) => new()
     {
         NotificacionADevolver = new NotificacionWhatsAppDto(
-            PhoneNumberId, [new("wamid.1", Telefono, "Contacto", "text", "Hola", null, null, null, DateTime.UtcNow)], []),
+            PhoneNumberId,
+            telefonos.Select((t, i) => new MensajeEntranteWhatsAppDto(
+                $"wamid.{i + 1}", t, "Contacto", "text", "Hola", null, null, null, DateTime.UtcNow)).ToList(),
+            []),
     };
+
+    private static EventoWebhook ConFallosPrevios(ConexionIntegracion conexion, int fallosPrevios)
+    {
+        var evento = new EventoWebhook(conexion.Id, "{}");
+        for (var i = 0; i < fallosPrevios; i++) evento.RegistrarFallo("Corte de la base de datos.");
+        evento.Intentos.Should().Be(fallosPrevios, "control del instrumento");
+        return evento;
+    }
+
+    /// <summary>
+    /// Un Gestor CAE con esa Asignación de Cartera. La de un solo Cliente empresarial es la de un Operador CAE externo cuya
+    /// operación está acotada a él: una cartera propia del Tenant siempre lo cubre entero.
+    /// </summary>
+    private void CuentaDeGestorCae(Guid gestor, string cartera)
+    {
+        _cuentas.Distintas[gestor] = new DestinoCartera(true, "GestorCae", null, false, _tenant);
+        if (cartera == "el Tenant entero")
+            _operaciones = ResponsableBuzonElegibleDePrueba.CarteraUniversal(_tenant, gestor);
+        if (cartera != "un solo Cliente empresarial")
+            return;
+
+        var (operador, ahora) = (Guid.NewGuid(), DateTime.UtcNow);
+        var acotada = ResponsableBuzonElegibleDePrueba.Vigente(AsignacionOperacion.Externa(
+            _tenant, operador, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()), ahora.AddDays(-30), null, ahora));
+        _operaciones = new([acotada], [ResponsableBuzonElegibleDePrueba.Vigente(AsignacionCartera.Externa(
+            acotada, gestor, "GestorCae", AmbitoAsignacion.Universal, ahora.AddDays(-10), null, ahora))]);
+        _cuentas.Distintas[gestor] = new DestinoCartera(true, "GestorCae", null, true, operador, "GestorCae");
+    }
 
     private IngestaWebhookWhatsAppService CrearServicio(WhatsAppCloudApiClientFalso whatsApp) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _empresas, whatsApp,
@@ -180,9 +291,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     /// <summary>Ingiere un mensaje del teléfono y devuelve la conversación nueva a la que fue.</summary>
     private async Task<Conversacion> IngerirAsync(ConexionIntegracion conexion, int fallosPrevios = 0)
     {
-        var evento = new EventoWebhook(conexion.Id, "{}");
-        for (var i = 0; i < fallosPrevios; i++) evento.RegistrarFallo("Corte de la base de datos.");
-        evento.Intentos.Should().Be(fallosPrevios, "control del instrumento");
+        var evento = ConFallosPrevios(conexion, fallosPrevios);
 
         await CrearServicio(ConUnMensaje()).ProcesarAsync(evento, CancellationToken.None);
 
@@ -219,6 +328,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     private sealed class Registro : ILogger<IngestaWebhookWhatsAppService>
     {
         public List<string> Avisos { get; } = [];
+        public List<string> Errores { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -227,6 +337,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (logLevel == LogLevel.Warning) Avisos.Add(formatter(state, exception));
+            if (logLevel == LogLevel.Error) Errores.Add(formatter(state, exception));
         }
     }
 }
