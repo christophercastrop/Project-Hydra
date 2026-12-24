@@ -187,11 +187,12 @@ public class AplicarMacroCommandTests
     }
 
     [Theory]
-    [InlineData("B10380186", true, "B10380186|22/10/2026")]
-    [InlineData(null, true, "{{CIF de la Empresa}}|22/10/2026")]
-    [InlineData("B10380186", false, "{{CIF de la Empresa}}|22/10/2026")]
-    public async Task Rellena_el_CIF_y_el_fin_de_la_visita_y_deja_por_rellenar_lo_que_no_consta_o_no_es_visible(
-        string? cif, bool empresaVisible, string esperado)
+    [InlineData("B10380186", true, true, "B10380186|20/10/2026|22/10/2026")]
+    [InlineData(null, true, true, "{{CIF de la Empresa}}|20/10/2026|22/10/2026")]
+    [InlineData("B10380186", false, true, "{{CIF de la Empresa}}|20/10/2026|22/10/2026")]
+    [InlineData("B10380186", true, false, "B10380186|{{fecha de la visita}}|{{fin de la visita}}")]
+    public async Task Rellena_el_CIF_y_el_fin_de_la_visita_y_deja_por_rellenar_lo_que_no_consta_o_no_es_de_la_cartera(
+        string? cif, bool empresaEnCartera, bool centroEnCartera, string esperado)
     {
         var empresa = new Empresa("Empresa Norte", cif);
         var destinataria = new Empresa("Empresa Sur");
@@ -199,7 +200,7 @@ public class AplicarMacroCommandTests
         var centro = new CaeManager.Domain.Centros.Centro(destinataria.Id, empresa.Id, "Centro de trabajo");
         _centros.ListaCentros.Add(centro);
         var conversacion = new Conversacion("Visita", clienteId: destinataria.Id);
-        var macro = new MacroRespuesta("Primera petición", "{{CIF de la Empresa}}|{{fin de la visita}}");
+        var macro = new MacroRespuesta("Primera petición", "{{CIF de la Empresa}}|{{fecha de la visita}}|{{fin de la visita}}");
         _comunicaciones.ListaConversaciones.Add(conversacion);
         _comunicaciones.ListaMacrosRespuesta.Add(macro);
         _comunicaciones.ListaParticipantesConversacion.Add(
@@ -207,10 +208,12 @@ public class AplicarMacroCommandTests
         var visita = new Visita(centro.Id, new(2026, 10, 20), new(2026, 10, 22), null);
         _visitas.Lista.Add(visita);
         _comunicaciones.ListaEventosConversacion.Add(new(conversacion.Id, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
-        List<Guid> empresasVisibles = empresaVisible ? [empresa.Id] : [];
+        // La Empresa sigue siendo visible en lectura: lo que decide es la cartera de gestión.
+        List<Guid> empresasEnCartera = empresaEnCartera ? [empresa.Id] : [];
+        List<Guid> centrosEnCartera = centroEnCartera ? [centro.Id] : [];
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [destinataria.Id],
-            trabajadorIdsVisibles: [], centroIdsVisibles: [centro.Id], empresaIdsVisibles: empresasVisibles,
-            empresaIdsParaGestion: empresasVisibles, centroIdsParaGestion: [centro.Id]);
+            trabajadorIdsVisibles: [], centroIdsVisibles: centrosEnCartera, empresaIdsVisibles: [empresa.Id],
+            empresaIdsParaGestion: empresasEnCartera, centroIdsParaGestion: centrosEnCartera);
 
         var resultado = await Handler(alcance).Handle(new(conversacion.Id, macro.Id), CancellationToken.None);
 
