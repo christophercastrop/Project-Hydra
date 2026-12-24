@@ -25,8 +25,8 @@ public sealed class NombreNoCabeEnElCarneException : InvalidOperationException;
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8).
 /// Si los nombres de los Centros de un QR no caben en una tarjeta, una página por Centro con ese mismo QR, que los firma todos.
 /// Arriba, las dos caras de la tarjeta a tamaño real para recortar (<see cref="TarjetaCarne"/>, modelo «Todo delante»). Debajo,
-/// los mismos datos sin recortar ningún nombre: la Empresa, el puesto, el fin de acceso de cada Centro cuando tiene fecha, la
-/// fecha de los datos, el último día firmado del QR (junto a cada Centro si difiere), que la portería comprueba los documentos en
+/// los mismos datos sin recortar ningún nombre: la Empresa, el puesto, los Centros, la fecha de los datos, el último
+/// día firmado del QR (junto a cada Centro si difiere; nunca el fin del contrato, que puede ser posterior), que la portería comprueba los documentos en
 /// cada entrada y el aviso de que descargarlo no registra la entrada. El QR sale una sola vez por página. Se genera en el propio
 /// proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el token no sale de TALVEG más
 /// que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.

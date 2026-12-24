@@ -263,7 +263,7 @@ public sealed class CarnesTenantTecTests : BunitContext
             .And.Contain("23/11/2026 · 09:30", "las 08:30 UTC son las 09:30 en la Península en noviembre")
             .And.Contain("Si lo descargas hoy, vale hasta el 24/11/2026");
         cut.Markup.Should().Contain("Portería comprueba los documentos en cada entrada. Si los datos cambian, descarga el carné de nuevo.")
-            .And.NotContain("día anterior", "el atajo de la descarga anticipada vive en la consulta, no en la pantalla");
+            .And.NotContain("día anterior", "la vigencia ya no es de un día para otro");
     }
 
     [Fact]
@@ -749,6 +749,44 @@ public sealed class CarnesTenantTecTests : BunitContext
 
             cut.WaitForElement("[role=alert]").TextContent.Should().StartWith(aviso);
             modulo.Invocations.Where(i => i.Identifier == "descargarPdf").Should().BeEmpty();
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Lleva siempre tu documento de identidad.", "Si lo pierdes, avisa a tu empresa.")]
+    [InlineData("ca-ES", "Porta sempre el teu document d'identitat.", "Si el perds, avisa la teva empresa.")]
+    public void Los_textos_reales_de_cada_idioma_caben_en_la_tarjeta_con_tres_Centros_y_la_Empresa_detras(string cultura, string documento, string pie)
+    {
+        var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            var carne = CarneFirmado(3) with { EmpresaNombre = EmpresaMaxima };
+            Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
+            using var pdf = new MemoryStream();
+            var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+            modulo.SetupVoid("descargarPdf", invocacion =>
+            {
+                ((DotNetStreamReference)invocacion.Arguments[1]!).Stream.CopyTo(pdf);
+                return true;
+            }).SetVoidResult();
+
+            var cut = Render<Credenciales>();
+            cut.WaitForElement("tbody tr button").Click();
+
+            cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
+            cut.FindAll("[role=alert]").Should().BeEmpty();
+            using var abierto = PdfPigDocument.Open(pdf.ToArray());
+            var pagina = abierto.GetPages().Should().ContainSingle().Subject;
+            ComprobarQueTodoQuedaDentro(pagina);
+            foreach (var cara in Caras(pagina))
+                ComprobarQueNadaSolapa(LetrasDe(pagina, cara), cara);
+            TextoDe(LetrasDe(pagina, Caras(pagina)[1])).Should().Contain(SinEspacios(documento)).And.Contain(SinEspacios(pie));
         }
         finally
         {
