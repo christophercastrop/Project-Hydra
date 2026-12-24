@@ -65,7 +65,7 @@ public record VigenciaCentroDto(Guid CentroId, string Nombre, string ClienteNomb
 /// <param name="VigenciaMesesDelTipo">La vigencia propia del tipo; cuando ningún Centro lo exige es la única que hay.</param>
 /// <param name="ExigidoPor">Los Centros que lo exigen a algún Trabajador de la Empresa y la periodicidad que impone cada uno.</param>
 /// <param name="FijaVigenciaDesdeLaEmision">
-/// El tipo vence solo (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): ningún documento suyo dura más que
+/// El tipo vence solo (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): un documento que se guarde ahora no dura más que
 /// <paramref name="VigenciaMesesDelTipo"/>. Si no, esos meses son orientativos y una fecha escrita a mano puede durar más.
 /// </param>
 public record VigenciaColumnaDto(

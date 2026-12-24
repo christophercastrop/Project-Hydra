@@ -745,8 +745,8 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
     private CaeManager.Web.Features.Documentos.Components.CorreccionIncidenciaDocumental _correccion = default!;
 
     /// <summary>
-    /// Las causas de Empresa son de la Empresa del Centro salvo las que nombran otra
-    /// (<see cref="IncidenciaCentroDto.OtraEmpresaId"/>). Las de Trabajador llevan su <c>TrabajadorId</c>.
+    /// Una causa de Empresa se atribuye a la Empresa del Centro salvo que nombre otra
+    /// (<see cref="IncidenciaCentroDto.OtraEmpresaId"/>, que hoy solo llevan los vencidos). Las de Trabajador llevan su <c>TrabajadorId</c>.
     /// Devuelve la Empresa solo cuando la incidencia es de una Empresa.
     /// </summary>
     private static Guid? EmpresaDeIncidencia(CentroListaDto centro, IncidenciaCentroDto incidencia) =>

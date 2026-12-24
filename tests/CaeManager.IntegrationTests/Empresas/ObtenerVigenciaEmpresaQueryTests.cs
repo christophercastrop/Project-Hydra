@@ -59,7 +59,7 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         contexto.DelegacionesEmpresa.Add(delegacion);
 
         var aptitud = new TipoDocumento("Reconocimiento médico", 12, true, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
-        var carretilla = new TipoDocumento("Carretilla elevadora", 60, true, 2, AmbitoAplicacion.Trabajador);
+        var carretilla = new TipoDocumento("Carretilla elevadora", 60, false, 2, AmbitoAplicacion.Trabajador);
         contexto.TiposDocumento.AddRange(aptitud, carretilla);
         await contexto.SaveChangesAsync();
         if (periodicidadAptitudDelCentro is { } meses)
@@ -110,6 +110,7 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
             ("Carretilla elevadora", GrupoColumnaVigencia.Opcional, null));
         matriz.Columnas[0].ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, null));
         matriz.Columnas[1].ExigidoPor.Should().BeEmpty("ningún Centro lo exige: es opcional");
+        matriz.Columnas.Select(c => c.FijaVigenciaDesdeLaEmision).Should().Equal([true, false], "solo el reconocimiento vence solo");
 
         matriz.Filas.Select(f => f.Nombre).Should().Equal("Nora Vidal", "Pablo Zubiri");
         var nora = matriz.Filas[0];
