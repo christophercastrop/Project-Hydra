@@ -219,7 +219,8 @@
                                 <tbody>
                                 @foreach (var fila in AptosVisibles)
                                 {
-                                    <tr @key="fila.TrabajadorId" data-trabajador="@fila.TrabajadorId">
+                                    var localizado = fila.TrabajadorId == _trabajadorLocalizado;
+                                    <tr @key="fila.TrabajadorId" data-trabajador="@fila.TrabajadorId" class="@(localizado ? "cin-localizado" : null)" aria-current="@(localizado ? "true" : null)">
                                         <td><span class="nombre-fila-entidad">@fila.Nombre</span><div class="inbound-secundario">@fila.DniParcial</div></td>
                                         <td>
                                             @fila.EmpresaContratista

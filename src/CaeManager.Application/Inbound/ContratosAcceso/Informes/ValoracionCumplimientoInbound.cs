@@ -144,7 +144,7 @@ internal static class ValoracionCumplimientoInbound
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
         ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null,
         Guid? soloContrato = null, HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null,
-        bool incluirAsignadosSinEvidencia = false)
+        bool incluirAsignadosSinEvidencia = false, IReadOnlyCollection<Guid>? soloTrabajadores = null)
     {
         if (centroIds.Count == 0)
             return [];
@@ -166,8 +166,11 @@ internal static class ValoracionCumplimientoInbound
             return [];
 
         var contratoIds = contratos.Select(c => c.Id).ToList();
+        // Con filtro, solo las evidencias de esos Trabajadores y las de la Empresa contratista, como el filtro por Trabajador del
+        // evaluador de aptitud: las de otros Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var delLote = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
+            .Where(e => soloTrabajadores == null || e.TrabajadorOrigenId == null || soloTrabajadores.Contains(e.TrabajadorOrigenId.Value))
             .ToListAsync(cancellationToken);
         if (registroVinculos is not null)
         {

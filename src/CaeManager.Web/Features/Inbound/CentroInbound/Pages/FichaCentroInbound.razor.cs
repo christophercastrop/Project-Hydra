@@ -28,6 +28,12 @@ public partial class FichaCentroInbound
 
     [Parameter] public Guid CentroId { get; set; }
 
+    /// <summary>
+    /// Trabajador que hay que localizar en «Aptos hoy» (?trabajador=, desde el buscador global). No concede nada: si no está entre
+    /// las filas que devuelve la lectura del Centro, la pantalla es la de siempre y no lo menciona.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "trabajador")] public string? TrabajadorBuscado { get; set; }
+
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IAptosHoyDelCentro AptosHoy { get; set; } = default!;
@@ -55,6 +61,7 @@ public partial class FichaCentroInbound
     private bool _noEncontrado;
     private bool _errorCarga;
     private Guid _idCargado;
+    private Guid? _trabajadorLocalizado;
     private bool _hayCarga;
 
     private string _busquedaAptos = string.Empty;
@@ -66,7 +73,19 @@ public partial class FichaCentroInbound
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_hayCarga && _idCargado == CentroId)
+        Guid? trabajador = Guid.TryParse(TrabajadorBuscado, out var id) ? id : null;
+        var otroTrabajador = trabajador is not null && trabajador != _trabajadorLocalizado;
+        _trabajadorLocalizado = trabajador;
+        if (otroTrabajador)
+        {
+            // Que ni la pestaña ni un filtro anterior lo escondan.
+            _pestanaActiva = PestanaAptos;
+            _busquedaAptos = _empresaAptos = string.Empty;
+            _estadoAptos = null;
+        }
+
+        // Con otro Trabajador se vuelve a leer también el mismo Centro: la lectura es la que comprueba el acceso.
+        if (_hayCarga && _idCargado == CentroId && !otroTrabajador)
             return;
         _hayCarga = true;
         _idCargado = CentroId;
@@ -276,11 +295,12 @@ public partial class FichaCentroInbound
             || a.DniParcial.Contains(_busquedaAptos.Trim(), StringComparison.CurrentCultureIgnoreCase))
         .Where(a => _empresaAptos.Length == 0 || a.EmpresasParaFiltrar.Contains(_empresaAptos));
 
-    // Primero lo que no deja entrar, después lo que vence y al final los aptos (maqueta).
+    // Primero el Trabajador que se buscó y después lo que no deja entrar, lo que vence y al final los aptos (maqueta).
     private IReadOnlyList<TrabajadorAptoHoy> AptosVisibles =>
         SinEstado
             .Where(a => string.IsNullOrEmpty(_estadoAptos) || SeleccionEstados.Separar(_estadoAptos).Contains(a.Estado.ToString()))
-            .OrderByDescending(a => a.Estado)
+            .OrderByDescending(a => a.TrabajadorId == _trabajadorLocalizado)
+            .ThenByDescending(a => a.Estado)
             .ThenBy(a => a.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(a => a.Nombre, StringComparer.CurrentCultureIgnoreCase)
             .ToList();

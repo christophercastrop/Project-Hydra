@@ -96,4 +96,16 @@
   <data name="IrAVega" xml:space="preserve">
     <value>Vés a Vega</value>
   </data>
+  <data name="GrupoTrabajadoresContratistas" xml:space="preserve">
+    <value>Treballadors d'Empreses contractistes</value>
+  </data>
+  <data name="PuedeEntrarHoy" xml:space="preserve">
+    <value>Pot entrar avui</value>
+  </data>
+  <data name="NoPuedeEntrarHoy" xml:space="preserve">
+    <value>No pot entrar avui</value>
+  </data>
+  <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
+    <value>Hi ha més coincidències. Escriu el nom complet o cerca'l a la fitxa del seu Centre.</value>
+  </data>
 </root>

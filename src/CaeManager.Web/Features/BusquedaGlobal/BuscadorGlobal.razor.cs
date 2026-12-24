@@ -303,7 +303,7 @@ public partial class BuscadorGlobal
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear empresa «{termino}»", null, $"/empresas?accion=crear&nombre={terminoCodificado}")));
                 if (_resultado.Centros.Count == 0 && _admiteDestino?.Invoke("/centros") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear centro «{termino}»", null, $"/centros?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Trabajadores.Count == 0 && _admiteDestino?.Invoke("/trabajadores") == true)
+                if (_resultado.Trabajadores.Count == 0 && _conAcceso.Trabajadores.Count == 0 && _admiteDestino?.Invoke("/trabajadores") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear trabajador «{termino}»", null, $"/trabajadores?accion=crear&nombre={terminoCodificado}")));
             }
 
@@ -479,7 +479,7 @@ public partial class BuscadorGlobal
     private sealed record ItemPaleta(ItemBusquedaDto Item, string? TipoHistorial, string Icono, string Subtitulo, string PistaEnter);
 
     /// <summary>Una sección del palette, con el título en versalitas del mockup.</summary>
-    private sealed record GrupoPaleta(string Titulo, IReadOnlyList<ItemPaleta> Items, string? UrlVerMas = null);
+    private sealed record GrupoPaleta(string Titulo, IReadOnlyList<ItemPaleta> Items, string? UrlVerMas = null, string? Aviso = null);
 
     /// <summary>
     /// Etiqueta de tipo de cada categoría de entidad, en terminología
@@ -596,6 +596,8 @@ public partial class BuscadorGlobal
                 grupos.Add(new GrupoPaleta("Entidades", entidades, UrlVerMas(_resultado, _termino.Trim())));
             }
 
+            AnadirTrabajadoresConAcceso(grupos);
+
             var destinos = IrA;
             if (destinos.Count > 0)
             {
@@ -609,6 +611,25 @@ public partial class BuscadorGlobal
 
             return grupos;
         }
+    }
+
+    /// <summary>
+    /// Trabajadores de Empresas contratistas, una fila por Trabajador y Centro. Sin tipo de historial: un reciente guarda el
+    /// título tal cual y se enseñaría sin volver a comprobar el acceso. La dirección solo lleva identificadores. No hay un
+    /// listado de todos los Centros al que mandar un «Ver más», así que el resto se anuncia con un aviso.
+    /// </summary>
+    private void AnadirTrabajadoresConAcceso(List<GrupoPaleta> grupos)
+    {
+        if (_resultado is null || _conAcceso.Trabajadores.Count == 0) return;
+
+        grupos.Add(new GrupoPaleta(Texto("GrupoTrabajadoresContratistas"),
+            [.. _conAcceso.Trabajadores.Select(t => new ItemPaleta(
+                new ItemBusquedaDto(t.TrabajadorId, t.Nombre, null,
+                    $"/{AdmisionDeDestinos.RutaCentrosDeValidacion}/{t.CentroId}?trabajador={t.TrabajadorId}"),
+                null, "trabajadores",
+                $"{t.EmpresaContratista} · {t.Centro} · {Texto(t.PuedeEntrarHoy ? "PuedeEntrarHoy" : "NoPuedeEntrarHoy")}",
+                "abrir ficha"))],
+            Aviso: _conAcceso.HayMas ? Texto("HayMasTrabajadoresContratistas") : null));
     }
 
     /// <summary>
@@ -694,7 +715,11 @@ public partial class BuscadorGlobal
             return grupos;
         }
 
-        if (_resultado.Trabajadores.Count == 0) return grupos;
+        if (_resultado.Trabajadores.Count == 0)
+        {
+            AnadirTrabajadoresConAcceso(grupos);
+            return grupos;
+        }
 
         // «Coincide con el documento buscado · {empresa} · {estado}», como en la maqueta; sin estado (no calculado), sin él.
         grupos.Add(new GrupoPaleta("Trabajador", [.. _resultado.Trabajadores.Select(t => new ItemPaleta(
@@ -703,6 +728,7 @@ public partial class BuscadorGlobal
                 ? $"{ComponerSubtitulo(Texto("CoincideDocumento"), t.Subtitulo)} · {TextoEstadoTrabajador(estado)}"
                 : ComponerSubtitulo(Texto("CoincideDocumento"), t.Subtitulo),
             Texto("AbrirTrabajador360")))]));
+        AnadirTrabajadoresConAcceso(grupos);
 
         // Las acciones son sobre la primera coincidencia, como en la maqueta.
         var primero = _resultado.Trabajadores[0];
@@ -1144,6 +1170,7 @@ public partial class BuscadorGlobal
         ++_generacionApertura;
         _indiceSeleccionado = -1;
         _resultado = null;
+        _conAcceso = TrabajadoresConAccesoEncontrados.Ninguno;
         _errorBusqueda = null;
         _buscando = false;
 
@@ -1301,6 +1328,9 @@ public partial class BuscadorGlobal
             var resultado = await busqueda;
             if (generacion == _generacionBusqueda)
                 await CargarVencenEstaSemanaAsync(termino, token);
+            var conAcceso = generacion == _generacionBusqueda
+                ? await BuscarConAccesoAsync(termino, token)
+                : TrabajadoresConAccesoEncontrados.Ninguno;
 
             // Comprobación después del await, y deliberadamente NO basada en
             // el token: cancelar es una petición, no una garantía — un
@@ -1309,6 +1339,11 @@ public partial class BuscadorGlobal
             // pintaría encima de la vigente.
             if (generacion != _generacionBusqueda) return;
 
+            // Sin esa parte se enseña lo demás; si no hay nada más, «Sin resultados» sería falso.
+            if (conAcceso is null && !resultado.TieneResultados)
+                throw new InvalidOperationException("No se pudo buscar entre los Trabajadores de Empresas contratistas.");
+
+            _conAcceso = conAcceso ?? TrabajadoresConAccesoEncontrados.Ninguno;
             _resultado = resultado;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -1344,6 +1379,34 @@ public partial class BuscadorGlobal
                 _buscando = false;
                 StateHasChanged();
             }
+        }
+    }
+
+    /// <summary>Trabajadores de Empresas contratistas de la última búsqueda; solo cuenta mientras haya <c>_resultado</c>.</summary>
+    private TrabajadoresConAccesoEncontrados _conAcceso = TrabajadoresConAccesoEncontrados.Ninguno;
+
+    /// <summary>
+    /// Trabajadores de Empresas contratistas, detrás de la búsqueda principal (el DbContext es del circuito) y con el mismo
+    /// tope. Solo se piden si esta sesión puede abrir la ficha a la que llevan. Null si no se pudieron leer.
+    /// </summary>
+    private async Task<TrabajadoresConAccesoEncontrados?> BuscarConAccesoAsync(string termino, CancellationToken token)
+    {
+        if (_admiteDestino?.Invoke($"{AdmisionDeDestinos.RutaCentrosDeValidacion}/{Guid.Empty}") != true
+            || Servicios.GetService<IBuscadorTrabajadoresConAcceso>() is not { } buscador)
+            return TrabajadoresConAccesoEncontrados.Ninguno;
+        // El recuento anterior venció su tope y sigue sobre el mismo DbContext: no se arranca encima.
+        if (_consultaAbandonada is { IsCompleted: false }) return null;
+
+        try
+        {
+            using var propio = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var consulta = buscador.BuscarAsync(termino, propio.Token);
+            await EsperarConTopeAsync(consulta, token, propio);
+            return await consulta;
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            return null;
         }
     }
 

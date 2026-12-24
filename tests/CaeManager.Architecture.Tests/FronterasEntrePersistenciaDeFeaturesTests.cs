@@ -1065,6 +1065,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.BuscarTrabajadoresConAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.BuscarTrabajadoresConAccesoQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararExpedienteInspeccionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "IEmpresasQueryContext"),

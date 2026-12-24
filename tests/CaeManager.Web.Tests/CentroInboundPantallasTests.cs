@@ -298,6 +298,42 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task El_Trabajador_buscado_sale_primero_y_señalado_en_Aptos_hoy_y_uno_que_no_esta_no_deja_pista()
+    {
+        var buscado = Apto("Zoe Buscada", EstadoAptitudHoy.Apto);
+        Preparar(aptos: [Apto("Ana Bloqueada", EstadoAptitudHoy.NoApto, "Seguro"), buscado], contratos: Contrato());
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        navegacion.NavigateTo($"/inbound/centros/{CentroId}?trabajador={Guid.NewGuid()}");
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        cut.FindAll("tr[data-trabajador]").Select(f => f.TextContent.Contains("Ana Bloqueada")).Should().Equal(true, false);
+        cut.FindAll("[aria-current=true]").Should().BeEmpty();
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/centros/{CentroId}?trabajador={buscado.TrabajadorId}"));
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            var filas = cut.FindAll("tr[data-trabajador]");
+            filas.Should().HaveCount(2, "vuelve a «Aptos hoy» aunque estuviera en otra pestaña");
+            filas[0].GetAttribute("data-trabajador").Should().Be(buscado.TrabajadorId.ToString());
+            filas[0].GetAttribute("aria-current").Should().Be("true");
+            filas[1].HasAttribute("aria-current").Should().BeFalse();
+        }, Plazo);
+    }
+
+    [Fact]
+    public async Task Un_identificador_de_Trabajador_mal_formado_en_la_direccion_no_rompe_la_ficha()
+    {
+        Preparar(aptos: [Apto("Ana Apta", EstadoAptitudHoy.Apto)], contratos: Contrato());
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
+            .NavigateTo($"/inbound/centros/{CentroId}?trabajador=no-es-un-id");
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.FindAll("tr[data-trabajador]").Should().ContainSingle().Which.HasAttribute("aria-current").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task La_pestaña_Empresas_contratistas_lista_los_contratos_del_Centro_y_enlaza_a_su_detalle()
     {
         Preparar(contratos: Contrato());

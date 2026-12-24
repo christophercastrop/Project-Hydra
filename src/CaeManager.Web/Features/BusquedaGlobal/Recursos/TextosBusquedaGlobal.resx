@@ -96,4 +96,16 @@
   <data name="IrAVega" xml:space="preserve">
     <value>Ir a Vega</value>
   </data>
+  <data name="GrupoTrabajadoresContratistas" xml:space="preserve">
+    <value>Trabajadores de Empresas contratistas</value>
+  </data>
+  <data name="PuedeEntrarHoy" xml:space="preserve">
+    <value>Puede entrar hoy</value>
+  </data>
+  <data name="NoPuedeEntrarHoy" xml:space="preserve">
+    <value>No puede entrar hoy</value>
+  </data>
+  <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
+    <value>Hay más coincidencias. Escribe el nombre completo o búscalo en la ficha de su Centro.</value>
+  </data>
 </root>

@@ -97,6 +97,10 @@
                                     <a class="buscador-ver-mas" href="@urlVerMas"
                                        @onclick="() => NavegarFueraDeLista(urlVerMas)" @onclick:preventDefault="true">@Texto("VerMas")</a>
                                 }
+                                @if (grupo.Aviso is { } avisoDeGrupo)
+                                {
+                                    <p class="buscador-aviso-grupo">@avisoDeGrupo</p>
+                                }
                             </div>
                         }
                     </div>

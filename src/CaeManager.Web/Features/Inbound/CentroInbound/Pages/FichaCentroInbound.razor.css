@@ -6,3 +6,4 @@
 ::deep .cin-de { font: 500 13px/18px var(--font-family); color: var(--color-text-muted); }
 ::deep .cin-ambar { color: var(--color-warning-700); }
 ::deep .cin-rojo { color: var(--color-danger-700); }
+::deep .cin-localizado td { background-color: var(--color-primary-50); }

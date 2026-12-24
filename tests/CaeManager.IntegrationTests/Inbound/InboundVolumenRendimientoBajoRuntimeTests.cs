@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
@@ -387,6 +388,82 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         autorizadosEnLote.Should().Be(autorizaciones);
         lecturasLote.Should().BePositive().And.BeLessThan(consultas.Count);
         Publicar($"Autorizaciones de hoy en {PerfilVolumenInbound.Centros} Centros, {lecturasLote} consultas en lote y {consultas.Count} individuales.");
+    }
+
+    [Fact]
+    public async Task La_busqueda_de_Trabajadores_dice_lo_mismo_que_Aptos_hoy_en_un_numero_acotado_de_consultas_y_sin_traza()
+    {
+        var consultas = new List<string>();
+        await using var contexto = ContextoTce(consultas);
+        var puerta = new AutorizacionInboundQuePermite();
+        var centro = await contexto.Centros.AsNoTracking()
+            .Where(c => c.CodigoCentro == PerfilVolumenInbound.CodigoDelCentro(PerfilVolumenInbound.CentroMayor))
+            .Select(c => c.Id).SingleAsync();
+        var cartera = new AlcanceDatosServiceFalso(centroIds: [centro]);
+        var enLaFicha = await new ObtenerAptosHoyDelCentroQueryHandler(contexto, contexto, contexto, contexto, cartera, puerta)
+            .Handle(new(centro), default);
+        var elegido = enLaFicha[0];
+        var trazas = await TrazasDeLecturaEnLosTecAsync();
+
+        // Por su documento completo, con la cartera de un solo Centro: exactamente ese Trabajador, con lo que dice la ficha.
+        var porDocumento = await BuscarAsync(contexto, elegido.DocumentoIdentidad!, cartera, fixture.Siembra.TenantTceId);
+        var fila = porDocumento.Trabajadores.Should().ContainSingle().Subject;
+        (fila.TrabajadorId, fila.CentroId, fila.Nombre).Should().Be((elegido.TrabajadorId, centro, elegido.Nombre));
+        fila.PuedeEntrarHoy.Should().Be(elegido.Estado != EstadoAptitudInbound.NoApto);
+        porDocumento.HayMas.Should().BeFalse();
+        (await BuscarAsync(contexto, elegido.DocumentoIdentidad![^5..], cartera, fixture.Siembra.TenantTceId)).Trabajadores.Should().BeEmpty();
+
+        // Por parte del nombre y con todos los Centros: cinco filas, y cada una coincide con la ficha de su Centro.
+        consultas.Clear();
+        var reloj = Stopwatch.StartNew();
+        var porNombre = await BuscarAsync(contexto, "ar", new AlcanceDatosServiceFalso(), fixture.Siembra.TenantTceId);
+        reloj.Stop();
+        var lecturas = consultas.Count;
+        porNombre.Trabajadores.Should().HaveCount(BuscarTrabajadoresConAccesoQueryHandler.Limite);
+        porNombre.HayMas.Should().BeTrue();
+        foreach (var encontrada in porNombre.Trabajadores)
+        {
+            var enSuCentro = (await new ObtenerAptosHoyDelCentroQueryHandler(contexto, contexto, contexto, contexto,
+                    new AlcanceDatosServiceFalso(), puerta).Handle(new(encontrada.CentroId), default))
+                .Single(a => a.TrabajadorId == encontrada.TrabajadorId);
+            encontrada.Nombre.Should().Be(enSuCentro.Nombre).And.ContainEquivalentOf("ar");
+            encontrada.PuedeEntrarHoy.Should().Be(enSuCentro.Estado != EstadoAptitudInbound.NoApto);
+        }
+
+        lecturas.Should().BePositive().And.BeLessThan(60, "no crece con los Centros ni con los Trabajadores del Tenant");
+        Publicar($"MEDIDA búsqueda de Trabajadores por nombre en {PerfilVolumenInbound.Centros} Centros: {lecturas} consultas EF, {reloj.ElapsedMilliseconds} ms sin calentar.");
+
+        // Sin cartera, y desde el Tenant de la Empresa contratista aunque el código creyera estar en el del Cliente empresarial: nada.
+        (await BuscarAsync(contexto, elegido.Nombre, new AlcanceDatosServiceFalso(centroIds: []), fixture.Siembra.TenantTceId))
+            .Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+        foreach (var tenantDelCodigo in new[] { fixture.Siembra.TenantTceId, fixture.Siembra.TenantsTecIds[0] })
+            (await EnTenantAsync(fixture.Siembra.TenantsTecIds[0],
+                    db => BuscarAsync(db, elegido.Nombre, new AlcanceDatosServiceFalso(), tenantDelCodigo)))
+                .Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+
+        (await TrazasDeLecturaEnLosTecAsync()).Should().Be(trazas, "como «Aptos hoy», lee la copia del Cliente empresarial");
+    }
+
+    private static async Task<TrabajadoresConAccesoDto> BuscarAsync(
+        CaeManagerDbContext db, string termino, AlcanceDatosServiceFalso cartera, Guid tenantId)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var puerta = new AutorizacionInboundQuePermite();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IRequestHandler<ObtenerDatosDeFilasContratoAccesoQuery, IReadOnlyList<DatosFilaContratoAccesoDto>>>(
+                new ObtenerDatosDeFilasContratoAccesoQueryHandler(db, db, db, cartera, puerta, tenant,
+                    new CurrentUserServiceFalso(Guid.NewGuid(), Roles.GestorCae, tenantOrigenId: tenantId)))
+            .BuildServiceProvider();
+        return await new BuscarTrabajadoresConAccesoQueryHandler(db, db, db, db, cartera, puerta, tenant, new InvalidadorAlcanceInerte(),
+            new Mediator(servicios)).Handle(new(termino), default);
+    }
+
+    private async Task<int> TrazasDeLecturaEnLosTecAsync()
+    {
+        var total = 0;
+        foreach (var tec in fixture.Siembra.TenantsTecIds)
+            total += await EnTenantAsync(tec, db => db.AccesosLecturaInbound.CountAsync());
+        return total;
     }
 
     [Fact]

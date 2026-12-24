@@ -161,6 +161,14 @@
     color: var(--color-primary-600);
 }
 
+/* Aviso al pie de un grupo que se quedó corto y no tiene listado al que ir. */
+.buscador-aviso-grupo {
+    margin: 0;
+    padding: 6px var(--space-5) var(--space-2) 58px;
+    font: var(--font-label);
+    color: var(--color-text-muted);
+}
+
 /* Bloque «Sin resultados» de la maqueta. */
 .buscador-vacio {
     display: flex;

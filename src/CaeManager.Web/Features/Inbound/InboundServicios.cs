@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.BusquedaGlobal;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.Configuracion.Gobierno;
@@ -38,6 +39,7 @@ public static class InboundServicios
         servicios.AddScoped<IContadorAsignacionesPendientesMenu, ContadorAsignacionesPendientesConBackend>();
         servicios.AddScoped<RefrescoContadoresMenu>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
+        servicios.AddScoped<IBuscadorTrabajadoresConAcceso, BuscadorTrabajadoresConAccesoConBackend>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroConBackend>();
         servicios.AddScoped<ResolutorContratosAcceso>();
         servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitos>();
