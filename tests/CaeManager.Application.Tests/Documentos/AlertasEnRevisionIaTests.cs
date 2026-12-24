@@ -202,6 +202,52 @@ public class AlertasEnRevisionIaTests
         documento.FechaVencimiento.Should().Be(Fecha(esperado));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_emision_leida_futura_se_rechaza_con_su_mensaje_sin_tocar_nada(bool enLote)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy().AddDays(1));
+
+        var resultado = await escenario.Individual().Handle(
+            new AplicarDeteccionIaDocumentoCommand(revision.Id, SoloSinAlertaDeterminista: enLote), default);
+
+        resultado.Error.Codigo.Should().Be("Documento.EmisionFutura");
+        resultado.Error.Mensaje.Should().Be("La fecha de emisión no puede ser futura.");
+        documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+        revision.Resuelta.Should().BeFalse();
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_emision_leida_de_hoy_se_acepta()
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy());
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaEmision.Should().Be(DiaDeNegocio.Hoy());
+    }
+
+    [Fact]
+    public async Task Aceptar_fuera_de_cartera_una_emision_futura_responde_como_una_revision_inexistente()
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy().AddDays(1));
+
+        var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: false)).Handle(
+            new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+        revision.Resuelta.Should().BeFalse();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task En_bloque_un_vencimiento_leido_anterior_al_calculado_se_deja_para_verlo_de_uno_en_uno()
     {

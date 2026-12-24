@@ -69,6 +69,9 @@ public class CorregirRevisionIaDocumentoCommandHandler(
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("RevisionIa.SinUsuario", "No pudimos identificar quién corrige esta revisión."));
 
+        if (EdicionDocumento.EmisionFutura(request.FechaEmision) is { } emisionFutura)
+            return Result.Fallo(emisionFutura);
+
         // Solo se corrige la emisión: si el tipo no vence automáticamente, la
         // vigencia que ya tenía el documento —fecha, «no caduca» o sin
         // confirmar— se conserva tal cual. Si vence automáticamente, se
