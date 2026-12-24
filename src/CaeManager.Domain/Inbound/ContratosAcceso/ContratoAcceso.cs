@@ -22,8 +22,23 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// del contrato): un contrato no copia ni congela requisitos, y cambiar una
 /// plantilla cambia lo que se pide a todos los contratos vigentes a los que alcanza. Las filas <c>TipoDocumentoCentro</c>
 /// (opción 1 de DI-04) eran el modelo anterior para el contrato de acceso y ningún código de Inbound lee ya sus filas; siguen
-/// vivas como documentación requerida del Centro fuera de Inbound. Por eso el contrato tampoco tiene
-/// nombre propio: se identifica por sus tres coordenadas y su periodo.
+/// vivas como documentación requerida del Centro fuera de Inbound.
+/// </para>
+///
+/// <para>
+/// <b>Nombre.</b> <see cref="Nombre"/> es opcional y distingue dos contratos de la misma Empresa contratista en el mismo
+/// Centro: el alta lo exige cuando ya hay otro en vigor (Chris, 2026-12-24).
+/// </para>
+///
+/// <para>
+/// <b>Contrato general del Centro (Chris, 2026-12-23).</b> Un Centro puede tener un contrato general al que se van asignando
+/// Empresas contratistas. Cada una lleva su propia fila de contrato y todas comparten <see cref="ContratoGeneralId"/>: así su
+/// vínculo con el Tenant TEC, su autorización de lectura, sus asignaciones, sus Actividades y sus ajustes de requisitos
+/// siguen siendo suyos, por las mismas fronteras que en un contrato propio. Lo que es del contrato general (nombre, fin
+/// contratado y condiciones) es igual en todas: <see cref="CrearEnGeneral"/> lo copia al asignar y
+/// <see cref="AdoptarTerminosDelGeneral"/> lo propaga al cambiarlo. Una Empresa contratista no tiene fechas propias dentro
+/// del contrato general: no está decidido, y rigen las del contrato. La base impide dos contratos generales distintos en
+/// periodos que se solapan en un Centro y a la misma Empresa contratista dos veces en el mismo.
 /// </para>
 ///
 /// <para>
@@ -57,6 +72,9 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesSensiblesAuditoria
 {
     public const int LongitudMaximaNotas = 1000;
+
+    /// <summary>Longitud máxima de <see cref="Nombre"/>.</summary>
+    public const int LongitudMaximaNombre = 120;
 
     /// <summary>Longitud del código ISO 3166-1 alfa-2 de <see cref="PaisEmpresaContratista"/>.</summary>
     public const int LongitudPais = 2;
@@ -97,6 +115,18 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public DateOnly? FechaCierreReal { get; private set; }
     public string? Notas { get; private set; }
 
+    /// <summary>Nombre del contrato, recortado; null si no tiene. En un contrato general es el mismo en todas sus filas.</summary>
+    public string? Nombre { get; private set; }
+
+    /// <summary>
+    /// Identifica el contrato general del Centro al que pertenece esta fila; null en un contrato propio. Lo comparten las
+    /// filas de todas sus Empresas contratistas y es el <c>Id</c> de la primera, que puede finalizar sin que el contrato
+    /// general acabe para las demás. No cambia después del alta.
+    /// </summary>
+    public Guid? ContratoGeneralId { get; private set; }
+
+    public bool EsGeneral => ContratoGeneralId is not null;
+
     public EstadoContratoAcceso Estado { get; private set; }
     public TipoContratoAcceso? Tipo { get; private set; }
     public PropiaActividadContrato? PropiaActividad { get; private set; }
@@ -104,6 +134,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     public int? CupoTrabajadores { get; private set; }
     public int? CupoSubcontratas { get; private set; }
     public string? MotivoCupo { get; private set; }
+
+    /// <summary>Máximo de Trabajadores asignados de cada Empresa subcontratista; null es sin límite.</summary>
+    public int? CupoTrabajadoresSubcontratista { get; private set; }
 
     /// <summary>
     /// País de la Empresa contratista en este contrato: código ISO 3166-1 alfa-2 en mayúsculas, o nulo si no se conoce. Es lo
@@ -180,7 +213,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
             : Estado;
 
     public CondicionesContratoAcceso Condiciones =>
-        new(Tipo, PropiaActividad, NivelMaxSubcontrata, CupoTrabajadores, CupoSubcontratas, MotivoCupo);
+        new(Tipo, PropiaActividad, NivelMaxSubcontrata, CupoTrabajadores, CupoSubcontratas, MotivoCupo, CupoTrabajadoresSubcontratista);
 
     private ContratoAcceso()
     {
@@ -194,7 +227,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// </param>
     public static ContratoAcceso Crear(
         Guid clienteEmpresarialId, Guid centroId, Guid empresaContratistaId, DateOnly fechaInicio, DateOnly? fechaFin, string? notas,
-        CondicionesContratoAcceso? condiciones = null, bool pendienteDeConfirmar = false)
+        CondicionesContratoAcceso? condiciones = null, bool pendienteDeConfirmar = false, string? nombre = null, bool general = false)
     {
         if (clienteEmpresarialId == Guid.Empty)
             throw new ArgumentException("El contrato de acceso debe pertenecer a un Cliente empresarial.", nameof(clienteEmpresarialId));
@@ -213,10 +246,95 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
             Estado = pendienteDeConfirmar ? EstadoContratoAcceso.PendienteDeConfirmar : EstadoContratoAcceso.Activo
         };
         contrato.EstablecerNotas(notas);
+        contrato.Nombre = NormalizarNombre(nombre);
+        if (general)
+            contrato.ContratoGeneralId = contrato.Id;
         contrato.AplicarCondiciones(condiciones ?? CondicionesContratoAcceso.SinFijar);
         contrato._participaciones.Add(
             new ParticipacionContratoAcceso(contrato.Id, clienteEmpresarialId, empresaContratistaId, fechaInicio));
         return contrato;
+    }
+
+    /// <summary>
+    /// Asigna otra Empresa contratista al contrato general de <paramref name="referencia"/>, una de sus filas abiertas: mismo
+    /// Cliente empresarial, Centro, fechas, nombre y condiciones. Que no esté ya asignada lo comprueba el comando, que ve las
+    /// demás filas, y lo repite la base.
+    /// </summary>
+    public static ContratoAcceso CrearEnGeneral(
+        ContratoAcceso referencia, Guid empresaContratistaId, string? notas, bool pendienteDeConfirmar = false)
+    {
+        ArgumentNullException.ThrowIfNull(referencia);
+        if (referencia.ContratoGeneralId is not { } generalId)
+            throw new InvalidOperationException("Solo se asignan Empresas contratistas a un contrato general del Centro.");
+        referencia.ExigirEstado("asignar otra Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        if (referencia.EmpresaContratistaId == empresaContratistaId)
+            throw new InvalidOperationException("La Empresa contratista ya está en este contrato general.");
+
+        var contrato = Crear(referencia.ClienteEmpresarialId, referencia.CentroId, empresaContratistaId, referencia.FechaInicio,
+            referencia.FechaFin, notas, referencia.Condiciones, pendienteDeConfirmar, referencia.Nombre);
+        contrato.ContratoGeneralId = generalId;
+        return contrato;
+    }
+
+    /// <summary>
+    /// Iguala esta fila del contrato general con <paramref name="referencia"/>, la que se acaba de editar: nombre, fin
+    /// contratado y condiciones. Vale en cualquier estado abierto, también suspendida o por confirmar, porque lo que cambia es
+    /// el contrato general y no esta Empresa contratista; no cambia su estado. Devuelve false si ya coincidía.
+    /// </summary>
+    public bool AdoptarTerminosDelGeneral(
+        ContratoAcceso referencia, OrigenCambioVigencia origen, Guid usuarioId, DateTime ahoraUtc)
+    {
+        ArgumentNullException.ThrowIfNull(referencia);
+        if (referencia.Id == Id || ContratoGeneralId is null || referencia.ContratoGeneralId != ContratoGeneralId)
+            throw new InvalidOperationException("Los dos contratos no son del mismo contrato general.");
+        ExigirEstado("cambiar con su contrato general",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+
+        var cambia = false;
+        if (referencia.FechaFin != FechaFin)
+        {
+            ExigirParticipacionesDentroDe(referencia.FechaFin);
+            CambiarFin(referencia.FechaFin, origen, usuarioId, ahoraUtc);
+            cambia = true;
+        }
+        if (referencia.Condiciones != Condiciones)
+        {
+            ExigirCadenaValida(referencia.Condiciones);
+            AplicarCondiciones(referencia.Condiciones);
+            _accionAuditoria = RegistroAuditoria.AccionCondicionesFijadas;
+            cambia = true;
+        }
+        if (referencia.Nombre != Nombre)
+        {
+            Nombre = referencia.Nombre;
+            cambia = true;
+        }
+        return cambia;
+    }
+
+    /// <summary>
+    /// Cambia el nombre del contrato, o lo quita con null. Solo en un contrato abierto. Devuelve false si es el que ya tiene.
+    /// </summary>
+    public bool Renombrar(string? nombre)
+    {
+        ExigirEstado("cambiar de nombre",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        var normalizado = NormalizarNombre(nombre);
+        if (normalizado == Nombre)
+            return false;
+        Nombre = normalizado;
+        return true;
+    }
+
+    private static string? NormalizarNombre(string? nombre)
+    {
+        if (string.IsNullOrWhiteSpace(nombre))
+            return null;
+        var recortado = nombre.Trim();
+        if (recortado.Length > LongitudMaximaNombre)
+            throw new ArgumentException($"El nombre del contrato no puede superar {LongitudMaximaNombre} caracteres.", nameof(nombre));
+        return recortado;
     }
 
     /// <summary>
@@ -397,9 +515,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (cambiaFin)
             ExigirEstado("cambiar de fecha de fin al editarlo", EstadoContratoAcceso.Activo);
         ExigirFinNoAnteriorAlInicio(FechaInicio, fechaFin);
-        if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
-            && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
-            throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
+        ExigirParticipacionesDentroDe(fechaFin);
         if (notas.Valor?.Length > LongitudMaximaNotas)
             throw new ArgumentException($"Las notas no pueden superar {LongitudMaximaNotas} caracteres.", nameof(notas));
 
@@ -541,6 +657,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         }
     }
 
+    private void ExigirParticipacionesDentroDe(DateOnly? fechaFin)
+    {
+        if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
+            && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
+            throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
+    }
+
     private void AplicarCondiciones(CondicionesContratoAcceso condiciones)
     {
         Tipo = condiciones.Tipo;
@@ -549,6 +672,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         CupoTrabajadores = condiciones.CupoTrabajadores;
         CupoSubcontratas = condiciones.CupoSubcontratas;
         MotivoCupo = condiciones.MotivoCupo;
+        CupoTrabajadoresSubcontratista = condiciones.CupoTrabajadoresSubcontratista;
     }
 
     /// <summary>

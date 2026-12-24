@@ -35,6 +35,21 @@ public record CrearContratoAccesoCommand(
     public IReadOnlyList<Guid> ActividadIds { get; init; } = [];
     public SeleccionRiesgosContrato? RiesgosDeOrigen { get; init; }
 
+    /// <summary>Nombre del contrato. Obligatorio si la Empresa contratista ya tiene otro en vigor en ese Centro.</summary>
+    public string? Nombre { get; init; }
+
+    /// <summary>El contrato nace como contrato general del Centro. Solo puede haber uno en cada fecha.</summary>
+    public bool ComoContratoGeneral { get; init; }
+
+    /// <summary>
+    /// El contrato general del Centro al que se asigna la Empresa contratista. Rigen sus fechas, condiciones y nombre, y se
+    /// ignoran las del comando: que una Empresa contratista tenga fechas propias dentro del contrato general no está decidido.
+    /// </summary>
+    public Guid? AsignarAContratoGeneralId { get; init; }
+
+    /// <summary>Cambios de requisitos solo para este contrato (paso «Requisitos y control»).</summary>
+    public RequisitosDelAlta Requisitos { get; init; } = new();
+
     internal static bool SeleccionValida(IReadOnlyList<Guid>? ids) =>
         ids is { Count: <= ObtenerQueSeLePediraInboundQuery.MaximoDeActividadesORiesgos }
         && !ids.Contains(Guid.Empty) && ids.Distinct().Count() == ids.Count;
@@ -73,7 +88,7 @@ public record CrearContratoAccesoCommand(
     {
         ArgumentNullException.ThrowIfNull(origen);
         var condiciones = new CondicionesContratoAccesoDatos(origen.Tipo, origen.PropiaActividad,
-            origen.NivelMaxSubcontrata, origen.CupoTrabajadores, origen.CupoSubcontratas, motivoCupo);
+            origen.NivelMaxSubcontrata, origen.CupoTrabajadores, origen.CupoSubcontratas, motivoCupo, origen.CupoTrabajadoresSubcontratista);
         return new CrearContratoAccesoCommand(origen.ClienteEmpresarialId, origen.CentroId, empresaContratistaId,
             inicio, fin, null, condiciones, contactoNombre, contactoCorreo);
     }
@@ -85,6 +100,11 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
     {
         RuleFor(c => c.ActividadIds).Must(CrearContratoAccesoCommand.SeleccionValida)
             .WithMessage("Revisa la selección de Actividades del contrato de acceso.");
+        RuleFor(c => c.Nombre).Must(n => n is null || n.Trim().Length <= ContratoAcceso.LongitudMaximaNombre)
+            .WithMessage(ContratoAccesoErrores.NombreDemasiadoLargo.Mensaje);
+        RuleFor(c => c.AsignarAContratoGeneralId).Null().When(c => c.ComoContratoGeneral)
+            .WithMessage("Elige entre asignar la Empresa contratista al contrato general o crear uno.");
+        RuleFor(c => c.Requisitos).NotNull().SetValidator(new RequisitosDelAltaValidator());
         RuleFor(c => c.ClienteEmpresarialId).NotEmpty().WithMessage("Selecciona la Empresa que recibe el servicio.");
         RuleFor(c => c.CentroId).NotEmpty().WithMessage("Selecciona un Centro de trabajo.");
         RuleFor(c => c.EmpresaContratistaId).NotEmpty().WithMessage("Selecciona una Empresa contratista.");
@@ -114,8 +134,9 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 }
 
 /// <summary>
-/// Alta de un contrato de acceso. Sin regla de solape: dos contratos de la misma Empresa contratista en el mismo Centro
-/// pueden coexistir (D-20, ver <see cref="ContratoAcceso"/>). Nace Activo hasta que la confirmación por Tenant TCE (B-09)
+/// Alta de un contrato de acceso. Dos contratos de la misma Empresa contratista en el mismo Centro pueden coexistir (D-20, ver
+/// <see cref="ContratoAcceso"/>), y el segundo lleva nombre. Con <c>AsignarAContratoGeneralId</c>, la fila es la de la Empresa
+/// contratista dentro del contrato general del Centro. Nace Activo hasta que la confirmación por Tenant TCE (B-09)
 /// diga cuándo nace Pendiente de confirmar.
 /// <para>
 /// La Empresa contratista tiene que cumplir las condiciones de escritura del alta
@@ -139,7 +160,7 @@ public class CrearContratoAccesoCommandHandler(
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
     ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITransaccionDeComando transaccion,
     ICatalogoBaseQueryContext catalogo, IActividadContratoRepository actividades, TimeProvider reloj,
-    IRiesgosContrato riesgos, IActorAuditoria auditoria, IInvalidadorAlcance invalidador)
+    IRiesgosContrato riesgos, IActorAuditoria auditoria, IInvalidadorAlcance invalidador, AplicadorRequisitosDelAlta requisitos)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
     public Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken) =>
@@ -252,9 +273,14 @@ public class CrearContratoAccesoCommandHandler(
         if (!CorreoDeContacto.TieneFormatoValido(correo))
             return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoCorreoNoValido);
 
-        var contrato = ContratoAcceso.Crear(
-            request.ClienteEmpresarialId, request.CentroId, request.EmpresaContratistaId, request.FechaInicio, request.FechaFin, request.Notas,
-            condiciones.Valor);
+        if (request.Nombre?.Trim().Length > ContratoAcceso.LongitudMaximaNombre)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.NombreDemasiadoLargo);
+        var propuesto = request.AsignarAContratoGeneralId is { } generalId
+            ? await EnGeneralAsync(request, generalId, cancellationToken)
+            : await PropioAsync(request, condiciones.Valor, cancellationToken);
+        if (propuesto.EsFallido)
+            return RechazarCentro(propuesto.Error);
+        var contrato = propuesto.Valor;
         contrato.EstablecerContacto(request.ContactoNombre, request.ContactoCorreo);
         var ids = request.ActividadIds?.ToArray();
         if (ids is null || !CrearContratoAccesoCommand.SeleccionValida(ids))
@@ -315,10 +341,55 @@ public class CrearContratoAccesoCommandHandler(
         else
         {
             repositorio.Agregar(contrato);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            if (await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken) is { } choque)
+                return RechazarCentro(choque);
+        }
+
+        if (request.Requisitos is not { Vacio: true })
+        {
+            if (request.Requisitos is null || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autor || autor == Guid.Empty)
+                return Result.Fallo<Guid>(ContratoAccesoErrores.SinUsuario);
+            var aplicados = await requisitos.AplicarAsync(contrato, request.Requisitos, autor, cancellationToken);
+            if (aplicados.EsFallido)
+                return RechazarCentro(aplicados.Error);
         }
 
         return Result.Exito(contrato.Id);
+
+        // El resto del alta (Actividades, riesgos, contacto y requisitos) es igual en los dos: cada Empresa contratista tiene su fila.
+        async Task<Result<ContratoAcceso>> EnGeneralAsync(CrearContratoAccesoCommand alta, Guid generalId, CancellationToken ct)
+        {
+            if (alta.ComoContratoGeneral)
+                return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.GeneralNoEncontrado);
+            // Con la vigencia del Centro bloqueada, un cambio de fechas o de condiciones del contrato general ya se ve aquí o espera.
+            await repositorio.BloquearVigenciaDelCentroAsync(alta.CentroId, ct);
+            var filas = await repositorio.ReleerAbiertosDelGeneralAsync(generalId, cancellationToken: ct);
+            var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
+            if (filas.FirstOrDefault() is not { } referencia || referencia.TenantId != tenantId
+                || referencia.CentroId != alta.CentroId || referencia.ClienteEmpresarialId != alta.ClienteEmpresarialId
+                || referencia.FechaFin < hoy)
+                return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.GeneralNoEncontrado);
+            if (filas.Any(f => f.EmpresaContratistaId == alta.EmpresaContratistaId))
+                return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.EmpresaYaEnGeneral);
+            return Result.Exito(ContratoAcceso.CrearEnGeneral(referencia, alta.EmpresaContratistaId, alta.Notas));
+        }
+
+        async Task<Result<ContratoAcceso>> PropioAsync(
+            CrearContratoAccesoCommand alta, CondicionesContratoAcceso condicionesDelAlta, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(alta.Nombre))
+            {
+                var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
+                if (await contratosContext.ContratosAcceso.AnyAsync(c => c.CentroId == alta.CentroId
+                        && c.EmpresaContratistaId == alta.EmpresaContratistaId && c.FechaCierreReal == null
+                        && (c.Estado == EstadoContratoAcceso.PendienteDeConfirmar || c.Estado == EstadoContratoAcceso.Activo
+                            || c.Estado == EstadoContratoAcceso.Suspendido)
+                        && (c.FechaFin == null || c.FechaFin >= hoy), ct))
+                    return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.NombreObligatorio);
+            }
+            return Result.Exito(ContratoAcceso.Crear(alta.ClienteEmpresarialId, alta.CentroId, alta.EmpresaContratistaId,
+                alta.FechaInicio, alta.FechaFin, alta.Notas, condicionesDelAlta, nombre: alta.Nombre, general: alta.ComoContratoGeneral));
+        }
 
         async Task<bool> PermitidoAsync(Guid usuario)
         {

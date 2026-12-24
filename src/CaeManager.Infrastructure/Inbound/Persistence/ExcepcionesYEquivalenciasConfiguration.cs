@@ -24,6 +24,10 @@ public class ExcepcionRequisitoConfiguration : IEntityTypeConfiguration<Excepcio
             t.HasCheckConstraint(
                 "CK_ExcepcionesRequisito_NuncaN1",
                 $"\"{nameof(ExcepcionRequisito.NivelOrigenRequisito)}\" IN ('{nameof(NivelExigencia.N2)}', '{nameof(NivelExigencia.N3)}')");
+            // El cargo y el documento de respaldo van juntos: solo faltan, los dos, en lo decidido al dar de alta el contrato.
+            t.HasCheckConstraint(
+                "CK_ExcepcionesRequisito_CargoConRespaldo",
+                $"(\"{nameof(ExcepcionRequisito.AutorizadoPorCargo)}\" IS NULL) = (\"{nameof(ExcepcionRequisito.DocumentoRespaldoId)}\" IS NULL)");
             t.HasCheckConstraint("CK_ExcepcionesRequisito_Vigencia", $"\"{hasta}\" IS NULL OR \"{hasta}\" >= \"{desde}\"");
             t.HasCheckConstraint(
                 "CK_ExcepcionesRequisito_TextosObligatorios",
@@ -34,7 +38,7 @@ public class ExcepcionRequisitoConfiguration : IEntityTypeConfiguration<Excepcio
         builder.Property(e => e.NivelOrigenRequisito).HasConversion<string>().HasMaxLength(10);
         builder.Property(e => e.Motivo).HasMaxLength(ExcepcionRequisito.LongitudMaximaMotivo).IsRequired();
         builder.Property(e => e.AutorizadoPorNombre).HasMaxLength(ExcepcionRequisito.LongitudMaximaAutorizador).IsRequired();
-        builder.Property(e => e.AutorizadoPorCargo).HasMaxLength(ExcepcionRequisito.LongitudMaximaAutorizador).IsRequired();
+        builder.Property(e => e.AutorizadoPorCargo).HasMaxLength(ExcepcionRequisito.LongitudMaximaAutorizador);
 
         builder.HasIndex(e => new { e.TenantId, e.ContratoAccesoId, e.RequisitoId });
         builder.HasIndex(e => new { e.TenantId, e.RequisitoId });
