@@ -99,7 +99,11 @@
     {
         // Sin lector de PDF, el navegador descargaría el archivo por su cuenta: no se le pide.
         var sinLector = await SinLectorDePdfAsync();
-        if (_desechado) return;
+        if (_desechado)
+        {
+            await DesecharModuloAsync();
+            return;
+        }
         _estado = sinLector ? Estado.Fallo : Estado.Cargando;
         if (!sinLector) _ = VigilarPlazoAsync();
         StateHasChanged();
@@ -169,6 +173,11 @@
         _avisos?.Dispose();
         await _plazo.CancelAsync();
         _plazo.Dispose();
+        await DesecharModuloAsync();
+    }
+
+    private async Task DesecharModuloAsync()
+    {
         try
         {
             if (_modulo is not null) await _modulo.DisposeAsync();
