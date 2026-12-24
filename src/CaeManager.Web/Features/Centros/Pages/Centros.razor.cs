@@ -102,13 +102,13 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
 
     private readonly HashSet<Guid> _seleccionados = [];
 
-    private CaeManager.Web.Features.Bandeja.Components.ReclamarSeleccion? _reclamarSeleccion;
+    private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
-    /// <summary>«Reclamar documentación»: si la lista se recarga mientras se preparan los lotes, el cajón no se abre.</summary>
-    private Task ReclamarSeleccionAsync()
+    /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
+    private Task AbrirAccionDeSeleccionAsync()
     {
         var carga = _cargasIniciadas;
-        return _reclamarSeleccion?.AbrirAsync(_seleccionados, () => !_desechado && carga == _cargasIniciadas) ?? Task.CompletedTask;
+        return _accionDeSeleccion?.AbrirAsync(_seleccionados, () => !_desechado && carga == _cargasIniciadas) ?? Task.CompletedTask;
     }
 
     /// <summary>

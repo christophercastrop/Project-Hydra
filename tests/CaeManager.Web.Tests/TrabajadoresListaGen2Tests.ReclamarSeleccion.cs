@@ -1,5 +1,6 @@
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Comunicaciones;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,7 @@ public partial class TrabajadoresListaGen2Tests
     [InlineData(Roles.Consulta, false)]
     public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura)
     {
+        ComunicacionesServicios.Registrar(Services);
         this.ConRolDeEscritura(rol);
         var trabajador = Trabajador("Ana", "Gil Soto");
         var mediador = new MediatorFalso { Almacen = { trabajador } };

@@ -1,5 +1,6 @@
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Comunicaciones;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,7 @@ public partial class ClientesListaGen2Tests
     [InlineData(Roles.Consulta, false)]
     public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura)
     {
+        ComunicacionesServicios.Registrar(Services);
         var fila = Cliente("Refrielectric S.A.");
         var mediador = new MediatorFalso { Almacen = { fila, Cliente("Montajes Ebro S.L.") } };
         var cut = Renderizar(mediador, rol: rol);

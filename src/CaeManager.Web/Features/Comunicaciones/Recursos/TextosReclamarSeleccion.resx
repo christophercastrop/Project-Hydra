@@ -27,4 +27,7 @@
   <data name="ErrorPreparar" xml:space="preserve">
     <value>No pudimos preparar la reclamación. Inténtalo de nuevo.</value>
   </data>
+  <data name="SeleccionCambiada" xml:space="preserve">
+    <value>La lista o la selección han cambiado mientras se preparaba la reclamación. Vuelve a intentarlo.</value>
+  </data>
 </root>

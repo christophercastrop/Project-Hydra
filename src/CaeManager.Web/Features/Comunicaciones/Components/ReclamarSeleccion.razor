@@ -3,15 +3,17 @@
     calcula los lotes de las filas marcadas y los abre en DrawerReclamacionLote, un correo por destinatario. No envía nada por
     sí mismo: cada tarjeta sale con el Command de siempre, que vuelve a validar documentos, alcance y destinatarios.
 
-    Va fuera de BarraAccionesLote, que desaparece sin selección, y dentro de SoloConEscritura. La página lo guarda con @ref, pone
-    el botón en AccionesExtra y llama a AbrirAsync.
+    Se registra como AccionDeSeleccion (ComunicacionesServicios): las páginas lo usan por AccionDeListado, sin conocerlo.
 *@
 @using CaeManager.Application.Reclamaciones
 @using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSeleccion
 @using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro
 @using CaeManager.Domain.Documentos
-@using CaeManager.Web.Features.Bandeja.Recursos
+@using CaeManager.Web.Components.Seleccion
+@using CaeManager.Web.Features.Bandeja.Components
+@using CaeManager.Web.Features.Comunicaciones.Recursos
 @using MediatR
+@implements IAccionDeSeleccion
 @implements IDisposable
 @inject IMediator Mediator
 @inject ToastService ToastService
@@ -25,14 +27,11 @@
 }
 
 @code {
-    /// <summary>El rótulo del botón que la página pone en la barra de selección.</summary>
-    public static string Rotulo => TextosReclamarSeleccion.Texto("Boton");
-
     /// <summary>De qué listado son los identificadores que recibe <see cref="AbrirAsync"/>.</summary>
-    [Parameter, EditorRequired] public OrigenSeleccionReclamacion Origen { get; set; }
+    [Parameter, EditorRequired] public ListadoConSeleccion Listado { get; set; }
 
     /// <summary>Se dispara al cerrar el cajón si se envió algo: el momento de soltar la selección, no antes (puede quedar otro lote por revisar).</summary>
-    [Parameter] public EventCallback OnEnviado { get; set; }
+    [Parameter] public EventCallback OnTerminada { get; set; }
 
     /// <summary>Mientras se calculan los lotes: el botón de la página se muestra cargando.</summary>
     public bool Preparando { get; private set; }
@@ -42,10 +41,19 @@
     private bool _enviado;
     private IReadOnlyList<LoteReclamacionAgrupadoDto>? _lotes;
 
+    private OrigenSeleccionReclamacion Origen => Listado switch
+    {
+        ListadoConSeleccion.Trabajadores => OrigenSeleccionReclamacion.Trabajadores,
+        ListadoConSeleccion.Empresas => OrigenSeleccionReclamacion.Empresas,
+        ListadoConSeleccion.Centros => OrigenSeleccionReclamacion.Centros,
+        ListadoConSeleccion.ClientesEmpresariales => OrigenSeleccionReclamacion.ClientesEmpresariales,
+        _ => throw new ArgumentOutOfRangeException(nameof(Listado), Listado, null),
+    };
+
     /// <summary>
     /// Abre el cajón con los lotes de las filas marcadas, o avisa si no hay ninguno. <paramref name="seleccionados"/> es la
     /// selección viva de la página: si al volver la consulta alguna de las filas pedidas ya no está marcada, o
-    /// <paramref name="sigueVigente"/> dice que la lista se ha recargado, el cajón no se abre.
+    /// <paramref name="sigueVigente"/> dice que la lista se ha recargado, el cajón no se abre y se avisa.
     /// </summary>
     public async Task AbrirAsync(IReadOnlyCollection<Guid> seleccionados, Func<bool> sigueVigente)
     {
@@ -61,14 +69,19 @@
         }
 
         List<Guid> ids = [.. seleccionados];
-        bool SigueSiendoLaSeleccion() => !_desechado && sigueVigente() && ids.All(seleccionados.Contains);
 
         Preparando = true;
         try
         {
             var lotes = await Mediator.Send(new ObtenerLoteReclamacionDeSeleccionQuery(Origen, ids), _ciclo.Token);
-            if (!SigueSiendoLaSeleccion())
+            if (_desechado)
                 return;
+
+            if (!sigueVigente() || !ids.All(seleccionados.Contains))
+            {
+                ToastService.Mostrar(TextosReclamarSeleccion.Texto("SeleccionCambiada"), TonoToast.Advertencia);
+                return;
+            }
 
             if (lotes.Count > 0)
             {
@@ -134,7 +147,7 @@
         if (_enviado)
         {
             _enviado = false;
-            await OnEnviado.InvokeAsync();
+            await OnTerminada.InvokeAsync();
         }
     }
 

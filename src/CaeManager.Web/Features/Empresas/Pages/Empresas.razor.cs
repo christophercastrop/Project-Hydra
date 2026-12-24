@@ -122,13 +122,13 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
 
     private readonly HashSet<Guid> _seleccionados = [];
 
-    private CaeManager.Web.Features.Bandeja.Components.ReclamarSeleccion? _reclamarSeleccion;
+    private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
-    /// <summary>«Reclamar documentación»: si la lista se recarga mientras se preparan los lotes, el cajón no se abre.</summary>
-    private Task ReclamarSeleccionAsync()
+    /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
+    private Task AbrirAccionDeSeleccionAsync()
     {
         var carga = _cargaVigente;
-        return _reclamarSeleccion?.AbrirAsync(_seleccionados, () => EsVigente(carga)) ?? Task.CompletedTask;
+        return _accionDeSeleccion?.AbrirAsync(_seleccionados, () => EsVigente(carga)) ?? Task.CompletedTask;
     }
 
     /// <summary>

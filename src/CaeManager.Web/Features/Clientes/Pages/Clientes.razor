@@ -18,8 +18,7 @@
 @using MediatR
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using CaeManager.Web.Features.IncorporacionCartera.Components
-@using CaeManager.Application.Reclamaciones
-@using CaeManager.Web.Features.Bandeja.Components
+@using CaeManager.Web.Components.Seleccion
 @using CaeManager.Web.Features.Clientes.Recursos
 @using CaeManager.Web.Components.Layout
 @using Microsoft.Extensions.Localization
@@ -494,13 +493,16 @@
                         OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true"
                         TextoAccion="@Textos["DarDeBajaSeleccionados"]">
         <AccionesExtra>
-            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="@(_reclamarSeleccion?.Preparando == true)"
-                   OnClick="ReclamarSeleccionAsync">
-                @ReclamarSeleccion.Rotulo
-            </Boton>
+            @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
+                       OnClick="AbrirAccionDeSeleccionAsync">
+                    @rotuloDeAccion
+                </Boton>
+            }
         </AccionesExtra>
     </BarraAccionesLote>
-    <ReclamarSeleccion @ref="_reclamarSeleccion" Origen="OrigenSeleccionReclamacion.ClientesEmpresariales" OnEnviado="() => _seleccionados.Clear()" />
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.ClientesEmpresariales" OnTerminada="() => _seleccionados.Clear()" />
 </SoloConEscritura>
 
 <DialogoConfirmacion

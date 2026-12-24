@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
@@ -6,7 +7,10 @@ using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSelec
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Seleccion;
 using CaeManager.Web.Features.Bandeja.Components;
+using CaeManager.Web.Features.Comunicaciones;
+using CaeManager.Web.Features.Comunicaciones.Components;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -64,11 +68,11 @@ public class ReclamarSeleccionTests : BunitContext
     private void Devuelve(params LoteReclamacionAgrupadoDto[] lotes) =>
         _mediador.Lotes = () => Task.FromResult<IReadOnlyList<LoteReclamacionAgrupadoDto>>(lotes);
 
-    private IRenderedComponent<ReclamarSeleccion> Montar(OrigenSeleccionReclamacion origen, params Guid[] marcados)
+    private IRenderedComponent<ReclamarSeleccion> Montar(ListadoConSeleccion listado, params Guid[] marcados)
     {
         _seleccionados.UnionWith(marcados);
-        return Render<ReclamarSeleccion>(p => p.Add(x => x.Origen, origen)
-            .Add(x => x.OnEnviado, EventCallback.Factory.Create(this, () => _enviados++)));
+        return Render<ReclamarSeleccion>(p => p.Add(x => x.Listado, listado)
+            .Add(x => x.OnTerminada, EventCallback.Factory.Create(this, () => _enviados++)));
     }
 
     private Task AbrirAsync(IRenderedComponent<ReclamarSeleccion> cut, Func<bool>? sigueVigente = null) =>
@@ -82,7 +86,7 @@ public class ReclamarSeleccionTests : BunitContext
         Guid ana = Guid.NewGuid(), luis = Guid.NewGuid();
         var lote = Lote(Guid.NewGuid(), ana, conPendiente: luis);
         Devuelve(lote);
-        var cut = Montar(OrigenSeleccionReclamacion.Trabajadores, ana, luis);
+        var cut = Montar(ListadoConSeleccion.Trabajadores, ana, luis);
 
         await AbrirAsync(cut);
 
@@ -94,13 +98,13 @@ public class ReclamarSeleccionTests : BunitContext
     }
 
     [Theory]
-    [InlineData(OrigenSeleccionReclamacion.Trabajadores)]
-    [InlineData(OrigenSeleccionReclamacion.Empresas)]
-    public async Task Dice_cuantas_filas_marcadas_no_tienen_nada_que_reclamar(OrigenSeleccionReclamacion origen)
+    [InlineData(ListadoConSeleccion.Trabajadores)]
+    [InlineData(ListadoConSeleccion.Empresas)]
+    public async Task Dice_cuantas_filas_marcadas_no_tienen_nada_que_reclamar(ListadoConSeleccion listado)
     {
         var conAlgo = Guid.NewGuid();
-        Devuelve(origen == OrigenSeleccionReclamacion.Empresas ? Lote(conAlgo, Guid.NewGuid()) : Lote(Guid.NewGuid(), conAlgo));
-        var cut = Montar(origen, conAlgo, Guid.NewGuid(), Guid.NewGuid());
+        Devuelve(listado == ListadoConSeleccion.Empresas ? Lote(conAlgo, Guid.NewGuid()) : Lote(Guid.NewGuid(), conAlgo));
+        var cut = Montar(listado, conAlgo, Guid.NewGuid(), Guid.NewGuid());
 
         await AbrirAsync(cut);
 
@@ -109,12 +113,12 @@ public class ReclamarSeleccionTests : BunitContext
     }
 
     [Theory]
-    [InlineData(OrigenSeleccionReclamacion.Centros)]
-    [InlineData(OrigenSeleccionReclamacion.ClientesEmpresariales)]
-    public async Task En_Centros_y_Clientes_empresariales_no_avisa_si_sale_algun_lote(OrigenSeleccionReclamacion origen)
+    [InlineData(ListadoConSeleccion.Centros)]
+    [InlineData(ListadoConSeleccion.ClientesEmpresariales)]
+    public async Task En_Centros_y_Clientes_empresariales_no_avisa_si_sale_algun_lote(ListadoConSeleccion listado)
     {
         Devuelve(Lote(Guid.NewGuid(), Guid.NewGuid()));
-        var cut = Montar(origen, Guid.NewGuid(), Guid.NewGuid());
+        var cut = Montar(listado, Guid.NewGuid(), Guid.NewGuid());
 
         await AbrirAsync(cut);
 
@@ -123,13 +127,13 @@ public class ReclamarSeleccionTests : BunitContext
     }
 
     [Theory]
-    [InlineData(OrigenSeleccionReclamacion.Trabajadores, "Filas marcadas sin nada que reclamar: 1 de 1.")]
-    [InlineData(OrigenSeleccionReclamacion.Empresas, "Filas marcadas sin nada que reclamar: 1 de 1.")]
-    [InlineData(OrigenSeleccionReclamacion.Centros, "No hay nada que reclamar en las filas marcadas.")]
-    [InlineData(OrigenSeleccionReclamacion.ClientesEmpresariales, "No hay nada que reclamar en las filas marcadas.")]
-    public async Task Sin_ningun_lote_solo_avisa_y_el_cajon_no_se_abre(OrigenSeleccionReclamacion origen, string aviso)
+    [InlineData(ListadoConSeleccion.Trabajadores, "Filas marcadas sin nada que reclamar: 1 de 1.")]
+    [InlineData(ListadoConSeleccion.Empresas, "Filas marcadas sin nada que reclamar: 1 de 1.")]
+    [InlineData(ListadoConSeleccion.Centros, "No hay nada que reclamar en las filas marcadas.")]
+    [InlineData(ListadoConSeleccion.ClientesEmpresariales, "No hay nada que reclamar en las filas marcadas.")]
+    public async Task Sin_ningun_lote_solo_avisa_y_el_cajon_no_se_abre(ListadoConSeleccion listado, string aviso)
     {
-        var cut = Montar(origen, Guid.NewGuid());
+        var cut = Montar(listado, Guid.NewGuid());
 
         await AbrirAsync(cut);
 
@@ -142,7 +146,7 @@ public class ReclamarSeleccionTests : BunitContext
     [Fact]
     public async Task Sin_seleccion_o_con_mas_filas_del_tope_no_consulta_nada()
     {
-        var cut = Montar(OrigenSeleccionReclamacion.Trabajadores);
+        var cut = Montar(ListadoConSeleccion.Trabajadores);
         await AbrirAsync(cut);
         Avisos().Should().BeEmpty();
 
@@ -156,12 +160,12 @@ public class ReclamarSeleccionTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Si_la_lista_se_recarga_o_se_desmarca_una_fila_mientras_se_prepara_el_cajon_no_se_abre(bool recarga)
+    public async Task Si_la_lista_se_recarga_o_se_desmarca_una_fila_mientras_se_prepara_el_cajon_no_se_abre_y_lo_dice(bool recarga)
     {
         Guid ana = Guid.NewGuid(), luis = Guid.NewGuid();
         var retenida = new TaskCompletionSource<IReadOnlyList<LoteReclamacionAgrupadoDto>>();
         _mediador.Lotes = () => retenida.Task;
-        var cut = Montar(OrigenSeleccionReclamacion.Trabajadores, ana, luis);
+        var cut = Montar(ListadoConSeleccion.Trabajadores, ana, luis);
         var vigente = true;
 
         var pendiente = AbrirAsync(cut, () => vigente);
@@ -175,7 +179,8 @@ public class ReclamarSeleccionTests : BunitContext
         await pendiente;
 
         cut.FindComponents<DrawerReclamacionLote>().Should().BeEmpty();
-        Avisos().Should().BeEmpty();
+        Avisos().Should().Equal("La lista o la selección han cambiado mientras se preparaba la reclamación. Vuelve a intentarlo.");
+        _enviados.Should().Be(0, "la selección se conserva");
         cut.Instance.Preparando.Should().BeFalse();
     }
 
@@ -183,7 +188,7 @@ public class ReclamarSeleccionTests : BunitContext
     public async Task Si_la_consulta_falla_avisa_y_deja_reintentar()
     {
         _mediador.Lotes = () => throw new InvalidOperationException("sin base de datos");
-        var cut = Montar(OrigenSeleccionReclamacion.Centros, Guid.NewGuid());
+        var cut = Montar(ListadoConSeleccion.Centros, Guid.NewGuid());
 
         await AbrirAsync(cut);
 
@@ -193,10 +198,43 @@ public class ReclamarSeleccionTests : BunitContext
     }
 
     [Fact]
+    public async Task En_catalan_el_rotulo_y_los_avisos_salen_en_catalan()
+    {
+        var (cultura, culturaUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+        try
+        {
+            var accion = (AccionDeSeleccion)ComunicacionesServicios.Registrar(new ServiceCollection())
+                .Single(d => d.ServiceType == typeof(AccionDeSeleccion)).ImplementationInstance!;
+            accion.Componente.Should().Be<ReclamarSeleccion>();
+            accion.Rotulo().Should().Be("Reclamar documentació");
+
+            await AbrirAsync(Montar(ListadoConSeleccion.Trabajadores, Guid.NewGuid()));
+            await AbrirAsync(Montar(ListadoConSeleccion.Centros));
+            await AbrirAsync(Montar(ListadoConSeleccion.Centros), () => false);
+            _mediador.Lotes = () => throw new InvalidOperationException("sin base de datos");
+            await AbrirAsync(Montar(ListadoConSeleccion.Centros));
+            _seleccionados.UnionWith(Enumerable.Range(0, 100).Select(_ => Guid.NewGuid()));
+            await AbrirAsync(Montar(ListadoConSeleccion.Centros));
+
+            Avisos().Should().Equal(
+                "Files marcades sense res a reclamar: 1 de 1.",
+                "No hi ha res a reclamar a les files marcades.",
+                "La llista o la selecció han canviat mentre es preparava la reclamació. Torna-ho a provar.",
+                "No hem pogut preparar la reclamació. Torna-ho a provar.",
+                "Pots reclamar fins a 100 files alhora. Desmarca’n algunes i torna-ho a provar.");
+        }
+        finally
+        {
+            (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = (cultura, culturaUi);
+        }
+    }
+
+    [Fact]
     public async Task La_seleccion_se_suelta_al_cerrar_el_cajon_y_solo_si_se_envio_algo()
     {
         Devuelve(Lote(Guid.NewGuid(), Guid.NewGuid()));
-        var cut = Montar(OrigenSeleccionReclamacion.Centros, Guid.NewGuid());
+        var cut = Montar(ListadoConSeleccion.Centros, Guid.NewGuid());
 
         await AbrirAsync(cut);
         await cut.InvokeAsync(() => cut.FindComponent<DrawerReclamacionLote>().Instance.VisibleChanged.InvokeAsync(false));
@@ -257,6 +295,7 @@ internal static class RecorridoReclamarSeleccion
         await cut.InvokeAsync(() => retenida.SetResult(respuesta.Result));
         await pendiente;
         enviadas.OfType<ObtenerLoteReclamacionDeSeleccionQuery>().Should().HaveCount(3);
+        cut.Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.StartsWith("La lista o la selección han cambiado", StringComparison.Ordinal));
         cut.FindComponents<DrawerReclamacionLote>().Should().BeEmpty();
     }
 

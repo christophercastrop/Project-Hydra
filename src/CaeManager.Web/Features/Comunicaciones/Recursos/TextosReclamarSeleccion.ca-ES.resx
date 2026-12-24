@@ -27,4 +27,7 @@
   <data name="ErrorPreparar" xml:space="preserve">
     <value>No hem pogut preparar la reclamació. Torna-ho a provar.</value>
   </data>
+  <data name="SeleccionCambiada" xml:space="preserve">
+    <value>La llista o la selecció han canviat mentre es preparava la reclamació. Torna-ho a provar.</value>
+  </data>
 </root>

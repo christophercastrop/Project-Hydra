@@ -1,0 +1,30 @@
+@*
+    Pinta el componente registrado como AccionDeSeleccion. Va fuera de BarraAccionesLote, que desaparece sin selección, y dentro de
+    SoloConEscritura. La página lo guarda con @ref, pone el botón en AccionesExtra si hay Rotulo y llama a AbrirAsync.
+*@
+@inject IEnumerable<AccionDeSeleccion> Registradas
+
+@if (Registrada is { } registrada)
+{
+    <DynamicComponent @ref="_pintado" Type="registrada.Componente"
+                      Parameters="@(new Dictionary<string, object> { [nameof(Listado)] = Listado, [nameof(OnTerminada)] = OnTerminada })" />
+}
+
+@code {
+    [Parameter, EditorRequired] public ListadoConSeleccion Listado { get; set; }
+
+    /// <summary>Se dispara cuando la acción se ha hecho: la página suelta la selección.</summary>
+    [Parameter] public EventCallback OnTerminada { get; set; }
+
+    /// <summary>El texto del botón; nulo si ningún módulo registra la acción, y entonces no hay botón.</summary>
+    public string? Rotulo => Registrada?.Rotulo();
+
+    public bool Preparando => Accion?.Preparando == true;
+
+    private DynamicComponent? _pintado;
+    private AccionDeSeleccion? Registrada => Registradas.FirstOrDefault();
+    private IAccionDeSeleccion? Accion => _pintado?.Instance as IAccionDeSeleccion;
+
+    public Task AbrirAsync(IReadOnlyCollection<Guid> seleccionados, Func<bool> sigueVigente) =>
+        Accion?.AbrirAsync(seleccionados, sigueVigente) ?? Task.CompletedTask;
+}
