@@ -129,6 +129,47 @@ public class AvisoCriticoTrasReasignarElHiloTests : HiloReasignadoEnOtroCircuito
         (await EventoPendienteAsync()).Should().NotBeNull("el proceso de fondo lo avisa después");
     }
 
+    /// <summary>Decisión del 2026-12-24: el Administrador es solo el destinatario de reserva, y siempre el del Tenant del Operador CAE.</summary>
+    [Theory]
+    [InlineData("CoordinadorCae", "DireccionCae", "Administrador")]
+    [InlineData("DireccionCae", "Administrador")]
+    [InlineData("Administrador")]
+    public async Task El_Administrador_del_Operador_CAE_solo_recibe_el_aviso_si_no_hay_Coordinador_ni_Direccion_CAE(params string[] roles)
+    {
+        await SembrarOperacionesAsync();
+        var eventoId = await MarcarCriticaAsync();
+        await using var circuito = CrearContexto(_tenant);
+        var directorio = new DirectorioPorRol(roles);
+        var servicio = Servicio(circuito, directorio);
+        var operacion = await servicio.ResolverAsync(_tenant, _clienteEmpresarialEnCartera, null, CancellationToken.None);
+
+        await servicio.AvisarCriticaAsync(operacion!, eventoId, CancellationToken.None);
+
+        var esperados = roles is ["Administrador"] ? roles : roles.Where(r => r != "Administrador");
+        (await DestinatariosAsync()).Should().BeEquivalentTo(esperados.Select(r => directorio.Personas[r]));
+        directorio.TenantsConsultados.Should().OnlyContain(t => t == _operadorAnterior, "nunca se busca en el Tenant propietario");
+        (await EventoPendienteAsync()).Should().BeNull();
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.NotificacionesUsuario.IgnoreQueryFilters().Select(n => n.Mensaje).Distinct().ToListAsync())
+            .Should().ContainSingle().Which.Should().StartWith("Hay una conversación Crítica que requiere atención");
+    }
+
+    [Fact]
+    public async Task Sin_ningun_destinatario_el_evento_sigue_pendiente()
+    {
+        await SembrarOperacionesAsync();
+        var eventoId = await MarcarCriticaAsync();
+        await using var circuito = CrearContexto(_tenant);
+        var servicio = Servicio(circuito, new DirectorioPorRol("GestorCae"));
+        var operacion = await servicio.ResolverAsync(_tenant, _clienteEmpresarialEnCartera, null, CancellationToken.None);
+
+        var avisar = () => servicio.AvisarCriticaAsync(operacion!, eventoId, CancellationToken.None);
+
+        (await avisar.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*no tiene destinatarios activos*");
+        (await DestinatariosAsync()).Should().BeEmpty();
+        (await EventoPendienteAsync()).Should().Be(eventoId);
+    }
+
     private ContextoOperativoConversacionService Servicio(CaeManagerDbContext circuito, IDirectorioUsuariosService directorio) =>
         new(circuito, new TenantActualAmbiental { TenantId = _tenant }, directorio, new NotificacionUsuarioRepository(circuito),
             circuito, new TransaccionDeComando(circuito));
@@ -170,6 +211,25 @@ public class AvisoCriticoTrasReasignarElHiloTests : HiloReasignadoEnOtroCircuito
     {
         await using var lectura = CrearContexto(_tenant);
         return await lectura.NotificacionesUsuario.IgnoreQueryFilters().Select(n => n.UsuarioDestinatarioId).ToListAsync();
+    }
+
+    /// <summary>Una cuenta activa por cada rol indicado, en cualquier Tenant por el que se pregunte.</summary>
+    private sealed class DirectorioPorRol(params string[] roles) : IDirectorioUsuariosService
+    {
+        public Dictionary<string, Guid> Personas { get; } = roles.ToDictionary(r => r, _ => Guid.NewGuid());
+        public List<Guid> TenantsConsultados { get; } = [];
+
+        public Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(
+            Guid tenantId, string rol, CancellationToken cancellationToken = default)
+        {
+            TenantsConsultados.Add(tenantId);
+            return Task.FromResult<IReadOnlyList<Guid>>(Personas.TryGetValue(rol, out var persona) ? [persona] : []);
+        }
+
+        public Task<bool> EsVisibleEnTenantActualAsync(Guid usuarioId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> EsCuentaActivaConRolAsync(Guid usuarioId, Guid tenantId, string rol, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     /// <summary>Un Coordinador CAE por Operador CAE. <paramref name="alConsultar"/> ocurre una vez, con la conversación ya cargada.</summary>

@@ -120,7 +120,7 @@ public partial class OrigenDeOperacionExternaBajoRuntimeTests
     /// <summary>
     /// <c>ContextoOperativoConversacionService.AvisarCriticaAsync</c> revalida la operación antes de avisar. El control
     /// lo demuestra por el error: con el origen vigente pasa la revalidación y se detiene después, porque el Operador CAE
-    /// externo no tiene Coordinador CAE ni Dirección CAE. Tras revocar y reactivar, se detiene antes, en la revalidación;
+    /// externo no tiene Coordinador CAE, Dirección CAE ni Administrador. Tras revocar y reactivar, se detiene antes, en la revalidación;
     /// sin el filtro llegaría otra vez a buscar destinatarios.
     /// </summary>
     [Fact]
