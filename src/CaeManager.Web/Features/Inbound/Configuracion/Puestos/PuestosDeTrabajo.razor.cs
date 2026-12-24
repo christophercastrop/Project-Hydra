@@ -45,6 +45,11 @@ public partial class PuestosDeTrabajo
 
     private bool PuedeCrear => !_cargando && !_errorCarga && _puedeGestionar && _datos.ClienteEmpresarialId is not null;
 
+    private bool HayFiltrosActivos => _puestoBuscado.Length > 0 || SeleccionEstados.Separar(_origen).Count > 0;
+
+    private string NombreDelCliente =>
+        _datos.Clientes.FirstOrDefault(c => c.Id == _datos.ClienteEmpresarialId)?.Nombre ?? string.Empty;
+
     protected override async Task OnInitializedAsync()
     {
         _opcionesOrigen =
@@ -55,13 +60,13 @@ public partial class PuestosDeTrabajo
         await CargarAsync(null);
     }
 
-    private async Task CargarAsync(Guid? clienteId)
+    private async Task CargarAsync(Guid? clienteEmpresarialId)
     {
         _cargando = true;
         _errorCarga = false;
         try
         {
-            await LeerAsync(clienteId);
+            await LeerAsync(clienteEmpresarialId);
         }
         catch (Exception)
         {
@@ -73,11 +78,11 @@ public partial class PuestosDeTrabajo
         }
     }
 
-    private async Task LeerAsync(Guid? clienteId)
+    private async Task LeerAsync(Guid? clienteEmpresarialId)
     {
         using (await _serie.TomarAsync(CancellationToken.None))
         {
-            _datos = await Mediator.Send(new ObtenerPuestosQuery(clienteId));
+            _datos = await Mediator.Send(new ObtenerPuestosQuery(clienteEmpresarialId));
             _puedeGestionar = _datos.PuedeGestionar && await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         }
 
@@ -178,7 +183,7 @@ public partial class PuestosDeTrabajo
 
     private async Task CambiarHabilitadoAsync(PuestoDto puesto, bool habilitado)
     {
-        if (_cambiando is not null || _datos.ClienteEmpresarialId is not { } clienteId)
+        if (_cambiando is not null || _datos.ClienteEmpresarialId is not { } clienteEmpresarialId)
             return;
         _cambiando = (puesto.Id, habilitado);
         try
@@ -186,7 +191,7 @@ public partial class PuestosDeTrabajo
             string? error;
             using (await _serie.TomarAsync(CancellationToken.None))
             {
-                var resultado = await Mediator.Send(new HabilitarPuestoCommand(clienteId, puesto.Id, habilitado, puesto.VersionHabilitacion));
+                var resultado = await Mediator.Send(new HabilitarPuestoCommand(clienteEmpresarialId, puesto.Id, habilitado, puesto.VersionHabilitacion));
                 error = resultado.EsExitoso ? null : resultado.Error.Mensaje;
             }
 

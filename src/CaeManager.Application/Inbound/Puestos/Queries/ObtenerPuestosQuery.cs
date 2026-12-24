@@ -66,14 +66,14 @@ public class ObtenerPuestosQueryHandler(
             : clientes.FirstOrDefault();
         if (elegido is null)
             return new PuestosDto(clientes, null, [], puedeGestionar, []);
-        var clienteId = elegido.Id;
+        var clienteEmpresarialId = elegido.Id;
 
         var habilitaciones = await contexto.HabilitacionesPuestoClienteEmpresarial
-            .Where(h => h.ClienteEmpresarialId == clienteId)
+            .Where(h => h.ClienteEmpresarialId == clienteEmpresarialId)
             .Select(h => new { PuestoId = (h.PuestoPropioId ?? h.PuestoCatalogoId)!.Value, h.Habilitado, h.Version })
             .ToDictionaryAsync(h => h.PuestoId, cancellationToken);
         var propios = await contexto.PuestosClienteEmpresarial
-            .Where(p => p.ClienteEmpresarialId == clienteId)
+            .Where(p => p.ClienteEmpresarialId == clienteEmpresarialId)
             .Select(p => new
             {
                 p.Id, p.Nombre, p.CodigoCno, p.Version,
@@ -99,7 +99,7 @@ public class ObtenerPuestosQueryHandler(
             ? await tipos.TiposDocumento.Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador && !t.Archivado)
                 .OrderBy(t => t.Nombre).Select(t => new DocumentoDePuestoDto(t.Id, t.Nombre)).ToListAsync(cancellationToken)
             : [];
-        return new PuestosDto(clientes, clienteId, puestos, puedeGestionar, paraPedir);
+        return new PuestosDto(clientes, clienteEmpresarialId, puestos, puedeGestionar, paraPedir);
 
         PuestoDto Crear(Guid id, string nombre, string? cno, bool propio, Guid? version, IReadOnlyList<DocumentoDePuestoDto> documentos)
         {

@@ -103,6 +103,7 @@ public class ColumnasSensiblesDeSoporteClasificadasTests
         ["PlantillasDocumentoVersion.HashSha256ArchivoOriginal"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; necesidad por revisar."),
         ["PlataformasCaeClienteEmpresarial.CodigoCliente"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; dato operativo o metadato, necesidad por revisar."),
         ["ProveedoresPlataformaCae.Codigo"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; dato operativo o metadato, necesidad por revisar."),
+        ["PuestosClienteEmpresarial.CodigoCno"] = new(Decision.ConcedidaPorRevisar, "SELECT concedido en la migración que crea la tabla, como las tablas Inbound vecinas; código público de la Clasificación Nacional de Ocupaciones, necesidad de Soporte TALVEG por revisar."),
         ["AspNetUserLogins.ProviderKey"] = new(Decision.Retirada, "Retirada por la migración 20261101060000_SoporteSinLecturaDeUserLogins."),
         ["AspNetUsers.SecurityStamp"] = new(Decision.ConcedidaPorRevisar, "Identity materializa la cuenta completa; exposición por revisar."),
         ["RegistrosAcceso.ClaveIdempotencia"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) y solo concede SELECT e INSERT al runtime (AF-06); no es un secreto, es el Guid que pone quien origina el evento."),

@@ -49,7 +49,7 @@
                 }
                 else
                 {
-                    <p class="pt-cliente"><span class="pt-sec">@Textos["CampoCliente"]</span> @_datos.Clientes[0].Nombre</p>
+                    <p class="pt-cliente"><span class="pt-sec">@Textos["CampoCliente"]</span> @NombreDelCliente</p>
                 }
                 <CampoSelectAvanzado Id="puestos-buscar" Etiqueta="@Textos["Buscador"]" Opciones="_opcionesPuesto" Valor="@_puestoBuscado"
                                      ValorChanged="Buscar" Marcador="@Textos["BuscadorTodos"]" Buscable="true" />
@@ -74,7 +74,7 @@
                 </Accion>
             </EstadoVacio>
         }
-        else if (_visibles.Count == 0)
+        else if (HayFiltrosActivos && _visibles.Count == 0)
         {
             <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioFiltros"]">
                 <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["BotonQuitarFiltros"]</Boton></Accion>
@@ -130,9 +130,9 @@
     }
 </div>
 
-@if (_puedeGestionar && _datos.ClienteEmpresarialId is { } clienteId)
+@if (_puedeGestionar && _datos.ClienteEmpresarialId is { } clienteEmpresarialId)
 {
-    <PuestoDrawer Visible="_drawerVisible" VisibleChanged="v => _drawerVisible = v" ClienteEmpresarialId="clienteId" Puesto="_editado"
+    <PuestoDrawer Visible="_drawerVisible" VisibleChanged="v => _drawerVisible = v" ClienteEmpresarialId="clienteEmpresarialId" Puesto="_editado"
                   Tipos="_datos.TiposParaPedir" OnGuardado="GuardadoAsync" />
 }
 </LimiteDeErrores>
