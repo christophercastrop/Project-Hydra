@@ -1,0 +1,273 @@
+using Bunit;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Comunicaciones.Commands.AsignarAdjuntosLote;
+using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
+using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
+using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
+using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
+using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Documentos;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Comunicaciones.Components;
+using CaeManager.Web.Features.Comunicaciones.Pages;
+using FluentAssertions;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>La bandeja conserva lo que la persona tiene delante y el redactor envía el texto tal como se escribió.</summary>
+public partial class ComunicacionesGen2Tests
+{
+    private const string TextoEscrito = "Hola,\nfalta el TC2.\n\nA & B <urgente>";
+    private const string HtmlDelTextoEscrito = "<p>Hola,<br>falta el TC2.</p>\n<p>A &amp; B &lt;urgente&gt;</p>";
+
+    private static Escenario EscenarioConFilas(int cuantas)
+    {
+        var escenario = new Escenario();
+        for (var i = 1; i <= cuantas; i++)
+            escenario.Conversaciones.Add(Conversacion($"Asunto {i:00}", escenario.Clientes[0]));
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id));
+        return escenario;
+    }
+
+    [Fact]
+    public async Task La_relectura_de_fondo_no_ensena_el_esqueleto_ni_vacia_la_lista_ni_los_recuentos()
+    {
+        var escenario = EscenarioConFilas(3);
+        var (cut, _) = Renderizar(escenario);
+        cut.WaitForAssertion(() => cut.FindAll(".bandeja-canal-cifras").Should().NotBeEmpty());
+        var cifras = cut.FindAll(".bandeja-canal-cifras").Select(c => c.TextContent).ToList();
+        var lectura = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        escenario.Interceptar = p => p is ObtenerConversacionesQuery ? lectura.Task : null;
+
+        var aviso = RecibirMensajeAsync(cut, Guid.NewGuid());
+
+        cut.FindAll(".carga-lista").Should().BeEmpty();
+        AsuntosVisibles(cut).Should().HaveCount(3);
+        cut.FindAll(".bandeja-canal-cifras").Select(c => c.TextContent).Should().Equal(cifras);
+
+        escenario.Interceptar = _ => null;
+        await cut.InvokeAsync(() => lectura.SetResult(escenario.Pagina(new ObtenerConversacionesQuery())));
+        await aviso;
+    }
+
+    [Fact]
+    public async Task Si_la_relectura_de_fondo_falla_la_lista_se_conserva_y_se_dice()
+    {
+        var escenario = EscenarioConFilas(3);
+        var (cut, _) = Renderizar(escenario);
+        escenario.Interceptar = p => p is ObtenerConversacionesQuery
+            ? Task.FromException<object?>(new InvalidOperationException("sin base de datos"))
+            : null;
+
+        await RecibirMensajeAsync(cut, Guid.NewGuid());
+
+        AsuntosVisibles(cut).Should().HaveCount(3);
+        cut.Markup.Should().Contain("No se ha podido actualizar la lista");
+
+        escenario.Interceptar = _ => null;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar lista").ClickAsync(new MouseEventArgs());
+
+        cut.Markup.Should().NotContain("No se ha podido actualizar la lista");
+        AsuntosVisibles(cut).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Cambiar_de_filtro_sigue_ensenando_el_esqueleto()
+    {
+        var escenario = EscenarioConFilas(3);
+        var (cut, _) = Renderizar(escenario);
+        var lectura = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        escenario.Interceptar = p => p is ObtenerConversacionesQuery ? lectura.Task : null;
+
+        var cambio = SelectorDeCliente(cut).ChangeAsync(new() { Value = ClienteEbroId.ToString() });
+
+        cut.WaitForAssertion(() => cut.FindAll(".carga-lista").Should().NotBeEmpty());
+        escenario.Interceptar = _ => null;
+        await cut.InvokeAsync(() => lectura.SetResult(escenario.Pagina(new ObtenerConversacionesQuery())));
+        await cambio;
+    }
+
+    [Fact]
+    public async Task Una_pagina_que_se_queda_sin_filas_carga_la_ultima_pagina_que_existe()
+    {
+        var escenario = EscenarioConFilas(25);
+        var (cut, mediador) = Renderizar(escenario);
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Siguiente").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().HaveCount(5));
+        escenario.Conversaciones.RemoveRange(18, 7);
+        var antes = mediador.Enviados.OfType<ObtenerConversacionesQuery>().Count(q => q.TamanoPagina == 20);
+
+        await RecibirMensajeAsync(cut, Guid.NewGuid());
+
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().HaveCount(18));
+        mediador.Enviados.OfType<ObtenerConversacionesQuery>().Where(q => q.TamanoPagina == 20).Skip(antes)
+            .Select(q => q.Pagina).Should().Equal(2, 1);
+    }
+
+    private static MensajeDetalleDto MensajeDe(DireccionMensaje direccion, int minutos, bool automatico) =>
+        new(Guid.NewGuid(), direccion, CanalConversacion.Correo, "carmen.ruiz@refrielectric.es", "<p>Texto</p>",
+            DateTime.UtcNow.AddMinutes(minutos), [], null, [], EsAutomatico: automatico);
+
+    [Theory]
+    [InlineData(DireccionMensaje.Saliente)]
+    [InlineData(DireccionMensaje.Entrante)]
+    public async Task Un_mensaje_automatico_posterior_no_cuenta_para_la_respuesta_sugerida(DireccionMensaje direccionDelAutomatico)
+    {
+        var escenario = EscenarioConFilas(1);
+        var entrante = MensajeDe(DireccionMensaje.Entrante, -10, automatico: false);
+        var automatico = MensajeDe(direccionDelAutomatico, -5, automatico: true);
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id)) with { Mensajes = [entrante, automatico] };
+        var (cut, _) = Renderizar(escenario);
+
+        await SeleccionarFila(cut, "Asunto 01");
+
+        cut.WaitForAssertion(() =>
+        {
+            var panel = cut.FindComponent<RespuestaSugeridaPanel>().Instance;
+            panel.PuedeSugerir.Should().BeTrue();
+            panel.UltimoEntranteId.Should().Be(entrante.Id);
+        });
+    }
+
+    private async Task<(IRenderedComponent<Bandeja> Cut, MediadorControlado Mediador)> AbrirPorWhatsAppAsync(Escenario escenario)
+    {
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id)) with { Canal = CanalConversacion.WhatsApp };
+        var render = Renderizar(escenario);
+        await SeleccionarFila(render.Cut, "Asunto 01");
+        return render;
+    }
+
+    [Fact]
+    public async Task Pasar_de_WhatsApp_a_correo_envia_el_texto_escrito_como_HTML()
+    {
+        var escenario = EscenarioConFilas(1);
+        var (cut, mediador) = await AbrirPorWhatsAppAsync(escenario);
+        escenario.Interceptar = p => p is MigrarConversacionACorreoCommand
+            ? Task.FromResult<object?>(CaeManager.Domain.Common.Result.Exito())
+            : null;
+        var composer = cut.FindComponent<ComposerBar>();
+        await cut.InvokeAsync(() => composer.Instance.TextoChanged.InvokeAsync(TextoEscrito));
+        await cut.InvokeAsync(() => composer.Instance.EmailFallbackChanged.InvokeAsync("contacto@example.invalid"));
+
+        await cut.InvokeAsync(() => composer.Instance.OnEnviarFallbackCorreo.InvokeAsync());
+
+        mediador.Enviados.OfType<MigrarConversacionACorreoCommand>().Should().ContainSingle()
+            .Which.CuerpoHtml.Should().Be(HtmlDelTextoEscrito);
+    }
+
+    [Fact]
+    public async Task Los_formatos_del_Centro_se_insertan_como_texto_en_WhatsApp()
+    {
+        var escenario = EscenarioConFilas(1);
+        var centro = Guid.NewGuid();
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerCentrosParaSelectorQuery => Task.FromResult<object?>(
+                new List<CentroSelectorDto> { new(centro, "Nave", "Refrielectric", "Obras Norte") }),
+            ObtenerFormatosRequeridosCentroQuery => Task.FromResult<object?>(
+                "<p>Documentación requerida para <strong>Nave</strong>:</p><ul><li>DNI</li></ul>"),
+            _ => null
+        };
+        var (cut, _) = await AbrirPorWhatsAppAsync(escenario);
+        var composer = cut.FindComponent<ComposerBar>();
+
+        await cut.InvokeAsync(() => composer.Instance.OnCompartirFormatos.InvokeAsync(centro.ToString()));
+
+        cut.WaitForAssertion(() => composer.Instance.Texto.Should().Contain("- DNI").And.NotContain("<"));
+    }
+
+    [Fact]
+    public async Task El_mensaje_nuevo_de_la_bandeja_envia_el_texto_escrito_como_HTML()
+    {
+        var escenario = EscenarioConFilas(1);
+        var (cut, mediador) = Renderizar(escenario);
+        escenario.Interceptar = p => p is EnviarMensajeNuevoCommand
+            ? Task.FromResult<object?>(CaeManager.Domain.Common.Result.Exito(Guid.NewGuid()))
+            : null;
+        await Boton(cut, "button", "Redactar correo").ClickAsync(new MouseEventArgs());
+        var destinatario = cut.FindAll(".drawer-panel input.campo-input")[0];
+        await destinatario.InputAsync("contacto@example.invalid");
+        await destinatario.BlurAsync();
+        await cut.Find(".drawer-panel textarea").InputAsync(TextoEscrito);
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle()
+            .Which.CuerpoHtml.Should().Be(HtmlDelTextoEscrito);
+    }
+
+    /// <summary>La bandeja entera, no el panel suelto: lo que se comprueba es que el aviso del reparto no lo desmonte.</summary>
+    private async Task<IRenderedComponent<Bandeja>> RepartirDosAdjuntosAsync(EstadoAsignacionAdjunto primero, EstadoAsignacionAdjunto segundo)
+    {
+        Services.AddSingleton<ILogger<RepartoAdjuntosPanel>>(_ => NullLogger<RepartoAdjuntosPanel>.Instance);
+        Services.AddSingleton<ILogger<PanelRevisionAdjunto>>(_ => NullLogger<PanelRevisionAdjunto>.Instance);
+        var escenario = EscenarioConFilas(1);
+        var trabajador = Guid.NewGuid();
+        var tipo = Guid.NewGuid();
+        AdjuntoRepartoDto Adjunto(string nombre) => new(Guid.NewGuid(), Guid.NewGuid(), nombre, "application/pdf", 1234,
+            EstadoRepartoAdjunto.Pendiente, trabajador, null, tipo, null, null, null, null, null);
+        var reparto = new List<AdjuntoRepartoDto> { Adjunto("a.pdf"), Adjunto("b.pdf") };
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerRepartoAdjuntosQuery => Task.FromResult<object?>(reparto.ToList()),
+            ObtenerTrabajadoresParaSelectorQuery => Task.FromResult<object?>(
+                new List<TrabajadorSelectorDto> { new(trabajador, "Marta Ruiz", null, null) }),
+            ObtenerEmpresasParaSelectorQuery => Task.FromResult<object?>(new List<EmpresaSelectorDto>()),
+            ObtenerTiposDocumentoQuery => Task.FromResult<object?>(new List<TipoDocumentoListaDto>
+            {
+                new(tipo, "DNI", null, false, 1, AmbitoAplicacion.Trabajador, default, default,
+                    null, null, null, null, false, false, false, default, [])
+            }),
+            AsignarAdjuntosLoteCommand c => Task.FromResult<object?>(CaeManager.Domain.Common.Result.Exito<IReadOnlyList<ResultadoAsignacionAdjunto>>(
+                c.Adjuntos.Select(a =>
+                {
+                    var i = reparto.FindIndex(x => x.Id == a.AdjuntoId);
+                    var estado = i == 0 ? primero : segundo;
+                    if (estado == EstadoAsignacionAdjunto.Asignado) reparto[i] = reparto[i] with { Estado = EstadoRepartoAdjunto.Asignado };
+                    return new ResultadoAsignacionAdjunto(a.AdjuntoId, estado, null,
+                        estado == EstadoAsignacionAdjunto.Asignado ? null : $"Motivo de {reparto[i].NombreArchivo}");
+                }).ToList())),
+            _ => null
+        };
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Asunto 01");
+        cut.WaitForAssertion(() => cut.Find("input[aria-label='Fecha de emisión de b.pdf']").Should().NotBeNull());
+        await cut.Find("input[aria-label='Fecha de emisión de a.pdf']").ChangeAsync(new() { Value = "2026-01-10" });
+        await cut.Find("input[aria-label='Fecha de emisión de b.pdf']").ChangeAsync(new() { Value = "2026-02-20" });
+
+        await cut.FindAll(".adjb button").First(b => b.TextContent.Trim().StartsWith("Asignar ", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        return cut;
+    }
+
+    [Fact]
+    public async Task Tras_repartir_un_lote_mixto_la_fila_sin_asignar_conserva_su_motivo_y_su_fecha()
+    {
+        var cut = await RepartirDosAdjuntosAsync(EstadoAsignacionAdjunto.Asignado, EstadoAsignacionAdjunto.Rechazado);
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find(".adjb").TextContent.Should().Contain("Motivo de b.pdf");
+            cut.Find("input[aria-label='Fecha de emisión de b.pdf']").GetAttribute("value").Should().Be("2026-02-20");
+        });
+    }
+
+    [Fact]
+    public async Task Si_no_se_asigna_ningun_adjunto_se_dice()
+    {
+        var cut = await RepartirDosAdjuntosAsync(EstadoAsignacionAdjunto.Rechazado, EstadoAsignacionAdjunto.Rechazado);
+
+        cut.WaitForAssertion(() => Avisos().Should().Contain("No se ha asignado ningún documento. Revisa el motivo de cada adjunto."));
+        cut.Find(".adjb").TextContent.Should().Contain("Motivo de a.pdf").And.Contain("Motivo de b.pdf");
+    }
+}
