@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -10,6 +11,71 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class CamposAccesibilidadErrorTests : BunitContext
 {
+    private static readonly IReadOnlyList<OpcionSelect> Opciones = [new("a", "Una"), new("b", "Otra")];
+
+    private void PrepararSelector()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+    }
+
+    [Fact]
+    public void CampoSelectAvanzado_con_error_marca_el_disparador_y_enlaza_el_mensaje()
+    {
+        PrepararSelector();
+        var cut = Render<CampoSelectAvanzado>(p => p
+            .Add(c => c.Etiqueta, "Actividad").Add(c => c.Opciones, Opciones).Add(c => c.MensajeError, "Elige una"));
+
+        var disparador = cut.Find("button[role=combobox]");
+        var mensaje = cut.Find(".campo-mensaje-error");
+        mensaje.TextContent.Should().Be("Elige una");
+        disparador.ClassList.Should().Contain("csa-error");
+        disparador.GetAttribute("aria-invalid").Should().Be("true");
+        mensaje.Id.Should().NotBeNullOrEmpty();
+        disparador.GetAttribute("aria-describedby").Should().Be(mensaje.Id);
+    }
+
+    [Fact]
+    public void CampoSelectAvanzado_sin_error_no_emite_atributos_de_error()
+    {
+        PrepararSelector();
+        var cut = Render<CampoSelectAvanzado>(p => p.Add(c => c.Etiqueta, "Actividad").Add(c => c.Opciones, Opciones));
+
+        var disparador = cut.Find("button[role=combobox]");
+        disparador.HasAttribute("aria-invalid").Should().BeFalse();
+        disparador.HasAttribute("aria-describedby").Should().BeFalse();
+        disparador.ClassList.Should().NotContain("csa-error");
+        cut.FindAll(".campo-mensaje-error").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CampoBuscarSelect_pasa_su_error_al_selector()
+    {
+        PrepararSelector();
+        var cut = Render<CampoBuscarSelect>(p => p
+            .Add(c => c.Etiqueta, "Centro").Add(c => c.Opciones, Array.Empty<OpcionBuscable>()).Add(c => c.MensajeError, "Elige un Centro"));
+
+        cut.Find("button[role=combobox]").GetAttribute("aria-invalid").Should().Be("true");
+        cut.Find(".campo-mensaje-error").TextContent.Should().Be("Elige un Centro");
+    }
+
+    /// <summary>El CSS es aislado: cada campo que pinta la clase de error tiene que declararla en su propia hoja.</summary>
+    [Theory]
+    [InlineData("CampoTexto", "campo-input-error")]
+    [InlineData("CampoFecha", "campo-input-error")]
+    [InlineData("CampoTextarea", "campo-input-error")]
+    [InlineData("CampoSelectAvanzado", "csa-error")]
+    public void Cada_campo_con_error_declara_el_borde_en_su_hoja(string campo, string clase)
+    {
+        var raiz = new DirectoryInfo(AppContext.BaseDirectory);
+        while (raiz is not null && !File.Exists(Path.Combine(raiz.FullName, "CaeManager.slnx")))
+            raiz = raiz.Parent;
+        raiz.Should().NotBeNull();
+        var hoja = File.ReadAllText(Path.Combine(raiz!.FullName, "src", "CaeManager.Web", "Components", "DesignSystem", $"{campo}.razor.css"));
+
+        hoja.Should().MatchRegex($@"\.{clase}\b[^{{}}]*\{{[^}}]*border-color:\s*var\(--color-danger-500\)");
+    }
+
     [Fact]
     public void CampoTexto_con_error_marca_aria_invalid_y_enlaza_el_mensaje()
     {

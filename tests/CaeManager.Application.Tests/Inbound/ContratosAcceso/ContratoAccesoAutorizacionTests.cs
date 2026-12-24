@@ -70,8 +70,10 @@ public class ContratoAccesoAutorizacionTests
             TenantDeEntidad.Fijar(empresa, _tenant);
     }
 
-    private static AlcanceDatosServiceFalso AlcanceSinAcceso(Guid? clienteVisible = null) =>
-        new(tieneAccesoTotal: false, clienteIdsVisibles: clienteVisible is { } id ? [id] : []);
+    /// <summary>Como el servicio real: los Centros visibles son los de los Clientes empresariales visibles.</summary>
+    private AlcanceDatosServiceFalso AlcanceSinAcceso(Guid? clienteVisible = null) =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: clienteVisible is { } id ? [id] : [],
+            centroIdsVisibles: _centros.ListaCentros.Where(c => c.ClienteId == clienteVisible).Select(c => c.Id).ToList());
 
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly List<EvidenciaInbound> _evidencias = [];
@@ -121,7 +123,7 @@ public class ContratoAccesoAutorizacionTests
     private FijarCondicionesContratoAccesoCommandHandler FijarCondiciones(AlcanceDatosServiceFalso alcance) =>
         new(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new TransaccionDeComandoFalsa(),
             new InvalidadorAlcanceInerte(), ConsultasDeEdicion(), new Configuracion.TenantActualFijo(_tenant),
-            new CurrentUserServiceFalso(_usuario));
+            new CurrentUserServiceFalso(_usuario), TimeProvider.System);
 
     private static readonly CondicionesContratoAccesoDatos ConCupo =
         new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
@@ -133,7 +135,7 @@ public class ContratoAccesoAutorizacionTests
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
             new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
             transaccion ?? new TransaccionDeComandoFalsa(), _catalogoAlta, _actividadesAlta, AntesDelInicio,
-            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance));
+            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!);
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {
@@ -629,6 +631,19 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task Crear_con_un_Centro_fuera_de_alcance_responde_no_encontrado_aunque_veas_al_Cliente_empresarial()
+    {
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: []);
+
+        var resultado = await Crear(alcance).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Crear_con_el_Centro_de_otro_Cliente_empresarial_visible_responde_no_pertenece()
     {
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id, _otroCliente.Id]);
@@ -1096,7 +1111,7 @@ public class ContratoAccesoAutorizacionTests
                 permiso, new PoliticaNotaInternaFalsa(true), tx, retirar, ConsultasDeEdicion(), tenant)
                 .Handle(new(contrato.Id, Inicio.AddDays(60), CambioNotasContrato.Fijar("Otra"), contrato.Version), default)
             : await new FijarCondicionesContratoAccesoCommandHandler(_repositorio, cartera, _unitOfWork, permiso, tx,
-                retirar, ConsultasDeEdicion(), tenant, usuario).Handle(new(contrato.Id, ConCupo, contrato.Version), default);
+                retirar, ConsultasDeEdicion(), tenant, usuario, TimeProvider.System).Handle(new(contrato.Id, ConCupo, contrato.Version), default);
 
         centros.Should().BeEmpty();
         resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);

@@ -64,7 +64,7 @@ namespace CaeManager.IntegrationTests.Inbound.Comercial;
 /// que detecta esa mutación (el handler tampoco guarda); fija el efecto que la puerta tiene que garantizar.
 /// </para>
 /// </summary>
-public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
+public partial class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
 {
     // Fechas relativas al reloj real: la puerta lee con TimeProvider.System y exige que el inicio ya haya llegado.
     private static readonly DateTime Desde = DateTime.UtcNow.AddDays(-10);
