@@ -238,17 +238,11 @@
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                  HayErroresDeCampo="@(_erroresCampo.Count > 0)" OnGuardar="GuardarAsync"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]">
-    <div class="campo" role="group" aria-labelledby="vehiculo-tipo-empleador">
+    <div class="campo">
         <label id="vehiculo-tipo-empleador">@Textos["EtiquetaEmpleador"]</label>
-        <div class="lista-seleccion-multiple">
-            <label class="campo-checkbox">
-                <input type="radio" name="tipo-empleador" checked="@(_tipoEmpleador == "empresa")" @onchange="SeleccionarTipoEmpresa" />
-                @Textos["EtiquetaEmpresa"]
-            </label>
-            <label class="campo-checkbox">
-                <input type="radio" name="tipo-empleador" checked="@(_tipoEmpleador == "subcontrata")" @onchange="SeleccionarTipoSubcontrata" />
-                @Textos["EtiquetaSubcontrata"]
-            </label>
+        <div class="lista-seleccion-multiple" role="radiogroup" aria-labelledby="vehiculo-tipo-empleador">
+            <CampoOpcion Grupo="tipo-empleador" Elegida="@(_tipoEmpleador == "empresa")" OnElegir="SeleccionarTipoEmpresa">@Textos["EtiquetaEmpresa"]</CampoOpcion>
+            <CampoOpcion Grupo="tipo-empleador" Elegida="@(_tipoEmpleador == "subcontrata")" OnElegir="SeleccionarTipoSubcontrata">@Textos["EtiquetaSubcontrata"]</CampoOpcion>
         </div>
     </div>
 

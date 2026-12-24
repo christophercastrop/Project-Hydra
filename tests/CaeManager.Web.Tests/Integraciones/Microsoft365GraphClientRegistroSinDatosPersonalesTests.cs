@@ -29,7 +29,7 @@ public class Microsoft365GraphClientRegistroSinDatosPersonalesTests
 
     [Theory]
     [InlineData(FalloGraph.Perfil, LogLevel.Error, "Fallo de red al leer el perfil", null)]
-    [InlineData(FalloGraph.Respuesta, LogLevel.Error, "Fallo de red al responder al mensaje", "MensajeId=" + IdMensajeOrigen)]
+    [InlineData(FalloGraph.Respuesta, LogLevel.Error, "Fallo de red al enviar el correo", "MensajeId=" + IdMensajeOrigen)]
     [InlineData(FalloGraph.RespuestaConMarca, LogLevel.Error, "Fallo de red al responder al mensaje", "MensajeId=" + IdMensajeOrigen)]
     [InlineData(FalloGraph.CabecerasBorrador, LogLevel.Warning, "No se pudieron leer las cabeceras", "MensajeId=" + IdBorrador)]
     [InlineData(FalloGraph.MensajeNuevo, LogLevel.Error, "Fallo de red al enviar un mensaje nuevo", null)]
