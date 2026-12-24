@@ -239,7 +239,7 @@ public class AlertasEnRevisionIaTests
         var escenario = new Escenario();
         var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", emisionLeida: DiaDeNegocio.Hoy().AddDays(1));
 
-        var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: false)).Handle(
+        var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [])).Handle(
             new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
 
         resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
