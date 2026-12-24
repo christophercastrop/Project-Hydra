@@ -323,7 +323,7 @@ public sealed class AnthropicRespuestaQueNoLlegaTests
                 case Cliente.GestionCorreo:
                     return De(await Pedir<IDeteccionGestionCorreoService>().DetectarAsync(Documento, [], [], cancelacion));
                 case Cliente.RelevanciaCae:
-                    return De(await Pedir<IDeteccionRelevanciaCaeService>().DetectarAsync(Documento, cancelacion));
+                    return De(await Pedir<IDeteccionRelevanciaCaeService>().DetectarAsync([new(string.Empty, Documento)], cancelacion));
                 case Cliente.DecisionesCerradas:
                     return De(await Pedir<IDecisionesCerradasAsistenteService>().ClasificarOrdenAsync(Documento, cancelacion));
                 case Cliente.Ocr:

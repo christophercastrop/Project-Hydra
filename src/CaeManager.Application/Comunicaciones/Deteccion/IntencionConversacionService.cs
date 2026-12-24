@@ -1,7 +1,7 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Centros;
@@ -19,6 +19,9 @@ public record PropuestaIntencionCae(IntencionCae Intencion, ConfianzaIntencion C
 
 public interface IDeteccionIntencionCaeService
 {
+    /// <param name="texto">
+    /// Asunto y cuerpo en texto plano, sin recortar. Quien implementa lo enmascara y después acota lo que sale.
+    /// </param>
     Task<Result<PropuestaIntencionCae>> DetectarAsync(string texto, CancellationToken cancellationToken = default);
 }
 
@@ -63,9 +66,8 @@ public class IntencionConversacionService(
             return;
 
         var mensaje = entrantes[0];
-        var texto = WebUtility.HtmlDecode(Regex.Replace(mensaje.CuerpoHtml, "<[^>]*>", " ", RegexOptions.None, TimeSpan.FromSeconds(1)));
-        texto = (conversacion.Asunto + "\n" + texto);
-        texto = texto[..Math.Min(texto.Length, 12000)];
+        // Texto plano antes de cualquier tope: el contenido de <style> y <script> no es del mensaje y no lo gasta.
+        var texto = conversacion.Asunto + "\n" + TextoPlanoDeCorreo.De(mensaje.CuerpoHtml);
         // Fallo cerrado: sin Nivel 0 o sin respuesta del proveedor no se propone nada. Las reglas por palabras
         // no sustituyen a la IA: con confianza Alta contaminarían las métricas sin que nadie las confirmara.
         if (!await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
@@ -79,7 +81,7 @@ public class IntencionConversacionService(
         candidatos.AddRange(await empresas.Empresas.Select(e => new CandidatoEntidadIntencion(e.Id, TipoEntidadIntencion.Empresa, e.RazonSocial)).ToListAsync(cancellationToken));
         candidatos.AddRange(await centros.Centros.Select(c => new CandidatoEntidadIntencion(c.Id, TipoEntidadIntencion.Centro, c.Nombre)).ToListAsync(cancellationToken));
         candidatos.AddRange(await tiposDocumento.TiposDocumento.Select(t => new CandidatoEntidadIntencion(t.Id, TipoEntidadIntencion.TipoDocumento, t.Nombre)).ToListAsync(cancellationToken));
-        var entidad = ResolverEntidad(texto, candidatos);
+        var entidad = ResolverEntidad(texto[..Math.Min(texto.Length, 12000)], candidatos);
         repositorio.Agregar(new IntencionConversacion(conversacion.Id, mensaje.Id, propuesta.Intencion, propuesta.Confianza, entidad?.Tipo, entidad?.Id));
     }
 

@@ -24,6 +24,10 @@ public class AnthropicDeteccionRelevanciaCaeService(
     ILogger<AnthropicDeteccionRelevanciaCaeService> logger,
     TimeProvider? reloj = null) : IDeteccionRelevanciaCaeService
 {
+    // Tope defensivo, mismo criterio que el resto de servicios de detección de este módulo: un hilo con mucho histórico
+    // no necesita enviarse entero para clasificar relevancia CAE.
+    private const int LongitudMaximaTranscripcion = 12000;
+
     private const string SystemPrompt =
         """
         Eres un sistema de clasificación de texto, no un asistente conversacional.
@@ -64,7 +68,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
         """;
 
     public async Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(
-        string cuerpoConversacion, CancellationToken cancellationToken = default)
+        IReadOnlyList<MensajeParaRelevanciaCae> mensajes, CancellationToken cancellationToken = default)
     {
         var config = opciones.Value;
 
@@ -74,7 +78,8 @@ public class AnthropicDeteccionRelevanciaCaeService(
                 "DeteccionRelevanciaCae.NoConfigurado", "La detección automática de relevancia CAE no está disponible ahora mismo."));
         }
 
-        var correo = PromptCorreoEntrante.Preparar(cuerpoConversacion, []);
+        var correo = PromptCorreoEntrante.PrepararAcotado(
+            mensajes.Select(m => (m.Encabezado, m.CuerpoHtml)).ToList(), LongitudMaximaTranscripcion);
         var solicitud = new SolicitudAnthropic(
             config.Para(RutasAnthropic.RelevanciaCae).Modelo,
             config.MaxTokensRespuesta,

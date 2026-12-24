@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Application.AsistenteIa.Preparacion;
@@ -139,7 +138,7 @@ internal static partial class PromptCorreoEntrante
         // El HTML bruto puede pesar un mebibyte; con tope de longitud, lo que pasa de aquí no
         // llegaría al texto recortado y solo alargaría el análisis.
         var bruto = longitudMaxima is null ? textoDelCorreo : Recortar(textoDelCorreo ?? string.Empty, TopeDelHtmlBruto);
-        var plano = ATextoPlano(bruto);
+        var plano = TextoPlanoDeCorreo.De(bruto);
         if (longitudMaxima is { } maximo)
             plano = Recortar(plano, maximo);
 
@@ -148,12 +147,65 @@ internal static partial class PromptCorreoEntrante
         // modelo, y sin esto pasarían por delante de todos los patrones. Los pares
         // sustitutos sueltos se reparan antes, porque Normalize lanza con ellos. NFKC puede
         // alargar el texto (un carácter se expande a varios), así que se recorta de nuevo.
-        var compatible = NeutralizadorTextoExterno.RepararSustitutos(plano).Normalize(NormalizationForm.FormKC);
+        var compatible = Compatible(plano);
         if (longitudMaxima is { } tope)
             compatible = Recortar(compatible, tope);
 
-        var enmascarado = EnmascaradorIdentificadores.Enmascarar(
-            PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(compatible, camposDeLaRespuesta)));
+        return Enmascarar(compatible, camposDeLaRespuesta, new TextoEnmascarado(string.Empty, []));
+    }
+
+    /// <summary>
+    /// Prepara los mensajes de un hilo, en orden cronológico, sin que lo que sale pase de
+    /// <paramref name="longitudMaxima"/>. Cada mensaje pasa a texto plano y conserva su principio
+    /// —en un correo la petición nueva va arriba y el histórico citado debajo—; el tope se llena
+    /// desde el más reciente y el resultado mantiene el orden. El recorte va <b>después</b> de
+    /// enmascarar: al revés, un documento o un teléfono partido por el corte dejaría de
+    /// reconocerse y saldría a medias.
+    /// </summary>
+    public static TextoEnmascarado PrepararAcotado(
+        IReadOnlyList<(string Encabezado, string Cuerpo)> mensajes, int longitudMaxima)
+    {
+        var preparado = new TextoEnmascarado(string.Empty, []);
+        var trozos = new List<string>();
+        var libre = longitudMaxima;
+
+        for (var i = mensajes.Count - 1; i >= 0 && libre > 0; i--)
+        {
+            var (encabezado, cuerpo) = mensajes[i];
+            var plano = TextoPlanoDeCorreo.De(cuerpo);
+            if (encabezado.Length > 0)
+                plano = $"{TextoPlanoDeCorreo.De(encabezado)}\n{plano}";
+
+            // Lo que se enmascara también tiene tope. El final de un texto cortado aquí no sale:
+            // puede haber quedado un identificador a medias.
+            var cortado = plano.Length > TopeDelTextoAEnmascarar;
+            preparado = Enmascarar(Compatible(Recortar(plano, TopeDelTextoAEnmascarar)), [], preparado);
+
+            var tope = Math.Min(libre, preparado.Texto.Length - (cortado ? MargenTrasElCorte : 0));
+            if (tope <= 0)
+                continue;
+
+            var trozo = Recortar(preparado.Texto, tope);
+            trozos.Add(trozo);
+            libre -= trozo.Length + SeparadorDeMensajes.Length;
+        }
+
+        trozos.Reverse();
+        var texto = string.Join(SeparadorDeMensajes, trozos);
+        // Solo se restauran los marcadores que han salido.
+        return new TextoEnmascarado(
+            texto, preparado.Identificadores.Where(x => texto.Contains(x.Marcador, StringComparison.Ordinal)).ToList());
+    }
+
+    // NFKC antes de neutralizar y de buscar documentos (ver Preparar).
+    private static string Compatible(string plano) =>
+        NeutralizadorTextoExterno.RepararSustitutos(plano).Normalize(NormalizationForm.FormKC);
+
+    private static TextoEnmascarado Enmascarar(
+        string compatible, IEnumerable<string> camposDeLaRespuesta, TextoEnmascarado previo)
+    {
+        var enmascarado = EnmascaradorIdentificadores.EnmascararContinuando(
+            previo, PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(compatible, camposDeLaRespuesta)));
 
         // Segunda pasada, más laxa que la del enmascarador compartido, para las formas
         // que un correo HTML o escrito a mano produce y aquel no reconoce: «12 345 678 Z»,
@@ -201,51 +253,15 @@ internal static partial class PromptCorreoEntrante
     // Tope del HTML bruto que se analiza cuando hay tope de longitud del texto.
     private const int TopeDelHtmlBruto = 200_000;
 
+    // Tope del texto plano de cada mensaje que se enmascara en PrepararAcotado, y lo que se
+    // descarta al final de uno cortado por él: más que el identificador más largo (un correo).
+    private const int TopeDelTextoAEnmascarar = 48_000;
+    private const int MargenTrasElCorte = 512;
+
+    private const string SeparadorDeMensajes = "\n\n";
+
     /// <summary>Lo que queda en el sitio de un documento de identidad que solo reconoce la segunda pasada.</summary>
     internal const string DocumentoOculto = "[DOC_OCULTO]";
-
-    /// <summary>
-    /// El cuerpo llega como HTML: «12345678&amp;nbsp;Z» o «12&lt;b&gt;345&lt;/b&gt;678Z»
-    /// esconderían el documento al enmascarador. Las etiquetas de bloque pasan a espacio,
-    /// las demás se quitan y las entidades se decodifican.
-    /// </summary>
-    internal static string ATextoPlano(string texto)
-    {
-        if (string.IsNullOrEmpty(texto))
-            return texto ?? string.Empty;
-
-        try
-        {
-            return ConvertirATextoPlano(texto);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // Un correo hecho para hacer lento el análisis (cientos de miles de «<a» sin
-            // «>»): sin etiquetas que interpretar, los ángulos se quitan y las entidades
-            // se decodifican igual. Es peor texto, pero no tumba la ingesta del correo.
-            return WebUtility.HtmlDecode(WebUtility.HtmlDecode(texto.Replace('<', ' ').Replace('>', ' ')));
-        }
-    }
-
-    private static string ConvertirATextoPlano(string texto)
-    {
-        // Comentarios, <style>, <script> y <head> no son texto del mensaje: gastarían el
-        // tope de longitud y, un comentario entre cifras, esconderían el documento.
-        var sinInvisibles = RegexBloqueNoVisible().Replace(texto, " ");
-        var sinBloques = RegexEtiquetaDeBloque().Replace(sinInvisibles, " ");
-        var sinEtiquetas = RegexEtiqueta().Replace(sinBloques, string.Empty);
-        // Dos decodificaciones: «12&amp;nbsp;345678Z» llega como «&nbsp;» literal tras la primera.
-        return WebUtility.HtmlDecode(WebUtility.HtmlDecode(sinEtiquetas)).Replace(' ', ' ');
-    }
-
-    [GeneratedRegex(@"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\s*(style|script|head)\b[^>]*>.*?<\s*/\s*\1\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline, 1000)]
-    private static partial Regex RegexBloqueNoVisible();
-
-    [GeneratedRegex(@"</?\s*(?:td|th|tr|p|div|br|li|ul|ol|table|tbody|thead|h[1-6]|blockquote)\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
-    private static partial Regex RegexEtiquetaDeBloque();
-
-    [GeneratedRegex(@"</?\s*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
-    private static partial Regex RegexEtiqueta();
 
     // Con palabra clave (dni, nif, nie) la letra final es opcional, y entre la clave y las
     // cifras caben «nº», «num.», dos puntos y similares; sin ella hace falta una letra, y

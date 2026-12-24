@@ -84,6 +84,19 @@ public static partial class EnmascaradorIdentificadores
     }
 
     /// <summary>
+    /// Enmascara el siguiente texto de una misma salida: el mismo valor conserva el
+    /// marcador que ya tenía en <paramref name="previo"/> y uno nuevo recibe el siguiente
+    /// número libre. Devuelve el texto de este paso y la tabla acumulada, que restaura
+    /// los marcadores de todos.
+    /// </summary>
+    public static TextoEnmascarado EnmascararContinuando(TextoEnmascarado previo, string? texto)
+    {
+        var tabla = new TablaMarcadores(previo.Identificadores);
+        var enmascarado = tabla.Aplicar(texto);
+        return new TextoEnmascarado(enmascarado, [.. previo.Identificadores, .. tabla.Identificadores]);
+    }
+
+    /// <summary>
     /// Enmascara varios textos con la tabla de marcadores de uno ya enmascarado: el
     /// mismo valor recibe el mismo marcador en todos, y uno nuevo recibe el siguiente
     /// número libre. Sirve para que el nombre de un candidato que lleva un teléfono
