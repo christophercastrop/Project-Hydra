@@ -135,6 +135,11 @@ public record ClienteAcreditacionesDto(Guid ClienteId, string ClienteNombre, IRe
 /// 2026-11-15). El rol Cliente no recibe filas (su lista de Centros de gestión es vacía).
 /// </param>
 /// <param name="UrlAccesoOculta">Hay una dirección guardada que no se devuelve porque puede llevar credenciales: la pantalla lo dice.</param>
+/// <param name="RechazadaEnUtc">
+/// Cuándo se anotó en TALVEG el rechazo vigente: la <c>FechaUtc</c> del mismo registro del historial del que sale
+/// <see cref="UltimoMotivoRechazo"/>, con el mismo corte por rol. No es la fecha que dio la plataforma. <c>null</c> si la
+/// acreditación no está Rechazada, si no hay registro o si quien mira no lee el motivo.
+/// </param>
 public record AcreditacionDrillDownDto(
     Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre,
     EstadoAcreditacion Estado, string? UltimoMotivoRechazo,
@@ -145,7 +150,8 @@ public record AcreditacionDrillDownDto(
     bool VencidaEnPlataforma = false,
     string? UrlAccesoCanal = null,
     string? CentroNombre = null,
-    bool UrlAccesoOculta = false);
+    bool UrlAccesoOculta = false,
+    DateTime? RechazadaEnUtc = null);
 
 public class ObtenerAcreditacionesPorProveedorQueryHandler(
     IDocumentosQueryContext documentosContext, ICentrosQueryContext centrosContext,
@@ -264,14 +270,19 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
         // de la trazabilidad interna (decisión de Chris del 2026-11-15). Consulta recibe el resto de la fila, también la
         // dirección del portal; para él el historial ni se lee. El rol Cliente ya no llega aquí con filas (lista de gestión vacía).
         var acreditacionIds = filas.Select(f => f.Id).ToList();
-        var motivosPorAcreditacion = !await SituacionDocumentosEnCentrosService.RolLeeTrazabilidadInternaAsync(currentUserService)
-            ? new Dictionary<Guid, string>()
-            : await documentosContext.RechazosAcreditacionDocumentoPlataforma
-                .Where(r => acreditacionIds.Contains(r.AcreditacionId))
-                .OrderByDescending(r => r.FechaUtc)
-                .GroupBy(r => r.AcreditacionId)
-                .Select(g => new { AcreditacionId = g.Key, Motivo = g.First().MotivoLiteral })
-                .ToDictionaryAsync(x => x.AcreditacionId, x => x.Motivo, cancellationToken);
+        // Motivo y fecha salen de una sola fila por acreditación (la última): así no pueden venir de dos rechazos distintos.
+        var ultimosRechazos = !await SituacionDocumentosEnCentrosService.RolLeeTrazabilidadInternaAsync(currentUserService)
+            ? new Dictionary<Guid, (string Motivo, DateTime FechaUtc)>()
+            : (await documentosContext.RechazosAcreditacionDocumentoPlataforma
+                    .Where(r => acreditacionIds.Contains(r.AcreditacionId))
+                    .GroupBy(r => r.AcreditacionId)
+                    .Select(g => new
+                    {
+                        AcreditacionId = g.Key,
+                        Ultimo = g.OrderByDescending(r => r.FechaUtc).Select(r => new { r.MotivoLiteral, r.FechaUtc }).First()
+                    })
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(x => x.AcreditacionId, x => (Motivo: x.Ultimo.MotivoLiteral, x.Ultimo.FechaUtc));
 
         string PropietarioNombre(Guid? trabajadorId, Guid? empresaId) =>
             trabajadorId is { } tId && trabajadores.TryGetValue(tId, out var trabajador) ? trabajador
@@ -291,14 +302,16 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                         clientes.GetValueOrDefault(g.Key, "—"),
                         g.Select(f => new AcreditacionDrillDownDto(
                                 f.Id, f.DocumentoId, PropietarioNombre(f.TrabajadorId, f.EmpresaId), f.TipoDocumentoNombre,
-                                f.Estado, motivosPorAcreditacion.GetValueOrDefault(f.Id),
+                                f.Estado, ultimosRechazos.TryGetValue(f.Id, out var rechazo) ? rechazo.Motivo : null,
                                 f.TrabajadorId, f.EmpresaId, f.CentroId, f.TipoDocumentoId,
                                 f.CanalGestionDocumentalId,
                                 f.EstadoVigencia, f.FechaVencimientoEnPlataforma,
                                 VencidaEnPlataforma: f.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
                                                      && f.FechaVencimientoEnPlataforma < hoy,
                                 UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
-                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso)))
+                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso),
+                                RechazadaEnUtc: f.Estado == EstadoAcreditacion.Rechazada && ultimosRechazos.TryGetValue(f.Id, out var vigente)
+                                    ? vigente.FechaUtc : null))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)
