@@ -95,10 +95,10 @@
     <value>Cap registre coincideix amb els filtres.</value>
   </data>
   <data name="VacioSinRegistrosTitulo" xml:space="preserve">
-    <value>Encara no hi ha registres</value>
+    <value>Sense registres en aquestes dates</value>
   </data>
   <data name="VacioSinRegistrosDescripcion" xml:space="preserve">
-    <value>Els ingressos apareixeran aquí quan la porteria registri una entrada.</value>
+    <value>Canvia Des de i Fins a per veure altres dies.</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>La bitàcola no està disponible</value>
@@ -137,7 +137,7 @@
     <value>Totes</value>
   </data>
   <data name="ErrorFechaIncompleta" xml:space="preserve">
-    <value>Escriu la data completa (dia, mes i any) o buida el camp.</value>
+    <value>Escriu la data completa (dia, mes i any).</value>
   </data>
   <data name="VistaRegistros" xml:space="preserve">
     <value>Registres</value>
@@ -188,7 +188,7 @@
     <value>Tria el rang de dates</value>
   </data>
   <data name="ResPedirRangoDescripcion" xml:space="preserve">
-    <value>El resum necessita les dates Des de i Fins a.</value>
+    <value>La bitàcola es consulta entre dues dates: indica Des de i Fins a.</value>
   </data>
   <data name="ExportarResumenPdf" xml:space="preserve">
     <value>Descarrega el resum en PDF</value>

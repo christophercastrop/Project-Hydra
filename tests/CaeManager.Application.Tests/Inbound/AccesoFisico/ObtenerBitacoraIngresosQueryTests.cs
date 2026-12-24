@@ -342,6 +342,26 @@ public class ObtenerBitacoraIngresosQueryTests
         bitacora.Ingresos.Pagina.Should().Be(int.MaxValue / 500);
     }
 
+    [Fact]
+    public void Sin_las_dos_fechas_la_consulta_no_es_valida_salvo_la_de_las_opciones_de_los_filtros()
+    {
+        var validador = new ObtenerBitacoraIngresosQueryValidator();
+
+        validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerBitacoraIngresosQuery { SoloOpciones = true }).IsValid.Should().BeTrue();
+        foreach (var sinLimite in new[]
+                 {
+                     new ObtenerBitacoraIngresosQuery(),
+                     new ObtenerBitacoraIngresosQuery(Desde: Dia),
+                     new ObtenerBitacoraIngresosQuery(Hasta: Dia),
+                     new ObtenerBitacoraIngresosQuery(Desde: DateOnly.MinValue, Hasta: Dia),
+                     new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: DateOnly.MaxValue),
+                 })
+        {
+            validador.Validate(sinLimite).IsValid.Should().BeFalse($"{sinLimite.Desde} a {sinLimite.Hasta} no acota la lectura");
+        }
+    }
+
     private ObtenerBitacoraIngresosQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
         new(_bitacora, _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
             new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
