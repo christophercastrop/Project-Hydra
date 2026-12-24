@@ -197,6 +197,7 @@ public partial class Calendario : CaeManager.Web.Components.PaginaInteractiva
     {
         var elegidos = _vencimientos
             .Where(v => v.Reclamable && v.EmpresaId is not null && documentoIds.Contains(v.DocumentoId))
+            .DistinctBy(v => v.DocumentoId) // Un documento puede salir varios días: vence antes en algún Centro.
             .ToList();
         _diaSeleccionado = null;
         if (elegidos.Count == 0 || elegidos.Select(v => v.EmpresaId).Distinct().Count() != 1) return;
