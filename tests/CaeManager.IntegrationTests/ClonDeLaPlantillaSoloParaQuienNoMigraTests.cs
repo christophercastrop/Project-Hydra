@@ -34,7 +34,7 @@ public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
     /// Las puertas que entregan un clon también dentro de <c>Arranque/</c> y <c>Migraciones/</c>. La del arnés deja de serlo si la
     /// llamada pide <c>baseSinMigrar: true</c>.
     /// </summary>
-    [GeneratedRegex(@"\bCadenaConexionDeClon\(|\bArnesDeArranqueRuntime\.CrearAsync\((?![^;]*\bbaseSinMigrar:\s*true\b)")]
+    [GeneratedRegex(@"\bCadenaConexionDeClon\(|\bArnesPilotoOutbound\.CrearAsync\(|\bArnesDeArranqueRuntime\.CrearAsync\((?![^;]*\bbaseSinMigrar:\s*true\b)")]
     private static partial Regex PideClonEnCualquierCarpeta();
 
     /// <summary>

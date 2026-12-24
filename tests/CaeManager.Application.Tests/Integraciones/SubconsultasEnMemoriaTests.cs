@@ -45,6 +45,45 @@ public class SubconsultasEnMemoriaTests
             o => o.WithStrictOrdering());
     }
 
+    /// <summary>Lo que evita recompilar por fila: dentro de las lambdas no queda ninguna llamada que ejecute una consulta aparte.</summary>
+    [Fact]
+    public void Dentro_de_las_lambdas_no_queda_ninguna_llamada_a_Queryable()
+    {
+        var hijos = Hijos;
+        var consulta = Padres.Where(p => hijos.Where(h => h.PadreId == p.Id).OrderBy(h => h.Valor).Any(h => hijos.Count(o => o.Valor > h.Valor) > 0));
+
+        LlamadasAnidadas.En(consulta.Expression).Should().Equal(["Any", "OrderBy", "Where", "Count"], "control: así llega la consulta");
+        LlamadasAnidadas.En(SubconsultasEnMemoria.Compilables(consulta.Expression)).Should().BeEmpty();
+    }
+
+    private sealed class LlamadasAnidadas : ExpressionVisitor
+    {
+        private readonly List<string> _nombres = [];
+        private int _lambdas;
+
+        public static List<string> En(Expression expresion)
+        {
+            var visita = new LlamadasAnidadas();
+            visita.Visit(expresion);
+            return visita._nombres;
+        }
+
+        protected override Expression VisitLambda<T>(Expression<T> node)
+        {
+            _lambdas++;
+            var visitada = base.VisitLambda(node);
+            _lambdas--;
+            return visitada;
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (_lambdas > 0 && node.Method.DeclaringType == typeof(Queryable))
+                _nombres.Add(node.Method.Name);
+            return base.VisitMethodCall(node);
+        }
+    }
+
     [Fact]
     public async Task Una_subconsulta_que_se_proyecta_como_consulta_sigue_siendolo()
     {

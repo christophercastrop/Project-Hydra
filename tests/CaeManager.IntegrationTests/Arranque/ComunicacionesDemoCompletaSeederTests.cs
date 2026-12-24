@@ -25,8 +25,8 @@ public class ComunicacionesDemoCompletaSeederTests(ComunicacionesDemoCompletaSee
     : IClassFixture<ComunicacionesDemoCompletaSeederTests.DemoSembrada>
 {
     /// <summary>
-    /// La demo sembrada una vez, para los tests que solo leen lo que dejó la siembra. El que apaga la guarda y los que cambian lo
-    /// sembrado antes de repetirla crean su propia base.
+    /// La demo sembrada una vez, para los tests que solo leen lo que dejó la siembra. El que apaga la guarda y los que vuelven
+    /// a sembrar crean su propia base.
     /// </summary>
     public sealed class DemoSembrada : IAsyncLifetime
     {
@@ -229,8 +229,8 @@ public class ComunicacionesDemoCompletaSeederTests(ComunicacionesDemoCompletaSee
     [Fact]
     public async Task Un_segundo_arranque_no_duplica_nada()
     {
-        // Sobre la base compartida: si la segunda pasada no añade nada, los demás tests leen lo mismo; si añade algo, este falla.
-        var arnes = demo.Arnes;
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
+        await SembrarDemoAsync(arnes, new AlmacenDeSiembraInboundEnMemoria());
         var primero = (await LeerConjuntoAsync(arnes))!;
 
         var segundoAlmacen = new AlmacenDeSiembraInboundEnMemoria();

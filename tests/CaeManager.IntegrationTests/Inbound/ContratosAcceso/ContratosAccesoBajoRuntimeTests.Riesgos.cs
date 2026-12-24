@@ -8,6 +8,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
@@ -45,10 +46,18 @@ public partial class ContratosAccesoBajoRuntimeTests
     [Fact]
     public async Task Riesgo_del_contrato_sigue_la_cartera_del_Gestor_CAE_en_las_tres_operaciones()
     {
-        var catalogo = RiesgoCatalogo.Nuevo("rx9", "Riesgo de cartera");
+        var catalogo = RiesgoCatalogo.Nuevo("rx8", "Riesgo de cartera");
+        var otroCatalogo = RiesgoCatalogo.Nuevo("rx9", "Otro riesgo de cartera");
+        var gestorConCartera = Guid.NewGuid();
         await using (var carga = Contexto(_propietario.Id))
         {
-            carga.CatalogoRiesgos.Add(catalogo);
+            carga.CatalogoRiesgos.AddRange(catalogo, otroCatalogo);
+            var ahora = DateTime.UtcNow;
+            var operacion = AsignacionOperacion.Interna(
+                _propietario.Id, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(_cliente), ahora.AddDays(-1), null, ahora);
+            carga.AsignacionesOperacion.Add(operacion);
+            carga.AsignacionesCartera.Add(
+                AsignacionCartera.Interna(operacion, gestorConCartera, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
             await carga.SaveChangesAsync();
         }
 
@@ -79,6 +88,11 @@ public partial class ContratosAccesoBajoRuntimeTests
         (despues.Id, despues.Version, despues.Validado, despues.Descartado).Should().Be((pendiente.Id, pendiente.Version, false, false));
         (await db.EventosBandejaSalida.AnyAsync(e => e.AgregadoId == _contratoVigente && e.Tipo == RecalcularCumplimientoInbound.TipoEstable))
             .Should().BeFalse("sin decisión no se publica el recálculo");
+
+        await using var conCartera = Contexto(_propietario.Id, gestorConCartera);
+        (await OperacionesDeRiesgo(conCartera, gestorConCartera).Cambios.Handle(
+                Pedir(new CambioRiesgoContrato.Proponer(otroCatalogo.Id)), default)).EsExitoso
+            .Should().BeTrue("control: con ese Cliente empresarial en su cartera, el Gestor CAE sí lo propone");
     }
 
     [Theory]
