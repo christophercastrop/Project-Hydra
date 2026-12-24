@@ -132,4 +132,5 @@
   <data name="PropuestasCabecera" xml:space="preserve"><value>Correus que Vega proposa enviar. Cap no surt sense la teva aprovació.</value></data>
   <data name="SinPropuestas" xml:space="preserve"><value>Sense propostes</value></data>
   <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega proposa un recordatori quan una conversa de correu porta dos dies laborables esperant resposta.</value></data>
+  <data name="NombreAsignarClienteEmpresarial" xml:space="preserve"><value>Assignar el Client empresarial</value></data>
 </root>
