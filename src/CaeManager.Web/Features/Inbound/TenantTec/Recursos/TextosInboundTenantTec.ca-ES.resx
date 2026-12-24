@@ -162,8 +162,11 @@
   <data name="CrVacioTitulo" xml:space="preserve">
     <value>Encara no hi ha carnets</value>
   </data>
+  <data name="CrPorteriaComprueba" xml:space="preserve">
+    <value>Porteria comprova els documents a cada entrada.</value>
+  </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Data límit del QR · {0}</value>
+    <value>Carnet vàlid fins al {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>

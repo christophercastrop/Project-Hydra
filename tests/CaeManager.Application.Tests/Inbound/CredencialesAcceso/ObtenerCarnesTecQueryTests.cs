@@ -14,7 +14,7 @@ namespace CaeManager.Application.Tests.Inbound.CredencialesAcceso;
 
 /// <summary>
 /// El carné del Trabajador del Tenant TEC (AF-04) sin base de datos: qué se firma (credencial, serie y Centros con la fecha
-/// máxima acotada por la ventana de descarga anticipada y por el contrato), que un carné no disponible no lleva QR, que el
+/// máxima: el fin del contrato en cada Centro, con un máximo de un año), que un carné no disponible no lleva QR, que el
 /// nombre sale del Trabajador propio y que sin ParticipanteTec o sin ser Administrador no se lee ni se firma nada. Que la
 /// lectura entre Tenants solo dé credenciales del Tenant TEC del contexto firmado lo mide la integración (solo en CI).
 /// </summary>
@@ -161,28 +161,33 @@ public class ObtenerCarnesTecQueryTests
     }
 
     [Fact]
-    public async Task Firma_la_serie_y_cada_Centro_hasta_la_ventana_de_descarga_o_el_fin_del_contrato_si_llega_antes()
+    public async Task Firma_la_serie_y_cada_Centro_hasta_el_fin_de_su_contrato_con_un_maximo_de_un_ano()
     {
         var credencial = Guid.NewGuid();
         var sinFin = Guid.NewGuid();
         var acabaHoy = Guid.NewGuid();
         var acabaMasTarde = Guid.NewGuid();
+        var acabaElDiaDelTope = Guid.NewGuid();
+        var acabaDespuesDelTope = Guid.NewGuid();
+        var tope = _hoy.AddYears(1);
         var filas = new[]
         {
             Fila(credencial, true, sinFin, null),
             Fila(credencial, true, acabaHoy, _hoy),
             Fila(credencial, true, acabaMasTarde, _hoy.AddDays(30)),
+            Fila(credencial, true, acabaElDiaDelTope, tope),
+            Fila(credencial, true, acabaDespuesDelTope, tope.AddDays(1)),
         };
         var lector = new LectorFalso(filas);
 
         var carnes = await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default);
 
-        var tope = _hoy.AddDays(ObtenerCarnesTecQueryHandler.VentanaDescargaAnticipadaDias);
         _firmante.Firmadas.Should().ContainSingle().Which.Should().BeEquivalentTo(new CredencialParaFirmar(credencial, 3,
             [
                 new CentroConFechaMaxima(sinFin, tope), new CentroConFechaMaxima(acabaHoy, _hoy),
-                new CentroConFechaMaxima(acabaMasTarde, tope),
-            ]), "un contrato que acaba después de la ventana no alarga la fecha firmada más allá del tope (D-2)");
+                new CentroConFechaMaxima(acabaMasTarde, _hoy.AddDays(30)), new CentroConFechaMaxima(acabaElDiaDelTope, tope),
+                new CentroConFechaMaxima(acabaDespuesDelTope, tope),
+            ]), "cada Centro lleva el fin de su contrato, y ni un contrato más largo ni uno sin fin pasan del año");
         var carne = carnes.Should().ContainSingle().Subject;
         carne.Disponible.Should().BeTrue();
         carne.Tokens.Should().Equal($"token-{credencial:N}-3");
@@ -194,13 +199,15 @@ public class ObtenerCarnesTecQueryTests
         carne.Centros.Should().Equal(
             new CentroCarneTecDto(filas[0].CentroNombre, null, tope),
             new CentroCarneTecDto(filas[1].CentroNombre, _hoy, _hoy),
-            new CentroCarneTecDto(filas[2].CentroNombre, _hoy.AddDays(30), tope));
+            new CentroCarneTecDto(filas[2].CentroNombre, _hoy.AddDays(30), _hoy.AddDays(30)),
+            new CentroCarneTecDto(filas[3].CentroNombre, tope, tope),
+            new CentroCarneTecDto(filas[4].CentroNombre, tope.AddDays(1), tope));
     }
 
     [Fact]
-    public void La_ventana_de_descarga_anticipada_es_de_un_dia()
+    public void La_vigencia_maxima_del_codigo_es_de_un_ano()
     {
-        ObtenerCarnesTecQueryHandler.VentanaDescargaAnticipadaDias.Should().Be(1, "D-2: 24 horas de antelación, pendiente de confirmar");
+        ObtenerCarnesTecQueryHandler.VigenciaMaximaAnios.Should().Be(1, "DECISION_LOG 2026-12-24, punto 1");
     }
 
     [Fact]

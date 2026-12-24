@@ -9,13 +9,13 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>Los textos del carné, ya traducidos: el PDF no conoce el idioma.</summary>
 public sealed record TextosCarnePdf(
     string Titulo, string Empresa, string Puesto, string Centros, string FechaDatos, string FinAcceso,
-    Func<DateOnly, string> ValidoHastaQr, string Aviso);
+    Func<DateOnly, string> ValidoHastaQr, string PorteriaComprueba, string Aviso);
 
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8)
 /// con el nombre, el puesto, la Empresa, el fin de acceso de cada Centro cuando tiene fecha, la fecha de los datos,
-/// el último día firmado del QR (junto a cada Centro si difiere) y el aviso de que
-/// descargarlo no registra la entrada. Se genera en el propio proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el
+/// el último día firmado del QR (junto a cada Centro si difiere), que la portería comprueba los documentos en cada entrada y el
+/// aviso de que descargarlo no registra la entrada. Se genera en el propio proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el
 /// token no sale de TALVEG más que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.
 /// </summary>
 public static class GeneradorPdfCarne
@@ -81,8 +81,10 @@ public static class GeneradorPdfCarne
             y += LadoQr + 28;
 
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
-            if (!validezPorCentro && centros.FirstOrDefault()?.ValidoHastaQr is { } hasta)
-                Linea(textos.ValidoHastaQr(hasta), fuenteDato, XBrushes.Black, 24);
+            var validezComun = !validezPorCentro && centros.FirstOrDefault()?.ValidoHastaQr is { } hasta
+                ? $"{textos.ValidoHastaQr(hasta)}. "
+                : string.Empty;
+            Linea(validezComun + textos.PorteriaComprueba, fuenteDato, XBrushes.Black, 24);
             Linea(textos.Aviso, fuenteAviso, XBrushes.Gray, 16);
 
             var altoNecesario = y + Margen;

@@ -116,7 +116,7 @@
         {
             <p class="det-sub" data-aviso-no-disponible>@Textos["CrSiguientePaso"]</p>
         }
-        <p class="det-sub">@Textos["CrNotaDatosCambian"]</p>
+        <p class="det-sub">@Textos["CrPorteriaComprueba"] @Textos["CrNotaDatosCambian"]</p>
     }
 
     @if (_errorDescarga)
@@ -276,6 +276,7 @@
                 Textos["CrPdfFechaDatos", FechaDatos(carne)],
                 TextosContratos["AltaFin"],
                 TextoValidezQr,
+                Textos["CrPorteriaComprueba"],
                 Textos["CrAvisoPresencia"]));
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);

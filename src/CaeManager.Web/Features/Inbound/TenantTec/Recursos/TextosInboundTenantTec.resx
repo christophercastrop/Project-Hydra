@@ -162,8 +162,11 @@
   <data name="CrVacioTitulo" xml:space="preserve">
     <value>Todavía no hay carnés</value>
   </data>
+  <data name="CrPorteriaComprueba" xml:space="preserve">
+    <value>Portería comprueba los documentos en cada entrada.</value>
+  </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Fecha límite del QR · {0}</value>
+    <value>Carné válido hasta el {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
