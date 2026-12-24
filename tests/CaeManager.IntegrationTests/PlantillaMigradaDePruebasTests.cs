@@ -76,8 +76,10 @@ public class PlantillaMigradaDePruebasTests : IAsyncLifetime
         _basesCreadas.AddRange(new[] { cadena, otra }.Select(c => new NpgsqlConnectionStringBuilder(c).Database!));
 
         (await HistorialAsync(cadena)).Should().Equal(todas.SkipLast(1), "todo aplicado menos la migración pedida");
+        PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]).Should().BeSameAs(PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]),
+            "todas las bases anteriores a la misma migración salen de la misma plantilla");
         PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]).PlantillasConstruidas.Should().BeLessThanOrEqualTo(1,
-            "la segunda base sale de la misma plantilla");
+            "y esa plantilla se construye una sola vez");
 
         await BaseDatosPostgresDePruebas.MigrarAsync(cadena);
 
@@ -86,6 +88,24 @@ public class PlantillaMigradaDePruebasTests : IAsyncLifetime
 
         var desconocida = () => BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA("29990101000000_NoExiste");
         desconocida.Should().Throw<InvalidOperationException>().WithMessage("*29990101000000_NoExiste*");
+    }
+
+    [Fact]
+    public void El_nombre_de_una_plantilla_deshecha_cambia_con_el_guion_que_la_deshace_y_con_el_destino()
+    {
+        var todas = PlantillaMigradaDePruebas.MigracionesDelEnsamblado();
+        var (destino, otro) = (todas[^2], todas[^3]);
+        var guion = PlantillaMigradaDePruebas.GuionParaDeshacerHasta(destino);
+
+        guion.Should().Contain("DELETE FROM \"__EFMigrationsHistory\"").And.Contain(todas[^1],
+            "es el guion real que deshace la última migración, no una cadena vacía");
+
+        var discriminador = PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(destino, guion);
+        PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(destino, guion).Should().Be(discriminador);
+        PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(destino, guion + " ").Should().NotBe(discriminador);
+        PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(otro, guion).Should().NotBe(discriminador);
+        PlantillaMigradaDePruebas.NombreDePlantilla(PlantillaMigradaDePruebas.ResumenVigente, "202612", discriminador)
+            .Length.Should().BeLessThanOrEqualTo(63, "PostgreSQL trunca los nombres más largos");
     }
 
     private static async Task<List<string>> HistorialAsync(string cadena)

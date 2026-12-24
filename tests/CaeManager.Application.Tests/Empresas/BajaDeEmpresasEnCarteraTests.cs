@@ -1,3 +1,4 @@
+using CaeManager.Application.Clientes.Commands.EliminarClientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Commands.EliminarEmpresa;
 using CaeManager.Application.Empresas.Commands.EliminarEmpresas;
@@ -26,6 +27,15 @@ public class BajaDeEmpresasEnCarteraTests
 
     private IAlcanceDatosService Cartera() => new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [_enCartera.Id]);
 
+    private IAlcanceDatosService SoloLectura() => new AlcanceDatosServiceFalso(
+        tieneAccesoTotal: false, empresaIdsVisibles: [_enCartera.Id], empresaIdsParaGestion: []);
+
+    private Task<Result<ResultadoEliminacionLoteDto>> EliminarLote(IAlcanceDatosService alcance, params Guid[] ids) =>
+        new EliminarEmpresasCommandHandler(
+            _repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario),
+            LimitesDePrueba.SinEmpresaPropia(), new InvalidadorAlcanceInerte())
+            .Handle(new EliminarEmpresasCommand(ids), CancellationToken.None);
+
     private Task<Result> Eliminar(Guid id, IAlcanceDatosService alcance) =>
         new EliminarEmpresaCommandHandler(
             _repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario),
@@ -48,15 +58,23 @@ public class BajaDeEmpresasEnCarteraTests
     [Fact]
     public async Task Verla_sin_poder_gestionarla_no_permite_darla_de_baja()
     {
-        var soloLectura = new AlcanceDatosServiceFalso(
-            tieneAccesoTotal: false, empresaIdsVisibles: [_enCartera.Id], empresaIdsParaGestion: []);
-
-        var resultado = await Eliminar(_enCartera.Id, soloLectura);
+        var resultado = await Eliminar(_enCartera.Id, SoloLectura());
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Empresa.NoEncontrada");
         _enCartera.EstaEliminado.Should().BeFalse();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Verla_sin_poder_gestionarla_tampoco_permite_darla_de_baja_en_un_lote()
+    {
+        var resultado = await EliminarLote(SoloLectura(), _enCartera.Id);
+
+        resultado.Valor.Eliminados.Should().Be(0);
+        resultado.Valor.IdsEliminados.Should().BeEmpty();
+        resultado.Valor.Errores.Should().ContainSingle();
+        _enCartera.EstaEliminado.Should().BeFalse();
     }
 
     [Fact]
@@ -71,12 +89,8 @@ public class BajaDeEmpresasEnCarteraTests
     [Fact]
     public async Task Un_lote_con_una_de_fuera_solo_da_de_baja_la_de_la_cartera_y_cuenta_la_otra_como_inexistente()
     {
-        var handler = new EliminarEmpresasCommandHandler(
-            _repositorio, Cartera(), _unitOfWork, new CurrentUserServiceFalso(_usuario),
-            LimitesDePrueba.SinEmpresaPropia(), new InvalidadorAlcanceInerte());
-
-        var conLaDeFuera = await handler.Handle(new EliminarEmpresasCommand([_enCartera.Id, _fuera.Id]), CancellationToken.None);
-        var conInexistente = await handler.Handle(new EliminarEmpresasCommand([Guid.NewGuid()]), CancellationToken.None);
+        var conLaDeFuera = await EliminarLote(Cartera(), _enCartera.Id, _fuera.Id);
+        var conInexistente = await EliminarLote(Cartera(), Guid.NewGuid());
 
         conLaDeFuera.Valor.IdsEliminados.Should().Equal(_enCartera.Id);
         conLaDeFuera.Valor.Errores.Should().ContainSingle().And.Equal(conInexistente.Valor.Errores);

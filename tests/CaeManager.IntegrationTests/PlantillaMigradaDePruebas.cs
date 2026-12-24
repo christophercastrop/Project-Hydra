@@ -123,12 +123,24 @@ internal sealed class PlantillaMigradaDePruebas
 
     /// <summary>
     /// La plantilla con todas las migraciones aplicadas y deshechas hasta <paramref name="migracion"/>: el punto de partida de
-    /// los tests de una migración concreta. Se deshace una vez por plantilla, no una por test.
+    /// los tests de una migración concreta. Se deshace una vez por plantilla, no una por test. Su nombre depende también del
+    /// guion con el que se deshace, que el resumen común no incluye: con otro <c>Down</c>, es otra plantilla.
     /// </summary>
     internal static PlantillaMigradaDePruebas DeshechaHasta(string migracion) =>
         Deshechas.GetOrAdd(migracion, static id => new PlantillaMigradaDePruebas(
-            $"d{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)), 0, 5).ToLowerInvariant()}_",
+            DiscriminadorDeDeshecha(id, GuionParaDeshacerHasta(id)),
             cadena => BaseDatosPostgresDePruebas.MigrarYDeshacerHastaAsync(cadena, id)));
+
+    /// <summary>Función pura: cambia con la migración de destino y con el guion que lleva hasta ella.</summary>
+    internal static string DiscriminadorDeDeshecha(string migracion, string guionParaDeshacer) =>
+        $"d{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{migracion}\n{guionParaDeshacer}")), 0, 5).ToLowerInvariant()}_";
+
+    /// <summary>El SQL de los <c>Down</c> posteriores a <paramref name="migracion"/>, sin abrir ninguna conexión.</summary>
+    internal static string GuionParaDeshacerHasta(string migracion)
+    {
+        using var contexto = BaseDatosPostgresDePruebas.ContextoSinConexion();
+        return contexto.GetService<IMigrator>().GenerateScript(contexto.Database.GetMigrations().Last(), migracion);
+    }
 
     private readonly object _cerrojoDelProceso = new();
     private readonly string _discriminador;
