@@ -265,10 +265,10 @@
     <value>Coste de IA</value>
   </data>
   <data name="DetalleCosteIaDentro" xml:space="preserve">
-    <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel.</value>
+    <value>{0:F2} USD de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel.</value>
   </data>
   <data name="DetalleCosteIaExcedido" xml:space="preserve">
-    <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel; {2} por encima de su presupuesto mensual en algún mes, contado entero.</value>
+    <value>{0:F2} USD de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel; {2} por encima de su presupuesto mensual en algún mes, contado entero.</value>
   </data>
   <data name="PulsoEtiquetaFacturacion" xml:space="preserve">
     <value>Facturación estimada</value>

@@ -424,7 +424,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         CatalogoKpis.IncidenciasAbiertas => _valores!.IncidenciasAbiertas.ToString(),
         CatalogoKpis.TiempoMedioResolucionIncidencias => _valores!.TiempoMedioResolucionIncidenciasDias is { } d ? Textos["ValorDiasMedios", d].Value : "—",
         CatalogoKpis.ConfianzaMediaIa => _valores!.ConfianzaMediaIa is { } c ? $"{c:F0}%" : "—",
-        CatalogoKpis.CosteMesActualIa => $"{_valores!.CosteIaMesActual:F2} €",
+        CatalogoKpis.CosteMesActualIa => $"{_valores!.CosteIaMesActual:F2} USD",
         CatalogoKpis.TiempoMedioProcesamientoIa => _valores!.TiempoMedioProcesamientoIaMs is { } t ? $"{t:F0} ms" : "—",
         CatalogoKpis.FacturacionEstimadaMesActual => ValorFacturacion,
         CatalogoKpis.PalancaIa => PorcentajePalancaIa is { } pi ? $"{pi}%" : "—",
@@ -477,7 +477,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
     /// <summary>
     /// El indicador no tiene todavía con qué medirse: ninguna lectura de IA en el periodo, ninguna sugerencia resuelta o
     /// ninguna visita con antelación medida. Es la misma condición que hoy pinta «—» en <see cref="ValorTile"/>; no se
-    /// recalcula nada. «Coste IA del mes» queda fuera a propósito: 0,00 € es una suma real (ningún gasto), no una ausencia.
+    /// recalcula nada. «Coste IA del mes» queda fuera a propósito: 0,00 USD es una suma real (ningún gasto), no una ausencia.
     /// </summary>
     private bool TileSinMedir(string codigo) => codigo switch
     {

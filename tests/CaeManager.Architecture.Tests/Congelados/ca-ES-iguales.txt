@@ -157,7 +157,6 @@ src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo
 src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DesgloseHorasConTotal = 1
 src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DesgloseHorasSinTotal = 1
 src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DetalleAlcanceOrganizaciones = 1
-src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DetalleCosteIaDentro = 1
 src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DetalleFacturacionPeriodo = 1
 src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DetallePulsoConDecisiones = 1
 src/CaeManager.Web/Features/DashboardEjecutivo/Recursos/TextosDashboardEjecutivo.resx :: DetallePulsoSinDecisiones = 1

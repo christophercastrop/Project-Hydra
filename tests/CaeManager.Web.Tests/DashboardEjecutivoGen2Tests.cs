@@ -499,7 +499,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var cut = Renderizar(new Escenario()).Cut;
 
         TilePorEtiqueta(cut, "Coste IA del mes").Should().Be(
-            ("Coste IA del mes", "120,60 €", "1 organización superó su presupuesto mensual de IA", "tarjeta-metrica-peligro"));
+            ("Coste IA del mes", "120,60 USD", "1 organización superó su presupuesto mensual de IA", "tarjeta-metrica-peligro"));
         TextoNormalizado(cut.Find(".alerta-formulario")).Should().StartWith(
             $"Presupuesto mensual de IA superado en algún mes del periodo, contado entero, en: {NombreA}.");
     }
@@ -522,7 +522,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var cut = Renderizar(escenario).Cut;
 
         TilePorEtiqueta(cut, "Coste IA del mes").Should().Be(
-            ("Coste IA del mes", "120,60 €", string.Empty, "tarjeta-metrica-neutro"));
+            ("Coste IA del mes", "120,60 USD", string.Empty, "tarjeta-metrica-neutro"));
         cut.FindAll(".alerta-formulario").Should().BeEmpty();
     }
 
@@ -815,7 +815,8 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         // Las cifras del pulso que SÍ son del periodo lo dicen: el coste de IA y la facturación estimada.
         var cifras = cut.FindAll(".pulso-negocio-valor");
         cifras.Should().HaveCount(2);
-        cifras[0].GetAttribute("aria-label").Should().Contain("en el periodo consultado");
+        cifras[0].GetAttribute("aria-label").Should().Contain("en el periodo consultado").And.Contain(" USD ");
+        Disparador(cifras[0]).Should().EndWith(" USD", "el coste de IA se mide en dólares, como su presupuesto");
         cifras[1].GetAttribute("aria-label").Should().Contain("facturación estimada del periodo consultado");
     }
 
@@ -969,7 +970,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
             .And.Contain("Confianza media de extracción IA")
             .And.Contain("Tiempo medio de procesamiento IA");
 
-        // El coste es una suma real: 0,00 € no es una ausencia y la tarjeta se queda donde estaba.
+        // El coste es una suma real: 0,00 USD no es una ausencia y la tarjeta se queda donde estaba.
         etiquetasTiles.Should().Contain("Coste IA del mes");
     }
 
