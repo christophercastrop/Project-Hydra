@@ -86,6 +86,37 @@ public partial class DelegacionesGen2Tests
             .And.NotContain("No pudimos cargar la actividad registrada");
     }
 
+    /// <summary>
+    /// La respuesta de una lectura anterior llega, sin fallo y vacía, cuando el
+    /// cajón ya muestra las filas de la misma visita pedida de nuevo.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_respuesta_tardia_y_vacia_no_borra_las_filas_de_la_ultima_lectura(bool porSesion)
+    {
+        var retenida = new TaskCompletionSource();
+        var llamadas = 0;
+        var respuestas = 0;
+        // La primera respuesta que sale es la de la segunda lectura: la primera sigue retenida.
+        var (cut, mediador) = RenderizarConActividad(porSesion, accesos: 1, _ => ++respuestas == 1
+            ? [new ActividadSoporteDto(Guid.NewGuid(), null, TipoActividadSoporte.Navegacion, "/documentos", DateTime.UtcNow)]
+            : []);
+        mediador.EsperaActividad = _ => ++llamadas == 1 ? retenida.Task : Task.CompletedTask;
+
+        var primera = BotonesDeActividad(cut)[0].ClickAsync(new MouseEventArgs());
+        await BotonesDeActividad(cut)[0].ClickAsync(new MouseEventArgs());
+        CajonDeActividad(cut).TextContent.Should().Contain("/documentos", "control positivo: la segunda ya pintó sus filas");
+
+        retenida.SetResult();
+        await primera;
+
+        respuestas.Should().Be(2, "control positivo: la primera también respondió");
+        CajonDeActividad(cut).TextContent.Should()
+            .Contain("/documentos")
+            .And.NotContain("Sin actividad registrada");
+    }
+
     private (IRenderedComponent<Delegaciones> Cut, Mediador Mediador) RenderizarConActividad(
         bool porSesion, int accesos, Func<ObtenerActividadSoporteQuery, IReadOnlyList<ActividadSoporteDto>> actividad)
     {
