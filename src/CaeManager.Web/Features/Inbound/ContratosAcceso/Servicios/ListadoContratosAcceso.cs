@@ -129,17 +129,16 @@ public static class ListadoContratosAcceso
         var contrato = grupo.Contrato;
         if (contrato.EstaAbierto && contrato.VencidoSinCierre)
             return textos["EstadoMotivoFinSuperado"].Value;
-        if (grupo.EsGeneral && contrato.EstaAbierto && grupo.EmpresasSinVincular is > 0 and var sinVincular)
-            return textos[sinVincular == 1 ? "GeneralUnaSinVincular" : "GeneralVariasSinVincular", sinVincular].Value;
-        return contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar
-            ? textos[contrato.Vinculado ? "EstadoMotivoEsperaContratista" : "VincSinVincular"].Value
-            : null;
+        if (grupo.EmpresasSinVincular is > 0 and var sinVincular)
+            return !grupo.EsGeneral ? textos["VincSinVincular"].Value
+                : textos[sinVincular == 1 ? "GeneralUnaSinVincular" : "GeneralVariasSinVincular", sinVincular].Value;
+        return contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar ? textos["EstadoMotivoEsperaContratista"].Value : null;
     }
 
     /// <summary>Lo correcto va sin pastilla: un contrato Activo del que no hay nada pendiente.</summary>
     public static bool EsCorrecto(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !grupo.Contrato.VencidoSinCierre
-        && !(grupo.EsGeneral && grupo.EmpresasSinVincular > 0);
+        && grupo.EmpresasSinVincular == 0;
 
     public static TonoBadge Tono(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !EsCorrecto(grupo)
