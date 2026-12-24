@@ -84,10 +84,12 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         (29, "Trabajos en altura"),           // AC: Fecha (antes «Trabajos en altura (8h)»)
     ];
 
-    // Las columnas que este análisis lee de cada hoja; en Asignaciones se añaden las de centro.
+    // Las columnas que dicen si una fila trae datos; en Asignaciones se añaden las de centro. De Centros_Plataformas solo se
+    // importan cuatro, y solo esas describen una fila omitida: las demás son los accesos a las plataformas.
     private static readonly int[] ColumnasCentros = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    private static readonly int[] ColumnasImportadasCentros = [1, 2, 7, 9];
     private static readonly int[] ColumnasTrabajadores = [1, 2, 3, 4, 5, 6, .. ColumnasDocumentos.Select(c => c.Columna)];
-    private static readonly int[] ColumnasNombreAsignaciones = [1, 2, 3];
+    private static readonly int[] ColumnasQueDescriben = [1, 2, 3];
     private const int FilaCabeceraAsignaciones = 4;
 
     private const string MotivoSinNumero =
@@ -156,7 +158,8 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         var trabajadores = new List<TrabajadorImportadoDto>();
         var documentos = new List<DocumentoImportadoDto>();
         var dnisVistosEnArchivo = new HashSet<string>();
-        var nombreCompletoADni = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Asignaciones solo trae el nombre: si en el archivo lo llevan varios DNI, no identifica a nadie.
+        var dnisPorNombreCompleto = new CatalogoPorNombre<string>();
 
         var hojasTrabajadores = HojasTrabajadoresConfiguradas();
         if (hojasTrabajadores.Count == 0)
@@ -172,11 +175,11 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         {
             AnalizarHojaTrabajadores(
                 libro, hojaTrabajadores.Hoja, hojaTrabajadores.RazonSocialEmpresa, razonesSocialesExistentes, dnisExistentes, dnisVistosEnArchivo,
-                nombresTiposDocumentoValidos, documentosExistentes, nombreCompletoADni, empresas, trabajadores, documentos, advertencias, omitidos);
+                nombresTiposDocumentoValidos, documentosExistentes, dnisPorNombreCompleto, empresas, trabajadores, documentos, advertencias, omitidos);
         }
 
         var asignaciones = AnalizarAsignaciones(
-            libro, columnasCentro, nombreCompletoADni, nombresCentrosOrdenados, asignacionesActivasExistentes, advertencias, omitidos);
+            libro, columnasCentro, dnisPorNombreCompleto, nombresCentrosOrdenados, asignacionesActivasExistentes, advertencias, omitidos);
 
         return new PlanImportacionDto(Guid.NewGuid(), clientesCentros, empresas, trabajadores, documentos, asignaciones, advertencias, omitidos);
     }
@@ -204,7 +207,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
 
     /// <summary>
     /// Cuántas de las <paramref name="filas"/> con datos son la tabla de Centros. La tabla llega, como mínimo, hasta la
-    /// primera fila en blanco o sin nombre (<paramref name="Seguidas"/>). Lo de debajo puede ser su continuación o un pie, y
+    /// primera fila en blanco o sin nombre (las seguidas). Lo de debajo puede ser su continuación o un pie, y
     /// Asignaciones se empareja por posición: solo se toma como tabla si así hay exactamente una fila por columna de centro.
     /// </summary>
     private static (int Seguidas, int Tabla) FilasDeLaTablaDeCentros(IXLWorksheet hoja, List<int> filas, int primeraFila, int columnasCentro)
@@ -244,7 +247,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
             var nombre = TextoCelda(hoja.Cell(fila, 2));
             if (nombre is null)
             {
-                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Texto(hoja, fila, ColumnasCentros),
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Texto(hoja, fila, ColumnasImportadasCentros),
                     "Falta el nombre del Cliente/centro: la fila no se importó. Si es un pie o un total, no hay nada que corregir."));
                 continue;
             }
@@ -300,7 +303,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         HashSet<string> dnisVistosEnArchivo,
         HashSet<string> nombresTiposDocumentoValidos,
         HashSet<(string Dni, string TipoDocumento)> documentosExistentes,
-        Dictionary<string, string> nombreCompletoADni,
+        CatalogoPorNombre<string> dnisPorNombreCompleto,
         List<EmpresaImportadaDto> empresas,
         List<TrabajadorImportadoDto> trabajadores,
         List<DocumentoImportadoDto> documentos,
@@ -320,7 +323,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         {
             if (!TieneNumero(hoja, fila))
             {
-                omitidos.Add(new ItemImportacionDto(nombreHoja, fila, Texto(hoja, fila, ColumnasTrabajadores), MotivoSinNumero));
+                omitidos.Add(new ItemImportacionDto(nombreHoja, fila, Texto(hoja, fila, ColumnasQueDescriben), MotivoSinNumero));
                 continue;
             }
 
@@ -386,7 +389,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
             trabajadores.Add(new TrabajadorImportadoDto(
                 nombreEmpresa, nombre.Trim(), apellidos.Trim(), dni, resultadoNacimiento.Fecha, email, dnisExistentes.Contains(dni), nombreHoja, fila));
 
-            nombreCompletoADni[$"{nombre.Trim()} {apellidos.Trim()}"] = dni;
+            dnisPorNombreCompleto.Agregar($"{nombre.Trim()} {apellidos.Trim()}", dni);
 
             foreach (var (columna, tipoDocumento) in ColumnasDocumentos)
             {
@@ -434,7 +437,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
     private static List<AsignacionImportadaDto> AnalizarAsignaciones(
         XLWorkbook libro,
         List<int> columnasCentro,
-        Dictionary<string, string> nombreCompletoADni,
+        CatalogoPorNombre<string> dnisPorNombreCompleto,
         IReadOnlyList<string> nombresCentrosOrdenados,
         HashSet<(string Dni, string Centro)> asignacionesActivasExistentes,
         List<ItemImportacionDto> advertencias,
@@ -468,11 +471,11 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
             .Select((columna, indice) => (columna, nombreReal: nombresCentrosOrdenados[indice]))
             .ToDictionary(x => x.columna, x => x.nombreReal);
 
-        foreach (var fila in ConContenido(hoja, FilaCabeceraAsignaciones + 1, [.. ColumnasNombreAsignaciones, .. columnasCentro]))
+        foreach (var fila in ConContenido(hoja, FilaCabeceraAsignaciones + 1, [.. ColumnasQueDescriben, .. columnasCentro]))
         {
             if (!TieneNumero(hoja, fila))
             {
-                omitidos.Add(new ItemImportacionDto(HojaAsignaciones, fila, Texto(hoja, fila, ColumnasNombreAsignaciones), MotivoSinNumero));
+                omitidos.Add(new ItemImportacionDto(HojaAsignaciones, fila, Texto(hoja, fila, ColumnasQueDescriben), MotivoSinNumero));
                 continue;
             }
 
@@ -496,7 +499,17 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
             }
 
             var nombreCompleto = $"{nombre} {apellidos}";
-            if (!nombreCompletoADni.TryGetValue(nombreCompleto, out var dni))
+            var busqueda = dnisPorNombreCompleto.Buscar(nombreCompleto, out var dni);
+            if (busqueda == ResultadoBusquedaPorNombre.Ambiguo)
+            {
+                omitidos.Add(new ItemImportacionDto(
+                    HojaAsignaciones, fila, nombreCompleto,
+                    "Hay varios Trabajadores con este nombre en el archivo, con DNI distintos: no se puede saber a cuál corresponde " +
+                    "la fila. No se importó ninguna de sus asignaciones."));
+                continue;
+            }
+
+            if (busqueda != ResultadoBusquedaPorNombre.Unico || dni is null)
             {
                 omitidos.Add(new ItemImportacionDto(
                     HojaAsignaciones, fila, nombreCompleto, "No se encontró este trabajador en las hojas de Trabajadores del archivo."));

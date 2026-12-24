@@ -440,7 +440,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(apellidos) || string.IsNullOrWhiteSpace(dni) || string.IsNullOrWhiteSpace(empresa))
             {
                 omitidos.Add(new ItemImportacionDto(
-                    HojaTrabajadores, fila, Texto(hoja, fila, ColumnasTrabajadores), "Faltan datos obligatorios (nombre, apellidos, DNI o empresa)."));
+                    HojaTrabajadores, fila, Texto(hoja, fila, [1, 2]), "Faltan datos obligatorios (nombre, apellidos, DNI o empresa)."));
                 continue;
             }
 
