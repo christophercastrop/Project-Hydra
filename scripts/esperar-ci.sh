@@ -47,11 +47,12 @@
 #                           "un vigía que agota su tiempo sin observar el
 #                           suceso sale con código 0" es exactamente lo que
 #                           este código de salida evita).
-#   OBSOLETO            4   El run de "Desplegar" se descartó porque su commit
-#                           ya no era la punta de `main` (main avanzó mientras
-#                           tanto: CI reejecutado, o dos merges seguidos).
+#   OBSOLETO            4   El run de "Desplegar" se descartó: en un segundo
+#                           intento (del CI o del propio run), o por la vía
+#                           manual, su commit ya no era la punta de `main`; o el
+#                           servidor ya tenía uno posterior.
 #   INDETERMINADO       5   Ya se estaba vigilando la PR y una lectura de `gh`
-#                           (la PR, la protección de main, la cola de fusión o
+#                           (la PR, las reglas de main, la cola de fusión o
 #                           el log de un despliegue a staging fallido)
 #                           siguió fallando tras los reintentos acotados. NO
 #                           dice nada del desenlace: la PR puede seguir en cola
@@ -67,7 +68,7 @@
 # consumidor que solo mire el prefijo `VEREDICTO:` no debe poder confundir
 # "no pude ni empezar a mirar" con uno de los desenlaces de arriba.
 # Eso vale para la PRIMERA lectura de la PR. Una vez empezada la vigilancia,
-# un fallo de lectura de `gh` (la PR, la protección de main, la cola de
+# un fallo de lectura de `gh` (la PR, las reglas de main, la cola de
 # fusión o el log de un despliegue a staging fallido) se reintenta de forma acotada y, si persiste, SIEMPRE termina en
 # `VEREDICTO: INDETERMINADO` (5) — nunca en 64 sin veredicto. Medido el
 # 2026-09-24: dos vigías de la PR #868 con --hasta merge murieron con 64 a
@@ -101,7 +102,7 @@
 #    en el HEAD vigente de la PR es un run cancelado que no se relanza solo
 #    (p. ej. por `concurrency` al llegar un push nuevo) — se trata como ROJO,
 #    nunca como "sigue corriendo". Y el run de "Desplegar" se busca por
-#    `headSha` exacto del commit de fusión, nunca por "el último run del
+#    el commit de fusión exacto de su título, nunca por "el último run del
 #    workflow": un `head_sha` que ya no es la punta de `main` genera un run
 #    real, con checks reales, que el propio `deploy.yml` descarta por
 #    obsoleto — ver la constante MENSAJE_RUN_OBSOLETO abajo, tomada literal de
@@ -196,7 +197,8 @@ fi
 INICIO_EPOCH=$(date +%s)
 
 # Tomado literal de deploy.yml (paso "Comprobar que el SHA sigue siendo la
-# punta de main"). Si ese mensaje cambia allí, este guion deja de detectar
+# punta de main") y de deploy/ci-deploy.sh (`exigir_no_retroceder`), que empiezan
+# igual a propósito. Si ese mensaje cambia allí, este guion deja de detectar
 # OBSOLETO y hay que actualizarlo — el test cubre la mutación.
 MENSAJE_RUN_OBSOLETO="run obsoleto para despliegue"
 
@@ -219,9 +221,15 @@ pr_view_tsv() {
     2>/dev/null
 }
 
+# Los obligatorios se leen de las reglas EFECTIVAS de `main` (rulesets): desde
+# el traslado del repositorio, la protección clásica de la rama no existe y su
+# endpoint responde 404. Aquí llegan las reglas de todos los rulesets activos
+# que alcanzan la rama, así que puede haber varias `required_status_checks`;
+# --paginate para no perder ninguna si pasan de una página.
 checks_requeridos_esperados() {
-  gh api "repos/$REPO/branches/main/protection" \
-    --jq '.required_status_checks.contexts[]' 2>/dev/null
+  gh api --paginate "repos/$REPO/rules/branches/main" \
+    --jq '.[] | select(.type == "required_status_checks")
+          | .parameters.required_status_checks[].context' 2>/dev/null
 }
 
 pr_checks_requeridos_tsv() {
@@ -267,11 +275,15 @@ ultima_expulsion_cola_tsv() {
     2>/dev/null
 }
 
+# Por el título («Desplegar <sha>», run-name de deploy.yml) y no por headSha:
+# en un run de `workflow_run` headSha es la punta de main al dispararse, y con
+# dos fusiones seguidas el despliegue de la primera daría por desplegada la
+# segunda.
 run_desplegar_para_sha_tsv() {
   local sha="$1"
   gh run list --repo "$REPO" --workflow=deploy.yml \
-    --json databaseId,headSha,status,conclusion,createdAt -L 30 \
-    --jq "[.[] | select(.headSha==\"$sha\")] | sort_by(.createdAt) | reverse
+    --json databaseId,displayTitle,status,conclusion,createdAt -L 30 \
+    --jq "[.[] | select(.displayTitle==\"Desplegar $sha\")] | sort_by(.createdAt) | reverse
           | .[0] | if . == null then \"NINGUNO\"
             else [(.databaseId|tostring), .status, (.conclusion // \"\"), .createdAt] | @tsv
             end" \
@@ -366,7 +378,7 @@ fi
 # =========================================================================
 fase_checks() {
   local head_vigilado="$PR_HEAD"
-  local fallos_branch_protection=0
+  local fallos_reglas=0
   log "fase checks: vigilando HEAD $head_vigilado"
 
   while true; do
@@ -383,31 +395,25 @@ fase_checks() {
       head_vigilado="$PR_HEAD"
     fi
 
-    # Distinguir "gh falló al leer branch protection" (error de entorno: 403,
-    # rate limit, permisos) de "todavía no hay checks obligatorios que ver"
-    # (Codex, P2, 2026-09-17): con el `2>/dev/null` de la función, ambos
-    # daban antes una lista vacía indistinguible, y el guion agotaba el
-    # timeout entero sin decir que el problema real era leer la API, no
-    # esperar a CI.
+    # Sin la lista de obligatorios no hay nada que esperar: es un fallo de
+    # lectura, no de CI, y agotar el timeout entero ocultaría la causa (Codex,
+    # P2, 2026-09-17). Cuenta igual que `gh` falle (403, rate limit, red) que
+    # el que responda bien SIN ningún obligatorio: `main` siempre los tiene, así
+    # que una lista vacía significa que se está mirando donde ya no están (las
+    # reglas devuelven `[]`, no un error, si la protección vuelve a mudarse).
     local esperados_texto
-    if ! esperados_texto="$(checks_requeridos_esperados)"; then
-      fallos_branch_protection=$((fallos_branch_protection + 1))
-      log "fase checks: ERROR leyendo la protección de main (branch protection) — intento $fallos_branch_protection de 3"
-      if [[ "$fallos_branch_protection" -ge 3 ]]; then
-        echo "$PROG: no se pudo leer la protección de main (branch protection) tras $fallos_branch_protection intentos — es un fallo de entorno/permisos, no un TIMEOUT de CI" >&2
-        salir_indeterminado branch_protection "fase=checks estado=$PR_ESTADO head=$PR_HEAD mergeStateStatus=$PR_MERGE_STATE"
+    if ! esperados_texto="$(checks_requeridos_esperados)" || [[ -z "$esperados_texto" ]]; then
+      fallos_reglas=$((fallos_reglas + 1))
+      log "fase checks: ERROR leyendo los checks obligatorios de las reglas de main (fallo de gh o lista vacía) — intento $fallos_reglas de 3"
+      if [[ "$fallos_reglas" -ge 3 ]]; then
+        echo "$PROG: no se pudieron leer los checks obligatorios de las reglas de main tras $fallos_reglas intentos — es un fallo de lectura o de configuración, no un TIMEOUT de CI" >&2
+        salir_indeterminado reglas_main "fase=checks estado=$PR_ESTADO head=$PR_HEAD mergeStateStatus=$PR_MERGE_STATE"
       fi
       sleep "$INTERVALO_S"
       continue
     fi
-    fallos_branch_protection=0
+    fallos_reglas=0
     mapfile -t esperados <<<"$esperados_texto"
-    # Filtrar la línea vacía que deja `mapfile` cuando $esperados_texto es "".
-    local esperados_filtrados=() nombre_esperado
-    for nombre_esperado in "${esperados[@]}"; do
-      [[ -n "$nombre_esperado" ]] && esperados_filtrados+=("$nombre_esperado")
-    done
-    esperados=("${esperados_filtrados[@]}")
 
     # Las filas de `gh pr checks` se leen enteras ANTES de interpretarlas: con
     # `done < <(pr_checks_requeridos_tsv)` el estado de gh se perdía, y una
@@ -463,7 +469,7 @@ fase_checks() {
       fi
     done
 
-    if [[ ${#esperados[@]} -gt 0 && ${#faltan[@]} -eq 0 && ${#pendientes[@]} -eq 0 ]]; then
+    if [[ -n "$esperados_texto" && ${#faltan[@]} -eq 0 && ${#pendientes[@]} -eq 0 ]]; then
       # Releer el HEAD justo antes de declarar VERDE (Codex, P2, 2026-09-17):
       # `gh pr checks` refleja el HEAD en el momento EN QUE SE LLAMÓ, no el
       # que se leyó al principio de esta vuelta. Un push llegado entre medias
@@ -527,10 +533,10 @@ fase_merge() {
       return 0
     fi
 
-    # Igual que con branch protection (Codex, P2, 2026-09-17): un fallo real
+    # Igual que con las reglas de main (Codex, P2, 2026-09-17): un fallo real
     # de la consulta GraphQL (permisos, rate limit, red) NUNCA se propaga
-    # como "sigue esperando" indefinidamente — tras reintentos acotados es un
-    # error de ENTORNO (64), no un VEREDICTO: TIMEOUT que ocultaría la causa.
+    # como "sigue esperando" indefinidamente — tras reintentos acotados
+    # es INDETERMINADO (5), no un TIMEOUT que ocultaría la causa.
     local linea_cola
     if ! linea_cola="$(merge_queue_entry_tsv)"; then
       fallos_graphql=$((fallos_graphql + 1))
@@ -669,7 +675,7 @@ fase_despliegue() {
             salir_indeterminado run_log_failed "fase=despliegue run=$run_id sha=$SHA_FUSION: 'Desplegar a staging' concluyó failure y no se pudo leer su log para saber si es OBSOLETO o ROJO"
           fi
         elif [[ "$obsoleto" -eq 0 ]]; then
-          salir_obsoleto "run=$run_id sha=$SHA_FUSION ya no era la punta de main al desplegar"
+          salir_obsoleto "run=$run_id sha=$SHA_FUSION: el run se descartó porque ya había un commit más nuevo en main o desplegado"
         elif [[ "$job_staging_conclusion" == "success" ]]; then
           salir_verde "PR #$PR desplegada a staging (run=$run_id, $detalle_jobs)"
         else

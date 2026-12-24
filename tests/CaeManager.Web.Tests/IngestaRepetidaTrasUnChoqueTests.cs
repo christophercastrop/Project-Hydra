@@ -34,7 +34,7 @@ namespace CaeManager.Web.Tests;
 /// nada de lo que sale de TALVEG sale dos veces. Tampoco se pierde ni se corta trabajo si el proceso se apaga a mitad, si un
 /// evento falla siempre o si no se sabe si un guardado llegó a confirmarse.
 /// </summary>
-public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
+public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 {
     private const string Telefono = "+34600000000";
 
@@ -443,10 +443,12 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             (await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(1, "la respuesta salió");
             (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Pendiente);
         }
+        _avisosDeWhatsApp.Should().Be(1, "al retomarlo se salta: solo se puede avisar ahora");
 
         _parada = new();
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
 
+        _avisosDeWhatsApp.Should().Be(2);
         Meta.Aceptados.Should().Be(1);
         _almacen.Borradas.Should().BeEmpty("el archivo es de un mensaje guardado");
         await using var retomado = CrearContexto(_tenant);
@@ -1459,7 +1461,8 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
     /// <summary>El registro de la propia ingesta, que falla si se le pide: es lo primero que hace al anotar un fallo del evento.</summary>
     private void AlRegistrarLaIngesta(LogLevel nivel, string texto)
     {
-        if (_noSePuedeAnotarElFallo && _parada.IsCancellationRequested)
+        _trazasDeLaIngesta.Add(texto);
+        if (_noSePuedeAnotarElFallo)
             throw new InvalidOperationException("No se puede anotar el fallo.");
     }
 
@@ -1525,7 +1528,8 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeCorreo(
                 sp.GetRequiredService<CaeManagerDbContext>(), _graph, _almacen, new Registro<IngestaWebhookService>(AlRegistrarLaIngesta)))
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(
-                sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta)))
+                sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
+                _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null))
             .AddScoped(sp => AcusesDelLoteTrasUnChoqueTests.Servicio(sp.GetRequiredService<CaeManagerDbContext>(), _tenant, _graph))
             .BuildServiceProvider();
 
@@ -1837,6 +1841,9 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         /// <summary>Al descargar el segundo documento, con el primero ya ingerido y sin guardar.</summary>
         public Action? AlDescargarElSegundo { get; set; }
 
+        /// <summary>Al descargar el primero, con su conversación ya leída.</summary>
+        public Action? AlDescargarElPrimero { get; set; }
+
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
@@ -1854,6 +1861,8 @@ public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
         {
             if (mediaId == "media-2")
                 AlDescargarElSegundo?.Invoke();
+            else
+                AlDescargarElPrimero?.Invoke();
             return Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
         }
 

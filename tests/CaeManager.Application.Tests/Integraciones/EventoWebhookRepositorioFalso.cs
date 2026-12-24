@@ -51,4 +51,9 @@ public sealed class EventoWebhookRepositorioFalso : IEventoWebhookRepository
             .ToList());
 
     public void Agregar(EventoWebhook evento) => Eventos.Add(evento);
+
+    /// <summary>Los intentos que tenía el evento cada vez que se volvió a seguir: lo cambiado antes de volver no se guarda.</summary>
+    public List<int> IntentosAlVolverASeguir { get; } = [];
+
+    public void VolverASeguir(EventoWebhook evento) => IntentosAlVolverASeguir.Add(evento.Intentos);
 }

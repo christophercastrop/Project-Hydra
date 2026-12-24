@@ -155,37 +155,20 @@ html[data-menu-compacto] .barra-lateral > ::deep :not(.marca):not(nav):not(.sele
 
 /* Bloque fijo de la cabecera (rediseño, propuestas 06 y 07): la barra y la banda de avisos del
    sistema se quedan arriba al desplazar la página. Por debajo de Drawer (1040) y Modal (1050), por
-   encima de lo que se desplaza. Con la página en reposo es una superficie lisa; al desplazar
-   (cabecera.js pone data-desplazada) gana sombra y un velo translúcido con desenfoque. */
+   encima de lo que se desplaza. Es siempre opaca; al desplazar (cabecera.js pone
+   data-desplazada) gana sombra. */
 .cabecera-fija {
     position: sticky;
     top: 0;
     z-index: 1020;
     flex-shrink: 0;
     border-bottom: var(--border-default);
-    transition: box-shadow var(--motion-base) var(--ease-standard);
-}
-
-/* El fondo vive en un pseudoelemento y no en la propia cabecera: un backdrop-filter en la
-   cabecera haría de ella el bloque contenedor de los velos position:fixed de sus paneles
-   (PanelDesplegableCabecera), que dejarían de cubrir la pantalla entera. */
-.cabecera-fija::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
     background-color: var(--color-surface);
-    transition: background-color var(--motion-base) var(--ease-standard);
+    transition: box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .cabecera-fija[data-desplazada] {
     box-shadow: var(--shadow-cabecera-tabla);
-}
-
-.cabecera-fija[data-desplazada]::before {
-    background-color: color-mix(in srgb, var(--color-surface) 86%, transparent);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
 }
 
 .barra-superior {
@@ -374,7 +357,6 @@ html[data-menu-compacto] .barra-lateral > ::deep :not(.marca):not(nav):not(.sele
 
 @media (prefers-reduced-motion: reduce) {
     .cabecera-fija,
-    .cabecera-fija::before,
     .cabecera-bandas,
     .cabecera-bandas ::deep [data-aviso-sistema] {
         transition: none;

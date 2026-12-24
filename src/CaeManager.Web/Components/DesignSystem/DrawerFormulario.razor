@@ -15,7 +15,8 @@
         ranura que el aviso, fuera del cuerpo desplazable; con MensajeError se muestran los dos, el error primero. Por sí
         solo NO bloquea el cierre por fuera ni marca el botón de guardar como fallido (GuardadoFallido): si debe, la pantalla
         lo declara con HayErroresDeCampo. Sin AvisoFijo el marcado es el de siempre;
-      - no cerrar con un clic fuera ni con Escape mientras se guarda o hay un error visible;
+      - no cerrar con un clic fuera ni con Escape mientras se guarda o hay un error visible; mientras se guarda, la X
+        tampoco cierra hasta que tarda más de lo habitual, y entonces avisa de que puede guardarse igualmente;
       - el cuerpo que aún no está listo (v2, T7): Cargando pinta el esqueleto y SinContenido el estado vacío o de error EN LUGAR
         de los campos, y «Guardar» queda deshabilitado con su motivo mientras tanto: un primario habilitado sobre un cuerpo
         que no cargó (guardar un borrador nulo) no se puede escribir;
@@ -36,6 +37,7 @@
 
 <Drawer @ref="_drawer" Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" Subtitulo="@Subtitulo" BajoTitulo="BajoTitulo" Ancho="Ancho" HayCambios="HayCambios"
         Pasos="@(EnPasos ? PasosRender : null)"
+        OperacionEnCurso="Guardando"
         CerrarAlHacerClicFuera="@(!Guardando && string.IsNullOrWhiteSpace(MensajeError) && !HayErroresDeCampo)"
         Aviso="@(string.IsNullOrWhiteSpace(MensajeError) && AvisoFijo is null ? null : AvisoRender)">
     <ChildContent>
@@ -76,7 +78,7 @@
             @* Mientras se guarda, las acciones extra se deshabilitan solas (fieldset): la pantalla no puede olvidarlo. *@
             <fieldset class="formulario-drawer-pie-extra" disabled="@Guardando"><CascadingValue Name="PieFormularioDeshabilitado" Value="Guardando">@PieExtra</CascadingValue></fieldset>
         }
-        @if (PasoIntermedio && MostrarGuardar)
+        @if (PasoIntermedio && MostrarGuardar && !GuardarSoloAlFinal)
         {
             @* «Guardar y terminar»: guarda lo escrito hasta aquí (el mismo comando que «Guardar») sin pasar por los pasos que faltan. *@
             <span class="formulario-drawer-accion formulario-drawer-terminar">
@@ -122,7 +124,7 @@
     /// </summary>
     [Parameter, EditorRequired] public Func<bool> HayCambios { get; set; } = () => false;
 
-    /// <summary>Se está guardando: «Cancelar» se deshabilita, «Guardar» muestra el spinner y no se cierra por fuera.</summary>
+    /// <summary>Se está guardando: «Cancelar» se deshabilita, «Guardar» muestra el spinner y no se cierra por fuera; la X, solo si tarda.</summary>
     [Parameter] public bool Guardando { get; set; }
 
     /// <summary>Error del formulario entero (servidor, regla de negocio, empleador sin elegir): se ve fuera del cuerpo desplazable.</summary>
@@ -187,6 +189,9 @@
     /// consulta, o quien no tiene permiso de escritura). Por defecto, «Guardar» se muestra siempre.
     /// </summary>
     [Parameter] public bool MostrarGuardar { get; set; } = true;
+
+    /// <summary>En el modo pasos, no ofrece guardar antes del último: para un alta cuyo último paso hay que ver antes de aceptarla.</summary>
+    [Parameter] public bool GuardarSoloAlFinal { get; set; }
 
     /// <summary>
     /// Acciones secundarias que no cierran (p. ej. «Añadir otro centro»), entre «Cancelar» y «Guardar». Se deshabilitan solas

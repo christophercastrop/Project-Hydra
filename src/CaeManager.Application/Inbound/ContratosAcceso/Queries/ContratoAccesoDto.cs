@@ -41,6 +41,15 @@ public record ContratoAccesoDto(
     /// </summary>
     public IReadOnlyList<Guid>? PlantillaIds { get; init; }
 
+    /// <summary>Nombre propio del contrato, o nulo si no tiene.</summary>
+    public string? Nombre { get; init; }
+
+    /// <summary>El contrato general del Centro al que pertenece esta fila, una por Empresa contratista; nulo en un contrato propio.</summary>
+    public Guid? ContratoGeneralId { get; init; }
+
+    /// <summary>Máximo de Trabajadores de cada subcontratista. Null = sin límite.</summary>
+    public int? CupoTrabajadoresSubcontratista { get; init; }
+
     /// <summary>Depende solo de la política de lectura, incluso cuando las notas están vacías.</summary>
     public bool NotasVisibles { get; init; }
 
@@ -61,6 +70,9 @@ public record ContratoAccesoDto(
             incluirParticipaciones ? ProyectarParticipaciones(c) : [],
             c.TenantContratistaId is not null)
         {
+            Nombre = c.Nombre,
+            ContratoGeneralId = c.ContratoGeneralId,
+            CupoTrabajadoresSubcontratista = c.CupoTrabajadoresSubcontratista,
             NotasVisibles = conNotaInterna,
             ParticipacionesCargadas = incluirParticipaciones,
             VencidoSinCierre = c.FechaFin < hoy && c.FechaCierreReal is null

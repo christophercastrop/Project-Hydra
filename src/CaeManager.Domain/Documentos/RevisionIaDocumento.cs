@@ -68,6 +68,8 @@ public class RevisionIaDocumento : EntidadConTenant
     public void ActualizarLecturaOficial(string motivo, DateOnly? fechaEmision)
     {
         if (Resuelta) return;
+        // El vencimiento leído acompañaba a la emisión anterior: con otra emisión ya no vale.
+        if (fechaEmision != FechaEmisionDetectada) FechaVencimientoDetectada = null;
         // Si el nuevo archivo no aporta fecha, tampoco se puede aceptar la del anterior.
         FechaEmisionDetectada = fechaEmision;
         IncorporarAlertaOficial(motivo);

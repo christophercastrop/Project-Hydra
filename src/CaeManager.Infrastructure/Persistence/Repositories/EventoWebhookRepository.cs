@@ -190,8 +190,8 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
         // Fuera de lo que se reintenta. Si al confirmar la devolución se pierde la respuesta, la estrategia de ejecución la
         // repite sin saber si se guardó, y otra réplica pudo reclamar el evento entre medias con los mismos intentos. Los
         // distingue xmin, la transacción que escribió la fila: si sigue siendo la que se leyó, nadie la ha tocado, así que no se
-        // guardó nada y el reclamo es el mismo. La marca de inicio no basta: con los relojes de dos réplicas desfasados, dos
-        // reclamos pueden llevar la misma. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde
+        // guardó nada y el reclamo es el mismo. La marca de inicio, que es testigo del guardado, aquí no basta: con los relojes de
+        // dos réplicas desfasados, dos reclamos pueden llevar la misma. Renovar y recuperar no lo necesitan: renovar deja el evento en Procesando, de donde
         // otro solo lo saca sumando un intento; recuperar decide por el plazo.
         var confirmacionIntentada = false;
         string? filaLeida = null;
@@ -317,4 +317,6 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
             .ToListAsync(cancellationToken);
 
     public void Agregar(EventoWebhook evento) => dbContext.EventosWebhook.Add(evento);
+
+    public void VolverASeguir(EventoWebhook evento) => dbContext.EventosWebhook.Attach(evento);
 }

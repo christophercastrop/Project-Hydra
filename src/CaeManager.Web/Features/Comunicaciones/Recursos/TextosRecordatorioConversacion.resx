@@ -115,6 +115,9 @@ Gracias.</value>
   <data name="ErrorNoEnviado" xml:space="preserve">
     <value>No se ha enviado. El recordatorio sigue propuesto.</value>
   </data>
+  <data name="ErrorIncierto" xml:space="preserve">
+    <value>No sabemos si el recordatorio salió. Compruébalo en Enviados de Outlook antes de volver a escribir.</value>
+  </data>
   <data name="ErrorNoDescartado" xml:space="preserve">
     <value>No se ha descartado. Inténtalo de nuevo.</value>
   </data>

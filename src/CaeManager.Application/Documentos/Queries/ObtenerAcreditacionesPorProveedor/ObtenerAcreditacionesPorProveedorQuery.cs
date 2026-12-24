@@ -25,6 +25,16 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProv
 /// alcance por Centro que ObtenerPendientePorPlataformaQuery (la unidad real
 /// de "dónde hay que subir esto" es el CanalGestionDocumental).
 ///
+/// <para>
+/// Además del Centro, el Documento: una acreditación solo sale si quien mira alcanza el Documento que se acredita, con la
+/// misma regla que marcarla como subida y las demás escrituras sobre ella
+/// (<see cref="DocumentoAlcanceExtensions.DocumentoVisibleAsync"/>): el Trabajador visible o la Empresa en alcance de
+/// gestión. Llevar el Centro no basta para ver al Trabajador de otra Asignación de Cartera. Se decide dentro de la
+/// consulta, por conjunto. Solo se acreditan Documentos de Trabajador y de Empresa (<c>AltaAcreditacionesPlataformaService</c>);
+/// uno de otro ámbito no sale salvo que esta regla se amplíe. Que una fila falte no significa que la acreditación no exista:
+/// nadie puede darla de baja por no verla aquí.
+/// </para>
+///
 /// Segundo consumidor (Incremento 2 del MVP1 de extensión de navegador, ver
 /// Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 14 en el repositorio de negocio):
 /// <c>AcreditacionesPendientesEndpoints</c> reutiliza esta misma query sin
@@ -135,6 +145,11 @@ public record ClienteAcreditacionesDto(Guid ClienteId, string ClienteNombre, IRe
 /// 2026-11-15). El rol Cliente no recibe filas (su lista de Centros de gestión es vacía).
 /// </param>
 /// <param name="UrlAccesoOculta">Hay una dirección guardada que no se devuelve porque puede llevar credenciales: la pantalla lo dice.</param>
+/// <param name="RechazadaEnUtc">
+/// Cuándo se anotó en TALVEG el rechazo vigente: la <c>FechaUtc</c> del mismo registro del historial del que sale
+/// <see cref="UltimoMotivoRechazo"/>, con el mismo corte por rol. No es la fecha que dio la plataforma. <c>null</c> si la
+/// acreditación no está Rechazada, si no hay registro o si quien mira no lee el motivo.
+/// </param>
 public record AcreditacionDrillDownDto(
     Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre,
     EstadoAcreditacion Estado, string? UltimoMotivoRechazo,
@@ -145,7 +160,8 @@ public record AcreditacionDrillDownDto(
     bool VencidaEnPlataforma = false,
     string? UrlAccesoCanal = null,
     string? CentroNombre = null,
-    bool UrlAccesoOculta = false);
+    bool UrlAccesoOculta = false,
+    DateTime? RechazadaEnUtc = null);
 
 public class ObtenerAcreditacionesPorProveedorQueryHandler(
     IDocumentosQueryContext documentosContext, ICentrosQueryContext centrosContext,
@@ -164,6 +180,9 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
 
         var soloEmpresaId = request.SoloDocumentosDeEmpresaId;
         var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
+        // null = sin restricción, como en el resto de listas de alcance.
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var empresaIdsParaGestion = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
         var incluirAceptadas = request.IncluirAceptadas;
         var incluirSubidas = request.IncluirSubidas;
         var incluirVencidas = request.IncluirVencidasEnPlataforma;
@@ -194,6 +213,10 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
             where centro.GestionCae != ModalidadGestionCae.SinGestionCae
             join documento in documentosContext.Documentos.Operativos() on acreditacion.DocumentoId equals documento.Id
             where soloEmpresaId == null || (documento.EmpresaId == soloEmpresaId && documento.TrabajadorId == null)
+            where (documento.TrabajadorId != null
+                   && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)))
+                  || (documento.TrabajadorId == null && documento.EmpresaId != null
+                      && (empresaIdsParaGestion == null || empresaIdsParaGestion.Contains(documento.EmpresaId!.Value)))
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             select new
             {
@@ -264,14 +287,20 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
         // de la trazabilidad interna (decisión de Chris del 2026-11-15). Consulta recibe el resto de la fila, también la
         // dirección del portal; para él el historial ni se lee. El rol Cliente ya no llega aquí con filas (lista de gestión vacía).
         var acreditacionIds = filas.Select(f => f.Id).ToList();
-        var motivosPorAcreditacion = !await SituacionDocumentosEnCentrosService.RolLeeTrazabilidadInternaAsync(currentUserService)
-            ? new Dictionary<Guid, string>()
-            : await documentosContext.RechazosAcreditacionDocumentoPlataforma
-                .Where(r => acreditacionIds.Contains(r.AcreditacionId))
-                .OrderByDescending(r => r.FechaUtc)
-                .GroupBy(r => r.AcreditacionId)
-                .Select(g => new { AcreditacionId = g.Key, Motivo = g.First().MotivoLiteral })
-                .ToDictionaryAsync(x => x.AcreditacionId, x => x.Motivo, cancellationToken);
+        // Motivo y fecha salen de una sola fila por acreditación (la última): así no pueden venir de dos rechazos distintos.
+        var ultimosRechazos = !await SituacionDocumentosEnCentrosService.RolLeeTrazabilidadInternaAsync(currentUserService)
+            ? new Dictionary<Guid, (string Motivo, DateTime FechaUtc)>()
+            : (await documentosContext.RechazosAcreditacionDocumentoPlataforma
+                    .Where(r => acreditacionIds.Contains(r.AcreditacionId))
+                    .GroupBy(r => r.AcreditacionId)
+                    .Select(g => new
+                    {
+                        AcreditacionId = g.Key,
+                        Ultimo = g.OrderByDescending(r => r.FechaUtc).ThenByDescending(r => r.Id)
+                            .Select(r => new { r.MotivoLiteral, r.FechaUtc }).First()
+                    })
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(x => x.AcreditacionId, x => (Motivo: x.Ultimo.MotivoLiteral, x.Ultimo.FechaUtc));
 
         string PropietarioNombre(Guid? trabajadorId, Guid? empresaId) =>
             trabajadorId is { } tId && trabajadores.TryGetValue(tId, out var trabajador) ? trabajador
@@ -291,14 +320,16 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                         clientes.GetValueOrDefault(g.Key, "—"),
                         g.Select(f => new AcreditacionDrillDownDto(
                                 f.Id, f.DocumentoId, PropietarioNombre(f.TrabajadorId, f.EmpresaId), f.TipoDocumentoNombre,
-                                f.Estado, motivosPorAcreditacion.GetValueOrDefault(f.Id),
+                                f.Estado, ultimosRechazos.TryGetValue(f.Id, out var rechazo) ? rechazo.Motivo : null,
                                 f.TrabajadorId, f.EmpresaId, f.CentroId, f.TipoDocumentoId,
                                 f.CanalGestionDocumentalId,
                                 f.EstadoVigencia, f.FechaVencimientoEnPlataforma,
                                 VencidaEnPlataforma: f.EstadoVigencia == EstadoVigenciaEnPlataforma.VenceEnFecha
                                                      && f.FechaVencimientoEnPlataforma < hoy,
                                 UrlAccesoCanal: CredencialesEnUrl.Visible(f.UrlAcceso), CentroNombre: f.CentroNombre,
-                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso)))
+                                UrlAccesoOculta: CredencialesEnUrl.Contiene(f.UrlAcceso),
+                                RechazadaEnUtc: f.Estado == EstadoAcreditacion.Rechazada && ultimosRechazos.TryGetValue(f.Id, out var vigente)
+                                    ? vigente.FechaUtc : null))
                             .OrderBy(d => d.PropietarioNombre)
                             .ToList()))
                     .OrderBy(c => c.ClienteNombre)

@@ -12,6 +12,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.Timeout;
 
 namespace CaeManager.Infrastructure.Integraciones;
 
@@ -385,8 +386,9 @@ public class Microsoft365GraphClient(
 
     /// <summary>
     /// Un tiempo agotado (ver <see cref="TiempoAgotadoDeProveedor"/>) es un fallo recuperable de Microsoft, no una
-    /// cancelación, y no debe cortar la desconexión de un buzón ni la renovación del resto del Tenant. En un envío el
-    /// resultado es incierto: el correo pudo salir. La cancelación pedida de verdad se sigue propagando.
+    /// cancelación, y no debe cortar la desconexión de un buzón ni la renovación del resto del Tenant. La llamada que
+    /// entrega un correo no lo usa: allí el resultado es <see cref="EnvioIncierto"/>. La cancelación pedida de verdad se
+    /// sigue propagando.
     /// </summary>
     private static readonly Error ErrorTiempoAgotado =
         Error.Crear(CodigosErrorMicrosoft365.TiempoAgotado, "Microsoft no respondió a tiempo.");
@@ -449,30 +451,49 @@ public class Microsoft365GraphClient(
         peticion.Content = JsonContent.Create(new SolicitudRespuestaGraph(
             cuerpoHtml, ConstruirMensajeDeRespuesta(adjuntos, contenidoIaRevisada)));
 
+        cancellationToken.ThrowIfCancellationRequested();
+        // /reply responde 202 sin cuerpo: no hay Id del correo que salió.
+        return await EntregarAsync(peticion, mensajeExternoIdOrigen, "No pudimos enviar la respuesta.") is { } error
+            ? Result.Fallo<string?>(error)
+            : Result.Exito<string?>(null);
+    }
+
+    /// <summary>
+    /// La única llamada que entrega el correo (/reply o /send); null si Graph lo aceptó. No atiende a la cancelación de
+    /// quien llama: cortada a medias no se sabría si salió, y la acota el plazo HTTP. Quien llama la comprueba justo
+    /// antes. Devuelve <see cref="EnvioIncierto.Correo"/> cuando Graph pudo aceptarlo sin confirmarlo; cualquier otro
+    /// error consta como no enviado.
+    /// </summary>
+    private async Task<Error?> EntregarAsync(HttpRequestMessage peticion, string mensajeId, string mensajeDeRechazo)
+    {
         try
         {
-            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
-            // /reply responde 202 sin cuerpo: no hay Id del correo que salió.
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, CancellationToken.None, leerCuerpoDeExito: false);
             if (respuesta.IsSuccessStatusCode)
-                return Result.Exito<string?>(null);
+                return null;
 
-            var cuerpoError = await respuesta.Content.ReadAsStringAsync(cancellationToken);
+            var cuerpoError = await respuesta.Content.ReadAsStringAsync(CancellationToken.None);
             logger.LogError(
-                "Microsoft Graph devolvió {StatusCode} al responder al mensaje {MensajeId}: {CodigoError}",
-                (int)respuesta.StatusCode, mensajeExternoIdOrigen, CodigoErrorGraph.Extraer(cuerpoError));
-            return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorEnvio", "No pudimos enviar la respuesta."));
+                "Microsoft Graph devolvió {StatusCode} al enviar el correo {MensajeId}: {CodigoError}",
+                (int)respuesta.StatusCode, mensajeId, CodigoErrorGraph.Extraer(cuerpoError));
+            return ReintentoSinRepetirEnvios.EsRespuestaIncierta(respuesta.StatusCode)
+                ? EnvioIncierto.Correo
+                : Error.Crear("Integraciones.Microsoft365.ErrorEnvio", mensajeDeRechazo);
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError("Fallo de red al responder al mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}",
-                mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
+            logger.LogError("Fallo de red al enviar el correo {MensajeId} vía Microsoft Graph. {Diagnostico}",
+                mensajeId, DiagnosticoExcepcion.Describir(ex));
+            return ReintentoSinRepetirEnvios.FalloAntesDeEnviar(ex)
+                ? Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "No pudimos conectar con Microsoft.")
+                : EnvioIncierto.Correo;
         }
-        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        // Aquí no se atiende a ningún token: cualquier cancelación viene del transporte, y el mensaje pudo salir.
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
         {
-            logger.LogError("Microsoft Graph no respondió a tiempo al responder al mensaje {MensajeId}: no se sabe si salió. {Diagnostico}",
-                mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<string?>(ErrorTiempoAgotado);
+            logger.LogError("Microsoft Graph no respondió a tiempo al enviar el correo {MensajeId}: no se sabe si salió. {Diagnostico}",
+                mensajeId, DiagnosticoExcepcion.Describir(ex));
+            return EnvioIncierto.Correo;
         }
     }
 
@@ -522,10 +543,10 @@ public class Microsoft365GraphClient(
             var borradorId = borrador.Id!;
 
             // Desde aquí hay un borrador de Vega en el buzón. Si la lectura dice que no lleva la marca, si no pasa la puerta,
-            // si /send responde con error o si se cancela antes de /send, se borra con un token propio, para que no quede en
-            // Borradores listo para enviarse desde Outlook sin marca. La cancelación sigue subiendo (revisiones Codex r3 y r4
-            // de la #2007). Fuera de esa garantía: una excepción no prevista (ni de red, ni de JSON, ni cancelación) y un
-            // fallo de transporte durante el propio /send, en el que no se sabe si el correo salió.
+            // si consta que /send no lo envió o si se cancela antes de /send, se borra con un token propio, para que no quede
+            // en Borradores listo para enviarse desde Outlook sin marca. La cancelación sigue subiendo (revisiones Codex r3 y
+            // r4 de la #2007). Fuera de esa garantía: una excepción no prevista (ni de red, ni de JSON, ni cancelación) y un
+            // /send de resultado incierto (EnvioIncierto), en el que el correo pudo salir y el borrador no se toca.
             try
             {
                 if (!await BorradorLlevaLaMarcaAsync(accessToken, buzon, borradorId, cancellationToken))
@@ -545,6 +566,8 @@ public class Microsoft365GraphClient(
                     await EliminarBorradorAsync(accessToken, buzon, borradorId, CancellationToken.None);
                     return Result.Fallo<string?>(ErroresBuzonSinVerificar.Crear());
                 }
+
+                cancellationToken.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException)
             {
@@ -555,17 +578,13 @@ public class Microsoft365GraphClient(
             using var peticionEnvio = NuevaPeticionGraph(
                 HttpMethod.Post, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}/send", accessToken);
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken, leerCuerpoDeExito: false);
             // El Id inmutable sobrevive al paso de Borradores a Elementos enviados: identifica el correo que salió.
-            if (respuestaEnvio.IsSuccessStatusCode)
+            if (await EntregarAsync(peticionEnvio, borradorId, errorEnvio.Mensaje) is not { } errorDeEntrega)
                 return Result.Exito<string?>(borradorId);
 
-            var errorDeEnvio = await respuestaEnvio.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogError(
-                "Microsoft Graph devolvió {StatusCode} al enviar la respuesta {MensajeId}: {CodigoError}",
-                (int)respuestaEnvio.StatusCode, borradorId, CodigoErrorGraph.Extraer(errorDeEnvio));
-            await EliminarBorradorAsync(accessToken, buzon, borradorId, CancellationToken.None);
-            return Result.Fallo<string?>(errorEnvio);
+            if (!EnvioIncierto.Es(errorDeEntrega))
+                await EliminarBorradorAsync(accessToken, buzon, borradorId, CancellationToken.None);
+            return Result.Fallo<string?>(errorDeEntrega);
         }
         catch (HttpRequestException ex)
         {
@@ -573,8 +592,8 @@ public class Microsoft365GraphClient(
                 mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        // Aquí llega el tiempo agotado de createReply (el borrador pudo quedar creado y no hay id con que borrarlo) o el
-        // de /send (no se sabe si salió: el borrador no se toca).
+        // Aquí llega el tiempo agotado de createReply: el borrador pudo quedar creado, sin id con que borrarlo, y no salió
+        // nada. El de /send lo resuelve EntregarAsync.
         catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al responder al mensaje {MensajeId} con borrador. {Diagnostico}",
@@ -675,11 +694,25 @@ public class Microsoft365GraphClient(
             // Puerta entre crear y enviar: crear el borrador es una llamada a Graph, y mientras tanto la conexión puede
             // haber pasado a ConError o haberse desconectado. Si ya no está operativa (o no se puede comprobar), el
             // borrador no sale: se borra y el envío falla como cualquier otro envío desde un buzón sin verificar.
-            if (!await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken))
+            bool operativa;
+            try
+            {
+                operativa = await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
+                throw;
+            }
+
+            if (!operativa)
             {
                 logger.LogWarning(
                     "La conexión dejó de estar operativa entre crear el borrador {MensajeId} y enviarlo: no se envía.", mensajeExternoId);
-                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, cancellationToken);
+                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
+                // El borrado no se corta a medias, pero una cancelación pedida mientras tanto sube a quien llama.
+                cancellationToken.ThrowIfCancellationRequested();
                 return Result.Fallo<MensajeEnviadoGraphDto>(ErroresBuzonSinVerificar.Crear());
             }
 
@@ -689,17 +722,13 @@ public class Microsoft365GraphClient(
             // inmutable en la URL si la petición la declara. Sin esto, un Id
             // inmutable se leería como Id normal y la llamada fallaría.
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken, leerCuerpoDeExito: false);
 
-            if (!respuestaEnvio.IsSuccessStatusCode)
+            if (await EntregarAsync(peticionEnvio, mensajeExternoId, "No pudimos enviar el mensaje.") is { } errorDeEntrega)
             {
-                var cuerpoError = await respuestaEnvio.Content.ReadAsStringAsync(cancellationToken);
-                logger.LogError(
-                    "Microsoft Graph devolvió {StatusCode} al enviar el borrador {MensajeId}: {CodigoError}",
-                    (int)respuestaEnvio.StatusCode, mensajeExternoId, CodigoErrorGraph.Extraer(cuerpoError));
-
-                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, cancellationToken);
-                return Result.Fallo<MensajeEnviadoGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorEnvio", "No pudimos enviar el mensaje."));
+                // Con un resultado incierto el correo pudo salir: el borrador no se toca.
+                if (!EnvioIncierto.Es(errorDeEntrega))
+                    await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
+                return Result.Fallo<MensajeEnviadoGraphDto>(errorDeEntrega);
             }
 
             return Result.Exito(new MensajeEnviadoGraphDto(mensajeExternoId, hiloExternoId));
@@ -709,7 +738,7 @@ public class Microsoft365GraphClient(
             logger.LogError("Fallo de red al enviar un mensaje nuevo vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeEnviadoGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
-        // Al crear el borrador (pudo quedar creado, sin id con que borrarlo) o en /send (no se sabe si salió).
+        // Al crear el borrador: pudo quedar creado, sin id con que borrarlo, y no salió nada. El de /send, en EntregarAsync.
         catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
         {
             logger.LogError("Microsoft Graph no respondió a tiempo al enviar un mensaje nuevo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));

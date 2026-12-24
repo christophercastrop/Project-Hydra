@@ -161,7 +161,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         }
         else
             (await new DecisorAsignacionTrabajadorTceEnBase(otra)
-                .DecidirAsync(contratoId, asignacionId, confirmar: false, superarCupo: false, ct))
+                .DecidirAsync(contratoId, asignacionId, confirmar: false, ct))
                 .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
     }
 

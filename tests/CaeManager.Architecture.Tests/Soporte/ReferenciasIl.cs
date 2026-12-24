@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Emit;
 
@@ -57,8 +58,13 @@ internal static class ReferenciasIl
     /// <summary>Opcodes que el lector no conoce: cada uno trunca el método que lo contiene. Debe ser 0.</summary>
     public static long OpcodesDesconocidos => Interlocked.Read(ref _opcodesDesconocidos);
 
+    /// <summary>Un ensamblado cargado no cambia: cada tipo se lee una vez por proceso, lo pregunte quien lo pregunte.</summary>
+    private static readonly ConcurrentDictionary<Type, Lazy<Type[]>> Leidas = new();
+
     /// <summary>Los tipos distintos referenciados por <paramref name="tipo"/> (no los de sus tipos anidados).</summary>
-    public static IEnumerable<Type> De(Type tipo)
+    public static IEnumerable<Type> De(Type tipo) => Leidas.GetOrAdd(tipo, static t => new Lazy<Type[]>(() => [.. Leer(t)])).Value;
+
+    private static IEnumerable<Type> Leer(Type tipo)
     {
         var directas = new List<Type?>();
         directas.Add(tipo.BaseType);

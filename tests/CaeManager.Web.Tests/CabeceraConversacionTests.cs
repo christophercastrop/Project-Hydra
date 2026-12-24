@@ -56,6 +56,15 @@ public class CabeceraConversacionTests : BunitContext
     // ---- Lo que ya tenía la cabecera en línea ----
 
     [Fact]
+    public void El_desplegable_de_Cliente_empresarial_tiene_nombre_accesible()
+    {
+        var cut = Render(Detalle(clienteId: null, razonSocial: null));
+
+        cut.FindAll("select").Select(s => s.GetAttribute("aria-label"))
+            .Should().ContainSingle(nombre => nombre != null).Which.Should().Be("Asignar Cliente empresarial");
+    }
+
+    [Fact]
     public void El_asunto_va_en_el_h2_de_la_fila_del_titulo()
     {
         Render().Find(".bandeja-centro-titulo-fila h2").TextContent.Trim().Should().Be("Rechazo del portal");

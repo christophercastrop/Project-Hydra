@@ -98,7 +98,7 @@ public partial class AccesoFisicoRecorridoE2ETests
 
             paso = "Pasos 14 y 15: dar de alta y vincular el contrato de acceso";
             var contrato = await CrearEmpresaYContratoAsync(
-                cliente, Demo.Contratista, Demo.CifContratista, Demo.CorreoContratista, Demo.Centro, Demo.Cliente);
+                cliente, Demo.Contratista, Demo.CifContratista, Demo.CorreoContratista, Demo.Centro);
             await IntentarVincularPorCifAsync(cliente, Demo.CifContratista);
             await EsperarEstadoVisibleAsync(
                 cliente.GetByRole(AriaRole.Region, new() { Name = "Vínculo con la Empresa contratista", Exact = true }), "Vinculado");

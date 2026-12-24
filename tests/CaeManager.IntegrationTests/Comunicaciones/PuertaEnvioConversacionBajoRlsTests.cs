@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Reflection;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
@@ -25,6 +26,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -333,8 +335,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using (var otra = CrearRuntime())
         {
             (await new CrearNotaInternaConversacionCommandHandler(
-                    new ConversacionRepository(otra), new NotaInternaConversacionRepository(otra), AlcanceAcotado(),
-                    new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant), otra, otra)
+                    EscrituraConVisibilidadPruebas.Sobre(otra, AlcanceAcotado()), new NotaInternaConversacionRepository(otra),
+                    new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant), otra)
                 .Handle(new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
@@ -363,8 +365,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             reasignada = await VersionGuardadaAsync(id);
         });
         var handler = new CrearNotaInternaConversacionCommandHandler(
-            new ConversacionRepository(circuito), new NotaInternaConversacionRepository(circuito), AlcanceAcotado(),
-            autor, circuito, circuito);
+            EscrituraConVisibilidadPruebas.Sobre(circuito, AlcanceAcotado()), new NotaInternaConversacionRepository(circuito),
+            autor, circuito);
 
         var anotar = () => handler.Handle(
             new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None);
@@ -445,6 +447,83 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             .EsExitoso.Should().BeTrue("la de destino es la que sigue viva");
         (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(cerrada, "Hola"), CancellationToken.None))
             .EsExitoso.Should().BeTrue("un hilo Cerrado que no se vinculó a otro admite respuesta");
+    }
+
+    /// <summary>La respuesta sale mientras otra persona vincula la conversación: consta una vez, en la que se quedó con sus mensajes.</summary>
+    [Fact]
+    public async Task Vinculada_a_otra_mientras_Meta_acepta_la_respuesta_consta_en_la_de_destino()
+    {
+        var destino = await SembrarAsync(horasDesdeElEntrante: 2);
+        var origen = await SembrarAsync(horasDesdeElEntrante: 1, telefono: "+34600333444");
+        _whatsApp.AlAceptar = () => VincularDesdeOtroContextoAsync(origen, destino);
+        await using var circuito = CrearRuntime();
+
+        (await Responder(circuito).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        _whatsApp.Envios.Should().ContainSingle();
+        (await MensajesGuardadosAsync(origen)).Should().Be(0);
+        (await MensajesGuardadosAsync(destino)).Should().Be(3, "los dos entrantes y la respuesta");
+    }
+
+    /// <summary>
+    /// El intento que no compara la versión bloquea también la de destino: quien la tenía cargada para reasignarla choca, en vez
+    /// de llevarse a otra cartera una respuesta que no conocía.
+    /// </summary>
+    [Fact]
+    public async Task Vinculada_antes_del_ultimo_intento_la_de_destino_queda_bloqueada_hasta_que_consta_la_respuesta()
+    {
+        var destino = await SembrarAsync(horasDesdeElEntrante: 2);
+        var origen = await SembrarAsync(horasDesdeElEntrante: 1, telefono: "+34600333444");
+        await using var circuito = CrearRuntime();
+        await using var otra = CrearRuntime();
+        Task? reasignacion = null;
+        var guardado = new GuardadoConAviso(circuito, async numero =>
+        {
+            if (numero < 3)
+                await AsignarDesdeOtroContextoAsync(origen);
+            else if (numero == 3)
+                await VincularDesdeOtroContextoAsync(origen, destino);
+            else
+            {
+                (await new ConversacionRepository(otra).ObtenerPorIdAsync(destino))!.AsignarCliente(_otroCliente);
+                reasignacion = otra.SaveChangesAsync();
+            }
+        });
+
+        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        guardado.Guardados.Should().Be(4, "control del instrumento: tres choques y el que no compara la versión");
+        var esperar = () => reasignacion!.WaitAsync(TimeSpan.FromSeconds(30));
+        await esperar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await MensajesGuardadosAsync(origen)).Should().Be(0);
+        (await MensajesGuardadosAsync(destino)).Should().Be(3, "los dos entrantes y la respuesta");
+        await using var propietario = CrearPropietario();
+        (await propietario.Conversaciones.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == destino)).ClienteId.Should().Be(_clientePropio);
+    }
+
+    /// <summary>Un error de la base al bloquear la de destino aborta la transacción: la respuesta consta en la suya, en otra.</summary>
+    [Fact]
+    public async Task Si_la_base_falla_al_bloquear_la_de_destino_la_respuesta_consta_en_la_suya()
+    {
+        var destino = await SembrarAsync(horasDesdeElEntrante: 2);
+        var origen = await SembrarAsync(horasDesdeElEntrante: 1, telefono: "+34600333444");
+        var fallo = new ErrorAlBloquear(destino);
+        await using var circuito = CrearRuntime(ademas: fallo);
+        var guardado = new GuardadoConAviso(circuito, numero => numero switch
+        {
+            < 3 => AsignarDesdeOtroContextoAsync(origen),
+            3 => VincularDesdeOtroContextoAsync(origen, destino),
+            _ => Task.CompletedTask
+        });
+
+        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        (guardado.Guardados, fallo.Errores).Should().Be((4, 1), "control del instrumento: tres choques, el error y el que escribe en la suya");
+        (await MensajesGuardadosAsync(origen)).Should().Be(1);
+        (await MensajesGuardadosAsync(destino)).Should().Be(2, "los dos entrantes");
     }
 
     /// <summary>
@@ -626,9 +705,9 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
 
     private ResponderConversacionWhatsAppCommandHandler Responder(
         CaeManagerDbContext circuito, RegistroSalidaDePrueba? registro = null, IAlcanceDatosService? alcance = null,
-        MemoriasDeAutorizacion? memorias = null) => new(
+        MemoriasDeAutorizacion? memorias = null, IUnitOfWork? unidad = null) => new(
         new ConversacionRepository(circuito), circuito, new ConexionIntegracionRepository(circuito), new LineaWhatsAppRepository(circuito),
-        alcance ?? AlcanceAcotado(), _whatsApp, circuito, NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
+        alcance ?? AlcanceAcotado(), _whatsApp, unidad ?? circuito, NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
         registro ?? new RegistroSalidaDePrueba(), circuito, memorias ?? MemoriasSinNadaQueDescartar(), new ActorAuditoriaFijoFalso(), _tenantDeLaPeticion,
         new TransaccionDeComando(circuito));
 
@@ -641,6 +720,22 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new AlcanceDatosServiceFalso(), otra, otra, new TransaccionDeComando(otra))
             .Handle(new AsignarClienteConversacionCommand(conversacionId, _otroCliente, await VersionGuardadaAsync(conversacionId)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
+    }
+
+    private async Task AsignarDesdeOtroContextoAsync(Guid conversacionId)
+    {
+        await using var otra = CrearRuntime();
+        (await new ConversacionRepository(otra).ObtenerPorIdAsync(conversacionId))!.Asignar(Guid.NewGuid());
+        await otra.SaveChangesAsync();
+    }
+
+    private async Task VincularDesdeOtroContextoAsync(Guid origen, Guid destino)
+    {
+        await using var otra = CrearRuntime();
+        (await new VincularConversacionCommandHandler(
+                new ConversacionRepository(otra), new EventoConversacionRepository(otra), new AlcanceDatosServiceFalso(),
+                new TransaccionDeComando(otra), otra)
+            .Handle(new VincularConversacionCommand(origen, destino), CancellationToken.None)).EsExitoso.Should().BeTrue();
     }
 
     private async Task<Guid> SembrarAsync(
@@ -683,8 +778,9 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, _proteccion, tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime(Guid? usuarioId = null, string rol = Roles.Administrador)
+    private CaeManagerDbContext CrearRuntime(Guid? usuarioId = null, string rol = Roles.Administrador, IInterceptor? ademas = null)
     {
+        IInterceptor[] otros = ademas is null ? [] : [ademas];
         var usuario = new CurrentUserServiceFalso(usuarioId ?? Guid.NewGuid(), rol, tenantOrigenId: _tenant);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
@@ -692,8 +788,28 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new TenantSelladoInterceptor(_tenantDeLaPeticion),
                 new ConcurrenciaOptimistaInterceptor(),
                 new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .AddInterceptors(otros)
             .Options;
         return new CaeManagerDbContext(opciones, _proteccion, _tenantDeLaPeticion);
+    }
+
+    /// <summary>La primera vez que se bloquea esa conversación, la base devuelve un error de verdad.</summary>
+    private sealed class ErrorAlBloquear(Guid conversacionId) : DbCommandInterceptor
+    {
+        public int Errores { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Errores == 0 && eventData.CommandSource == CommandSource.ExecuteUpdate
+                && command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, conversacionId)))
+            {
+                Errores++;
+                command.CommandText = "SELECT 1/0";
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     /// <summary>«Anotar» pregunta quién es el autor con la conversación ya cargada y sin guardar: ahí ocurre lo de otra persona.</summary>
@@ -713,15 +829,32 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => alRegistrar?.Invoke() ?? Task.CompletedTask;
     }
 
+    /// <summary>Avisa antes de cada guardado del circuito, con su número.</summary>
+    private sealed class GuardadoConAviso(IUnitOfWork real, Func<int, Task> alGuardar) : IUnitOfWork
+    {
+        public int Guardados { get; private set; }
+
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            await alGuardar(++Guardados);
+            return await real.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     private sealed class WhatsAppQueCuenta : IWhatsAppCloudApiClient
     {
         public List<string> Envios { get; } = [];
 
-        public Task<Result<string?>> EnviarTextoAsync(
+        /// <summary>Lo que hace otra persona cuando Meta ya aceptó el mensaje y todavía no consta.</summary>
+        public Func<Task>? AlAceptar { get; set; }
+
+        public async Task<Result<string?>> EnviarTextoAsync(
             string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto, CancellationToken cancellationToken)
         {
             Envios.Add(telefonoDestino);
-            return Task.FromResult(Result.Exito<string?>($"wamid.enviado-{Envios.Count}"));
+            if (AlAceptar is not null)
+                await AlAceptar();
+            return Result.Exito<string?>($"wamid.enviado-{Envios.Count}");
         }
 
         public IReadOnlyList<string> ExtraerPhoneNumberIds(string payloadJson) => throw new NotSupportedException();

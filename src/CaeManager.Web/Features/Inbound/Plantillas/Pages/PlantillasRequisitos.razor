@@ -73,7 +73,7 @@
     {
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos pl-tabla" aria-label="@Textos["TituloPagina"]">
+                <table class="tabla-datos pl-tabla tabla-apilada-movil" aria-label="@Textos["TituloPagina"]">
                     <thead><tr>
                         <th scope="col">@Textos["ColPlantilla"]</th>
                         <th scope="col" class="pl-col-cifra">@Textos["ColRequisitos"]</th>
@@ -91,8 +91,8 @@
                                     <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveNivel(fila.Plantilla.Tipo)]</span>
                                 </button>
                             </td>
-                            <td class="pl-col-cifra"><span class="cifras">@fila.Plantilla.RequisitosActivos</span></td>
-                            <td class="pl-col-cifra">
+                            <td class="pl-col-cifra" data-rotulo="@Textos["ColRequisitos"]"><span class="cifras">@fila.Plantilla.RequisitosActivos</span></td>
+                            <td class="pl-col-cifra" data-rotulo="@Textos["ColContratos"]">
                                 @if (_usos.TryGetValue(fila.Plantilla.Id, out var n))
                                 {
                                     <span class="cifras">@n</span>
@@ -102,7 +102,7 @@
                                     <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
                                 }
                             </td>
-                            <td class="col-estado">
+                            <td class="col-estado" data-rotulo="@Textos["ColEstado"]">
                                 @if (fila.Plantilla.RequisitosActivos == 0)
                                 {
                                     <EstadoFila Tono="TonoBadge.Advertencia" Texto="@Textos["EstadoSinRequisitos"]" Motivo="@Textos["MotivoSinRequisitos"]" />
@@ -161,7 +161,7 @@
             else
             {
                 @* // shortcut: sin «También lo pide», mostrar los niveles coincidentes cuando se fijen el contrato y el sujeto de referencia *@
-                <table class="tabla-datos pl-tabla" aria-label="@Textos["PanelRequisitosEtiqueta"]">
+                <table class="tabla-datos pl-tabla tabla-apilada-movil" aria-label="@Textos["PanelRequisitosEtiqueta"]">
                     <thead><tr>
                         <th scope="col">@Textos["ColRequisito"]</th>
                         <th scope="col" class="pl-col-origen">@Textos["ColOrigen"]</th>
@@ -174,10 +174,10 @@
                         var legal = r.Origen == OrigenRequisito.LegalN1;
                         <tr @key="r.Id" data-requisito="@r.Id">
                             <td>
-                                <span class="pl-prin pl-trunc" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
+                                <span class="pl-prin" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
                                 <span class="pl-sec">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)] · @PlantillaRequisitosUi.Vigencia(r, Textos)</span>
                             </td>
-                            <td>
+                            <td data-rotulo="@Textos["ColOrigen"]">
                                 <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>
                                 @if (legal)
                                 {
@@ -185,7 +185,7 @@
                                     <span class="pl-cand">@Textos["LegalNoAdmiteNoAplica"]</span>
                                 }
                             </td>
-                            <td><span class="pl-tol">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span></td>
+                            <td data-rotulo="@Textos["ColTolerancia"]"><span class="pl-tol">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span></td>
                             <td class="pl-col-acc">
                                 @if (legal)
                                 {

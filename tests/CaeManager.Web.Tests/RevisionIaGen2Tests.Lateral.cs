@@ -76,7 +76,7 @@ public partial class RevisionIaGen2Tests
         var usuarioId = Guid.NewGuid();
         var modulo = JSInterop.SetupModule("./js/revision-ia.js");
         modulo.Setup<string?>("leer", _ => true).SetResult(null);
-        modulo.SetupVoid("guardar", _ => true);
+        modulo.SetupVoid("guardar", _ => true).SetVoidResult();
         var mediador = TresQueSeResuelven();
         Registrar(mediador);
         this.ConRolDeEscritura(usuarioId: usuarioId);
@@ -273,6 +273,7 @@ public partial class RevisionIaGen2Tests
     [InlineData(MotivosRevisionIa.TextoDirigidoAlLector)]
     [InlineData(MotivosRevisionIa.FechaEmisionNoEscrita)]
     [InlineData(MotivosRevisionIa.SinContraste)]
+    [InlineData(MotivosRevisionIa.EmpleadorNoCoincide)]
     public async Task Una_revision_con_alerta_no_entra_en_el_bloque_aunque_tenga_confianza_alta(string motivo)
     {
         var conAlerta = Revision("ConAlerta", 99, new DateOnly(2026, 9, 1)) with { Motivo = motivo };
@@ -417,6 +418,26 @@ public partial class RevisionIaGen2Tests
         await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
 
         IdsDelBloque(mediador).Should().Equal(cotejado.Id);
+    }
+
+    /// <summary>
+    /// Con el titular cotejado, el empleador que no es el del Trabajador deja el documento fuera de «Confirmar todos», y la
+    /// alerta y el aviso de revisarlo de uno en uno quedan a la vista.
+    /// </summary>
+    [Fact]
+    public async Task Un_documento_de_trabajador_con_otro_empleador_no_entra_en_el_bloque_y_su_alerta_queda_a_la_vista()
+    {
+        var otroEmpleador = Revision("OtroEmpleador", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = $"{MotivosRevisionIa.EmpleadorNoCoincide}; {MotivosRevisionIa.TitularCotejado}" };
+        var cotejado = Revision("Cotejado", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = $"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}" };
+        var mediador = new MediadorFalso { Revisiones = [otroEmpleador, cotejado] };
+
+        var cut = Renderizar(mediador);
+
+        await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
+
+        IdsDelBloque(mediador).Should().Equal(cotejado.Id);
+        cut.Find(".revision-ia-motivo").TextContent.Should().Contain(MotivosRevisionIa.EmpleadorNoCoincide);
+        cut.FindAll(".revision-ia-alerta").Should().ContainSingle("el aviso de revisarlo de uno en uno");
     }
 
     [Fact]

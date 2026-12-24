@@ -1,0 +1,21 @@
+@* Botón de opción del kit, hermano de CampoCasilla. Las opciones que se excluyen entre sí comparten Grupo (el name del
+   navegador) y van dentro de un fieldset con su legend, o de un role="radiogroup" con nombre. *@
+<label class="campo-checkbox">
+    <input type="radio" id="@Id" name="@Grupo" checked="@Elegida" disabled="@Deshabilitado" @onchange="ManejarCambioAsync" @attributes="AtributosAdicionales" />
+    @ChildContent
+</label>
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [Parameter, EditorRequired] public string Grupo { get; set; } = string.Empty;
+    [Parameter] public bool Elegida { get; set; }
+    [Parameter] public EventCallback OnElegir { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Atributos para el <c>input</c> (<c>value</c>, <c>aria-describedby</c>, <c>data-*</c>).</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object>? AtributosAdicionales { get; set; }
+
+    private Task ManejarCambioAsync() => Deshabilitado ? Task.CompletedTask : OnElegir.InvokeAsync();
+}
