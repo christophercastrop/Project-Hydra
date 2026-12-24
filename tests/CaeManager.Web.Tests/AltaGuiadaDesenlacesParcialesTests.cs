@@ -324,12 +324,14 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         // El formulario ya está vacío: un segundo guardado no puede chocar con este DNI.
         cut.Find("input[type=text]").GetAttribute("value").Should().BeNullOrEmpty();
 
-        // Reintento: ahora la asignación sí funciona. Doble clic: el segundo llega con el primero todavía en vuelo.
+        // Reintento: ahora la asignación sí funciona. Se pide desde el resumen y, con esa orden todavía en vuelo, también
+        // desde el aviso, que no pasa por el botón deshabilitado: solo lo frena la guarda del método.
+        var reintentarDesdeElAviso = toasts.Mensajes.Single(m => m.TextoAccion == "Reintentar asignación").OnAccion!;
         mediador.AlCrearAsignacion = _ => Result.Exito(Guid.NewGuid());
         var retenida = new TaskCompletionSource<object?>();
         mediador.Interceptar = p => p is CrearAsignacionCommand ? retenida.Task : null;
         var primero = Boton(cut, "Reintentar asignación").ClickAsync(new MouseEventArgs());
-        var segundo = Boton(cut, "Reintentar asignación").ClickAsync(new MouseEventArgs());
+        var segundo = cut.InvokeAsync(reintentarDesdeElAviso);
         await cut.InvokeAsync(() => retenida.SetResult(Result.Exito(Guid.NewGuid())));
         await primero;
         await segundo;

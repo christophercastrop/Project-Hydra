@@ -28,6 +28,8 @@ public class EtiquetasDeFormularioNombranAlgoTests
     private static readonly Regex CampoDentro = new(@"<(?:input|select|textarea|Input[A-Z]\w*|Campo[A-Z]\w*)(?=[\s>/])", RegexOptions.Compiled);
     private static readonly Regex AtributoFor = new(@"\sfor\s*=", RegexOptions.Compiled);
     private static readonly Regex AtributoId = new(@"\sid\s*=\s*""", RegexOptions.Compiled);
+    private static readonly Regex AtributoLabelledby = new(@"\saria-labelledby\s*=\s*""", RegexOptions.Compiled);
+    private static readonly Regex RolDeGrupo = new(@"\srole\s*=\s*""(?:group|radiogroup)""", RegexOptions.Compiled);
     private static readonly Regex Nombre = new(@"\s(?:Etiqueta|aria-label|aria-labelledby)\s*=", RegexOptions.Compiled);
     private static readonly Regex Marcador = new(@"\sPlaceholder\s*=", RegexOptions.Compiled);
 
@@ -56,8 +58,9 @@ public class EtiquetasDeFormularioNombranAlgoTests
     [Theory]
     [InlineData("<label>PDF</label><InputFile />", 1)]
     [InlineData("<label id=\"x\">PDF</label><InputFile />", 1)]
-    [InlineData("<div aria-labelledby=\"x\"><label id=\"x\">PDF</label></div>", 0)]
-    [InlineData("<div aria-labelledby=\"@($\"{_id}-r\")\"><label id=\"@($\"{_id}-r\")\">@E</label></div>", 0)]
+    [InlineData("<div aria-labelledby=\"x\"><label id=\"x\">PDF</label></div>", 1)]
+    [InlineData("<div role=\"group\" aria-labelledby=\"x\"><label id=\"x\">PDF</label></div>", 0)]
+    [InlineData("<div role=\"group\" aria-labelledby=\"@($\"{_id}-r\")\"><label id=\"@($\"{_id}-r\")\">@E</label></div>", 0)]
     [InlineData("<label for=\"x\">PDF</label><InputFile id=\"x\" />", 0)]
     [InlineData("<label><input type=\"radio\" /> Uno</label>", 0)]
     public void El_detector_distingue_un_label_suelto_de_uno_que_nombra(string razor, int sueltos) =>
@@ -88,7 +91,10 @@ public class EtiquetasDeFormularioNombranAlgoTests
             .Select(a => a.Texto)
             .ToList();
 
-    /// <summary>El <c>id</c> del rótulo sale en algún <c>aria-labelledby</c> del fichero, literal o dentro de una expresión.</summary>
+    /// <summary>
+    /// El <c>id</c> del rótulo sale en el <c>aria-labelledby</c> de algún elemento con rol de grupo del fichero, literal o dentro de una
+    /// expresión. Sin rol, un <c>&lt;div&gt;</c> no toma nombre accesible.
+    /// </summary>
     private static bool NombraUnGrupo(string razor, string apertura)
     {
         var id = AtributoId.Match(apertura);
@@ -97,8 +103,11 @@ public class EtiquetasDeFormularioNombranAlgoTests
         var valor = MarcadoRazor.ValorDeComillas(apertura, id.Index + id.Length);
         // @($"{_id}-rotulo") y @(x ? null : $"{_id}-rotulo") comparten la cadena interpolada.
         var nucleo = Regex.Match(valor, @"\$""[^""]*""") is { Success: true } cadena ? cadena.Value : valor;
-        return Regex.Matches(razor, @"aria-labelledby\s*=\s*""")
-            .Any(m => MarcadoRazor.ValorDeComillas(razor, m.Index + m.Length) is var destino
-                && (destino == valor || (nucleo != valor && destino.Contains(nucleo, StringComparison.Ordinal))));
+        return MarcadoRazor.Aperturas(razor, @"[a-zA-Z]\w*")
+            .Where(a => RolDeGrupo.IsMatch(a.Texto))
+            .Select(a => (a.Texto, Atributo: AtributoLabelledby.Match(a.Texto)))
+            .Where(a => a.Atributo.Success)
+            .Select(a => MarcadoRazor.ValorDeComillas(a.Texto, a.Atributo.Index + a.Atributo.Length))
+            .Any(destino => destino == valor || (nucleo != valor && destino.Contains(nucleo, StringComparison.Ordinal)));
     }
 }
