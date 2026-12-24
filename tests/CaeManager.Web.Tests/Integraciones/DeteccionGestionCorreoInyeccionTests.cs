@@ -124,7 +124,7 @@ public sealed class DeteccionGestionCorreoInyeccionTests
     [InlineData("ES 12.345.678-Z")]
     [InlineData("12 345 678 Z")]
     [InlineData("12-345-678-Z")]
-    [InlineData("12345678 - Z")]
+    [InlineData("DNI 12345678 - Z")]
     [InlineData("12345678\u2013Z")]
     [InlineData("DNI12345678Z")]
     [InlineData("DNI ES12345678")]
@@ -142,6 +142,27 @@ public sealed class DeteccionGestionCorreoInyeccionTests
         unico.GetProperty("id").GetGuid().Should().Be(Ana.Id);
         unico.GetProperty("documento").GetString().Should().Be("[DOC_1]");
         usuario.Should().Contain("[DOC_1]").And.NotContain("[DOC_OCULTO]");
+    }
+
+    [Fact]
+    public void Cada_documento_contiguo_a_otros_casa_con_su_propio_marcador()
+    {
+        // Letras de control que son también iniciales de CIF o de NIE, y un DNI sin el cero.
+        string[] documentos = ["11111111H", "22222222J", "33333333P", "44444444A", "77777777B", "12345674X", "01234567L"];
+
+        foreach (var separador in new[] { " ", ", ", "; ", " - ", "/" })
+        foreach (var a in documentos)
+        foreach (var b in documentos.Where(d => d != a))
+        foreach (var c in documentos.Where(d => d != a && d != b))
+        {
+            string[] orden = [a, b, c];
+            var escritos = orden.Select(d => d.TrimStart('0')).Select(d => d[..^1] + "-" + d[^1]);
+
+            var correo = PromptCorreoEntrante.Preparar(string.Join(separador, escritos));
+
+            correo.Texto.Should().Be(string.Join(separador, "[DOC_1]", "[DOC_2]", "[DOC_3]"));
+            orden.Select(d => PromptCorreoEntrante.MarcadorDelDocumento(d, correo)).Should().Equal("[DOC_1]", "[DOC_2]", "[DOC_3]");
+        }
     }
 
     [Fact]

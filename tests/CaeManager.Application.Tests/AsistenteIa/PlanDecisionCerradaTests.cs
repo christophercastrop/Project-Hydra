@@ -354,6 +354,19 @@ public class PlanDecisionCerradaTests
         plan.Valor.Preguntas.Single().Opciones[0].Valor.Should().Be(conTelefono.Id.ToString(), "la correspondencia de selección no cambia");
     }
 
+    [Theory]
+    [InlineData("Nave +34 912 345 678 913 345 678", "Nave [TEL_1] [TEL_2]")]
+    [InlineData("Nave +34 612 345 678 12.345.678-Z", "Nave [TEL_1].[DOC_1]")]
+    public void Un_candidato_con_un_telefono_solapado_con_otro_numero_se_sigue_preguntando(string nombre, string esperado)
+    {
+        var candidato = new CandidatoDecisionDto(Guid.NewGuid(), nombre);
+
+        var plan = PlanDecisionCerrada.ParaSeleccionar("x", [new SeleccionSolicitadaDto(Centro, [candidato])], Sufijo);
+
+        plan.EsExitoso.Should().BeTrue("lo que sobresale del teléfono acompaña al teléfono");
+        plan.Valor.Preguntas.Single().Opciones[0].Descripcion.Should().Be(esperado);
+    }
+
     [Fact]
     public void El_telefono_del_candidato_y_el_de_la_orden_comparten_marcador_y_el_resto_se_distingue()
     {
