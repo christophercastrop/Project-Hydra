@@ -70,8 +70,10 @@ public class ContratoAccesoAutorizacionTests
             TenantDeEntidad.Fijar(empresa, _tenant);
     }
 
-    private static AlcanceDatosServiceFalso AlcanceSinAcceso(Guid? clienteVisible = null) =>
-        new(tieneAccesoTotal: false, clienteIdsVisibles: clienteVisible is { } id ? [id] : []);
+    /// <summary>Como el servicio real: los Centros visibles son los de los Clientes empresariales visibles.</summary>
+    private AlcanceDatosServiceFalso AlcanceSinAcceso(Guid? clienteVisible = null) =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: clienteVisible is { } id ? [id] : [],
+            centroIdsVisibles: _centros.ListaCentros.Where(c => c.ClienteId == clienteVisible).Select(c => c.Id).ToList());
 
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly List<EvidenciaInbound> _evidencias = [];
@@ -622,6 +624,19 @@ public class ContratoAccesoAutorizacionTests
         // Centro existe.
         var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
             new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Crear_con_un_Centro_fuera_de_alcance_responde_no_encontrado_aunque_veas_al_Cliente_empresarial()
+    {
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id], centroIdsVisibles: []);
+
+        var resultado = await Crear(alcance).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
         _repositorio.Contratos.Should().BeEmpty();

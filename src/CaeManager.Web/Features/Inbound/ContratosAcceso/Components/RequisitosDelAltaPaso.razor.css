@@ -21,6 +21,8 @@
 .rda-acciones { display: flex; flex: none; align-items: center; gap: var(--space-2); }
 .rda-ley { flex: none; color: var(--color-text-muted); font: var(--font-body-sm); white-space: nowrap; }
 .rda-exento { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-3); padding: var(--space-4); border: var(--border-default); border-radius: var(--radius-md); background-color: var(--color-surface); }
+.rda-anadir { display: flex; flex-direction: column; gap: var(--space-2); }
+.rda-anadir p { margin: 0; }
 .rda-botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 @media (max-width: 640px) {

@@ -172,7 +172,10 @@ public partial class AccesoFisicoRecorridoE2ETests
             });
 
             var buscador = gestora.Locator("[data-filtro-pantalla]");
-            var otras = gestora.Locator("tr[data-contrato]").Filter(new() { HasNotText = EmpresaContratista });
+            var otras = gestora.Locator("tr[data-contrato]").Filter(new()
+            {
+                HasNot = gestora.GetByRole(AriaRole.Cell, new() { Name = EmpresaContratista }),
+            });
             var nuevo = FilaDeMoncayo(gestora, CentroTeruel, vigencia);
             var indefinido = FilaDeMoncayo(gestora, CentroTeruel, "Desde");
             var zaragoza = FilaDeMoncayo(gestora, CentroZaragoza);

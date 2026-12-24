@@ -661,7 +661,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             await using var contexto = Contexto(_tec.Id, _usuarioTec);
             return await new RestaurarTrabajadorCommandHandler(contexto, new TenantActualAmbiental { TenantId = _tec.Id },
                 new AlcanceDatosServiceFalso(), new CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
-                new TransaccionDeComando(contexto), contexto, new LectorContratosVinculadosTecEnBase(contexto))
+                new TransaccionDeComando(contexto), [new PlazasAlRestaurarTrabajador(contexto, new LectorContratosVinculadosTecEnBase(contexto))])
                 .Handle(new RestaurarTrabajadorCommand(_ana), default);
         }
     }

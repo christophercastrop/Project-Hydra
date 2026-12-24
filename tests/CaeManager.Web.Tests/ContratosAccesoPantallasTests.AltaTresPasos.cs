@@ -7,10 +7,13 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
+using CaeManager.Infrastructure.Identity;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -77,6 +80,21 @@ public partial class ContratosAccesoPantallasTests
     {
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
         return mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Single();
+    }
+
+    [Theory]
+    [InlineData(Roles.Administrador, "?alta=true", true)]
+    [InlineData(Roles.Consulta, "?alta=true", false)]
+    [InlineData(Roles.Administrador, "", false)]
+    public void El_boton_de_otra_pantalla_abre_el_alta_solo_a_quien_puede_escribir(string rol, string consulta, bool abre)
+    {
+        this.ConRolDeEscritura(rol);
+        Preparar(new MediadorDePrueba());
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/inbound/contratos" + consulta);
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        cut.FindComponent<AltaContratoAccesoDrawer>().Instance.Visible.Should().Be(abre);
     }
 
     [Fact]

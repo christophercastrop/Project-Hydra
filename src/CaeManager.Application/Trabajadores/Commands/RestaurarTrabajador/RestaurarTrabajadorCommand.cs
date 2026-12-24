@@ -1,9 +1,7 @@
 using CaeManager.Application.Common;
-using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
-using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,8 +9,7 @@ namespace CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
 
 /// <summary>
 /// Fase D ("Deshacer al eliminar") — ver RestaurarClienteCommand para el razonamiento completo del IgnoreQueryFilters()+TenantId.
-/// Un Trabajador eliminado no ocupa plaza en los contratos de acceso a los que sigue asignado. Al volver la ocupa otra vez, así
-/// que no se restaura si con él se supera el límite de alguno.
+/// Los módulos en los que el Trabajador vuelve a contar pueden impedirlo (<see cref="IReglaAlRestaurarTrabajador"/>).
 /// </summary>
 [AreaDelEncargo("Trabajadores")]
 public record RestaurarTrabajadorCommand(Guid Id) : ICommand;
@@ -20,12 +17,9 @@ public record RestaurarTrabajadorCommand(Guid Id) : ICommand;
 public class RestaurarTrabajadorCommandHandler(
     ITrabajadoresQueryContext trabajadoresContext, ITenantActual tenantActual,
     IAlcanceDatosService alcanceDatos, ICatalogoTrabajadoresEmpresaRepository catalogo, IUnitOfWork unitOfWork,
-    ITransaccionDeComando transaccion, IConsentimientoLecturaQueryContext asignaciones, ILectorContratosVinculadosTec contratosVinculados)
+    ITransaccionDeComando transaccion, IEnumerable<IReglaAlRestaurarTrabajador> reglas)
     : IRequestHandler<RestaurarTrabajadorCommand, Result>
 {
-    private static readonly Error SinPlaza = Error.Crear("Trabajador.SinPlazaAlRestaurar",
-        "No se puede restaurar este Trabajador: sigue asignado a un contrato de acceso que ya ha llegado a su límite. Retira antes a otro Trabajador de ese contrato.");
-
     public Task<Result> Handle(RestaurarTrabajadorCommand request, CancellationToken cancellationToken) =>
         transaccion.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
 
@@ -58,17 +52,11 @@ public class RestaurarTrabajadorCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Ya restaurado y antes de confirmar: el recuento del límite no cuenta a los eliminados. Un contrato que hoy no admite
-        // asignaciones no tiene plazas que repartir. Preguntarlo toma el candado del contrato, como al asignar.
-        var contratoIds = await asignaciones.AsignacionesTrabajadorContratoAcceso
-            .Where(a => a.TrabajadorId == trabajador.Id && a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada)
-            .Select(a => a.ContratoAccesoId).Distinct().OrderBy(id => id)
-            .ToListAsync(cancellationToken);
-        foreach (var contratoId in contratoIds)
+        foreach (var regla in reglas)
         {
-            if (await contratosVinculados.ContratoAdmiteAsignacionesAsync(contratoId, cancellationToken)
-                && (await contratosVinculados.LimitesSuperadosAsync(contratoId, [trabajador.Id], cancellationToken)).Count > 0)
-                return Result.Fallo(SinPlaza);
+            var permitido = await regla.ComprobarAsync(trabajador.Id, cancellationToken);
+            if (permitido.EsFallido)
+                return permitido;
         }
 
         return Result.Exito();

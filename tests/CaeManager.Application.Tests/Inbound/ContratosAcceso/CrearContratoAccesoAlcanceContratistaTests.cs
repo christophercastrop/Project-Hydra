@@ -63,7 +63,8 @@ public class CrearContratoAccesoAlcanceContratistaTests
 
     /// <summary>Lo que devuelve IAlcanceDatosService a un Gestor CAE con Asignación de Cartera solo sobre A.</summary>
     private AlcanceDatosServiceFalso CarteraSoloA() =>
-        new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], empresaIdsVisibles: [], subcontrataIdsVisibles: [_subcontrataA.Id]);
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], empresaIdsVisibles: [], centroIdsVisibles: [_centroDeA.Id],
+            subcontrataIdsVisibles: [_subcontrataA.Id]);
 
     /// <summary>Quien da el alta, con el papel con el que opera el Tenant activo (B-02b).</summary>
     private sealed class Usuario(PapelActivo papel) : ICurrentUserService

@@ -129,7 +129,7 @@
             </div>
             @if (centro.TiposDisponibles is { Count: > 0 } disponibles)
             {
-                <div data-pieza="anadir-requisito">
+                <div class="rda-anadir" data-pieza="anadir-requisito">
                     <CampoSelectAvanzado @key="claves.De((centro.CentroId, centro.Anadidos.Count))" Etiqueta="@Textos["RequisitosAnadir"]" Marcador="@Textos["RequisitosElegir"]" Buscable="true"
                                          Opciones="@([.. disponibles.Select(t => new OpcionSelect(t.Id.ToString(), t.Nombre))])" ValorChanged="v => Anadir(centro, v)" />
                     <p class="inbound-secundario">@Textos["RequisitosAnadirAyuda"]</p>

@@ -1678,7 +1678,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     private static async Task<IReadOnlyList<string>> EmpresasDelAltaAsync(IRenderedComponent<ContratosAccesoLista> cut)
     {
         await cut.Find(".drawer-superposicion .csa-disparador").ClickAsync(new MouseEventArgs());
-        return [.. cut.FindAll(".drawer-superposicion li[role=option] .csa-texto").Select(o => string.Join(' ', o.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))];
+        return [.. cut.FindAll(".drawer-superposicion li[role=option] .csa-texto").Select(o => string.Join(' ', o.ChildNodes.Select(n => n.TextContent.Trim()).Where(t => t.Length > 0)))];
     }
 
     private async Task<IRenderedComponent<ContratosAccesoLista>> AbrirAltaAsync(MediadorDePrueba? mediador = null)
@@ -2071,7 +2071,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
         await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
 
-        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaNuevaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaNuevaId);
         await BotonPie(cut, "Continuar al contrato").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("[data-pieza=contacto-contratista] .campo-mensaje-error").Should().HaveCount(2,
@@ -2114,7 +2114,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.FindAll("[data-pieza=contacto-contratista] .campo-mensaje-error").Should().HaveCount(2,
             "el contacto de Montajes Moncayo no pasa a Andamios Aragón: falta el de la Empresa contratista elegida");
-        cut.Find("select").GetAttribute("value").Should().Be(EmpresaNuevaId.ToString());
+        cut.Find(".drawer-superposicion .csa-disparador").TextContent.Trim().Should().Be("Andamios Aragón S.L.");
     }
 
     [Fact]
@@ -2233,7 +2233,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ya existe una empresa dada de baja con este CIF."), TimeSpan.FromSeconds(5));
         cut.Markup.Should().NotContain("Tipo de contrato", "sin Empresa contratista no se pasa al paso 2");
-        cut.Find("select").GetAttribute("value").Should().BeNullOrEmpty();
+        cut.Find(".drawer-superposicion .csa-disparador").TextContent.Trim().Should().Be("Elige una Empresa contratista", "no se elige ninguna");
     }
 
     // --- Cotejo de CIF en el alta de la Empresa contratista (B-07c) ---

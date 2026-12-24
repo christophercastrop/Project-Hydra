@@ -59,8 +59,8 @@
                         <dd>
                             @if (elegida.Cif is { Length: > 0 } cif)
                             {
-                                @cif
-                                <BotonCopiar Texto="@cif" EnLinea="true" />
+                                <BotonCopiar Valor="@cif" Texto="@cif" Etiqueta="@Textos["VincEtiquetaCif"]" EnLinea="true"
+                                             NombreAccesible="@Textos["CopiarCifAria", cif]" Titulo="@Textos["PulsaParaCopiar"]" />
                             }
                             else
                             {
@@ -97,10 +97,10 @@
         }
 
         @* shortcut: el catálogo de puestos está vacío hasta que lo proponga el técnico de PRL (D-5). *@
-        <p class="inbound-aviso" data-pieza="aviso-puestos"><InsigniaProximamente /> <strong>@Textos["AltaPuestos"]</strong> @Textos["AltaPuestosAviso"]</p>
+        <p class="inbound-aviso" data-pieza="aviso-puestos"><InsigniaProximamente /> <span><strong>@Textos["AltaPuestos"]</strong> @Textos["AltaPuestosAviso"]</span></p>
 
         @* B-06 (DECISION_LOG 2026-11-13): obligatorio siempre en el alta. *@
-        <section class="campo aca-bloque" data-pieza="contacto-contratista" aria-label="@Textos["AltaContactoTitulo"]">
+        <section class="aca-bloque" data-pieza="contacto-contratista" aria-label="@Textos["AltaContactoTitulo"]">
             <CampoTexto Etiqueta="@Textos["AltaContactoNombre"]" Valor="@_contactoNombre"
                         ValorChanged="v => { _contactoNombre = v; _errores.Remove(CampoContacto); }" MensajeError="@ErrorDe(CampoContacto)" />
             <div>
@@ -166,7 +166,7 @@
         }
 
         @* shortcut: sin backend, cablear cuando entre B-15 (qué entra en el Centro: Trabajadores, Vehículos y Maquinaria). *@
-        <p class="inbound-aviso" data-pieza="aviso-que-entra"><InsigniaProximamente /> <strong>@Textos["AltaQueEntra"]</strong> @Textos["AltaQueEntraAviso"]</p>
+        <p class="inbound-aviso" data-pieza="aviso-que-entra"><InsigniaProximamente /> <span><strong>@Textos["AltaQueEntra"]</strong> @Textos["AltaQueEntraAviso"]</span></p>
 
         @if (_elegidos.Count > 0 && !HayPropio)
         {
@@ -249,7 +249,7 @@
                     <CampoTexto Etiqueta="@Textos["AltaMotivoCupo"]" Valor="@_motivoCupo"
                                 ValorChanged="v => { _motivoCupo = v; _errores.Remove(CampoMotivo); }" MensajeError="@ErrorDe(CampoMotivo)" />
                     @* shortcut: sin backend, cablear cuando entre B-19 (alta de subcontratas, sus dos modos). *@
-                    <p class="inbound-aviso" data-pieza="aviso-subcontratas"><InsigniaProximamente /> <strong>@Textos["AltaSubcontratas"]</strong> @Textos["AltaSubcontratasAviso"]</p>
+                    <p class="inbound-aviso" data-pieza="aviso-subcontratas"><InsigniaProximamente /> <span><strong>@Textos["AltaSubcontratas"]</strong> @Textos["AltaSubcontratasAviso"]</span></p>
                     <fieldset class="aca-grupo">
                         <legend>@Textos["AltaPropiaActividad"]</legend>
                         <div class="aca-opciones">

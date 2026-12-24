@@ -256,6 +256,9 @@ public sealed class CarteraAcotadaConListasNull()
 
     public new Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Guid>?>(null);
+
+    public new Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>?>(null);
 }
 
 public static class TenantDeEntidad

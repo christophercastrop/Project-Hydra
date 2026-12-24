@@ -24,6 +24,9 @@ public partial class ContratosAccesoLista
     [Inject] private ContextWorkspaceService WorkspaceService { get; set; } = default!;
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
+    /// <summary>Viene del botón «Dar de alta contrato» de otra pantalla: abre el alta al cargar, solo a quien puede escribir.</summary>
+    [SupplyParameterFromQuery(Name = "alta")] public bool? Alta { get; set; }
+
     private IReadOnlyList<ContratoAccesoGrupo> _todos = [];
     private IReadOnlyList<ContratoAccesoGrupo> _visibles = [];
     private IReadOnlyDictionary<string, int> _recuentos = new Dictionary<string, int>();
@@ -84,6 +87,8 @@ public partial class ContratosAccesoLista
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
         _puedeEscribir = await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
         await CargarAsync();
+        if (Alta == true && _puedeEscribir)
+            await AbrirAltaAsync();
     }
 
     // El marco lleva el rótulo genérico: la razón social solo la enseña el panel, mientras el contrato se puede consultar.

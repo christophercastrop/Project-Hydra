@@ -25,7 +25,7 @@ internal static class AltaContratoE2E
         var lista = await combo.GetAttributeAsync("aria-controls");
         await combo.ClickAsync();
         await alta.Page.Locator($"input.csa-buscador[aria-controls='{lista}']").FillAsync(razonSocial);
-        await alta.Page.Locator($"[id='{lista}'] [role=option]").Filter(new() { HasText = razonSocial }).ClickAsync();
+        await alta.Page.Locator($"[id='{lista}']").GetByRole(AriaRole.Option, new() { Name = razonSocial }).ClickAsync();
         await EsperarEmpresaElegidaAsync(alta, razonSocial);
     }
 
@@ -67,7 +67,7 @@ internal static class AltaContratoE2E
         await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin (opcional)", new() { Exact = true }), fin);
         if (notas is not null)
         {
-            await alta.Locator("button.seccion-plegable-cabecera").Filter(new() { HasText = "Límites y subcontratas" }).ClickAsync();
+            await alta.GetByRole(AriaRole.Button, new() { Name = "Límites y subcontratas" }).ClickAsync();
             await alta.GetByLabel("Notas", new() { Exact = true }).FillAsync(notas);
         }
 
@@ -80,8 +80,11 @@ internal static class AltaContratoE2E
     /// <summary>Filas del listado con esa Empresa contratista y ese Centro; con <paramref name="estado"/>, solo las que están en él.</summary>
     public static ILocator Filas(IPage pagina, string empresa, string centro, string? estado = null)
     {
-        var filas = pagina.Locator("tr[data-contrato]").Filter(new() { HasText = empresa }).Filter(new() { HasText = centro });
-        return estado is null ? filas : filas.Filter(new() { Has = pagina.Locator(".col-estado").Filter(new() { HasText = estado }) });
+        var filas = ConCelda(ConCelda(pagina.Locator("tr[data-contrato]"), empresa), centro);
+        return estado is null ? filas : ConCelda(filas, estado);
+
+        ILocator ConCelda(ILocator origen, string nombre) =>
+            origen.Filter(new() { Has = pagina.GetByRole(AriaRole.Cell, new() { Name = nombre }) });
     }
 
     public static async Task<string> IdAsync(ILocator fila) =>
