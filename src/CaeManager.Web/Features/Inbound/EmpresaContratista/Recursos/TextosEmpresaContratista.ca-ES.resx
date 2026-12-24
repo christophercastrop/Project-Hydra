@@ -68,4 +68,5 @@
   <data name="AltaError" xml:space="preserve"><value>No s'ha pogut donar d'alta. Torna-ho a provar.</value></data>
   <data name="AltaCreada" xml:space="preserve"><value>{0} donada d'alta.</value></data>
   <data name="AltaReutilizada" xml:space="preserve"><value>{0} ja existia; es conserven les seves dades.</value></data>
+  <data name="ColFicha" xml:space="preserve"><value>Fitxa 360</value></data>
 </root>

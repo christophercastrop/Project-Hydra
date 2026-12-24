@@ -56,7 +56,7 @@
                                 ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
             </div>
 
-            <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
+            <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos" TotalTodos="SinFiltroDeEstado.Count()"
                           EtiquetaAccesible="@Textos["FiltroEstadoAria"]" />
 
             @if (HayFiltrosActivos)
@@ -96,7 +96,7 @@
                             <th scope="col">@Textos["ColTrabajadores"]</th>
                             <th scope="col">@Textos["ColCumplimiento"]</th>
                             <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
-                            <th scope="col"><span class="sr-only">@Textos["AbrirFicha", ""]</span></th>
+                            <th scope="col" aria-label="@Textos["ColFicha"]"></th>
                         </tr></thead>
                         <tbody>
                         @foreach (var fila in visibles)
