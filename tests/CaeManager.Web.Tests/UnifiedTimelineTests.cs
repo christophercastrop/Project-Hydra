@@ -254,6 +254,31 @@ public class UnifiedTimelineTests : BunitContext
     }
 
     [Fact]
+    public void Un_adjunto_que_el_rol_puede_descargar_enlaza_a_su_archivo()
+    {
+        var adjuntoId = Guid.NewGuid();
+
+        var cut = RenderizarAdjunto(new AdjuntoDetalleDto(adjuntoId, "Paquete.zip", "application/zip", 1024));
+
+        cut.Find("a.timeline-adjunto-chip").GetAttribute("href").Should().Be($"/comunicaciones/adjuntos/{adjuntoId}/archivo");
+        cut.Markup.Should().NotContain("Tu rol no permite descargarlo");
+    }
+
+    [Fact]
+    public void Un_adjunto_que_el_rol_no_puede_descargar_se_nombra_sin_enlace_y_dice_por_que()
+    {
+        var cut = RenderizarAdjunto(new AdjuntoDetalleDto(Guid.NewGuid(), "Paquete.zip", "application/zip", 1024, RolPuedeDescargar: false));
+
+        cut.Markup.Should().NotContain("/comunicaciones/adjuntos/");
+        cut.Find("span.timeline-adjunto-chip").TextContent.Should().Contain("Paquete.zip").And.Contain("Tu rol no permite descargarlo");
+    }
+
+    private IRenderedComponent<UnifiedTimeline> RenderizarAdjunto(AdjuntoDetalleDto adjunto) =>
+        Render<UnifiedTimeline>(parametros => parametros
+            .Add(p => p.Mensajes, [CrearMensaje(DateTime.UtcNow, adjuntos: [adjunto])])
+            .Add(p => p.Participantes, []));
+
+    [Fact]
     public void Un_mensaje_con_sugerencia_de_visita_pendiente_muestra_el_marcador_pasivo()
     {
         var sugerencia = new SugerenciaVisitaDetalleDto(Guid.NewGuid(), null, null, null, null, "Pide una visita", 92, 92, 92);

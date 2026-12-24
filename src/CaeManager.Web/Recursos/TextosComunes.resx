@@ -975,6 +975,9 @@
   <data name="MenuGrupoInbound" xml:space="preserve">
     <value>Validación de contratistas</value>
   </data>
+  <data name="TimelineAdjuntoSinDescarga" xml:space="preserve">
+    <value>Tu rol no permite descargarlo</value>
+  </data>
   <data name="TimelineOrigenUsuarioCliente" xml:space="preserve">
     <value>Usuario de Cliente</value>
   </data>
