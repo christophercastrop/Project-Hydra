@@ -6,6 +6,7 @@
 #   imagenes-retenidas.sh registrar <staging|produccion> <sha>
 #   imagenes-retenidas.sh retener [<staging|produccion> <sha recién registrado>]
 #   imagenes-retenidas.sh anterior <staging|produccion> <sha actual>
+#   imagenes-retenidas.sh ultimo <staging|produccion>
 #
 # `registrar` y `retener` los llama ci-deploy.sh tras un despliegue que llegó a
 # sano, y `retener` también ANTES de liberar-disco.sh y de recibir la imagen
@@ -130,6 +131,20 @@ motivo_historial_inservible() {
     fi
 }
 
+# El último SHA desplegado en <entorno>. Falla si el historial no existe, no se
+# puede leer o no tiene ninguna entrada válida (lo usa exigir_no_retroceder de
+# ci-deploy.sh, que no puede confundir «no lo sé» con «no hay nada»).
+ultimo_despliegue() {
+    local motivo
+    es_entorno "${1:-}" || { echo "::error::entorno no válido: '${1:-}'" >&2; return 1; }
+    motivo="$(motivo_historial_inservible "$1")"
+    if [ -n "$motivo" ]; then
+        echo "::error::$motivo." >&2
+        return 1
+    fi
+    shas_recientes "$1" 1
+}
+
 podar_colgantes_de_despliegue() {
     # Redesplegar un SHA con otra imagen (otro ID) deja la anterior sin
     # etiqueta: la retención ya no la ve y liberar-disco.sh la excluye por su
@@ -210,8 +225,9 @@ main_imagenes_retenidas() {
         registrar) registrar_despliegue "${2:-}" "${3:-}" ;;
         retener) retener_imagenes "${2:-}" "${3:-}" ;;
         anterior) imagen_anterior "${2:-}" "${3:-}" ;;
+        ultimo) ultimo_despliegue "${2:-}" ;;
         *)
-            echo "uso: imagenes-retenidas.sh registrar <staging|produccion> <sha> | retener [<staging|produccion> <sha>] | anterior <staging|produccion> <sha>" >&2
+            echo "uso: imagenes-retenidas.sh registrar <staging|produccion> <sha> | retener [<staging|produccion> <sha>] | anterior <staging|produccion> <sha> | ultimo <staging|produccion>" >&2
             return 2
             ;;
     esac

@@ -549,7 +549,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         Guid[] sujetos = [rechazada.TrabajadorId, retirada.TrabajadorId, pendiente.TrabajadorId, confirmada.TrabajadorId];
         foreach (var sujeto in sujetos)
             tce.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(
-                _espana, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz", "Directora de PRL", respaldoId, _usuarioTce,
+                _espana, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz", "Directora de PRL", respaldoId!.Value, _usuarioTce,
                 _hoy.AddDays(-2), null, _hoy.AddDays(-2)));
         await tce.SaveChangesAsync();
 

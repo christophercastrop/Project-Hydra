@@ -1,0 +1,84 @@
+/* «Qué hay que hacer»: ocupa el ancho de quien lo pinta (vista rápida de 380px o la columna de la Bandeja). */
+.que-hay-que-hacer {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.que-hay-que-hacer-titulo {
+    margin: 0;
+    font: var(--font-body-md);
+    font-weight: 600;
+}
+
+.que-hay-que-hacer-estado,
+.que-hay-que-hacer-nota {
+    margin: 0;
+    color: var(--color-text-muted);
+}
+
+.que-hay-que-hacer-estado {
+    font: var(--font-body-md);
+}
+
+.que-hay-que-hacer-nota {
+    font: var(--font-caption);
+}
+
+.que-hay-que-hacer-lista {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
+}
+
+.que-hay-que-hacer-tarea {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.que-hay-que-hacer-tarea + .que-hay-que-hacer-tarea {
+    border-top: var(--border-default);
+}
+
+.que-hay-que-hacer-accion {
+    font: var(--font-body-md);
+    font-weight: 600;
+}
+
+.que-hay-que-hacer-fuente {
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+}
+
+.que-hay-que-hacer-dato {
+    font: var(--font-caption);
+}
+
+.que-hay-que-hacer-enlace {
+    align-self: flex-start;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--color-primary-500);
+    font: var(--font-label);
+    cursor: pointer;
+}
+
+.que-hay-que-hacer-enlace:hover {
+    color: var(--color-primary-600);
+}
+
+.que-hay-que-hacer-enlace:focus-visible {
+    outline: var(--border-focus);
+}

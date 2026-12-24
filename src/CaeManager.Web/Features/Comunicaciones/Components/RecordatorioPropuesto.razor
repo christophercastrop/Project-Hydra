@@ -14,6 +14,7 @@
 @using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion
+@using CaeManager.Application.Integraciones
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Comunicaciones
 @using CaeManager.Web.Features.Comunicaciones.Recursos
@@ -426,7 +427,9 @@
         {
             var resultado = await Mediator.Send(
                 new AprobarRecordatorioConversacionCommand(conversacionId, propuestaId, borrador, _propuesta.VersionConversacion));
-            if (resultado.EsFallido)
+            // Incierto: pudo salir. La propuesta ya no se puede volver a aprobar, como en el éxito, y no se afirma que no se envió.
+            var incierto = resultado.EsFallido && EnvioIncierto.Es(resultado.Error);
+            if (resultado.EsFallido && !incierto)
             {
                 if (!await AvisarYRecargarAsync(alRechazar, alDesfasar, conversacionId, propuestaId, borrador, resultado.Error))
                     ToastService.MostrarError(resultado.Error);
@@ -435,13 +438,16 @@
                 return;
             }
 
-            // También si el formulario se retiró durante el envío: lo escrito ya ha salido.
+            // También si el formulario se retiró durante el envío: lo escrito ya ha salido o, si es incierto, no se puede volver a aprobar.
             escrito?.Olvidar(conversacionId);
             if (ConversacionId == conversacionId) AplicarPropuesta(null);
-            ToastService.Mostrar(string.IsNullOrWhiteSpace(destinatario)
-                ? Textos["ToastEnviado"] : Textos["ToastEnviadoA", destinatario], TonoToast.Exito);
+            if (incierto)
+                ToastService.Mostrar(Textos["ErrorIncierto"], TonoToast.Error);
+            else
+                ToastService.Mostrar(string.IsNullOrWhiteSpace(destinatario)
+                    ? Textos["ToastEnviado"] : Textos["ToastEnviadoA", destinatario], TonoToast.Exito);
 
-            // Ya ha salido: si falla la relectura de la página, es un fallo de carga y no de envío.
+            // Ya no hay nada que aprobar: si falla la relectura de la página, es un fallo de carga y no de envío.
             try
             {
                 await alEnviar.InvokeAsync();

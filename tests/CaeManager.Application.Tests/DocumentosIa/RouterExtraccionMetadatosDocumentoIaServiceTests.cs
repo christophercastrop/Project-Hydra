@@ -47,6 +47,25 @@ public class RouterExtraccionMetadatosDocumentoIaServiceTests
         resultado.Valor.NombreTitularDetectado.Should().Be(esperado);
     }
 
+    /// <summary>El empleador sale solo de sus campos: la empresa que emite el documento (<c>nombreEmpresa</c>) no lo es.</summary>
+    [Fact]
+    public async Task Lee_el_empleador_de_sus_campos_y_no_de_la_empresa_que_emite()
+    {
+        var campos = new Dictionary<string, string?> { ["nombreEmpresa"] = "Centro de Formación Demo", ["cifEmpresa"] = "B10380186" };
+        var servicio = new RouterExtraccionMetadatosDocumentoIaService(
+            new DocumentAIRouterServiceFalso(Result.Exito(new ExtraccionEstructuradaDto("Formación", campos, 98, null))));
+
+        var sinEmpleador = await servicio.ExtraerAsync([1, 2, 3], "Formación");
+        campos["nombreEmpleador"] = " Montajes Norte, S.L. ";
+        campos["identificadorFiscalEmpleador"] = "  ";
+        var conEmpleador = await servicio.ExtraerAsync([1, 2, 3], "Formación");
+
+        sinEmpleador.Valor.NombreEmpleadorDetectado.Should().BeNull();
+        sinEmpleador.Valor.IdentificadorEmpleadorDetectado.Should().BeNull();
+        conEmpleador.Valor.NombreEmpleadorDetectado.Should().Be("Montajes Norte, S.L.");
+        conEmpleador.Valor.IdentificadorEmpleadorDetectado.Should().BeNull();
+    }
+
     [Fact]
     public async Task Propaga_las_paginas_sin_leer_de_una_lectura_parcial()
     {

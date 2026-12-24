@@ -36,7 +36,7 @@ public partial class PanelAsignacionesContrato
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private IStringLocalizer<TextosContratosAcceso> Textos { get; set; } = default!;
 
-    private enum Dialogo { Ninguno, Exceso, Rechazo, Bloque }
+    private enum Dialogo { Ninguno, Rechazo, Bloque }
 
     private static readonly (EstadoAsignacionTrabajadorContrato? Estado, string Clave)[] Filtros =
     [
@@ -53,7 +53,6 @@ public partial class PanelAsignacionesContrato
     private Dialogo _dialogo;
     private AsignacionContratoAccesoDto[] _propuesta = [];
     private bool _ocupado;
-    private int _caben;
 
     private bool PuedeDecidir => PuedeEscribir && (Resultado is null || Resultado.Bloqueo == BloqueoDecision.Ninguno)
         && Filas is not null && Contrato.Vinculado && !Cerrado(Contrato);
@@ -69,12 +68,7 @@ public partial class PanelAsignacionesContrato
 
     private static string Nombre(AsignacionContratoAccesoDto fila) => $"{fila.Nombre} {fila.Apellidos}".Trim();
     private static string Fecha(DateTime fecha) => ContratoAccesoUi.Fecha(DiaDeNegocio.De(fecha));
-    private string Total(int cantidad) => Contrato.CupoTrabajadores is { } maximo
-        ? Textos["AsigDe", cantidad, maximo].Value : cantidad.ToString();
     private string Confirmar(int cantidad) => Textos[cantidad == 1 ? "AsigConfirmarUna" : "AsigConfirmarVarias", cantidad].Value;
-
-    /// <summary>Qué pasará con la fila propuesta <paramref name="posicion"/>: se confirma si cabe en el cupo.</summary>
-    private LocalizedString Destino(int posicion) => Textos[posicion < _caben ? "AsigSeConfirma" : "AsigQueda"];
 
     private string Documento(AsignacionContratoAccesoDto fila) => fila.Estado switch
     {
@@ -131,27 +125,18 @@ public partial class PanelAsignacionesContrato
     {
         var filas = PendientesVisibles.Where(f => _seleccion.Contains(f.AsignacionId)).ToArray();
         if (filas.Length == 0) return Task.CompletedTask;
-        if (filas.Length == 1) return ConfirmarAsync(filas[0]);
+        if (filas.Length == 1) return DecidirAsync(filas, Dialogo.Ninguno);
 
         Abrir(Dialogo.Bloque, filas);
         return Task.CompletedTask;
     }
 
-    private Task ConfirmarAsync(AsignacionContratoAccesoDto fila)
-    {
-        if (Contrato.CupoTrabajadores is { } maximo && Confirmadas >= maximo)
-        {
-            Abrir(Dialogo.Exceso, [fila]);
-            return Task.CompletedTask;
-        }
-        return DecidirAsync([fila], Dialogo.Ninguno);
-    }
+    private Task ConfirmarAsync(AsignacionContratoAccesoDto fila) => DecidirAsync([fila], Dialogo.Ninguno);
 
     private void Abrir(Dialogo dialogo, AsignacionContratoAccesoDto[] filas)
     {
         if (!PuedeDecidir || _ocupado || _dialogo != Dialogo.Ninguno) return;
         _propuesta = filas;
-        _caben = Contrato.CupoTrabajadores is { } maximo ? Math.Clamp(maximo - Confirmadas, 0, filas.Length) : filas.Length;
         _dialogo = dialogo;
     }
 
@@ -183,15 +168,12 @@ public partial class PanelAsignacionesContrato
 
     private string Titulo => _dialogo switch
     {
-        Dialogo.Exceso => Textos["AsigPreguntaExceso", Nombre(_propuesta[0])],
         Dialogo.Rechazo => Textos["AsigPreguntaRechazo", Nombre(_propuesta[0])],
-        _ when _caben == 0 => Textos["AsigSinPlazas"],
-        _ when _caben == _propuesta.Length => Textos["AsigPreguntaBloque", _caben],
-        _ => Textos[_caben == 1 ? "AsigCabeUna" : "AsigCaben", _caben],
+        _ => Textos["AsigPreguntaBloque", _propuesta.Length],
     };
 
     private Task AceptarAsync() => _dialogo == Dialogo.Ninguno ? Task.CompletedTask :
-        DecidirAsync(_dialogo == Dialogo.Bloque ? _propuesta.Take(_caben).ToArray() : _propuesta, _dialogo);
+        DecidirAsync(_propuesta, _dialogo);
 
     private async Task DecidirAsync(AsignacionContratoAccesoDto[] filas, Dialogo origen)
     {
@@ -206,11 +188,10 @@ public partial class PanelAsignacionesContrato
         var total = origen == Dialogo.Bloque ? _propuesta.Length : 1;
         var exitos = 0;
         var inciertas = false;
-        var exceso = false;
         try
         {
-            // El comando no recibe versión. Evitamos decidir con un cierre ya visible o reutilizar
-            // una aceptación del máximo para otro cupo. La base vuelve a contar al decidir cada fila.
+            // El comando no recibe versión: se relee el contrato para no decidir con un cierre ya visible. El límite de
+            // Trabajadores no se anticipa aquí: depende de la empleadora de cada uno y lo cuenta la base al decidir cada fila.
             foreach (var fila in filas)
             {
                 ContratoAccesoDto? actual;
@@ -231,14 +212,9 @@ public partial class PanelAsignacionesContrato
                         errores.Add(Textos[actual is not null && Cerrado(actual) ? "AsigCerrado" : "AsigNoEncontrada"]);
                         break;
                     }
-                    if (!rechazar && actual.CupoTrabajadores != contrato.CupoTrabajadores)
-                    {
-                        errores.Add(Textos["AsigCambioMaximo"]);
-                        break;
-                    }
 
                     var resultado = await Mediator.Send(new DecidirAsignacionTrabajadorCommand(
-                        contrato.Id, fila.AsignacionId, decision, SuperarCupo: origen == Dialogo.Exceso));
+                        contrato.Id, fila.AsignacionId, decision));
                     if (resultado.EsFallido)
                     {
                         var error = resultado.Error;
@@ -256,9 +232,7 @@ public partial class PanelAsignacionesContrato
                             errores.Add(error.Codigo == "Contexto.SeleccionObsoleta" ? Textos["AsigContextoObsoleto"].Value : error.Mensaje);
                             break;
                         }
-                        exceso = error.Equals(DecisionAsignacionTrabajadorErrores.SuperaCupo);
                         errores.Add(Textos["AsigIncidencia", Nombre(fila), Mensaje(error)]);
-                        if (exceso) break;
                     }
                     else if (resultado.Valor == ResultadoDecisionAsignacionTrabajador.SinCambios)
                     {
@@ -290,11 +264,6 @@ public partial class PanelAsignacionesContrato
         {
             _ocupado = false;
         }
-
-        if (exceso && origen == Dialogo.Ninguno && Filas?.FirstOrDefault(f =>
-            f.AsignacionId == filas[0].AsignacionId && f.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) is { } pendiente
-            && Contrato.CupoTrabajadores is { } limite && Confirmadas >= limite)
-            Abrir(Dialogo.Exceso, [pendiente]);
     }
 
     private static bool RequiereCuentaPropia(Error error) =>

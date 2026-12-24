@@ -29,7 +29,7 @@ public static class AlcanceDeMensajesDeConversacion
     }
 
     /// <summary>El mismo código que <see cref="PuertaEnvioConversacion.CambiosSinGuardar"/>, sin hablar de un mensaje que aquí no hay.</summary>
-    private static readonly Error CambiosSinGuardar = Error.Crear(
+    internal static readonly Error CambiosSinGuardar = Error.Crear(
         PuertaEnvioConversacion.CambiosSinGuardar.Codigo,
         "Hay cambios sin guardar y no se ha hecho nada. Recarga la página y vuelve a intentarlo.");
 

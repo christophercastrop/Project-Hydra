@@ -115,6 +115,9 @@ Gràcies.</value>
   <data name="ErrorNoEnviado" xml:space="preserve">
     <value>No s&apos;ha enviat. El recordatori continua proposat.</value>
   </data>
+  <data name="ErrorIncierto" xml:space="preserve">
+    <value>No sabem si el recordatori ha sortit. Comprova-ho a Enviats de l&apos;Outlook abans de tornar a escriure.</value>
+  </data>
   <data name="ErrorNoDescartado" xml:space="preserve">
     <value>No s&apos;ha descartat. Torna-ho a provar.</value>
   </data>

@@ -428,6 +428,10 @@
                     </div>
                     <div class="mi-trabajo-detalle-titulo">@abierta.Item.Titulo</div>
                     <div class="mi-trabajo-detalle-sujeto">@MiTrabajoVista.Sujeto(abierta.Item)</div>
+                    @if (RotuloRechazo(abierta.Item.RechazadaEnUtc) is { } rechazoDetalle)
+                    {
+                        <div class="mi-trabajo-detalle-rechazo">@rechazoDetalle</div>
+                    }
                     @if (abierta.Item.Fecha is { } fechaDetalle)
                     {
                         <div class="mi-trabajo-detalle-plazo">@fechaDetalle.ToString(Textos["FormatoFechaLarga"], Cultura)</div>

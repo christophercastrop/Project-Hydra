@@ -1228,6 +1228,12 @@
   <data name="AcVacioTexto" xml:space="preserve">
     <value>Tots els teus Treballadors ja estan assignats a aquest contracte, o encara no n&apos;has donat d&apos;alta cap.</value>
   </data>
+  <data name="AcLimiteEmpresa" xml:space="preserve">
+    <value>No s'ha assignat ningú: se supera el límit de Treballadors de la teva empresa en aquest contracte, que compta també els d'una subcontractista que no hi figura. Treu-ne algun de la selecció o retira abans una assignació.</value>
+  </data>
+  <data name="AcLimiteSubcontratista" xml:space="preserve">
+    <value>No s'ha assignat ningú: se supera el límit de Treballadors d'una subcontractista en aquest contracte. Treu algun dels seus de la selecció o retira abans una assignació.</value>
+  </data>
   <data name="AcErrorTitulo" xml:space="preserve">
     <value>Incidència en assignar els Treballadors</value>
   </data>

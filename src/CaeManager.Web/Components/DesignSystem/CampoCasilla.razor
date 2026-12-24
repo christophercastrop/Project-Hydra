@@ -1,0 +1,21 @@
+@* Casilla del kit: <label> que envuelve el <input>, así el texto también se pulsa. El aspecto es la clase global
+   campo-checkbox (list-page.css) y, dentro de un panel, la fila de 52 px de Drawer.razor.css. *@
+<label class="campo-checkbox">
+    <input type="checkbox" id="@Id" checked="@Valor" disabled="@Deshabilitado" @onchange="ManejarCambioAsync" @attributes="AtributosAdicionales" />
+    @ChildContent
+</label>
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public bool Valor { get; set; }
+    [Parameter] public EventCallback<bool> ValorChanged { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Atributos para el <c>input</c> (<c>aria-describedby</c>, <c>data-*</c>).</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object>? AtributosAdicionales { get; set; }
+
+    private Task ManejarCambioAsync(ChangeEventArgs e) =>
+        Deshabilitado ? Task.CompletedTask : ValorChanged.InvokeAsync(e.Value is true);
+}
