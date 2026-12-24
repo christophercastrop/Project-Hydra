@@ -431,7 +431,11 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
         _centroFiltro = string.Empty;
         NavigationManager.ActualizarFiltrosEnUrl(new Dictionary<string, string?>
         {
-            ["q"] = null, ["estado"] = null, ["tipo"] = null, ["gravedad"] = null, ["centro"] = null,
+            ["q"] = null,
+            ["estado"] = null,
+            ["tipo"] = null,
+            ["gravedad"] = null,
+            ["centro"] = null,
         });
         await RecargarAsync();
     }
