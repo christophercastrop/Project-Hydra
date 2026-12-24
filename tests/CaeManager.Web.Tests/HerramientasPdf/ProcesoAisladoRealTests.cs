@@ -75,12 +75,12 @@ public sealed class ProcesoAisladoRealTests
         var segunda = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var continuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         async Task<byte[]> SubirAsync(TaskCompletionSource lista) =>
-            await subidas.CombinarAsync(1, pdf.Length, async (_, plazo) =>
+            (await subidas.CombinarAsync(1, pdf.Length, async (_, plazo) =>
             {
                 lista.TrySetResult();
                 await continuar.Task.WaitAsync(plazo);
                 return pdf;
-            }, true, null, CancellationToken.None);
+            }, true, null, CancellationToken.None)).Contenido;
 
         var una = SubirAsync(primera);
         await primera.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -126,7 +126,7 @@ public sealed class ProcesoAisladoRealTests
         var resultado = await subidas.CombinarAsync(cantidad, cantidad * pdf.Length, (_, _) => Task.FromResult(pdf),
             true, null, CancellationToken.None);
 
-        resultado.Length.Should().BeGreaterThanOrEqualTo(cantidad * pixeles.Length);
+        resultado.Contenido.Length.Should().BeGreaterThanOrEqualTo(cantidad * pixeles.Length);
         _ultima!.CodigoSalida.Should().Be(ProcesoHerramientasPdf.CodigoRespuestaEscrita);
         YaNoExiste(_ultima.IdProceso).Should().BeTrue();
         turnos.Libres.Should().Be(1);
@@ -149,7 +149,20 @@ public sealed class ProcesoAisladoRealTests
         YaNoExiste(_ultima.IdProceso).Should().BeTrue();
         turnos.Libres.Should().Be(1);
         (await subidas.CombinarAsync(1, normal.Length, (_, _) => Task.FromResult(normal), true, null, CancellationToken.None))
-            .Should().NotBeEmpty();
+            .Contenido.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task La_subida_dice_de_cada_archivo_en_su_orden_si_lleva_firma_digital()
+    {
+        var sinFirma = UnionSobrePdfRealTests.Pdf("Anexo");
+        byte[][] entradas = [sinFirma, UnionSobrePdfRealTests.ConCampoDeFirma(sinFirma), UnionSobrePdfRealTests.PdfConFirmaIndeterminada()];
+
+        var resultado = await Subidas(Opciones(), new LimitadorProcesosAislados(1)).CombinarAsync(entradas.Length,
+            entradas.Sum(e => e.Length), (i, _) => Task.FromResult(entradas[i]), true, null, CancellationToken.None);
+
+        resultado.Firmas.Should().Equal(FirmaEnArchivoSubido.SinFirma, FirmaEnArchivoSubido.ConFirma, FirmaEnArchivoSubido.NoSeSabe);
+        resultado.Contenido.AsSpan().StartsWith("%PDF-"u8).Should().BeTrue();
     }
 
     [Fact]

@@ -21,6 +21,7 @@
 @using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculosParaSelector
 @using CaeManager.Domain.Documentos
 @using CaeManager.Web.Documentos
+@using CaeManager.Web.Documentos.Recursos
 @using FluentValidation
 @using MediatR
 @using Microsoft.AspNetCore.Components.Forms
@@ -198,7 +199,7 @@
                 AvisoCombinacion="@AvisoCombinacionArchivos"
                 PermitirQuitar="@(_archivoUrlSubidoSinAdoptar is not null && _editandoId is null && !_guardando)"
                 OnQuitar="QuitarArchivoAdjuntoAsync" />
-            @if (_archivoNoAdjuntado && !_subiendoArchivo)
+            @if (_archivoNoAdjuntado && !_subiendoArchivo && _avisoFirmasAlUnir is null)
             {
                 <span class="campo-mensaje-error">@TextosDrawerGestionDocumento.Texto("ArchivoNoAdjuntado")</span>
                 <Boton Variante="VarianteBoton.Fantasma" OnClick="DescartarArchivoNoAdjuntadoAsync" class="boton-descartar-archivo-no-adjuntado">
@@ -227,6 +228,14 @@
             Mensaje="@($"Detectamos que este archivo es un \"{_tipoSospechosoDetectadoNombre}\", pero estás subiéndolo como \"{_tipoSospechosoSeleccionadoNombre}\". ¿Seguro que quieres continuar?")"
             TextoBotonConfirmar="Sí, continuar"
             OnConfirmar="() => _confirmarTipoSospechosoVisible = false" />
+
+        <DialogoConfirmacion
+            Visible="_avisoFirmasAlUnir is not null"
+            VisibleChanged="v => v ? Task.CompletedTask : DescartarUnionSinConfirmarAsync()"
+            Titulo="@TextosUnionArchivosSubidos.Texto("FirmasTitulo")"
+            Mensaje="@(_avisoFirmasAlUnir ?? string.Empty)"
+            TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto("UnirIgualmente")"
+            OnConfirmar="ConfirmarUnionSinFirmasAsync" />
     </Dialogos>
 </DrawerFormulario>
 

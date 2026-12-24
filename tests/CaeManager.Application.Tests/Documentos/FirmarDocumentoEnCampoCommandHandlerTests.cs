@@ -1,6 +1,8 @@
 using System.Text;
 using CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 using CaeManager.Application.Documentos.Commands.GuardarFirmaGuardadaUsuario;
+using CaeManager.Application.HerramientasPdf;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Proyectos;
@@ -9,6 +11,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Documentos;
@@ -18,8 +21,31 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
     private const string TrazoPngBase64 = "aVZCT1J3MEtHZ289";
     private static readonly Guid UsuarioActualId = Guid.NewGuid();
 
+    /// <summary>Por defecto, un PDF de una página sin firma digital. Que se detecte en un PDF de verdad lo prueba <c>UnionSobrePdfRealTests</c>.</summary>
+    private sealed class InspectorFalso(IPresupuestoMemoriaDocumentos presupuesto) : IUnidorPdf
+    {
+        public Func<Result<InfoPdfParaUnir>> Respuesta { get; set; } = () => Result.Exito(new InfoPdfParaUnir(1, EstaFirmado: false));
+        public int Inspecciones { get; private set; }
+        public long ReservadoAlInspeccionar { get; private set; }
+
+        public Task<Result<InfoPdfParaUnir>> InspeccionarAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
+        {
+            Inspecciones++;
+            ReservadoAlInspeccionar = presupuesto.Reservado;
+            return Task.FromResult(Respuesta());
+        }
+
+        public Task<Result<PdfUnido>> UnirAsync(IReadOnlyList<byte[]> pdfs, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class Contexto
     {
+        public Contexto() => Inspector = new InspectorFalso(Presupuesto);
+
+        public PresupuestoMemoriaDocumentos Presupuesto { get; } =
+            new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        public InspectorFalso Inspector { get; }
         public DocumentoRepositorioFalso Documentos { get; } = new();
         public TiposDocumentoQueryContextFalso TiposDocumento { get; } = new();
         public FirmaDigitalDocumentoRepositorioFalso FirmasDigitales { get; } = new();
@@ -36,7 +62,7 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         public FirmarDocumentoEnCampoCommandHandler CrearHandler(
             bool sinUsuario = false, string? rol = "GestorCae", AlcanceDatosServiceFalso? alcanceDatos = null) =>
             new(Documentos, TiposDocumento, alcanceDatos ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
-                FirmasDigitales, FirmasEnCampo, FirmaGuardada, SelloEmpresa, Almacenamiento, Estampador,
+                FirmasDigitales, FirmasEnCampo, FirmaGuardada, SelloEmpresa, Almacenamiento, Presupuesto, Inspector, Estampador,
                 new CurrentUserServiceFalso(sinUsuario ? null : UsuarioActualId, rol), new DirectorioUsuariosServiceFalso(),
                 Mediator, Publisher, UnitOfWork, Registro);
 
@@ -124,6 +150,85 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Documento.FirmaEnCampoBloqueadaPorFirmaExistente");
+    }
+
+    /// <summary>El archivo vigente sigue siendo el mismo, y ni se estampa, ni se guarda, ni se avisa de un cambio.</summary>
+    private static async Task DebeQuedarIntactoAsync(Contexto contexto, Documento documento, string urlAnterior)
+    {
+        documento.ArchivoUrl.Should().Be(urlAnterior);
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(1);
+        await using var conservado = await contexto.Almacenamiento.AbrirAsync(urlAnterior);
+        using var lector = new StreamReader(conservado);
+        (await lector.ReadToEndAsync()).Should().Be("contenido-original");
+        contexto.Estampador.UltimoFirmaPng.Should().BeNull();
+        contexto.UnitOfWork.VecesGuardado.Should().Be(0);
+        contexto.Publisher.Publicados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, "Documento.FirmaEnCampoBloqueadaPorFirmaDigital")]
+    [InlineData(false, "Documento.FirmaEnCampoSinComprobarFirmaDigital")]
+    public async Task Un_archivo_con_firma_digital_o_que_no_se_puede_comprobar_no_se_firma_y_queda_intacto(bool firmado, string codigo)
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var urlAnterior = documento.ArchivoUrl!;
+        contexto.Inspector.Respuesta = () => firmado
+            ? Result.Exito(new InfoPdfParaUnir(1, EstaFirmado: true))
+            : Result.Fallo<InfoPdfParaUnir>(Error.Crear(ErroresUnirPdf.ConContrasena, "con contraseña"));
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(codigo);
+        await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
+        contexto.Presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_inspeccion_y_el_estampado_reservan_memoria_y_la_devuelven()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        contexto.Inspector.Inspecciones.Should().Be(1);
+        contexto.Inspector.ReservadoAlInspeccionar.Should().BePositive();
+        contexto.Presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Si_no_consta_que_terminara_la_inspeccion_no_se_firma_y_su_memoria_sigue_reservada()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var urlAnterior = documento.ArchivoUrl!;
+        contexto.Inspector.Respuesta = () => throw new EntradaPdfRetenidaException();
+
+        var firmar = () => contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        await firmar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        contexto.Presupuesto.Reservado.Should().Be(contexto.Inspector.ReservadoAlInspeccionar).And.BePositive();
+        await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
+    }
+
+    [Fact]
+    public async Task Un_Documento_fuera_del_alcance_ni_se_lee_ni_se_inspecciona()
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        contexto.Almacenamiento.ExcepcionAlAbrir = new InvalidOperationException("no debe abrirse");
+
+        var resultado = await contexto.CrearHandler(alcanceDatos: new AlcanceDatosServiceFalso(tieneAccesoTotal: false)).Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Documento.NoEncontrado");
+        contexto.Inspector.Inspecciones.Should().Be(0);
     }
 
     [Fact]

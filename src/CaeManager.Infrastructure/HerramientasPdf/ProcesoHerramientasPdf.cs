@@ -111,7 +111,7 @@ public static class ProcesoHerramientasPdf
                 var estado = PdfSharpUnidorPdf.IncorporarSubida(combinado, pdf, exigirPaginas);
                 salida.WriteByte(estado);
                 salida.Flush();
-                if (estado != Incorporado)
+                if (FirmaDeEntradaIncorporada(estado) is null)
                     return CodigoRespuestaEscrita;
             }
 

@@ -1,9 +1,11 @@
+using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Documentos;
+using CaeManager.Web.Documentos.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using FluentValidation;
 using MediatR;
@@ -227,8 +229,20 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             int? origen = null;
             try
             {
-                pdf = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord, combinador, reserva, decodificacion,
+                var unificado = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord, combinador, reserva, decodificacion,
                     indice => origen = indice, exigirPaginas: true, ct);
+                pdf = unificado.Contenido;
+
+                // Volver a subir los mismos archivos, en el mismo orden y al mismo requerimiento, confirma el aviso.
+                if (TextosUnionArchivosSubidos.AvisoDeFirmas([.. contenidos.Select(c => c.NombreArchivo)], unificado.Firmas) is { } aviso)
+                {
+                    var huella = HuellaDeLaUnion(requerimientoId, contenidos);
+                    if (_unionAvisada != huella)
+                    {
+                        _unionAvisada = huella;
+                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto("SubirOtraVezParaUnir")}");
+                    }
+                }
             }
             catch (FalloConversionWordPdfException ex) when (origen is int indice
                 && ex.Motivo is MotivoFalloConversionWordPdf.Contenido or MotivoFalloConversionWordPdf.TiempoAgotado)
@@ -251,4 +265,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         using var flujoPdf = new MemoryStream(pdf);
         return (await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct), null);
     }
+
+    /// <summary>La unión de la que ya se avisó que no conserva firmas digitales. Este servicio vive lo que la sesión de la persona.</summary>
+    private string? _unionAvisada;
+
+    private static string HuellaDeLaUnion(Guid requerimientoId, IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos) =>
+        string.Join('|', archivos.Select(a => Convert.ToHexString(SHA256.HashData(a.Contenido))).Prepend(requerimientoId.ToString("N")));
 }

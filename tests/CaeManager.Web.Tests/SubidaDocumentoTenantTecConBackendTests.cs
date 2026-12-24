@@ -277,6 +277,35 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_unir_un_PDF_con_firma_digital_avisa_sin_guardar_y_repetir_la_subida_lo_confirma()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+        var almacen = new AlmacenEnMemoria();
+        var adaptador = Adaptador(mediador, almacen);
+        var firmado = HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(PdfDeUnaPagina());
+        SolicitudSubidaTec Con(params ArchivoSubidaTec[] archivos) => new(fila.Id, archivos, Emision, null, null);
+        var solicitud = Con(Archivo("certificado.pdf", firmado), Archivo("anexo.pdf", PdfDeUnaPagina(90)));
+
+        var primera = await adaptador.SubirAsync(solicitud);
+
+        primera.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        primera.Mensaje.Should().Contain("«certificado.pdf»").And.NotContain("anexo.pdf").And.Contain("vuelve a pulsar «Subir documento»");
+        almacen.IntentosDeGuardado.Should().Be(0);
+        mediador.Subidas.Should().BeEmpty();
+
+        // Otros archivos no quedan confirmados por el aviso anterior.
+        (await adaptador.SubirAsync(Con(Archivo("certificado.pdf", firmado), Archivo("otro.pdf", PdfDeUnaPagina(180)))))
+            .Resultado.Should().Be(ResultadoSubidaTec.Error);
+        (await adaptador.SubirAsync(solicitud)).Resultado.Should().Be(ResultadoSubidaTec.Error);
+        almacen.IntentosDeGuardado.Should().Be(0);
+
+        (await adaptador.SubirAsync(solicitud)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        mediador.Subidas.Should().ContainSingle();
+        almacen.Guardados.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task PDF_imagen_y_Word_se_guardan_en_orden_en_un_unico_documento()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");

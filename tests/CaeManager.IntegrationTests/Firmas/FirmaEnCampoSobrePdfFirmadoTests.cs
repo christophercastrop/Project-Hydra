@@ -1,0 +1,194 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Infrastructure.Firmas;
+using CaeManager.Infrastructure.HerramientasPdf;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.Web.Documentos;
+using CaeManager.Web.Reportes;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using PdfSharp.Fonts;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Firmas;
+
+/// <summary>
+/// Firmar en campo y unir una subida con un PDF firmado de verdad (certificado autofirmado que se crea en el test), con la
+/// base de datos, el proceso aparte de los PDF y el verificador de firmas reales.
+/// </summary>
+public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
+{
+    private const string TrazoPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Guid _tenant = Guid.NewGuid();
+    private readonly AlmacenEnMemoria _almacen = new();
+    private readonly LimitadorProcesosAislados _turnos = new(1);
+    private readonly LanzadorProcesoAislado _lanzador = new(NullLogger<LanzadorProcesoAislado>.Instance);
+
+    // Aquí el ensamblado de entrada es el de pruebas. El modo de proceso aparte vive en la web.
+    private readonly OpcionesProcesoHerramientasPdf _opciones = new() { RutaEnsamblado = typeof(ConversorArchivosPdf).Assembly.Location };
+
+    static FirmaEnCampoSobrePdfFirmadoTests()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+    }
+
+    public Task InitializeAsync() => BaseDatosPostgresDePruebas.MigrarAsync(_cadenaConexion);
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+
+    [Fact]
+    public async Task Un_PDF_con_firma_digital_no_se_firma_en_campo_y_su_firma_sigue_validando()
+    {
+        using var certificado = VerificadorFirmaPdfServiceTests.CrearCertificadoAutofirmado("CN=Firmante de prueba");
+        var firmado = VerificadorFirmaPdfServiceTests.CrearPdfFirmado(certificado);
+        var documentoId = await CrearDocumentoAsync(firmado);
+        var url = await ArchivoVigenteAsync(documentoId);
+
+        var resultado = await FirmarEnCampoAsync(documentoId);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Documento.FirmaEnCampoBloqueadaPorFirmaDigital");
+        (await ArchivoVigenteAsync(documentoId)).Should().Be(url);
+        _almacen.Archivos.Should().ContainSingle().Which.Value.Should().Equal(firmado);
+        var verificacion = await VerificadorFirmaPdfServiceTests.CrearServicio([certificado]).VerificarAsync(_almacen.Archivos[url]);
+        var firma = verificacion.Valor.Firmas.Should().ContainSingle().Subject;
+        firma.Estado.Should().Be(EstadoFirmaPdf.Valida);
+        firma.CubreDocumentoCompleto.Should().BeTrue();
+        await using var contexto = CrearContexto();
+        (await contexto.FirmasEnCampoDocumento.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_PDF_sin_firma_digital_se_firma_en_campo_y_se_puede_volver_a_firmar()
+    {
+        var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
+        var original = await ArchivoVigenteAsync(documentoId);
+
+        (await FirmarEnCampoAsync(documentoId)).EsExitoso.Should().BeTrue();
+        var primera = await ArchivoVigenteAsync(documentoId);
+        primera.Should().NotBe(original);
+
+        (await FirmarEnCampoAsync(documentoId)).EsExitoso.Should().BeTrue("la firma en campo es un dibujo, no una firma digital");
+        (await ArchivoVigenteAsync(documentoId)).Should().NotBe(primera);
+        await using var contexto = CrearContexto();
+        (await contexto.FirmasEnCampoDocumento.CountAsync(f => f.DocumentoId == documentoId)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Al_unir_una_subida_se_sabe_que_archivo_lleva_la_firma_que_el_PDF_unido_no_conserva()
+    {
+        using var certificado = VerificadorFirmaPdfServiceTests.CrearCertificadoAutofirmado("CN=Firmante de prueba");
+        byte[][] archivos = [VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar(), VerificadorFirmaPdfServiceTests.CrearPdfFirmado(certificado)];
+        var combinador = new CombinadorPdfSubida(_opciones, _turnos, _lanzador, NullLogger<CombinadorPdfSubida>.Instance);
+
+        var unido = await combinador.CombinarAsync(archivos.Length, archivos.Sum(a => a.Length),
+            (i, _) => Task.FromResult(archivos[i]), exigirPaginas: true, null, CancellationToken.None);
+
+        unido.Firmas.Should().Equal(FirmaEnArchivoSubido.SinFirma, FirmaEnArchivoSubido.ConFirma);
+        var verificacion = await VerificadorFirmaPdfServiceTests.CrearServicio([certificado]).VerificarAsync(unido.Contenido);
+        verificacion.Valor.Firmas.Should().BeEmpty();
+    }
+
+    private async Task<Guid> CrearDocumentoAsync(byte[] pdf)
+    {
+        await using var contexto = CrearContexto();
+        var empresa = new Empresa("Empresa de prueba S.L.", "B10380194");
+        var tipo = new TipoDocumento("Acta de prueba", 12, true, 1, AmbitoAplicacion.Empresa);
+        contexto.Empresas.Add(empresa);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+
+        var url = await _almacen.GuardarAsync(new MemoryStream(pdf), "acta.pdf");
+        var documento = Documento.DeEmpresa(empresa.Id, tipo.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, url);
+        contexto.Documentos.Add(documento);
+        await contexto.SaveChangesAsync();
+        return documento.Id;
+    }
+
+    private async Task<string> ArchivoVigenteAsync(Guid documentoId)
+    {
+        await using var contexto = CrearContexto();
+        return (await contexto.Documentos.SingleAsync(d => d.Id == documentoId)).ArchivoUrl!;
+    }
+
+    private async Task<Result> FirmarEnCampoAsync(Guid documentoId)
+    {
+        await using var contexto = CrearContexto();
+        var handler = new FirmarDocumentoEnCampoCommandHandler(
+            new DocumentoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto,
+            new FirmaDigitalDocumentoRepository(contexto), new FirmaEnCampoDocumentoRepository(contexto),
+            new FirmaGuardadaUsuarioRepository(contexto), new SelloEmpresaRepository(contexto), _almacen,
+            new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System),
+            new UnidorPdfEnProcesoAparte(_opciones, _turnos, _lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance),
+            new EstampadoFirmaEnCampoPdfService(), new CurrentUserServiceMutable { UsuarioId = Guid.NewGuid(), Rol = "GestorCae" },
+            new DirectorioDePrueba(), mediator: null!, new PublisherFalso(), contexto,
+            NullLogger<FirmarDocumentoEnCampoCommandHandler>.Instance);
+        return await handler.Handle(new FirmarDocumentoEnCampoCommand(documentoId, TrazoPng, "Madrid"), CancellationToken.None);
+    }
+
+    private CaeManagerDbContext CrearContexto()
+    {
+        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenantActual), new ConcurrenciaOptimistaInterceptor())
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+    }
+
+    private sealed class AlmacenEnMemoria : IFileStorageService
+    {
+        public Dictionary<string, byte[]> Archivos { get; } = [];
+
+        public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+        {
+            using var memoria = new MemoryStream();
+            await contenido.CopyToAsync(memoria, cancellationToken);
+            var clave = $"{Guid.NewGuid():N}.pdf";
+            Archivos[clave] = memoria.ToArray();
+            return clave;
+        }
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Stream>(new MemoryStream(Archivos[identificador]));
+
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Archivos.Remove(identificador);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DirectorioDePrueba : IDirectorioUsuariosService
+    {
+        public Task<bool> EsVisibleEnTenantActualAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+            IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(usuarioIds.ToDictionary(id => id, _ => "Firmante de prueba"));
+
+        public Task<bool> EsCuentaActivaConRolAsync(
+            Guid usuarioId, Guid tenantId, string rol, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(
+            Guid tenantId, string rol, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Guid?>(null);
+    }
+}

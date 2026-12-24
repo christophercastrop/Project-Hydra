@@ -23,7 +23,7 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// por la estructura del PDF ya abierto, sin validarla: un campo <c>/FT /Sig</c> con valor, o un diccionario de firma
 /// (<c>/Type /Sig</c> o <c>/DocTimeStamp</c>) con <c>/ByteRange</c>. PDFsharp decodifica los nombres (<c>/Byte#52ange</c>
 /// es <c>/ByteRange</c>), así que un nombre codificado no esconde la firma, y un comentario con esas letras no la finge.
-/// Solo sirve para avisar de que se pierde.
+/// Sirve para avisar de que se pierde y para no estampar una firma en campo sobre un PDF que la lleva.
 /// </summary>
 public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
 {
@@ -42,9 +42,40 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         if (exigirPaginas && origen.PageCount == 0)
             return ProtocoloProcesoHerramientasPdf.SinPaginas;
 
+        var firma = EstadoSegunFirma(origen);
         foreach (var pagina in origen.Pages)
             destino.AddPage(pagina);
-        return ProtocoloProcesoHerramientasPdf.Incorporado;
+        return firma;
+    }
+
+    /// <summary>
+    /// La subida admite archivos con objetos de forma inesperada, así que uno que no se deja mirar no rechaza la entrada: si
+    /// ningún otro objeto es una firma, no se sabe si la lleva.
+    /// </summary>
+    private static byte EstadoSegunFirma(PdfDocument documento)
+    {
+        var sinSaber = false;
+        try
+        {
+            foreach (var objeto in documento.Internals.GetAllObjects())
+            {
+                try
+                {
+                    if (EsFirma(objeto))
+                        return ProtocoloProcesoHerramientasPdf.IncorporadoConFirma;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    sinSaber = true;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            sinSaber = true;
+        }
+
+        return sinSaber ? ProtocoloProcesoHerramientasPdf.IncorporadoSinSaberFirma : ProtocoloProcesoHerramientasPdf.Incorporado;
     }
 
     public Result<InfoPdfParaUnir> Inspeccionar(byte[] contenidoPdf)
@@ -169,22 +200,18 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
     /// Recorre los objetos ya cargados (acotados por <see cref="AcotadorEstructuraPdf"/>): firmado si hay un campo de firma
     /// con valor o un diccionario de firma con su rango firmado.
     /// </summary>
-    private static bool EstaFirmado(PdfDocument documento)
+    private static bool EstaFirmado(PdfDocument documento) => documento.Internals.GetAllObjects().Any(EsFirma);
+
+    private static bool EsFirma(PdfObject objeto)
     {
-        foreach (var objeto in documento.Internals.GetAllObjects())
-        {
-            if (objeto is not PdfDictionary diccionario)
-                continue;
+        if (objeto is not PdfDictionary diccionario)
+            return false;
 
-            if (diccionario.Elements.GetName("/FT") == "/Sig" && diccionario.Elements.GetDictionary("/V") is { } valor
-                && valor.Elements.ContainsKey("/ByteRange"))
-                return true;
+        if (diccionario.Elements.GetName("/FT") == "/Sig" && diccionario.Elements.GetDictionary("/V") is { } valor
+            && valor.Elements.ContainsKey("/ByteRange"))
+            return true;
 
-            if (diccionario.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp" && diccionario.Elements.ContainsKey("/ByteRange"))
-                return true;
-        }
-
-        return false;
+        return diccionario.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp" && diccionario.Elements.ContainsKey("/ByteRange");
     }
 
     private static Result<T> Fallo<T>(string codigo, string mensaje) => Result.Fallo<T>(Error.Crear(codigo, mensaje));

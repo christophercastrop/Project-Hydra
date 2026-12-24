@@ -130,6 +130,39 @@ public sealed class UnionSobrePdfRealTests
             resultado.Error.Codigo.Should().Be(ErroresUnirPdf.Ilegible);
     }
 
+    [Fact]
+    public void Al_incorporar_una_subida_se_sabe_si_el_archivo_lleva_firma()
+    {
+        Incorporar(Pdf("Uno")).Should().Be(ProtocoloProcesoHerramientasPdf.Incorporado);
+        Incorporar(ConCampoDeFirma(Pdf("Uno"))).Should().Be(ProtocoloProcesoHerramientasPdf.IncorporadoConFirma);
+        Incorporar(PdfConFirmaIndeterminada()).Should().Be(ProtocoloProcesoHerramientasPdf.IncorporadoSinSaberFirma);
+        Incorporar(PdfConFirmaIndeterminada("<< /Type /Sig /ByteRange [0 1 2 3] >>")).Should().Be(
+            ProtocoloProcesoHerramientasPdf.IncorporadoConFirma, "una firma reconocida cuenta aunque otro objeto no se deje leer");
+
+        static byte Incorporar(byte[] pdf)
+        {
+            using var destino = new PdfSharp.Pdf.PdfDocument();
+            var estado = PdfSharpUnidorPdf.IncorporarSubida(destino, pdf, exigirPaginas: true);
+            destino.PageCount.Should().Be(1, "saber si lleva firma no cambia lo que se incorpora");
+            return estado;
+        }
+    }
+
+    [Fact]
+    public void Una_firma_visible_en_la_pagina_tampoco_pasa_al_PDF_unido()
+    {
+        // El campo de firma y su recuadro en la página son el mismo objeto, como en una firma visible corriente.
+        var firmado = PdfACano(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [4 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Rect [50 50 200 100] /P 3 0 R /FT /Sig /T (Firma) /V 5 0 R >>",
+            "<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>");
+        _unidor.Inspeccionar(firmado).Valor.EstaFirmado.Should().BeTrue("control: el original lleva firma");
+
+        _unidor.Inspeccionar(_unidor.Unir([firmado, Pdf("Otro")]).Valor.Contenido).Valor.EstaFirmado.Should().BeFalse();
+    }
+
     // ---- Coste de la estructura (bombas PDF)
 
     [Fact]
@@ -219,7 +252,7 @@ public sealed class UnionSobrePdfRealTests
     }
 
     /// <summary>El PDF con un campo de firma /FT /Sig cuyo valor es un diccionario de firma con /ByteRange (sin firma criptográfica real: basta para el aviso).</summary>
-    private static byte[] ConCampoDeFirma(byte[] pdf)
+    internal static byte[] ConCampoDeFirma(byte[] pdf)
     {
         using var entrada = new MemoryStream(pdf);
         using var documento = PdfReader.Open(entrada, PdfDocumentOpenMode.Modify);
@@ -243,6 +276,14 @@ public sealed class UnionSobrePdfRealTests
         documento.Save(salida, closeStream: false);
         return salida.ToArray();
     }
+
+    /// <summary>Un PDF de una página con un objeto cuyo tipo no se deja leer: se incorpora, sin saber si lleva firma.</summary>
+    internal static byte[] PdfConFirmaIndeterminada(params string[] otrosObjetos) => PdfACano([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+        "<< /Type 12 /ByteRange [0 1 2 3] >>",
+        .. otrosObjetos]);
 
     /// <summary>Un PDF clásico escrito a mano, con un objeto por texto (el 1 es el catálogo) y su tabla de referencias.</summary>
     internal static byte[] PdfACano(params string[] objetos)
