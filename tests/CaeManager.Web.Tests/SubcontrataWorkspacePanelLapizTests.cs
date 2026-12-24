@@ -40,6 +40,22 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
     private int _cargasSinFicha;
 
     private readonly List<string> _pestanasPedidas = [];
+    private SupervisionSubcontrataDto _supervision = new([], []);
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void La_supervision_del_panel_explica_el_vinculo_que_falta_con_el_Cliente(bool falta, int avisos)
+    {
+        _supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(Guid.NewGuid(), "Almacén Vigo", "Cyberdyne Ibérica S.A.", [], falta)], []);
+
+        var cut = Renderizar("supervision");
+
+        cut.FindAll(".centro-supervision-subcontrata-360 p.fila-supervision-detalle")
+            .Where(p => p.TextContent.Contains("Falta vincular la Subcontrata con el Cliente empresarial Cyberdyne Ibérica S.A."))
+            .Should().HaveCount(avisos);
+    }
 
     private IRenderedComponent<SubcontrataWorkspacePanel> Renderizar(string pestana, string rol = Roles.GestorCae)
     {
@@ -56,7 +72,7 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
             ObtenerSubcontratasQuery q => new ResultadoPaginado<SubcontrataListaDto>([], 0, q.Pagina, q.TamanoPagina),
             ObtenerTrabajadoresQuery q => new ResultadoPaginado<TrabajadorListaDto>([], 0, q.Pagina, q.TamanoPagina),
             ObtenerCentrosConActividadDeSubcontrataQuery => (IReadOnlyList<CentroConActividadDto>)[],
-            ObtenerSupervisionSubcontrataQuery => new SupervisionSubcontrataDto([], []),
+            ObtenerSupervisionSubcontrataQuery => _supervision,
             ObtenerClientesParaSelectorQuery => (IReadOnlyList<ClienteSelectorDto>)[],
             ObtenerEmpresasParaSelectorQuery => (IReadOnlyList<EmpresaSelectorDto>)[],
             ObtenerCredencialAccesoSubcontrataSinContrasenaQuery => null,
