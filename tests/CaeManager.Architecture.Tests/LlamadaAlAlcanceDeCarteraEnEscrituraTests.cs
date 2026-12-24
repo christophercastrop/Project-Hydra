@@ -300,6 +300,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.EditarRequisitoPlantillaCommandHandler",
         "Requisitos.RetirarPlantillaRequisitosCommandHandler",
         "Requisitos.RetirarRequisitoPlantillaCommandHandler",
+        // Puestos de un Cliente empresarial: la misma autoridad que sus exigencias (PlantillaRequisitosAutorizacion).
+        "Puestos.CrearPuestoCommandHandler",
+        "Puestos.EditarPuestoCommandHandler",
+        "Puestos.HabilitarPuestoCommandHandler",
         // Equivalencias entre documentos (IN-07): la misma autoridad, por la plantilla del requisito al que apuntan.
         "Requisitos.CrearEquivalenciaDocumentalCommandHandler",
         "Requisitos.RetirarEquivalenciaDocumentalCommandHandler",

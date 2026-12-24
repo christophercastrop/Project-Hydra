@@ -131,6 +131,11 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro",
         "CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound", // B-31: delimita avisos, sin efecto en el estado documental.
+        // Puestos de un Cliente empresarial: solo se configuran y ningún cálculo los lee. Si el estado de un Trabajador pasa a
+        // depender de su puesto, salen de aquí y entran en InventarioDisparadoresEstado.
+        "CaeManager.Domain.Inbound.Puestos.DocumentoPuestoClienteEmpresarial",
+        "CaeManager.Domain.Inbound.Puestos.HabilitacionPuestoClienteEmpresarial",
+        "CaeManager.Domain.Inbound.Puestos.PuestoClienteEmpresarial",
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",

@@ -1164,6 +1164,16 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Al copiar requisitos se comprueba cada tipo vigente igual que en el alta individual.
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ITipoDocumentoRepository"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
+        // Puestos de un Cliente empresarial: los documentos que se piden son Tipos de documento del catálogo propio, los puestos
+        // comunes se leen del catálogo base sin escribirlo, y el Cliente empresarial se comprueba o se nombra por su Id.
+        ("Puestos.CrearPuestoCommandHandler", "IEmpresasQueryContext"),
+        ("Puestos.CrearPuestoCommandHandler", "ITipoDocumentoRepository"),
+        ("Puestos.EditarPuestoCommandHandler", "ITipoDocumentoRepository"),
+        ("Puestos.HabilitarPuestoCommandHandler", "ICatalogoBaseQueryContext"),
+        ("Puestos.HabilitarPuestoCommandHandler", "IEmpresasQueryContext"),
+        ("Puestos.ObtenerPuestosQueryHandler", "ICatalogoBaseQueryContext"),
+        ("Puestos.ObtenerPuestosQueryHandler", "IEmpresasQueryContext"),
+        ("Puestos.ObtenerPuestosQueryHandler", "ITiposDocumentoQueryContext"),
         // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
         ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),
         // Ajustes de requisito por contrato (B15b-5): la autoridad es la del contrato de acceso que se ajusta, y una inclusión o
