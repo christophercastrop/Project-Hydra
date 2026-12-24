@@ -110,6 +110,9 @@ public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
             .Concat(quePidenClonSiempre)
             .Where(f => MigraElMismo().IsMatch(f.Texto)
                         || MigranComoObjetoDeLaPrueba.Contains(f.Ruta, StringComparer.Ordinal))
+            // Quien prueba la migración desde cero tampoco entra por las puertas que parten de todo aplicado.
+            .Concat(ficheros.Where(f => MigranComoObjetoDeLaPrueba.Contains(f.Ruta, StringComparer.Ordinal)
+                                        && f.Texto.Contains("CadenaConexionDeClon", StringComparison.Ordinal)))
             .Select(f => f.Ruta)
             .Distinct()
             .ToList();
