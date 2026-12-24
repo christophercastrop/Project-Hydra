@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
@@ -102,10 +103,58 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         firma.MotivoInvalidez.Should().Be("La firma no cubre el documento completo.");
     }
 
+    [Fact]
+    public async Task Un_sello_de_emisor_admitido_situa_la_firma_en_la_fecha_del_sello()
+    {
+        using var caducado = EmitirFirmanteCaducado();
+        using var emisorSello = EmitirEmisorDeSellos(_raiz);
+        var fechaSello = DateTimeOffset.UtcNow.AddDays(-200);
+
+        var (nivel, firma) = await VerificarAsync(
+            CrearPdfFirmado(datos => FirmarConSello(datos, caducado, emisorSello, fechaSello)));
+
+        nivel.Should().Be(NivelConfianzaDocumental.FirmaValidaSinRevocacion);
+        firma.TieneSelloDeTiempo.Should().BeTrue();
+        firma.FechaFirmaUtc.Should().BeCloseTo(fechaSello.UtcDateTime, TimeSpan.FromSeconds(1));
+        firma.CadenaConfiable.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Un_sello_de_emisor_no_admitido_no_cuenta_y_la_cadena_se_comprueba_hoy()
+    {
+        using var otraRaiz = CrearRaiz("CN=Raiz no admitida de prueba");
+        using var caducado = EmitirFirmanteCaducado();
+        using var emisorSello = EmitirEmisorDeSellos(otraRaiz);
+
+        var (nivel, firma) = await VerificarAsync(CrearPdfFirmado(
+            datos => FirmarConSello(datos, caducado, emisorSello, DateTimeOffset.UtcNow.AddDays(-200))));
+
+        nivel.Should().Be(NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable);
+        firma.Estado.Should().Be(EstadoFirmaPdf.Valida);
+        firma.CubreDocumentoCompleto.Should().BeTrue();
+        firma.TieneSelloDeTiempo.Should().BeFalse();
+        firma.FechaFirmaUtc.Should().BeNull();
+        firma.CadenaConfiable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Con_el_certificado_vigente_un_sello_no_admitido_no_resta_confianza_a_la_firma()
+    {
+        using var otraRaiz = CrearRaiz("CN=Raiz no admitida de prueba");
+        using var emisorSello = EmitirEmisorDeSellos(otraRaiz);
+
+        var (nivel, firma) = await VerificarAsync(CrearPdfFirmado(
+            datos => FirmarConSello(datos, _firmante, emisorSello, DateTimeOffset.UtcNow)));
+
+        nivel.Should().Be(NivelConfianzaDocumental.FirmaValidaSinRevocacion);
+        firma.TieneSelloDeTiempo.Should().BeFalse();
+        firma.CadenaConfiable.Should().BeTrue();
+    }
+
     private async Task<(NivelConfianzaDocumental Nivel, FirmaPdfVerificada Firma)> VerificarAsync(byte[] pdf)
     {
         var servicio = new VerificadorFirmaPdfService(
-            new AlmacenConfianzaFirmas([_raiz]), NullLogger<VerificadorFirmaPdfService>.Instance);
+            new AlmacenConfianzaFirmas(new X509Certificate2Collection(_raiz)), NullLogger<VerificadorFirmaPdfService>.Instance);
 
         var resultado = await servicio.VerificarAsync(pdf);
 
@@ -167,6 +216,46 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         return cms;
     }
 
+    private X509Certificate2 EmitirFirmanteCaducado() => Emitir(
+        _raiz, "CN=Firmante caducado de prueba", DateTimeOffset.UtcNow.AddDays(-400), DateTimeOffset.UtcNow.AddDays(-30));
+
+    private static X509Certificate2 EmitirEmisorDeSellos(X509Certificate2 raiz) => Emitir(
+        raiz, "CN=Emisor de sellos de prueba", DateTimeOffset.UtcNow.AddDays(-400), DateTimeOffset.UtcNow.AddDays(400),
+        new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.8") }, critical: true));
+
+    private static byte[] FirmarConSello(
+        byte[] datos, X509Certificate2 certificado, X509Certificate2 emisorSello, DateTimeOffset fecha)
+    {
+        var cms = CrearCms(datos, certificado);
+        var firmante = cms.SignerInfos[0];
+        firmante.AddUnsignedAttribute(new AsnEncodedData(
+            new Oid("1.2.840.113549.1.9.16.2.14"), CrearSello(firmante.GetSignature(), emisorSello, fecha)));
+        return cms.Encode();
+    }
+
+    /// <summary>Sello RFC 3161 sobre el valor de una firma, con el atributo signingCertificateV2 que exige el formato.</summary>
+    private static byte[] CrearSello(byte[] firma, X509Certificate2 emisor, DateTimeOffset fecha)
+    {
+        var informacion = new Rfc3161TimestampTokenInfo(
+            new Oid("1.2.3.4"), new Oid("2.16.840.1.101.3.4.2.1"), SHA256.HashData(firma), new byte[] { 1 }, fecha);
+
+        var identificador = new AsnWriter(AsnEncodingRules.DER);
+        using (identificador.PushSequence())
+        using (identificador.PushSequence())
+        using (identificador.PushSequence())
+        {
+            identificador.WriteOctetString(SHA256.HashData(emisor.RawData));
+        }
+
+        var firmanteSello = new CmsSigner(emisor) { IncludeOption = X509IncludeOption.EndCertOnly };
+        firmanteSello.SignedAttributes.Add(
+            new AsnEncodedData(new Oid("1.2.840.113549.1.9.16.2.47"), identificador.Encode()));
+        var cms = new SignedCms(
+            new ContentInfo(new Oid("1.2.840.113549.1.9.16.1.4"), informacion.Encode()), detached: false);
+        cms.ComputeSignature(firmanteSello);
+        return cms.Encode();
+    }
+
     private static X509Certificate2 CrearRaiz(string subject)
     {
         using var clave = RSA.Create(2048);
@@ -178,11 +267,13 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
     }
 
     private static X509Certificate2 Emitir(
-        X509Certificate2 emisor, string subject, DateTimeOffset desde, DateTimeOffset hasta)
+        X509Certificate2 emisor, string subject, DateTimeOffset desde, DateTimeOffset hasta,
+        params X509Extension[] extensiones)
     {
         using var clave = RSA.Create(2048);
         var peticion = new CertificateRequest(subject, clave, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         peticion.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        foreach (var extension in extensiones) peticion.CertificateExtensions.Add(extension);
         using var publico = peticion.Create(emisor, desde, hasta, RandomNumberGenerator.GetBytes(8));
         return publico.CopyWithPrivateKey(clave);
     }
