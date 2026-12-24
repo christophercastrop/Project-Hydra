@@ -10,12 +10,19 @@
 .incidencia-nombre-tipo { font: var(--font-body-md); font-weight: 600; color: var(--color-text); }
 .incidencia-referencia { font: var(--font-caption); color: var(--color-text-muted); }
 
-/* Filtro de Centro: su rótulo lleva Centro, Cliente empresarial y Empresa, así que la pastilla y sus opciones parten de línea. */
-.incidencias-filtro-centro { min-width: 0; max-width: 100%; }
+/* Filtro de Centro: su rótulo lleva Centro, Cliente empresarial y Empresa, así que la pastilla y sus opciones parten de línea.
+   El envoltorio solo aporta el ámbito de estas reglas: con «display: contents» la fila se maqueta como sin él. */
+.incidencias-filtro-centro { display: contents; }
+
+.incidencias-filtro-centro ::deep .menu-acciones {
+    min-width: 0;
+    max-width: 100%;
+}
 
 .incidencias-filtro-centro ::deep .menu-acciones .menu-acciones-disparador.menu-acciones-disparador-pastilla {
     max-width: 100%;
     height: auto;
+    padding-block: var(--space-1);
     white-space: normal;
     overflow-wrap: anywhere;
     text-align: left;
@@ -24,7 +31,7 @@
 .incidencias-filtro-centro ::deep .menu-acciones-panel {
     width: max-content;
     max-width: min(420px, calc(100vw - 2 * var(--space-4)));
-    max-height: 60vh;
+    max-height: 60dvh;
     overflow-y: auto;
 }
 
@@ -34,14 +41,40 @@
     overflow-wrap: anywhere;
 }
 
-/* En móvil la pastilla puede quedar a media fila: el panel se ancla a los bordes de la pantalla, no a ella. */
-@media (max-width: 767px) {
+/* En pantalla estrecha o baja el panel se ancla abajo: colgado de la pastilla se saldría sin forma de llegar a las últimas opciones. */
+@media (max-width: 1023px), (max-height: 599px) {
     .incidencias-filtro-centro ::deep .menu-acciones-panel {
         position: fixed;
         top: auto;
+        bottom: var(--space-4);
         left: var(--space-4);
         right: var(--space-4);
         width: auto;
-        max-width: none;
+        max-width: 420px;
+        margin-inline: auto;
+    }
+}
+
+/* En pantalla ancha la pastilla puede quedar pegada al borde derecho: el patrón de anclaje del menú compacto de
+   MenuAcciones coloca el panel bajo ella y, si no cabe hacia la derecha, lo alinea por el otro lado. */
+@supports (anchor-scope: --filtro-centro) and (position-anchor: --filtro-centro) {
+    @media (min-width: 1024px) and (min-height: 600px) {
+        .incidencias-filtro-centro ::deep .menu-acciones {
+            anchor-scope: --filtro-centro;
+        }
+
+        .incidencias-filtro-centro ::deep .menu-acciones-disparador-pastilla {
+            anchor-name: --filtro-centro;
+        }
+
+        .incidencias-filtro-centro ::deep .menu-acciones-panel {
+            position: fixed;
+            position-anchor: --filtro-centro;
+            top: anchor(bottom);
+            left: anchor(left);
+            right: auto;
+            margin-top: var(--space-1);
+            position-try-fallbacks: flip-inline;
+        }
     }
 }
