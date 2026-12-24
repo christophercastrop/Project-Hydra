@@ -552,7 +552,7 @@
                 <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
-                <RepartoAdjuntosPanel @key="clavesHilo.De(_aperturaVigente)" @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                <RepartoAdjuntosPanel @key="clavesHilo.De(_aperturaVigente)" @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RelecturaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <UnifiedTimeline Mensajes="_detalle.Mensajes" Participantes="_detalle.Participantes" Eventos="_detalle.Eventos"
                                   NotasInternas="_notasInternas" AutoresNotas="_autoresNotas" AvataresNotas="_avataresNotas"
                                   OnActualizarDocumentoDesdeAdjunto="AbrirActualizarDocumentoAsync" OnConfirmarRuido="ConfirmarRuidoAsync" />

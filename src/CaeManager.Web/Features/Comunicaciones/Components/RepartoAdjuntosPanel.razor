@@ -1276,6 +1276,7 @@ else if (_errorCarga is not null)
             }
 
             if (asignados > 0) AvisarAsignados(asignados);
+            else ToastService.Mostrar(Textos["ToastNadaAsignado"].Value, TonoToast.Error);
             return null;
             }
             catch (Exception) when (asignados > 0 && !avisado)
