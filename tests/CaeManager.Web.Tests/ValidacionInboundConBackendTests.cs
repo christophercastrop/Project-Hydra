@@ -1926,10 +1926,12 @@ public class ValidacionInboundConBackendTests : BunitContext
             var corregido = new DateOnly(2027, 6, 1);
             _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = corregido };
             _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+            var visor = Direccion(cut);
             Pulsar(cut, "Validar documento");
             Confirmar(cut);
 
             cut.FindAll("#vd-fechas-original dd").Last().TextContent.Should().Be("01/06/2027");
+            Direccion(cut).Should().NotBe(visor, "el original puede haber cambiado: tras un conflicto se vuelve a pedir, y es otra apertura");
             Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(aviso);
             _mediador.Respuesta = Result.Exito(Guid.NewGuid());
             Pulsar(cut, "Validar documento");
