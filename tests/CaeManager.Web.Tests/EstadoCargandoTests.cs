@@ -33,6 +33,19 @@ public class EstadoCargandoTests : BunitContext
         lista.GetAttribute("aria-label").Should().Be("Cargando…");
     }
 
+    /// <summary>Dentro de una región <c>aria-busy</c> el lector de pantalla puede callarse el anuncio hasta que la carga termine.</summary>
+    [Fact]
+    public void El_anuncio_de_carga_va_fuera_de_la_region_ocupada()
+    {
+        var lista = Render<EstadoCargando>().Find("[role=status]");
+        var bloque = Render<Esqueleto>().Find("[role=status]");
+
+        lista.TextContent.Should().Be("Cargando…");
+        lista.Closest("[aria-busy]").Should().BeNull();
+        bloque.TextContent.Should().Be("Cargando…");
+        bloque.Closest("[aria-busy]").Should().BeNull();
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(3)]
