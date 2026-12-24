@@ -209,8 +209,23 @@ assert_veredicto "el run nuevo termina entre las dos lecturas -> VERDE" VERDE 0 
 escenario_borrador
 fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
 fixture RUNS_SIN_TERMINAR 1 "MOCK_ERROR"
-ejecutar 164 --hasta checks
-assert_veredicto "sin poder leer los runs no se decide -> TIMEOUT" TIMEOUT 3 "Check A=fail"
+TIMEOUT_S_PRUEBA=600 ejecutar 164 --hasta checks
+assert_veredicto "sin poder leer los runs no se decide -> INDETERMINADO" INDETERMINADO 5 "Check A"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 2 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 3 "${verdes_nuevos[@]}"
+fixture_vacia RUNS_SIN_TERMINAR 1
+fixture RUNS_SIN_TERMINAR 2 $'200\tCI'
+TIMEOUT_S_PRUEBA=600 ejecutar 166 --hasta checks
+assert_veredicto "el run nuevo aparece entre las dos lecturas -> VERDE" VERDE 0 "AAA"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+ejecutar 167 --hasta checks
+assert_veredicto "otra fila en verde con el mismo nombre no tapa el rojo aplazado -> TIMEOUT" TIMEOUT 3 "Check A=fail"
 
 echo
 echo "=== 'Condición que termina antes': NO da VERDE con checks solo parcialmente en pass ==="

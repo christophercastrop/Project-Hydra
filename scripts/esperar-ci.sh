@@ -106,8 +106,8 @@
 #    commit. Pasa al sacar una PR de borrador (2026-12-24): los obligatorios
 #    del borrador están en rojo a propósito (ver BORRADOR en ci.yml) y los
 #    agregadores no publican el check nuevo hasta que acaban sus
-#    dependencias. Lanza este guion cuando el run nuevo ya exista: en los
-#    segundos previos solo se ve el rojo del borrador. Y el run de "Desplegar" se busca por
+#    dependencias. Antes de dar un ROJO se relee tras --intervalo-s, para que
+#    el run nuevo tenga tiempo de aparecer. Y el run de "Desplegar" se busca por
 #    el commit de fusión exacto de su título, nunca por "el último run del
 #    workflow": un `head_sha` que ya no es la punta de `main` genera un run
 #    real, con checks reales, que el propio `deploy.yml` descarta por
@@ -257,14 +257,22 @@ primer_rojo() {
 }
 
 # juzgar_rojo HEAD FILA -> 0: es firme; 1: lo sustituirá un run más nuevo del
-# mismo workflow, o no se pudo leer. Una fila sin enlace de run es firme.
+# mismo workflow, o no se pudo leer (tres fallos seguidos: INDETERMINADO). Una
+# fila sin enlace de run es firme.
+fallos_runs=0
 juzgar_rojo() {
   local enlace workflow run_rojo runs id nombre_run
   enlace="$(cut -f3 <<<"$2")"
   workflow="$(cut -f4 <<<"$2")"
   [[ "$enlace" =~ /actions/runs/([0-9]+) ]] || return 0
   run_rojo="${BASH_REMATCH[1]}"
-  if ! runs="$(runs_sin_terminar_tsv "$1")"; then
+  if runs="$(runs_sin_terminar_tsv "$1")"; then
+    fallos_runs=0
+  else
+    fallos_runs=$((fallos_runs + 1))
+    if [[ "$fallos_runs" -ge 3 ]]; then
+      salir_indeterminado runs_en_curso "fase=checks head=$1 con '$(cut -f1 <<<"$2")' en rojo, sin poder leer si otro run lo sustituye"
+    fi
     log "fase checks: hay un obligatorio en rojo, pero no se pudieron leer los runs en curso — no se decide en esta vuelta"
     return 1
   fi
@@ -480,7 +488,9 @@ fase_checks() {
     checks_tsv="$(pr_checks_requeridos_tsv)" || lectura_entera=0
     if rojo_firme "$head_vigilado" "$checks_tsv"; then
       # Se relee antes de decidir: el run nuevo pudo terminar entre la lectura
-      # de los checks y la de los runs, y entonces su check ya sustituye al rojo.
+      # de los checks y la de los runs, y entonces su check ya sustituye al
+      # rojo; o aún no existir, si la PR acaba de salir de borrador.
+      sleep "$INTERVALO_S"
       checks_tsv="$(pr_checks_requeridos_tsv)" || true
       if rojo_firme "$head_vigilado" "$checks_tsv"; then
         salir_rojo "check obligatorio '$(cut -f1 <<<"$FILA_ROJA")' del HEAD $head_vigilado: $(cut -f2 <<<"$FILA_ROJA")"
@@ -506,6 +516,8 @@ fase_checks() {
     # como pendiente, nunca como verde.
     while IFS=$'\t' read -r nombre bucket _; do
       [[ -z "$nombre" ]] && continue
+      # Dos filas con el mismo nombre: la que no está en verde manda.
+      [[ "${vistos[$nombre]:-pass}" == "pass" || "${vistos[$nombre]}" == "skipping" ]] || continue
       vistos["$nombre"]="$bucket"
     done < <(printf '%s\n' "$checks_tsv")
 
