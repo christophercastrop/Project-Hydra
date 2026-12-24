@@ -23,7 +23,7 @@
 {
     <DrawerReclamacionLote @key="apertura" Visible="true" VisibleChanged="visible => CambiarVisibleAsync(apertura, visible)"
                            AmbitosDisponibles="@(new[] { AmbitoAplicacion.Trabajador, AmbitoAplicacion.Empresa })"
-                           LotesIniciales="apertura.Lotes" OnReclamacionEnviada="() => apertura.Enviada = true" />
+                           LotesIniciales="apertura.Lotes" OnReclamacionEnviada="() => AlEnviarseAsync(apertura)" />
 }
 
 @code {
@@ -32,7 +32,8 @@
 
     /// <summary>
     /// Se dispara al cerrar el cajón si se envió algún lote, con todas las filas que se pidieron al abrirlo, también las de los lotes
-    /// que no se enviaron: el momento de soltarlas, no antes (puede quedar otro lote por revisar). Las que se marcaron después no van.
+    /// que no se enviaron: el momento de soltarlas, no antes (puede quedar otro lote por revisar). Si se cerró con el envío en curso, se
+    /// dispara cuando ese envío sale bien. Una sola vez por apertura, y sin las filas que se marcaron después.
     /// </summary>
     [Parameter] public EventCallback<IReadOnlyCollection<Guid>> OnTerminada { get; set; }
 
@@ -45,13 +46,14 @@
 
     /// <summary>
     /// Una apertura del cajón. Cada cajón avisa solo a la suya: si se cierra con un envío en curso, lo que ese envío diga al terminar
-    /// no cierra ni da por enviado el cajón que se abra después.
+    /// suelta las filas de su apertura, pero no cierra ni da por enviado el cajón que se abra después.
     /// </summary>
     private sealed class Apertura(IReadOnlyList<LoteReclamacionAgrupadoDto> lotes, IReadOnlyCollection<Guid> filas)
     {
         public IReadOnlyList<LoteReclamacionAgrupadoDto> Lotes { get; } = lotes;
         public IReadOnlyCollection<Guid> Filas { get; } = filas;
         public bool Enviada { get; set; }
+        public bool Terminada { get; set; }
     }
 
     private OrigenSeleccionReclamacion Origen => Listado switch
@@ -146,14 +148,28 @@
             ToastService.Mostrar(TextosReclamarSeleccion.Formato("FilasSinNada", sinNada, ids.Count), TonoToast.Advertencia);
     }
 
-    private async Task CambiarVisibleAsync(Apertura apertura, bool visible)
+    private Task AlEnviarseAsync(Apertura apertura)
+    {
+        apertura.Enviada = true;
+        return ReferenceEquals(_apertura, apertura) ? Task.CompletedTask : TerminarAsync(apertura);
+    }
+
+    private Task CambiarVisibleAsync(Apertura apertura, bool visible)
     {
         if (visible || !ReferenceEquals(_apertura, apertura))
-            return;
+            return Task.CompletedTask;
 
         _apertura = null;
-        if (apertura.Enviada)
-            await OnTerminada.InvokeAsync(apertura.Filas);
+        return TerminarAsync(apertura);
+    }
+
+    private Task TerminarAsync(Apertura apertura)
+    {
+        if (_desechado || !apertura.Enviada || apertura.Terminada)
+            return Task.CompletedTask;
+
+        apertura.Terminada = true;
+        return OnTerminada.InvokeAsync(apertura.Filas);
     }
 
     public void Dispose()

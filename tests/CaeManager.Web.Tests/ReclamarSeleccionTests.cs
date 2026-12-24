@@ -335,13 +335,35 @@ public class ReclamarSeleccionTests : BunitContext
     }
 
     [Fact]
+    public async Task El_envio_que_termina_con_su_cajon_ya_cerrado_suelta_sus_filas_una_sola_vez_y_conserva_las_demas()
+    {
+        Guid norte = Guid.NewGuid(), sur = Guid.NewGuid();
+        Devuelve(Lote(Guid.NewGuid(), Guid.NewGuid()));
+        var cut = Montar(ListadoConSeleccion.Centros, norte);
+        await AbrirAsync(cut);
+        var cajon = cut.FindComponent<DrawerReclamacionLote>().Instance;
+        _seleccionados.Add(sur);
+        await cut.InvokeAsync(() => cajon.VisibleChanged.InvokeAsync(false));
+        _enviados.Should().Be(0, "aún no consta nada enviado");
+
+        await cut.InvokeAsync(() => cajon.OnReclamacionEnviada.InvokeAsync());
+        await cut.InvokeAsync(() => cajon.VisibleChanged.InvokeAsync(false));
+        await cut.InvokeAsync(() => cajon.OnReclamacionEnviada.InvokeAsync());
+
+        _enviados.Should().Be(1);
+        _seleccionados.Should().Equal(sur);
+    }
+
+    [Fact]
     public async Task El_envio_que_termina_con_su_cajon_ya_cerrado_no_toca_el_que_se_abrio_despues()
     {
+        Guid norte = Guid.NewGuid(), sur = Guid.NewGuid();
         Devuelve(Lote(Guid.NewGuid(), Guid.NewGuid()));
-        var cut = Montar(ListadoConSeleccion.Centros, Guid.NewGuid());
+        var cut = Montar(ListadoConSeleccion.Centros, norte);
         await AbrirAsync(cut);
         var primero = cut.FindComponent<DrawerReclamacionLote>().Instance;
         await cut.InvokeAsync(() => primero.VisibleChanged.InvokeAsync(false));
+        _seleccionados.Add(sur);
         await AbrirAsync(cut);
         var segundo = cut.FindComponent<DrawerReclamacionLote>().Instance;
         segundo.Should().NotBeSameAs(primero);
@@ -349,10 +371,12 @@ public class ReclamarSeleccionTests : BunitContext
         await cut.InvokeAsync(() => primero.OnReclamacionEnviada.InvokeAsync());
         await cut.InvokeAsync(() => primero.VisibleChanged.InvokeAsync(false));
         cut.FindComponent<DrawerReclamacionLote>().Instance.Should().BeSameAs(segundo);
+        _enviados.Should().Be(1);
+        _seleccionados.Should().Equal(sur);
 
         await cut.InvokeAsync(() => segundo.VisibleChanged.InvokeAsync(false));
-        _enviados.Should().Be(0, "en el segundo no se envió nada");
-        _seleccionados.Should().ContainSingle();
+        _enviados.Should().Be(1, "en el segundo no se envió nada");
+        _seleccionados.Should().Equal(sur);
     }
 
     /// <summary>bUnit no calcula estilos: se mira la hoja. Sin <c>disabled</c>, el aspecto de botón ocupado lo pone la barra.</summary>
@@ -364,7 +388,8 @@ public class ReclamarSeleccionTests : BunitContext
             dir = Path.GetDirectoryName(dir);
         var css = File.ReadAllText(Path.Combine(dir!, "src", "CaeManager.Web", "Components", "DesignSystem", "BarraAccionesLote.razor.css"));
 
-        css.Should().MatchRegex(@"\.barra-acciones-lote ::deep \.boton\[aria-disabled=""true""\]\s*\{[^}]*opacity:\s*0\.55;[^}]*pointer-events:\s*none;");
+        css.Should().MatchRegex(@"\.boton\[aria-disabled=""true""\],[^{}]*:hover,[^{}]*:active\s*\{[^}]*opacity:\s*0\.55;[^}]*cursor:\s*not-allowed;[^}]*transform:\s*none;");
+        css.Should().NotMatchRegex(@"\{[^}]*pointer-events:", "el segundo clic de un doble clic caería en la barra y se llevaría el foco");
     }
 
     /// <summary>Los listados pintan una sola acción: si otro módulo registra la suya, hay que decidir antes cómo conviven.</summary>
