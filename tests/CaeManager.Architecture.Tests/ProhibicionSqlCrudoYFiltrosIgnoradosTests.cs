@@ -837,6 +837,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/BloqueoCarteraUsuario.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/BloqueoCarteraUsuario.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
 
+        // Acceso vigente al guardar: SELECT … FOR SHARE, sin equivalente en EF Core, de las filas que dan acceso a la cuenta
+        // (delegaciones, sus asignaciones, Asignaciones de Operación y de Cartera). Son catálogos sin filtro global: cada
+        // sentencia va parametrizada y acotada al Tenant propietario activo, la RLS de la conexión la acota además, no devuelve
+        // filas al código y exige una transacción abierta.
+        [("src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 4,
+
         // D1 de cobros (2026-11-04): mismo candado de asesoramiento, por Tenant y por
         // Subscription de Stripe, entre el webhook, el alta manual y la resincronización.
         // Mismas razones que el de cartera: no toca filas y exige transacción.
