@@ -1,0 +1,123 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Integraciones.Commands.ActualizarLineaWhatsApp;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// Dos personas con la misma línea de WhatsApp abierta, cada una en su circuito y con el rastreo real de EF: la que guarda con
+/// una versión antigua recibe el conflicto y no pisa nada, y quien trae la vigente guarda aunque su circuito tuviera cargada
+/// la línea de antes.
+/// </summary>
+public class EdicionDeUnaLineaDeWhatsAppEnDosCircuitosTests : HiloReasignadoEnOtroCircuito
+{
+    private readonly Guid _primero = Guid.NewGuid();
+    private readonly Guid _segundo = Guid.NewGuid();
+    private readonly Guid _tercero = Guid.NewGuid();
+
+    [Fact]
+    public async Task La_segunda_edicion_con_la_version_de_partida_recibe_el_conflicto_y_no_pisa_la_primera()
+    {
+        var lineaId = await SembrarLineaAsync(_primero);
+        var versionDePartida = await LeerVersionAsync(lineaId);
+        await using var circuitoA = CrearContexto(_tenant);
+        await using var circuitoB = CrearContexto(_tenant);
+
+        (await EditarAsync(circuitoA, lineaId, versionDePartida, _primero, _segundo)).EsExitoso.Should().BeTrue();
+        var segunda = await EditarAsync(circuitoB, lineaId, versionDePartida, _tercero);
+
+        segunda.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_primero, _segundo]);
+    }
+
+    /// <summary>La otra persona guarda entre la comparación y la escritura: lo detecta la base, no la comparación.</summary>
+    [Fact]
+    public async Task Dos_ediciones_a_la_vez_no_se_guardan_las_dos()
+    {
+        var lineaId = await SembrarLineaAsync(_primero);
+        var versionDePartida = await LeerVersionAsync(lineaId);
+        var seCruzo = false;
+        await using var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [new AlGuardar(async () =>
+        {
+            if (seCruzo) return;
+            seCruzo = true;
+            await using var otro = CrearContexto(_tenant);
+            (await EditarAsync(otro, lineaId, versionDePartida, _segundo)).EsExitoso.Should().BeTrue();
+        })], []);
+
+        await FluentActions.Awaiting(() => EditarAsync(circuito, lineaId, versionDePartida, _tercero))
+            .Should().ThrowAsync<DbUpdateConcurrencyException>("ConcurrenciaBehavior la traduce al mismo aviso");
+
+        seCruzo.Should().BeTrue("control del instrumento");
+        (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_segundo]);
+    }
+
+    [Fact]
+    public async Task La_misma_persona_guarda_dos_veces_seguidas_con_la_version_releida()
+    {
+        var lineaId = await SembrarLineaAsync(_primero);
+        await using var circuito = CrearContexto(_tenant);
+
+        (await EditarAsync(circuito, lineaId, await LeerVersionAsync(lineaId), _primero, _segundo)).EsExitoso.Should().BeTrue();
+        (await EditarAsync(circuito, lineaId, await LeerVersionAsync(lineaId), _segundo, _tercero)).EsExitoso.Should().BeTrue();
+
+        (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_segundo, _tercero]);
+    }
+
+    [Fact]
+    public async Task Tras_el_cambio_de_otra_persona_se_guarda_con_la_version_releida_aunque_el_circuito_tuviera_la_linea_de_antes()
+    {
+        var lineaId = await SembrarLineaAsync(_primero);
+        await using var circuito = CrearContexto(_tenant);
+        await using var otro = CrearContexto(_tenant);
+        (await EditarAsync(circuito, lineaId, await LeerVersionAsync(lineaId), _primero, _segundo)).EsExitoso.Should().BeTrue();
+        // La otra persona quita a uno de los que este circuito tiene cargados.
+        (await EditarAsync(otro, lineaId, await LeerVersionAsync(lineaId), _primero)).EsExitoso.Should().BeTrue();
+
+        var resultado = await EditarAsync(circuito, lineaId, await LeerVersionAsync(lineaId), _tercero);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : null);
+        (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_tercero]);
+    }
+
+    private static Task<Result> EditarAsync(CaeManagerDbContext circuito, Guid lineaId, Guid version, params Guid[] grupo) =>
+        new ActualizarLineaWhatsAppCommandHandler(
+                new LineaWhatsAppRepository(circuito), new ConexionIntegracionRepository(circuito),
+                Doble.De<IDirectorioUsuariosService>(), Doble.De<ICurrentUserService>("Administrador"), circuito)
+            .Handle(new ActualizarLineaWhatsAppCommand(lineaId, version, null, ModoAsignacionLinea.PoolInbound, null, grupo, null),
+                CancellationToken.None);
+
+    private async Task<Guid> SembrarLineaAsync(params Guid[] grupo)
+    {
+        await using var siembra = CrearContexto(_tenant);
+        var conexion = new ConexionIntegracion("+34600000001", "Línea", proveedor: ProveedorIntegracion.WhatsApp);
+        var linea = new LineaWhatsApp(conexion.Id, "111222333", "waba-1", "+34600000001", "token", ModoAsignacionLinea.PoolInbound);
+        linea.ReemplazarMiembrosPool(grupo);
+        siembra.AddRange(conexion, linea);
+        await siembra.SaveChangesAsync();
+        return linea.Id;
+    }
+
+    /// <summary>La versión que daría a la pantalla una carga hecha ahora.</summary>
+    private async Task<Guid> LeerVersionAsync(Guid lineaId)
+    {
+        await using var lectura = CrearContexto(_tenant);
+        return await lectura.LineasWhatsApp.Where(l => l.Id == lineaId)
+            .Join(lectura.ConexionesIntegracion, l => l.ConexionIntegracionId, c => c.Id, (_, c) => c.Version).SingleAsync();
+    }
+
+    private async Task<List<Guid>> LeerMiembrosAsync(Guid lineaId)
+    {
+        await using var lectura = CrearContexto(_tenant);
+        return (await lectura.LineasWhatsApp.AsNoTracking().Include(l => l.MiembrosPool).SingleAsync(l => l.Id == lineaId))
+            .MiembrosPool.Select(m => m.UsuarioId).ToList();
+    }
+}

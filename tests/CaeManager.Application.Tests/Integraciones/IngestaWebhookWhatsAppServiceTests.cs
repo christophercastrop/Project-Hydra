@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -125,6 +126,25 @@ public class IngestaWebhookWhatsAppServiceTests
         var saliente = conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente);
         saliente.MensajeExternoId.Should().StartWith("wamid.enviado-");
         saliente.EstadoEntrega.Should().Be(EstadoEntregaMensaje.Enviado);
+    }
+
+    /// <summary>Como el acuse de un buzón: no lo ha escrito nadie, así que el contacto sigue esperando respuesta.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_respuesta_automatica_se_guarda_como_automatica_y_el_plazo_de_la_conversacion_sigue_corriendo(bool fallaElPrimerRegistro)
+    {
+        var conexion = CrearLinea(ModoAsignacionLinea.PoolInbound, pool: [Guid.NewGuid()], mensajeAutoTriage: "¿Empresa?");
+        var entrante = MensajeTexto("wamid.1") with { FechaUtc = DateTime.UtcNow.AddMinutes(-5) };
+        ConfigurarNotificacion([entrante]);
+
+        await CrearServicio(fallaElPrimerRegistro ? new UnitOfWorkFallaAlSegundoGuardadoFalso(_conversaciones) : null)
+            .ProcesarAsync(new EventoWebhook(conexion.Id, "{}"), CancellationToken.None);
+
+        var mensajes = _conversaciones.Conversaciones.Should().ContainSingle().Subject.Mensajes;
+        mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).EsAutomatico.Should().BeTrue();
+        mensajes.Single(m => m.Direccion == DireccionMensaje.Entrante).EsAutomatico.Should().BeFalse();
+        PlazosConversacionService.PrimerEntranteSinRespuesta(mensajes).Should().Be(entrante.FechaUtc);
     }
 
     [Fact]

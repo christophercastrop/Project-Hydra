@@ -30,6 +30,16 @@ public static class ResponsableBuzonElegibleDePrueba
             new TenantActualFijo(tenantActual));
     }
 
+    /// <summary>Con varias cuentas distintas a la vez, para quien elige entre ellas.</summary>
+    public static ResponsableBuzonElegible ConCuentas(
+        IDirectorioDestinosCartera cuentas, IOperacionesQueryContext? operaciones = null, Guid? tenantActual = null,
+        IEmpresasQueryContext? empresas = null)
+    {
+        operaciones ??= new OperacionesEnMemoria([], []);
+        return new(cuentas, new EquipoFalso([]), operaciones, DelegacionesEnMemoria.VigentesDe(operaciones),
+            empresas ?? new EmpresasQueryContextFalso(), new TenantActualFijo(tenantActual));
+    }
+
     public static Empresa ClienteEmpresarial() => Empresa.CrearComoCliente("Montajes Springfield", "B12345674", false, null, null);
 
     /// <summary>Una Empresa del Tenant que no es Cliente empresarial: <c>EsCritico</c> queda sin informar.</summary>
@@ -76,6 +86,16 @@ public static class ResponsableBuzonElegibleDePrueba
             Task.FromResult<IReadOnlyList<MiembroDeEquipo>>(
                 equipo.Select(id => new MiembroDeEquipo(id, "gestor@ejemplo.test", "Gestor", true, false)).ToList());
     }
+}
+
+/// <summary>Las cuentas del Tenant: todas activas y con el rol Administrador salvo las que la prueba declare distintas.</summary>
+public sealed class CuentasActivasSalvo : IDirectorioDestinosCartera
+{
+    /// <summary><c>null</c>: la cuenta no es alcanzable desde el Tenant activo.</summary>
+    public Dictionary<Guid, DestinoCartera?> Distintas { get; } = [];
+
+    public Task<DestinoCartera?> ObtenerAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Distintas.TryGetValue(usuarioId, out var cuenta) ? cuenta : new DestinoCartera(true, "Administrador", null, false));
 }
 
 /// <summary>
