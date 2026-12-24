@@ -487,6 +487,8 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
     // Traza y contador compartidos por el cotejo y el vínculo por CIF (B-07). El runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound> ConsultasCifInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound>();
+    // Qué Tenant TCE dio de alta a un Trabajador del Tenant TEC. El runtime solo tiene SELECT.
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce> AltasTrabajadorPorTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce>();
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso> CredencialesAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso>();
     // Control de acceso físico (AF-06): bitácora de solo inserción. Escriben en ella los comandos de entrada y salida de AF-06b.

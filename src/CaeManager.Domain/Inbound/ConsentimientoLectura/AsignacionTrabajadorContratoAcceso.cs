@@ -11,7 +11,8 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 
 /// <summary>
 /// Asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE y a su Centro (CA-22, condición C4;
-/// B-09a2). La decide el Tenant TEC, su Tenant propietario; la RLS la oculta al Tenant TCE, que solo la lee por la función
+/// B-09a2). Es del Tenant TEC, su Tenant propietario. La crea él, o el Tenant TCE desde su lista de Trabajadores
+/// (<see cref="AsignadaPorTenantTce"/>), que la confirma en el mismo acto; retirarla es solo del Tenant TEC. La RLS la oculta al Tenant TCE, que solo la lee por la función
 /// <c>app_inbound_tce_asignaciones_del_contrato_v2</c> (con testigo de una reserva confirmada y el gate C1 a C3,
 /// nombre y apellidos del Trabajador en los tres estados y el DNI solo si está Confirmada, D7). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
@@ -50,8 +51,18 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
     /// <summary>El Trabajador asignado, de este Tenant.</summary>
     public Guid TrabajadorId { get; private set; }
 
-    /// <summary>Quien asignó: el actor real, Guid suelto hacia <c>ApplicationUser</c>.</summary>
+    /// <summary>
+    /// Quien asignó: el actor real, Guid suelto hacia <c>ApplicationUser</c>. <see cref="Guid.Empty"/> si asignó el Tenant TCE
+    /// (<see cref="AsignadaPorTenantTce"/>): ninguna persona del Tenant TCE se identifica ante el Tenant TEC (P-4).
+    /// </summary>
     public Guid AsignadaPorUsuarioId { get; private set; }
+
+    /// <summary>
+    /// Si asignó el Tenant TCE y no el Tenant TEC (Chris, 2026-12-24, R1). Solo lo escriben las funciones
+    /// <c>app_inbound_tce_alta_trabajador</c> y <c>app_inbound_tce_corregir_trabajador</c>; <see cref="Asignar"/>, la vía del
+    /// Tenant TEC, nunca la marca, y una política de la base impide al runtime insertarla a true.
+    /// </summary>
+    public bool AsignadaPorTenantTce { get; private set; }
 
     public DateTime AsignadaEnUtc { get; private set; }
 
