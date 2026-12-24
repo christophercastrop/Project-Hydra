@@ -101,7 +101,7 @@
 #    en el HEAD vigente de la PR es un run cancelado que no se relanza solo
 #    (p. ej. por `concurrency` al llegar un push nuevo) — se trata como ROJO,
 #    nunca como "sigue corriendo". Y el run de "Desplegar" se busca por
-#    `headSha` exacto del commit de fusión, nunca por "el último run del
+#    el commit de fusión exacto de su título, nunca por "el último run del
 #    workflow": un `head_sha` que ya no es la punta de `main` genera un run
 #    real, con checks reales, que el propio `deploy.yml` descarta por
 #    obsoleto — ver la constante MENSAJE_RUN_OBSOLETO abajo, tomada literal de
@@ -267,11 +267,15 @@ ultima_expulsion_cola_tsv() {
     2>/dev/null
 }
 
+# Por el título («Desplegar <sha>», run-name de deploy.yml) y no por headSha:
+# en un run de `workflow_run` headSha es la punta de main al dispararse, y con
+# dos fusiones seguidas el despliegue de la primera daría por desplegada la
+# segunda.
 run_desplegar_para_sha_tsv() {
   local sha="$1"
   gh run list --repo "$REPO" --workflow=deploy.yml \
-    --json databaseId,headSha,status,conclusion,createdAt -L 30 \
-    --jq "[.[] | select(.headSha==\"$sha\")] | sort_by(.createdAt) | reverse
+    --json databaseId,displayTitle,status,conclusion,createdAt -L 30 \
+    --jq "[.[] | select(.displayTitle==\"Desplegar $sha\")] | sort_by(.createdAt) | reverse
           | .[0] | if . == null then \"NINGUNO\"
             else [(.databaseId|tostring), .status, (.conclusion // \"\"), .createdAt] | @tsv
             end" \
@@ -669,7 +673,7 @@ fase_despliegue() {
             salir_indeterminado run_log_failed "fase=despliegue run=$run_id sha=$SHA_FUSION: 'Desplegar a staging' concluyó failure y no se pudo leer su log para saber si es OBSOLETO o ROJO"
           fi
         elif [[ "$obsoleto" -eq 0 ]]; then
-          salir_obsoleto "run=$run_id sha=$SHA_FUSION ya no era la punta de main al desplegar"
+          salir_obsoleto "run=$run_id sha=$SHA_FUSION: el run se descartó porque ya había un commit más nuevo en main o desplegado"
         elif [[ "$job_staging_conclusion" == "success" ]]; then
           salir_verde "PR #$PR desplegada a staging (run=$run_id, $detalle_jobs)"
         else
