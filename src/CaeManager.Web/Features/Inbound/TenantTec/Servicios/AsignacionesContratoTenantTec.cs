@@ -52,12 +52,18 @@ public sealed record DetalleContratoTec(
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada && !a.Rechazada);
 }
 
-/// <summary>Cómo acabó «Asignar Trabajadores»: todo o nada (tablero 2.4), o sin permiso para asignar.</summary>
+/// <summary>Cómo acabó «Asignar Trabajadores»: todo o nada (tablero 2.4), sin permiso para asignar o sin plazas.</summary>
 public enum ResultadoAsignacionTec
 {
     Hecho,
     Error,
     SinPermiso,
+
+    /// <summary>No caben en el límite de la Empresa contratista: no se asignó a nadie.</summary>
+    LimiteDeLaEmpresa,
+
+    /// <summary>No caben en el límite de una subcontratista: no se asignó a nadie.</summary>
+    LimiteDeLaSubcontratista,
 }
 
 /// <summary>
@@ -190,7 +196,11 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
         var resultado = await mediator.Send(new AsignarTrabajadoresContratoAccesoCommand(contratoAccesoId, centroId, trabajadorIds), ct);
         if (resultado.EsExitoso)
             return ResultadoAsignacionTec.Hecho;
-        return CodigosSinPermiso.Contains(resultado.Error.Codigo) ? ResultadoAsignacionTec.SinPermiso : ResultadoAsignacionTec.Error;
+        var codigo = resultado.Error.Codigo;
+        return CodigosSinPermiso.Contains(codigo) ? ResultadoAsignacionTec.SinPermiso
+            : codigo == DecisionesTenantTecErrores.LimiteAlcanzado(deSubcontratista: false).Codigo ? ResultadoAsignacionTec.LimiteDeLaEmpresa
+            : codigo == DecisionesTenantTecErrores.LimiteAlcanzado(deSubcontratista: true).Codigo ? ResultadoAsignacionTec.LimiteDeLaSubcontratista
+            : ResultadoAsignacionTec.Error;
     }
 
     public async Task<bool> PuedeRetirarAsync(CancellationToken ct = default) =>

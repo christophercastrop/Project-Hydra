@@ -12,6 +12,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoA
 public record CrearContratosAccesoCommand(CrearContratoAccesoCommand Primero, IReadOnlyList<Guid> CentrosAdicionales)
     : ICommand<int>, IComandoInbound
 {
+    /// <summary>Lo elegido para un Centro concreto; el que no figura usa lo del primero.</summary>
+    public IReadOnlyDictionary<Guid, EleccionDelCentro> PorCentro { get; init; } = new Dictionary<Guid, EleccionDelCentro>();
+
     // Cada Centro exige las lecturas y el guardado del alta individual. Acotamos el tiempo con bloqueos hasta el COMMIT.
     public const int MaximoCentros = 25;
 
@@ -23,8 +26,21 @@ public record CrearContratosAccesoCommand(CrearContratoAccesoCommand Primero, IR
 
     public IReadOnlyList<Guid> CentroIds => [Primero.CentroId, .. CentrosAdicionales];
 
+    /// <summary>El alta individual de un Centro, con lo elegido para él.</summary>
+    internal CrearContratoAccesoCommand ParaElCentro(Guid centroId) => PorCentro.TryGetValue(centroId, out var eleccion)
+        ? Primero with
+        {
+            CentroId = centroId,
+            Requisitos = eleccion.Requisitos,
+            AsignarAContratoGeneralId = eleccion.AsignarAContratoGeneralId,
+            // Un Centro tiene un solo contrato general: donde ya lo hay, el nuevo es propio de la Empresa contratista.
+            ComoContratoGeneral = Primero.ComoContratoGeneral && eleccion is { AsignarAContratoGeneralId: null, YaTieneContratoGeneral: false }
+        }
+        : Primero with { CentroId = centroId };
+
     internal bool SeleccionValida() =>
         Primero is { CentroId: var id } && id != Guid.Empty && CentrosAdicionales is { Count: > 0 and < MaximoCentros }
+        && PorCentro is not null && PorCentro.All(c => c.Value is not null && CentroIds.Contains(c.Key))
         && !CentrosAdicionales.Contains(Guid.Empty) && CentroIds.Distinct().Count() == CentrosAdicionales.Count + 1;
 
     // Solo se devuelve la posición de la entrada, nunca datos obtenidos del Centro ni si existe.
@@ -39,6 +55,15 @@ public record CrearContratosAccesoCommand(CrearContratoAccesoCommand Primero, IR
     }
 }
 
+/// <summary>Lo que cambia de un Centro a otro en un alta en varios: el contrato general al que se asigna y sus requisitos.</summary>
+public sealed record EleccionDelCentro(Guid? AsignarAContratoGeneralId = null)
+{
+    /// <summary>El contrato de este Centro no se crea como general aunque se haya pedido para los demás.</summary>
+    public bool YaTieneContratoGeneral { get; init; }
+
+    public RequisitosDelAlta Requisitos { get; init; } = new();
+}
+
 public sealed class CrearContratosAccesoCommandValidator : AbstractValidator<CrearContratosAccesoCommand>
 {
     public CrearContratosAccesoCommandValidator()
@@ -46,6 +71,7 @@ public sealed class CrearContratosAccesoCommandValidator : AbstractValidator<Cre
         RuleFor(c => c.CentrosAdicionales).Must((c, _) => c.SeleccionValida())
             .WithMessage(_ => CrearContratosAccesoCommand.SeleccionInvalida.Mensaje);
         // Los demás campos son comunes. Conservamos los nombres que el formulario usa para señalar cada error.
+        RuleForEach(c => c.PorCentro).ChildRules(c => c.RuleFor(x => x.Value.Requisitos).NotNull().SetValidator(new RequisitosDelAltaValidator()));
         RuleFor(c => c.Primero).SetValidator(new CrearContratoAccesoCommandValidator()).OverridePropertyName(string.Empty);
     }
 }
@@ -69,7 +95,7 @@ public sealed class CrearContratosAccesoCommandHandler(
         {
             foreach (var (id, indice) in centros)
             {
-                var creado = await alta.CrearAsync(request.Primero with { CentroId = id }, indice, ct);
+                var creado = await alta.CrearAsync(request.ParaElCentro(id), indice, ct);
                 if (creado.EsFallido)
                     return Result.Fallo(creado.Error);
             }

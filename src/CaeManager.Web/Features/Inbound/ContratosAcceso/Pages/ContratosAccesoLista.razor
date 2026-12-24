@@ -7,6 +7,8 @@
 @using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
+@using CaeManager.Web.Features.Inbound.Validacion.Components
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
 @implements IDisposable
@@ -18,19 +20,17 @@
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["TituloPagina"]} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design">
-    @* Sin exportación a Excel: no hay endpoint de descarga de contratos de acceso (shortcut: cablear cuando exista). *@
-    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todas.Count : null)">
+    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todos.Count : null)"
+                     RutaExportar="@ContratosAccesoEndpoints.RutaExcel" CriteriosExportar="CriteriosExportar" Menu="@(_puedeEscribir ? MenuDeLaPantalla : null)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
+            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAltaAsync"><Icono Nombre="mas" Tamano="TamanoIcono.Pequeno" /> @Textos["BotonDarDeAltaContrato"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
-    <p class="inbound-secundario" data-pieza="subtitulo-contratos">@Textos["Subtitulo"]</p>
-    <SoloConEscritura><InformeCumplimientoContrato /></SoloConEscritura>
-
+    <SoloConEscritura><InformeCumplimientoContrato Visible="_informeVisible" VisibleChanged="v => _informeVisible = v" /></SoloConEscritura>
     @if (_indiceDisponible || !_errorCarga)
     {
         @* Mismo marcado y clases que BarraFiltros en modo pastillas (list-page.css), sin «Filtros guardados»: la maqueta de
-           Contratos de acceso no los trae y guardarlos necesita backend (shortcut: cablear con las vistas recordadas). *@
+           Contratos de acceso no los trae. *@
         <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
             <div class="barra-filtros-pastillas-fila">
                 <div class="barra-filtros-buscador-pantalla">
@@ -38,20 +38,16 @@
                     @* La tecla F enfoca este campo por data-filtro-pantalla (atajos-lista.js); la letra no se declara aquí porque ya la
                        declara la pieza compartida del listado (CatalogoAtajosSincronizadoConJsTests). *@
                     <CampoTexto Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_busqueda" ValorChanged="BuscarAsync"
-                                aria-label="@Textos["BuscadorPlaceholder"]" data-filtro-pantalla="" />
+                                aria-label="@Textos["BuscadorAria"]" data-filtro-pantalla="" />
                 </div>
-                <PastillaFiltro Etiqueta="@Textos["FiltroCentro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
-                                ValorChanged="CambiarCentro" Opciones="_opcionesCentro" />
-                <PastillaFiltro Etiqueta="@Textos["FiltroTipo"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_tipo"
-                                ValorChanged="CambiarTipo" Opciones="_opcionesTipo" />
-                @* «Con solicitudes» y «Con requerimientos pendientes» de la maqueta no están: dependen de B-17 y B-11 (shortcut: sin
-                   backend, cablear cuando entren). Un filtro sin datos devolvería siempre la lista vacía. *@
-                <PastillaFiltro Etiqueta="@Textos["FiltroPendiente"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_pendiente"
-                                ValorChanged="CambiarPendiente" Opciones="_opcionesPendiente" />
-                <DesplegableAgrupar Opciones="_opcionesAgrupar" Valor="@_agruparPor" ValorChanged="CambiarAgrupacion" />
-            </div>
+                <PastillaFiltroBuscable Etiqueta="@Textos["FiltroEmpresa"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_empresa"
+                                        ValorChanged="CambiarEmpresa" Opciones="_opcionesEmpresa" />
+                <PastillaFiltroBuscable Etiqueta="@Textos["FiltroCentro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
+                                        ValorChanged="CambiarCentro" Opciones="_opcionesCentro" />
+                <PastillaFiltroBuscable Etiqueta="@Textos["FiltroTipo"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_tipo"
+                                        ValorChanged="CambiarTipo" Opciones="_opcionesTipo" />            </div>
 
-            <FranjaEstado Opciones="_opcionesEstado" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos"
+            <FranjaEstado Opciones="OpcionesEstadoConFilas" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos" TotalTodos="_totalSinEstado" CifraDetras="true"
                           EtiquetaAccesible="@Textos["FranjaEstadoEtiqueta"]" />
 
             @if (HayFiltrosActivos)
@@ -62,6 +58,10 @@
                     {
                         <ChipFiltro Etiqueta="@Textos["ChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["QuitarBusqueda"]" OnQuitar="() => BuscarAsync(string.Empty)" />
                     }
+                    @if (_empresa.Length > 0)
+                    {
+                        <ChipFiltro Etiqueta="@Textos["ChipEmpresa", _opcionesEmpresa.FirstOrDefault(o => o.Valor == _empresa)?.Texto ?? _empresa]" EtiquetaAccesible="@Textos["QuitarEmpresa"]" OnQuitar="() => CambiarEmpresa(string.Empty)" />
+                    }
                     @if (_centro.Length > 0)
                     {
                         <ChipFiltro Etiqueta="@Textos["ChipCentro", _opcionesCentro.FirstOrDefault(o => o.Valor == _centro)?.Texto ?? _centro]" EtiquetaAccesible="@Textos["QuitarCentro"]" OnQuitar="() => CambiarCentro(string.Empty)" />
@@ -69,10 +69,6 @@
                     @if (_tipo.Length > 0)
                     {
                         <ChipFiltro Etiqueta="@Textos["ChipTipo", _opcionesTipo.FirstOrDefault(o => o.Valor == _tipo)?.Texto ?? _tipo]" EtiquetaAccesible="@Textos["QuitarTipo"]" OnQuitar="() => CambiarTipo(string.Empty)" />
-                    }
-                    @if (_pendiente.Length > 0)
-                    {
-                        <ChipFiltro Etiqueta="@Textos["ChipPendiente", Textos["PendienteVence"]]" EtiquetaAccesible="@Textos["QuitarPendiente"]" OnQuitar="() => CambiarPendiente(string.Empty)" />
                     }
                     <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltrosAsync">@Comunes["LimpiarTodo"]</button>
                 </div>
@@ -94,139 +90,98 @@
     {
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos" aria-label="@Textos["TituloPagina"]" aria-busy="@(_actualizacion is not null ? "true" : "false")">
+                <div class="cac-marco">
+                <table class="tabla-datos cac-tabla" aria-label="@Textos["TituloPagina"]" aria-busy="@(_actualizacion is not null ? "true" : "false")">
                     <thead><tr>
-                        <th scope="col">@Textos["ColEmpresa"]</th>
-                        <th scope="col">@Textos["ColCentro"]</th>
-                        <th scope="col">@Textos["ColVigencia"]</th>
-                        <th scope="col">@Textos["KpiTrabajadores"]</th>
-                        <th scope="col">@Textos["ColPendiente"]</th>
+                        <th scope="col" class="cac-col-contrato">@Textos["ColContrato"]</th>
+                        <th scope="col" class="cac-col-empresas">@Textos["ColEmpresas"]</th>
+                        <th scope="col" class="cac-col-vigencia">@Textos["ColVigencia"]</th>
+                        <th scope="col" class="cac-col-limite">@Textos["ColLimite"]</th>
                         <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
-                        <th scope="col"></th>
+                        <th scope="col" class="cac-col-ficha"><span class="visually-hidden">@Textos["ColFicha"]</span></th>
                     </tr></thead>
                     <tbody>
-                    @foreach (var filaDeGrupo in FilasConGrupo())
+                    @foreach (var grupo in Pagina)
                     {
-                        var fila = filaDeGrupo.Fila;
-                        var contrato = fila.Contrato;
-                        @if (filaDeGrupo.Cabecera is { } grupo)
-                        {
-                            <tr class="fila-grupo-tabla" data-grupo="@grupo.Nombre"><th colspan="7" scope="rowgroup">
-                                <CabeceraGrupoLista Nombre="@grupo.Nombre" Total="grupo.Total" Resumen="ResumenDeGrupo(grupo.Clave)"
-                                                    Abierto="filaDeGrupo.Abierto" OnAlternar="() => _gruposAbiertos.Alternar(grupo.Clave)" />
-                            </th></tr>
-                        }
-                        @if (filaDeGrupo.Oculta)
-                        {
-                            continue;
-                        }
-                        @* Pulsar la fila abre la Vista rápida; el nombre sigue llevando a la ficha completa. *@
-                        <tr @key="contrato.Id" data-contrato="@contrato.Id" class="@ClaseFila(contrato.Id)" @onclick="() => AbrirVistaRapidaAsync(fila)">
+                        var contrato = grupo.Contrato;
+                        var nombre = ListadoContratosAcceso.Nombre(grupo, Textos);
+                        var limites = ListadoContratosAcceso.Limites(grupo, Textos);
+                        var motivo = ListadoContratosAcceso.Motivo(grupo, Textos);
+                        <tr @key="contrato.Id" data-contrato="@contrato.Id" class="@ClaseFila(grupo, motivo)" @onclick="() => AbrirVistaRapidaAsync(grupo)">
                             <td>
-                                <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")" @onclick:stopPropagation="true">@(fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)</a>
-                                @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif))
+                                <button type="button" class="enlace-nombre-fila nombre-fila-entidad cac-trunc" title="@nombre"
+                                        @onclick="() => AbrirVistaRapidaAsync(grupo)" @onclick:stopPropagation="true">@nombre</button>
+                                <div class="inbound-secundario cac-trunc" title="@ListadoContratosAcceso.Donde(grupo, Textos)">@ListadoContratosAcceso.Donde(grupo, Textos)</div>
+                            </td>
+                            <td>
+                                @if (grupo.Empresas is [var unica])
                                 {
-                                    <div class="inbound-secundario">@fila.EmpresaCif</div>
+                                    <div class="cac-trunc" title="@ListadoContratosAcceso.EmpresaDe(unica, Textos)">@ListadoContratosAcceso.EmpresaDe(unica, Textos)</div>
+                                    @if (!string.IsNullOrWhiteSpace(unica.EmpresaCif))
+                                    {
+                                        <div class="inbound-secundario">
+                                            <BotonCopiar Valor="@unica.EmpresaCif" Texto="@unica.EmpresaCif" Etiqueta="@Textos["VincEtiquetaCif"]" EnLinea="true"
+                                                         NombreAccesible="@Textos["CopiarCifAria", unica.EmpresaCif]" Titulo="@Textos["PulsaParaCopiar"]" />
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    var nombres = ListadoContratosAcceso.NombresDe(grupo.Empresas, Textos);
+                                    <div>@Textos["VariasEmpresas", grupo.Empresas.Count]</div>
+                                    <div class="inbound-secundario cac-trunc" title="@nombres">@nombres</div>
                                 }
                             </td>
-                            <td>@(fila.CentroNombre ?? Textos["CentroNoDisponible"].Value)</td>
                             <td>
                                 <div>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</div>
                                 <div class="inbound-secundario">@VigenciaDe(contrato)</div>
                             </td>
-                            <td>
-                                @if (_actividad.TryGetValue(contrato.Id, out var actividad))
+                            <td data-rotulo="@Textos["ColLimite"]">
+                                @foreach (var (limite, i) in limites.Select((l, i) => (l, i)))
                                 {
-                                    <div>@Textos["TrabajadoresDeCupo", actividad.TrabajadoresAsignados, ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, Textos)]</div>
-                                }
-                                else
-                                {
-                                    <div title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</div>
-                                    <div class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, Textos)</div>
-                                }
-                            </td>
-                            <td>
-                                @if (_actividad.TryGetValue(contrato.Id, out var pendiente)
-                                    && pendiente.SolicitudesPendientes is int solicitudes && pendiente.RequerimientosPendientes is int requerimientos)
-                                {
-                                    @if (solicitudes == 0 && requerimientos == 0)
-                                    {
-                                        <span>@Textos["PendienteAlDia"]</span>
-                                    }
-                                    else
-                                    {
-                                        @if (solicitudes > 0)
-                                        {
-                                            <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">@Textos["PendienteSolicitudes", solicitudes]</Badge>
-                                        }
-                                        @if (requerimientos > 0)
-                                        {
-                                            <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["PendienteRequerimientos", requerimientos]</Badge>
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
+                                    <div class="@(i == 0 ? null : "inbound-secundario")">@limite</div>
                                 }
                             </td>
                             <td class="col-estado">
-                                <EstadoFila Tono="TonoDelEstado(contrato)" Texto="@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value"
-                                            Correcto="EsCorrecto(contrato)" Motivo="@MotivoDelEstado(contrato)" />
+                                <EstadoFila Tono="ListadoContratosAcceso.Tono(grupo)" Texto="@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value"
+                                            Correcto="ListadoContratosAcceso.EsCorrecto(grupo)" Motivo="@motivo" Titulo="@motivo" />
                             </td>
-                            <td @onclick:stopPropagation="true">
-                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirVistaRapidaAsync(fila)" aria-label="@Textos["VistaRapidaAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["VistaRapida"]</Boton>
-                                <SoloConEscritura>
-                                    @if (PuedeEditar(contrato))
-                                    {
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/contratos/{contrato.Id}?editar=true")" aria-label="@Textos["AccionEditarAria", fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value]">@Textos["AccionEditar"]</Boton>
-                                    }
-                                    @if (PuedeRenovar(contrato))
-                                    {
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirRenovar(fila)">@Textos["AccionRenovar"]</Boton>
-                                    }
-                                    @if (contrato.Estado == EstadoContratoAcceso.Finalizado)
-                                    {
-                                        @* Dar de alta de nuevo desde un Finalizado: el alta precarga Empresa contratista y Centro (la copia completa de las
-                                           condiciones es B-06). *@
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirAltaAsync(fila)">@Textos["BotonDarDeAlta"]</Boton>
-                                    }
-                                </SoloConEscritura>
-                            </td>
+                            <td class="cac-col-ficha"><Boton360 Nombre="@nombre" Href="@($"/inbound/contratos/{contrato.Id}")" /></td>
                         </tr>
                     }
                     </tbody>
                 </table>
+                </div>
             </Contenido>
             <Pie>
-                @* Agrupada, el pie sigue diciendo el total filtrado y pide todas las filas en una página. Con más de
-                   AgrupacionDeLista.TamanoPaginaAgrupada (5000) vuelve a paginar y un grupo puede quedar partido, como en Trabajadores. *@
-                <PaginadorSimple PresentacionMaqueta="false" PaginaActual="_numeroPagina" TotalPaginas="TotalPaginas" TotalElementos="_visibles.Count"
+                <PaginadorSimple PresentacionMaqueta="true" PaginaActual="_numeroPagina" TotalPaginas="TotalPaginas" TotalElementos="_visibles.Count"
                                  Etiqueta="@Textos["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPagina"
-                                 TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoPagina" ElementosEnPagina="Pagina.Count" />
+                                 TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoPagina" ElementosEnPagina="Pagina.Count">
+                    <Centro><LeyendaAtajosLista Omitir="@(["x", "e"])" /></Centro>
+                </PaginadorSimple>
             </Pie>
         </TarjetaListado>
     }
     else if (HayFiltrosActivos)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioFiltrosTitulo"]" Descripcion="@Textos["VacioFiltrosDescripcion"]">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltrosAsync">@Textos["BotonQuitarFiltros"]</Boton></Accion>
+        <EstadoVacio NombreIcono="buscar" Titulo="@Textos["VacioFiltrosTitulo"]" Descripcion="@Textos["VacioFiltrosDescripcion"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltrosAsync">@Comunes["RestablecerVista"]</Boton></Accion>
         </EstadoVacio>
     }
     else
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
             <Accion>
-                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => AbrirAltaAsync(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
+                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAltaAsync">@Textos["BotonDarDeAltaContrato"]</Boton></SoloConEscritura>
             </Accion>
         </EstadoVacio>
     }
 </div>
 
-<DialogoRenovarContrato Visible="_renovando is not null" VisibleChanged="CerrarRenovar" ContratoId="@(_renovando?.Contrato.Id ?? Guid.Empty)"
-                        Version="@(_renovando?.Contrato.Version ?? Guid.Empty)" FinActual="@_renovando?.Contrato.FechaFin"
-                        Empresa="@_renovando?.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
-
-<AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Origen="_origenAlta"
+<AltaContratoAccesoDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta"
                           OnCreado="AltaCreadaAsync" OnCreados="AltaAgrupadaCreadaAsync" OnConfirmacionIncierta="CargarAsync" />
 </LimiteDeErrores>
+
+@code {
+    private RenderFragment MenuDeLaPantalla => @<ItemMenuAccion OnClick="() => _informeVisible = !_informeVisible">@Textos[_informeVisible ? "InformeOcultar" : "InformeVer"]</ItemMenuAccion>;
+}

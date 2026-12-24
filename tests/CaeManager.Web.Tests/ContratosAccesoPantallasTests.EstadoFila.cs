@@ -40,31 +40,11 @@ public partial class ContratosAccesoPantallasTests
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         cut.FindAll("thead th").Select(t => t.TextContent.Trim()).Should().Equal(
-            "Empresa contratista", "Centro", "Vigencia", "Trabajadores confirmados", "Pendiente", "Estado", "");
+            "Contrato", "Empresas contratistas", "Vigencia", "Límite de Trabajadores", "Estado", "Ficha 360");
         var rotulos = cut.FindAll("tbody tr").Select(f => f.QuerySelector("td.col-estado")!.TextContent).ToList();
         rotulos.Should().HaveCount(6);
         foreach (var rotulo in new[] { "Pendiente de confirmar", "Activo", "Suspendido", "Finalizado", "Cancelado", "Rechazado" })
             rotulos.Should().ContainSingle(t => t.Contains(rotulo), "cada estado sale con su rótulo en la columna Estado");
-    }
-
-    [Theory]
-    [InlineData(EstadoContratoAcceso.Activo, true, true, false)]
-    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, true, false, false)]
-    [InlineData(EstadoContratoAcceso.Suspendido, false, true, false)]
-    [InlineData(EstadoContratoAcceso.Finalizado, false, false, true)]
-    [InlineData(EstadoContratoAcceso.Cancelado, false, false, false)]
-    [InlineData(EstadoContratoAcceso.Rechazado, false, false, false)]
-    public void Cada_estado_ofrece_sus_acciones_de_fila(EstadoContratoAcceso estado, bool editar, bool renovar, bool darDeAlta)
-    {
-        Preparar(ContratoNuevo(estado));
-
-        var cut = Cargada(Render<ContratosAccesoLista>());
-
-        var acciones = cut.Find("tbody tr").QuerySelectorAll("td").Last().TextContent;
-        acciones.Should().Contain("Vista rápida");
-        acciones.Contains("Editar").Should().Be(editar);
-        acciones.Contains("Renovar").Should().Be(renovar);
-        acciones.Contains("Dar de alta").Should().Be(darDeAlta);
     }
 
     // ------------------------------------------------------------ Estado de la fila (EstadoFila)
@@ -147,6 +127,35 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, "Activo")]
+    [InlineData(EstadoContratoAcceso.Suspendido, "Suspendido")]
+    public void Un_contrato_propio_abierto_y_sin_vincular_lo_avisa_en_su_fila(EstadoContratoAcceso estado, string rotulo)
+    {
+        Preparar(ContratoNuevo(estado, vinculado: false));
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        var fila = EstadoDe(cut, rotulo);
+        fila.Correcto.Should().BeFalse("sin vincular, la Empresa contratista no ve el contrato");
+        fila.Tono.Should().Be(TonoBadge.Advertencia);
+        fila.Motivo.Should().Be("Sin vincular");
+        cut.Find("td.col-estado .estado-fila-motivo").TextContent.Should().Be("Sin vincular");
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Finalizado, "Finalizado")]
+    [InlineData(EstadoContratoAcceso.Cancelado, "Cancelado")]
+    [InlineData(EstadoContratoAcceso.Rechazado, "Rechazado")]
+    public void Un_contrato_cerrado_que_nunca_se_vinculo_no_pide_vincularlo(EstadoContratoAcceso estado, string rotulo)
+    {
+        Preparar(ContratoNuevo(estado, vinculado: false) with { EstaAbierto = false });
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        EstadoDe(cut, rotulo).Motivo.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(EstadoContratoAcceso.Activo, TonoBadge.Advertencia)]
     [InlineData(EstadoContratoAcceso.Suspendido, TonoBadge.Advertencia)]
     public void Un_contrato_vivo_cuyo_fin_ya_paso_sin_cerrarse_no_se_pinta_como_correcto(EstadoContratoAcceso estado, TonoBadge tono)
@@ -184,6 +193,6 @@ public partial class ContratosAccesoPantallasTests
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         EstadoDe(cut, "Pendiente de confirmar").Motivo.Should().Be("Espera a la Empresa contratista");
-        cut.Find("tbody tr").QuerySelectorAll("td").Last().TextContent.Should().NotContain("Editar").And.NotContain("Renovar");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Dar de alta contrato");
     }
 }

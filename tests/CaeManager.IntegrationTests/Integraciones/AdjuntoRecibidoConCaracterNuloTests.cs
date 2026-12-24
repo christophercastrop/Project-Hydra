@@ -126,7 +126,7 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
                 new ConexionIntegracionRepository(contexto), new LineaWhatsAppRepository(contexto), new ConversacionRepository(contexto),
                 new ContactoWhatsAppRepository(contexto), Proveedor.De<IEmpresaRepository>(), meta, new AlmacenQueSoloGuarda(), contexto,
                 DeteccionInactiva<IAlertaCriticaService>(), NullLogger<IngestaWebhookWhatsAppService>.Instance,
-                DeteccionInactiva<IIntencionConversacionService>());
+                DeteccionInactiva<IIntencionConversacionService>(), contexto, new EventoWebhookRepository(contexto));
             var evento = await contexto.EventosWebhook.SingleAsync(e => e.Id == eventoId);
 
             await servicio.ProcesarAsync(evento, CancellationToken.None);
