@@ -47,6 +47,9 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
         // La bitácora se lee por Centro y rango de horas (AF-08, AF-10).
         builder.HasIndex(r => new { r.TenantId, r.CentroId, r.OcurridoEnUtc })
             .HasDatabaseName("IX_RegistrosAcceso_TenantId_CentroId_OcurridoEnUtc");
+        // La bitácora empareja cada entrada con el movimiento siguiente del mismo Trabajador en el mismo Centro (REN-07).
+        builder.HasIndex(r => new { r.TenantId, r.CentroId, r.TenantOrigenId, r.TrabajadorOrigenId, r.OcurridoEnUtc })
+            .HasDatabaseName("IX_RegistrosAcceso_CronologiaPorTrabajador");
         // La barrera real contra un evento repetido (reintento de la portería o lote sin conexión reenviado): el comando de
         // AF-06b captura el 23505 y devuelve la fila ya escrita.
         builder.HasIndex(r => new { r.TenantId, r.ClaveIdempotencia }).IsUnique()
