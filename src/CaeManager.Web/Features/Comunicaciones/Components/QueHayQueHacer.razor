@@ -33,9 +33,8 @@
         else if (_tareas is { } tareas)
         {
             <ul class="que-hay-que-hacer-lista">
-                @for (var i = 0; i < (_verTodas ? tareas.Count : Math.Min(tareas.Count, TareasVisibles)); i++)
+                @foreach (var (i, tarea) in (_verTodas ? tareas : tareas.Take(TareasVisibles)).Index())
                 {
-                    var tarea = tareas[i];
                     var idTarea = $"{IdTitulo}-{i}";
                     <li class="que-hay-que-hacer-tarea" data-tarea="@tarea.Tipo">
                         <strong class="que-hay-que-hacer-accion" id="@idTarea">@Accion(tarea)</strong>

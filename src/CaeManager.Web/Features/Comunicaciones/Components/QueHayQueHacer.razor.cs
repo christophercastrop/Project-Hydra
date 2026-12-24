@@ -162,8 +162,8 @@ public partial class QueHayQueHacer : ComponentBase, IDisposable
     private string? FechaRotulada(TareaPorHacerDto tarea) => (tarea.Tipo, tarea.Fecha) switch
     {
         (TipoTareaPorHacer.RevisarVisitaPropuesta or TipoTareaPorHacer.AveriguarDatosDeVisitaPropuesta, { } entrada)
-            => Textos["EntradaPropuesta", Dia(entrada)],
-        (TipoTareaPorHacer.RenovarDocumento, { } vencimiento) => Textos["VencimientoEnElCentro", Dia(vencimiento)],
+            => Textos["EntradaPropuesta", Dia(entrada)].Value,
+        (TipoTareaPorHacer.RenovarDocumento, { } vencimiento) => Textos["VencimientoEnElCentro", Dia(vencimiento)].Value,
         _ => null
     };
 

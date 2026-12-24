@@ -66,7 +66,7 @@
                                 <p class="como-se-entra-ayuda" data-direccion-oculta="">@Textos["ComoSeEntraDireccionOculta"]</p>
                             }
                         }
-                        <a href="@($"/centros/{CentroId}?pestana=ficha")">@(datos.Canales.Count > 1 ? Textos["ComoSeEntraVerCanalesVarios", datos.Canales.Count] : Textos["ComoSeEntraVerCanales"])</a>
+                        <a href="@($"/centros/{CentroId}?pestana=ficha")">@VerCanales(datos.Canales.Count)</a>
                     }
                 </section>
 
@@ -82,7 +82,7 @@
                             <span>@Fecha(visita.FechaInicio) – @Fecha(visita.FechaFin)</span>
                             <Boton360 Nombre="@Textos["ComoSeEntraVisitaNombre", Fecha(visita.FechaInicio), Fecha(visita.FechaFin)].Value" Href="@($"/visitas/{visita.VisitaId}")" />
                         </p>
-                        <p>@Textos["ComoSeEntraTrabajadores", visita.Trabajadores.Count == 0 ? Textos["ComoSeEntraNoConsta"].Value : string.Join(" · ", visita.Trabajadores)]</p>
+                        <p>@Trabajadores(visita.Trabajadores)</p>
                         <p class="como-se-entra-ayuda">@Textos["ComoSeEntraPrevisionNoAcredita"]</p>
                         <p>@Textos[visita.DocumentacionGestionada ? "ComoSeEntraDocumentacionGestionada" : "ComoSeEntraDocumentacionNoConsta"]</p>
 
@@ -204,6 +204,12 @@
     private string NombreDeCanal(CanalGestionResumenDto canal) => canal.Tipo == TipoCanalGestion.Plataforma
         ? canal.ProveedorPlataformaCaeNombre ?? Textos["ComoSeEntraPlataformaSinResolver"].Value
         : Textos["ComoSeEntraPorCorreo"].Value;
+
+    private string VerCanales(int total) =>
+        total > 1 ? Textos["ComoSeEntraVerCanalesVarios", total].Value : Textos["ComoSeEntraVerCanales"].Value;
+
+    private string Trabajadores(IReadOnlyCollection<string> nombres) =>
+        Textos["ComoSeEntraTrabajadores", nombres.Count == 0 ? Textos["ComoSeEntraNoConsta"].Value : string.Join(" · ", nombres)].Value;
 
     private static string ClaveDePeticion(CanalConversacion? canal) => canal switch
     {
