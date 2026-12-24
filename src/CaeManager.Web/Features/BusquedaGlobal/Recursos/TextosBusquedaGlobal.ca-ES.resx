@@ -99,11 +99,14 @@
   <data name="GrupoTrabajadoresContratistas" xml:space="preserve">
     <value>Treballadors d'Empreses contractistes</value>
   </data>
-  <data name="PuedeEntrarHoy" xml:space="preserve">
-    <value>Pot entrar avui</value>
+  <data name="IncompletaTrabajadoresContratistas" xml:space="preserve">
+    <value>Hi ha massa coincidències per mirar-les totes i pot ser que faltin resultats. Escriu un nom més complet.</value>
   </data>
-  <data name="NoPuedeEntrarHoy" xml:space="preserve">
-    <value>No pot entrar avui</value>
+  <data name="HayMasCentrosTrabajadoresContratistas" xml:space="preserve">
+    <value>Hi ha més Centres amb aquesta persona. Comprova-ho a la fitxa de cada Centre.</value>
+  </data>
+  <data name="SoloPorNombreTrabajadoresContratistas" xml:space="preserve">
+    <value>Cerca per nom: el teu perfil no permet cercar per DNI o NIE.</value>
   </data>
   <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
     <value>Hi ha més coincidències. Escriu el nom complet o cerca'l a la fitxa del seu Centre.</value>

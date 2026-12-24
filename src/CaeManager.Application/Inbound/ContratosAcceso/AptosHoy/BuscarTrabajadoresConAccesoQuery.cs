@@ -19,6 +19,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// Trabajadores de Empresas contratistas que coinciden con lo escrito en el buscador global, uno por Trabajador y Centro.
 /// <paramref name="Termino"/> es parte del nombre o un DNI/NIE completo y válido, con la misma regla que
 /// <see cref="BuscarGlobalQuery"/> (<see cref="DocumentoBuscado"/>): un documento parcial no se busca como documento.
+/// Buscar por nombre pide <see cref="CapacidadInbound.LeerInbound"/>; buscar por documento, además,
+/// <see cref="CapacidadInbound.ValidarInbound"/>.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record BuscarTrabajadoresConAccesoQuery(string Termino) : IRequest<TrabajadoresConAccesoDto>;
@@ -27,20 +29,30 @@ public sealed record BuscarTrabajadoresConAccesoQuery(string Termino) : IRequest
 /// <param name="HayMas">Hay más coincidencias que filas; nunca es cierto sin ninguna fila.</param>
 public sealed record TrabajadoresConAccesoDto(IReadOnlyList<TrabajadorConAccesoDto> Trabajadores, bool HayMas)
 {
+    /// <summary>Había más candidatos de los que se miran en una búsqueda: puede faltar alguien, también sin ninguna fila.</summary>
+    public bool Incompleta { get; init; }
+
+    /// <summary>
+    /// Se escribió un DNI/NIE completo y el actor solo puede buscar por nombre. Depende de su perfil y del formato de lo escrito,
+    /// nunca de los datos: no se consulta nada.
+    /// </summary>
+    public bool SoloPorNombre { get; init; }
+
     public static TrabajadoresConAccesoDto Vacio { get; } = new([], false);
 }
 
 /// <summary>
-/// Sin documento de identidad, requisito, causa ni fecha. <see cref="PuedeEntrarHoy"/> es el mismo dato que «Aptos hoy» enseña a
-/// todo el que lo lee, también con la proyección restringida.
+/// Sin documento de identidad, requisito, causa ni fecha. <see cref="Estado"/> es el que «Aptos hoy» enseña a ese mismo actor:
+/// sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual que en su proyección restringida.
 /// </summary>
 public sealed record TrabajadorConAccesoDto(
-    Guid TrabajadorId, Guid CentroId, string Nombre, string? EmpresaContratista, string Centro, bool PuedeEntrarHoy);
+    Guid TrabajadorId, Guid CentroId, string Nombre, string? EmpresaContratista, string Centro, EstadoAptitudInbound Estado);
 
 /// <summary>
 /// Busca entre los Trabajadores que salen hoy en «Aptos hoy» de los Centros que ve el actor. No decide quién sale ni quién puede
 /// entrar: elige candidatos en la base por el nombre o el documento de sus evidencias Aceptadas, descarta los que no tienen la
-/// asignación individual confirmada y vigente, y evalúa solo los que va a enseñar (y uno más, para saber si hay más) con la
+/// asignación individual confirmada y vigente con la misma lectura con cotejo de identidad que usa «Aptos hoy» (la que conserva,
+/// como no apto, a quien tiene la credencial emitida y ya no tiene ficha), y evalúa solo los que va a enseñar (y uno más) con la
 /// evaluación por lotes de <see cref="ValoracionCumplimientoInbound.CargarCentrosAsync"/> y
 /// <see cref="EvaluadorAptitudInbound.EvaluarDia"/>, la misma de <see cref="ObtenerAptosHoyDelCentroQueryHandler"/>.
 ///
@@ -69,8 +81,8 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
 
     private const int CandidatosPorTramo = 25;
 
-    // shortcut: con más de 200 candidatos cuya asignación ya no está confirmada, los siguientes no se miran. Sirve para acotar el
-    // coste de una pulsación; un nombre más completo los alcanza. Si molesta, filtrar la asignación dentro de la consulta.
+    // shortcut: con más de 200 candidatos cuya asignación ya no está confirmada, los siguientes no se miran y se dice
+    // (Incompleta). Acota el coste de una pulsación; un nombre más completo los alcanza.
     private const int MaximoDeTramos = 8;
 
     private sealed record Candidato(Guid TenantTecId, Guid TrabajadorId, Guid ContratoId, Guid CentroId);
@@ -94,30 +106,48 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return TrabajadoresConAccesoDto.Vacio;
 
+        var puedeValidar = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
+        if (documento is not null && !puedeValidar)
+            return TrabajadoresConAccesoDto.Vacio with { SoloPorNombre = true };
+
         var dia = DiaDeNegocio.Hoy();
         var candidatos = Candidatos(await ContratosBuscablesAsync(tenantId, dia, cancellationToken), termino, documento?.Valor);
         var vistas = new HashSet<(Guid Trabajador, Guid Centro)>();
         var evaluados = new List<Evaluado>();
-        for (var tramo = 0; tramo < MaximoDeTramos && evaluados.Count <= Limite; tramo++)
+        var quedan = true;
+        for (var tramo = 0; quedan && tramo < MaximoDeTramos && evaluados.Count <= Limite; tramo++)
         {
             var leidos = await candidatos.Skip(tramo * CandidatosPorTramo).Take(CandidatosPorTramo).ToListAsync(cancellationToken);
-            var parejas = (await ConfirmadosAsync(leidos, cancellationToken))
-                .Select(c => (c.TrabajadorId, c.CentroId)).Where(vistas.Add).ToList();
+            quedan = leidos.Count == CandidatosPorTramo;
 
-            while (parejas.Count > 0 && evaluados.Count <= Limite)
+            // La lectura de asignaciones es una por Empresa contratista y Centro: solo se hace al llegar a un candidato suyo.
+            var confirmados = new Dictionary<(Guid Tec, Guid Centro), IReadOnlySet<Candidato>>();
+            var pendientes = new Queue<Candidato>(leidos);
+            while (pendientes.Count > 0 && evaluados.Count <= Limite)
             {
-                var elegidas = parejas.Take(Limite + 1 - evaluados.Count).ToList();
-                parejas.RemoveRange(0, elegidas.Count);
-                evaluados.AddRange((await EvaluarAsync(elegidas, dia, cancellationToken))
-                    .Where(e => Coincide(e.Identidad, termino, documento?.Valor)));
-            }
+                var elegidas = new List<(Guid TrabajadorId, Guid CentroId)>();
+                while (elegidas.Count <= Limite - evaluados.Count && pendientes.TryDequeue(out var candidato))
+                {
+                    if (vistas.Contains((candidato.TrabajadorId, candidato.CentroId)))
+                        continue;
+                    var clave = (candidato.TenantTecId, candidato.CentroId);
+                    if (!confirmados.TryGetValue(clave, out var delLote))
+                        confirmados[clave] = delLote = await ConfirmadosAsync(
+                            leidos.Where(c => (c.TenantTecId, c.CentroId) == clave).ToList(), cancellationToken);
+                    if (delLote.Contains(candidato) && vistas.Add((candidato.TrabajadorId, candidato.CentroId)))
+                        elegidas.Add((candidato.TrabajadorId, candidato.CentroId));
+                }
 
-            if (leidos.Count < CandidatosPorTramo)
-                break;
+                if (elegidas.Count > 0)
+                    evaluados.AddRange((await EvaluarAsync(elegidas, dia, cancellationToken))
+                        .Where(e => Coincide(e.Identidad, termino, documento?.Valor)));
+            }
         }
 
-        var filas = await ConNombresAsync(evaluados.Take(Limite).ToList(), dia, cancellationToken);
-        return new TrabajadoresConAccesoDto(filas, filas.Count > 0 && evaluados.Count > Limite);
+        var incompleta = quedan && evaluados.Count <= Limite
+            && await candidatos.Skip(MaximoDeTramos * CandidatosPorTramo).AnyAsync(cancellationToken);
+        var filas = await ConNombresAsync(evaluados.Take(Limite).ToList(), puedeValidar, dia, cancellationToken);
+        return new TrabajadoresConAccesoDto(filas, filas.Count > 0 && evaluados.Count > Limite) { Incompleta = incompleta };
     }
 
     private async Task<IQueryable<ContratoAcceso>> ContratosBuscablesAsync(Guid tenantId, DateOnly dia, CancellationToken cancellationToken)
@@ -160,17 +190,17 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
             .Select(x => new Candidato(x.Key.TenantOrigenId, x.Key.TrabajadorId, x.Key.ContratoAccesoId, x.Key.CentroId));
     }
 
-    private async Task<IReadOnlyList<Candidato>> ConfirmadosAsync(List<Candidato> candidatos, CancellationToken cancellationToken)
+    // Pedir las reemisiones elige la lectura con cotejo de identidad, la de «Aptos hoy»; las que decide la evaluación son las suyas.
+    private async Task<IReadOnlySet<Candidato>> ConfirmadosAsync(List<Candidato> candidatos, CancellationToken cancellationToken)
     {
         var centroDelContrato = candidatos.Select(c => (c.ContratoId, c.CentroId)).Distinct().ToDictionary(c => c.ContratoId, c => c.CentroId);
-        var trabajadores = candidatos.Select(c => c.TrabajadorId).Distinct().Take(2).ToList();
         var confirmadas = await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(
-            contratosContext, candidatos.Select(c => (c.TenantTecId, c.ContratoId)), trabajadores.Count == 1 ? trabajadores[0] : null,
-            id => centroDelContrato[id], cancellationToken);
-        return candidatos.Where(c => confirmadas.Contains((c.TenantTecId, c.TrabajadorId, c.ContratoId, c.CentroId))).ToList();
+            contratosContext, candidatos.Select(c => (c.TenantTecId, c.ContratoId, (Guid?)c.TrabajadorId)), null,
+            id => centroDelContrato[id], cancellationToken, new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>());
+        return candidatos.Where(c => confirmadas.Contains((c.TenantTecId, c.TrabajadorId, c.ContratoId, c.CentroId))).ToHashSet();
     }
 
-    private sealed record Evaluado(Guid CentroId, ContratoAcceso Contrato, EvidenciaInbound Identidad, bool PuedeEntrar);
+    private sealed record Evaluado(Guid CentroId, ContratoAcceso Contrato, EvidenciaInbound Identidad, EstadoAptitudInbound Estado);
 
     private async Task<IReadOnlyList<Evaluado>> EvaluarAsync(
         IReadOnlyList<(Guid TrabajadorId, Guid CentroId)> parejas, DateOnly dia, CancellationToken cancellationToken)
@@ -187,7 +217,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
 
         return parejas.Where(porPareja.ContainsKey).Select(p => (p.CentroId, Trabajador: porPareja[p]))
             .Select(x => new Evaluado(x.CentroId, x.Trabajador.ContratoMasReciente, x.Trabajador.IdentidadMasReciente,
-                x.Trabajador.Dto.Estado is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia))
+                x.Trabajador.Dto.Estado))
             .ToList();
     }
 
@@ -198,7 +228,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
     // Los nombres salen de la misma lectura que usa la ficha, con su ámbito: una Empresa contratista que el actor no puede ver
     // queda sin nombre y un Centro sin nombre no da fila.
     private async Task<IReadOnlyList<TrabajadorConAccesoDto>> ConNombresAsync(
-        IReadOnlyList<Evaluado> evaluados, DateOnly dia, CancellationToken cancellationToken)
+        IReadOnlyList<Evaluado> evaluados, bool puedeValidar, DateOnly dia, CancellationToken cancellationToken)
     {
         if (evaluados.Count == 0)
             return [];
@@ -218,7 +248,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
             filas.Add(new TrabajadorConAccesoDto(
                 evaluado.Identidad.TrabajadorOrigenId!.Value, evaluado.CentroId, evaluado.Identidad.SujetoNombre,
                 participacion is null ? null : fila.NombresPorParticipacion?.GetValueOrDefault(participacion.Id),
-                centro, evaluado.PuedeEntrar));
+                centro, evaluado.Estado == EstadoAptitudInbound.EnTolerancia && !puedeValidar ? EstadoAptitudInbound.Apto : evaluado.Estado));
         }
 
         return filas;

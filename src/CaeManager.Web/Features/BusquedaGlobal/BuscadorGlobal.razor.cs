@@ -208,6 +208,12 @@ public partial class BuscadorGlobal
     /// </summary>
     private Func<string, bool>? _admiteDestino;
 
+    /// <summary>
+    /// Termina cuando esta apertura ha resuelto <see cref="_admiteDestino"/> o ya no lo hará. La espera la búsqueda que depende
+    /// de ello, para que escribir nada más abrir no acabe en «Sin resultados».
+    /// </summary>
+    private Task _destinosResueltos = Task.CompletedTask;
+
     private IReadOnlyList<ItemBusquedaDto> IrA
     {
         get
@@ -303,7 +309,7 @@ public partial class BuscadorGlobal
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear empresa «{termino}»", null, $"/empresas?accion=crear&nombre={terminoCodificado}")));
                 if (_resultado.Centros.Count == 0 && _admiteDestino?.Invoke("/centros") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear centro «{termino}»", null, $"/centros?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Trabajadores.Count == 0 && _conAcceso is { Trabajadores.Count: 0 } && _admiteDestino?.Invoke("/trabajadores") == true)
+                if (_resultado.Trabajadores.Count == 0 && _conAcceso is { Trabajadores.Count: 0, Incompleta: false } && _admiteDestino?.Invoke("/trabajadores") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear trabajador «{termino}»", null, $"/trabajadores?accion=crear&nombre={terminoCodificado}")));
             }
 
@@ -618,27 +624,32 @@ public partial class BuscadorGlobal
     /// Trabajadores de Empresas contratistas, una fila por Trabajador y Centro. Sin tipo de historial: un reciente guarda el
     /// título tal cual y se enseñaría sin volver a comprobar el acceso. La dirección solo lleva identificadores. No hay un
     /// listado de todos los Centros al que mandar un «Ver más», así que el resto se anuncia con un aviso. Si no se pudieron
-    /// leer, el grupo sale solo con el aviso: callarlo haría creer que el Trabajador no existe.
+    /// leer, o no se pudo mirar a todos, el grupo sale aunque sea solo con el aviso: callarlo haría creer que el Trabajador no
+    /// existe.
     /// </summary>
     private void AnadirTrabajadoresConAcceso(List<GrupoPaleta> grupos)
     {
         if (_resultado is null) return;
-        if (_conAcceso is null)
+        var aviso = _conAcceso switch
         {
-            grupos.Add(new GrupoPaleta(Texto("GrupoTrabajadoresContratistas"), [], Aviso: Texto("FalloTrabajadoresContratistas")));
-            return;
-        }
-
-        if (_conAcceso.Trabajadores.Count == 0) return;
+            null => "FalloTrabajadoresContratistas",
+            { SoloPorNombre: true } => "SoloPorNombreTrabajadoresContratistas",
+            { Incompleta: true } => "IncompletaTrabajadoresContratistas",
+            // Con el documento completo no hay nada más que escribir: lo que falta son otros Centros.
+            { HayMas: true } => DocumentoActual is null ? "HayMasTrabajadoresContratistas" : "HayMasCentrosTrabajadoresContratistas",
+            _ => null
+        };
+        var trabajadores = _conAcceso?.Trabajadores ?? [];
+        if (trabajadores.Count == 0 && aviso is null) return;
 
         grupos.Add(new GrupoPaleta(Texto("GrupoTrabajadoresContratistas"),
-            [.. _conAcceso.Trabajadores.Select(t => new ItemPaleta(
+            [.. trabajadores.Select(t => new ItemPaleta(
                 new ItemBusquedaDto(t.TrabajadorId, t.Nombre, null,
                     $"/{AdmisionDeDestinos.RutaCentrosDeValidacion}/{t.CentroId}?trabajador={t.TrabajadorId}"),
                 null, "trabajadores",
-                $"{t.EmpresaContratista} · {t.Centro} · {Texto(t.PuedeEntrarHoy ? "PuedeEntrarHoy" : "NoPuedeEntrarHoy")}",
+                $"{t.EmpresaContratista} · {t.Centro} · {t.Estado}",
                 "abrir ficha"))],
-            Aviso: _conAcceso.HayMas ? Texto("HayMasTrabajadoresContratistas") : null));
+            Aviso: aviso is null ? null : Texto(aviso)));
     }
 
     /// <summary>
@@ -982,6 +993,21 @@ public partial class BuscadorGlobal
 
     private async Task AbrirAsync()
     {
+        var destinosResueltos = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _destinosResueltos = destinosResueltos.Task;
+        try
+        {
+            await AbrirAsync(destinosResueltos);
+        }
+        finally
+        {
+            // También si la apertura se superó o falló antes de resolverlos: nadie se queda esperando.
+            destinosResueltos.TrySetResult();
+        }
+    }
+
+    private async Task AbrirAsync(TaskCompletionSource destinosResueltos)
+    {
         // Nueva apertura = nuevo contexto: nada de lo que quedó preparado
         // para la anterior puede arrastrarse. _recientes se vacía aquí en vez
         // de dejarse hasta que llegue la carga nueva, porque si no el palette
@@ -989,6 +1015,7 @@ public partial class BuscadorGlobal
         // anterior y una pulsación de Enter los habría abierto.
         var apertura = ++_generacionApertura;
         ++_generacionBusqueda;
+        _debounceCts?.Cancel();
 
         _visible = true;
         _termino = string.Empty;
@@ -1050,6 +1077,7 @@ public partial class BuscadorGlobal
         // Después del foco: la resolución consulta la sesión y no debe retrasar el campo de texto. Hasta que llega,
         // «Ir a» no ofrece nada.
         await ResolverDestinosAdmitidosAsync(apertura, token.Value);
+        destinosResueltos.TrySetResult();
         if (apertura != _generacionApertura) return;
 
         await ResolverEmpresaActivaAsync(apertura, token.Value);
@@ -1399,18 +1427,22 @@ public partial class BuscadorGlobal
 
     /// <summary>
     /// Trabajadores de Empresas contratistas, detrás de la búsqueda principal (el DbContext es del circuito) y con el mismo
-    /// tope. Solo se piden si esta sesión puede abrir la ficha a la que llevan. Null si no se pudieron leer.
+    /// tope. Solo se piden si esta sesión puede abrir la ficha a la que llevan; si la apertura aún no lo ha resuelto, se espera.
+    /// Null si no se pudieron leer.
     /// </summary>
     private async Task<TrabajadoresConAccesoEncontrados?> BuscarConAccesoAsync(string termino, CancellationToken token)
     {
-        if (_admiteDestino?.Invoke($"{AdmisionDeDestinos.RutaCentrosDeValidacion}/{Guid.Empty}") != true
-            || Servicios.GetService<IBuscadorTrabajadoresConAcceso>() is not { } buscador)
+        if (Servicios.GetService<IBuscadorTrabajadoresConAcceso>() is not { } buscador)
             return TrabajadoresConAccesoEncontrados.Ninguno;
-        // El recuento anterior venció su tope y sigue sobre el mismo DbContext: no se arranca encima.
-        if (_consultaAbandonada is { IsCompleted: false }) return null;
 
         try
         {
+            await _destinosResueltos.WaitAsync(TiempoMaximoBusqueda, token);
+            if (_admiteDestino is not { } admite) return null;
+            if (!admite($"{AdmisionDeDestinos.RutaCentrosDeValidacion}/{Guid.Empty}")) return TrabajadoresConAccesoEncontrados.Ninguno;
+            // El recuento anterior venció su tope y sigue sobre el mismo DbContext: no se arranca encima.
+            if (_consultaAbandonada is { IsCompleted: false }) return null;
+
             using var propio = CancellationTokenSource.CreateLinkedTokenSource(token);
             var consulta = buscador.BuscarAsync(termino, propio.Token);
             await EsperarConTopeAsync(consulta, token, propio);

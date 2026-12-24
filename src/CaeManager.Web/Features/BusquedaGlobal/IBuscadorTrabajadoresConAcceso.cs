@@ -13,9 +13,16 @@ public interface IBuscadorTrabajadoresConAcceso
 /// <param name="HayMas">Hay más coincidencias de las que se enseñan.</param>
 public sealed record TrabajadoresConAccesoEncontrados(IReadOnlyList<TrabajadorConAccesoEncontrado> Trabajadores, bool HayMas)
 {
+    /// <summary>Había demasiadas coincidencias para mirarlas todas: puede faltar alguien, también sin ninguna fila.</summary>
+    public bool Incompleta { get; init; }
+
+    /// <summary>Se escribió un documento de identidad y el perfil de quien busca solo permite buscar por nombre.</summary>
+    public bool SoloPorNombre { get; init; }
+
     public static TrabajadoresConAccesoEncontrados Ninguno { get; } = new([], false);
 }
 
 /// <summary>Una fila por Trabajador y Centro. No lleva documento de identidad, requisito, causa ni fecha.</summary>
+/// <param name="Estado">Si es apto para el acceso, con el mismo rótulo que enseña la ficha del Centro.</param>
 public sealed record TrabajadorConAccesoEncontrado(
-    Guid TrabajadorId, Guid CentroId, string Nombre, string EmpresaContratista, string Centro, bool PuedeEntrarHoy);
+    Guid TrabajadorId, Guid CentroId, string Nombre, string EmpresaContratista, string Centro, string Estado);

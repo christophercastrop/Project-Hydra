@@ -9,6 +9,7 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 
 namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 
@@ -17,7 +18,7 @@ namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 /// devuelve null si el Centro no es visible) y los contratos de acceso del Centro con <see cref="ObtenerContratosAccesoQuery"/>; Aptos
 /// hoy (<c>ObtenerAptosHoyDelCentroQuery</c>) e Información del Centro van por sus puertos. La autoridad es la de las Queries; la pantalla no escribe nada.
 /// </summary>
-public partial class FichaCentroInbound
+public partial class FichaCentroInbound : IDisposable
 {
     private const string PestanaAptos = "Aptos";
     private const string PestanaRequisitos = "Requisitos";
@@ -77,12 +78,7 @@ public partial class FichaCentroInbound
         var otroTrabajador = trabajador is not null && trabajador != _trabajadorLocalizado;
         _trabajadorLocalizado = trabajador;
         if (otroTrabajador)
-        {
-            // Que ni la pestaña ni un filtro anterior lo escondan.
-            _pestanaActiva = PestanaAptos;
-            _busquedaAptos = _empresaAptos = string.Empty;
-            _estadoAptos = null;
-        }
+            MostrarAptosSinFiltros();
 
         // Con otro Trabajador se vuelve a leer también el mismo Centro: la lectura es la que comprueba el acceso.
         if (_hayCarga && _idCargado == CentroId && !otroTrabajador)
@@ -91,6 +87,43 @@ public partial class FichaCentroInbound
         _idCargado = CentroId;
         await CargarAsync();
     }
+
+    // Que ni la pestaña ni un filtro anterior escondan al Trabajador buscado.
+    private void MostrarAptosSinFiltros()
+    {
+        _pestanaActiva = PestanaAptos;
+        _busquedaAptos = _empresaAptos = string.Empty;
+        _estadoAptos = null;
+    }
+
+    private string _direccion = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        _direccion = Navegacion.Uri;
+        Navegacion.LocationChanged += AlNavegar;
+    }
+
+    // Volver a elegir en el buscador al mismo Trabajador navega a la misma dirección: los parámetros no cambian y Blazor no
+    // avisa a la página. Se le vuelve a mostrar y se vuelve a leer, que es lo que comprueba el acceso.
+    private void AlNavegar(object? sender, LocationChangedEventArgs e)
+    {
+        var repetida = e.Location == _direccion;
+        _direccion = e.Location;
+        if (!repetida || _trabajadorLocalizado is null)
+            return;
+
+        _ = InvokeAsync(async () =>
+        {
+            MostrarAptosSinFiltros();
+            var carga = CargarAsync();
+            StateHasChanged();
+            await carga;
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose() => Navegacion.LocationChanged -= AlNavegar;
 
     // Cada carga cuenta una generación y lee para el CentroId con el que empezó: si CentroId cambia con una carga en curso,
     // la anterior no pinta nada al terminar, así que la ficha nunca mezcla la cabecera de un Centro con los contratos, los

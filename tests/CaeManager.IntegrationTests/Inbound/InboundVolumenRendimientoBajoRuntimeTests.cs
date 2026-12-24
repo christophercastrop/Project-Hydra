@@ -14,6 +14,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
@@ -34,6 +35,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -409,7 +411,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var porDocumento = await BuscarAsync(contexto, elegido.DocumentoIdentidad!, cartera, fixture.Siembra.TenantTceId);
         var fila = porDocumento.Trabajadores.Should().ContainSingle().Subject;
         (fila.TrabajadorId, fila.CentroId, fila.Nombre).Should().Be((elegido.TrabajadorId, centro, elegido.Nombre));
-        fila.PuedeEntrarHoy.Should().Be(elegido.Estado != EstadoAptitudInbound.NoApto);
+        fila.Estado.Should().Be(elegido.Estado);
         porDocumento.HayMas.Should().BeFalse();
         (await BuscarAsync(contexto, elegido.DocumentoIdentidad![^5..], cartera, fixture.Siembra.TenantTceId)).Trabajadores.Should().BeEmpty();
 
@@ -427,7 +429,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                     new AlcanceDatosServiceFalso(), puerta).Handle(new(encontrada.CentroId), default))
                 .Single(a => a.TrabajadorId == encontrada.TrabajadorId);
             encontrada.Nombre.Should().Be(enSuCentro.Nombre).And.ContainEquivalentOf("ar");
-            encontrada.PuedeEntrarHoy.Should().Be(enSuCentro.Estado != EstadoAptitudInbound.NoApto);
+            encontrada.Estado.Should().Be(enSuCentro.Estado);
         }
 
         lecturas.Should().BePositive().And.BeLessThan(60, "no crece con los Centros ni con los Trabajadores del Tenant");
@@ -442,6 +444,71 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                 .Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
 
         (await TrazasDeLecturaEnLosTecAsync()).Should().Be(trazas, "como «Aptos hoy», lee la copia del Cliente empresarial");
+    }
+
+    /// <summary>
+    /// El caso peor de la búsqueda: cada candidato es de otra Empresa contratista y ninguno tiene ya la asignación, así que no se
+    /// para hasta agotar el tope. Una lectura por Tenant TEC, y ninguna más al pasar de los 200 candidatos que se miran.
+    /// </summary>
+    [Fact]
+    public async Task La_busqueda_de_Trabajadores_con_muchas_Empresas_contratistas_publica_su_coste_y_no_pasa_de_su_tope()
+    {
+        const int candidatosQueSeMiran = 200;
+        const string insertar =
+            """
+            SET session_replication_role = replica;
+            INSERT INTO public."EvidenciasInbound"
+            SELECT (jsonb_populate_record(NULL::public."EvidenciasInbound", to_jsonb(molde) || jsonb_build_object(
+                'Id', gen_random_uuid(), 'TenantOrigenId', gen_random_uuid(), 'TrabajadorOrigenId', gen_random_uuid(),
+                'DocumentoOrigenId', gen_random_uuid(), 'EvidenciaAnteriorId', NULL,
+                'SujetoNombre', 'Zzcoste' || lote.n || 'x ' || fila))).*
+            FROM public."EvidenciasInbound" molde
+            CROSS JOIN unnest(ARRAY[10, 100, 210]) AS lote(n) CROSS JOIN LATERAL generate_series(1, lote.n) AS fila
+            WHERE molde."Id" = @molde;
+            """;
+        var consultas = new List<string>();
+        await using var contexto = ContextoTce(consultas);
+        var vigentes = contexto.ContratosAcceso.Where(c => c.Estado == EstadoContratoAcceso.Activo)
+            .Where(ContratoAcceso.EstaVigenteEn(DiaDeNegocio.Hoy()))
+            .Where(c => contexto.Centros.Any(x => x.Id == c.CentroId && !x.EstaEliminado)).Select(c => c.Id);
+        var molde = await contexto.EvidenciasInbound
+            .Where(e => e.Estado == EstadoEvidenciaInbound.Aceptada && e.TrabajadorOrigenId != null && vigentes.Contains(e.ContratoAccesoId))
+            .Select(e => e.Id).FirstAsync();
+        await using var conexion = new NpgsqlConnection(fixture.Arnes.CadenaPropietario);
+        await conexion.OpenAsync();
+        try
+        {
+            await using (var siembra = new NpgsqlCommand(insertar, conexion))
+            {
+                siembra.Parameters.AddWithValue("molde", molde);
+                (await siembra.ExecuteNonQueryAsync()).Should().Be(320);
+            }
+
+            await BuscarAsync(contexto, "Zzcoste10x", new AlcanceDatosServiceFalso(), fixture.Siembra.TenantTceId);
+            foreach (var empresas in new[] { 10, 100, 210 })
+            {
+                consultas.Clear();
+                var reloj = Stopwatch.StartNew();
+                var resultado = await BuscarAsync(
+                    contexto, $"Zzcoste{empresas}x", new AlcanceDatosServiceFalso(), fixture.Siembra.TenantTceId);
+                reloj.Stop();
+                Publicar($"MEDIDA búsqueda de Trabajadores sin asignación en {empresas} Empresas contratistas: "
+                    + $"{consultas.Count} consultas EF, {reloj.ElapsedMilliseconds} ms en caliente.");
+
+                resultado.Should().BeEquivalentTo(
+                    TrabajadoresConAccesoDto.Vacio with { Incompleta = empresas > candidatosQueSeMiran });
+                consultas.Count.Should().BeInRange(Math.Min(empresas, candidatosQueSeMiran), Math.Min(empresas, candidatosQueSeMiran) + 20);
+            }
+        }
+        finally
+        {
+            await using var limpieza = new NpgsqlCommand(
+                """
+                DELETE FROM public."EvidenciasInbound" WHERE "SujetoNombre" LIKE 'Zzcoste%';
+                SET session_replication_role = origin;
+                """, conexion);
+            await limpieza.ExecuteNonQueryAsync();
+        }
     }
 
     private static async Task<TrabajadoresConAccesoDto> BuscarAsync(

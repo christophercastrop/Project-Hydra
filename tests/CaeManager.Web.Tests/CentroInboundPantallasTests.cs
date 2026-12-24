@@ -321,6 +321,32 @@ public class CentroInboundPantallasTests : BunitContext
         }, Plazo);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Volver_a_elegir_al_mismo_Trabajador_lo_enseña_otra_vez_tras_cambiar_de_pestaña_o_de_filtro(bool pestaña)
+    {
+        var buscado = Apto("Zoe Buscada", EstadoAptitudHoy.Apto);
+        Preparar(aptos: [Apto("Ana Apta", EstadoAptitudHoy.Apto), buscado], contratos: Contrato());
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var direccion = $"/inbound/centros/{CentroId}?trabajador={buscado.TrabajadorId}";
+        navegacion.NavigateTo(direccion);
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        if (pestaña)
+            await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        else
+            await cut.Find("input[placeholder='Filtrar: Trabajador o DNI']").InputAsync(new ChangeEventArgs { Value = "Ana" });
+        await cut.WaitForAssertionAsync(() => cut.FindAll("[aria-current=true]").Should().BeEmpty("control: ya no se ve"), Plazo);
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo(direccion));
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindAll("tr[data-trabajador]").Should().HaveCount(2);
+            cut.Find("tr[aria-current=true]").GetAttribute("data-trabajador").Should().Be(buscado.TrabajadorId.ToString());
+        }, Plazo);
+    }
+
     [Fact]
     public async Task Un_identificador_de_Trabajador_mal_formado_en_la_direccion_no_rompe_la_ficha()
     {

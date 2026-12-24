@@ -9,6 +9,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -21,8 +22,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Búsqueda global de un Trabajador de una Empresa contratista: quién sale, qué dice la fila y qué no, y que su «Puede entrar hoy»
-/// es el de «Aptos hoy». El Centro tiene un requisito que bloquea, el de la aptitud médica. Los datos son ficticios.
+/// Búsqueda global de un Trabajador de una Empresa contratista: quién sale, qué dice la fila y qué no, y que su estado es el de
+/// «Aptos hoy». El Centro tiene un requisito que bloquea, el de la aptitud médica. Los datos son ficticios.
 /// </summary>
 public class BuscarTrabajadoresConAccesoTests
 {
@@ -62,7 +63,7 @@ public class BuscarTrabajadoresConAccesoTests
 
         resultado.HayMas.Should().BeFalse();
         resultado.Trabajadores.Should().Equal(
-            new TrabajadorConAccesoDto(_pilar, _centro, "Pilar Sanjuán Aznar", "Empresa contratista", "Centro", PuedeEntrarHoy: true));
+            new TrabajadorConAccesoDto(_pilar, _centro, "Pilar Sanjuán Aznar", "Empresa contratista", "Centro", EstadoAptitudInbound.Apto));
     }
 
     [Fact]
@@ -72,9 +73,9 @@ public class BuscarTrabajadoresConAccesoTests
 
         var fila = (await Buscar("pilar")).Trabajadores.Should().ContainSingle().Subject;
 
-        fila.PuedeEntrarHoy.Should().BeFalse();
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         typeof(TrabajadorConAccesoDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
-            ["TrabajadorId", "CentroId", "Nombre", "EmpresaContratista", "Centro", "PuedeEntrarHoy"],
+            ["TrabajadorId", "CentroId", "Nombre", "EmpresaContratista", "Centro", "Estado"],
             "ni documento de identidad, ni requisito, ni causa, ni fecha");
         fila.ToString().Should().NotContain("12345678Z").And.NotContain("aptitud");
     }
@@ -95,6 +96,41 @@ public class BuscarTrabajadoresConAccesoTests
         Dar(_pilar, "Pilar Sanjuán Aznar", documento: "12345678-Z");
 
         (await Buscar(termino)).Trabajadores.Should().HaveCount(encontrado ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("12345678Z", true)]
+    [InlineData("12.345.678-z", true)]
+    [InlineData("87654321X", true)]
+    [InlineData("12345678A", false)]
+    [InlineData("5678Z", false)]
+    public async Task Buscar_por_documento_exige_poder_validar_y_lo_que_se_responde_no_depende_de_los_datos(string termino, bool avisa)
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        var evidencias = new EvidenciasFalsas(_evidencias);
+
+        (await Buscar(termino, autorizacion: new SoloLectura(), evidencias: evidencias))
+            .Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio with { SoloPorNombre = avisa });
+
+        if (avisa)
+            evidencias.Consultas.Should().Be(0);
+        _contratos.TenantsTecConsultados.Should().BeEmpty();
+        _mediador.Enviados.Should().BeEmpty();
+        (await Buscar("pilar", autorizacion: new SoloLectura(), evidencias: evidencias)).Trabajadores.Should().ContainSingle();
+        evidencias.Consultas.Should().BePositive("control: por nombre sí se consulta");
+        (await Buscar("12345678Z")).SoloPorNombre.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_cartera_se_vuelve_a_leer_en_cada_busqueda()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        var visibles = new List<Guid> { _centro };
+        var retirada = new Retirada(visibles);
+
+        await SinPistas("pilar", Cartera(visibles, [_cliente]), retirada);
+
+        retirada.Veces.Should().Be(1);
     }
 
     [Fact]
@@ -207,6 +243,42 @@ public class BuscarTrabajadoresConAccesoTests
 
         resultado.Trabajadores.Should().ContainSingle().Which.TrabajadorId.Should().Be(_pilar);
         resultado.HayMas.Should().BeFalse();
+        resultado.Incompleta.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(200, 0, false)]
+    [InlineData(201, 0, true)]
+    [InlineData(199, 2, true)]
+    [InlineData(199, 1, false)]
+    public async Task Si_quedan_candidatos_sin_mirar_lo_dice_aunque_no_haya_ninguna_fila(int sinAsignar, int asignados, bool incompleta)
+    {
+        for (var i = 0; i < sinAsignar; i++)
+            Dar(Guid.NewGuid(), $"Pilar Anterior {i:000}");
+        _contratos.AsignacionesIndividuales.Clear();
+        for (var i = 0; i < asignados; i++)
+            Dar(Guid.NewGuid(), $"Pilar Vigente {i}");
+
+        var resultado = await Buscar("pilar");
+
+        resultado.Trabajadores.Should().HaveCount(Math.Min(asignados, 1), "solo se miran los 200 primeros");
+        resultado.Incompleta.Should().Be(incompleta);
+        resultado.HayMas.Should().BeFalse();
+        (await Buscar("pilar vigente")).Incompleta.Should().BeFalse("un nombre más completo los alcanza");
+    }
+
+    [Fact]
+    public async Task Con_muchas_Empresas_contratistas_solo_se_leen_las_asignaciones_que_hacen_falta()
+    {
+        for (var i = 0; i < 25; i++)
+        {
+            var tec = Guid.NewGuid();
+            Dar(Guid.NewGuid(), $"Pilar Número {i:00}", contrato: Contrato(_centro, tec), tenantContratista: tec);
+        }
+
+        (await Buscar("pilar")).HayMas.Should().BeTrue();
+
+        _contratos.TenantsTecConsultados.Distinct().Should().HaveCount(BuscarTrabajadoresConAccesoQueryHandler.Limite + 1);
     }
 
     [Fact]
@@ -229,55 +301,95 @@ public class BuscarTrabajadoresConAccesoTests
         (await Buscar("pilar")).Trabajadores.Should().ContainSingle().Which.EmpresaContratista.Should().BeNull();
     }
 
+    public enum Caso { Apto, NoApto, EnTolerancia, FueraDeTolerancia, Reemision, FichaBorradaConCredencial, FichaBorradaSinCredencial }
+
     [Theory]
-    [InlineData(ConclusionAptitud.Apto)]
-    [InlineData(ConclusionAptitud.NoApto)]
-    public async Task Dice_lo_mismo_que_Aptos_hoy_tambien_con_la_proyeccion_restringida(ConclusionAptitud conclusion)
+    [InlineData(Caso.Apto, EstadoAptitudInbound.Apto, EstadoAptitudInbound.Apto)]
+    [InlineData(Caso.NoApto, EstadoAptitudInbound.NoApto, EstadoAptitudInbound.NoApto)]
+    [InlineData(Caso.EnTolerancia, EstadoAptitudInbound.EnTolerancia, EstadoAptitudInbound.Apto)]
+    [InlineData(Caso.FueraDeTolerancia, EstadoAptitudInbound.NoApto, EstadoAptitudInbound.NoApto)]
+    [InlineData(Caso.Reemision, EstadoAptitudInbound.NoApto, EstadoAptitudInbound.NoApto)]
+    [InlineData(Caso.FichaBorradaConCredencial, EstadoAptitudInbound.NoApto, EstadoAptitudInbound.NoApto)]
+    [InlineData(Caso.FichaBorradaSinCredencial, null, null)]
+    public async Task Dice_lo_mismo_que_Aptos_hoy_a_quien_valida_y_a_quien_solo_consulta(
+        Caso caso, EstadoAptitudInbound? aQuienValida, EstadoAptitudInbound? aQuienConsulta)
     {
-        Dar(_pilar, "Pilar Sanjuán Aznar", conclusion: conclusion);
+        // El requisito dura doce meses y tolera quince días: el 17/11/2026, lo emitido el 10/11/2025 lleva siete vencido.
+        Dar(_pilar, "Pilar Sanjuán Aznar", conclusion: caso == Caso.NoApto ? ConclusionAptitud.NoApto : ConclusionAptitud.Apto,
+            emision: caso switch
+            {
+                Caso.EnTolerancia => new DateOnly(2025, 11, 10),
+                Caso.FueraDeTolerancia => new DateOnly(2025, 10, 1),
+                _ => null
+            });
         Dar(Guid.NewGuid(), "Otra Persona");
-        var fila = (await Buscar("pilar", autorizacion: new SoloLectura())).Trabajadores.Single();
+        _contratos.Evidencias = _evidencias;
+        if (caso is Caso.Reemision or Caso.FichaBorradaConCredencial)
+            _contratos.Credenciales = [CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(_tenantContratista, _pilar,
+                "Pilar Sanjuán Aznar", "12345678Z"), Guid.NewGuid(), Ahora.UtcDateTime, serieAnterior: null)];
+        if (caso == Caso.Reemision)
+            _contratos.DocumentosActuales[(_tenantContratista, _pilar)] = "87654321X";
+        else if (caso is Caso.FichaBorradaConCredencial or Caso.FichaBorradaSinCredencial)
+            _contratos.FichasBorradas.Add((_tenantContratista, _pilar));
 
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
-        var enLaFicha = (await new ObtenerAptosHoyDelCentroQueryHandler(_contratos, new EvidenciasFalsas(_evidencias),
-                new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new AlcanceDatosServiceFalso(), new SoloLectura())
-            .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None)).Single(a => a.TrabajadorId == _pilar);
+        foreach (var (autorizacion, esperado) in new (IAutorizacionInbound, EstadoAptitudInbound?)[]
+                 { (new AutorizacionInboundQuePermite(), aQuienValida), (new SoloLectura(), aQuienConsulta) })
+        {
+            var fila = (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.SingleOrDefault();
+            using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
+            var enLaFicha = (await new ObtenerAptosHoyDelCentroQueryHandler(_contratos, new EvidenciasFalsas(_evidencias),
+                    new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new AlcanceDatosServiceFalso(), autorizacion)
+                .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None)).SingleOrDefault(a => a.TrabajadorId == _pilar);
 
-        enLaFicha.ProyeccionCompleta.Should().BeFalse("control: sin validar, la ficha usa la proyección restringida");
-        fila.Nombre.Should().Be(enLaFicha.Nombre);
-        fila.PuedeEntrarHoy.Should().Be(enLaFicha.Estado != EstadoAptitudInbound.NoApto);
-        fila.PuedeEntrarHoy.Should().Be(conclusion == ConclusionAptitud.Apto);
+            enLaFicha?.Estado.Should().Be(esperado, "control: es lo que dice la ficha del Centro");
+            (enLaFicha is null).Should().Be(esperado is null);
+            fila?.Estado.Should().Be(enLaFicha?.Estado);
+            (fila?.Nombre, fila is null).Should().Be((enLaFicha?.Nombre, enLaFicha is null));
+        }
     }
 
-    private async Task SinPistas(string termino, IAlcanceDatosService? alcance = null) =>
-        (await Buscar(termino, alcance)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+    private async Task SinPistas(string termino, IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null) =>
+        (await Buscar(termino, alcance, invalidador: invalidador)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
 
     private async Task<TrabajadoresConAccesoDto> Buscar(
-        string termino, IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null, ITenantActual? tenant = null)
+        string termino, IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null, ITenantActual? tenant = null,
+        IInvalidadorAlcance? invalidador = null, EvidenciasFalsas? evidencias = null)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
-        return await new BuscarTrabajadoresConAccesoQueryHandler(_contratos, new EvidenciasFalsas(_evidencias),
+        return await new BuscarTrabajadoresConAccesoQueryHandler(_contratos, evidencias ?? new EvidenciasFalsas(_evidencias),
                 new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, alcance ?? new AlcanceDatosServiceFalso(),
-                autorizacion ?? new AutorizacionInboundQuePermite(), tenant ?? new TenantFijo(_tenant), new InvalidadorAlcanceInerte(),
-                _mediador)
+                autorizacion ?? new AutorizacionInboundQuePermite(), tenant ?? new TenantFijo(_tenant),
+                invalidador ?? new InvalidadorAlcanceInerte(), _mediador)
             .Handle(new BuscarTrabajadoresConAccesoQuery(termino), CancellationToken.None);
+    }
+
+    // La Asignación de Cartera se retiró después de la última lectura: solo se ve si se invalida antes de volver a leerla.
+    private sealed class Retirada(List<Guid> visibles) : IInvalidadorAlcance
+    {
+        public int Veces { get; private set; }
+
+        public void Invalidar()
+        {
+            Veces++;
+            visibles.Clear();
+        }
     }
 
     private static AlcanceDatosServiceFalso Cartera(IReadOnlyList<Guid> centros, IReadOnlyList<Guid> clientes) =>
         new(tieneAccesoTotal: false, centroIdsVisibles: centros, clienteIdsVisibles: clientes);
 
     // Cada Centro nuevo recibe su plantilla con la aptitud médica como requisito que bloquea.
-    private ContratoAcceso Contrato(Guid centro)
+    private ContratoAcceso Contrato(Guid centro, Guid? tenantContratista = null)
     {
         var contrato = TenantDeEntidad.Fijar(
             ContratoAcceso.Crear(_cliente, centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null), _tenant);
-        contrato.VincularTenantContratista(_tenantContratista);
+        contrato.VincularTenantContratista(tenantContratista ?? _tenantContratista);
         _contratos.ListaContratos.Add(contrato);
         if (_plantillas.Plantillas.All(p => p.CentroId != centro))
         {
             var plantilla = PlantillaRequisitos.ParaCentro(centro);
             plantilla.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(OrigenRequisito.PropioTenant,
-                ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+                ModoVigenciaRequisito.Fija, 12, 15, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
                 AmbitoDocumentoRequisito.GeneralTec));
             _plantillas.Plantillas.Add(plantilla);
         }
@@ -286,16 +398,17 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     private void Dar(Guid trabajador, string nombre, ConclusionAptitud conclusion = ConclusionAptitud.Apto, ContratoAcceso? contrato = null,
-        string documento = "12345678Z", DateTimeOffset? validada = null)
+        string documento = "12345678Z", DateTimeOffset? validada = null, DateOnly? emision = null, Guid? tenantContratista = null)
     {
+        var tec = tenantContratista ?? _tenantContratista;
         contrato ??= _contrato;
         _evidencias.Add(EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id,
-            new EvidenciaInbound.Sujeto(trabajador, nombre, documento), new DateOnly(2026, 9, 1), null, soloConclusionAptitud: true,
+            new EvidenciaInbound.Procedencia(contrato.Id, tec, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id,
+            new EvidenciaInbound.Sujeto(trabajador, nombre, documento), emision ?? new DateOnly(2026, 9, 1), null, soloConclusionAptitud: true,
             conclusion, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             Guid.NewGuid(), (validada ?? Ahora).UtcDateTime));
         if (_contratos.AsignacionesIndividuales.All(a => a.ContratoAccesoId != contrato.Id || a.TrabajadorId != trabajador))
-            _contratos.SembrarAsignacion(contrato, _tenantContratista, trabajador);
+            _contratos.SembrarAsignacion(contrato, tec, trabajador);
     }
 
     /// <summary>Responde los nombres de cada contrato, como la lectura de la ficha: una Empresa no visible no aporta nombre.</summary>
@@ -333,7 +446,16 @@ public class BuscarTrabajadoresConAccesoTests
 
     private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
     {
-        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+        public int Consultas { get; private set; }
+
+        public IQueryable<EvidenciaInbound> EvidenciasInbound
+        {
+            get
+            {
+                Consultas++;
+                return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+            }
+        }
     }
 
     private sealed class SinCapacidad : IAutorizacionInbound
