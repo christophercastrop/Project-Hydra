@@ -27,7 +27,8 @@ namespace CaeManager.IntegrationTests;
 /// </summary>
 public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
 {
-    private const string PideClon = "CadenaConexionUnica(";
+    /// <summary>Las dos puertas al clon: la cadena de la suite y el arnés de arranque, que la pide en nombre de quien lo llama.</summary>
+    private static readonly string[] PidenClon = ["CadenaConexionUnica(", "ArnesDeArranqueRuntime.CrearAsync("];
 
     /// <summary>
     /// Ficheros fuera de <c>Arranque/</c> y <c>Migraciones/</c> cuyo objeto es la
@@ -80,13 +81,15 @@ public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
     public void Ningun_fichero_que_pida_un_clon_maneja_el_migrador_ni_crea_la_base_por_su_cuenta()
     {
         var ficheros = FicherosDeLaSuite();
-        var quePidenClon = ficheros.Where(f => f.Texto.Contains(PideClon, StringComparison.Ordinal)).ToList();
+        var quePidenClon = ficheros.Where(f => PidenClon.Any(p => f.Texto.Contains(p, StringComparison.Ordinal))).ToList();
 
         // Controles del instrumento: lee los fuentes de verdad, y los patrones
         // encuentran lo que hoy se sabe que hay en Migraciones/.
         quePidenClon.Count.Should().BeGreaterThan(200, "casi toda la suite prepara su base con CadenaConexionUnica");
         ficheros.Where(f => f.Ruta.StartsWith("Migraciones/", StringComparison.Ordinal) && MigraElMismo().IsMatch(f.Texto))
             .Should().HaveCountGreaterThanOrEqualTo(5, "los patrones tienen que reconocer a los tests de migración por pasos");
+        quePidenClon.Should().Contain(f => !f.Texto.Contains(PidenClon[0], StringComparison.Ordinal),
+            "control: también se miran los que solo piden su base a través del arnés de arranque");
 
         var infractores = quePidenClon
             .Where(f => !BaseDatosPostgresDePruebas.MigraPorSiMismo($"/_/tests/CaeManager.IntegrationTests/{f.Ruta}"))

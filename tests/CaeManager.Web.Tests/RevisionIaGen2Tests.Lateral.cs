@@ -76,7 +76,7 @@ public partial class RevisionIaGen2Tests
         var usuarioId = Guid.NewGuid();
         var modulo = JSInterop.SetupModule("./js/revision-ia.js");
         modulo.Setup<string?>("leer", _ => true).SetResult(null);
-        modulo.SetupVoid("guardar", _ => true);
+        modulo.SetupVoid("guardar", _ => true).SetVoidResult();
         var mediador = TresQueSeResuelven();
         Registrar(mediador);
         this.ConRolDeEscritura(usuarioId: usuarioId);

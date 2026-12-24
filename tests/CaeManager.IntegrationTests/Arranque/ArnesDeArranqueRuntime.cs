@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
@@ -53,16 +54,25 @@ internal sealed class ArnesDeArranqueRuntime : IAsyncDisposable
     /// Migra como propietario —las migraciones necesitan DDL que el rol
     /// restringido no tiene, igual que en producción— y devuelve el contenedor ya
     /// apuntando a la identidad de tráfico.
+    ///
+    /// <para>
+    /// Llamado desde <c>Arranque/</c> o <c>Migraciones/</c>, migra de verdad una base vacía. Desde cualquier otra carpeta la
+    /// base llega ya migrada, como clon de la plantilla, y ese <c>MigrateAsync</c> no aplica nada: ahí migrar es preparar, no
+    /// lo que se prueba. Es la regla de <see cref="BaseDatosPostgresDePruebas.CadenaConexionUnica"/>, con el fichero que
+    /// llama a este método y no el del arnés.
+    /// </para>
     /// </summary>
+    /// <param name="ficheroLlamante">Lo rellena el compilador. No se pasa a mano.</param>
     internal static async Task<ArnesDeArranqueRuntime> CrearAsync(
         bool datosDePruebaActivos,
         bool segundoTenantActivo = false,
         ITenantActual? tenantActualPersonalizado = null,
         IActorAuditoria? actorAuditoriaPersonalizado = null,
         ICurrentUserService? currentUserServicePersonalizado = null,
-        Action<IServiceCollection>? serviciosAdicionales = null)
+        Action<IServiceCollection>? serviciosAdicionales = null,
+        [CallerFilePath] string ficheroLlamante = "")
     {
-        var cadenaPropietario = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+        var cadenaPropietario = BaseDatosPostgresDePruebas.CadenaConexionUnica(ficheroLlamante);
 
         {
             var construccion = new DbContextOptionsBuilder<CaeManagerDbContext>()
