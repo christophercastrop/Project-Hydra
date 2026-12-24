@@ -113,17 +113,25 @@ public class ObtenerSupervisionSubcontrataQueryHandler(
         // tabla ajena — que además es justo la que F5 va a reescribir. De
         // paso ahorra el tercer JOIN, porque centro.ClienteId == clienteReal.Id
         // por construcción.
-        var centrosSeleccionables = await (
+        var centrosDeClientesVinculados = await (
             from r in empresasContext.RelacionesEmpresariales
             where r.ProveedoraId == request.SubcontrataId && r.VigenciaHasta == null
             join clienteReal in empresasContext.Empresas.Where(e => e.EsCritico != null)
                 on r.ClienteId equals clienteReal.Id
             join centro in centrosVisibles on clienteReal.Id equals centro.ClienteId
-            // P1-X2: un Centro sin gestión CAE no acredita nada: no se ofrece para verificar.
-            where centro.GestionCae != ModalidadGestionCae.SinGestionCae
-            select new CentroSeleccionableDto(centro.Id, centro.Nombre, clienteReal.RazonSocial))
+            select new { centro.Id, centro.Nombre, clienteReal.RazonSocial, centro.GestionCae })
             .Distinct()
             .ToListAsync(cancellationToken);
+
+        // P1-X2: un Centro sin gestión CAE no acredita nada: no se ofrece para verificar.
+        var centrosSeleccionables = centrosDeClientesVinculados
+            .Where(c => c.GestionCae != ModalidadGestionCae.SinGestionCae)
+            .Select(c => new CentroSeleccionableDto(c.Id, c.Nombre, c.RazonSocial))
+            .ToList();
+
+        // Un Centro de la supervisión fuera de este conjunto está ahí por su actividad o su historial, pero sin la
+        // relación con su Cliente no admite verificaciones nuevas: la ficha lo dice en vez de ofrecer registrarla.
+        var centrosVinculados = centrosDeClientesVinculados.Select(c => c.Id).ToHashSet();
 
         // Personal activo de la Subcontrata por Centro, con su tipo de contratación: decide la serie documental
         // (decisión 2026-10-16) de los tipos de Ámbito Trabajador en el checklist de cada Centro.
@@ -264,7 +272,8 @@ public class ObtenerSupervisionSubcontrataQueryHandler(
             // Verificaciones de tipos que ya no están en el catálogo candidato
             // (p. ej. tipo cambiado de ámbito) no se muestran — el hecho sigue
             // en la base de datos, la vista se limita al checklist vivo.
-            resultado.Add(new SupervisionCentroDto(centro.Id, centro.Nombre, centro.ClienteRazonSocial, tipos));
+            resultado.Add(new SupervisionCentroDto(centro.Id, centro.Nombre, centro.ClienteRazonSocial, tipos,
+                FaltaVinculoConElCliente: !centrosVinculados.Contains(centro.Id)));
         }
 
         return new SupervisionSubcontrataDto(resultado, OrdenarSeleccionables(centrosSeleccionables));

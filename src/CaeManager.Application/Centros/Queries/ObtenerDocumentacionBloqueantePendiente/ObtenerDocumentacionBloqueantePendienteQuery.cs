@@ -3,6 +3,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,7 @@ namespace CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueanteP
 /// y solo en los Centros que exigen ese documento. Una fila por Trabajador, Centro y requisito. «Bloqueado» es un estado del
 /// Trabajador, nunca del Centro. Un Trabajador sin documentación es una fila como cualquier otra (no hay «alta nueva» exenta).
 /// Sustituye a ObtenerRequisitosDocumentalesPendientesQuery/RequisitoDocumental (retirados): antes era un check manual a nivel
-/// de Centro, ahora es automático y por Trabajador.
+/// de Centro, ahora es automático y por Trabajador. Un voluntario inactivo (<see cref="ActividadVoluntarios"/>) no tiene filas.
 /// </summary>
 /// <param name="CentroId">Limita el resultado a ese Centro (el detalle por Trabajador del Centro 360); <c>null</c> = todos los visibles (Mi trabajo).</param>
 [AreaDelEncargo("Centros")]
@@ -54,13 +55,22 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
     public async Task<IReadOnlyList<DocumentacionBloqueantePendienteDto>> Handle(
         ObtenerDocumentacionBloqueantePendienteQuery request, CancellationToken cancellationToken)
     {
-        _ = (trabajadoresContext, proyectosContext);
         var evaluacion = await evaluacionDeAcceso.EvaluarAsync(
             request.CentroId is { } centroSolicitado ? [centroSolicitado] : null, cancellationToken);
 
         var bloqueos = evaluacion.Requisitos
             .Where(r => ReglaBloqueoDeAcceso.Bloquea(r.Resultado.Situacion))
             .ToList();
+
+        if (bloqueos.Count == 0)
+            return [];
+
+        var bloqueadosIds = bloqueos.Select(b => b.TrabajadorId).Distinct().ToList();
+        var inactivos = await ActividadVoluntarios
+            .VoluntariosInactivosIds(trabajadoresContext.Trabajadores, proyectosContext, DiaDeNegocio.Hoy())
+            .Where(id => bloqueadosIds.Contains(id))
+            .ToListAsync(cancellationToken);
+        bloqueos.RemoveAll(b => inactivos.Contains(b.TrabajadorId));
 
         if (bloqueos.Count == 0)
             return [];

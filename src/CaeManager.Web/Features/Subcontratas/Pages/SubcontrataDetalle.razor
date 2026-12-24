@@ -198,12 +198,18 @@
                                             {
                                                 <FilaRelacion @key="claves.De((centro.CentroId, tipo.TipoDocumentoId))" Nombre="@tipo.TipoDocumentoNombre"
                                                               Tono="TonoFilaSupervision(tipo.Estado)">
-                                                    <Detalle>@DetalleVerificacion(tipo)</Detalle>
+                                                    <Detalle>
+                                                        @DetalleVerificacion(tipo)
+                                                        @if (centro.FaltaVinculoConElCliente && PideVerificar(tipo.Estado))
+                                                        {
+                                                            <span>· @Textos["SupervisionFaltaVincularCliente", centro.ClienteRazonSocial]</span>
+                                                        }
+                                                    </Detalle>
                                                     <Estado>
                                                         <Badge Tono="TonoEstadoSupervision(tipo.Estado)">@TextoEstadoSupervision(tipo.Estado)</Badge>
                                                     </Estado>
                                                     <Acciones>
-                                                        @if (PideVerificar(tipo.Estado))
+                                                        @if (!centro.FaltaVinculoConElCliente && PideVerificar(tipo.Estado))
                                                         {
                                                             <SoloConEscritura>
                                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"

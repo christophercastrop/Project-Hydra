@@ -172,8 +172,8 @@ public class SentenciasDeLaBandejaGestorTests
             b.Esperado(_conClienteOculto, b.Bea, cliente: null),
             b.Esperado(_enCartera, b.Ana, _clienteVisible),
         }, o => o.WithStrictOrdering());
-        // Nombre y Cliente de los Centros en una sola ida, nombres de los Tipos y nombres de las Empresas.
-        _idas.Idas.Should().Be(3);
+        // Voluntarios inactivos, nombre y Cliente de los Centros en una sola ida, nombres de los Tipos y nombres de las Empresas.
+        _idas.Idas.Should().Be(4);
     }
 
     [Fact]

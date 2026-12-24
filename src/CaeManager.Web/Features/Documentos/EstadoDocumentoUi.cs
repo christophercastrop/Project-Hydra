@@ -250,7 +250,7 @@ public static class EstadoDocumentoUi
     /// La selección de estados que llega de fuera (la URL, un filtro guardado) reducida a los valores que el
     /// filtro de estado documental conoce (<see cref="OpcionesDocumentales"/>); lo demás se descarta, como
     /// siempre se hizo con un valor desconocido. Con <paramref name="incluirFaltantes"/> también admite Faltante
-    /// (listado de Trabajadores). Cadena vacía si no queda ninguno.
+    /// (listados de Empresas y de Trabajadores). Cadena vacía si no queda ninguno.
     /// </summary>
     public static string SeleccionDocumentalValida(string? seleccion, bool incluirFaltantes = false)
     {

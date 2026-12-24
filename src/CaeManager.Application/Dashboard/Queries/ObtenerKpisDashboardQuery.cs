@@ -78,7 +78,7 @@ public record KpisDashboardDto(
     /// Trabajadores distintos, del alcance, bloqueados en al menos un Centro por un documento bloqueante ausente o que ya no vale
     /// con las condiciones de ese Centro (<see cref="IEvaluacionDeAccesoPorCentroService"/>: la misma regla y los mismos datos que
     /// Mi trabajo). «Bloqueado» es un estado del Trabajador, nunca del Centro (2026-10-03). Con uno o más, el Tenant no está al día
-    /// aunque <see cref="TasaCumplimientoDocumental"/> sea alta.
+    /// aunque <see cref="TasaCumplimientoDocumental"/> sea alta. Un voluntario inactivo no cuenta.
     /// </summary>
     int TrabajadoresBloqueados = 0,
     /// <summary>
@@ -271,11 +271,17 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         var evaluacion = centroIds.Count == 0
             ? EvaluacionDeAccesoPorCentro.Vacia
             : await evaluacionDeAcceso.EvaluarAsync(centroIds, cancellationToken);
-        var trabajadoresBloqueados = evaluacion.Requisitos
+        var idsBloqueados = evaluacion.Requisitos
             .Where(r => ReglaBloqueoDeAcceso.Bloquea(r.Resultado.Situacion))
             .Select(r => r.TrabajadorId)
             .Distinct()
-            .Count();
+            .ToList();
+        var inactivosBloqueados = idsBloqueados.Count == 0
+            ? 0
+            : await ActividadVoluntarios
+                .VoluntariosInactivosIds(trabajadoresContext.Trabajadores, proyectosContext, DiaDeNegocio.Hoy())
+                .CountAsync(id => idsBloqueados.Contains(id), cancellationToken);
+        var trabajadoresBloqueados = idsBloqueados.Count - inactivosBloqueados;
 
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
