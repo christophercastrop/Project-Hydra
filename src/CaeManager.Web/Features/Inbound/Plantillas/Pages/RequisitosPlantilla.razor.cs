@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Queries;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Components.DesignSystem;
@@ -49,6 +51,69 @@ public partial class RequisitosPlantilla
     private string? _errorRetirar;
 
     private IReadOnlyList<RequisitoPlantillaDto> Activos => _plantilla?.Requisitos.Where(r => r.Activo).ToList() ?? [];
+
+    private string _busqueda = string.Empty;
+
+    /// <summary>Los activos que casan con el buscador, por nombre, otro nombre del documento, descripción o criterio.</summary>
+    private bool HayFiltrosActivos => !string.IsNullOrWhiteSpace(_busqueda);
+
+    private IReadOnlyList<RequisitoPlantillaDto> Visibles =>
+        string.IsNullOrWhiteSpace(_busqueda) ? Activos : Activos.Where(r => Casa(r, _busqueda.Trim())).ToList();
+
+    private bool Casa(RequisitoPlantillaDto r, string texto)
+    {
+        var alias = _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) ? tipo.Aliases : [];
+        return new[] { NombreRequisito(r), Descripcion(r), Criterio(r) }.Concat(alias)
+            .Any(c => c is not null && System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+                c, texto, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
+    }
+
+    private string? Descripcion(RequisitoPlantillaDto r) =>
+        _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) && !string.IsNullOrWhiteSpace(tipo.Descripcion) ? tipo.Descripcion : null;
+
+    // Solo el criterio escrito en el requisito: es el único con el que se valida (ObtenerCriterioAceptacionInboundQuery).
+    private static string? Criterio(RequisitoPlantillaDto r) => string.IsNullOrWhiteSpace(r.Criterio) ? null : r.Criterio;
+
+    // Lo legal (nivel N1, venga del origen que venga) no deja de bloquear el acceso.
+    private bool PuedeCambiar(RequisitoPlantillaDto r) =>
+        _puedeEscribir && PuedeEditar && !_enProgreso && r.Origen != OrigenRequisito.LegalN1
+        && !(r.NivelOrigen == NivelExigencia.N1 && r.BloqueaAcceso);
+
+    // Edita solo «Obligatorio». Lo demás se devuelve tal como se leyó; bloqueo de pago, base normativa y período de liquidación
+    // se conservan al omitirlos (AtributosRequisito). La Version leída impide pisar un cambio ajeno.
+    private async Task CambiarObligatorioAsync(Guid requisitoId, bool obligatorio)
+    {
+        // El requisito y la Version salen de la misma lectura, sin esperas en medio: una relectura en curso no puede
+        // juntar datos viejos con la Version nueva.
+        var plantilla = _plantilla;
+        var r = plantilla?.Requisitos.FirstOrDefault(x => x.Id == requisitoId);
+        if (plantilla is null || r is null || !PuedeCambiar(r) || r.BloqueaAcceso == obligatorio)
+            return;
+        var version = plantilla.Version;
+
+        _enProgreso = true;
+        try
+        {
+            var atributos = new AtributosRequisito(r.Origen, r.ModoVigencia, r.VigenciaMeses, r.ToleranciaDias, obligatorio,
+                r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento);
+            Domain.Common.Result resultado;
+            using (await _serie.TomarAsync(CancellationToken.None))
+                resultado = await Mediator.Send(new EditarRequisitoPlantillaCommand(plantilla.Id, r.Id, atributos, version));
+
+            if (resultado.EsExitoso)
+                ToastService.Mostrar(Textos["ToastRequisitoGuardado"], TonoToast.Exito);
+            else
+                ToastService.Mostrar(resultado.Error.Mensaje, TonoToast.Error);
+        }
+        catch (Exception)
+        {
+            ToastService.Mostrar(Textos["ErrorGuardar"], TonoToast.Error);
+        }
+
+        // Se relee siempre: la casilla tiene que enseñar lo guardado, también cuando el cambio falló.
+        await CargarAsync();
+        _enProgreso = false;
+    }
 
     private string NombrePlantilla => _plantilla is null ? string.Empty
         : _plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
@@ -164,7 +229,10 @@ public partial class RequisitosPlantilla
     {
         _drawerVisible = false;
         ToastService.Mostrar(Textos[alta ? "ToastRequisitoAnadido" : "ToastRequisitoGuardado"], TonoToast.Exito);
+        // Hasta releer no se cambia nada: las filas que se ven son las de antes de guardar.
+        _enProgreso = true;
         await CargarAsync();
+        _enProgreso = false;
     }
 
     // Solo ante un conflicto de versión (el panel avisa con OnFallo): la plantilla cambió desde que se leyó.
