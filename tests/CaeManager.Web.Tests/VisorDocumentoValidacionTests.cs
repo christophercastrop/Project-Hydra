@@ -37,7 +37,7 @@ public class VisorDocumentoValidacionTests : BunitContext
     private Task Avisar(IRenderedComponent<VisorDocumentoValidacion> cut, EntregaAlVisor entrega)
     {
         var direccion = Direccion(cut);
-        var visor = Guid.Parse(direccion[(direccion.IndexOf("&visor=", StringComparison.Ordinal) + "&visor=".Length)..]);
+        var visor = Guid.Parse(direccion[(direccion.IndexOf("&visor=", StringComparison.Ordinal) + "&visor=".Length)..direccion.IndexOf('#')]);
         return cut.InvokeAsync(() => _aperturas.AvisarAlVisor(visor, entrega));
     }
 
@@ -47,7 +47,8 @@ public class VisorDocumentoValidacionTests : BunitContext
         var cut = Visor();
 
         var direccion = Direccion(cut);
-        direccion.Should().StartWith(Url + "&visor=");
+        direccion.Should().StartWith(Url + "&visor=")
+            .And.EndWith("#navpanes=0&view=FitH", "el lector abre sin miniaturas y al ancho, y eso no viaja al servidor");
         cut.Find("iframe").GetAttribute("title").Should().Be("Aptitud médica");
         cut.Find("[role=status]").TextContent.Should().Be("Cargando documento…", "hasta que el servidor empieza a entregar, el marco va tapado");
 

@@ -58,6 +58,12 @@
     /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
     public static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Sin el panel de miniaturas y ajustado al ancho del hueco. Es solo para el lector del navegador, que no lo manda al servidor;
+    /// el lector que no lo entienda abre el PDF a su manera.
+    /// </summary>
+    private const string AlAbrirElPdf = "#navpanes=0&view=FitH";
+
     private readonly Guid _visor = Guid.NewGuid();
     private ITimer? _plazo;
     private Estado _estado;
@@ -70,7 +76,7 @@
 
     protected override void OnInitialized()
     {
-        _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor);
+        _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor) + AlAbrirElPdf;
         _avisos = Aperturas.AlEntregarAlVisor(_visor, entrega => _ = InvokeAsync(() => Recibir(entrega)));
         _estado = EsCertificado ? Estado.SinAbrir : Estado.Preparando;
     }
