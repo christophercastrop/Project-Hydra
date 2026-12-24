@@ -398,6 +398,112 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
     }
 
+    // ------------------------------------------------------------ Estado de los botones elegidos (aria con valor «true»/«false»)
+
+    // Un bool a secas se pinta como el atributo sin valor (o no se pinta), y ni el CSS ni el lector de pantalla distinguen lo elegido.
+    private static string?[] Estados(IRenderedComponent<RequisitosPlantilla> cut, string grupo, string atributo = "aria-pressed") =>
+        cut.FindAll($"[aria-labelledby='{grupo}'] button").Select(b => b.GetAttribute(atributo)).ToArray();
+
+    [Fact]
+    public void En_un_requisito_del_Trabajador_contratacion_vigencia_y_tolerancia_dicen_true_o_false()
+    {
+        Preparar();
+        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+
+        Estados(cut, "e-con").Should().NotBeEmpty().And.OnlyContain(v => v == "true");
+        Estados(cut, "e-vig").Should().OnlyContain(v => v == "true" || v == "false").And.ContainSingle(v => v == "true");
+        Estados(cut, "e-tol").Should().OnlyContain(v => v == "true" || v == "false").And.ContainSingle(v => v == "true");
+
+        cut.FindAll("[aria-labelledby='e-con'] button")[0].Click();
+        cut.WaitForAssertion(() => Estados(cut, "e-con")[0].Should().Be("false"));
+    }
+
+    [Fact]
+    public void En_un_requisito_de_la_Empresa_contratista_Se_pide_a_dice_true_o_false()
+    {
+        var mediador = Preparar();
+        ConRequisitoDeEmpresa(mediador, DestinatarioRequisito.Extranjeros);
+        var cut = AbrirEdicion(NombreTipoEmpresa);
+
+        foreach (var atributo in new[] { "aria-checked", "aria-pressed" })
+            Estados(cut, "e-ori", atributo).Should().HaveCount(3)
+                .And.OnlyContain(v => v == "true" || v == "false").And.ContainSingle(v => v == "true");
+    }
+
+    [Fact]
+    public void Al_anadir_un_requisito_el_catalogo_y_la_entidad_del_propio_dicen_true_o_false()
+    {
+        Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
+        cut.FindAll("button[role='option']").Should().OnlyContain(b => b.GetAttribute("aria-selected") == "false");
+
+        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
+        cut.WaitForAssertion(() => cut.FindAll("button[role='option'][aria-selected='true']").Should().ContainSingle());
+
+        cut.Find("input[type='search']").Input("Carné de carretillero");
+        cut.WaitForElement(".cfg-nuevo-fila button").Click();
+        cut.WaitForAssertion(() => Estados(cut, "e-ent").Should().Equal("true", "false", "false"));
+    }
+
+    [Fact]
+    public void La_fila_de_la_plantilla_abierta_dice_aria_selected_true_y_antes_false()
+    {
+        Preparar();
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        cut.Find("tr[data-plantilla]").GetAttribute("aria-selected").Should().Be("false");
+
+        ConVistaAbierta(cut);
+
+        cut.WaitForAssertion(() => cut.Find("tr[data-plantilla]").GetAttribute("aria-selected").Should().Be("true"));
+    }
+
+    // ------------------------------------------------------------ Añadir plantilla sin nada que elegir
+
+    [Fact]
+    public async Task Anadir_plantilla_distingue_un_nivel_sin_opciones_de_uno_en_el_que_todas_tienen_plantilla()
+    {
+        Preparar();
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
+
+        // Actividad: la única del catálogo ya tiene su plantilla.
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Todas las opciones de este nivel ya tienen plantilla.")
+            .And.NotContain("Todavía no hay ninguna opción");
+
+        // Riesgo: el catálogo no trae ninguno.
+        await cut.FindAll("input[name=alta-nivel]").Single(r => r.ParentElement!.TextContent.Trim() == "Riesgo")
+            .ChangeAsync(new ChangeEventArgs { Value = true });
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Todavía no hay ninguna opción para elegir en este nivel.")
+            .And.NotContain("ya tienen plantilla");
+    }
+
+    // ------------------------------------------------------------ Contratos de acceso que usan la plantilla
+
+    private sealed class UsoFijo(int contratos) : IUsoDePlantillasRequisitos
+    {
+        public Task<IReadOnlyDictionary<Guid, int>> ContratosPorPlantillaAsync(
+            IReadOnlyCollection<PlantillaRequisitosResumenDto> plantillas, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, int>>(plantillas.ToDictionary(p => p.Id, _ => contratos));
+    }
+
+    [Theory]
+    [InlineData(1, "Usada en 1 contrato de acceso")]
+    [InlineData(2, "Usada en 2 contratos de acceso")]
+    public void La_vista_rapida_concuerda_el_numero_de_contratos_de_acceso(int contratos, string texto)
+    {
+        Preparar();
+        Services.AddScoped<IUsoDePlantillasRequisitos>(_ => new UsoFijo(contratos));
+
+        var cut = ConVistaAbierta(Cargada(Render<PlantillasRequisitos>()));
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain(texto));
+        if (contratos == 1)
+            cut.Find("[role=dialog]").TextContent.Should().NotContain("1 contratos");
+    }
+
     // ------------------------------------------------------------ «Obligatorio», buscador y descripción por documento
 
     private static string Casilla(string nombre) => $"input[type=checkbox][aria-label='Obligatorio: {nombre}']";
@@ -495,14 +601,17 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         if (cambiarTolerancia)
         {
             cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
-            cut.WaitForAssertion(() => cut.FindAll("button[aria-pressed]").Should().Contain(b => b.TextContent.Trim() == "7 días"));
+            cut.WaitForAssertion(() => cut.FindAll("button[aria-pressed='true']").Should().Contain(b => b.TextContent.Trim() == "7 días"));
         }
         return cut;
     }
 
-    private static Task EscribirEquivalenciasAsync(IRenderedComponent<RequisitosPlantilla> cut, string texto) =>
-        cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
-            .ParentElement!.QuerySelector("textarea")!.InputAsync(new ChangeEventArgs { Value = texto });
+    // El campo se localiza por su etiqueta asociada (<label for>): si dejara de estarlo, la prueba falla aquí.
+    private static Task EscribirEquivalenciasAsync(IRenderedComponent<RequisitosPlantilla> cut, string texto)
+    {
+        var etiqueta = cut.FindAll("label").Single(l => l.TextContent.Trim() == "Equivalencias para extranjeros");
+        return cut.Find($"textarea#{etiqueta.GetAttribute("for")}").InputAsync(new ChangeEventArgs { Value = texto });
+    }
 
     private static void Guardar(IRenderedComponent<RequisitosPlantilla> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
@@ -1235,9 +1344,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Should().HaveCount(3));
 
         cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros").Click();
-        // Blazor pinta un bool true como el atributo sin valor y omite el false.
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Extranjeros")
-            .HasAttribute("aria-checked").Should().BeTrue());
+            .GetAttribute("aria-checked").Should().Be("true"));
         Guardar(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas
@@ -1256,7 +1364,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = AbrirEdicion(NombreTipoEmpresa);
         await EscribirEquivalenciasAsync(cut, "Texto de la Empresa");
         await cut.FindAll("button[role='radio']").Single(b => b.TextContent.Trim() == "Nacionales").ClickAsync(new());
-        cut.Find("button[role='radio'][aria-checked]").TextContent.Trim().Should().Be("Nacionales");
+        cut.Find("button[role='radio'][aria-checked='true']").TextContent.Trim().Should().Be("Nacionales");
         Guardar(cut);
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("elimina el texto para extranjeros"));
@@ -1274,7 +1382,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = AbrirEdicion(NombreTipoEmpresa);
 
         cut.WaitForAssertion(() => cut.FindAll("button[role='radio']").Should().HaveCount(3));
-        cut.FindAll("button[role='radio']").Single(b => b.HasAttribute("aria-checked")).TextContent.Trim()
+        cut.FindAll("button[role='radio']").Single(b => b.GetAttribute("aria-checked") == "true").TextContent.Trim()
             .Should().Be("Extranjeros", "el drawer parte del «Se pide a» guardado de la Empresa contratista");
         Guardar(cut);
 
