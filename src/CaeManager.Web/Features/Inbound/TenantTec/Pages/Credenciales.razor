@@ -121,7 +121,7 @@
 
     @if (_errorDescarga)
     {
-        <p role="alert" class="det-motivo">@Textos["CrErrorDescarga"]</p>
+        <p role="alert" class="det-motivo">@Textos[_nombreNoCabe ? "CrErrorNombreNoCabe" : "CrErrorDescarga"]</p>
     }
 </div>
 <AtajosListaTeclado />
@@ -134,6 +134,7 @@
     private bool _desechado;
     private bool _descargando;
     private bool _errorDescarga;
+    private bool _nombreNoCabe;
     private IJSObjectReference? _modulo;
     private string _busqueda = string.Empty;
     private string _cliente = string.Empty;
@@ -284,6 +285,7 @@
                     Textos["CrPdfAccesoHasta"],
                     Textos["CrPdfCentrosYFin"],
                     numero => Textos["CrPdfVariosCentros", numero],
+                    Textos["CrPdfEmpresaContratista"],
                     Textos["CrPdfLlevaDocumento"],
                     Textos["CrPdfPie", PresentacionTenantTec.Fecha(DiaDeNegocio.De(carne.FechaDatosUtc))],
                     Textos["CrPdfRecortar"])));
@@ -298,6 +300,7 @@
         {
             Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
             _errorDescarga = true;
+            _nombreNoCabe = excepcion is TextoNoCabeEnElCarneException;
         }
         finally
         {

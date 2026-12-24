@@ -32,7 +32,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         fecha => $"Carné válido hasta el {PresentacionTenantTec.Fecha(fecha)}", "Portería comprueba los documentos en cada entrada.",
         "Descargar el carné no registra la entrada.",
         new TextosTarjetaCarne("Carné de acceso", "DNI", "Acceso hasta", "Centros y fin de acceso", n => $"{n} Centros",
-            "Lleva siempre tu documento de identidad.",
+            "Empresa contratista", "Lleva siempre tu documento de identidad.",
             "Emitido el 23/11/2026. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.",
             "Imprime al 100 %, recorta las dos caras y pégalas por detrás."));
 
@@ -417,14 +417,12 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Con_ocho_Centros_de_nombres_largos_las_fechas_el_QR_y_el_aviso_quedan_dentro_de_una_pagina()
+    public void Con_nombres_largos_las_fechas_el_QR_y_el_aviso_quedan_dentro_de_una_pagina()
     {
-        var carne = Carne($"{new string('W', 100)} {new string('W', 150)}", "Logística Delta Sur", true, TokenSecreto) with
+        var carne = CarneDeNombresLargos() with
         {
-            EmpresaNombre = new string('W', 200),
-            Puesto = new string('P', 150),
-            Centros = Enumerable.Range(1, 8).Select(i => new CentroCarneTecDto(
-                $"{new string('W', 180)} Planta {i}", new DateOnly(2027, 1, i), i == 1 ? FechaMaximaQr.AddDays(-1) : FechaMaximaQr))
+            Centros = Enumerable.Range(1, 3).Select(i => new CentroCarneTecDto(
+                $"Tratamiento de aguas Planta {i}", new DateOnly(2027, 1, i), i == 1 ? FechaMaximaQr.AddDays(-1) : FechaMaximaQr))
                 .ToArray(),
         };
 
@@ -440,10 +438,8 @@ public sealed class CarnesTenantTecTests : BunitContext
         foreach (var tramo in tramosQr)
             ComprobarDentro(Assert.IsType<PdfRectangle>(tramo.GetBoundingRectangle()));
 
-        using var documentoVacio = new PdfSharp.Pdf.PdfDocument();
-        areaVisible.Height.Should().BeGreaterThan(documentoVacio.AddPage().Height.Point);
         var texto = string.Join(" ", pagina.GetWords().Select(palabra => palabra.Text));
-        for (var i = 1; i <= 8; i++)
+        for (var i = 1; i <= 3; i++)
         {
             var validoHasta = i == 1 ? "23/11/2026" : "24/11/2026";
             texto.Should().Contain($"Planta {i} (Fin: {i:00}/01/2027 · Carné válido hasta el {validoHasta})");
@@ -457,6 +453,39 @@ public sealed class CarnesTenantTecTests : BunitContext
             limites.Bottom.Should().BeGreaterThan(areaVisible.Bottom);
             limites.Top.Should().BeLessThan(areaVisible.Top);
         }
+    }
+
+    private static CarneTecDto CarneDeNombresLargos() =>
+        Carne("María de los Ángeles Etxeberria Goikoetxea", "Compañía Aragonesa de Logística y Distribución S.A.", true, TokenSecreto) with
+        {
+            EmpresaNombre = "Montajes e Instalaciones Frigoríficas del Moncayo S.L.",
+            Puesto = "Técnica de mantenimiento eléctrico",
+            DocumentoParcial = "****193D",
+        };
+
+    [Fact]
+    public void Una_Empresa_que_no_cabe_en_una_linea_sale_entera_detras_y_no_delante()
+    {
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(CarneDeNombresLargos(), TextosPdf));
+        var pagina = documento.GetPage(1);
+        var caras = Caras(pagina).Select(c => TextoDe(LetrasDe(pagina, c))).ToArray();
+
+        caras[0].Should().NotContain("Montajes").And.NotContain("Empresacontratista");
+        caras[1].Should().Contain("EmpresacontratistaMontajeseInstalacionesFrigoríficasdelMoncayoS.L.");
+
+        using var corta = PdfPigDocument.Open(GeneradorPdfCarne.Generar(CarneFirmado(1), TextosPdf));
+        var paginaCorta = corta.GetPage(1);
+        var carasCorta = Caras(paginaCorta).Select(c => TextoDe(LetrasDe(paginaCorta, c))).ToArray();
+        carasCorta[0].Should().Contain("MontajesMoncayoS.L.");
+        carasCorta[1].Should().NotContain("Empresacontratista", "si cabe delante, detrás no se repite");
+    }
+
+    [Fact]
+    public void Un_nombre_que_no_cabe_ni_con_la_letra_minima_no_genera_el_PDF()
+    {
+        var carne = CarneDeNombresLargos() with { TrabajadorNombre = new string('W', 250) };
+
+        FluentActions.Invoking(() => GeneradorPdfCarne.Generar(carne, TextosPdf)).Should().Throw<TextoNoCabeEnElCarneException>();
     }
 
     private const double PuntosPorMm = 72 / 25.4;
@@ -540,7 +569,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
     public static TheoryData<string> DatosQueFaltanOSobran => new()
     {
-        "completo", "sin puesto", "sin Empresa", "sin DNI", "sin fecha", "nombre largo", "Cliente empresarial largo", "Centros largos",
+        "completo", "sin puesto", "sin Empresa", "sin DNI", "sin fecha", "nombre largo", "Cliente empresarial largo", "Centros largos", "todo largo",
     };
 
     [Theory]
@@ -554,6 +583,7 @@ public sealed class CarnesTenantTecTests : BunitContext
             "sin Empresa" => completo with { EmpresaNombre = string.Empty },
             "sin DNI" => completo with { DocumentoParcial = null },
             "sin fecha" => completo with { Centros = [.. completo.Centros.Select(c => c with { ValidoHastaQr = null })] },
+            "todo largo" => CarneDeNombresLargos(),
             "nombre largo" => completo with { TrabajadorNombre = "María de los Ángeles Fernández de Córdoba y Martínez de Irujo" },
             "Cliente empresarial largo" => completo with { ClienteNombre = "Compañía Logística Internacional del Delta del Sur S.A." },
             "Centros largos" => completo with
@@ -571,7 +601,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         TextoDe(delante).Should().Contain(SinEspacios(carne.TrabajadorNombre)).And.Contain(SinEspacios(carne.ClienteNombre))
             .And.Contain(SinEspacios(carne.Puesto ?? "DNI")).And.NotContain("…");
         if (carne.EmpresaNombre.Length > 0)
-            TextoDe(delante).Should().Contain(SinEspacios(carne.EmpresaNombre));
+            TextoDe([.. delante, .. detras]).Should().Contain(SinEspacios(carne.EmpresaNombre));
         TextoDe(detras).Should().Contain(SinEspacios(carne.ClienteNombre)).And.Contain(SinEspacios(TextosPdf.Tarjeta.Pie)).And.NotContain("…");
         foreach (var centro in carne.Centros)
             TextoDe(detras).Should().Contain(SinEspacios(centro.Nombre));

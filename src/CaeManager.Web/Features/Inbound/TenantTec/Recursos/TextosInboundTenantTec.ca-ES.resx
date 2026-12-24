@@ -1519,6 +1519,8 @@
   <data name="CrPdfAccesoHasta" xml:space="preserve"><value>Accés fins al</value></data>
   <data name="CrPdfCentrosYFin" xml:space="preserve"><value>Centres i fi d'accés</value></data>
   <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centres</value></data>
+  <data name="CrErrorNombreNoCabe" xml:space="preserve"><value>No s&apos;ha generat el carnet perquè un nom no cap a la targeta. Revisa el nom de la persona, el seu lloc de treball i el de la teva empresa. Si són correctes, avisa qui gestiona el centre.</value></data>
+  <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contractista</value></data>
   <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Porta sempre el teu document d'identitat.</value></data>
   <data name="CrPdfPie" xml:space="preserve"><value>Emès el {0}. L'estat es comprova a TALVEG en escanejar. Si el perds, avisa la teva empresa.</value></data>
   <data name="CrPdfRecortar" xml:space="preserve"><value>Imprimeix al 100 %, retalla les dues cares i enganxa-les pel darrere.</value></data>
