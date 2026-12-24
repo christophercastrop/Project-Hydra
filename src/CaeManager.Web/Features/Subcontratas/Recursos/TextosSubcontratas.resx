@@ -214,7 +214,7 @@
     <value>Subcontrata dada de baja correctamente.</value>
   </data>
   <data name="ToastErrorEliminar" xml:space="preserve">
-    <value>No pudimos eliminar la subcontrata. Intenta nuevamente en unos segundos.</value>
+    <value>No pudimos dar de baja la subcontrata. Intenta nuevamente en unos segundos.</value>
   </data>
   <data name="ToastLoteEliminadas" xml:space="preserve">
     <value>{0} subcontrata(s) eliminada(s).</value>
@@ -437,6 +437,12 @@
   </data>
   <data name="DocumentacionNoModeladaDescripcion" xml:space="preserve">
     <value>Abre uno de los trabajadores de esta subcontrata para ver su documentación.</value>
+  </data>
+  <data name="DocumentacionGestionadaTitulo" xml:space="preserve">
+    <value>La subcontrata y sus trabajadores tienen documentación propia</value>
+  </data>
+  <data name="DocumentacionGestionadaDescripcion" xml:space="preserve">
+    <value>Abre la ficha 360 para ver los documentos de la subcontrata, o uno de sus trabajadores para ver los suyos.</value>
   </data>
   <data name="BotonVerSusTrabajadores" xml:space="preserve">
     <value>Ver sus trabajadores</value>

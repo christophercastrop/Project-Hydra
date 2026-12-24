@@ -214,7 +214,7 @@
     <value>Subcontracta donada de baixa correctament.</value>
   </data>
   <data name="ToastErrorEliminar" xml:space="preserve">
-    <value>No hem pogut eliminar la subcontracta. Torna-ho a provar d'aquí a uns segons.</value>
+    <value>No hem pogut donar de baixa la subcontracta. Torna-ho a provar d'aquí a uns segons.</value>
   </data>
   <data name="ToastLoteEliminadas" xml:space="preserve">
     <value>{0} subcontracta(es) eliminada(es).</value>
@@ -437,6 +437,12 @@
   </data>
   <data name="DocumentacionNoModeladaDescripcion" xml:space="preserve">
     <value>Obre un dels treballadors d'aquesta subcontracta per veure'n la documentació.</value>
+  </data>
+  <data name="DocumentacionGestionadaTitulo" xml:space="preserve">
+    <value>La subcontracta i els seus treballadors tenen documentació pròpia</value>
+  </data>
+  <data name="DocumentacionGestionadaDescripcion" xml:space="preserve">
+    <value>Obre la fitxa 360 per veure els documents de la subcontracta, o un dels seus treballadors per veure els seus.</value>
   </data>
   <data name="BotonVerSusTrabajadores" xml:space="preserve">
     <value>Veure els seus treballadors</value>

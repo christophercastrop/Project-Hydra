@@ -327,7 +327,7 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         var cut = Renderizar(id, "documentacion");
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudieron leer los vencidos y próximos de sus trabajadores"));
-        cut.Markup.Should().NotContain("Los documentos están en cada trabajador");
+        cut.Markup.Should().NotContain("tienen documentación propia");
         cut.Find(".cabecera-subcontrata-360 a.boton-360-pagina").Should().NotBeNull("un fallo de la fila no es un fallo de la ficha");
         Boton(cut, "Ver sus trabajadores").Should().NotBeNull("el camino a sus trabajadores se conserva");
     }
@@ -741,16 +741,19 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         workspace.FrameActual.EntidadId.Should().Be(vencido.Id);
     }
 
-    [Fact]
-    public async Task La_pestana_de_documentacion_dice_lo_que_no_hay_y_lleva_a_sus_trabajadores()
+    [Theory]
+    [InlineData(NivelServicioSubcontrata.Supervisada, "Los documentos están en cada trabajador", "tienen documentación propia")]
+    [InlineData(NivelServicioSubcontrata.Gestionada, "La subcontrata y sus trabajadores tienen documentación propia", "Los documentos están en cada trabajador")]
+    public async Task La_pestana_de_documentacion_vacia_dice_donde_mirar_segun_el_nivel_y_lleva_a_sus_trabajadores(
+        NivelServicioSubcontrata nivel, string dice, string noDice)
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
-        mediador.Detalles[id] = Detalle(id, "Pinturas Lauburu S.A.");
+        mediador.Detalles[id] = Detalle(id, "Pinturas Lauburu S.A.", nivel);
         string? pedida = null;
 
         var cut = Renderizar(id, "documentacion", v => pedida = v);
-        cut.Markup.Should().Contain("Los documentos están en cada trabajador");
+        cut.Markup.Should().Contain(dice).And.NotContain(noDice);
 
         await Boton(cut, "Ver sus trabajadores").ClickAsync(new MouseEventArgs());
 
