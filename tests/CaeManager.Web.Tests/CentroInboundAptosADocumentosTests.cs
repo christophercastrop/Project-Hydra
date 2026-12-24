@@ -15,7 +15,7 @@ public partial class CentroInboundPantallasTests
             ContratoAccesoId = ContratoId,
             ConRequisito = conRequisito,
             BloqueaLaEmpresaContratista = porSuEmpresa,
-            EmpresaContratistaIds = [EmpresaId],
+            EmpresasContratistaIds = [EmpresaId],
         };
 
     [Fact]
