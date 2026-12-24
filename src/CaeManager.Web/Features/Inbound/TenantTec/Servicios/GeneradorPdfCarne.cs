@@ -87,7 +87,6 @@ public static class GeneradorPdfCarne
                 centro, textos.FinAcceso, validezPorCentro ? textos.ValidoHastaQr : null));
             Linea($"{textos.Centros}: {string.Join(", ", rotulos)}", fuenteDato, XBrushes.Black, 24);
 
-
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
             var validezComun = !validezPorCentro && centros.FirstOrDefault()?.ValidoHastaQr is { } hasta
                 ? $"{textos.ValidoHastaQr(hasta)}. "

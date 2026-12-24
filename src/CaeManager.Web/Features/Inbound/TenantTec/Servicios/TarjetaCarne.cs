@@ -9,26 +9,20 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>
 /// Las dos caras de la tarjeta del carné, modelo «Todo delante»: cara, datos y QR en la misma cara, y los Centros detrás. Tarjeta
 /// CR80 vertical a tamaño real, con todas las medidas en milímetros. No imprime ningún estado: el papel no puede saber si la
-/// credencial sigue vigente, y lo dice el pie. Un texto que no cabe se reduce y, en el mínimo legible, se corta con puntos
-/// suspensivos: el folio que rodea la tarjeta lo lleva entero.
+/// credencial sigue vigente, y lo dice el pie. Ningún nombre se corta: uno largo baja de letra hasta el mínimo del diseño y
+/// ocupa más líneas. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector
+/// del PDF pueda reconstruir el código.
 /// </summary>
 public sealed class TarjetaCarne(
     XGraphics graficos, CarneTecDto carne, IReadOnlyList<CentroCarneTecDto> centros, TextosTarjetaCarne textos)
 {
-    /// <summary>Con más Centros, varias tarjetas: cada Centro alarga el código y encoge sus módulos.</summary>
-    public const int MaximoCentros = 5;
-
-    /// <summary>Lado del QR con su zona de silencio, y hasta dónde puede crecer sin salirse de la franja.</summary>
-    public const double LadoQrMm = 39;
-    public const double LadoQrMaximoMm = 41.5;
-
-    /// <summary>Umbral propuesto en el diseño, sin probar todavía con un lector.</summary>
-    public const double ModuloMinimoMm = 0.5;
+    /// <summary>Lado del QR con su zona de silencio, igual con uno, dos o tres Centros.</summary>
+    public const double LadoQrMm = 41;
 
     private const double AnchoMm = 53.98;
     private const double AltoMm = 85.6;
     private const double PuntosPorMm = 72 / 25.4;
-    private const double TextoMinimoMm = 2.1;
+    private const double TextoMinimoMm = 2.5;
 
     public const double Ancho = AnchoMm * PuntosPorMm;
     public const double Alto = AltoMm * PuntosPorMm;
@@ -41,10 +35,6 @@ public sealed class TarjetaCarne(
 
     private readonly XBrush _color = new XSolidBrush(Fuerte);
 
-    /// <summary>39 mm, o lo que haga falta para que cada módulo llegue a <see cref="ModuloMinimoMm"/> mientras quepa en la franja.</summary>
-    public static double LadoDelQrMm(int modulosPorLado) =>
-        Math.Clamp(modulosPorLado * ModuloMinimoMm, LadoQrMm, LadoQrMaximoMm);
-
     public void DibujarDelante(double x, double y, string token)
     {
         var estado = AbrirCara(x, y);
@@ -53,17 +43,27 @@ public sealed class TarjetaCarne(
 
         const double izquierda = 23.4;
         const double anchoDatos = AnchoMm - izquierda - 2;
-        var yDatos = Parrafo(carne.TrabajadorNombre, 4.2, true, Tinta, izquierda, 15.8, anchoDatos, 2) + 0.6;
+        const double separacion = 0.6;
+        var hayDocumento = !string.IsNullOrEmpty(carne.DocumentoParcial);
+        var partes = new List<(string Texto, double Letra, bool Negrita)> { (carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2, true) };
         if (!string.IsNullOrWhiteSpace(carne.Puesto))
-            yDatos = Parrafo(carne.Puesto, 2.6, true, _color, izquierda, yDatos, anchoDatos, 2);
+            partes.Add((carne.Puesto, 2.6, true));
         if (carne.EmpresaNombre.Length > 0)
-            Parrafo(carne.EmpresaNombre, 2.5, false, Gris, izquierda, yDatos, anchoDatos, 1);
-        if (!string.IsNullOrEmpty(carne.DocumentoParcial))
+            partes.Add((carne.EmpresaNombre, 2.5, false));
+        var bloques = Encajar(anchoDatos, (hayDocumento ? 20.8 : 24.8) - separacion, [.. partes]);
+        var yDatos = 15.4;
+        for (var i = 0; i < bloques.Count; i++)
+        {
+            Escribir(bloques[i], i == 0 ? Tinta : bloques[i].Negrita ? _color : Gris, izquierda, yDatos);
+            yDatos += bloques[i].Alto + (i == 0 ? separacion : 0);
+        }
+
+        if (hayDocumento)
         {
             var rotulo = Fuente(2.5, false);
-            Texto(textos.Documento, rotulo, Gris, izquierda, 38.6);
-            Texto(carne.DocumentoParcial.Replace("****", "···· "), Fuente(3.3, true), Tinta,
-                izquierda + EnMm(graficos.MeasureString(textos.Documento, rotulo).Width) + 1, 38.6);
+            Texto(textos.Documento, rotulo, Gris, izquierda, 39.6);
+            Texto(carne.DocumentoParcial!.Replace("****", "···· "), Fuente(3.3, true), Tinta,
+                izquierda + EnMm(graficos.MeasureString(textos.Documento, rotulo).Width) + 1, 39.6);
         }
 
         const double altoFranja = 44.6;
@@ -82,29 +82,33 @@ public sealed class TarjetaCarne(
         Franja(0, 28, desde: 0.5);
         Emisor(4, 4, 3, XBrushes.White, conBorde: false);
 
-        var pie = Medir(textos.Pie, 2.5, false, ancho, 5);
-        var documento = Medir(textos.LlevaDocumento, 2.5, false, ancho, 2);
+        var pie = Encajar(ancho, 14.6, (textos.Pie, 2.5, false))[0];
+        var documento = Encajar(ancho, 6, (textos.LlevaDocumento, 2.5, false))[0];
         var yPie = pieInferior - pie.Alto;
         var yDocumento = yPie - documento.Alto - 1.2;
 
-        var yCentros = Parrafo(textos.CentrosYFin, 2.7, true, _color, izquierda, 31, ancho, 1) + 0.4;
-        var altoFila = Math.Min(4.4, (yDocumento - 1 - yCentros) / Math.Max(1, centros.Count));
-        var letra = Math.Min(2.5, altoFila * 0.7);
-        foreach (var centro in centros)
+        var titulo = Encajar(ancho, 3.4, (textos.CentrosYFin, 2.7, true))[0];
+        Escribir(titulo, _color, izquierda, 31);
+        var yCentros = 31 + titulo.Alto + 0.4;
+        const double margenFila = 1.4;
+        var porFecha = centros.OrderBy(c => c.ValidoHastaQr ?? DateOnly.MaxValue).ThenBy(c => c.Nombre, StringComparer.CurrentCulture).ToArray();
+        var fechas = porFecha.Select(c => c.ValidoHastaQr is { } hasta ? PresentacionTenantTec.Fecha(hasta) : string.Empty).ToArray();
+        var fuenteFecha = Fuente(2.5, false);
+        var anchoFecha = fechas.Max(f => EnMm(graficos.MeasureString(f, fuenteFecha).Width));
+        var nombres = Encajar(ancho - anchoFecha - 2, yDocumento - 1 - yCentros - (margenFila * porFecha.Length),
+            [.. porFecha.Select(c => (c.Nombre, 2.5, false))]);
+        for (var i = 0; i < porFecha.Length; i++)
         {
-            var fuente = Fuente(letra, false);
-            var fecha = centro.ValidoHastaQr is { } hasta ? PresentacionTenantTec.Fecha(hasta) : string.Empty;
-            var anchoFecha = EnMm(graficos.MeasureString(fecha, fuente).Width);
-            Parrafo(centro.Nombre, letra, false, Tinta, izquierda, yCentros + 0.6, ancho - anchoFecha - 2, 1);
-            Texto(fecha, fuente, Tinta, AnchoMm - izquierda - anchoFecha, yCentros + 0.6 + (letra * 0.95));
-            yCentros += altoFila;
+            Escribir(nombres[i], Tinta, izquierda, yCentros + 0.6);
+            Texto(fechas[i], fuenteFecha, Tinta, AnchoMm - izquierda - EnMm(graficos.MeasureString(fechas[i], fuenteFecha).Width), yCentros + 0.6 + (2.5 * 0.95));
+            yCentros += nombres[i].Alto + margenFila;
             graficos.DrawLine(new XPen(Borde, 0.5), Pt(izquierda), Pt(yCentros), Pt(AnchoMm - izquierda), Pt(yCentros));
         }
 
-        Escribir(documento, false, Gris, izquierda, yDocumento);
-        Escribir(pie, false, Gris, izquierda, yPie);
+        Escribir(documento, Gris, izquierda, yDocumento);
+        Escribir(pie, Gris, izquierda, yPie);
 
-        graficos.DrawRectangle(_color, 0, Pt(AltoMm - 5.6), Ancho, Pt(5.6));
+        Banda(AltoMm - 5.6, 5.6);
         var tira = Fuente(2.5, true);
         Texto(textos.Nombre, tira, XBrushes.White, (AnchoMm - EnMm(graficos.MeasureString(textos.Nombre, tira).Width)) / 2, AltoMm - 1.9);
         CerrarCara(estado);
@@ -137,11 +141,10 @@ public sealed class TarjetaCarne(
         var sitio = centros.Count == 1 ? centros[0].Nombre : textos.VariosCentros(centros.Count);
         var xTexto = izquierda + lado + 2.2;
         var ancho = AnchoMm - xTexto - derecha;
-        var nombre = Medir(carne.ClienteNombre, 3.7, true, ancho, 3, altoMaximo: 9);
-        var detalle = Medir(sitio, 2.5, false, ancho, 1);
-        var yNombre = arriba + ((lado - nombre.Alto - detalle.Alto) / 2);
-        Escribir(nombre, true, color, xTexto, yNombre);
-        Escribir(detalle, false, color, xTexto, yNombre + nombre.Alto);
+        var bloques = Encajar(ancho, lado, (carne.ClienteNombre, 3.7, true), (sitio, 2.5, false));
+        var yNombre = arriba + ((lado - bloques.Sum(b => b.Alto)) / 2);
+        Escribir(bloques[0], color, xTexto, yNombre);
+        Escribir(bloques[1], color, xTexto, yNombre + bloques[0].Alto);
     }
 
     // El sitio de la foto. El Trabajador no tiene foto en TALVEG: van sus iniciales.
@@ -152,17 +155,16 @@ public sealed class TarjetaCarne(
         Centrado(Iniciales(carne.TrabajadorNombre), Fuente(9, true), x, y, ancho, alto);
     }
 
-    // Solo si todos los Centros comparten fecha: con fechas distintas, cada Centro lleva la suya detrás.
+    // La primera que vence de las que firma este código: con otra, la tarjeta prometería días que algún Centro no da.
     private void FechaDeAcceso()
     {
-        var fechas = centros.Select(c => c.ValidoHastaQr).Distinct().ToArray();
-        if (fechas is not [{ } fecha])
+        if (centros.Min(c => c.ValidoHastaQr) is not { } fecha)
             return;
 
         var texto = PresentacionTenantTec.Fecha(fecha);
         var (rotulo, dato) = (Fuente(2.5, true), Fuente(3.7, true));
         var largo = Math.Max(EnMm(graficos.MeasureString(textos.AccesoHasta, rotulo).Width), EnMm(graficos.MeasureString(texto, dato).Width));
-        const double izquierda = 1.4, ancho = 8.4, abajo = AltoMm - 2.8;
+        const double izquierda = 1.2, ancho = 8.4, abajo = AltoMm - 1.8;
         graficos.DrawPath(_color, Redondeado(izquierda, abajo - largo - 2.8, ancho, largo + 2.8, 1));
 
         // Girado 90 grados: se lee de abajo arriba, junto al borde izquierdo.
@@ -174,12 +176,21 @@ public sealed class TarjetaCarne(
         graficos.Restore(estado);
     }
 
+    private void Banda(double arriba, double alto) => graficos.DrawPath(_color, TrazadoDeBanda(arriba, alto));
+
+    private static XGraphicsPath TrazadoDeBanda(double arriba, double alto)
+    {
+        var trazado = new XGraphicsPath();
+        trazado.AddPolygon([new(0, Pt(arriba)), new(Ancho, Pt(arriba)), new(Ancho, Pt(arriba + alto)), new(0, Pt(arriba + alto))]);
+        return trazado;
+    }
+
     // Curvas de nivel que se cierran hacia un cauce, en blanco translúcido sobre el color.
     private void Franja(double arriba, double alto, double desde)
     {
-        graficos.DrawRectangle(_color, 0, Pt(arriba), Ancho, Pt(alto));
+        Banda(arriba, alto);
         var estado = graficos.Save();
-        graficos.IntersectClip(new XRect(0, Pt(arriba + (alto * desde)), Ancho, Pt(alto * (1 - desde))));
+        graficos.IntersectClip(TrazadoDeBanda(arriba + (alto * desde), alto * (1 - desde)));
         var trazo = new XPen(XColor.FromArgb(87, 255, 255, 255), Pt(0.35));
         const int curvas = 17;
         for (var k = 0; k < curvas; k++)
@@ -208,10 +219,10 @@ public sealed class TarjetaCarne(
         using var generador = new QRCodeGenerator();
         using var datos = generador.CreateQrCode(token, QRCodeGenerator.ECCLevel.M);
         var matriz = datos.ModuleMatrix;
-        var ladoMm = LadoDelQrMm(matriz.Count);
-        var (x, y) = (Pt(AnchoMm - 2.8 - ladoMm), Pt(AltoMm - 2.8 - ladoMm));
-        graficos.DrawPath(XBrushes.White, Redondeado(AnchoMm - 2.8 - ladoMm, AltoMm - 2.8 - ladoMm, ladoMm, ladoMm, 1.6));
-        var lado = Pt(ladoMm) / matriz.Count;
+        const double izquierda = AnchoMm - 1.8 - LadoQrMm, arriba = AltoMm - 1.8 - LadoQrMm;
+        var (x, y) = (Pt(izquierda), Pt(arriba));
+        graficos.DrawPath(XBrushes.White, Redondeado(izquierda, arriba, LadoQrMm, LadoQrMm, 1.6));
+        var lado = Pt(LadoQrMm) / matriz.Count;
         for (var fila = 0; fila < matriz.Count; fila++)
         {
             var modulos = matriz[fila];
@@ -232,45 +243,44 @@ public sealed class TarjetaCarne(
         }
     }
 
-    private sealed record Bloque(IReadOnlyList<string> Lineas, double Letra)
+    private sealed record Bloque(IReadOnlyList<string> Lineas, double Letra, bool Negrita)
     {
         public double Alto => Lineas.Count * Letra * 1.15;
     }
 
-    /// <summary>Reduce la letra hasta que el texto quepa sin partir palabras; en el mínimo, corta con puntos suspensivos.</summary>
-    private Bloque Medir(string texto, double letra, bool negrita, double ancho, int maximoLineas, double altoMaximo = double.MaxValue)
+    /// <summary>
+    /// Reparte los textos en líneas y baja la letra de todos hasta que quepan juntos en el alto. Hasta <see cref="TextoMinimoMm"/>
+    /// no parte palabras. Solo si ni así cabe todo sigue bajando: antes una letra más pequeña que un nombre incompleto.
+    /// </summary>
+    private IReadOnlyList<Bloque> Encajar(double ancho, double alto, params (string Texto, double Letra, bool Negrita)[] partes)
     {
-        for (var actual = letra; ; actual = Math.Max(TextoMinimoMm, actual - 0.2))
+        const double paso = 0.1, letraFinal = 0.5;
+        var margen = partes.Max(p => p.Letra) - TextoMinimoMm;
+        for (var reduccion = 0d; ; reduccion += paso)
         {
-            var fuente = Fuente(actual, negrita);
-            var bloque = new Bloque(GeneradorPdfCarne.Ajustar(graficos, texto, fuente, Pt(ancho)), actual);
-            var palabrasEnteras = texto.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(p => graficos.MeasureString(p, fuente).Width <= Pt(ancho));
-            if (palabrasEnteras && bloque.Lineas.Count <= maximoLineas && bloque.Alto <= altoMaximo)
-                return bloque;
-            if (actual > TextoMinimoMm)
-                continue;
-            if (bloque.Lineas.Count <= maximoLineas)
-                return bloque;
+            var enElMinimo = reduccion >= margen;
+            var minimo = Math.Max(letraFinal, TextoMinimoMm - Math.Max(0, reduccion - margen));
+            var palabrasEnteras = true;
+            var bloques = new List<Bloque>();
+            foreach (var (texto, preferida, negrita) in partes)
+            {
+                var letra = Math.Max(minimo, preferida - reduccion);
+                var fuente = Fuente(letra, negrita);
+                palabrasEnteras &= texto.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .All(p => graficos.MeasureString(p, fuente).Width <= Pt(ancho));
+                bloques.Add(new(GeneradorPdfCarne.Ajustar(graficos, texto, fuente, Pt(ancho)), letra, negrita));
+            }
 
-            var ultima = bloque.Lineas[maximoLineas - 1];
-            while (ultima.Length > 1 && graficos.MeasureString(ultima + "…", fuente).Width > Pt(ancho))
-                ultima = ultima[..^1];
-            return new Bloque([.. bloque.Lineas.Take(maximoLineas - 1), ultima + "…"], actual);
+            if (((palabrasEnteras || enElMinimo) && bloques.Sum(b => b.Alto) <= alto) || minimo <= letraFinal)
+                return bloques;
         }
     }
 
-    private void Escribir(Bloque bloque, bool negrita, XBrush color, double x, double y)
+    private void Escribir(Bloque bloque, XBrush color, double x, double y)
     {
-        var fuente = Fuente(bloque.Letra, negrita);
+        var fuente = Fuente(bloque.Letra, bloque.Negrita);
         for (var i = 0; i < bloque.Lineas.Count; i++)
             Texto(bloque.Lineas[i], fuente, color, x, y + (i * bloque.Letra * 1.15) + (bloque.Letra * 0.95));
-    }
-
-    private double Parrafo(string texto, double letra, bool negrita, XBrush color, double x, double y, double ancho, int maximoLineas)
-    {
-        var bloque = Medir(texto, letra, negrita, ancho, maximoLineas);
-        Escribir(bloque, negrita, color, x, y);
-        return y + bloque.Alto;
     }
 
     private void Texto(string texto, XFont fuente, XBrush color, double x, double lineaBase) =>

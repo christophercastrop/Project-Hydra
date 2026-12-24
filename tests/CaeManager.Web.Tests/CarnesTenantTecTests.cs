@@ -459,36 +459,55 @@ public sealed class CarnesTenantTecTests : BunitContext
         }
     }
 
+    private const double PuntosPorMm = 72 / 25.4;
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    public void Ningun_QR_de_la_tarjeta_baja_de_medio_milimetro_por_modulo_y_todos_caben_en_ella(int centros)
+    public void La_tarjeta_mide_CR80_y_su_QR_se_lee_completo_con_modulos_de_medio_milimetro_o_mas(int centros)
     {
         var carne = CarneFirmado(centros);
-        carne.Tokens.Should().ContainSingle("hasta cinco Centros caben en una tarjeta");
+        carne.Tokens.Should().ContainSingle("hasta tres Centros caben en una tarjeta");
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf);
 
-        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        CaeManager.E2ETests.LectorQrDeCarnePdf.LeerToken(pdf).Should().Be(carne.Tokens[0]);
+
+        using var documento = PdfPigDocument.Open(pdf);
+        var pagina = documento.GetPage(1);
+        var caras = Caras(pagina);
+        caras.Should().HaveCount(2).And.OnlyContain(c =>
+            Math.Abs(c.Width - (53.98 * PuntosPorMm)) < 0.1 && Math.Abs(c.Height - (85.6 * PuntosPorMm)) < 0.1);
         // Se mide lo dibujado: cada tramo negro del QR tiene un módulo de alto.
-        var tramos = documento.GetPage(1).Paths
+        var tramos = pagina.Paths
             .Where(t => t.IsFilled && t.FillColor?.ToRGBValues() is (0, 0, 0))
             .Select(t => Assert.IsType<PdfRectangle>(t.GetBoundingRectangle())).ToArray();
-
-        const double puntosPorMm = 72 / 25.4;
         tramos.Should().NotBeEmpty();
-        tramos.Min(t => t.Height).Should().BeGreaterThanOrEqualTo((TarjetaCarne.ModuloMinimoMm - 0.002) * puntosPorMm);
-        (tramos.Max(t => t.Right) - tramos.Min(t => t.Left)).Should().BeLessThan(TarjetaCarne.LadoQrMaximoMm * puntosPorMm);
+        tramos.Min(t => t.Height).Should().BeGreaterThanOrEqualTo(0.498 * PuntosPorMm);
+        tramos.Should().OnlyContain(t => t.Left > caras[0].Left && t.Right < caras[0].Right && t.Bottom > caras[0].Bottom);
     }
 
     [Fact]
-    public void Con_mas_de_cinco_Centros_sale_una_tarjeta_por_Centro()
+    public void Con_cuatro_Centros_sale_una_tarjeta_por_Centro()
     {
-        var carne = CarneFirmado(TarjetaCarne.MaximoCentros + 1);
+        var carne = CarneFirmado(4);
 
-        carne.Tokens.Should().HaveCount(TarjetaCarne.MaximoCentros + 1);
-        LeerTextoDelPdf(carne).Should().HaveCount(TarjetaCarne.MaximoCentros + 1);
+        carne.Tokens.Should().HaveCount(4);
+        LeerTextoDelPdf(carne).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void Un_carne_ya_emitido_con_ocho_Centros_se_sigue_verificando_con_el_tope_de_hoy()
+    {
+        ConFirmantes((antes, hoy) =>
+        {
+            var centros = Enumerable.Range(1, 8)
+                .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList();
+            var emitido = antes.Firmar(new(Guid.NewGuid(), 12, centros)).Should().ContainSingle().Subject;
+
+            hoy.Verificar(emitido)!.Centros.Should().BeEquivalentTo(centros);
+            hoy.Firmar(new(Guid.NewGuid(), 12, centros.Take(4).ToList())).Should().HaveCount(4, "uno nuevo de cuatro Centros no cabe en una tarjeta");
+        });
     }
 
     [Fact]
@@ -506,32 +525,109 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Con_fechas_distintas_la_cara_delantera_no_elige_una_y_cada_Centro_lleva_la_suya_detras()
+    public void Delante_sale_la_fecha_mas_proxima_y_detras_los_Centros_empiezan_por_ella()
     {
-        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(CarneConDistintasFechas(TokenSecreto), TextosPdf));
+        var carne = CarneConDistintasFechas(TokenSecreto);
+        carne = carne with { Centros = [.. carne.Centros.Reverse()] };
 
-        documento.GetPage(1).Text.Should().NotContain("Acceso hasta").And.Contain("3 Centros")
-            .And.Contain("23/11/2026").And.Contain("24/11/2026");
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        var pagina = documento.GetPage(1);
+        var caras = Caras(pagina).Select(c => TextoDe(LetrasDe(pagina, c))).ToArray();
+
+        caras[0].Should().Contain("Accesohasta23/11/2026").And.NotContain("24/11/2026").And.Contain("3Centros");
+        caras[1].Should().Contain("PlantaNorte23/11/2026AlmacénPlaza24/11/2026TallerCentral24/11/2026");
     }
+
+    public static TheoryData<string> DatosQueFaltanOSobran => new()
+    {
+        "completo", "sin puesto", "sin Empresa", "sin DNI", "sin fecha", "nombre largo", "Cliente empresarial largo", "Centros largos",
+    };
+
+    [Theory]
+    [MemberData(nameof(DatosQueFaltanOSobran))]
+    public void La_tarjeta_no_corta_ni_solapa_ningun_texto_falte_o_sobre_lo_que_sea(string caso)
+    {
+        var completo = CarneFirmado(3);
+        var carne = caso switch
+        {
+            "sin puesto" => completo with { Puesto = null },
+            "sin Empresa" => completo with { EmpresaNombre = string.Empty },
+            "sin DNI" => completo with { DocumentoParcial = null },
+            "sin fecha" => completo with { Centros = [.. completo.Centros.Select(c => c with { ValidoHastaQr = null })] },
+            "nombre largo" => completo with { TrabajadorNombre = "María de los Ángeles Fernández de Córdoba y Martínez de Irujo" },
+            "Cliente empresarial largo" => completo with { ClienteNombre = "Compañía Logística Internacional del Delta del Sur S.A." },
+            "Centros largos" => completo with
+            {
+                Centros = [.. completo.Centros.Select(c => c with { Nombre = $"{c.Nombre}, tratamiento de aguas residuales" })],
+            },
+            _ => completo,
+        };
+
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        var pagina = documento.GetPage(1);
+        var caras = Caras(pagina);
+        var (delante, detras) = (LetrasDe(pagina, caras[0]), LetrasDe(pagina, caras[1]));
+
+        TextoDe(delante).Should().Contain(SinEspacios(carne.TrabajadorNombre)).And.Contain(SinEspacios(carne.ClienteNombre))
+            .And.Contain(SinEspacios(carne.Puesto ?? "DNI")).And.NotContain("…");
+        if (carne.EmpresaNombre.Length > 0)
+            TextoDe(delante).Should().Contain(SinEspacios(carne.EmpresaNombre));
+        TextoDe(detras).Should().Contain(SinEspacios(carne.ClienteNombre)).And.Contain(SinEspacios(TextosPdf.Tarjeta.Pie)).And.NotContain("…");
+        foreach (var centro in carne.Centros)
+            TextoDe(detras).Should().Contain(SinEspacios(centro.Nombre));
+
+        foreach (var (letras, cara) in new[] { (delante, caras[0]), (detras, caras[1]) })
+        {
+            letras.Min(l => l.FontSize).Should().BeGreaterThan((2.5 * PuntosPorMm) - 0.05, "el diseño fija 2,5 mm como letra mínima");
+            letras.Should().OnlyContain(l => l.BoundingBox.Left >= cara.Left && l.BoundingBox.Right <= cara.Right
+                && l.BoundingBox.Bottom >= cara.Bottom && l.BoundingBox.Top <= cara.Top);
+            var horizontales = letras.Where(l => l.TextOrientation == UglyToad.PdfPig.Content.TextOrientation.Horizontal).ToArray();
+            foreach (var a in horizontales)
+                horizontales.Where(b => b.StartBaseLine.Y < a.StartBaseLine.Y - 1).Should().NotContain(b => Solapan(a.BoundingBox, b.BoundingBox));
+        }
+    }
+
+    // El borde de cada cara es el único trazado del PDF con el alto de la tarjeta; de izquierda a derecha, delante y detrás.
+    private static PdfRectangle[] Caras(UglyToad.PdfPig.Content.Page pagina) =>
+        [.. pagina.Paths.Where(t => t.IsStroked).Select(t => t.GetBoundingRectangle()).OfType<PdfRectangle>()
+            .Where(r => r.Height > 80 * PuntosPorMm).OrderBy(r => r.Left)];
+
+    private static UglyToad.PdfPig.Content.Letter[] LetrasDe(UglyToad.PdfPig.Content.Page pagina, PdfRectangle cara) =>
+        [.. pagina.Letters.Where(l => !string.IsNullOrWhiteSpace(l.Value)
+            && l.StartBaseLine.X > cara.Left && l.StartBaseLine.X < cara.Right && l.StartBaseLine.Y > cara.Bottom && l.StartBaseLine.Y < cara.Top)];
+
+    private static string TextoDe(IEnumerable<UglyToad.PdfPig.Content.Letter> letras) => string.Concat(letras.Select(l => l.Value));
+
+    private static string SinEspacios(string texto) => texto.Replace(" ", string.Empty);
+
+    private static bool Solapan(PdfRectangle a, PdfRectangle b) =>
+        Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left) > 0.5 && Math.Min(a.Top, b.Top) - Math.Max(a.Bottom, b.Bottom) > 0.5;
 
     /// <summary>Un carné con los códigos del firmante real, para que un cambio en su longitud se note en la medida del QR.</summary>
     private static CarneTecDto CarneFirmado(int centros)
     {
+        IReadOnlyList<string> tokens = [];
+        ConFirmantes((_, hoy) => tokens = hoy.Firmar(new(Guid.NewGuid(), 12, Enumerable.Range(1, centros)
+            .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList())));
+        return Carne("Ana Ruiz Calvo", "Logística Delta Sur S.A.", true, [.. tokens]) with
+        {
+            DocumentoParcial = "****193D",
+            Centros = [.. Enumerable.Range(1, centros).Select(i => new CentroCarneTecDto($"Planta {i}", FechaMaximaQr, FechaMaximaQr))],
+        };
+    }
+
+    /// <summary>Dos firmantes sobre el mismo llavero: el de antes, con ocho Centros por código, y el de hoy, con el tope por omisión.</summary>
+    private static void ConFirmantes(
+        Action<CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso, CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso> accion)
+    {
         var directorio = Path.Combine(Path.GetTempPath(), $"carne-{Guid.NewGuid():N}");
         try
         {
-            var firmante = new CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso(
-                new CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso(Path.Combine(directorio, "llavero.json"),
-                    new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()),
-                Microsoft.Extensions.Options.Options.Create(new CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso()));
-            var firmados = Enumerable.Range(1, centros)
-                .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList();
-            var tokens = firmante.Firmar(new(Guid.NewGuid(), 12, firmados));
-            return Carne("Ana Ruiz Calvo", "Logística Delta Sur S.A.", true, [.. tokens]) with
-            {
-                DocumentoParcial = "****193D",
-                Centros = [.. Enumerable.Range(1, centros).Select(i => new CentroCarneTecDto($"Planta {i}", FechaMaximaQr, FechaMaximaQr))],
-            };
+            var llavero = new CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso(Path.Combine(directorio, "llavero.json"),
+                new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+            CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso Con(CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso opciones) =>
+                new(llavero, Microsoft.Extensions.Options.Options.Create(opciones));
+            accion(Con(new() { MaxCentrosPorToken = 8 }), Con(new()));
         }
         finally
         {
