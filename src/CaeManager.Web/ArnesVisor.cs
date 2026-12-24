@@ -121,7 +121,7 @@ public static class ArnesVisor
                 CaeManager.Domain.Documentos.EstadoVigenciaDocumento.VenceEnFecha, SoloConclusionAptitud: certificado, SubidoPorQuienValida: false,
                 SubidoUtc: new DateTime(2026, 3, n, 9, 30, 0, DateTimeKind.Utc));
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             object? respuesta = request switch
             {
@@ -142,7 +142,7 @@ public static class ArnesVisor
                     : typeof(TResponse) == typeof(Result<Guid>) ? Result.Exito(Guid.NewGuid())
                     : typeof(TResponse) == typeof(Result) ? Result.Exito() : null,
             };
-            return Task.FromResult((TResponse)respuesta!);
+            await Task.Delay(150, cancellationToken); return (TResponse)respuesta!;
         }
 
         private static readonly List<TipoDocumentoListaDto> Tipos = [.. new[] { "Certificado de aptitud médica", "Formación PRL del puesto", "Seguro de responsabilidad civil", "Entrega de EPI", "Inspección técnica del vehículo" }
