@@ -25,7 +25,7 @@
     <value>estimado</value>
   </data>
   <data name="EstadoCerrado" xml:space="preserve">
-    <value>cerrado</value>
+    <value>tancat</value>
   </data>
   <data name="EstadoParcialTitulo" xml:space="preserve">
     <value>Parcial hasta el cierre del día 1 a las 00:00, hora de Madrid. Los meses anteriores al primer cierre en TALVEG se marcan «estimado».</value>
@@ -184,7 +184,7 @@
     <value>No se muestra: menos de {0} conversaciones</value>
   </data>
   <data name="MapaCalorSinDatos" xml:space="preserve">
-    <value>Sin datos.</value>
+    <value>Sense dades</value>
   </data>
   <data name="ExportarSinRastro" xml:space="preserve">
     <value>No s'ha pogut exportar la taula: no s'ha pogut deixar constància de la descàrrega. Torna-ho a provar.</value>
@@ -322,10 +322,10 @@
     <value>Restablecer esta pestaña</value>
   </data>
   <data name="MoverArriba" xml:space="preserve">
-    <value>Subir «{0}»</value>
+    <value>Apujar «{0}»</value>
   </data>
   <data name="MoverAbajo" xml:space="preserve">
-    <value>Bajar «{0}»</value>
+    <value>Abaixar «{0}»</value>
   </data>
   <data name="ArrastrarAsa" xml:space="preserve">
     <value>Arrastrar «{0}»</value>
@@ -499,7 +499,7 @@
     <value>{0} meses</value>
   </data>
   <data name="FranjaSinDatos" xml:space="preserve">
-    <value>Sin datos.</value>
+    <value>Sense dades</value>
   </data>
   <data name="CalendarioTitulo" xml:space="preserve">
     <value>Gestiones por día</value>
@@ -544,7 +544,7 @@
     <value>Abierta</value>
   </data>
   <data name="EstadoPendiente" xml:space="preserve">
-    <value>Pendiente</value>
+    <value>Pendent</value>
   </data>
   <data name="EstadoEsperandoExterna" xml:space="preserve">
     <value>Esperando respuesta externa</value>
@@ -574,7 +574,7 @@
     <value>Solicitudes entrantes del mes: primer mensaje de cada conversación.</value>
   </data>
   <data name="CanalCorreo" xml:space="preserve">
-    <value>Correo</value>
+    <value>Correu</value>
   </data>
   <data name="CanalWhatsApp" xml:space="preserve">
     <value>WhatsApp</value>
@@ -631,7 +631,7 @@
     <value>Estrangers</value>
   </data>
   <data name="ColumnaAnio" xml:space="preserve">
-    <value>Año</value>
+    <value>Any</value>
   </data>
   <data name="ColumnaVar" xml:space="preserve">
     <value>Var.</value>
