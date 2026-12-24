@@ -8,17 +8,17 @@
 @using Microsoft.Extensions.Localization
 @implements IDisposable
 @inject IStringLocalizer<TextosInicioInbound> Textos
-@inject ILineaInboundVigente Linea
-@inject IAutorizacionInbound Autorizacion
+@inject CaeManager.Web.Features.Inbound.Inicio.TrabajoInboundEnInicio Trabajo
 @inject PuertaAccesoDatos Puerta
-@inject Microsoft.Extensions.Options.IOptions<OpcionesValidacionInbound> Opciones
 @inject ISender Mediador
 @inject ILogger<TrabajoDeHoy> Registro
 @inject IAlertaOperativa Alerta
 
 @* «Tu trabajo de hoy»: las cuatro tareas del día, en orden. Las cifras salen de ObtenerInicioInboundQuery, filtrada por el
    Tenant y el alcance de quien mira; pedirla lee la cola de validación y deja en el Tenant propietario la misma traza que
-   abrir su listado. Una cifra que no se ha podido calcular no se pinta. La tarea del correo no tiene cifra ni botón: no hay
+   abrir su listado. Solo se pinta una cifra mayor que cero: un cero afirmaría que no queda nada, y la consulta no lo puede
+   sostener (Trabajadores sin ningún documento, Participaciones sin valorar o un contrato que cambia mientras se lee). La
+   tarea del correo no tiene cifra ni botón: no hay
    consulta ni pantalla de correo para quien valida. *@
 @if (_visible)
 {
@@ -42,9 +42,9 @@
                 <span class="in-n" aria-hidden="true">2</span>
                 <div class="in-txt">
                     <h3>@Textos["Paso2Titulo"]</h3>
-                    @if (_cifras?.DocumentosPorValidar is { } documentos)
+                    @if (_cifras?.DocumentosPorValidar is > 0 and var documentos)
                     {
-                        <p data-cifra="documentos">@Contar(documentos, "Paso2Ninguno", "Paso2Uno", "Paso2Varios")</p>
+                        <p data-cifra="documentos">@Contar(documentos, "Paso2Uno", "Paso2Varios")</p>
                     }
                 </div>
                 <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
@@ -61,9 +61,9 @@
                 <span class="in-n" aria-hidden="true">4</span>
                 <div class="in-txt">
                     <h3>@Textos["Paso4Titulo"]</h3>
-                    @if (EmpresasAReclamar is { } empresas)
+                    @if (_cifras?.Reclamaciones?.EmpresasConPendientes is > 0 and var empresas)
                     {
-                        <p data-cifra="reclamaciones">@Contar(empresas, "Paso4Ninguna", "Paso4Una", "Paso4Varias")</p>
+                        <p data-cifra="reclamaciones">@Contar(empresas, "Paso4Una", "Paso4Varias")</p>
                     }
                 </div>
                 <Boton Variante="VarianteBoton.Secundario" Href="/inbound/documentacion-pendiente">
@@ -79,20 +79,15 @@
     private bool _visible;
     private InicioInboundDto? _cifras;
 
-    /// <summary>Con Participaciones sin valorar, un cero no afirma que no haya nada que reclamar: no se enseña.</summary>
-    private int? EmpresasAReclamar => _cifras?.Reclamaciones is { } r && (r.EmpresasConPendientes > 0 || r.ParticipacionesSinValorar == 0)
-        ? r.EmpresasConPendientes
-        : null;
-
     protected override async Task OnInitializedAsync()
     {
         var token = _salida.Token;
-        _visible = Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
-            && await Puerta.EjecutarAsync(async () =>
-                await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
-                && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
+        _visible = await Trabajo.LoTieneAsync(token);
         if (!_visible)
             return;
+
+        // Las tareas y sus enlaces no esperan a las cifras.
+        StateHasChanged();
 
         try
         {
@@ -110,8 +105,8 @@
         }
     }
 
-    private LocalizedString Contar(int total, string ninguno, string uno, string varios) =>
-        total == 0 ? Textos[ninguno] : total == 1 ? Textos[uno] : Textos[varios, total];
+    private LocalizedString Contar(int total, string uno, string varios) =>
+        total == 1 ? Textos[uno] : Textos[varios, total];
 
     public void Dispose()
     {

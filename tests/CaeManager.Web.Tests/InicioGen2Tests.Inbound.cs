@@ -1,4 +1,4 @@
-using Bunit;
+﻿using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
@@ -9,6 +9,7 @@ using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Features.IncorporacionCartera.Components;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
@@ -49,9 +50,9 @@ public partial class InicioGen2Tests
 
     [Theory]
     [InlineData(null, null, 0, null, null)]
-    [InlineData(0, 0, 0, "No te queda nada por validar.", "Ninguna Empresa contratista tiene documentos sin subir o vencidos.")]
+    [InlineData(0, 0, 0, null, null)]
     [InlineData(1, 0, 2, "1 documento por validar.", null)]
-    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentos sin subir o vencidos.")]
+    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentos sin subir, vencidos o rechazados.")]
     public void Una_cifra_que_no_se_puede_afirmar_no_se_pinta(
         int? documentos, int? empresas, int sinValorar, string? validar, string? reclamar)
     {
@@ -137,14 +138,44 @@ public partial class InicioGen2Tests
         captura.Excepcion.Should().BeSameAs(error);
     }
 
+    [Fact]
+    public async Task Las_tareas_salen_sin_esperar_a_las_cifras_y_salir_cancela_la_consulta()
+    {
+        var mediador = PrepararInicioInbound();
+        var pendiente = new TaskCompletionSource<InicioInboundDto?>();
+        mediador.InicioInboundPendiente = pendiente.Task;
+
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        bloque.FindAll("ol > li").Should().HaveCount(4);
+        bloque.FindAll("[data-cifra]").Should().BeEmpty();
+        var token = mediador.TokenInicioInbound;
+        token.IsCancellationRequested.Should().BeFalse();
+        await DisposeComponentsAsync();
+        token.IsCancellationRequested.Should().BeTrue("salir del Inicio corta la lectura entre Tenants");
+        pendiente.SetResult(CifrasInbound(1, 1));
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.Inbound, false)]
+    [InlineData(PapelActivo.Outbound, true)]
+    public void Quien_valida_sin_cartera_no_lee_que_no_tiene_datos(PapelActivo papel, bool conAviso)
+    {
+        var mediador = PrepararInicioInbound(papel: papel, sinCartera: true);
+
+        var cut = Renderizar(mediador);
+
+        cut.FindComponents<AvisoSinAsignacionCartera>().Should().HaveCount(conAviso ? 1 : 0);
+    }
+
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>
         new(new DateOnly(2026, 3, 2), documentos,
-            empresas is { } total ? new ReclamacionesInicioInboundDto(total, 0, total, sinValorar) : null, 0, null);
+            empresas is { } total ? new ReclamacionesInicioInboundDto(total, 0, total, sinValorar) : null);
 
     private MediadorDeInicio PrepararInicioInbound(string rol = Roles.GestorCae, PapelActivo papel = PapelActivo.Inbound,
-        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false)
+        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false, bool sinCartera = false)
     {
-        var mediador = new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } };
+        var mediador = new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1, SinCarteraAsignada = sinCartera } };
         InboundServicios.Registrar(Services);
         Services.AddLogging();
         Services.AddSingleton<IAlertaOperativa>(new AlertaMudaDeInicio());

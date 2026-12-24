@@ -190,7 +190,7 @@ public partial class SelectorClienteActivo
         {
             var lista = Filtrados.ToList();
             return new CaeManager.Domain.Operaciones.ServicioCae?[]
-                    { CaeManager.Domain.Operaciones.ServicioCae.Outbound, CaeManager.Domain.Operaciones.ServicioCae.Inbound, null }
+                    { null, CaeManager.Domain.Operaciones.ServicioCae.Outbound, CaeManager.Domain.Operaciones.ServicioCae.Inbound }
                 .Select(papel => (papel, (IReadOnlyList<ClienteAutorizadoDto>)lista.Where(c => c.Servicio == papel).ToList()))
                 .Where(grupo => grupo.Item2.Count > 0);
         }

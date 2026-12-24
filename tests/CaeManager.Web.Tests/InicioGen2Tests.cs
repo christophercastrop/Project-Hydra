@@ -1739,6 +1739,8 @@ public partial class InicioGen2Tests : BunitContext
         public InicioInboundDto? InicioInbound { get; set; }
         public Exception? FalloInicioInbound { get; set; }
         public int ConsultasInicioInbound { get; private set; }
+        public Task<InicioInboundDto?>? InicioInboundPendiente { get; set; }
+        public CancellationToken TokenInicioInbound { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -1748,6 +1750,9 @@ public partial class InicioGen2Tests : BunitContext
             {
                 case ObtenerInicioInboundQuery:
                     ConsultasInicioInbound++;
+                    TokenInicioInbound = cancellationToken;
+                    if (InicioInboundPendiente is { } pendiente)
+                        return (Task<TResponse>)(object)pendiente;
                     return FalloInicioInbound is { } fallo
                         ? Task.FromException<TResponse>(fallo)
                         : Task.FromResult((TResponse)(object)InicioInbound!);

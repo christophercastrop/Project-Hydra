@@ -30,9 +30,6 @@
   <data name="Paso2Titulo" xml:space="preserve">
     <value>Validar els documents de la cua</value>
   </data>
-  <data name="Paso2Ninguno" xml:space="preserve">
-    <value>No et queda res per validar.</value>
-  </data>
   <data name="Paso2Uno" xml:space="preserve">
     <value>1 document per validar.</value>
   </data>
@@ -47,9 +44,6 @@
   </data>
   <data name="Paso4Titulo" xml:space="preserve">
     <value>Reclamar documentació</value>
-  </data>
-  <data name="Paso4Ninguna" xml:space="preserve">
-    <value>Cap Empresa contractista té documents pendents de pujar o vençuts.</value>
   </data>
   <data name="Paso4Una" xml:space="preserve">
     <value>1 Empresa contractista amb documents pendents de pujar o vençuts.</value>

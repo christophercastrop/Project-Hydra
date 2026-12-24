@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -1058,6 +1058,23 @@ public class SelectorClienteActivoTests : BunitContext
             Propio(), ConPapel(Norte, "Empresa Norte", ServicioCae.Outbound), ConPapel(Norte, "Empresa Norte", ServicioCae.Inbound),
             ConPapel(Sur, "Empresa Sur", ServicioCae.Outbound),
         ];
+    }
+
+    [Fact]
+    public async Task Una_empresa_gestionada_sin_papel_va_antes_de_los_grupos_para_no_leerse_como_de_uno()
+    {
+        var sinPapel = Guid.NewGuid();
+        DosPapelesSobreNorte();
+        _lista = [.. _lista, Gestionado(sinPapel, "Empresa Este")];
+        _listaPorPapel = [.. _listaPorPapel, Gestionado(sinPapel, "Empresa Este")];
+        var cut = Renderizar(seleccionado: Sur);
+        await Abrir(cut);
+
+        var listas = cut.FindAll(".selector-tenant-panel .selector-tenant-lista").ToList();
+        var suya = listas.FindIndex(l => l.QuerySelector($"button[value='{sinPapel}']") is not null);
+        var primerGrupo = listas.FindIndex(l => l.GetAttribute("aria-labelledby") == "selector-tenant-acredita");
+
+        suya.Should().BeGreaterThanOrEqualTo(0).And.BeLessThan(primerGrupo);
     }
 
     // D2 (Chris, 2026-11-19): los subtítulos del selector dicen qué hace la persona en esa empresa, no el nombre del producto ni el

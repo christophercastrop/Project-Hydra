@@ -372,12 +372,11 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var resumen = await handler.Handle(new(), default);
 
         resumen!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
-        resumen.AsignacionesPorConfirmar.Should().Be(await mediador.Send(new ContarAsignacionesPendientesQuery()));
         var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
         resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
         var autorizaciones = 0;
         consultas.Clear();
-        (await mediador.Send(new ContarAutorizacionesHoyQuery())).Should().Be(resumen.AutorizacionesHoy);
+        var autorizadosEnLote = await mediador.Send(new ContarAutorizacionesHoyQuery());
         var lecturasLote = consultas.Count;
         consultas.Clear();
         foreach (var centro in await contexto.Centros.Where(c => !c.EstaEliminado).Select(c => c.Id).ToListAsync())
@@ -385,7 +384,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             var personas = await mediador.Send(new ObtenerAptosHoyDelCentroQuery(centro));
             autorizaciones += personas.Count(p => p.Estado != EstadoAptitudInbound.NoApto);
         }
-        resumen.AutorizacionesHoy.Should().Be(autorizaciones);
+        autorizadosEnLote.Should().Be(autorizaciones);
         lecturasLote.Should().BePositive().And.BeLessThan(consultas.Count);
         Publicar($"Autorizaciones de hoy en {PerfilVolumenInbound.Centros} Centros, {lecturasLote} consultas en lote y {consultas.Count} individuales.");
     }
