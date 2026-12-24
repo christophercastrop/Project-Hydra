@@ -104,16 +104,16 @@
         transform var(--motion-fast) var(--ease-standard);
 }
 
-.modal-cerrar:hover:not(:disabled) {
+.modal-cerrar:hover:not([aria-disabled="true"]) {
     color: var(--color-text);
     background-color: var(--color-surface-hover);
 }
 
-.modal-cerrar:active:not(:disabled) {
+.modal-cerrar:active:not([aria-disabled="true"]) {
     transform: scale(0.9);
 }
 
-.modal-cerrar:disabled {
+.modal-cerrar[aria-disabled="true"] {
     opacity: 0.6;
     cursor: not-allowed;
 }

@@ -127,6 +127,18 @@
   <data name="DescartarCambiosConfirmar" xml:space="preserve">
     <value>Descartar els canvis</value>
   </data>
+  <data name="CerrarSinEsperarTitulo" xml:space="preserve">
+    <value>Vols tancar sense esperar?</value>
+  </data>
+  <data name="CerrarSinEsperarMensaje" xml:space="preserve">
+    <value>L'operació continua en curs i es pot completar encara que tanquis. Abans de repetir-la, comprova'n el resultat.</value>
+  </data>
+  <data name="CerrarSinEsperarSeguir" xml:space="preserve">
+    <value>Continuar esperant</value>
+  </data>
+  <data name="CerrarSinEsperarConfirmar" xml:space="preserve">
+    <value>Tancar sense esperar</value>
+  </data>
   <data name="Proximamente" xml:space="preserve">
     <value>Properament</value>
   </data>

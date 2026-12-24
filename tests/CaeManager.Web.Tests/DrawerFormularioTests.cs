@@ -137,15 +137,15 @@ public class DrawerFormularioTests : BunitContext
     }
 
     [Fact]
-    public void La_X_se_deshabilita_mientras_se_guarda_y_sigue_activa_con_un_error_a_la_vista()
+    public void La_X_no_cierra_mientras_se_guarda_y_sigue_activa_con_un_error_a_la_vista()
     {
         _mensaje = "No se pudo guardar.";
         var cut = Renderizar();
-        cut.Find(".drawer-cerrar").HasAttribute("disabled").Should().BeFalse("con un error visible la X es la salida");
+        cut.Find(".drawer-cerrar").HasAttribute("aria-disabled").Should().BeFalse("con un error visible la X es la salida");
 
         cut.Render(p => p.Add(x => x.Guardando, true));
 
-        cut.Find(".drawer-cerrar").HasAttribute("disabled").Should().BeTrue("la orden ya enviada seguiría su curso");
+        cut.Find(".drawer-cerrar").HasAttribute("aria-disabled").Should().BeTrue("la orden ya enviada seguiría su curso");
     }
 
     [Fact]

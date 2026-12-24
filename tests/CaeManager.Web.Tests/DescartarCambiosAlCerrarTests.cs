@@ -23,11 +23,14 @@ public class DescartarCambiosAlCerrarTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddSingleton<TimeProvider>(_reloj);
     }
+
+    private readonly RelojManual _reloj = new();
 
     private bool _visible = true;
     private bool _hayCambios;
-    private bool _bloqueado;
+    private bool _enCurso;
 
     private IRenderedComponent<IComponent> Renderizar(Contenedor contenedor) => contenedor switch
     {
@@ -35,14 +38,14 @@ public class DescartarCambiosAlCerrarTests : BunitContext
             .Add(x => x.Visible, _visible)
             .Add(x => x.VisibleChanged, v => _visible = v)
             .Add(x => x.Titulo, "Nueva empresa")
-            .Add(x => x.CierreBloqueado, _bloqueado)
+            .Add(x => x.OperacionEnCurso, _enCurso)
             .Add(x => x.HayCambios, () => _hayCambios)
             .AddChildContent("<p>Formulario</p>")),
         _ => Render<Modal>(p => p
             .Add(x => x.Visible, _visible)
             .Add(x => x.VisibleChanged, v => _visible = v)
             .Add(x => x.Titulo, "Guardar filtro")
-            .Add(x => x.CierreBloqueado, _bloqueado)
+            .Add(x => x.OperacionEnCurso, _enCurso)
             .Add(x => x.HayCambios, () => _hayCambios)
             .AddChildContent("<p>Formulario</p>")),
     };
@@ -88,17 +91,71 @@ public class DescartarCambiosAlCerrarTests : BunitContext
     public async Task Con_una_orden_en_curso_ningun_gesto_cierra_ni_pregunta(Contenedor contenedor, bool hayCambios)
     {
         _hayCambios = hayCambios;
-        _bloqueado = true;
+        _enCurso = true;
         var cut = Renderizar(contenedor);
 
-        cut.Find($".{Clase(contenedor)}-cerrar").HasAttribute("disabled").Should().BeTrue();
+        _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto - TimeSpan.FromMilliseconds(1));
+
+        var x = cut.Find($".{Clase(contenedor)}-cerrar");
+        x.GetAttribute("aria-disabled").Should().Be("true");
+        x.HasAttribute("disabled").Should().BeFalse("deshabilitado perdería el foco");
+        await CerrarConAsync(cut, contenedor, "x");
         await CerrarConAsync(cut, contenedor, "escape");
         await CerrarConAsync(cut, contenedor, "fondo");
-        // La X con un clic que salió antes del repintado, y «Cancelar», llegan por aquí.
         await cut.InvokeAsync(() => cut.Instance is Drawer drawer ? drawer.SolicitarCierreAsync() : ((Modal)cut.Instance).SolicitarCierreAsync());
 
         _visible.Should().BeTrue();
-        Preguntando(cut).Should().BeFalse();
+        cut.FindAll("h2").Should().ContainSingle("no pregunta nada");
+    }
+
+    [Theory]
+    [InlineData(Contenedor.Drawer, true)]
+    [InlineData(Contenedor.Drawer, false)]
+    [InlineData(Contenedor.Modal, true)]
+    [InlineData(Contenedor.Modal, false)]
+    public async Task Si_la_orden_tarda_la_X_vuelve_y_avisa_de_que_puede_completarse(Contenedor contenedor, bool hayCambios)
+    {
+        _hayCambios = hayCambios;
+        _enCurso = true;
+        var cut = Renderizar(contenedor);
+
+        _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto);
+
+        cut.Find($".{Clase(contenedor)}-cerrar").HasAttribute("aria-disabled").Should().BeFalse();
+        await CerrarConAsync(cut, contenedor, "x");
+        _visible.Should().BeTrue("antes se avisa");
+        Preguntando(cut).Should().BeFalse("cerrar no descarta una orden ya enviada");
+        cut.FindAll("h2").Should().Contain(h => h.TextContent.Trim() == "¿Cerrar sin esperar?");
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar sin esperar").ClickAsync(new MouseEventArgs());
+        _visible.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Contenedor.Drawer)]
+    [InlineData(Contenedor.Modal)]
+    public async Task Al_terminar_la_orden_se_retira_el_aviso_y_la_siguiente_vuelve_a_esperar(Contenedor contenedor)
+    {
+        _enCurso = true;
+        var cut = Renderizar(contenedor);
+        _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto);
+        await CerrarConAsync(cut, contenedor, "x");
+        cut.FindAll("h2").Should().HaveCount(2);
+
+        PonerEnCurso(cut, false);
+        cut.FindAll("h2").Should().ContainSingle("la orden terminó: el aviso ya no es cierto");
+        _reloj.TemporizadoresVivos.Should().Be(0);
+
+        PonerEnCurso(cut, true);
+        cut.Find($".{Clase(contenedor)}-cerrar").GetAttribute("aria-disabled").Should().Be("true");
+    }
+
+    private static void PonerEnCurso(IRenderedComponent<IComponent> cut, bool enCurso)
+    {
+        if (cut is IRenderedComponent<Drawer> drawer)
+            drawer.Render(p => p.Add(x => x.OperacionEnCurso, enCurso));
+        else
+            ((IRenderedComponent<Modal>)cut).Render(p => p.Add(x => x.OperacionEnCurso, enCurso));
     }
 
     [Theory]
@@ -111,10 +168,7 @@ public class DescartarCambiosAlCerrarTests : BunitContext
         await CerrarConAsync(cut, contenedor, "x");
         Preguntando(cut).Should().BeTrue();
 
-        if (cut is IRenderedComponent<Drawer> drawer)
-            drawer.Render(p => p.Add(x => x.CierreBloqueado, true));
-        else
-            ((IRenderedComponent<Modal>)cut).Render(p => p.Add(x => x.CierreBloqueado, true));
+        PonerEnCurso(cut, true);
 
         Preguntando(cut).Should().BeFalse();
         _visible.Should().BeTrue();

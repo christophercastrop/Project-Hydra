@@ -44,14 +44,14 @@ public class DialogoConfirmacionTests : BunitContext
         cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Eliminar");
 
     [Fact]
-    public void En_progreso_la_X_se_deshabilita()
+    public void En_progreso_la_X_no_cierra()
     {
         var cut = Renderizar(() => Task.CompletedTask);
-        cut.Find(".modal-cerrar").HasAttribute("disabled").Should().BeFalse();
+        cut.Find(".modal-cerrar").HasAttribute("aria-disabled").Should().BeFalse();
 
         cut.Render(p => p.Add(c => c.EnProgreso, true));
 
-        cut.Find(".modal-cerrar").HasAttribute("disabled").Should().BeTrue();
+        cut.Find(".modal-cerrar").HasAttribute("aria-disabled").Should().BeTrue();
     }
 
     [Fact]
