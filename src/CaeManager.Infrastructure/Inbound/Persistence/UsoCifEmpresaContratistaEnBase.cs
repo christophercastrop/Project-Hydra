@@ -2,6 +2,8 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,8 +12,9 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <summary>
 /// Inbound implementa el puerto del Núcleo <see cref="IUsoCifEmpresaContratista"/> con el criterio
 /// <see cref="ContratoVinculadoSinFinalizar"/>. Lee con el DbContext del Tenant activo: el filtro global (Tenant y baja
-/// lógica) y la RLS acotan los contratos y las participaciones a ese Tenant. No lee otro Tenant, no usa ninguna función
-/// de la base con otros permisos y no abre otra identidad.
+/// lógica) y la RLS acotan los contratos y las participaciones a ese Tenant, y no abre otra identidad. Los límites de los
+/// contratos de acceso en que trabajan los Trabajadores de la Empresa se preguntan por
+/// <see cref="LectorContratosVinculadosTecEnBase"/>, con las mismas funciones que al asignar.
 /// <para>
 /// <b>Cambio de CIF bajo bloqueo</b> (<see cref="EjecutarConContratosBloqueadosAsync"/>). El vínculo por CIF
 /// (<c>app_inbound_vincular_contrato_por_cif</c>, migración <c>AnadeVinculoContratoPorCifInbound</c>) bloquea el contrato con
@@ -24,8 +27,14 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// que el bloqueo siguiente no vea;</item>
 /// <item>los contratos de acceso en que es Empresa contratista o tiene una participación, con FOR SHARE: una llamada directa a la función que
 /// llegue después espera al COMMIT y entonces, en READ COMMITTED, lee el CIF nuevo. Si llegó antes y aún no ha confirmado,
-/// este bloqueo espera y la comprobación, con una instantánea posterior, ve el vínculo.</item>
+/// este bloqueo espera y la comprobación, con una instantánea posterior, ve el vínculo;</item>
+/// <item>los Trabajadores de la Empresa con FOR NO KEY UPDATE, en orden de Id: una asignación suya, que los toma con FOR
+/// SHARE antes de contar, espera al COMMIT y cuenta con el CIF nuevo;</item>
+/// <item>el candado de cada contrato de acceso en que tienen una asignación viva, en orden de Id, el mismo que toma
+/// asignar.</item>
 /// </list>
+/// El CIF decide contra qué límite del contrato cuenta un Trabajador, el de la Empresa contratista o el de una
+/// subcontratista. Después de escribir se vuelven a contar y, si con el CIF nuevo se supera alguno, no se guarda nada.
 /// Ambas vías de vínculo y el cambio de CIF empiezan por la Empresa, de modo que no invierten el orden de bloqueo.
 /// Si el CIF cambió durante la espera, se exige confirmarlo de nuevo. Dos FOR SHARE son compatibles entre sí.
 /// </para>
@@ -37,7 +46,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <para>
 /// Residual declarado: una transacción que actualice un contrato en que la Empresa participa y después inserte otro hijo de
 /// la Empresa, a la vez que este cambio, cierra un ciclo de bloqueos; PostgreSQL deshace uno (40P01). Si es este, la
-/// estrategia de reintentos lo repetiría y el segundo intento se niega (500): repetir el cambio de CIF lo resuelve.
+/// estrategia de reintentos lo repetiría y el segundo intento se niega (500): repetir el cambio de CIF lo resuelve. Lo mismo
+/// si a la vez se restaura un Trabajador de la Empresa, que toma antes el candado del contrato que su propia fila.
 /// </para>
 /// </summary>
 public sealed class UsoCifEmpresaContratistaEnBase(
@@ -80,7 +90,53 @@ public sealed class UsoCifEmpresaContratistaEnBase(
 
         // Después de los bloqueos: en READ COMMITTED esta lectura toma una instantánea nueva y ve el vínculo que confirmó mientras esperaba.
         var bloqueado = await CifBloqueadoPorContratoVinculadoAsync(empresaId, cancellationToken);
-        return await operacion(bloqueado, cancellationToken);
+        if (bloqueado)
+            return await operacion(bloqueado, cancellationToken);
+
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM "Trabajadores" WHERE "EmpresaId" = {empresaId} OR "SubcontrataId" = {empresaId} ORDER BY "Id" FOR NO KEY UPDATE""",
+            cancellationToken);
+        var contratos = await ContratosConLimiteAsync(empresaId, cancellationToken);
+        var resultado = await operacion(bloqueado, cancellationToken);
+        if (resultado.EsFallido)
+            return resultado;
+
+        foreach (var (contratoId, trabajadores, superadoEnGeneral) in contratos)
+        {
+            var superados = await _limites.LimitesSuperadosAsync(contratoId, trabajadores, cancellationToken);
+            // Seguir contando con la Empresa contratista no añade a nadie: no se rechaza por un límite que ya estaba superado.
+            if (superados.Count > 0 && !(superadoEnGeneral && superados.All(s => !s.DeSubcontratista)))
+                return Result.Fallo(DuplicadosEmpresa.ErrorCifSuperaLimite());
+        }
+        return resultado;
+    }
+
+    private readonly LectorContratosVinculadosTecEnBase _limites = new(dbContext);
+
+    /// <summary>
+    /// Los contratos de acceso que admiten asignaciones y en los que hay Trabajadores de la Empresa, con esos Trabajadores y si
+    /// el límite de la Empresa contratista ya estaba superado por ellos. Deja tomado el candado de cada uno.
+    /// </summary>
+    private async Task<List<(Guid ContratoId, Guid[] Trabajadores, bool SuperadoEnGeneral)>> ContratosConLimiteAsync(
+        Guid empresaId, CancellationToken cancellationToken)
+    {
+        var asignados = await (
+            from a in dbContext.Set<AsignacionTrabajadorContratoAcceso>()
+            join t in dbContext.Trabajadores on a.TrabajadorId equals t.Id
+            where (t.EmpresaId == empresaId || t.SubcontrataId == empresaId) && t.AnonimizadoEnUtc == null
+                && a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada
+            select new { a.ContratoAccesoId, a.TrabajadorId }).ToListAsync(cancellationToken);
+
+        var contratos = new List<(Guid, Guid[], bool)>();
+        foreach (var contrato in asignados.GroupBy(a => a.ContratoAccesoId).OrderBy(g => g.Key))
+        {
+            if (!await _limites.ContratoAdmiteAsignacionesAsync(contrato.Key, cancellationToken))
+                continue;
+            var trabajadores = contrato.Select(a => a.TrabajadorId).Distinct().ToArray();
+            var antes = await _limites.LimitesSuperadosAsync(contrato.Key, trabajadores, cancellationToken);
+            contratos.Add((contrato.Key, trabajadores, antes.Any(s => !s.DeSubcontratista)));
+        }
+        return contratos;
     }
 }
 

@@ -857,8 +857,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // cae_app_runtime sin cambio de identidad ni IgnoreQueryFilters, y solo bloquea
         // filas del Tenant activo. Dos más para el carné (decisiones A-3 y A-4 de Inbound,
         // 2026-12-12): FOR SHARE de los contratos del Trabajador y de sus Centros antes de
-        // emitir o regenerar, con las mismas garantías.
-        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsoCifEmpresaContratistaEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 4,
+        // emitir o regenerar, con las mismas garantías. La quinta es del cambio de CIF: FOR NO KEY
+        // UPDATE de los Trabajadores de la Empresa, frente a una asignación suya a la vez.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsoCifEmpresaContratistaEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 5,
         // Atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06): FOR SHARE de la
         // Empresa contratista antes de releer la referencia, frente al FOR UPDATE del cambio
         // de CIF de arriba. Mismas razones: parametrizado, bajo la RLS de cae_app_runtime y

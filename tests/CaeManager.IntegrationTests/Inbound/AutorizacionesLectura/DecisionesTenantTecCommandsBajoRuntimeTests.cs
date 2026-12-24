@@ -698,6 +698,52 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// El CIF decide contra qué límite cuentan los Trabajadores de una subcontratista: si con el nuevo no caben, no se cambia.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_el_CIF_de_una_subcontratista_no_supera_el_limite()
+    {
+        const string cifNuevo = "B12345674";
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (_, deSub, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380202");
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("control: cuenta con su subcontratista");
+
+        (await CambiarCifAsync()).Error.Codigo.Should().Be("Empresa.CifSuperaLimite");
+        (await CifAsync()).Should().Be("B10380202", "el rechazo deshace lo escrito");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
+        (await CambiarCifAsync()).EsExitoso.Should().BeTrue();
+        (await CifAsync()).Should().Be(cifNuevo);
+
+        async Task<Guid> SubcontratistaAsync(CaeManagerDbContext contexto) =>
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == deSub)).EmpresaId!.Value;
+
+        async Task<Result> CambiarCifAsync()
+        {
+            await using var contexto = Contexto(_tec.Id, _usuarioTec);
+            var id = await SubcontratistaAsync(contexto);
+            var empresa = await contexto.Empresas.SingleAsync(e => e.Id == id);
+            return await new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto)
+                .EjecutarConContratosBloqueadosAsync(id, async (bloqueado, ct) =>
+                {
+                    bloqueado.Should().BeFalse();
+                    empresa.ActualizarComoSubcontrata(empresa.RazonSocial, cifNuevo);
+                    await contexto.SaveChangesAsync(ct);
+                    return Result.Exito();
+                });
+        }
+
+        async Task<string?> CifAsync()
+        {
+            await using var contexto = Contexto(_tec.Id);
+            var id = await SubcontratistaAsync(contexto);
+            return (await contexto.Empresas.SingleAsync(e => e.Id == id)).Cif;
+        }
+    }
+
     private Task<CaeManager.Domain.Common.Result<Guid>> AsignarAsync(Guid trabajador) => EjecutarAsync(_tec.Id, _usuarioTec, p =>
         p.Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, trabajador), default));
 

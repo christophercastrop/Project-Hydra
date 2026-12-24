@@ -28,7 +28,13 @@ namespace CaeManager.Application.Empresas;
 /// </para>
 ///
 /// <para>
-/// Responde solo con lo que ve el Tenant activo (filtro global y RLS): no lee otro Tenant ni abre otra identidad. El
+/// El CIF decide también contra qué límite de Trabajadores cuentan los de esa Empresa en un contrato de acceso. Si con el
+/// nuevo se supera alguno, el cambio se rechaza (<see cref="DuplicadosEmpresa.ErrorCifSuperaLimite"/>).
+/// </para>
+///
+/// <para>
+/// Si el CIF está bloqueado se responde solo con lo que ve el Tenant activo (filtro global y RLS), sin abrir otra identidad;
+/// los límites, con las funciones firmadas que ya usa la asignación, que no dicen más que si se superan. El
 /// registro en DI es obligatorio; sin él, el handler falla cerrado al cambiar un CIF.
 /// </para>
 /// </summary>
@@ -46,7 +52,8 @@ public interface IUsoCifEmpresaContratista
     /// Ejecuta <paramref name="operacion"/> en una transacción (o en la ya abierta) con la Empresa <paramref name="empresaId"/>
     /// y los contratos de acceso en que es Empresa contratista o tiene una participación bloqueados hasta el COMMIT, y le pasa
     /// el criterio de <see cref="CifBloqueadoPorContratoVinculadoAsync"/> leído después de tomar los bloqueos. La operación
-    /// guarda dentro: un vínculo que llegue después espera a que confirme. Llega con el alcance de datos sin memoizar
+    /// guarda dentro: un vínculo que llegue después espera a que confirme. Al acabar bien se vuelven a contar los límites de
+    /// Trabajadores de los contratos de acceso en que están los de la Empresa y, si se supera alguno, falla. Llega con el alcance de datos sin memoizar
     /// (<see cref="Common.IInvalidadorAlcance"/>), así que vuelve a comprobar la Asignación de Cartera después de la espera
     /// (issue #2118). Un fallo de la operación deshace y vacía el contexto. No se reintenta: quien llama trae la Empresa
     /// leída de antes y un intento fallido la descarta.
