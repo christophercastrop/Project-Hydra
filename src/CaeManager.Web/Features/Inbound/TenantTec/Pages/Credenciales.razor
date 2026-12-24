@@ -61,7 +61,7 @@
         }
         else
         {
-        <table class="tabla-datos">
+        <table class="tabla-datos cr-tabla">
             <thead>
                 <tr>
                     <th scope="col">@Textos["CrColTrabajador"]</th>
@@ -84,7 +84,7 @@
                         </td>
                         <td>@c.ClienteNombre</td>
                         <td>@CentrosDelCarne(c, rotuloFin, validezPorCentro)</td>
-                        <td>@FechaDatos(c)</td>
+                        <td data-rotulo="@Textos["CrColFechaDatos"]">@FechaDatos(c)</td>
                         <td class="col-estado">
                             @if (!c.Disponible || c.ValidoHasta is not { } hasta)
                             {

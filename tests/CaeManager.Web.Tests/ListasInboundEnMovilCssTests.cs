@@ -24,6 +24,8 @@ public class ListasInboundEnMovilCssTests
 
     private static string Requerimientos() => Css("TenantTec", "Pages", "Requerimientos.razor.css");
 
+    private static string Credenciales() => Css("TenantTec", "Pages", "Credenciales.razor.css");
+
     private static string Empresas() => Css("EmpresaContratista", "Pages", "EmpresasContratistas.razor.css");
 
     private static string Bloque(string css, string condicion)
@@ -51,9 +53,10 @@ public class ListasInboundEnMovilCssTests
     [Theory]
     [InlineData("req-tabla", "req-accion")]
     [InlineData("ec-tabla", "ec-ficha")]
+    [InlineData("cr-tabla", "req-accion")]
     public void En_movil_la_fila_es_una_ficha_con_la_accion_en_la_primera_linea(string tabla, string accion)
     {
-        var movil = Bloque(tabla == "req-tabla" ? Requerimientos() : Empresas(), Movil);
+        var movil = Bloque(tabla switch { "req-tabla" => Requerimientos(), "cr-tabla" => Credenciales(), _ => Empresas() }, Movil);
 
         Regla(movil, $".{tabla} thead").Should().Contain("position: absolute;").And.NotContain("display: none",
             "la cabecera se oculta a la vista, no a los lectores de pantalla");
@@ -76,10 +79,12 @@ public class ListasInboundEnMovilCssTests
     }
 
     [Fact]
-    public void Entre_el_movil_y_el_escritorio_Requerimientos_estrecha_las_celdas()
+    public void Entre_el_movil_y_el_escritorio_Requerimientos_y_los_carnes_estrechan_las_celdas()
     {
         var medio = Bloque(Requerimientos(), "min-width: 768px) and (max-width: 1199px");
 
         Regex.IsMatch(medio, @"\.req-tabla th,\s*\.req-tabla td\s*\{\s*padding-inline: var\(--space-2\);\s*\}").Should().BeTrue();
+        Regex.IsMatch(Bloque(Credenciales(), "min-width: 768px) and (max-width: 1199px"),
+            @"\.cr-tabla th,\s*\.cr-tabla td\s*\{\s*padding-inline: var\(--space-2\);\s*\}").Should().BeTrue();
     }
 }
