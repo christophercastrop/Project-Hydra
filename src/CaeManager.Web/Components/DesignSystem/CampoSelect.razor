@@ -3,14 +3,9 @@
     {
         <label for="@_id">@Etiqueta</label>
     }
-    <select id="@_id" class="@(TieneError ? "campo-select campo-select-error" : "campo-select")" value="@Valor" disabled="@Deshabilitado"
-            aria-invalid="@(TieneError ? "true" : null)" aria-describedby="@(TieneError ? IdMensajeError : null)" @onchange="ManejarCambioAsync">
+    <select id="@_id" class="campo-select" value="@Valor" disabled="@Deshabilitado" @onchange="ManejarCambioAsync">
         @ChildContent
     </select>
-    @if (TieneError)
-    {
-        <span id="@IdMensajeError" class="campo-mensaje-error" role="alert">@MensajeError</span>
-    }
 </div>
 
 @code {
@@ -21,12 +16,6 @@
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
-
-    /// <summary>Error del campo, unido a él como en <see cref="CampoTexto"/>. Sin valor, el marcado es el de siempre.</summary>
-    [Parameter] public string? MensajeError { get; set; }
-
-    private bool TieneError => !string.IsNullOrWhiteSpace(MensajeError);
-    private string IdMensajeError => $"{_id}-error";
 
     private Task ManejarCambioAsync(ChangeEventArgs e) => Deshabilitado ? Task.CompletedTask : ValorChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty);
 }

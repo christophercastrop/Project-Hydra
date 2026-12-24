@@ -20,10 +20,6 @@
     cursor: not-allowed;
 }
 
-.campo-select-error {
-    border-color: var(--color-danger-500);
-}
-
 /* Mismo motivo que .campo-input en CampoTexto.razor.css: evitar el zoom
    automático de iOS al enfocar un campo con font-size < 16px. */
 @media (max-width: 767px) {
