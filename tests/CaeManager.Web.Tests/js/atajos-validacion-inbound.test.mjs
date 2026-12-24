@@ -177,6 +177,21 @@ test('Lo mismo tras pulsar un botón que lleva a un campo de texto, y no tras lo
     assert.deepEqual(teclas(), ['v']);
 });
 
+test('Retroceso corrige lo retenido', async (t) => {
+    const { emitir, teclear, teclas } = servidorQueTarda(t);
+    const area = areaDeTexto('Falta ');
+
+    void emitir('keydown', { key: '5', target: campo() });
+    await teclear('fimr');
+    for (const repeat of [false, true])
+        assert.equal((await emitir('keydown', { key: 'Backspace', repeat, target: campo() })).defaultPrevented, true);
+    await teclear('rma');
+    await emitir('focusin', { target: area });
+
+    assert.equal(area.value, 'Falta firma');
+    assert.deepEqual(teclas(), ['5']);
+});
+
 test('Lo retenido no pasa del máximo del campo', async (t) => {
     const { emitir, teclear } = servidorQueTarda(t);
     const area = areaDeTexto('Falta', 7);
