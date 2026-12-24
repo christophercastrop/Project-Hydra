@@ -144,15 +144,6 @@ public static class ReglaBloqueoDeAcceso
         return delDocumento is { } propio && propio < porPeriodicidad ? propio : porPeriodicidad;
     }
 
-    /// <summary>
-    /// Los meses de vigencia que rigen para un Tipo en un Centro, para rotular: los del Tipo o la periodicidad del Centro,
-    /// los que sean menos (<see cref="VencimientoEfectivo"/> tampoco deja alargar); si solo se conoce uno, ese.
-    /// </summary>
-    public static int? MesesDeVigenciaQueRigen(int? vigenciaMesesDelTipo, int? periodicidadEspecialMeses) =>
-        vigenciaMesesDelTipo is { } delTipo && periodicidadEspecialMeses is { } delCentro
-            ? Math.Min(delTipo, delCentro)
-            : vigenciaMesesDelTipo ?? periodicidadEspecialMeses;
-
     /// <summary>Último día en que el documento vale para acceder a este Centro; <c>null</c> si no vence.</summary>
     public static DateOnly? ValidoParaAccederHasta(DocumentoParaAcceso documento, CondicionesDeAccesoDelCentro condiciones) =>
         VencimientoEfectivo(documento, condiciones.PeriodicidadEspecialMeses) is { } vencimiento

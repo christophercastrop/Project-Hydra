@@ -74,7 +74,7 @@ public class ReglaGestionesDeVisitaTests
     }
 
     [Fact]
-    public void La_periodicidad_especial_del_Centro_manda_sobre_la_fecha_del_Documento()
+    public void La_periodicidad_especial_del_Centro_adelanta_la_fecha_del_Documento()
     {
         // Vence en 2027, pero el Centro lo pide renovado cada 6 meses desde la emisión: para este Centro vence el 2026-07-01.
         var documento = Doc(Ana, Formacion, VigenciaDocumento.VenceEl(new DateOnly(2027, 6, 1)), emision: new DateOnly(2026, 1, 1));

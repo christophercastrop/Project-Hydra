@@ -620,20 +620,23 @@
   <data name="VigenciaAliasArt19" xml:space="preserve">
     <value>Art. 19</value>
   </data>
-  <data name="VigenciaMinima" xml:space="preserve">
-    <value>Vigència mínima: {0}</value>
+  <data name="VigenciaMaxima" xml:space="preserve">
+    <value>màx. {0}</value>
   </data>
-  <data name="VigenciaLaPide" xml:space="preserve">
-    <value>La demana {0}</value>
+  <data name="VigenciaTope" xml:space="preserve">
+    <value>Com a màxim {0} des de l&apos;emissió</value>
   </data>
-  <data name="VigenciaLaPiden" xml:space="preserve">
-    <value>La demanen {0}</value>
+  <data name="VigenciaLoPide" xml:space="preserve">
+    <value>Ho demana {0}</value>
+  </data>
+  <data name="VigenciaLoPiden" xml:space="preserve">
+    <value>Ho demanen {0}</value>
   </data>
   <data name="VigenciaPropia" xml:space="preserve">
-    <value>Vigència pròpia del document. Cap Centre l&apos;exigeix</value>
+    <value>Vigència pròpia del tipus de document: {0}</value>
   </data>
-  <data name="VigenciaPropiaDelTipo" xml:space="preserve">
-    <value>Vigència pròpia del tipus de document</value>
+  <data name="VigenciaNingunCentro" xml:space="preserve">
+    <value>Cap Centre l&apos;exigeix</value>
   </data>
   <data name="VigenciaUnAnio" xml:space="preserve">
     <value>1 any</value>

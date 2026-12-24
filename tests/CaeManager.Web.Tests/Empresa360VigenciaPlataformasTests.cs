@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
 using CaeManager.Application.Documentos.DocumentacionBase;
@@ -63,10 +64,10 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
         var columnas = new List<VigenciaColumnaDto>
         {
             new(TipoReco, "Reconocimiento médico", TipoDocumentoBase.AptitudMedica, GrupoColumnaVigencia.Basicos, 12,
-                [new(C1, 12, 12), new(C2, 12, 12)]),
+                [new(C1, 12), new(C2, 12)]),
             new(TipoArt19, "Formación Art 19", TipoDocumentoBase.FormacionArt19, GrupoColumnaVigencia.Basicos, 48,
-                [new(C1, 48, 48), new(C2, 36, 36)]),
-            new(TipoAltura, "Trabajos en altura", null, GrupoColumnaVigencia.Formacion, 60, [new(C1, 60, 60)]),
+                [new(C1, 48), new(C2, 36)]),
+            new(TipoAltura, "Trabajos en altura", null, GrupoColumnaVigencia.Formacion, 60, [new(C1, 60)]),
             new(TipoCarretilla, "Carretilla elevadora", null, GrupoColumnaVigencia.Opcional, 60, [])
         };
         var filas = new List<VigenciaFilaDto>
@@ -117,8 +118,9 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
         cut.FindAll(".vigencia-grupo").Select(g => g.TextContent.Trim()).Should().Equal("Básicos", "Formación exigida", "Opcional");
         cut.FindAll(".vigencia-columna-nombre").Select(c => c.TextContent.Trim())
             .Should().Equal("Reco. médico", "Art. 19", "Trabajos en altura", "Carretilla elevadora");
-        // Todos los Centros: manda la vigencia más corta que pide alguno (Art. 19: 36 meses del Taller Berriz).
-        cut.FindAll(".vigencia-columna-vigencia").Select(c => c.TextContent.Trim()).Should().Equal("1 año", "3 años", "5 años", "5 años");
+        // Todos los Centros: manda la periodicidad más corta que pide alguno (Art. 19: 36 meses del Taller Berriz).
+        cut.FindAll(".vigencia-columna-vigencia").Select(c => c.TextContent.Trim()).Should().Equal("máx. 1 año", "máx. 3 años", "máx. 5 años", "5 años");
+        cut.FindAll(".vigencia-columna-vigencia")[3].GetAttribute("title").Should().Be("Vigencia propia del tipo de documento: 5 años. Ningún Centro lo exige");
         cut.FindAll(".vigencia-columna-vigencia")[1].GetAttribute("title").Should().Contain("Talleres Berriz Coop. › Taller Berriz");
         Nombres(cut).Should().Equal("Ana Goikoetxea", "Berta Lasa", "Carla Pardo");
 
@@ -133,34 +135,40 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     }
 
     [Fact]
-    public void Vigencia_la_cabecera_nombra_solo_al_Centro_cuya_periodicidad_fija_los_meses_que_rigen()
+    public void Vigencia_la_cabecera_rotula_la_periodicidad_mas_corta_como_tope_y_nombra_solo_al_Centro_que_la_pide()
     {
-        // El tipo dura 12 meses: el Centro 1 fija esos mismos 12 y el Centro 2, 24, que no alargan nada.
-        var datos = DatosDeVigencia();
-        var cut = RenderizarVigencia(datos with
-        {
-            Columnas = [datos.Columnas[0] with { ExigidoPor = [new(C1, 12, 12), new(C2, 12, 24)] }, .. datos.Columnas.Skip(1)]
-        });
+        var cabecera = CabeceraDeReconocimiento(new(C1, 12), new(C2, 24));
 
-        var cabecera = cut.FindAll(".vigencia-columna-vigencia")[0];
-        cabecera.TextContent.Trim().Should().Be("1 año");
-        cabecera.GetAttribute("title").Should().Contain("La pide Refrielectric S.A. › Planta Zaragoza").And.NotContain("Taller Berriz");
+        cabecera.TextContent.Trim().Should().Be("máx. 1 año");
+        cabecera.GetAttribute("title").Should().Be(
+            "Como máximo 1 año desde la emisión. Lo pide Refrielectric S.A. › Planta Zaragoza. Vigencia propia del tipo de documento: 1 año");
     }
 
     [Fact]
-    public void Vigencia_la_cabecera_es_la_propia_del_tipo_si_ningun_Centro_fija_los_meses_que_rigen()
+    public void Vigencia_la_cabecera_no_atribuye_al_Centro_la_vigencia_del_tipo_aunque_su_tope_sea_mas_largo()
     {
-        // El tipo dura 12 meses: el Centro 1 no fija periodicidad y el Centro 2 fija 24, que no alargan nada.
-        var datos = DatosDeVigencia();
-        var cut = RenderizarVigencia(datos with
-        {
-            Columnas = [datos.Columnas[0] with { ExigidoPor = [new(C1, 12), new(C2, 12, 24)] }, .. datos.Columnas.Skip(1)]
-        });
+        // El tipo dura 12 meses, pero un documento con fecha manual puede durar más: lo que fija Taller Berriz son 24.
+        var cabecera = CabeceraDeReconocimiento(new(C1, null), new(C2, 24));
 
-        var cabecera = cut.FindAll(".vigencia-columna-vigencia")[0];
+        cabecera.TextContent.Trim().Should().Be("máx. 2 años");
+        cabecera.GetAttribute("title").Should().Be(
+            "Como máximo 2 años desde la emisión. Lo pide Talleres Berriz Coop. › Taller Berriz. Vigencia propia del tipo de documento: 1 año");
+    }
+
+    [Fact]
+    public void Vigencia_la_cabecera_es_la_propia_del_tipo_si_ningun_Centro_impone_periodicidad()
+    {
+        var cabecera = CabeceraDeReconocimiento(new(C1, null), new(C2, null));
+
         cabecera.TextContent.Trim().Should().Be("1 año");
-        cabecera.GetAttribute("title").Should().Contain("Vigencia propia del tipo de documento")
-            .And.NotContain("Planta Zaragoza").And.NotContain("Taller Berriz").And.NotContain("Ningún Centro");
+        cabecera.GetAttribute("title").Should().Be("Vigencia propia del tipo de documento: 1 año");
+    }
+
+    private IElement CabeceraDeReconocimiento(params VigenciaExigenciaCentroDto[] exigidoPor)
+    {
+        var datos = DatosDeVigencia();
+        var cut = RenderizarVigencia(datos with { Columnas = [datos.Columnas[0] with { ExigidoPor = exigidoPor }, .. datos.Columnas.Skip(1)] });
+        return cut.FindAll(".vigencia-columna-vigencia")[0];
     }
 
     [Fact]
@@ -198,7 +206,7 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
 
         Nombres(cut).Should().Equal("Ana Goikoetxea", "Carla Pardo");
         cut.FindAll(".vigencia-columna-nombre").Select(c => c.TextContent.Trim()).Should().Equal("Reco. médico", "Art. 19", "Trabajos en altura");
-        cut.FindAll(".vigencia-columna-vigencia").Select(c => c.TextContent.Trim()).Should().Equal("1 año", "4 años", "5 años");
+        cut.FindAll(".vigencia-columna-vigencia").Select(c => c.TextContent.Trim()).Should().Equal("máx. 1 año", "máx. 4 años", "máx. 5 años");
     }
 
     [Fact]
@@ -404,10 +412,10 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     public void Vigencia_un_mes_se_escribe_en_singular()
     {
         var datos = DatosDeVigencia();
-        var columna = datos.Columnas[2] with { VigenciaMesesDelTipo = 1, ExigidoPor = [new(C1, 1, 1)] };
+        var columna = datos.Columnas[2] with { VigenciaMesesDelTipo = 1, ExigidoPor = [new(C1, 1)] };
         var cut = RenderizarVigencia(datos with { Columnas = [datos.Columnas[0], datos.Columnas[1], columna, datos.Columnas[3]] });
 
-        cut.FindAll(".vigencia-columna-vigencia")[2].TextContent.Trim().Should().Be("1 mes");
+        cut.FindAll(".vigencia-columna-vigencia")[2].TextContent.Trim().Should().Be("máx. 1 mes");
     }
 
     [Fact]

@@ -717,20 +717,23 @@
   <data name="VigenciaAliasArt19" xml:space="preserve">
     <value>Art. 19</value>
   </data>
-  <data name="VigenciaMinima" xml:space="preserve">
-    <value>Vigencia mínima: {0}</value>
+  <data name="VigenciaMaxima" xml:space="preserve">
+    <value>máx. {0}</value>
   </data>
-  <data name="VigenciaLaPide" xml:space="preserve">
-    <value>La pide {0}</value>
+  <data name="VigenciaTope" xml:space="preserve">
+    <value>Como máximo {0} desde la emisión</value>
   </data>
-  <data name="VigenciaLaPiden" xml:space="preserve">
-    <value>La piden {0}</value>
+  <data name="VigenciaLoPide" xml:space="preserve">
+    <value>Lo pide {0}</value>
+  </data>
+  <data name="VigenciaLoPiden" xml:space="preserve">
+    <value>Lo piden {0}</value>
   </data>
   <data name="VigenciaPropia" xml:space="preserve">
-    <value>Vigencia propia del documento. Ningún Centro lo exige</value>
+    <value>Vigencia propia del tipo de documento: {0}</value>
   </data>
-  <data name="VigenciaPropiaDelTipo" xml:space="preserve">
-    <value>Vigencia propia del tipo de documento</value>
+  <data name="VigenciaNingunCentro" xml:space="preserve">
+    <value>Ningún Centro lo exige</value>
   </data>
   <data name="VigenciaUnAnio" xml:space="preserve">
     <value>1 año</value>

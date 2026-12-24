@@ -227,7 +227,7 @@ public class PlanAltaVisitaServiceTests
     }
 
     [Fact]
-    public async Task La_periodicidad_especial_del_Centro_se_carga_y_manda_sobre_la_fecha_del_Documento()
+    public async Task La_periodicidad_especial_del_Centro_se_carga_y_adelanta_la_fecha_del_Documento()
     {
         // Vence en 2027, pero este Centro lo pide renovado cada 6 meses desde la emisión: para él vence el 2026-07-01.
         DocumentoDeAna(_formacion, VigenciaDocumento.VenceEl(new DateOnly(2027, 6, 1)), emision: new DateOnly(2026, 1, 1));

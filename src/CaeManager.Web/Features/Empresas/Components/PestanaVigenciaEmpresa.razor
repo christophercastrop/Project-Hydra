@@ -109,8 +109,8 @@
                             var vigencia = VigenciaDeCabecera(columna.Col);
                             <span class="vigencia-columna" role="columnheader" style="@EstiloMargen(columna.NuevoGrupo)">
                                 <span class="vigencia-columna-nombre" data-opcional="@(columna.Col.Grupo == GrupoColumnaVigencia.Opcional ? "true" : null)" title="@columna.Col.Nombre">@AliasDe(columna.Col)</span>
-                                <span class="vigencia-columna-vigencia" tabindex="0" title="@Textos["VigenciaMinima", vigencia.Texto]. @vigencia.Explicacion"
-                                      aria-label="@Textos["VigenciaMinima", vigencia.Texto]. @vigencia.Explicacion">@vigencia.Texto</span>
+                                <span class="vigencia-columna-vigencia" tabindex="0" title="@vigencia.Explicacion"
+                                      aria-label="@vigencia.Explicacion">@vigencia.Texto</span>
                             </span>
                         }
                     </div>
@@ -357,33 +357,26 @@
         ? meses == 12 ? Textos["VigenciaUnAnio"] : Textos["VigenciaAnios", meses / 12]
         : meses == 1 ? Textos["VigenciaUnMes"] : Textos["VigenciaMeses", meses];
 
-    // Cabecera de columna: la vigencia más corta que rige en algún Centro del alcance, y qué Centros la fijan con su periodicidad.
-    // Si no la fija ninguno (no tienen periodicidad o es más larga), es la vigencia propia del tipo de documento.
+    // Cabecera de columna: si algún Centro del alcance impone una periodicidad, la más corta y qué Centros la piden. Es un tope: un
+    // documento con vencimiento anterior vence antes (VigenciaEnAlcance). Si no la impone ninguno, la vigencia propia del tipo.
     private (string Texto, string Explicacion) VigenciaDeCabecera(VigenciaColumnaDto columna)
     {
-        var enAlcance = columna.ExigidoPor
-            .Where(e => (_centro is not { } elegido || e.CentroId == elegido) && e.VigenciaMeses is not null)
-            .ToList();
-        if (enAlcance.Count == 0)
+        var propia = columna.VigenciaMesesDelTipo is { } delTipo ? TextoMeses(delTipo) : "—";
+        string explicacionPropia = Textos["VigenciaPropia", propia];
+        var topes = columna.ExigidoPor.Where(e => _centro is not { } elegido || e.CentroId == elegido).ToList();
+        if (topes.Min(e => e.PeriodicidadEspecialMeses) is not { } tope)
         {
-            return (columna.VigenciaMesesDelTipo is { } propia ? TextoMeses(propia) : "—",
-                columna.ExigidoPor.Count == 0 ? Textos["VigenciaPropia"] : string.Empty);
+            return (propia, columna.ExigidoPor.Count == 0 ? $"{explicacionPropia}. {Textos["VigenciaNingunCentro"]}" : explicacionPropia);
         }
 
-        var minimo = enAlcance.Min(e => e.VigenciaMeses!.Value);
-        var nombres = enAlcance
-            .Where(e => e.PeriodicidadEspecialMeses == minimo)
+        var nombres = topes
+            .Where(e => e.PeriodicidadEspecialMeses == tope)
             .Select(e => _dto!.Centros.FirstOrDefault(c => c.CentroId == e.CentroId))
             .Where(c => c is not null)
             .Select(c => $"{c!.ClienteNombre} › {c.Nombre}")
             .ToList();
-        if (nombres.Count == 0)
-        {
-            return (TextoMeses(minimo), Textos["VigenciaPropiaDelTipo"]);
-        }
-
-        var piden = nombres.Count == 1 ? Textos["VigenciaLaPide", nombres[0]] : Textos["VigenciaLaPiden", string.Join(" / ", nombres)];
-        return (TextoMeses(minimo), piden);
+        string piden = nombres.Count == 1 ? Textos["VigenciaLoPide", nombres[0]] : Textos["VigenciaLoPiden", string.Join(" / ", nombres)];
+        return (Textos["VigenciaMaxima", TextoMeses(tope)], $"{Textos["VigenciaTope", TextoMeses(tope)]}. {piden}. {explicacionPropia}");
     }
 
     private string DetalleDeTrabajador(VigenciaFilaDto fila) =>

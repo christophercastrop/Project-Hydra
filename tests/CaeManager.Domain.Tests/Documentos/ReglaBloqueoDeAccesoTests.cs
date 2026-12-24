@@ -118,18 +118,6 @@ public class ReglaBloqueoDeAccesoTests
             .Should().Be(Hoy.AddMonths(-14).AddMonths(12).AddDays(15));
     }
 
-    [Theory]
-    [InlineData(null, null, null)]
-    [InlineData(12, null, 12)]
-    [InlineData(null, 24, 24)]
-    [InlineData(12, 24, 12)]
-    [InlineData(12, 6, 6)]
-    [InlineData(12, 12, 12)]
-    public void Los_meses_que_se_rotulan_son_los_menos_entre_los_del_Tipo_y_los_del_Centro(int? delTipo, int? delCentro, int? esperado)
-    {
-        ReglaBloqueoDeAcceso.MesesDeVigenciaQueRigen(delTipo, delCentro).Should().Be(esperado);
-    }
-
     [Fact]
     public void Una_periodicidad_especial_mas_corta_que_el_vencimiento_del_documento_tambien_manda()
     {
@@ -178,7 +166,7 @@ public class ReglaBloqueoDeAccesoTests
     [Fact]
     public void Sin_confirmar_con_periodicidad_del_centro_vence_por_emision_mas_meses()
     {
-        // Decision de la regla: la vigencia la define el Centro y no hace falta confirmar la del documento.
+        // Decision de la regla: sin vencimiento conocido del documento valen los meses del Centro, sin esperar a confirmarlo.
         var documento = new DocumentoParaAcceso(VigenciaDocumento.SinConfirmar, Hoy.AddMonths(-13));
 
         ReglaBloqueoDeAcceso.ValidoParaAcceder(documento, Cond(periodicidadMeses: 12), Hoy).Should().BeFalse();

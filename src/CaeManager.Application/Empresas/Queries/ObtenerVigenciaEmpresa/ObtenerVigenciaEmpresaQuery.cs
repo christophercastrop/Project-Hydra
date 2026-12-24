@@ -63,14 +63,13 @@ public record VigenciaCentroDto(Guid CentroId, string Nombre, string ClienteNomb
 
 /// <param name="Basico">El tipo básico que es (reconocimiento, EPI, art. 18, art. 19), si lo es: da el nombre corto de la cabecera.</param>
 /// <param name="VigenciaMesesDelTipo">La vigencia propia del tipo; cuando ningún Centro lo exige es la única que hay.</param>
-/// <param name="ExigidoPor">Los Centros que lo exigen a algún Trabajador de la Empresa y los meses de vigencia que pide cada uno.</param>
+/// <param name="ExigidoPor">Los Centros que lo exigen a algún Trabajador de la Empresa y la periodicidad que impone cada uno.</param>
 public record VigenciaColumnaDto(
     Guid TipoDocumentoId, string Nombre, TipoDocumentoBase? Basico, GrupoColumnaVigencia Grupo,
     int? VigenciaMesesDelTipo, IReadOnlyList<VigenciaExigenciaCentroDto> ExigidoPor);
 
-/// <param name="VigenciaMeses">Los meses de vigencia que rigen en ese Centro (la menor entre su periodicidad y la del tipo, o la única que haya): para rotular.</param>
-/// <param name="PeriodicidadEspecialMeses">Solo la periodicidad que el Centro IMPONE; <c>null</c> si no la define. Solo puede adelantar la fecha del documento.</param>
-public record VigenciaExigenciaCentroDto(Guid CentroId, int? VigenciaMeses, int? PeriodicidadEspecialMeses = null);
+/// <param name="PeriodicidadEspecialMeses">La periodicidad que el Centro IMPONE; <c>null</c> si no la define. Es un tope: solo puede adelantar la fecha del documento.</param>
+public record VigenciaExigenciaCentroDto(Guid CentroId, int? PeriodicidadEspecialMeses);
 
 /// <param name="Celdas">Una por columna, en el mismo orden que <see cref="VigenciaEmpresaDto.Columnas"/>.</param>
 public record VigenciaFilaDto(
@@ -232,8 +231,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
                         var periodicidad = filasDeLosCentros.TryGetValue((c.Tipo.Id, centroId), out var fila) && fila.Incluido
                             ? fila.PeriodicidadEspecialMeses
                             : null;
-                        return new VigenciaExigenciaCentroDto(
-                            centroId, ReglaBloqueoDeAcceso.MesesDeVigenciaQueRigen(c.Tipo.VigenciaMeses, periodicidad), periodicidad);
+                        return new VigenciaExigenciaCentroDto(centroId, periodicidad);
                     })])
             })
             .OrderBy(c => c.Dto.Grupo)

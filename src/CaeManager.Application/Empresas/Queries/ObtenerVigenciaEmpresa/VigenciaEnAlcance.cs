@@ -18,7 +18,7 @@ namespace CaeManager.Application.Empresas.Queries.ObtenerVigenciaEmpresa;
 /// </summary>
 public static class VigenciaEnAlcance
 {
-    public readonly record struct Resultado(EstadoCeldaVigencia Estado, DateOnly? Fecha, bool Exigida, int? VigenciaMinimaMeses);
+    public readonly record struct Resultado(EstadoCeldaVigencia Estado, DateOnly? Fecha, bool Exigida);
 
     /// <param name="alcance">Los Centros que se miran; <c>null</c> = todos los del Trabajador.</param>
     public static Resultado Resolver(
@@ -29,20 +29,13 @@ public static class VigenciaEnAlcance
             : [.. celda.ExigidaPorCentroIds.Where(alcance.Contains)];
         var exigida = exigidaPor.Count > 0;
 
-        var meses = columna.ExigidoPor
-            .Where(e => exigidaPor.Contains(e.CentroId) && e.VigenciaMeses is not null)
-            .Select(e => e.VigenciaMeses!.Value)
-            .DefaultIfEmpty()
-            .Min();
-        int? vigenciaMinima = meses > 0 ? meses : null;
-
         if (celda.DocumentoId is null)
-            return new(exigida ? EstadoCeldaVigencia.Falta : EstadoCeldaVigencia.NoAplica, null, exigida, vigenciaMinima);
+            return new(exigida ? EstadoCeldaVigencia.Falta : EstadoCeldaVigencia.NoAplica, null, exigida);
 
         if (!exigida)
-            return new(EstadoCeldaVigencia.Vigente, celda.FechaVencimiento, false, vigenciaMinima);
+            return new(EstadoCeldaVigencia.Vigente, celda.FechaVencimiento, false);
 
-        // El vencimiento de cada Centro del alcance con SU regla (periodicidad especial del Centro o fecha del documento).
+        // El vencimiento de cada Centro del alcance con SU regla (la fecha del documento, que la periodicidad del Centro puede adelantar).
         var vigenciaDelDocumento = celda.Estado == EstadoCeldaVigencia.SinConfirmar ? VigenciaDocumento.SinConfirmar
             : celda.FechaVencimiento is { } f ? VigenciaDocumento.VenceEl(f)
             : VigenciaDocumento.NoCaduca;
@@ -56,14 +49,14 @@ public static class VigenciaEnAlcance
         // Ningún Centro le pone fecha: sin confirmar sigue sin confirmar; confirmado que no caduca, vigente.
         if (vencimientos.Count == 0)
             return vigenciaDelDocumento.Estado == EstadoVigenciaDocumento.SinConfirmar
-                ? new(EstadoCeldaVigencia.SinConfirmar, null, true, vigenciaMinima)
-                : new(EstadoCeldaVigencia.Vigente, null, true, vigenciaMinima);
+                ? new(EstadoCeldaVigencia.SinConfirmar, null, true)
+                : new(EstadoCeldaVigencia.Vigente, null, true);
 
         var fecha = vencimientos.Min();
         var dias = fecha.DayNumber - hoy.DayNumber;
         var estado = dias < 0 ? EstadoCeldaVigencia.Vencido
             : dias <= umbralPorVencerDias ? EstadoCeldaVigencia.PorVencer
             : EstadoCeldaVigencia.Vigente;
-        return new(estado, fecha, true, vigenciaMinima);
+        return new(estado, fecha, true);
     }
 }

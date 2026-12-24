@@ -186,7 +186,7 @@ internal static class PendientesEnPlataformaDeCentros
             if (!efectivos.TryGetValue((fila.TrabajadorId, fila.EmpresaId, fila.TipoDocumentoId), out var efectivo) || efectivo.Id != fila.Id)
                 continue;
 
-            // ¿Vale el documento en este Centro? La regla del requisito (periodicidad y tolerancia del Centro), no su fecha propia.
+            // ¿Vale el documento en este Centro? La regla del requisito: la periodicidad del Centro puede adelantar la fecha del documento, y la tolerancia se suma después.
             filasPorPar.TryGetValue((fila.TipoDocumentoId, fila.CentroId), out var filaDelCentro);
             var condiciones = VigenciaEnCentro.Condiciones(
                 filaDelCentro,

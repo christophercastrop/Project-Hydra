@@ -108,7 +108,7 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         matriz.Columnas.Select(c => (c.Nombre, c.Grupo, c.Basico)).Should().Equal(
             ("Reconocimiento médico", GrupoColumnaVigencia.Basicos, (TipoDocumentoBase?)TipoDocumentoBase.AptitudMedica),
             ("Carretilla elevadora", GrupoColumnaVigencia.Opcional, null));
-        matriz.Columnas[0].ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, 12));
+        matriz.Columnas[0].ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, null));
         matriz.Columnas[1].ExigidoPor.Should().BeEmpty("ningún Centro lo exige: es opcional");
 
         matriz.Filas.Select(f => f.Nombre).Should().Equal("Nora Vidal", "Pablo Zubiri");
@@ -129,10 +129,10 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(6, 6, EstadoCeldaVigencia.PorVencer)]
-    [InlineData(24, 12, EstadoCeldaVigencia.Vigente)]
+    [InlineData(6, EstadoCeldaVigencia.PorVencer)]
+    [InlineData(24, EstadoCeldaVigencia.Vigente)]
     public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_solo_adelanta_la_fecha_del_documento(
-        int periodicidad, int mesesQueRigen, EstadoCeldaVigencia estadoEsperado)
+        int periodicidad, EstadoCeldaVigencia estadoEsperado)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         // El tipo dura 12 meses y el documento, emitido hace 165 días, vence dentro de 200. Con 6 meses el Centro lo adelanta
@@ -142,7 +142,7 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         var matriz = await ConsultarAsync(e.EmpresaId);
 
         var columna = matriz.Columnas[0];
-        columna.ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, mesesQueRigen, periodicidad));
+        columna.ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, periodicidad));
         var nora = matriz.Filas.Single(f => f.Nombre == "Nora Vidal");
         var resultado = VigenciaEnAlcance.Resolver(columna, nora.Celdas[0], null, DiaDeNegocio.Hoy(), matriz.UmbralPorVencerDias);
         var hoy = DiaDeNegocio.Hoy();
