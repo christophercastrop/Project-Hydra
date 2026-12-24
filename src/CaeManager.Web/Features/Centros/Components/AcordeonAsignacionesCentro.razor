@@ -255,7 +255,7 @@ else
         @if (!ModoListado && !BusquedaGobernadaFuera && TrabajadoresAMostrar.Count > 1)
         {
             <div class="acordeon-asignaciones-busqueda">
-                <CampoTexto Placeholder="Buscar trabajador…" Valor="@_busquedaTrabajador" ValorChanged="v => _busquedaTrabajador = v" />
+                <CampoTexto aria-label="@Textos["BuscarTrabajadorCentro360"]" Placeholder="Buscar trabajador…" Valor="@_busquedaTrabajador" ValorChanged="v => _busquedaTrabajador = v" />
             </div>
         }
         @if (TrabajadoresFiltrados.Count == 0)

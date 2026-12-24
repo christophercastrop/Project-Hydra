@@ -484,12 +484,12 @@
     <ChildContent>
         @if (_padresFijadosPorCadena)
         {
-            <div class="campo">
-                <label>Cliente</label>
+            <div class="campo" role="group" aria-labelledby="centro-cliente-fijado">
+                <label id="centro-cliente-fijado">Cliente</label>
                 <span>@_clienteNombreSoloLectura</span>
             </div>
-            <div class="campo">
-                <label>Empresa</label>
+            <div class="campo" role="group" aria-labelledby="centro-empresa-fijada">
+                <label id="centro-empresa-fijada">Empresa</label>
                 <span>@_empresaNombreSoloLectura</span>
             </div>
 
