@@ -585,19 +585,51 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     {
         await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
         var (bea, deSub, otroDeSub, deOtraSub) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380202", "B10380236");
 
         (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
         var propio = await AsignarAsync(bea);
         propio.Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
-        propio.Error.Mensaje.Should().Contain("1 Trabajadores de tu empresa");
+        propio.Error.Mensaje.Should().Contain("límite de Trabajadores de tu empresa");
 
         (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("el límite de la subcontratista es otro");
-        (await AsignarAsync(otroDeSub)).Error.Mensaje.Should().Contain("1 Trabajadores por subcontratista");
+        (await AsignarAsync(otroDeSub)).Error.Mensaje.Should().Contain("límite de Trabajadores de esa subcontratista");
         (await AsignarAsync(deOtraSub)).EsExitoso.Should().BeTrue("cada subcontratista cuenta aparte");
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(3, "lo que no cabe no se guarda");
 
         await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
         (await AsignarAsync(bea)).EsExitoso.Should().BeTrue("ya hay una plaza");
+    }
+
+    /// <summary>
+    /// Subcontratista es la que el Tenant TCE tiene en el contrato. La que solo existe en los datos del Tenant TEC gasta plazas
+    /// de la Empresa contratista, y al entrar en el contrato pasa a tener las suyas.
+    /// </summary>
+    [Fact]
+    public async Task Una_subcontratista_que_no_figura_en_el_contrato_cuenta_con_la_Empresa_contratista()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (_, deSub, _, deOtraSub) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380236");
+
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        (await AsignarAsync(deSub)).Error.Mensaje.Should().Contain("límite de Trabajadores de tu empresa");
+        (await AsignarAsync(deOtraSub)).EsExitoso.Should().BeTrue("esta sí figura en el contrato");
+
+        await DeclararSubcontratistasAsync("B10380202");
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("ya figura en el contrato y tiene su plaza");
+    }
+
+    /// <summary>Lo que no se puede comprobar no se da por bueno: sin filas querría decir que caben.</summary>
+    [Fact]
+    public async Task El_limite_de_un_contrato_que_no_es_del_Tenant_TEC_no_se_responde()
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        var lector = new LectorContratosVinculadosTecEnBase(contexto);
+
+        (await lector.LimitesSuperadosAsync(_pendiente, [_ana])).Should().BeEmpty("control: el suyo sí se comprueba");
+        var ajeno = () => lector.LimitesSuperadosAsync(_conOtroTec, [_ana]);
+        (await ajeno.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("P0002");
     }
 
     [Fact]
@@ -684,11 +716,25 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await comando.ExecuteNonQueryAsync()).Should().Be(1);
     }
 
+    /// <summary>El Tenant TCE pone en el contrato, como subcontratistas de la Empresa contratista, las de esos CIF.</summary>
+    private async Task DeclararSubcontratistasAsync(params string[] cifs)
+    {
+        await using var contexto = Contexto(_tce.Id, _adminTce);
+        var nuevas = cifs.Select(cif => Empresa.CrearComoContraparte($"Subcontratista {cif}", cif)).ToList();
+        contexto.Empresas.AddRange(nuevas);
+        await contexto.SaveChangesAsync();
+        var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
+        var padre = contrato.Participaciones.Single(p => p.EmpresaContratistaId == contrato.EmpresaContratistaId).Id;
+        foreach (var nueva in nuevas)
+            contrato.AnadirParticipacion(nueva.Id, _hoy, participacionPadreId: padre);
+        await contexto.SaveChangesAsync();
+    }
+
     private async Task<(Guid Bea, Guid DeSub, Guid OtroDeSub, Guid DeOtraSub)> CrearTrabajadoresConSubcontratistasAsync()
     {
         await using var contexto = Contexto(_tec.Id);
         var propia = (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).EmpresaId!.Value;
-        var sub = Empresa.CrearComoContraparte("Subcontratista uno", "B10380186");
+        var sub = Empresa.CrearComoContraparte("Subcontratista uno", "B10380202");
         var otraSub = Empresa.CrearComoContraparte("Subcontratista dos", "B10380236");
         contexto.Empresas.AddRange(sub, otraSub);
         await contexto.SaveChangesAsync();

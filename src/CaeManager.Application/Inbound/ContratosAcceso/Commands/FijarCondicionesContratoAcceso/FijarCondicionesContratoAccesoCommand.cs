@@ -81,8 +81,8 @@ public class FijarCondicionesContratoAccesoCommandHandler(
             return Result.Fallo(ContratoAccesoErrores.NombreDemasiadoLargo);
         // Quitar el nombre no puede dejar dos contratos sin distinguir, igual que en el alta. El Centro ya está bloqueado.
         if (request.FijaNombre && string.IsNullOrWhiteSpace(request.Nombre) && contrato.Nombre is not null
-            && await ContratoGeneral.HayOtroVigenteAsync(consultas.ContratosAcceso, contrato.CentroId, contrato.EmpresaContratistaId,
-                contrato.Id, DiaDeNegocio.De(reloj.GetUtcNow()), cancellationToken))
+            && await ContratoGeneral.NombreNecesarioAsync(consultas.ContratosAcceso, contrato,
+                DiaDeNegocio.De(reloj.GetUtcNow()), cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NombreObligatorio);
 
         try

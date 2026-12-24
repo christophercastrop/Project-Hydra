@@ -580,12 +580,12 @@ public class DecisionesTenantTecHandlersTests
     }
 
     [Theory]
-    [InlineData(false, "como máximo 3 Trabajadores de tu empresa")]
-    [InlineData(true, "como máximo 3 Trabajadores por subcontratista")]
+    [InlineData(false, "límite de Trabajadores de tu empresa")]
+    [InlineData(true, "límite de Trabajadores de esa subcontratista")]
     public async Task Con_un_limite_de_Trabajadores_superado_no_se_asigna_ni_en_lote_ni_en_singular(bool deSubcontratista, string texto)
     {
         var ana = NuevoTrabajador(_tenantPropio);
-        _lector.Superados = [new LimiteTrabajadoresSuperado(deSubcontratista, 3)];
+        _lector.Superados = [new LimiteTrabajadoresSuperado(deSubcontratista)];
 
         var lote = await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id]), default);
         var singular = await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default);

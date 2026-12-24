@@ -149,7 +149,7 @@ public partial class ContratosAccesoPantallasTests
     {
         var cut = VistaRapida(new MediadorDePrueba { Contratos = [Contrato()], FallaLaActividad = true });
 
-        cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Sin dato · Cupo de 10").And.NotContain("0 · Cupo");
+        cut.Find("[data-pieza=vista-datos]").TextContent.Should().Contain("Sin dato · Límite de 10").And.NotContain("0 · Límite");
     }
 
     [Theory]

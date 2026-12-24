@@ -106,18 +106,16 @@ public partial class ContratosAccesoPantallasTests
         var mediador = new MediadorDePrueba { Contratos = [Contrato(fin: new DateOnly(2099, 12, 31))] };
         Preparar(mediador);
         var cut = Cargada(Render<ContratosAccesoLista>());
-        var antes = mediador.Enviadas.Count;
+        int Indices() => mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count(q => q.IdsPagina is null);
+        var antes = Indices();
 
+        // La petición del índice sale dentro del propio aviso, así que no hace falta esperar a un repintado.
         await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(guardada, Guid.NewGuid()));
-        if (relee)
-            cut.WaitForAssertion(() => mediador.Enviadas.Count.Should().BeGreaterThan(antes));
-        else
-            mediador.Enviadas.Count.Should().Be(antes);
+        Indices().Should().Be(relee ? antes + 1 : antes);
 
         cut.Instance.Dispose();
-        var tras = mediador.Enviadas.Count;
         await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, Guid.NewGuid()));
-        mediador.Enviadas.Count.Should().Be(tras, "una pantalla cerrada no vuelve a leer");
+        Indices().Should().Be(relee ? antes + 1 : antes, "una pantalla cerrada no vuelve a leer");
     }
 
     [Fact]

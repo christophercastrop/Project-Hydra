@@ -84,7 +84,7 @@ internal static class AsignacionTrabajadoresTec
             // arriba: de dos asignaciones a la vez para la última plaza, la segunda ya cuenta la primera.
             var superados = await contratosVinculados.LimitesSuperadosAsync(contratoAccesoId, pedidos, ct);
             if (superados.Count > 0)
-                return Result.Fallo(DecisionesTenantTecErrores.LimiteAlcanzado(superados[0].DeSubcontratista, superados[0].Limite));
+                return Result.Fallo(DecisionesTenantTecErrores.LimiteAlcanzado(superados[0].DeSubcontratista));
 
             var ahora = reloj.GetUtcNow().UtcDateTime;
             var asignaciones = new List<AsignacionTrabajadorContratoAcceso>(pedidos.Count);

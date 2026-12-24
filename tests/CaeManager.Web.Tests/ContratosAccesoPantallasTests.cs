@@ -180,8 +180,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            await Task.Yield();
+            // Antes de ceder el hilo: quien espera por Enviadas no depende de un repintado posterior.
             Enviadas.Add(request);
+            await Task.Yield();
             if (request is DarDeAltaEmpresaContratistaCommand && EsperaAltaEmpresa is { } espera)
                 await espera.Task;
             if (request is VincularTenantContratistaCommand or VincularComoEnContratoCommand && EsperaVinculo is { } esperaVinculo)

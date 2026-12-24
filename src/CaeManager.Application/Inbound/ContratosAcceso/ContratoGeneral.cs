@@ -13,6 +13,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 internal static class ContratoGeneral
 {
     private const string ViolacionDeUnicidad = "23505";
+    private const string UnaVezPorEmpresa = "UX_ContratosAcceso_EmpresaEnGeneral";
 
     /// <summary>
     /// Lleva a las demás filas abiertas el fin, las condiciones y el nombre de la que se acaba de editar. Quien llama tiene la
@@ -41,6 +42,31 @@ internal static class ContratoGeneral
             && (c.FechaFin == null || c.FechaFin >= hoy), cancellationToken);
 
     /// <summary>
+    /// Si quitar el nombre dejaría sin distinguir dos contratos de alguna Empresa contratista: en un contrato general el nombre es
+    /// de todas sus filas abiertas, no solo de la que se edita.
+    /// </summary>
+    public static async Task<bool> NombreNecesarioAsync(IQueryable<ContratoAcceso> contratos, ContratoAcceso editado, DateOnly hoy,
+        CancellationToken cancellationToken)
+    {
+        if (await HayOtroVigenteAsync(contratos, editado.CentroId, editado.EmpresaContratistaId, editado.Id, hoy, cancellationToken))
+            return true;
+        if (editado.ContratoGeneralId is not { } generalId)
+            return false;
+        var hermanas = await contratos
+            .Where(c => c.ContratoGeneralId == generalId && c.Id != editado.Id && c.FechaCierreReal == null
+                && (c.Estado == EstadoContratoAcceso.PendienteDeConfirmar || c.Estado == EstadoContratoAcceso.Activo
+                    || c.Estado == EstadoContratoAcceso.Suspendido))
+            .Select(c => new { c.Id, c.EmpresaContratistaId })
+            .ToListAsync(cancellationToken);
+        foreach (var fila in hermanas)
+        {
+            if (await HayOtroVigenteAsync(contratos, editado.CentroId, fila.EmpresaContratistaId, fila.Id, hoy, cancellationToken))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Guarda y responde como error de negocio los dos choques de la base: otro contrato general del Centro en esas fechas
     /// (<c>EX_ContratosAcceso_GeneralUnicoPorCentro</c>) y la misma Empresa contratista dos veces en él
     /// (<c>UX_ContratosAcceso_EmpresaEnGeneral</c>).
@@ -57,7 +83,8 @@ internal static class ContratoGeneral
             return ContratoAccesoErrores.GeneralYaExiste;
         }
         catch (DbUpdateException ex) when (contrato.ContratoGeneralId is { } general && general != contrato.Id
-            && ex.InnerException is DbException { SqlState: ViolacionDeUnicidad })
+            && ex.InnerException is DbException { SqlState: ViolacionDeUnicidad } causa
+            && causa.Data["ConstraintName"] is UnaVezPorEmpresa)
         {
             return ContratoAccesoErrores.EmpresaYaEnGeneral;
         }

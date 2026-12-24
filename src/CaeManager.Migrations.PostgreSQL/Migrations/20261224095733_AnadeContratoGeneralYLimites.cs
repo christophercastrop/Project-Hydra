@@ -10,15 +10,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <list type="bullet">
     /// <item>En un contrato general cada Empresa contratista tiene su fila y todas comparten <c>ContratoGeneralId</c>. La exclusión
     /// <c>EX_ContratosAcceso_GeneralUnicoPorCentro</c> impide dos contratos generales a la vez en un Centro.</item>
-    /// <item>El límite no es del contrato entero: <c>CupoTrabajadores</c> cuenta los Trabajadores propios de la Empresa contratista
-    /// y <c>CupoTrabajadoresSubcontratista</c>, los de cada subcontratista por separado (la Empresa del Trabajador, con
-    /// <c>EsPropia</c> a falso, o su Subcontrata heredada). Un Trabajador sin empleadora conocida cuenta como propio.</item>
+    /// <item>El límite no es del contrato entero: <c>CupoTrabajadoresSubcontratista</c> cuenta los Trabajadores de cada
+    /// subcontratista por separado y <c>CupoTrabajadores</c>, los demás. Subcontratista es la que el Tenant TCE tiene en el contrato
+    /// como Participación hija activa, reconocida por el CIF de la empleadora del Trabajador. Lo que diga solo el Tenant TEC no
+    /// basta: la empleadora que no figura en el contrato, o no tiene CIF, cuenta con la Empresa contratista.</item>
     /// <item><c>app_inbound_tce_decidir_asignacion</c> conserva firma y privilegios, pero el límite ya no se supera: ignora
     /// <c>p_superar_cupo</c> y responde <c>SuperaCupo</c>, que la ranura anterior ya sabe leer.</item>
     /// <item><c>app_inbound_tec_limites_superados</c> dice al Tenant TEC qué límites superaría asignar unos Trabajadores suyos a un
     /// contrato, contando las asignaciones pendientes y las confirmadas. Es exacta porque se llama después de
     /// <c>app_inbound_tec_participacion_asignable</c>, en la misma transacción: su candado serializa las asignaciones del
-    /// contrato y su FOR SHARE hace esperar a un cambio de límites. Sin filas, caben.</item>
+    /// contrato y su FOR SHARE hace esperar a un cambio de límites o de subcontratistas. Sin filas, caben; si
+    /// el contrato no admite asignaciones, falla. No dice la cifra del límite.</item>
     /// </list>
     /// Compatible con la ranura anterior: columnas nuevas que admiten nulo o son generadas, ninguna columna suya pasa a admitirlo
     /// (<see cref="RespaldoOpcional"/>) y restricciones que cumplen sus escrituras. Hasta que se
@@ -58,22 +60,32 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 FOREIGN KEY ("TenantId", "DocumentoRespaldoId") REFERENCES public."Documentos" ("TenantId", "Id") ON DELETE RESTRICT;
             """;
 
-        // Si el Trabajador es de la propia Empresa contratista y, si no, de qué subcontratista. Usa t y e.
-        private const string EsPropio = "(t.\"SubcontrataId\" IS NULL AND COALESCE(e.\"EsPropia\", true))";
-        private const string Subcontratista = "COALESCE(t.\"SubcontrataId\", t.\"EmpresaId\")";
-        private const string ConEmpleadora =
-            "LEFT JOIN public.\"Empresas\" e ON e.\"TenantId\" = t.\"TenantId\" AND e.\"Id\" = t.\"EmpresaId\"";
+        // De qué subcontratista del contrato es el Trabajador t: la Empresa que el Tenant TCE tiene como Participación hija activa y que
+        // lleva el mismo CIF que su empleadora. Nulo si no hay ninguna, y entonces cuenta con la Empresa contratista.
+        private const string Subcontratista = "d.\"EmpresaContratistaId\"";
+        private const string ConSubcontratista =
+            """
+            LEFT JOIN LATERAL (
+                        SELECT pa."EmpresaContratistaId"
+                          FROM public."Empresas" e
+                          JOIN public."Empresas" s ON s."TenantId" = v_tce AND s."Cif" = e."Cif"
+                          JOIN public."ParticipacionesContratoAcceso" pa
+                            ON pa."TenantId" = v_tce AND pa."ContratoAccesoId" = p_contrato AND pa."EmpresaContratistaId" = s."Id"
+                         WHERE e."TenantId" = v_tec AND e."Id" = COALESCE(t."EmpresaId", t."SubcontrataId")
+                           AND pa."ParticipacionPadreId" IS NOT NULL AND pa."Estado" = 'Activa' AND NOT pa."EstaEliminado"
+                         LIMIT 1) d ON true
+            """;
 
         private const string LimiteDelTrabajador =
             $$"""
             IF p_confirmar THEN
-                    -- El límite que le toca: el de la Empresa contratista o el de su subcontratista.
-                    SELECT {{EsPropio}}, {{Subcontratista}}
-                      INTO v_propio, v_subcontratista
+                    -- El límite que le toca: el de la Empresa contratista o el de su subcontratista en este contrato.
+                    SELECT {{Subcontratista}}
+                      INTO v_subcontratista
                       FROM public."Trabajadores" t
-                      {{ConEmpleadora}}
+                      {{ConSubcontratista}}
                      WHERE t."TenantId" = v_tec AND t."Id" = v_trabajador;
-                    IF NOT v_propio THEN
+                    IF v_subcontratista IS NOT NULL THEN
                         v_cupo := v_cupo_subcontratista;
                     END IF;
                 END IF;
@@ -87,15 +99,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             {
                 var sql = AcotaDecisionesYRequerimientosInbound.DecisionAcotada;
                 sql = UnaSolaVez(sql, "v_trabajador uuid;",
-                    "v_trabajador uuid;\n    v_propio boolean;\n    v_subcontratista uuid;\n    v_cupo_subcontratista integer;");
+                    "v_trabajador uuid;\n    v_subcontratista uuid;\n    v_cupo_subcontratista integer;");
                 sql = UnaSolaVez(sql, "c.\"CentroId\", c.\"CupoTrabajadores\"",
                     "c.\"CentroId\", c.\"CupoTrabajadores\", c.\"CupoTrabajadoresSubcontratista\"");
                 sql = UnaSolaVez(sql, "INTO v_tec, v_centro, v_cupo", "INTO v_tec, v_centro, v_cupo, v_cupo_subcontratista");
                 sql = UnaSolaVez(sql, "IF p_confirmar AND v_cupo IS NOT NULL THEN", LimiteDelTrabajador.ReplaceLineEndings("\n"));
                 sql = UnaSolaVez(sql, "JOIN public.\"Trabajadores\" t ON t.\"TenantId\" = a.\"TenantId\" AND t.\"Id\" = a.\"TrabajadorId\"",
-                    "JOIN public.\"Trabajadores\" t ON t.\"TenantId\" = a.\"TenantId\" AND t.\"Id\" = a.\"TrabajadorId\"\n          " + ConEmpleadora);
+                    "JOIN public.\"Trabajadores\" t ON t.\"TenantId\" = a.\"TenantId\" AND t.\"Id\" = a.\"TrabajadorId\"\n          " + ConSubcontratista.ReplaceLineEndings("\n"));
                 sql = UnaSolaVez(sql, "a.\"RetiradaEnUtc\" IS NULL AND a.\"Estado\" = 'Confirmada'",
-                    $"{EsPropio} = v_propio AND (v_propio OR {Subcontratista} = v_subcontratista)\n           " +
+                    $"{Subcontratista} IS NOT DISTINCT FROM v_subcontratista\n           " +
                     "AND a.\"RetiradaEnUtc\" IS NULL AND a.\"Estado\" = 'Confirmada'");
                 return UnaSolaVez(sql, "IF v_supera AND NOT COALESCE(p_superar_cupo, false) THEN", "IF v_supera THEN");
             }
@@ -115,53 +127,56 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         public static readonly string FuncionLimitesSuperados =
             $$"""
             CREATE FUNCTION public.app_inbound_tec_limites_superados(p_contrato uuid, p_trabajadores uuid[])
-                RETURNS TABLE("DeSubcontratista" boolean, "Limite" integer)
+                RETURNS TABLE("DeSubcontratista" boolean)
                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             #variable_conflict use_column
             DECLARE
                 v_tec uuid;
+                v_tce uuid;
+                v_centro uuid;
+                v_cupo integer;
+                v_cupo_subcontratista integer;
             BEGIN
             {{Guardia}}
                 IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
                     RAISE EXCEPTION 'El límite de Trabajadores solo se comprueba en READ COMMITTED: con otra instantánea no se cumple.' USING ERRCODE = '25000';
                 END IF;
                 v_tec := public.app_ctx_tenant_id();
+                SELECT c."TenantId", c."CentroId", c."CupoTrabajadores", c."CupoTrabajadoresSubcontratista"
+                  INTO v_tce, v_centro, v_cupo, v_cupo_subcontratista
+                  FROM public."ContratosAcceso" c
+                 WHERE c."Id" = p_contrato
+                   AND c."TenantContratistaId" = v_tec AND c."TenantId" <> v_tec AND NOT c."EstaEliminado"
+                   -- Las mismas condiciones que app_inbound_tec_participacion_asignable: quien llama ya las ha comprobado.
+                   AND c."Estado" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido') AND c."FechaCierreReal" IS NULL
+                   AND EXISTS (SELECT 1 FROM public."ParticipacionesContratoAcceso" pa
+                                WHERE pa."TenantId" = c."TenantId" AND pa."ContratoAccesoId" = c."Id"
+                                  AND pa."TenantContratistaId" = v_tec AND NOT pa."EstaEliminado" AND pa."Estado" = 'Activa')
+                   AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                  AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                  AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp());
+                IF NOT FOUND THEN
+                    -- Sin filas querría decir que caben: lo que no se puede comprobar no se da por bueno.
+                    RAISE EXCEPTION 'El contrato no admite asignaciones: su límite de Trabajadores no se puede comprobar.' USING ERRCODE = 'P0002';
+                END IF;
                 RETURN QUERY
-                    WITH contrato AS (
-                        SELECT c."Id", c."CentroId", c."CupoTrabajadores", c."CupoTrabajadoresSubcontratista"
-                          FROM public."ContratosAcceso" c
-                         WHERE c."Id" = p_contrato
-                           AND c."TenantContratistaId" = v_tec AND c."TenantId" <> v_tec AND NOT c."EstaEliminado"
-                           -- Las mismas condiciones que app_inbound_tec_participacion_asignable: sin ellas no se dice ningún límite.
-                           AND c."Estado" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido') AND c."FechaCierreReal" IS NULL
-                           AND EXISTS (SELECT 1 FROM public."ParticipacionesContratoAcceso" pa
-                                        WHERE pa."TenantId" = c."TenantId" AND pa."ContratoAccesoId" = c."Id"
-                                          AND pa."TenantContratistaId" = v_tec AND NOT pa."EstaEliminado" AND pa."Estado" = 'Activa')
-                           AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
-                                        WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
-                                          AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
-                                          AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())),
-                    grupos AS (
-                        SELECT x.propio, pg_catalog.count(*)::integer AS plazas
-                          FROM (SELECT {{EsPropio}} AS propio, {{Subcontratista}} AS subcontratista,
-                                       t."Id" = ANY(p_trabajadores) AS nuevo
-                                  FROM public."Trabajadores" t
-                                  {{ConEmpleadora}}
-                                 WHERE t."TenantId" = v_tec AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
-                                   AND (t."Id" = ANY(p_trabajadores)
-                                        OR EXISTS (SELECT 1 FROM contrato c
-                                                     JOIN public."AsignacionesTrabajadorContratoAcceso" a
-                                                       ON a."ContratoAccesoId" = c."Id" AND a."CentroId" = c."CentroId"
-                                                    WHERE a."TenantId" = v_tec AND a."TrabajadorId" = t."Id"
-                                                      AND a."RetiradaEnUtc" IS NULL
-                                                      AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada')))) x
-                         GROUP BY x.propio, CASE WHEN x.propio THEN NULL ELSE x.subcontratista END
-                        HAVING pg_catalog.bool_or(x.nuevo))
-                    SELECT NOT g.propio, CASE WHEN g.propio THEN c."CupoTrabajadores" ELSE c."CupoTrabajadoresSubcontratista" END
-                      FROM contrato c CROSS JOIN grupos g
-                     WHERE g.plazas > CASE WHEN g.propio THEN c."CupoTrabajadores" ELSE c."CupoTrabajadoresSubcontratista" END
+                    SELECT DISTINCT x.subcontratista IS NOT NULL
+                      FROM (SELECT {{Subcontratista}} AS subcontratista, t."Id" = ANY(p_trabajadores) AS nuevo
+                              FROM public."Trabajadores" t
+                              {{ConSubcontratista}}
+                             WHERE t."TenantId" = v_tec AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
+                               AND (t."Id" = ANY(p_trabajadores)
+                                    OR EXISTS (SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso" a
+                                                WHERE a."TenantId" = v_tec AND a."TrabajadorId" = t."Id"
+                                                  AND a."ContratoAccesoId" = p_contrato AND a."CentroId" = v_centro
+                                                  AND a."RetiradaEnUtc" IS NULL
+                                                  AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada')))) x
+                     GROUP BY x.subcontratista
+                    HAVING pg_catalog.bool_or(x.nuevo)
+                       AND pg_catalog.count(*) > CASE WHEN x.subcontratista IS NULL THEN v_cupo ELSE v_cupo_subcontratista END
                      ORDER BY 1;
             END;
             $$;

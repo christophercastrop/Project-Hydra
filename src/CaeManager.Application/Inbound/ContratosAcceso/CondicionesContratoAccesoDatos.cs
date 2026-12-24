@@ -47,18 +47,18 @@ public class CondicionesContratoAccesoDatosValidator : AbstractValidator<Condici
             .When(c => c.NivelMaxSubcontrata is not null)
             .WithMessage($"El nivel máximo de subcontrata va de 0 a {CondicionesContratoAcceso.NivelSubcontrataMaximo}.");
         RuleFor(c => c.CupoTrabajadores).GreaterThanOrEqualTo(0).When(c => c.CupoTrabajadores is not null)
-            .WithMessage("El cupo de Trabajadores no puede ser negativo.");
+            .WithMessage("El límite de Trabajadores no puede ser negativo.");
         RuleFor(c => c.CupoSubcontratas).GreaterThanOrEqualTo(0).When(c => c.CupoSubcontratas is not null)
-            .WithMessage("El cupo de subcontratas no puede ser negativo.");
+            .WithMessage("El límite de subcontratistas no puede ser negativo.");
         RuleFor(c => c.CupoTrabajadoresSubcontratista).GreaterThan(0).When(c => c.CupoTrabajadoresSubcontratista is not null)
             .WithMessage("El límite de Trabajadores por subcontratista tiene que ser mayor que cero.");
         // El dominio recorta el motivo y trata uno en blanco como ausente: el validador mide y compara lo mismo.
         RuleFor(c => c.MotivoCupo).Must(m => m is null || m.Trim().Length <= CondicionesContratoAcceso.LongitudMaximaMotivoCupo)
-            .WithMessage($"El motivo del cupo no puede superar {CondicionesContratoAcceso.LongitudMaximaMotivoCupo} caracteres.");
+            .WithMessage($"El motivo del límite no puede superar {CondicionesContratoAcceso.LongitudMaximaMotivoCupo} caracteres.");
         RuleFor(c => c.MotivoCupo).NotEmpty().When(HayAlgunLimite)
-            .WithMessage("Si el contrato tiene cupo, indica el motivo del cupo.");
+            .WithMessage("Si el contrato tiene un límite, indica el motivo.");
         RuleFor(c => c.MotivoCupo).Must(string.IsNullOrWhiteSpace).When(c => !HayAlgunLimite(c))
-            .WithMessage("Sin cupo no hay motivo de cupo.");
+            .WithMessage("Sin límite no hay motivo.");
     }
 
     private static bool HayAlgunLimite(CondicionesContratoAccesoDatos c) =>

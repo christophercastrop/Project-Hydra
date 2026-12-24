@@ -76,6 +76,18 @@ public class RequisitosDelAltaTests
     }
 
     [Fact]
+    public async Task En_un_contrato_que_ya_ha_llegado_a_su_fin_no_se_deja_de_exigir_nada()
+    {
+        var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3));
+        var vencido = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2020, 1, 1), new DateOnly(2020, 12, 31), null);
+
+        (await aplicador.AplicarAsync(vencido, new RequisitosDelAlta { NoExigidos = [new(Propio, "Motivo", "Ana Ruiz")] }, Guid.NewGuid(), default))
+            .EsFallido.Should().BeTrue();
+
+        mediador.Enviadas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_requisito_de_vehiculo_o_maquina_no_se_cambia_desde_el_alta()
     {
         var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3) with { Entidad = EntidadRequisito.VehiculoOMaquina });

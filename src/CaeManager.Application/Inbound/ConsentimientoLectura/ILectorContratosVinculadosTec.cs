@@ -49,7 +49,8 @@ public interface ILectorContratosVinculadosTec
 
     /// <summary>
     /// Los límites de Trabajadores del contrato que superaría asignar además <paramref name="trabajadorIds"/>
-    /// (<c>app_inbound_tec_limites_superados</c>); vacío si caben. Cuentan las asignaciones pendientes y las confirmadas. Para
+    /// (<c>app_inbound_tec_limites_superados</c>); vacío si caben. Cuentan las asignaciones pendientes y las confirmadas. Un
+    /// contrato que no admite asignaciones no se puede comprobar y falla. Para
     /// decidir se llama después de <see cref="ContratoAdmiteAsignacionesAsync"/> y en su misma transacción, cuyo candado impide
     /// que dos asignaciones a la vez ocupen la última plaza.
     /// </summary>
@@ -57,5 +58,5 @@ public interface ILectorContratosVinculadosTec
         Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Un límite de Trabajadores superado: el de la propia Empresa contratista o el de una de sus subcontratistas.</summary>
-public sealed record LimiteTrabajadoresSuperado(bool DeSubcontratista, int Limite);
+/// <summary>Un límite de Trabajadores superado: el de una subcontratista que figura en el contrato o el de la Empresa contratista, que cuenta a los demás.</summary>
+public sealed record LimiteTrabajadoresSuperado(bool DeSubcontratista);

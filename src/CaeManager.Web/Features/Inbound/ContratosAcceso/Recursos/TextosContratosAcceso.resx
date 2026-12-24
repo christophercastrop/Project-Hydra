@@ -151,7 +151,7 @@
     <value>Desde {0}</value>
   </data>
   <data name="CupoLimitado" xml:space="preserve">
-    <value>Cupo de {0}</value>
+    <value>Límite de {0}</value>
   </data>
   <data name="LimitePorEmpresa" xml:space="preserve">
     <value>{0} por Empresa contratista</value>

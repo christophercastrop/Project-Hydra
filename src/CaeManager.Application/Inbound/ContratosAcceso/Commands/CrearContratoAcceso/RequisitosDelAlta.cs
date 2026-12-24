@@ -88,6 +88,12 @@ public sealed class AplicadorRequisitosDelAlta(
         if (!cambios.Coherente)
             return Result.Fallo(SeleccionInvalida);
 
+        // Un contrato que ya ha llegado a su fin no admite ningún cambio, tampoco dejar de exigir un documento.
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var desde = hoy < contrato.FechaInicio ? contrato.FechaInicio : hoy;
+        if (AjustesContrato.ExigirAjustable(contrato, desde, null) is { } noAjustable)
+            return Result.Fallo(noAjustable);
+
         // La misma lectura que enseña el contrato guardado: solo las capas que le alcanzan y que ve quien da el alta.
         var lectura = await mediador.Send(new ObtenerRequisitosNoAplicaContratoQuery(contrato.Id), cancellationToken);
         if (lectura is null)
@@ -95,7 +101,6 @@ public sealed class AplicadorRequisitosDelAlta(
         // Los de vehículos y máquinas no se ofrecen en el alta, así que tampoco se cambian desde ella.
         var porTipo = lectura.Requisitos.Where(r => !r.ExcluidoPorPais && r.Entidad != EntidadRequisito.VehiculoOMaquina).ToLookup(r => r.TipoDocumentoId);
 
-        var hoy = DiaDeNegocio.Hoy(reloj);
         foreach (var cambio in cambios.NoExigidos)
         {
             var filas = porTipo[cambio.TipoDocumentoId].ToList();
@@ -124,7 +129,6 @@ public sealed class AplicadorRequisitosDelAlta(
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
         // Los ajustes siguen las reglas de su comando, que se une a esta transacción.
-        var desde = hoy < contrato.FechaInicio ? contrato.FechaInicio : hoy;
         foreach (var cambio in cambios.Cambiados)
         {
             var filas = porTipo[cambio.TipoDocumentoId].ToList();

@@ -801,6 +801,43 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Al_confirmar_solo_tiene_su_limite_la_subcontratista_que_figura_en_el_contrato()
+    {
+        await FijarCupoAsync(_contrato, 1);
+        Guid deSub;
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            var sub = Empresa.CrearComoContraparte("Subcontratista", "B10380202");
+            contexto.Empresas.Add(sub);
+            await contexto.SaveChangesAsync();
+            var pol = Trabajador.DeEmpresa(sub.Id, "Pol", "Mas", "00000005M");
+            contexto.Trabajadores.Add(pol);
+            await contexto.SaveChangesAsync();
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _contrato, await CentroDelContratoAsync(_contrato), pol.Id, _adminTec, DateTime.UtcNow);
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            await contexto.SaveChangesAsync();
+            deSub = asignacion.Id;
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, deSub, confirmar: true)).Should().Be("SuperaCupo");
+
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            var enTce = Empresa.CrearComoContraparte("Subcontratista", "B10380202");
+            contexto.Empresas.Add(enTce);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            contrato.AnadirParticipacion(enTce.Id, _hoy, participacionPadreId: contrato.Participaciones.Single().Id);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, deSub, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("SuperaCupo", "la Empresa contratista sigue llena");
+    }
+
+    [Fact]
     public async Task Dos_confirmaciones_a_la_vez_no_superan_el_limite()
     {
         await FijarCupoAsync(_contrato, 1);

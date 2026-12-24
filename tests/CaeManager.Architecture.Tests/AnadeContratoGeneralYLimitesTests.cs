@@ -18,16 +18,17 @@ public class AnadeContratoGeneralYLimitesTests
     private static string Plano(string sql) => Regex.Replace(sql, @"\s+", " ");
 
     [Fact]
-    public void La_decision_cuenta_por_empleadora_y_ya_no_deja_superar_el_limite()
+    public void La_decision_cuenta_por_subcontratista_del_contrato_y_ya_no_deja_superar_el_limite()
     {
         var sql = Plano(AnadeContratoGeneralYLimites.DecisionConLimites);
 
         sql.Should().Contain("IF v_supera THEN").And.NotContain("NOT COALESCE(p_superar_cupo, false)")
-            .And.Contain("IF NOT v_propio THEN v_cupo := v_cupo_subcontratista; END IF;")
-            .And.Contain("COALESCE(t.\"SubcontrataId\", t.\"EmpresaId\") = v_subcontratista")
+            .And.Contain("IF v_subcontratista IS NOT NULL THEN v_cupo := v_cupo_subcontratista; END IF;")
+            .And.Contain("d.\"EmpresaContratistaId\" IS NOT DISTINCT FROM v_subcontratista")
+            .And.Contain("pa.\"ParticipacionPadreId\" IS NOT NULL", "la subcontratista es la que el Tenant TCE tiene en el contrato")
             .And.Contain("p_superar_cupo boolean", "la firma no cambia: la ranura anterior la sigue llamando");
         sql.IndexOf("FOR NO KEY UPDATE;", StringComparison.Ordinal).Should().BePositive()
-            .And.BeLessThan(sql.IndexOf("INTO v_propio, v_subcontratista", StringComparison.Ordinal), "se cuenta con el contrato bloqueado");
+            .And.BeLessThan(sql.IndexOf("INTO v_subcontratista", StringComparison.Ordinal), "se cuenta con el contrato bloqueado");
     }
 
     [Fact]

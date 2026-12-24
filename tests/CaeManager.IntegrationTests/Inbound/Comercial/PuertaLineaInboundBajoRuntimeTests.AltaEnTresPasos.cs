@@ -101,6 +101,23 @@ public partial class PuertaLineaInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task El_contrato_general_no_pierde_el_nombre_si_otra_de_sus_Empresas_contratistas_lo_necesita()
+    {
+        var e = await SembrarEscenarioAsync();
+        var general = (await DarDeAltaAsync(Alta(e, e.Moncayo) with { Nombre = "Mantenimiento", ComoContratoGeneral = true })).Valor;
+        (await DarDeAltaAsync(Alta(e, e.Ebro) with { AsignarAContratoGeneralId = general })).EsExitoso.Should().BeTrue();
+        var propio = await DarDeAltaAsync(Alta(e, e.Ebro) with { Nombre = "Cubiertas" });
+        propio.EsExitoso.Should().BeTrue(Codigo(propio));
+
+        // Moncayo solo tiene este contrato, pero Ebro tiene además uno propio en el mismo Centro.
+        (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new FijarCondicionesContratoAccesoCommand(general,
+            new CondicionesContratoAccesoDatos(), await VersionAsync(general))
+        { FijaNombre = true }))
+            .Error.Codigo.Should().Be(ContratoAccesoErrores.NombreObligatorio.Codigo);
+        (await FilasAsync()).Where(c => c.ContratoGeneralId == general).Should().OnlyContain(c => c.Nombre == "Mantenimiento");
+    }
+
+    [Fact]
     public async Task Los_requisitos_del_alta_se_guardan_con_el_contrato_o_no_hay_contrato()
     {
         var e = await SembrarEscenarioAsync();
