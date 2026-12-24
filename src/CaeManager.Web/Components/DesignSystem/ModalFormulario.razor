@@ -18,7 +18,8 @@
       - el aviso del formulario: fuera del cuerpo desplazable, siempre a la vista (D-20): MensajeError (error del formulario
         entero) y Aviso (una nota fija que la pantalla quiere ver siempre, p. ej. «afecta a 12 trabajadores»). Tras un «Guardar»
         que deja errores por campo el foco va al primero (D-20);
-      - no cerrar con un clic fuera ni con Escape mientras se guarda o hay un error visible;
+      - no cerrar con un clic fuera ni con Escape mientras se guarda o hay un error visible; mientras se guarda, la X
+        tampoco cierra hasta que tarda más de lo habitual, y entonces avisa de que puede guardarse igualmente;
       - el cuerpo que aún no está listo (Cargando, SinContenido): como en DrawerFormulario, «Guardar» queda deshabilitado con su
         motivo;
       - una pregunta por navegación (T10): el aviso de navegación del kit se coordina con el de la página, si lo hay.
@@ -38,6 +39,7 @@
 <Modal @ref="_modal" Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Titulo" HayCambios="HayCambios"
        Sobretitulo="@Sobretitulo" Subtitulo="@Subtitulo" IdiomaTitulo="@IdiomaTitulo"
        Ancho="Ancho" Bloqueante="Bloqueante"
+       OperacionEnCurso="Guardando"
        CerrarAlHacerClicFuera="@(!Guardando && string.IsNullOrWhiteSpace(MensajeError) && !HayErroresDeCampo)"
        Aviso="@(TieneAviso ? AvisoRender : null)">
     <ChildContent>
@@ -120,7 +122,7 @@
     /// </summary>
     [Parameter] public bool Bloqueante { get; set; }
 
-    /// <summary>Se está guardando: «Cancelar» se deshabilita, «Guardar» muestra el spinner y no se cierra por fuera.</summary>
+    /// <summary>Se está guardando: «Cancelar» se deshabilita, «Guardar» muestra el spinner y no se cierra por fuera; la X, solo si tarda.</summary>
     [Parameter] public bool Guardando { get; set; }
 
     /// <summary>Error del formulario entero (servidor, regla de negocio): se ve fuera del cuerpo desplazable.</summary>

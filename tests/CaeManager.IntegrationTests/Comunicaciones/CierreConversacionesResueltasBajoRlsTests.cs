@@ -98,6 +98,64 @@ public class CierreConversacionesResueltasBajoRlsTests
     }
 
     /// <summary>
+    /// Alguien cambia una conversación mientras el proceso la cierra: esa espera al pase siguiente y las demás de su Tenant
+    /// propietario se cierran en este. La que choca es la más antigua, la primera que se intenta.
+    /// </summary>
+    [Fact]
+    public async Task Una_conversacion_que_cambia_mientras_se_cierra_no_deja_sin_cerrar_las_demas_de_su_Tenant()
+    {
+        var ahora = DateTime.UtcNow;
+        var tenant = new Tenant("Tenant propietario con una edición simultánea");
+        var queChoca = Sembrar("La que alguien está cambiando", EstadoConversacion.Resuelta, ahora.AddDays(-9));
+        var otra = Sembrar("Resuelta hace siete días", EstadoConversacion.Resuelta, ahora.AddDays(-7));
+        var masReciente = Sembrar("Resuelta hace cinco días", EstadoConversacion.Resuelta, ahora.AddDays(-5));
+        var cadenaPropietario = "";
+        var conflicto = new ConflictoDeVersionAlGuardar<Conversacion>(
+            () => CrearContextoPropietario(cadenaPropietario, new TenantActualPorAmbito()), queChoca.Id);
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
+            datosDePruebaActivos: false,
+            serviciosAdicionales: s => s.ConfigureDbContext<CaeManagerDbContext>(o => o.AddInterceptors(conflicto)));
+        cadenaPropietario = arnes.CadenaPropietario;
+
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()))
+        {
+            propietarioBd.Tenants.Add(tenant);
+            await propietarioBd.SaveChangesAsync();
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                propietarioBd.Conversaciones.AddRange(queChoca, otra, masReciente);
+                await propietarioBd.SaveChangesAsync();
+            }
+        }
+
+        var job = new CierreConversacionesResueltasHostedService(
+            arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
+            new LiderSiempre(),
+            NullLogger<CierreConversacionesResueltasHostedService>.Instance);
+
+        async Task<EstadoConversacion> EstadoDe(Guid id)
+        {
+            await using var verificacion = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+            return await verificacion.Conversaciones.IgnoreQueryFilters().Where(c => c.Id == id).Select(c => c.Estado).SingleAsync();
+        }
+
+        await job.ProcesarAsync(ahora, CancellationToken.None);
+
+        conflicto.Provocado.Should().BeTrue("precondición: el guardado chocó con el cambio simultáneo");
+        (await EstadoDe(queChoca.Id)).Should().Be(EstadoConversacion.Resuelta, "la que chocó no se cierra en este pase");
+        (await EstadoDe(otra.Id)).Should().Be(EstadoConversacion.Cerrada, "el choque de otra conversación no la deja abierta");
+        (await EstadoDe(masReciente.Id)).Should().Be(EstadoConversacion.Cerrada);
+
+        await job.ProcesarAsync(ahora, CancellationToken.None);
+
+        (await EstadoDe(queChoca.Id)).Should().Be(EstadoConversacion.Cerrada, "el pase siguiente la cierra");
+        await using var historial = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+        (await historial.CambiosEstadoConversacion.IgnoreQueryFilters()
+                .CountAsync(c => c.EstadoNuevo == EstadoConversacion.Cerrada))
+            .Should().Be(3, "un cierre por conversación: el intento que chocó no deja rastro en el historial");
+    }
+
+    /// <summary>
     /// La reapertura por mensaje entrante y el cambio de estado a mano se guardan como lo hacen los comandos: cargando la
     /// conversación por su repositorio (sin el historial) bajo <c>cae_app_runtime</c> y el Tenant propietario. Si el cambio
     /// de estado no pudiese insertar su fila en <c>CambiosEstadoConversacion</c> (RLS, FK compuesta, concesión de permisos), esto

@@ -388,10 +388,14 @@
     background: var(--color-danger-50);
 }
 
-.centro-documentacion-t[data-estado="Advertencia"],
-.centro-documentacion-t[data-estado="Tolerancia"] {
+.centro-documentacion-t[data-estado="Advertencia"] {
     color: var(--color-warning-700);
     background: var(--color-warning-50);
+}
+
+.centro-documentacion-t[data-estado="Tolerancia"] {
+    color: var(--color-tolerancia-700);
+    background: var(--color-tolerancia-50);
 }
 
 .centro-documentacion-t[data-estado="Exito"] {

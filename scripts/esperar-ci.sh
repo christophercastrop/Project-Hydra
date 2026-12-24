@@ -47,9 +47,10 @@
 #                           "un vigía que agota su tiempo sin observar el
 #                           suceso sale con código 0" es exactamente lo que
 #                           este código de salida evita).
-#   OBSOLETO            4   El run de "Desplegar" se descartó porque su commit
-#                           ya no era la punta de `main` (main avanzó mientras
-#                           tanto: CI reejecutado, o dos merges seguidos).
+#   OBSOLETO            4   El run de "Desplegar" se descartó: en un segundo
+#                           intento (del CI o del propio run), o por la vía
+#                           manual, su commit ya no era la punta de `main`; o el
+#                           servidor ya tenía uno posterior.
 #   INDETERMINADO       5   Ya se estaba vigilando la PR y una lectura de `gh`
 #                           (la PR, las reglas de main, la cola de fusión o
 #                           el log de un despliegue a staging fallido)
@@ -196,7 +197,8 @@ fi
 INICIO_EPOCH=$(date +%s)
 
 # Tomado literal de deploy.yml (paso "Comprobar que el SHA sigue siendo la
-# punta de main"). Si ese mensaje cambia allí, este guion deja de detectar
+# punta de main") y de deploy/ci-deploy.sh (`exigir_no_retroceder`), que empiezan
+# igual a propósito. Si ese mensaje cambia allí, este guion deja de detectar
 # OBSOLETO y hay que actualizarlo — el test cubre la mutación.
 MENSAJE_RUN_OBSOLETO="run obsoleto para despliegue"
 
