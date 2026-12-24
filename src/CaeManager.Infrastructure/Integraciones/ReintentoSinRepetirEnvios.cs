@@ -34,16 +34,24 @@ internal static class ReintentoSinRepetirEnvios
          string.Equals(peticion.RequestUri?.Host, HostDeTokens, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// El <c>429</c> rechaza la petición sin procesarla, y un fallo al resolver,
-    /// conectar o negociar TLS ocurre antes de enviar nada. Un 5xx, un 408, un
+    /// El <c>429</c> rechaza la petición sin procesarla, y con
+    /// <see cref="FalloAntesDeEnviar"/> no se envió nada. Un 5xx, un 408, un
     /// timeout o una conexión cortada a medias no dicen si el envío se aceptó.
     /// </summary>
     private static bool NoLlegoAProcesarse(Outcome<HttpResponseMessage> resultado) =>
         resultado.Result?.StatusCode == HttpStatusCode.TooManyRequests ||
-        resultado.Exception is HttpRequestException
-        {
-            HttpRequestError: HttpRequestError.NameResolutionError
-                or HttpRequestError.ConnectionError
-                or HttpRequestError.SecureConnectionError
-        };
+        (resultado.Exception is HttpRequestException fallo && FalloAntesDeEnviar(fallo));
+
+    /// <summary>Un fallo al resolver, conectar o negociar TLS ocurre antes de enviar nada.</summary>
+    internal static bool FalloAntesDeEnviar(HttpRequestException fallo) =>
+        fallo.HttpRequestError is HttpRequestError.NameResolutionError
+            or HttpRequestError.ConnectionError
+            or HttpRequestError.SecureConnectionError;
+
+    /// <summary>
+    /// Un 408 o un 5xx no dicen si el proveedor aceptó el envío. Cualquier otro
+    /// rechazo sí: no salió.
+    /// </summary>
+    internal static bool EsRespuestaIncierta(HttpStatusCode codigo) =>
+        codigo == HttpStatusCode.RequestTimeout || (int)codigo >= 500;
 }

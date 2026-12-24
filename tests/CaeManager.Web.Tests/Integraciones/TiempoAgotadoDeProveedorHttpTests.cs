@@ -69,6 +69,14 @@ public class TiempoAgotadoDeProveedorHttpTests
 
     public static TheoryData<Llamada> Todas() => new(Enum.GetValues<Llamada>());
 
+    /// <summary>La llamada que entrega el mensaje: cortada a medias no se sabe si salió.</summary>
+    private static readonly Llamada[] Entregan =
+        [Llamada.Respuesta, Llamada.EnvioDeRespuestaConMarca, Llamada.EnvioDeBorradorNuevo, Llamada.TextoWhatsApp];
+
+    public static TheoryData<Llamada> LasQueEntregan() => new(Entregan);
+
+    public static TheoryData<Llamada> LasQueNoEntregan() => new(Enum.GetValues<Llamada>().Except(Entregan));
+
     public static TheoryData<Llamada, bool> Rechazables()
     {
         var casos = new TheoryData<Llamada, bool>();
@@ -129,8 +137,98 @@ public class TiempoAgotadoDeProveedorHttpTests
         AfirmarTiempoAgotado(llamada, resultado);
     }
 
+    /// <summary>Cerrar la pantalla durante la entrega no la corta: el resultado se sabe y se puede registrar.</summary>
     [Theory]
-    [MemberData(nameof(Todas))]
+    [MemberData(nameof(LasQueEntregan))]
+    public async Task Cancelar_durante_la_entrega_no_la_corta(Llamada llamada)
+    {
+        using var quienLlama = new CancellationTokenSource();
+        var red = new Red(async (peticion, cancelacion) =>
+        {
+            if (EsLaLlamada(llamada, peticion))
+            {
+                await quienLlama.CancelAsync();
+                cancelacion.ThrowIfCancellationRequested();
+            }
+
+            return Correcta(peticion);
+        });
+        await using var servicios = Componer(red);
+
+        var resultado = await LlamarAsync(servicios, llamada, quienLlama.Token);
+
+        resultado.EsExitoso.Should().BeTrue();
+        red.Peticiones.Count(p => EsLaLlamada(llamada, p)).Should().Be(1);
+    }
+
+    /// <summary>Al leer el rechazo tampoco: consta que no salió, y el borrador se borra.</summary>
+    [Theory]
+    [MemberData(nameof(LasQueEntregan))]
+    public async Task Cancelar_durante_la_entrega_no_cambia_un_rechazo(Llamada llamada)
+    {
+        using var quienLlama = new CancellationTokenSource();
+        var red = new Red(async (peticion, _) =>
+        {
+            if (!EsLaLlamada(llamada, peticion))
+                return Correcta(peticion);
+
+            await quienLlama.CancelAsync();
+            return ConCuerpo(new StringContent("{}"), HttpStatusCode.Forbidden);
+        });
+        await using var servicios = Componer(red);
+
+        var resultado = await LlamarAsync(servicios, llamada, quienLlama.Token);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().EndWith(".ErrorEnvio");
+        if (llamada is Llamada.EnvioDeRespuestaConMarca or Llamada.EnvioDeBorradorNuevo)
+            red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"), "Microsoft no lo envió");
+    }
+
+    [Theory]
+    [InlineData(Llamada.Respuesta)]
+    [InlineData(Llamada.TextoWhatsApp)]
+    public async Task Cancelado_antes_de_la_entrega_no_sale_nada(Llamada llamada)
+    {
+        var red = new Red((peticion, _) => Task.FromResult(Correcta(peticion)));
+        await using var servicios = Componer(red);
+
+        var llamar = () => LlamarAsync(servicios, llamada, new CancellationToken(canceled: true));
+
+        await llamar.Should().ThrowAsync<OperationCanceledException>();
+        red.Peticiones.Should().BeEmpty();
+    }
+
+    /// <summary>La puerta es lo último antes de enviar: si se cancela al terminarla, el borrador no sale.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelado_justo_antes_de_enviar_el_borrador_no_sale(bool conMarca)
+    {
+        using var quienLlama = new CancellationTokenSource();
+        var red = new Red((peticion, _) => Task.FromResult(Correcta(peticion)));
+        await using var servicios = Componer(red);
+        var graph = servicios.GetRequiredService<Microsoft365GraphClient>();
+        async Task<bool> PuertaQueCancela(CancellationToken _)
+        {
+            await quienLlama.CancelAsync();
+            return true;
+        }
+
+        Func<Task> enviar = conMarca
+            ? () => graph.EnviarRespuestaAsync(
+                Token, Buzon, "origen", "cuerpo", null, quienLlama.Token, contenidoIaRevisada: true, PuertaQueCancela)
+            : () => graph.EnviarNuevoMensajeAsync(
+                Token, Buzon, ["destino@ejemplo.test"], "asunto", "cuerpo", null, PuertaQueCancela, quienLlama.Token);
+
+        await enviar.Should().ThrowAsync<OperationCanceledException>();
+        red.Peticiones.Should().NotContain(p => p.Ruta.EndsWith("/send", StringComparison.Ordinal));
+        if (conMarca)
+            red.Peticiones.Should().Contain((HttpMethod.Delete, "/v1.0/me/messages/borrador-1"));
+    }
+
+    [Theory]
+    [MemberData(nameof(LasQueNoEntregan))]
     public async Task La_cancelacion_pedida_por_quien_llama_se_propaga(Llamada llamada)
     {
         using var quienLlama = new CancellationTokenSource();
@@ -324,12 +422,10 @@ public class TiempoAgotadoDeProveedorHttpTests
         resultado.Error.Codigo.Should().NotEndWith(".TiempoAgotado").And.NotEndWith(".ErrorRed").And.NotEndWith(".Transitorio");
     }
 
-    [Theory]
-    [InlineData(Llamada.CanjeDeTokens)]
-    [InlineData(Llamada.EnvioDeBorradorNuevo)]
-    [InlineData(Llamada.TextoWhatsApp)]
-    public async Task La_cancelacion_de_quien_llama_al_leer_un_rechazo_se_propaga(Llamada llamada)
+    [Fact]
+    public async Task La_cancelacion_de_quien_llama_al_leer_un_rechazo_se_propaga()
     {
+        const Llamada llamada = Llamada.CanjeDeTokens;
         using var quienLlama = new CancellationTokenSource();
         var parado = NuevaSenal();
         var red = new Red((peticion, _) => Task.FromResult(EsLaLlamada(llamada, peticion)
@@ -433,7 +529,6 @@ public class TiempoAgotadoDeProveedorHttpTests
 
     [Theory]
     [MemberData(nameof(NecesitanElCuerpo))]
-    [InlineData(Llamada.TextoWhatsApp, false)]
     public async Task La_cancelacion_con_el_cuerpo_parado_se_propaga(Llamada llamada, bool compartido)
     {
         using var quienLlama = new CancellationTokenSource();
@@ -539,11 +634,16 @@ public class TiempoAgotadoDeProveedorHttpTests
     private static HttpResponseMessage ConCuerpo(HttpContent cuerpo, HttpStatusCode estado = HttpStatusCode.OK) =>
         new(estado) { Content = cuerpo };
 
+    /// <summary>En las que entregan un mensaje, un tiempo agotado no dice si salió.</summary>
     private static void AfirmarTiempoAgotado(Llamada llamada, Result resultado)
     {
-        var (codigo, mensaje) = llamada is Llamada.TextoWhatsApp or Llamada.MetadatosDeMedia or Llamada.BinarioDeMedia
-            ? (TiempoAgotadoWhatsApp, "Meta no respondió a tiempo.")
-            : (TiempoAgotado, "Microsoft no respondió a tiempo.");
+        var (codigo, mensaje) = llamada switch
+        {
+            Llamada.TextoWhatsApp => (EnvioIncierto.Codigo, EnvioIncierto.WhatsApp.Mensaje),
+            _ when Entregan.Contains(llamada) => (EnvioIncierto.Codigo, EnvioIncierto.Correo.Mensaje),
+            Llamada.MetadatosDeMedia or Llamada.BinarioDeMedia => (TiempoAgotadoWhatsApp, "Meta no respondió a tiempo."),
+            _ => (TiempoAgotado, "Microsoft no respondió a tiempo."),
+        };
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(codigo);

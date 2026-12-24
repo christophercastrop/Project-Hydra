@@ -14,6 +14,7 @@
 @using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion
 @using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion
+@using CaeManager.Application.Integraciones
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Comunicaciones
 @using CaeManager.Web.Features.Comunicaciones.Recursos
@@ -428,6 +429,15 @@
                 new AprobarRecordatorioConversacionCommand(conversacionId, propuestaId, borrador, _propuesta.VersionConversacion));
             if (resultado.EsFallido)
             {
+                // Pudo salir: la propuesta ya no se puede volver a aprobar y no se afirma que no se envió.
+                if (EnvioIncierto.Es(resultado.Error))
+                {
+                    escrito?.Olvidar(conversacionId);
+                    if (ConversacionId == conversacionId) AplicarPropuesta(null);
+                    ToastService.Mostrar(Textos["ErrorIncierto"], TonoToast.Error);
+                    return;
+                }
+
                 if (!await AvisarYRecargarAsync(alRechazar, alDesfasar, conversacionId, propuestaId, borrador, resultado.Error))
                     ToastService.MostrarError(resultado.Error);
                 else

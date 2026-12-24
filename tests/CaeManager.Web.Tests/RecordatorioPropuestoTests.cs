@@ -3,6 +3,7 @@ using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversa
 using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
+using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Web.Components.DesignSystem;
@@ -161,6 +162,23 @@ public class RecordatorioPropuestoTests : BunitContext
         componente.Markup.Should().Contain("No se ha enviado. El recordatorio sigue propuesto.").And.Contain("El buzón no está disponible.");
         componente.FindAll(".drawer-pie").Should().NotBeEmpty("sigue abierto para reintentar");
         componente.FindAll(".recordatorio-propuesto").Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void Si_no_se_sabe_si_salio_se_avisa_y_no_se_ofrece_enviarlo_otra_vez()
+    {
+        Proponer();
+        _mediator.ResultadoAprobar = Result.Fallo(EnvioIncierto.Correo);
+        var componente = Renderizar();
+        Revisar(componente);
+
+        Pulsar(componente, "Aprobar y enviar");
+
+        Toasts.Mensajes.Should().ContainSingle(t =>
+            t.Mensaje == "No sabemos si el recordatorio salió. Compruébalo en Enviados de Outlook antes de volver a escribir.");
+        componente.Markup.Should().NotContain("No se ha enviado");
+        componente.FindAll(".recordatorio-propuesto").Should().BeEmpty("no queda nada que volver a aprobar");
+        componente.FindAll(".drawer-pie").Should().BeEmpty();
     }
 
     /// <summary>
