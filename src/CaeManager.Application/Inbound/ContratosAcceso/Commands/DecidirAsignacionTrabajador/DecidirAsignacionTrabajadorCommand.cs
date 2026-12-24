@@ -39,15 +39,15 @@ public enum ResultadoDecisionAsignacionTrabajador
 /// El Gestor CAE del Tenant TCE confirma o rechaza la asignación de un Trabajador del Tenant TEC a uno de sus contratos de
 /// acceso (asignaciones confirmables, PR 2; DECISION_LOG 2026-12-05, D2 a D4). Solo una asignación Confirmada da lectura al
 /// Tenant TCE (C4). Se puede rechazar después de confirmar; una Rechazada no se confirma (el Tenant TEC asigna otra vez).
-/// Confirmar la que supera el cupo de Trabajadores del contrato responde <see cref="DecisionAsignacionTrabajadorErrores.SuperaCupo"/>
-/// sin escribir, salvo con <paramref name="SuperarCupo"/>, la confirmación explícita (D4: avisa, no bloquea). El rechazo
-/// no lleva motivo en la v1 (D2). Pedir el estado que ya tiene responde <see cref="ResultadoDecisionAsignacionTrabajador.SinCambios"/>.
+/// Confirmar la que supera el límite de Trabajadores de la Empresa contratista, o el de su subcontratista, responde
+/// <see cref="DecisionAsignacionTrabajadorErrores.SuperaCupo"/> sin escribir: el límite impide asignar y no se supera (Chris,
+/// 2026-12-23; sustituye al aviso superable de D4). El rechazo no lleva motivo en la v1 (D2). Pedir el estado que ya tiene responde <see cref="ResultadoDecisionAsignacionTrabajador.SinCambios"/>.
 /// </summary>
 /// <param name="ContratoAccesoId">El contrato de acceso del Tenant TCE cuya visibilidad se comprueba. La asignación debe ser suya.</param>
 /// <param name="AsignacionId">La asignación, del Tenant TEC.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record DecidirAsignacionTrabajadorCommand(
-    Guid ContratoAccesoId, Guid AsignacionId, DecisionAsignacionTrabajador Decision, bool SuperarCupo = false)
+    Guid ContratoAccesoId, Guid AsignacionId, DecisionAsignacionTrabajador Decision)
     : ICommand<ResultadoDecisionAsignacionTrabajador>, IComandoInbound;
 
 public class DecidirAsignacionTrabajadorCommandValidator : AbstractValidator<DecidirAsignacionTrabajadorCommand>
@@ -72,7 +72,7 @@ public static class DecisionAsignacionTrabajadorErrores
 
     public static readonly Error SuperaCupo = Error.Crear(
         "AsignacionTrabajador.SuperaCupo",
-        "Confirmar a este trabajador supera el cupo de trabajadores del contrato de acceso. Si quieres superarlo, confírmalo de forma expresa.");
+        "El contrato de acceso ha llegado a su límite de Trabajadores. Podrás confirmar a este Trabajador cuando quede una plaza o amplíes el límite.");
 
     public static readonly Error YaRechazada = Error.Crear(
         "AsignacionTrabajador.YaRechazada",
@@ -193,7 +193,7 @@ public class DecidirAsignacionTrabajadorCommandHandler(
             if (await ComprobarCarteraAsync() is { } errorInicial)
                 return Result.Fallo(errorInicial);
 
-            var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, request.SuperarCupo, ct);
+            var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, ct);
 
             // Con la negativa de la base la transacción queda abortada en PostgreSQL: no se lee nada más y se deshace.
             if (respuesta == RespuestaDecisionAsignacion.Denegado)
@@ -206,7 +206,6 @@ public class DecidirAsignacionTrabajadorCommandHandler(
             switch (respuesta)
             {
                 case RespuestaDecisionAsignacion.Confirmada:
-                case RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo:
                 case RespuestaDecisionAsignacion.Rechazada:
                 case RespuestaDecisionAsignacion.RechazadaTrasConfirmar:
                     await AuditoriaDecisionAsignacionTce.RegistrarAsync(auditoria, actorAuditoria, contrato.Id, request.AsignacionId, respuesta, ct);
@@ -236,7 +235,8 @@ public class DecidirAsignacionTrabajadorCommandHandler(
 /// La fila de auditoría de una decisión sobre una asignación (<see cref="RegistroAuditoria.AccionAsignacionConfirmada"/> y
 /// <see cref="RegistroAuditoria.AccionAsignacionRechazada"/>), en el Tenant TCE que decide. Mismo criterio dual que la de la
 /// decisión del contrato en el Tenant TEC: autor y Actor real por separado. Sin datos del Trabajador ni del Tenant TEC: la
-/// asignación y el contrato bastan para atribuirla. Con <c>SuperandoCupo</c> si se confirmó por encima del cupo (D4).
+/// asignación y el contrato bastan para atribuirla. Las filas anteriores al
+/// 2026-12-24 llevan además <c>SuperandoCupo</c>, de cuando el límite se podía superar.
 /// </summary>
 internal static class AuditoriaDecisionAsignacionTce
 {
@@ -249,7 +249,7 @@ internal static class AuditoriaDecisionAsignacionTce
         var actor = await actorAuditoria.ObtenerAsync();
         var (accion, antes, despues) = respuesta switch
         {
-            RespuestaDecisionAsignacion.Confirmada or RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo =>
+            RespuestaDecisionAsignacion.Confirmada =>
                 (RegistroAuditoria.AccionAsignacionConfirmada, "PendienteDeConfirmar", "Confirmada"),
             RespuestaDecisionAsignacion.RechazadaTrasConfirmar =>
                 (RegistroAuditoria.AccionAsignacionRechazada, "Confirmada", "Rechazada"),
@@ -265,7 +265,6 @@ internal static class AuditoriaDecisionAsignacionTce
             {
                 Estado = despues,
                 ContratoAccesoId = contratoAccesoId,
-                SuperandoCupo = respuesta == RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo,
             }),
             usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
             tipoActor: (TipoActorAuditoria)actor.ResolverTipoActor(),

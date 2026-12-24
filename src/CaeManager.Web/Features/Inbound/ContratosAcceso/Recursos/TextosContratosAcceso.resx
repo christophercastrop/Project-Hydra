@@ -171,6 +171,12 @@
   <data name="CupoLimitado" xml:space="preserve">
     <value>Cupo de {0}</value>
   </data>
+  <data name="LimitePorEmpresa" xml:space="preserve">
+    <value>{0} por Empresa contratista</value>
+  </data>
+  <data name="LimitePorSubcontratista" xml:space="preserve">
+    <value>{0} por subcontratista</value>
+  </data>
   <data name="CupoSinLimite" xml:space="preserve">
     <value>Sin límite</value>
   </data>
@@ -825,9 +831,6 @@
   <data name="VincTextoNoVinculado" xml:space="preserve">
     <value>Este contrato no está unido a la cuenta de {0} en TALVEG.</value>
   </data>
-  <data name="AsigMaximo" xml:space="preserve">
-    <value>Máximo del contrato</value>
-  </data>
   <data name="AsigAsignadasPor" xml:space="preserve">
     <value>Asignadas por {0}</value>
   </data>
@@ -861,9 +864,6 @@
   <data name="AsigRechazadas" xml:space="preserve">
     <value>Rechazadas</value>
   </data>
-  <data name="AsigDe" xml:space="preserve">
-    <value>{0} de {1}</value>
-  </data>
   <data name="AsigTotal" xml:space="preserve">
     <value>Asignaciones confirmadas · {0}</value>
   </data>
@@ -882,23 +882,11 @@
   <data name="AsigOculto" xml:space="preserve">
     <value>No se muestra</value>
   </data>
-  <data name="AsigPreguntaExceso" xml:space="preserve">
-    <value>¿Confirmar la asignación de {0}?</value>
-  </data>
   <data name="AsigPreguntaRechazo" xml:space="preserve">
     <value>¿Rechazar la asignación de {0}?</value>
   </data>
-  <data name="AsigSinPlazas" xml:space="preserve">
-    <value>No cabe ninguna de las asignaciones seleccionadas</value>
-  </data>
   <data name="AsigPreguntaBloque" xml:space="preserve">
     <value>¿Confirmar las {0} asignaciones seleccionadas?</value>
-  </data>
-  <data name="AsigCabeUna" xml:space="preserve">
-    <value>¿Confirmar solo la asignación que cabe?</value>
-  </data>
-  <data name="AsigCaben" xml:space="preserve">
-    <value>¿Confirmar solo las {0} asignaciones que caben?</value>
   </data>
   <data name="AsigFalloLecturaPrevia" xml:space="preserve">
     <value>No hemos podido comprobar el contrato. No se ha cambiado nada. Vuelve a intentarlo.</value>
@@ -923,9 +911,6 @@
   </data>
   <data name="AsigNoEncontrada" xml:space="preserve">
     <value>No encontramos esta asignación entre las de tus contratos de acceso.</value>
-  </data>
-  <data name="AsigCambioMaximo" xml:space="preserve">
-    <value>Ha cambiado el máximo del contrato. Revisa las asignaciones antes de confirmar.</value>
   </data>
   <data name="AsigIncidencia" xml:space="preserve">
     <value>{0} · {1}</value>
@@ -958,7 +943,7 @@
     <value>Esta asignación ya está rechazada y no se puede confirmar. La Empresa contratista tiene que volver a asignar al Trabajador.</value>
   </data>
   <data name="AsigExceso" xml:space="preserve">
-    <value>Supera el máximo del contrato</value>
+    <value>El contrato ha llegado a su límite de Trabajadores. Podrás confirmarla cuando quede una plaza o amplíes el límite.</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
     <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte.</value>
@@ -1068,38 +1053,11 @@
   <data name="AsigSinMotivo" xml:space="preserve">
     <value>{0} verá la asignación como rechazada y la fecha. No se le indica ningún motivo. No cambian las demás asignaciones del contrato.</value>
   </data>
-  <data name="AsigPlaza" xml:space="preserve">
-    <value>Solo cabe {0} de las {1} seleccionadas. Hay {2} asignaciones confirmadas.</value>
-  </data>
-  <data name="AsigPlazas" xml:space="preserve">
-    <value>Caben {0} de las {1} seleccionadas. Hay {2} asignaciones confirmadas.</value>
-  </data>
-  <data name="AsigSeConfirma" xml:space="preserve">
-    <value>Se confirma</value>
-  </data>
-  <data name="AsigQueda" xml:space="preserve">
-    <value>Queda pendiente</value>
-  </data>
   <data name="AsigDespues" xml:space="preserve">
-    <value>Pasarás a ver su DNI y sus documentos por este contrato. Quedarán {0} asignaciones confirmadas.</value>
-  </data>
-  <data name="AsigUnaAUna" xml:space="preserve">
-    <value>Para confirmar las que quedan pendientes superando el máximo, hazlo una a una desde la lista, con confirmación expresa.</value>
+    <value>Pasarás a ver su DNI y sus documentos por este contrato.</value>
   </data>
   <data name="AsigIndependientes" xml:space="preserve">
-    <value>Cada asignación se confirma por separado. Si alguna ya no se puede confirmar, por ejemplo porque la Empresa contratista la ha retirado, las demás se confirman igualmente y te lo diremos.</value>
-  </data>
-  <data name="AsigSupera" xml:space="preserve">
-    <value>Confirmarla supera el máximo de Trabajadores del contrato. Hoy hay {0} asignaciones confirmadas. Con esta serían {1}.</value>
-  </data>
-  <data name="AsigContrato" xml:space="preserve">
-    <value>Contrato</value>
-  </data>
-  <data name="AsigIgualmente" xml:space="preserve">
-    <value>Puedes confirmarla igualmente. Si no, déjala pendiente y amplía antes el máximo del contrato.</value>
-  </data>
-  <data name="AsigSuperar" xml:space="preserve">
-    <value>Confirmar y superar el máximo</value>
+    <value>Cada asignación se confirma por separado. Si alguna no se puede confirmar, por ejemplo porque se ha llegado al límite de Trabajadores o la Empresa contratista la ha retirado, las demás se confirman igualmente y te lo diremos.</value>
   </data>
   <data name="CertTitulo" xml:space="preserve">
     <value>Certificados de aptitud</value>

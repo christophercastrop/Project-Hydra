@@ -83,7 +83,7 @@ public class CrearContratoAccesoAlcanceContratistaTests
                 new TenantActualFijo(sinTenant ? null : tenantSesion ?? _tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
                 new TransaccionDeComandoFalsa(), new Requisitos.CatalogoBaseQueryContextFalso(),
                 new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System,
-                new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance))
+                new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!)
             .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
                 ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example"), CancellationToken.None);
 

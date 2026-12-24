@@ -575,6 +575,101 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await AsignableConLockTimeoutAsync(_pendiente)).Should().Equal([_pendiente], "tras el COMMIT el candado se suelta");
     }
 
+    /// <summary>
+    /// El límite de Trabajadores impide asignar, no dar de alta (Chris, 2026-12-23): los propios cuentan contra el de la Empresa
+    /// contratista y los de cada subcontratista, contra el suyo. Cuentan también las asignaciones sin confirmar.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_limite_lleno_no_se_asigna_y_cada_subcontratista_tiene_el_suyo()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (bea, deSub, otroDeSub, deOtraSub) = await CrearTrabajadoresConSubcontratistasAsync();
+
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        var propio = await AsignarAsync(bea);
+        propio.Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+        propio.Error.Mensaje.Should().Contain("1 Trabajadores de tu empresa");
+
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("el límite de la subcontratista es otro");
+        (await AsignarAsync(otroDeSub)).Error.Mensaje.Should().Contain("1 Trabajadores por subcontratista");
+        (await AsignarAsync(deOtraSub)).EsExitoso.Should().BeTrue("cada subcontratista cuenta aparte");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(3, "lo que no cabe no se guarda");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
+        (await AsignarAsync(bea)).EsExitoso.Should().BeTrue("ya hay una plaza");
+    }
+
+    [Fact]
+    public async Task Un_lote_que_no_cabe_entero_no_asigna_a_nadie()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [_ana, bea]), default)))
+            .Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Dos asignaciones a la vez para la última plaza: la segunda empieza con la primera dentro de su transacción, espera el
+    /// candado del contrato y, al entrar, ya cuenta la primera. Sin el candado entrarían las dos.
+    /// </summary>
+    [Fact]
+    public async Task Dos_asignaciones_a_la_vez_no_ocupan_la_misma_plaza()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+
+        Task<CaeManager.Domain.Common.Result<Guid>>? segunda = null;
+        var primera = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar(trasBloquear: async () =>
+        {
+            segunda = Task.Run(() => AsignarAsync(bea));
+            (await Task.WhenAny(segunda, Task.Delay(TimeSpan.FromSeconds(2)))).Should().NotBeSameAs(segunda,
+                "la segunda espera el candado del contrato");
+        }).Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+
+        primera.EsExitoso.Should().BeTrue();
+        (await segunda!).Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1);
+    }
+
+    private Task<CaeManager.Domain.Common.Result<Guid>> AsignarAsync(Guid trabajador) => EjecutarAsync(_tec.Id, _usuarioTec, p =>
+        p.Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, trabajador), default));
+
+    private async Task FijarLimitesAsync(Guid contrato, int? porEmpresa, int? porSubcontratista)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand("""
+            UPDATE public."ContratosAcceso"
+               SET "CupoTrabajadores" = @empresa, "CupoTrabajadoresSubcontratista" = @sub, "MotivoCupo" = 'Aforo'
+             WHERE "Id" = @id
+            """, conexion);
+        comando.Parameters.Add(new NpgsqlParameter("empresa", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)porEmpresa ?? DBNull.Value });
+        comando.Parameters.Add(new NpgsqlParameter("sub", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)porSubcontratista ?? DBNull.Value });
+        comando.Parameters.AddWithValue("id", contrato);
+        (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+    }
+
+    private async Task<(Guid Bea, Guid DeSub, Guid OtroDeSub, Guid DeOtraSub)> CrearTrabajadoresConSubcontratistasAsync()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var propia = (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).EmpresaId!.Value;
+        var sub = Empresa.CrearComoContraparte("Subcontratista uno", "B10380186");
+        var otraSub = Empresa.CrearComoContraparte("Subcontratista dos", "B10380236");
+        contexto.Empresas.AddRange(sub, otraSub);
+        await contexto.SaveChangesAsync();
+        Trabajador[] nuevos =
+        [
+            Trabajador.DeEmpresa(propia, "Bea", "Ruiz", "00000001R"), Trabajador.DeEmpresa(sub.Id, "Luis", "Gil", "00000002W"),
+            Trabajador.DeEmpresa(sub.Id, "Eva", "Sanz", "00000003A"), Trabajador.DeEmpresa(otraSub.Id, "Pol", "Mas", "00000005M"),
+        ];
+        contexto.Trabajadores.AddRange(nuevos);
+        await contexto.SaveChangesAsync();
+        return (nuevos[0].Id, nuevos[1].Id, nuevos[2].Id, nuevos[3].Id);
+    }
+
     [Fact]
     public async Task Una_asignacion_Rechazada_por_el_Tenant_TCE_no_impide_volver_a_asignar_por_el_Command()
     {
@@ -1129,6 +1224,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
             real.ContratosConParticipacionVigenteAsync(cancellationToken);
+
+        public Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+            Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+            real.LimitesSuperadosAsync(contratoAccesoId, trabajadorIds, cancellationToken);
 
         public async Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
         {

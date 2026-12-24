@@ -404,6 +404,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
 
+        // Límites de Trabajadores del contrato al asignar: app_inbound_tec_limites_superados(p_contrato, p_trabajadores) de la
+        // migración AnadeContratoGeneralYLimites. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la
+        // función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de contexto y solo devuelve los límites que se
+        // superarían en un contrato vinculado a ese Tenant. Los dos parámetros van interpolados como parámetros de la consulta.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
+            """return await dbContext.Database.SqlQuery<LimiteTrabajadoresSuperado>($"SELECT * FROM app_inbound_tec_limites_superados({contratoAccesoId}, {trabajadores})").ToListAsync(cancellationToken);""")] = 1,
+
         // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
         // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
         // Tenant TEC y el usuario del contexto firmado, exige Administrador con cuenta del propio Tenant TEC (42501 si no) y
@@ -416,9 +423,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // app_inbound_tce_decidir_asignacion de AnadeDecisionAsignacionesTce. La asignación es del Tenant TEC y RLS la oculta a
         // la conexión del Tenant TCE; la función toma el Tenant TCE del contexto firmado, exige la línea Inbound (42501 si no),
         // bloquea el contrato, exige que la asignación sea de ese contrato del Tenant del contexto y cuenta el cupo, y solo
-        // devuelve un texto enumerado. Los cuatro parámetros van interpolados como parámetros de la consulta, no como texto.
+        // devuelve un texto enumerado. Los tres parámetros van interpolados como parámetros de la consulta, no como texto; el cuarto,
+        // superar el límite, es un literal a falso: la función ya no lo admite (AnadeContratoGeneralYLimites).
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorAsignacionTrabajadorTceEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, {superarCupo}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, false) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
 
         // Leer las asignaciones de Trabajadores del Tenant TEC a un contrato del Tenant TCE (asignaciones confirmables, D2 y
         // D7): app_inbound_tce_asignaciones_del_contrato de AnadeAsignacionesDelContratoParaTce. Asignación y Trabajador son

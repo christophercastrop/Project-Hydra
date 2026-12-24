@@ -20,6 +20,8 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// <item>con los Trabajadores bloqueados (<see cref="IBloqueoTrabajadoresAsignables"/>) y releídos después del bloqueo: del
 /// Tenant TEC activo (además del filtro global, la RLS y la FK compuesta), no eliminados ni anonimizados, y sin una asignación
 /// vigente al contrato;</item>
+/// <item>que quepan en los límites de Trabajadores del contrato, el de la Empresa contratista y el de cada subcontratista
+/// (<see cref="ILectorContratosVinculadosTec.LimitesSuperadosAsync"/>); si no caben todos, no se asigna ninguno;</item>
 /// <item>todas o ninguna, con un solo guardado dentro de la misma transacción. El índice único filtrado (una vigente y no
 /// Rechazada por contrato y Trabajador) cierra la carrera entre dos asignaciones, y la transacción la deshace entera.</item>
 /// </list>
@@ -77,6 +79,12 @@ internal static class AsignacionTrabajadoresTec
                 if (await repositorio.ObtenerAsignacionVigenteAsync(contratoAccesoId, trabajadorId, ct) is not null)
                     return Result.Fallo(DecisionesTenantTecErrores.YaAsignado);
             }
+
+            // El límite impide asignar, no dar de alta al Trabajador (Chris, 2026-12-23). Bajo el candado del contrato, tomado
+            // arriba: de dos asignaciones a la vez para la última plaza, la segunda ya cuenta la primera.
+            var superados = await contratosVinculados.LimitesSuperadosAsync(contratoAccesoId, pedidos, ct);
+            if (superados.Count > 0)
+                return Result.Fallo(DecisionesTenantTecErrores.LimiteAlcanzado(superados[0].DeSubcontratista, superados[0].Limite));
 
             var ahora = reloj.GetUtcNow().UtcDateTime;
             var asignaciones = new List<AsignacionTrabajadorContratoAcceso>(pedidos.Count);

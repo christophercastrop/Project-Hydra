@@ -120,7 +120,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         var cambio = cambiaFin
             ? CambiarFinAsync(otra, false, DiaDeNegocio.Hoy().AddDays(40), contrato.Version, plazo.Token)
             : new FijarCondicionesContratoAccesoCommandHandler(new ContratoAccesoRepository(otra), alcance, otra,
-                new AutorizacionInbound(usuario), new TransaccionDeComando(otra), alcance, otra, tenant, usuario)
+                new AutorizacionInbound(usuario), new TransaccionDeComando(otra), alcance, otra, tenant, usuario, TimeProvider.System)
                 .Handle(new(_contratoVigente, new(CupoTrabajadores: 5, MotivoCupo: "Aforo"), contrato.Version), plazo.Token);
         Result resultado;
         try
@@ -250,7 +250,7 @@ public partial class ContratosAccesoBajoRuntimeTests
                     db, tenant, new TransaccionDeComando(db), alcance)
                     .Handle(new(_contratoVigente, nuevoFin, version), CancellationToken.None)
                 : new FijarCondicionesContratoAccesoCommandHandler(repositorio, alcance, db, autorizacion,
-                    new TransaccionDeComando(db), alcance, db, tenant, usuario)
+                    new TransaccionDeComando(db), alcance, db, tenant, usuario, TimeProvider.System)
                     .Handle(new(_contratoVigente, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None);
         }
     }

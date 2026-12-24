@@ -579,6 +579,27 @@ public class DecisionesTenantTecHandlersTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false, "como máximo 3 Trabajadores de tu empresa")]
+    [InlineData(true, "como máximo 3 Trabajadores por subcontratista")]
+    public async Task Con_un_limite_de_Trabajadores_superado_no_se_asigna_ni_en_lote_ni_en_singular(bool deSubcontratista, string texto)
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        _lector.Superados = [new LimiteTrabajadoresSuperado(deSubcontratista, 3)];
+
+        var lote = await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id]), default);
+        var singular = await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default);
+
+        foreach (var error in new[] { lote.Error, singular.Error })
+        {
+            error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+            error.Mensaje.Should().Contain(texto);
+        }
+        _lector.LimitesPedidos.Should().HaveCount(2).And.OnlyContain(p => p.SequenceEqual(new[] { ana.Id }));
+        _repositorio.Asignaciones.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     /// <summary>
     /// Hallazgo 1 de Codex en la PR #483: el vínculo del contrato no basta para asignar. Si la base no lo da por asignable
     /// (Participación retirada o anulada, contrato terminal), ni el lote ni el singular bloquean ni guardan nada.
@@ -1265,6 +1286,16 @@ public class DecisionesTenantTecHandlersTests
 
         /// <summary>Lo que diría app_inbound_tec_participacion_asignable(p_contrato); por defecto, todos los contratos de la lista.</summary>
         public HashSet<Guid>? Asignables { get; set; }
+
+        public IReadOnlyList<LimiteTrabajadoresSuperado> Superados { get; set; } = [];
+        public List<Guid[]> LimitesPedidos { get; } = [];
+
+        public Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+            Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default)
+        {
+            LimitesPedidos.Add([.. trabajadorIds]);
+            return Task.FromResult(Superados);
+        }
 
         public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             Task.FromResult((Asignables ?? Contratos.Select(c => c.ContratoAccesoId).ToHashSet()).Contains(contratoAccesoId));

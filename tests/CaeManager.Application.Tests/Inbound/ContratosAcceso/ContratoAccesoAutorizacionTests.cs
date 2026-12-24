@@ -121,7 +121,7 @@ public class ContratoAccesoAutorizacionTests
     private FijarCondicionesContratoAccesoCommandHandler FijarCondiciones(AlcanceDatosServiceFalso alcance) =>
         new(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new TransaccionDeComandoFalsa(),
             new InvalidadorAlcanceInerte(), ConsultasDeEdicion(), new Configuracion.TenantActualFijo(_tenant),
-            new CurrentUserServiceFalso(_usuario));
+            new CurrentUserServiceFalso(_usuario), TimeProvider.System);
 
     private static readonly CondicionesContratoAccesoDatos ConCupo =
         new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
@@ -133,7 +133,7 @@ public class ContratoAccesoAutorizacionTests
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
             new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
             transaccion ?? new TransaccionDeComandoFalsa(), _catalogoAlta, _actividadesAlta, AntesDelInicio,
-            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance));
+            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!);
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {
@@ -1096,7 +1096,7 @@ public class ContratoAccesoAutorizacionTests
                 permiso, new PoliticaNotaInternaFalsa(true), tx, retirar, ConsultasDeEdicion(), tenant)
                 .Handle(new(contrato.Id, Inicio.AddDays(60), CambioNotasContrato.Fijar("Otra"), contrato.Version), default)
             : await new FijarCondicionesContratoAccesoCommandHandler(_repositorio, cartera, _unitOfWork, permiso, tx,
-                retirar, ConsultasDeEdicion(), tenant, usuario).Handle(new(contrato.Id, ConCupo, contrato.Version), default);
+                retirar, ConsultasDeEdicion(), tenant, usuario, TimeProvider.System).Handle(new(contrato.Id, ConCupo, contrato.Version), default);
 
         centros.Should().BeEmpty();
         resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);

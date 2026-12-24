@@ -24,9 +24,8 @@ public interface IDecisorAsignacionTrabajadorTce
     Task<IReadOnlySet<Guid>> BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
     /// <param name="contratoAccesoId">El contrato cuya visibilidad ya comprobó quien llama: la asignación tiene que ser suya.</param>
-    /// <param name="superarCupo">La confirmación explícita de superar el cupo (D4); sin ella, superarlo no escribe.</param>
     Task<RespuestaDecisionAsignacion> DecidirAsync(
-        Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default);
+        Guid contratoAccesoId, Guid asignacionId, bool confirmar, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Qué respondió la función, sin más detalle del que ella misma da. Nunca datos del Tenant TEC.</summary>
@@ -34,9 +33,6 @@ public enum RespuestaDecisionAsignacion
 {
     /// <summary>Pendiente de confirmar → Confirmada, dentro del cupo o sin cupo.</summary>
     Confirmada,
-
-    /// <summary>Pendiente de confirmar → Confirmada superando el cupo, con la confirmación explícita.</summary>
-    ConfirmadaSuperandoCupo,
 
     /// <summary>Pendiente de confirmar → Rechazada.</summary>
     Rechazada,
@@ -47,7 +43,7 @@ public enum RespuestaDecisionAsignacion
     /// <summary>Ya estaba en el estado pedido: no escribe ni fecha de nuevo.</summary>
     SinCambios,
 
-    /// <summary>Confirmarla supera el cupo y no venía la confirmación explícita: no escribe.</summary>
+    /// <summary>Confirmarla supera el límite de Trabajadores que le toca: no escribe.</summary>
     SuperaCupo,
 
     /// <summary>Está Rechazada y se pidió confirmarla: el rechazo no se deshace, el Tenant TEC asigna otra vez.</summary>

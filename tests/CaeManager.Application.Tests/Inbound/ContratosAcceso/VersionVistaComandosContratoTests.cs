@@ -178,7 +178,7 @@ public class VersionVistaComandosContratoTests
         {
             "condiciones" => new FijarCondicionesContratoAccesoCommandHandler(repositorio, cartera, unidad, permiso,
                 new TransaccionDeComandoFalsa(), new InvalidadorAlcanceInerte(), consultas,
-                new TenantActualFijo(contrato.TenantId), new CurrentUserServiceFalso(Guid.NewGuid()))
+                new TenantActualFijo(contrato.TenantId), new CurrentUserServiceFalso(Guid.NewGuid()), TimeProvider.System)
                 .Handle(new(contrato.Id, new(Tipo: TipoContratoAcceso.Obra), Guid.Empty), CancellationToken.None),
             "cancelar" => new CancelarContratoAccesoCommandHandler(repositorio, new EvidenciasFalsas(), cartera, unidad, TimeProvider.System, permiso)
                 .Handle(new(contrato.Id, Guid.Empty), CancellationToken.None),

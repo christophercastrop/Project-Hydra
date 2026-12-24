@@ -189,6 +189,15 @@ public static class ContratoAccesoUi
     /// <summary>«N de cupo» / «Sin límite» según el cupo de Trabajadores del contrato.</summary>
     public static string TextoCupo(int? cupo, IStringLocalizer<TextosContratosAcceso> textos) =>
         cupo is { } n ? textos["CupoLimitado", n].Value : textos["CupoSinLimite"].Value;
+
+    /// <summary>Los dos límites de Trabajadores del contrato, o «Sin límite» si no tiene ninguno.</summary>
+    public static IReadOnlyList<string> TextosLimites(ContratoAccesoDto contrato, IStringLocalizer<TextosContratosAcceso> textos)
+    {
+        var limites = new List<string>(2);
+        if (contrato.CupoTrabajadores is { } porEmpresa) limites.Add(textos["LimitePorEmpresa", porEmpresa]);
+        if (contrato.CupoTrabajadoresSubcontratista is { } porSubcontratista) limites.Add(textos["LimitePorSubcontratista", porSubcontratista]);
+        return limites.Count > 0 ? limites : [textos["CupoSinLimite"]];
+    }
 }
 
 /// <summary>Cómo se corrige un vínculo equivocado desde la pantalla (ver <see cref="ContratoAccesoUi.SalidaParaCorregir"/>).</summary>

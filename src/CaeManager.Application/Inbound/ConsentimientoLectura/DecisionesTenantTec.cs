@@ -79,6 +79,14 @@ public static class DecisionesTenantTecErrores
         "DecisionesTenantTec.SoloAdministradorConCuentaPropia",
         "Solo un Administrador con cuenta en esta organización puede decidir sobre los contratos de acceso y sus trabajadores.");
 
+    /// <summary>El límite de Trabajadores impide asignar al Centro; el alta del Trabajador no depende de él.</summary>
+    public static Error LimiteAlcanzado(bool deSubcontratista, int limite) => Error.Crear(
+        "DecisionesTenantTec.LimiteAlcanzado",
+        (deSubcontratista
+            ? $"Este contrato de acceso admite como máximo {limite} Trabajadores por subcontratista."
+            : $"Este contrato de acceso admite como máximo {limite} Trabajadores de tu empresa.")
+        + " No se puede asignar a nadie más a ese Centro hasta que quede una plaza.");
+
     /// <summary>Un único error para «no existe», «no está vinculado contigo» y «es de otro»: la respuesta no sirve de oráculo.</summary>
     public static readonly Error ContratoNoEncontrado = Error.Crear(
         "DecisionesTenantTec.ContratoNoEncontrado", "No encontramos este contrato de acceso entre los tuyos.");

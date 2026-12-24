@@ -65,14 +65,7 @@ public partial class ContratoAccesoDetalle
     private int _revisionTrabajadores;
     private int Pendientes => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ?? 0;
     private int Rechazadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada) ?? 0;
-    private string TotalConfirmadas
-    {
-        get
-        {
-            var confirmadas = _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
-            return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
-        }
-    }
+    private int TotalConfirmadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
     private readonly SerieDeLecturas _serie = new();
     private int _lecturaFicha;
     private string? _horaAsignaciones;
