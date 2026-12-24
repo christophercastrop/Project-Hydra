@@ -6,8 +6,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Dashboard;
 
 /// <summary>
-/// Las definiciones del Cuadro de dirección evaluadas en memoria con la misma expresión que la consulta
-/// traduce a SQL. Fechas en UTC; el mes es el de Madrid (septiembre de 2026, horario de verano: UTC+2).
+/// Las definiciones del Cuadro de dirección evaluadas en memoria con las mismas funciones que aplica el
+/// reparto por mes. Fechas en UTC; el mes es el de Madrid (septiembre de 2026, horario de verano: UTC+2).
 /// </summary>
 public class DefinicionesCuadroDireccionTests
 {

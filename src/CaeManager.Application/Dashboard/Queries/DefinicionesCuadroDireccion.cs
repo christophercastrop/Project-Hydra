@@ -77,9 +77,10 @@ public sealed class VidaDeRegistro
 
 /// <summary>
 /// Definiciones del Cuadro de dirección (decisiones del 2026-10-17 y corrección de Chris sobre el
-/// Trabajador activo). Un único punto para cada una: el reparto por mes las aplica en
-/// memoria y las pruebas unitarias las evalúan con la misma función. Son funciones y no expresiones de EF a propósito: el
-/// reparto las pide para cada mes y Tenant beneficiario, y compilar una expresión cada vez costaba más que aplicarla.
+/// Trabajador activo). Un único punto para cada una, también en las pruebas unitarias.
+/// <see cref="VivoAlCorte"/>, <see cref="AltaEnElMes"/> y <see cref="BajaEnElMes"/> son funciones y no
+/// expresiones de EF a propósito: el reparto las aplica en memoria para cada mes y Tenant beneficiario, y
+/// compilar una expresión cada vez costaba más que aplicarla.
 ///
 /// <para>
 /// <b>Trabajador activo</b>: sigue dado de alta en TALVEG en su Empresa, tenga o no Asignaciones o
