@@ -1,4 +1,8 @@
 name: Desplegar
+# El título del run lleva el commit que despliega: `headSha` es la punta de main al
+# dispararse, que puede ser otro (ver «Qué SHA se despliega»). Lo lee
+# scripts/esperar-ci.sh.
+run-name: Desplegar ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
 # --- REPOSITORIO PERSONAL: estado y condiciones para encenderlo (2026-12-06) -
 #
@@ -487,7 +491,7 @@ name: Desplegar
 # exigiendo la punta: lo que DEC-41 prohíbe no cambia. Que un run lento no
 # devuelva el entorno a un commit anterior lo garantiza el VPS
 # (exigir_no_retroceder en deploy/ci-deploy.sh, bajo el cerrojo de despliegue):
-# solo instala el mismo commit o uno posterior al último desplegado en ese
+# solo instala el mismo commit o uno posterior al último que llegó a sano en ese
 # entorno. Esa guarda vale también para una aprobación de producción olvidada
 # que se dé cuando ya hay algo más nuevo en marcha. La guarda viaja en el
 # ci-deploy.sh del checkout de /opt/talveg: no rige en el primer despliegue que

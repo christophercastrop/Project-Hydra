@@ -185,6 +185,7 @@ echo "=== Caso 6: orden en main() — SHA, disco, recibir, verificar, y solo ent
 # en vez de llegar al `fallo` que nombra la línea que falta.
 linea() { grep -n -x -- "$1" "$FICHERO_FUENTE" | head -1 | cut -d: -f1 || true; }
 L_SHA="$(linea 'if ! \[\[ "\${SHA:-}" =~ ^\[0-9a-f\]{40}\$ \]\]; then')"
+L_CERROJO="$(linea 'if ! flock -w 600 9; then')"
 L_NO_RETROCEDER="$(linea 'exigir_no_retroceder /opt/talveg "\$ENTORNO" "\$SHA" || exit 1')"
 L_LIBERAR="$(linea 'bash /opt/talveg/deploy/liberar-disco.sh < /dev/null')"
 L_ESPACIO="$(linea 'exigir_espacio_para_recibir /var/tmp || exit 1')"
@@ -197,10 +198,10 @@ L_RESOLVER="$(linea 'bash /opt/talveg/deploy/resolve-deploy-sha.sh /opt/talveg "
 L_CARGAR="$(linea '    if ! cargar_imagen_verificada "\$DIR_IMAGEN" "\$SHA"; then')"
 L_EXPORT="$(linea '    export IMAGEN_TAG="\$SHA"')"
 L_UP="$(linea '    if ! bash /opt/talveg/deploy/relevo-app.sh desplegar "\$ENTORNO" "\$SHA" < /dev/null; then')"
-for v in L_SHA L_NO_RETROCEDER L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP; do
+for v in L_CERROJO L_SHA L_NO_RETROCEDER L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP; do
     [ -n "${!v}" ] || fallo "no se localizó $v (línea exacta) en ci-deploy.sh"
 done
-ordenadas=(L_SHA L_NO_RETROCEDER L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP)
+ordenadas=(L_CERROJO L_SHA L_NO_RETROCEDER L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP)
 for (( k=1; k<${#ordenadas[@]}; k++ )); do
     a="${ordenadas[k-1]}"; b="${ordenadas[k]}"
     [ "${!a}" -lt "${!b}" ] || fallo "$a (${!a}) no va antes que $b (${!b})"
@@ -209,7 +210,7 @@ done
 if grep -nE 'docker compose .*[[:space:]]build([[:space:]]|$)' "$FICHERO_FUENTE" | grep -v '^[0-9]*:[[:space:]]*#'; then
     fallo "ci-deploy.sh vuelve a compilar en el VPS"
 fi
-echo "OK: SHA < no retroceder < liberar disco < espacio < mktemp+trap < recibir < verificar < espacio expandido < checkout < cargar < export < up --no-build; sin build en el VPS"
+echo "OK: cerrojo < SHA < no retroceder < liberar disco < espacio < mktemp+trap < recibir < verificar < espacio expandido < checkout < cargar < export < up --no-build; sin build en el VPS"
 
 echo "=== Caso 6a: exigir_no_retroceder, con un repositorio git y un historial reales ==="
 REPO_PRUEBA="$TMP/repo"; REMOTO="$TMP/remoto.git"

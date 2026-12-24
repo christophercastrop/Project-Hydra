@@ -1055,7 +1055,8 @@ informar_relevo_fallido() {
     return 0
 }
 
-# Un despliegue nunca devuelve un entorno a un commit anterior al que tiene.
+# Un despliegue no devuelve un entorno a un commit anterior al último que llegó a
+# sano en él.
 #
 # Desde el 2026-12-24 deploy.yml despliega un commit que pasó su CI aunque main
 # haya avanzado, así que dos runs pueden llegar aquí en desorden (uno esperó

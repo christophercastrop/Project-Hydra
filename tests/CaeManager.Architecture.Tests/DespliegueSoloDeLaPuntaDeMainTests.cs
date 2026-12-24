@@ -208,6 +208,22 @@ public class DespliegueSoloDeLaPuntaDeMainTests
                 "un CI reejecutado lleva run_attempt mayor que 1, y workflow_dispatch no es workflow_run");
     }
 
+    [Fact]
+    public void El_titulo_del_run_lleva_el_commit_que_despliega_y_el_vigia_lo_busca_por_el()
+    {
+        // headSha de un run de workflow_run es la punta de main al dispararse: el vigía daría por desplegada otra fusión.
+        File.ReadAllLines(RutaDelWorkflow())
+            .Where(l => l.StartsWith("run-name:", StringComparison.Ordinal))
+            .Should().ContainSingle()
+            .Which.Should().Be(
+                "run-name: Desplegar ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
+                "la misma expresión que SHA_DESPLEGADO");
+
+        File.ReadAllText(Path.Combine(RaizDelRepositorio(), "scripts", "esperar-ci.sh"))
+            .Should().Contain("""select(.displayTitle==\"Desplegar $sha\")""")
+            .And.NotContain("select(.headSha==");
+    }
+
     private static void ComprobarPaso(string[] job, string nombreDelPaso, string[] controlEsperado, string nombreDelJob)
     {
         var paso = PasoEn(job, nombreDelPaso, nombreDelJob);
