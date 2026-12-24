@@ -479,6 +479,30 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             .And.NotContain("ya tienen plantilla");
     }
 
+    // ------------------------------------------------------------ Contratos de acceso que usan la plantilla
+
+    private sealed class UsoFijo(int contratos) : IUsoDePlantillasRequisitos
+    {
+        public Task<IReadOnlyDictionary<Guid, int>> ContratosPorPlantillaAsync(
+            IReadOnlyCollection<PlantillaRequisitosResumenDto> plantillas, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, int>>(plantillas.ToDictionary(p => p.Id, _ => contratos));
+    }
+
+    [Theory]
+    [InlineData(1, "Usada en 1 contrato de acceso")]
+    [InlineData(2, "Usada en 2 contratos de acceso")]
+    public void La_vista_rapida_concuerda_el_numero_de_contratos_de_acceso(int contratos, string texto)
+    {
+        Preparar();
+        Services.AddScoped<IUsoDePlantillasRequisitos>(_ => new UsoFijo(contratos));
+
+        var cut = ConVistaAbierta(Cargada(Render<PlantillasRequisitos>()));
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain(texto));
+        if (contratos == 1)
+            cut.Find("[role=dialog]").TextContent.Should().NotContain("1 contratos");
+    }
+
     // ------------------------------------------------------------ Escritura: errores, versión y opciones que admite el dominio
 
     private IRenderedComponent<RequisitosPlantilla> AbrirEdicion(string nombre)

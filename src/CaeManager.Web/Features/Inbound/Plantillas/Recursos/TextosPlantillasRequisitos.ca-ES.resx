@@ -84,6 +84,9 @@
   <data name="UsadaEn" xml:space="preserve">
     <value>Usada en {0} contractes d&apos;accés</value>
   </data>
+  <data name="UsadaEnUno" xml:space="preserve">
+    <value>Usada en {0} contracte d&apos;accés</value>
+  </data>
   <data name="UsadaSinDato" xml:space="preserve">
     <value>Contractes d&apos;accés que la fan servir: sense dada</value>
   </data>
