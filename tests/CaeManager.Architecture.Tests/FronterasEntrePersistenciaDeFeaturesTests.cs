@@ -878,6 +878,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // sin pasar por Outbound (ADR-013 § 4.3). Solo el Tenant propietario actual, con filtro de Tenant y RLS debajo. Las
         // Relaciones Empresariales solo se leen para saber si una Empresa contraparte tiene rol (AlcanceEmpresasContratistas).
         ("ContratosAcceso.ObtenerEmpresasContratistasQueryHandler", "IEmpresasQueryContext"),
+        // Listado de Empresas contratistas del Cliente empresarial: las mismas Empresas contraparte libres que el selector, sin la
+        // excepción de lectura de ese selector. Solo lectura y solo desde el lado de gestión.
+        ("ContratosAcceso.ObtenerListadoEmpresasContratistasQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler", "IEmpresaRepository"),
         ("ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler", "IEmpresasQueryContext"),
         // Control de acceso (Inbound AF-01): el Centro asignado se comprueba o se nombra, solo por su Id y su nombre.

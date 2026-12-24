@@ -166,12 +166,12 @@ public class Empresa : EntidadBase
     /// Subcontrata de Outbound. El papel lo da la relación que la nombra; hoy, la de Empresa contratista de un contrato de
     /// acceso de Inbound (B-06). La identificación fiscal es obligatoria, con el mismo formato que el resto de altas.
     /// </summary>
-    public static Empresa CrearComoContraparte(string razonSocial, string cif)
+    public static Empresa CrearComoContraparte(string razonSocial, string cif, string? cnae = null)
     {
         if (string.IsNullOrWhiteSpace(cif))
             throw new ArgumentException("La identificación fiscal es obligatoria.", nameof(cif));
 
-        return new Empresa(razonSocial, cif) { EsPropia = false };
+        return new Empresa(razonSocial, cif, cnae) { EsPropia = false };
     }
 
     public void Actualizar(string razonSocial, string? cif, string? cnae = null, string? convenioAplicable = null, bool esActividadAnexoI = false)

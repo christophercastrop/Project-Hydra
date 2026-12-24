@@ -275,7 +275,7 @@
                                 <th scope="col">@Textos["Tipo"]</th>
                                 <th scope="col">@Textos["Vigencia"]</th>
                                 <th scope="col">@Textos["AptosHoy"]</th>
-                                <th scope="col">@Textos["Pendiente"]</th>
+                                <th scope="col">@Textos["TrabajadoresAsignados"]</th>
                                 <th scope="col" class="col-estado">@Textos["Estado"]</th>
                             </tr></thead>
                             <tbody>
@@ -284,8 +284,8 @@
                                 var contrato = fila.Contrato;
                                 <tr @key="contrato.Id" data-contrato="@contrato.Id">
                                     <td>
-                                        <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@(fila.EmpresaNombre ?? TextosContrato["EmpresaNoDisponible"].Value)</a>
-                                        @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif))
+                                        <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@EmpresasDelContrato(fila)</a>
+                                        @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif) && EmpresasDelContrato(fila) == fila.EmpresaNombre)
                                         {
                                             <div class="inbound-secundario">@fila.EmpresaCif</div>
                                         }
@@ -307,8 +307,18 @@
                                         <div class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, TextosContrato)</div>
                                     </td>
                                     <td>
-                                        @* // shortcut: sin total de pendientes, mostrarlo cuando se puedan contar solicitudes y requerimientos por contrato *@
-                                        <span title="@SinDatoTitulo">@SinDato</span>
+                                        @if (_asignados is null || !_asignados.TryGetValue(contrato.Id, out var asignados))
+                                        {
+                                            <span title="@SinDatoTitulo">@SinDato</span>
+                                        }
+                                        else if (asignados > 0)
+                                        {
+                                            <span>@asignados</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="inbound-secundario">@Textos["SinAsignar"]</span>
+                                        }
                                     </td>
                                     <td class="col-estado">
                                         <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
