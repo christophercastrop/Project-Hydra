@@ -23,6 +23,7 @@
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosEmpresaContratista> Textos
 @inject IStringLocalizer<TextosContratosAcceso> TextosContrato
+@inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipacion
 @inject IStringLocalizer<TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
@@ -117,7 +118,7 @@
                                         </div>
                                     }
                                 </td>
-                                <td>
+                                <td data-rotulo="@(fila.Contratos.Count == 0 ? Textos["ColContratos"].Value : null)">
                                     @CuantosContratos(fila.Contratos.Count)
                                     @if (fila.Centros.Count > 0)
                                     {
@@ -135,7 +136,7 @@
                                         @("—")
                                     }
                                 </td>
-                                <td class="col-estado">
+                                <td class="col-estado" data-rotulo="@(fila.Estado is null ? Textos["ColEstado"].Value : null)">
                                     @if (fila.Estado is { } estado)
                                     {
                                         <EstadoFila Tono="Tono(estado)" Texto="@TextoEstado(estado)" Correcto="estado == Estado.AlDia"
@@ -193,7 +194,8 @@
                                   Href="@($"/inbound/contratos/{contrato.Contrato.Id}")">
                         <Detalle>@DetalleContrato(contrato)</Detalle>
                         <Derecha>
-                            <Badge Tono="ContratoAccesoUi.Tono(contrato.Contrato.Estado)" Tamano="TamanoBadge.Pequeno">@TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Contrato.Estado)]</Badge>
+                            @{ var (texto, tono) = EstadoEnFicha(contrato.Contrato, abierta.Empresa.Id); }
+                            <Badge Tono="tono" Tamano="TamanoBadge.Pequeno">@texto</Badge>
                         </Derecha>
                     </FilaRelacion>
                 }
@@ -278,6 +280,17 @@
         1 => Textos["UnContrato"].Value,
         _ => Textos["VariosContratos", cuantos].Value,
     };
+
+    // Si hoy la Empresa contratista no está dentro, la etiqueta dice su participación y no el estado del contrato.
+    private (string Texto, TonoBadge Tono) EstadoEnFicha(ContratoAccesoDto contrato, Guid empresaId)
+    {
+        var suyas = contrato.Participaciones.Where(p => p.EmpresaContratistaId == empresaId).ToList();
+        var activas = suyas.Where(p => p.Estado == EstadoParticipacionContrato.Activa).ToList();
+        if (activas.Any(p => p.FechaAlta <= CaeManager.Domain.Common.DiaDeNegocio.Hoy()))
+            return (TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Estado)], ContratoAccesoUi.Tono(contrato.Estado));
+        if (activas.Count > 0) return (TextosParticipacion["Futura"], TonoBadge.Info);
+        return (TextosParticipacion[suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada) ? "Retirada" : "Anulada"], TonoBadge.Neutro);
+    }
 
     // Tipo, vigencia y cupo en una línea, con los mismos rótulos que la pantalla de contratos de acceso.
     private string DetalleContrato(ContratoAccesoFila fila)

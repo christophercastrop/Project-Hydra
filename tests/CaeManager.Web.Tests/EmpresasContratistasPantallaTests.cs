@@ -21,7 +21,11 @@ public class EmpresasContratistasPantallaTests : BunitContext
     private static readonly Guid ConContrato = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private static readonly Guid SinContrato = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
 
-    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro) : IMediator
+    // La participación de ConContrato en el contrato; por defecto, dentro desde 2020.
+    private ParticipacionContratoAccesoDto _participacion =
+        new(Guid.NewGuid(), ConContrato, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null);
+
+    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion) : IMediator
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -34,7 +38,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
                     new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), principal ? ConContrato : Guid.NewGuid(), new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31),
                         null, true, vigente, null, Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente,
                         PropiaActividadContrato.Si, 1, 10, null, null,
-                        [new ParticipacionContratoAccesoDto(Guid.NewGuid(), ConContrato, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)], vinculado),
+                        [participacion], vinculado),
                 ],
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                     id, "Montajes Moncayo S.L.", "B12345674", centro, "Logística Delta Sur S.A.")).ToList(),
@@ -66,7 +70,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro));
+        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion));
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -171,6 +175,22 @@ public class EmpresasContratistasPantallaTests : BunitContext
         ficha.TextContent.Should().NotContain("Solo consulta");
     }
 
+    [Theory]
+    [InlineData(EstadoParticipacionContrato.Retirada, 2020, "Retirada")]
+    [InlineData(EstadoParticipacionContrato.Anulada, 2020, "Anulada")]
+    [InlineData(EstadoParticipacionContrato.Activa, 2098, "Futura")]
+    public async Task La_ficha_no_presenta_como_activo_un_contrato_en_el_que_la_Empresa_no_esta(
+        EstadoParticipacionContrato estado, int alta, string etiqueta)
+    {
+        _participacion = _participacion with { Estado = estado, FechaAlta = new DateOnly(alta, 1, 1) };
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        cut.Find("[role=dialog] [data-pieza=fila]").TextContent.Should().Contain(etiqueta).And.NotContain("Activo");
+    }
+
     // En móvil la fila se recoloca como ficha (ListasInboundEnMovilCssTests): el CSS se apoya en estas clases y rótulos.
     [Fact]
     public async Task La_fila_marca_la_celda_del_boton_de_ficha_y_rotula_las_cifras_sin_cabecera()
@@ -180,7 +200,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
 
         cut.Find("table").ClassList.Should().Contain("ec-tabla");
         cut.FindAll("tr[data-empresa] td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
-            .Should().Equal("Trabajadores", "Cumplimiento");
+            .Should().Equal("Trabajadores", "Cumplimiento", "Estado");
         await cut.Find("tr[data-empresa] td.ec-ficha button").ClickAsync(new MouseEventArgs());
         cut.Find("[role=dialog] [data-pieza=ficha-empresa-contratista]").Should().NotBeNull();
     }

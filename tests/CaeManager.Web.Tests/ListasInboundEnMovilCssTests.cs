@@ -55,6 +55,9 @@ public class ListasInboundEnMovilCssTests
     {
         var movil = Bloque(tabla == "req-tabla" ? Requerimientos() : Empresas(), Movil);
 
+        Regla(movil, $".{tabla} thead").Should().Contain("position: absolute;").And.NotContain("display: none",
+            "la cabecera se oculta a la vista, no a los lectores de pantalla");
+        Regla(movil, $".{tabla} tbody").Should().Contain("display: block;");
         Regla(movil, $".{tabla} tbody tr").Should().Contain("display: grid;").And.Contain("grid-template-columns: minmax(0, 1fr) auto;");
         Regla(movil, $".{tabla} tbody td").Should().Contain("grid-column: 1 / -1;").And.Contain("white-space: normal;",
             "list-page.css pone nowrap a todas las celdas en móvil");
