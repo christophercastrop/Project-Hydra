@@ -7,21 +7,25 @@
     Escape o un clic en el fondo mientras su formulario tiene cambios sin guardar pregunta
     «¿Descartar cambios?». Lo montan Drawer y Modal solo mientras preguntan, así que sus
     textos no exigen localización a quien renderiza un Drawer o un Modal sin cambios.
+    Con una operación en curso que tarda, la pregunta es otra: cerrar no la descarta, puede completarse igualmente.
     Es el hermano de AvisoCambiosSinGuardar para el cierre, que no es navegar.
 *@
 
 <Modal Visible="true" VisibleChanged="v => { if (!v) return AlSeguir.InvokeAsync(); return Task.CompletedTask; }"
-       Titulo="@Comunes["DescartarCambiosTitulo"]" Ancho="AnchoModal.Pequeno">
+       Titulo="@Comunes[OperacionEnCurso ? "CerrarSinEsperarTitulo" : "DescartarCambiosTitulo"]" Ancho="AnchoModal.Pequeno">
     <ChildContent>
-        <p>@Comunes["DescartarCambiosMensaje"]</p>
+        <p>@Comunes[OperacionEnCurso ? "CerrarSinEsperarMensaje" : "DescartarCambiosMensaje"]</p>
     </ChildContent>
     <Pie>
-        <Boton Variante="VarianteBoton.Secundario" OnClick="() => AlSeguir.InvokeAsync()">@Comunes["CambiosSinGuardarSeguir"]</Boton>
-        <Boton Variante="VarianteBoton.Destructivo" OnClick="() => AlDescartar.InvokeAsync()">@Comunes["DescartarCambiosConfirmar"]</Boton>
+        <Boton Variante="VarianteBoton.Secundario" OnClick="() => AlSeguir.InvokeAsync()">@Comunes[OperacionEnCurso ? "CerrarSinEsperarSeguir" : "CambiosSinGuardarSeguir"]</Boton>
+        <Boton Variante="VarianteBoton.Destructivo" OnClick="() => AlDescartar.InvokeAsync()">@Comunes[OperacionEnCurso ? "CerrarSinEsperarConfirmar" : "DescartarCambiosConfirmar"]</Boton>
     </Pie>
 </Modal>
 
 @code {
+    /// <summary>El Drawer o Modal que pregunta tiene una operación en curso que tarda más de lo habitual.</summary>
+    [Parameter] public bool OperacionEnCurso { get; set; }
+
     /// <summary>«Seguir editando», la X de esta pregunta, Escape o el clic en su fondo: el formulario sigue abierto.</summary>
     [Parameter, EditorRequired] public EventCallback AlSeguir { get; set; }
 

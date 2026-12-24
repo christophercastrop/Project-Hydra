@@ -237,7 +237,7 @@
                                         </td>
                                         <td>
                                             <Badge Tono="TonoDe(fila.Estado)" Tamano="TamanoBadge.Pequeno">@TextoDe(fila.Estado)</Badge>
-                                            <div class="inbound-secundario @(fila.Estado == EstadoAptitudHoy.NoApto ? "cin-rojo" : fila.Estado == EstadoAptitudHoy.EnTolerancia ? "cin-ambar" : null)">@(fila.Estado == EstadoAptitudHoy.NoApto ? Textos["NoPuedeEntrar"] : Textos["PuedeEntrar"])</div>
+                                            <div class="inbound-secundario @(fila.Estado == EstadoAptitudHoy.NoApto ? "cin-rojo" : fila.Estado == EstadoAptitudHoy.EnTolerancia ? "cin-tolerancia" : null)">@(fila.Estado == EstadoAptitudHoy.NoApto ? Textos["NoPuedeEntrar"] : Textos["PuedeEntrar"])</div>
                                         </td>
                                         @if (conRequisito)
                                         {

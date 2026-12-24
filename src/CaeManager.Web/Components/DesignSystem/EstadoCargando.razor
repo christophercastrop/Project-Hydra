@@ -2,7 +2,10 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosComunes> Comunes
 
-@* El aria-label es del kit (TextosComunes.Cargando): una pantalla en catalán no lo anuncia en español (S12, lote 3a). *@
+@* El aria-label es del kit (TextosComunes.Cargando): una pantalla en catalán no lo anuncia en español (S12, lote 3a).
+   El texto de estado va fuera del bloque aria-busy: dentro, el lector de pantalla puede callárselo hasta que la carga termine.
+   Nace ya con su texto, así que algún lector puede no leerlo solo; siempre queda como texto al recorrer la página. *@
+<span class="esqueleto-anuncio" role="status">@Comunes["Cargando"]</span>
 <div class="esqueleto-lista" aria-busy="true" aria-label="@Comunes["Cargando"]">
     @for (var i = 0; i < Filas; i++)
     {

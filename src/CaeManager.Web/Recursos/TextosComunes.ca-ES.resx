@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Volver" xml:space="preserve">
-    <value>Volver</value>
+    <value>Tornar</value>
   </data>
   <data name="Reintentar" xml:space="preserve">
     <value>Reintentar</value>
@@ -126,6 +126,18 @@
   </data>
   <data name="DescartarCambiosConfirmar" xml:space="preserve">
     <value>Descartar els canvis</value>
+  </data>
+  <data name="CerrarSinEsperarTitulo" xml:space="preserve">
+    <value>Vols tancar sense esperar?</value>
+  </data>
+  <data name="CerrarSinEsperarMensaje" xml:space="preserve">
+    <value>L'operació continua en curs i es pot completar encara que tanquis. Si aquesta finestra no es tanca, recarrega la pàgina. Abans de repetir l'operació, comprova'n el resultat.</value>
+  </data>
+  <data name="CerrarSinEsperarSeguir" xml:space="preserve">
+    <value>Continuar esperant</value>
+  </data>
+  <data name="CerrarSinEsperarConfirmar" xml:space="preserve">
+    <value>Tancar sense esperar</value>
   </data>
   <data name="Proximamente" xml:space="preserve">
     <value>Properament</value>
