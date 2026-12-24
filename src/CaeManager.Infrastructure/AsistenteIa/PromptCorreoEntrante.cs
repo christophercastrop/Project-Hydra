@@ -155,10 +155,12 @@ internal static partial class PromptCorreoEntrante
         var enmascarado = EnmascaradorIdentificadores.Enmascarar(
             PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(compatible, camposDeLaRespuesta)));
 
-        // Segunda pasada, más laxa que la del enmascarador compartido, para las formas
-        // que un correo HTML o escrito a mano produce y aquel no reconoce: «12 345 678 Z»,
-        // «12-345-678-Z», «12345678.Z», «DNI12345678». Lo que casa aquí se oculta sin
-        // marcador restaurable: el modelo no lo necesita y no debe salir de TALVEG.
+        // Segunda pasada, más laxa que la del enmascarador compartido: admite hasta dos
+        // separadores entre cifra y cifra, en cualquier agrupación y con cualquier letra
+        // final, como en «1 2 3 4 5 6 7 8 Z». Aquel cubre las agrupaciones habituales y en
+        // las ambiguas exige la letra de control, porque también lee órdenes con importes y
+        // referencias. Lo que casa aquí se oculta sin marcador restaurable: el modelo no lo
+        // necesita y no debe salir de TALVEG.
         return enmascarado with { Texto = RegexDocumentoResidual().Replace(enmascarado.Texto, OcultarSiEsDocumento) };
     }
 
@@ -277,7 +279,7 @@ internal static partial class PromptCorreoEntrante
         if (string.IsNullOrWhiteSpace(dni))
             return null;
 
-        var normalizado = NormalizarDocumento(dni);
+        var normalizado = EnmascaradorIdentificadores.NormalizarDocumento(dni);
         var soloDigitos = new string(normalizado.TakeWhile(char.IsDigit).ToArray());
 
         return enmascarado.Identificadores
@@ -286,15 +288,5 @@ internal static partial class PromptCorreoEntrante
                 // «DNI 12345678» sin letra en el correo es el mismo documento que «12345678Z».
                 || (soloDigitos.Length == 8 && i.ValorNormalizado == soloDigitos))
             ?.Marcador;
-    }
-
-    // Misma normalización que EnmascaradorIdentificadores: sin espacios, guiones ni
-    // puntos, en mayúsculas, y el DNI de siete dígitos completado con el cero.
-    private static string NormalizarDocumento(string dni)
-    {
-        var compacto = new string(dni.Where(c => !char.IsWhiteSpace(c) && c is not '-' and not '.').ToArray()).ToUpperInvariant();
-        if (compacto.Length > 0 && char.IsDigit(compacto[0]) && compacto.TakeWhile(char.IsDigit).Count() == 7)
-            compacto = "0" + compacto;
-        return compacto;
     }
 }

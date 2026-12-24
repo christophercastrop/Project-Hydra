@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CaeManager.Domain.Common;
 
 namespace CaeManager.Application.AsistenteIa.Preparacion;
 
@@ -19,6 +20,13 @@ public enum TipoIdentificadorEnmascarado
 
     /// <summary>Número de teléfono.</summary>
     Telefono,
+
+    /// <summary>
+    /// La parte de un tramo que sobresale de otro con el que se solapa. Se retira y se
+    /// restaura como los demás, pero no identifica a nadie por sí sola: su valor
+    /// normalizado es el texto tal como se escribió.
+    /// </summary>
+    Fragmento,
 }
 
 /// <summary>
@@ -61,8 +69,14 @@ public sealed record TextoEnmascarado(string Texto, IReadOnlyList<IdentificadorE
 /// <para>
 /// Reconoce el formato de IVA intracomunitario español: «ES» delante de un CIF, un DNI o
 /// un NIE, pegado o separado, se retira junto con el identificador, y el mismo
-/// identificador con y sin prefijo recibe el mismo marcador. «es» en minúscula y
-/// separado por un espacio es el verbo («el DNI es…») y se queda en el texto.
+/// identificador con y sin prefijo recibe el mismo marcador: al restaurar, todas sus
+/// apariciones llevan la grafía de la primera, como con cualquier otra diferencia de
+/// escritura. «es» en minúscula y separado por un espacio es el verbo («el DNI es…») y se
+/// queda en el texto.
+/// </para>
+/// <para>
+/// Cuando dos identificadores comparten caracteres, se retiran los dos enteros: todo lo
+/// que cubre un tramo reconocido sale como marcador, sea cual sea el que se elija.
 /// </para>
 /// <para>
 /// Medido con el proveedor (propuesta del asistente, § 4.3.5): con marcadores la
@@ -169,8 +183,18 @@ public static partial class EnmascaradorIdentificadores
             int.TryParse(marcador[(marcador.IndexOf('_') + 1)..^1], out var n) ? n : 0;
     }
 
-    private readonly record struct Tramo(int Inicio, int Longitud, TipoIdentificadorEnmascarado Tipo);
+    private readonly record struct Tramo(int Inicio, int Longitud, TipoIdentificadorEnmascarado Tipo)
+    {
+        public int Fin => Inicio + Longitud;
 
+        public bool Contiene(Tramo otro) => Inicio <= otro.Inicio && otro.Fin <= Fin;
+    }
+
+    /// <summary>
+    /// Los tramos que se retiran, ordenados y sin solaparse. Primero se colocan los de las
+    /// formas básicas y después los de las formas ampliadas (prefijo de país y otras
+    /// grafías), que pueden absorber a uno básico pero nunca descubrir lo que ya cubría.
+    /// </summary>
     private static List<Tramo> BuscarTramos(string texto)
     {
         // El orden importa solo para desempatar dos tramos que empiezan en el mismo
@@ -178,53 +202,202 @@ public static partial class EnmascaradorIdentificadores
         // local puede contener algo con forma de DNI. El teléfono va el último: con el
         // mismo tramo («pasaporte 612345678») gana el documento, que es lo que casa a un
         // candidato con el correo.
-        var candidatos = new List<Tramo>();
-        Añadir(candidatos, RegexCorreo(), texto, TipoIdentificadorEnmascarado.Correo);
-        Añadir(candidatos, RegexNie(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
-        Añadir(candidatos, RegexDni(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
-        Añadir(candidatos, RegexDniSinLetraTrasPalabraClave(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
-        Añadir(candidatos, RegexCif(), texto, TipoIdentificadorEnmascarado.NifEmpresa);
-        Añadir(candidatos, RegexPasaporteOTie(), texto, TipoIdentificadorEnmascarado.Pasaporte);
-        Añadir(candidatos, RegexPasaporteTrasPalabraClave(), texto, TipoIdentificadorEnmascarado.Pasaporte);
-        Añadir(candidatos, RegexTelefono(), texto, TipoIdentificadorEnmascarado.Telefono);
+        var basicos = new List<Tramo>();
+        Añadir(basicos, RegexCorreo(), texto, TipoIdentificadorEnmascarado.Correo);
+        Añadir(basicos, RegexNie(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
+        Añadir(basicos, RegexDni(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
+        Añadir(basicos, RegexDniSinLetraTrasPalabraClave(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
+        Añadir(basicos, RegexCif(), texto, TipoIdentificadorEnmascarado.NifEmpresa);
+        Añadir(basicos, RegexPasaporteOTie(), texto, TipoIdentificadorEnmascarado.Pasaporte);
+        Añadir(basicos, RegexPasaporteTrasPalabraClave(), texto, TipoIdentificadorEnmascarado.Pasaporte);
+        Añadir(basicos, RegexTelefono(), texto, TipoIdentificadorEnmascarado.Telefono);
+
+        var ampliados = new List<Tramo>();
+        Añadir(ampliados, RegexNieAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
+        Añadir(ampliados, RegexDniAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
+        Añadir(ampliados, RegexDniSinLetraTrasPalabraClaveAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
+        Añadir(ampliados, RegexCifAmpliado(), texto, TipoIdentificadorEnmascarado.NifEmpresa);
 
         var elegidos = new List<Tramo>();
-        var fin = 0;
-        foreach (var tramo in candidatos
-                     .Select((t, orden) => (t, orden))
-                     .OrderBy(x => x.t.Inicio)
-                     .ThenByDescending(x => x.t.Longitud)
-                     .ThenBy(x => x.orden)
-                     .Select(x => x.t))
-        {
-            if (tramo.Inicio < fin)
-                continue;
-            elegidos.Add(tramo);
-            fin = tramo.Inicio + tramo.Longitud;
-        }
+        foreach (var tramo in Ordenar(basicos))
+            Colocar(elegidos, tramo, texto, ampliado: false);
+        foreach (var tramo in Ordenar(ampliados))
+            Colocar(elegidos, tramo, texto, ampliado: true);
 
         return elegidos;
     }
 
+    private static IEnumerable<Tramo> Ordenar(List<Tramo> tramos) => tramos
+        .Select((t, orden) => (t, orden))
+        .OrderBy(x => x.t.Inicio)
+        .ThenByDescending(x => x.t.Longitud)
+        .ThenBy(x => x.orden)
+        .Select(x => x.t);
+
+    /// <summary>
+    /// Añade un tramo a los elegidos sin solaparlos y sin dejar a la vista nada de ninguno:
+    /// lo que el tramo tenga fuera de los que ya están se retira también.
+    /// </summary>
+    private static void Colocar(List<Tramo> elegidos, Tramo tramo, string texto, bool ampliado)
+    {
+        var primero = PrimeroQueAcabaTras(elegidos, tramo.Inicio);
+        var tras = primero;
+        while (tras < elegidos.Count && elegidos[tras].Inicio < tramo.Fin)
+            tras++;
+
+        if (tras == primero)
+        {
+            elegidos.Insert(primero, tramo);
+            return;
+        }
+
+        var anterior = elegidos[primero];
+        if (anterior.Contiene(tramo))
+            return;
+
+        // «DNI 12345678.A partir de hoy»: las cifras ya están elegidas como documento sin
+        // letra, y una letra que no es la de control empieza la frase siguiente.
+        if (ampliado && tramo.Tipo == TipoIdentificadorEnmascarado.DocumentoPersona && anterior.Tipo == tramo.Tipo
+            && tramo.Contiene(anterior) && char.IsDigit(texto[anterior.Fin - 1])
+            && !ControlCorrecto(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo))
+            return;
+
+        // «12345678 B-12345674»: la letra es del segundo identificador, no la del DNI. El
+        // que la tomó como letra final la cede, y los dos quedan enteros.
+        var cedeAnterior = anterior.Inicio < tramo.Inicio && anterior.Fin == tramo.Inicio + 1 && PuedeCederLetra(anterior, texto);
+        if (cedeAnterior && EsPalabraDeUnaLetra(tramo, texto))
+            return;
+
+        var siguiente = elegidos[tras - 1];
+        var cedeTramo = tramo.Inicio < siguiente.Inicio && tramo.Fin == siguiente.Inicio + 1
+            && siguiente.Fin > tramo.Fin && PuedeCederLetra(tramo, texto);
+
+        var desde = cedeAnterior ? primero + 1 : primero;
+        var hasta = cedeTramo ? tras - 1 : tras;
+        var losDemasDentro = true;
+        for (var i = desde; i < hasta; i++)
+            losDemasDentro &= tramo.Contiene(elegidos[i]);
+
+        if (losDemasDentro)
+        {
+            if (cedeAnterior)
+                elegidos[primero] = SinLetraFinal(anterior, texto);
+            elegidos.RemoveRange(desde, hasta - desde);
+            elegidos.Insert(desde, cedeTramo ? SinLetraFinal(tramo, texto) : tramo);
+            return;
+        }
+
+        // Cualquier otro solape: los elegidos se quedan como están y lo que sobresale se
+        // retira como fragmento.
+        var fragmentos = new List<Tramo>();
+        var cursor = tramo.Inicio;
+        for (var i = primero; i < tras; i++)
+        {
+            AñadirFragmento(fragmentos, texto, cursor, elegidos[i].Inicio, tramo.Tipo);
+            cursor = elegidos[i].Fin;
+        }
+
+        AñadirFragmento(fragmentos, texto, cursor, tramo.Fin, tramo.Tipo);
+        foreach (var fragmento in fragmentos)
+            elegidos.Insert(PrimeroQueAcabaTras(elegidos, fragmento.Inicio), fragmento);
+    }
+
+    /// <summary>Posición del primer elegido que acaba después de <paramref name="inicio"/>, por búsqueda binaria.</summary>
+    private static int PrimeroQueAcabaTras(List<Tramo> elegidos, int inicio)
+    {
+        var (bajo, alto) = (0, elegidos.Count);
+        while (bajo < alto)
+        {
+            var medio = (bajo + alto) / 2;
+            if (elegidos[medio].Fin > inicio)
+                alto = medio;
+            else
+                bajo = medio + 1;
+        }
+
+        return bajo;
+    }
+
+    private static bool PuedeCederLetra(Tramo tramo, string texto) =>
+        tramo.Tipo is TipoIdentificadorEnmascarado.DocumentoPersona or TipoIdentificadorEnmascarado.NifEmpresa
+        && char.IsLetter(texto[tramo.Fin - 1]);
+
+    private static Tramo SinLetraFinal(Tramo tramo, string texto)
+    {
+        var fin = tramo.Fin - 1;
+        while (!char.IsLetterOrDigit(texto[fin - 1]))
+            fin--;
+        return tramo with { Longitud = fin - tramo.Inicio };
+    }
+
+    // «del 20261010 a 20261020»: la «a» es una palabra, no la letra de un CIF, salvo que el
+    // dígito de control diga lo contrario.
+    private static bool EsPalabraDeUnaLetra(Tramo tramo, string texto) =>
+        char.IsLower(texto[tramo.Inicio]) && char.IsWhiteSpace(texto[tramo.Inicio + 1])
+        && !ControlCorrecto(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo);
+
+    private static void AñadirFragmento(List<Tramo> destino, string texto, int inicio, int fin, TipoIdentificadorEnmascarado tipo)
+    {
+        while (inicio < fin && !char.IsLetterOrDigit(texto[inicio]))
+            inicio++;
+        while (fin > inicio && !char.IsLetterOrDigit(texto[fin - 1]))
+            fin--;
+
+        // De un correo o un pasaporte identifican también las letras. De los demás pueden
+        // sobrar solo el prefijo de país o una palabra de una letra, como en «ES
+        // B12345674@ejemplo.es» o «B-12345674 y otra cosa», y ahí no hay nada que retirar.
+        var identificanLasLetras = tipo is TipoIdentificadorEnmascarado.Correo or TipoIdentificadorEnmascarado.Pasaporte;
+        if (fin > inicio && (identificanLasLetras || texto.AsSpan(inicio, fin - inicio).IndexOfAnyInRange('0', '9') >= 0))
+            destino.Add(new Tramo(inicio, fin - inicio, TipoIdentificadorEnmascarado.Fragmento));
+    }
+
     private static void Añadir(List<Tramo> destino, Regex regex, string texto, TipoIdentificadorEnmascarado tipo)
     {
-        foreach (Match m in regex.Matches(texto))
+        // La letra final de un documento puede ser la primera del siguiente, y las cifras de
+        // un teléfono pueden empezar en las de otro número: ahí la búsqueda sigue dentro de
+        // lo encontrado y no detrás.
+        int SiguienteTras(Match hallado) => tipo switch
+        {
+            TipoIdentificadorEnmascarado.DocumentoPersona or TipoIdentificadorEnmascarado.NifEmpresa => hallado.Index + hallado.Length - 1,
+            TipoIdentificadorEnmascarado.Telefono => hallado.Index + 1,
+            _ => hallado.Index + hallado.Length,
+        };
+
+        var m = regex.Match(texto);
+        while (m.Success)
         {
             // Las expresiones con palabra clave capturan solo el valor en el grupo
             // «valor»: la palabra «DNI» o «pasaporte» se queda en el texto, porque le
             // dice al modelo qué es el marcador.
-            var g = m.Groups["valor"];
-            var grupo = g.Success ? g : m.Groups[0];
-            destino.Add(new Tramo(grupo.Index, grupo.Length, tipo));
+            var valor = m.Groups["valor"];
+            var (inicio, longitud) = valor.Success ? (valor.Index, valor.Length) : (m.Index, m.Length);
+
+            // El grupo «control» marca las grafías que también podrían ser otra cosa: solo
+            // cuentan si el dígito o la letra de control cuadra.
+            var aceptado = !m.Groups["control"].Success || ControlCorrecto(texto.Substring(inicio, longitud), tipo);
+            if (aceptado)
+                destino.Add(new Tramo(inicio, longitud, tipo));
+
+            m = regex.Match(texto, aceptado ? SiguienteTras(m) : m.Index + 1);
         }
+    }
+
+    private static bool ControlCorrecto(string valor, TipoIdentificadorEnmascarado tipo)
+    {
+        var normalizado = Normalizar(valor, tipo);
+        return tipo == TipoIdentificadorEnmascarado.NifEmpresa
+            ? ValidadorIdentificacion.EsIdentificacionFiscalValida(normalizado)
+            : ValidadorIdentificacion.LetraControlEsperada(normalizado) == normalizado[^1];
     }
 
     private static string Normalizar(string valor, TipoIdentificadorEnmascarado tipo)
     {
+        if (tipo == TipoIdentificadorEnmascarado.Fragmento)
+            return valor;
         if (tipo == TipoIdentificadorEnmascarado.Correo)
             return valor.Trim().ToLowerInvariant();
 
-        var compacto = RegexSeparadores().Replace(valor, string.Empty).ToUpperInvariant();
+        var compacto = Compactar(valor);
 
         // El prefijo de país no forma parte del identificador: «ESB12345674» y «B12345674»
         // son la misma empresa. Ningún CIF, DNI ni NIE empieza por dos letras, así que un
@@ -233,15 +406,21 @@ public static partial class EnmascaradorIdentificadores
             && compacto.StartsWith(PrefijoPais, StringComparison.Ordinal))
             compacto = compacto[PrefijoPais.Length..];
 
-        if (tipo == TipoIdentificadorEnmascarado.DocumentoPersona && char.IsDigit(compacto[0]))
-        {
-            var digitos = compacto.TakeWhile(char.IsDigit).Count();
-            if (digitos == 7)
-                compacto = "0" + compacto;
-        }
-
-        return compacto;
+        return tipo == TipoIdentificadorEnmascarado.DocumentoPersona ? CompletarCero(compacto) : compacto;
     }
+
+    /// <summary>
+    /// El documento de una persona con la misma normalización que el
+    /// <see cref="IdentificadorEnmascarado.ValorNormalizado"/> de los que se retiran, para
+    /// compararlos. No quita el prefijo de país: en un documento guardado, «ES» puede ser
+    /// el comienzo de un pasaporte.
+    /// </summary>
+    public static string NormalizarDocumento(string documento) => CompletarCero(Compactar(documento));
+
+    private static string Compactar(string valor) => RegexSeparadores().Replace(valor, string.Empty).ToUpperInvariant();
+
+    private static string CompletarCero(string compacto) =>
+        compacto.TakeWhile(char.IsDigit).Count() == 7 ? "0" + compacto : compacto;
 
     private static string Prefijo(TipoIdentificadorEnmascarado tipo) => tipo switch
     {
@@ -270,16 +449,37 @@ public static partial class EnmascaradorIdentificadores
     [GeneratedRegex(@"(?:(?<![\p{L}\p{N}@])(?:(?:\+|00)[1-9](?:[ .\-()]{0,3}\d){6,14}|[6-9]\d{8}|[6-9]\d{2}(?<s1>[ .\-])\d{3}\k<s1>\d{3}|[6-9]\d{2}(?<s2>[ .\-])\d{2}\k<s2>\d{2}\k<s2>\d{2}|[6-9]\d(?<s3>[ .\-])\d{3}\k<s3>\d{2}\k<s3>\d{2})|(?<![\p{N}@])(?:\([6-9]\d\)[ .\-]?(?:\d{7}|\d{3}(?<p1>[ .\-])\d{2}\k<p1>\d{2})|\([6-9]\d{2}\)[ .\-]?(?:\d{6}|\d{3}(?<p2>[ .\-])\d{3}|\d{2}(?<p3>[ .\-])\d{2}\k<p3>\d{2})))(?![\p{L}\p{N}@])")]
     private static partial Regex RegexTelefono();
 
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])[XYZ][\s\-]?\d{7}[\s\-]?[A-Z](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexNie();
+
+    // Siete u ocho dígitos y una letra. El de siete existe: el cero de delante se
+    // omite a menudo al escribirlo. También con puntos de miles: «12.345.678-Z».
+    [GeneratedRegex(@"(?<![\p{L}\p{N}.])(?:\d{7,8}|\d{1,2}\.\d{3}\.\d{3})[\s\-]?[A-Z](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexDni();
+
+    // Sin letra solo cuando lo precede la palabra que dice qué es: siete u ocho
+    // dígitos sueltos pueden ser cualquier otra cosa.
+    // Entre la palabra y el valor no hay dos tramos de espacios seguidos: el recorrido es lineal.
+    [GeneratedRegex(@"\b(?:DNI|NIF|NIE|documento)\b\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>\d{7,8}|\d{1,2}\.\d{3}\.\d{3})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexDniSinLetraTrasPalabraClave();
+
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])[ABCDEFGHJNPQRSUVW][\s\-]?\d{7}[\s\-]?[0-9A-J](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexCif();
+
     private const string PrefijoPais = "ES";
 
-    // Piezas comunes de CIF, DNI y NIE. Todas tienen longitud máxima y ninguna repite sin
-    // tope, así que cada posición del texto se examina en un número acotado de pasos.
+    // Piezas de las formas ampliadas de CIF, DNI y NIE. Todas tienen longitud máxima y
+    // ninguna repite sin tope, así que cada posición del texto se examina en un número
+    // acotado de pasos. El grupo vacío «control» marca las grafías que solo cuentan con el
+    // dígito o la letra de control correctos (ver Añadir).
 
     // El guion y las rayas con que un procesador de texto lo sustituye.
     private const string Guion = @"\-\u2010-\u2015\u2212";
 
     // Espacio de la misma línea, también el duro y el fino.
     private const string Espacio = @"\p{Zs}\t";
+
+    private const string ConControl = "(?<control>)";
 
     // Donde puede empezar un identificador: tras algo que no sea letra ni número, o pegado
     // al rótulo que dice qué es («NIF12345678Z»), que se queda en el texto.
@@ -288,48 +488,75 @@ public static partial class EnmascaradorIdentificadores
     private const string Final = @"(?![\p{L}\p{N}])";
 
     // Prefijo de país, opcional: pegado o con guion en cualquier grafía; con espacio o punto,
-    // solo en mayúsculas, porque «es» suelto en minúscula es el verbo.
-    private const string Pais = "(?:ES[" + Guion + "]?|(?-i:ES)[." + Espacio + "])?";
+    // solo en mayúsculas, porque «es» suelto en minúscula es el verbo. Tras un punto o una
+    // arroba pegados a otra palabra solo cuenta pegado: «EMPRESA.ES B12345674» es un dominio.
+    private const string Pais =
+        @"(?:ES|(?<![\p{L}\p{N}][.@])ES[" + Guion + @"]|(?<![\p{L}\p{N}][.@])(?-i:ES)[." + Espacio + "])?";
 
-    // Los dos grupos de tres cifras que siguen a la primera agrupación, con el mismo tipo de
-    // separador en los dos. Un número con más grupos por delante («3.12.345.678») no casa por
-    // la mitad.
-    private const string Miles =
-        @"(?:(?<!\p{N}\.\d{1,2})\.\d{3}\.\d{3}"
-        + @"|(?<!\p{N}[" + Guion + @"]\d{1,2})[" + Guion + @"]\d{3}[" + Guion + @"]\d{3}"
-        + "|[" + Espacio + @"]\d{3}[" + Espacio + @"]\d{3})";
+    // Los dos grupos de tres cifras que siguen a la primera agrupación. Un número con más
+    // grupos por delante («3.12.345.678») no casa por la mitad. Con espacios puede ser
+    // también un importe o una lista de números, y se exige el control.
+    private const string MilesConPunto = @"(?<!\p{N}\.\d{1,2})\.\d{3}\.\d{3}";
+    private const string MilesConGuion = @"(?<!\p{N}[" + Guion + @"]\d{1,2})[" + Guion + @"]\d{3}[" + Guion + @"]\d{3}";
+    private const string MilesConEspacio = "[" + Espacio + @"]\d{3}[" + Espacio + @"]\d{3}";
+    private const string Miles = "(?:" + MilesConPunto + "|" + MilesConGuion + "|" + MilesConEspacio + ConControl + ")";
 
-    // La letra final de un DNI o un NIE: pegada, tras un separador o, en mayúscula, tras un
-    // guion entre espacios («12345678 - Z»).
-    private const string LetraPersona =
-        @"(?:[\s." + Guion + @"]?[A-Z]|(?:\s[" + Guion + @"]\s?|[" + Guion + @"]\s)(?-i:[A-Z]))";
+    private const string LetraFinal = @"[\s." + Guion + "]?[A-Z]" + Final;
+    private const string LetraFinalSinEspacio = "[." + Guion + "]?[A-Z]" + Final;
+
+    // «12345678 - Z»: en mayúscula, con el control correcto y sin que la letra empiece otra
+    // palabra u otro identificador («12345678 - J.PEREZ»).
+    private const string LetraFinalTrasRaya =
+        @"(?:\s[" + Guion + @"]\s?|[" + Guion + @"]\s)" + ConControl + @"(?-i:[A-Z])(?![.'\u2019@_/" + Guion + @"]?[\p{L}\p{N}])";
 
     private const string LetraEmpresa = "[ABCDEFGHJNPQRSUVW]";
+    private const string ControlEmpresa = @"(?:[\s" + Guion + @"]?[0-9]|[\s." + Guion + "]?[A-J])";
 
-    [GeneratedRegex(Inicio + Pais + @"[XYZ][\s." + Guion + @"]?(?:\d{7}|\d" + Miles + ")" + LetraPersona + Final, RegexOptions.IgnoreCase)]
-    private static partial Regex RegexNie();
+    // Con el control numérico, la agrupación habitual lo incluye: «B-12.345.674».
+    private const string CifrasAgrupadasEmpresa = @"(?:\d{2}" + Miles + @"|\d" + Miles + ControlEmpresa + ")";
 
-    // Siete u ocho dígitos y una letra. El de siete existe: el cero de delante se
-    // omite a menudo al escribirlo. También agrupado en miles: «12.345.678-Z».
-    [GeneratedRegex(Inicio + Pais + @"(?:(?<!\p{N}\.)\d{7,8}|\d{1,2}" + Miles + ")" + LetraPersona + Final, RegexOptions.IgnoreCase)]
-    private static partial Regex RegexDni();
+    [GeneratedRegex(
+        Inicio + Pais + "[XYZ](?:"
+        + @"[\s." + Guion + @"]?\d{7}(?:" + LetraFinal + "|" + LetraFinalTrasRaya + ")"
+        + "|[." + Guion + @"]?\d" + MilesConPunto + "(?:" + LetraFinal + "|" + LetraFinalTrasRaya + ")"
+        + "|[." + Guion + @"]?\d" + MilesConGuion + LetraFinalSinEspacio
+        + "|[" + Espacio + "]" + ConControl + @"\d(?:" + MilesConPunto + "|" + MilesConGuion + ")" + LetraFinal
+        + "|[" + Espacio + "." + Guion + @"]?\d" + MilesConEspacio + ConControl + LetraFinal
+        + ")", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexNieAmpliado();
 
-    // Sin letra solo cuando lo precede la palabra que dice qué es: siete u ocho
-    // dígitos sueltos pueden ser cualquier otra cosa.
-    // Entre la palabra y el valor no hay dos tramos de espacios seguidos: el recorrido es lineal.
-    [GeneratedRegex(@"\b(?:(?:DNI|NIF|NIE)(?!\p{L})|documento\b)\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>" + Pais + @"(?:\d{7,8}|\d{1,2}" + Miles + "))" + Final, RegexOptions.IgnoreCase)]
-    private static partial Regex RegexDniSinLetraTrasPalabraClave();
+    // Tras una cifra y un punto («1.12345678Z», el primero de una lista) la letra va pegada
+    // o con guion: con un espacio podría ser un decimal seguido de una palabra. Las cifras
+    // agrupadas con espacios cuentan sin letra solo si detrás va otro identificador, igual
+    // que «12345678 B-12345674».
+    private const string OtroIdentificadorDetras = @"(?=\s[A-Z][\s" + Guion + @"]?\d{7})";
 
-    // Letra, siete dígitos y un control que es dígito o letra. Con el control numérico, la
-    // agrupación habitual lo incluye: «B-12.345.674». Agrupado y con un espacio tras la
-    // letra, esta va en mayúscula: «asciende a 12.345.678 euros» es un importe.
     [GeneratedRegex(
         Inicio + Pais + "(?:"
-        + "(?:" + LetraEmpresa + @"[\s" + Guion + "]?|(?-i:" + LetraEmpresa + @")\.)\d{7}(?:[\s" + Guion + @"]?[0-9]|[\s." + Guion + "]?[A-J])"
-        + "|(?:" + LetraEmpresa + "[." + Guion + "]?|(?-i:" + LetraEmpresa + ")[" + Espacio + "])"
-        + @"(?:\d{2}" + Miles + @"|\d" + Miles + @"(?:[\s" + Guion + @"]?[0-9]|[\s." + Guion + "]?[A-J]))"
+        + @"(?:(?<!\p{N}\.)\d{7,8}|\d{1,2}" + MilesConPunto + ")(?:" + LetraFinal + "|" + LetraFinalTrasRaya + ")"
+        + @"|(?<=\p{N}\.)\d{7,8}[" + Guion + "]?[A-Z]" + Final
+        + @"|(?<=\p{N}\.)" + ConControl + @"\d{1,2}\.\d{3}\.\d{3}[" + Guion + "]?[A-Z]" + Final
+        + @"|\d{1,2}" + MilesConGuion + LetraFinalSinEspacio
+        + @"|\d{1,2}" + MilesConEspacio + "(?:" + OtroIdentificadorDetras + "|" + ConControl + LetraFinal + ")"
+        + ")", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexDniAmpliado();
+
+    [GeneratedRegex(
+        @"\b(?:(?:DNI|NIF|NIE)(?!\p{L})\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>" + Pais + @"(?:\d{7,8}|\d{1,2}(?:" + MilesConPunto + "|" + MilesConGuion + "|" + MilesConEspacio + ")))"
+        + @"|documento\b\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>" + Pais + @"(?:\d{7,8}|\d{1,2}(?:" + MilesConPunto + "|" + MilesConGuion + "))))" + Final,
+        RegexOptions.IgnoreCase)]
+    private static partial Regex RegexDniSinLetraTrasPalabraClaveAmpliado();
+
+    // Con un punto o un espacio tras la letra y las cifras agrupadas, la letra va en
+    // mayúscula y se exige el control: «asciende a 12.345.678 euros» es un importe.
+    [GeneratedRegex(
+        Inicio + Pais + "(?:"
+        + LetraEmpresa + @"[\s" + Guion + @"]?\d{7}" + ControlEmpresa
+        + "|(?-i:" + LetraEmpresa + @")\." + ConControl + @"\d{7}" + ControlEmpresa
+        + "|" + LetraEmpresa + "[" + Guion + "]?" + CifrasAgrupadasEmpresa
+        + "|(?-i:" + LetraEmpresa + ")[." + Espacio + "]" + ConControl + CifrasAgrupadasEmpresa
         + ")" + Final, RegexOptions.IgnoreCase)]
-    private static partial Regex RegexCif();
+    private static partial Regex RegexCifAmpliado();
 
     // Formato del pasaporte español y del número de soporte de la TIE.
     [GeneratedRegex(@"(?<![\p{L}\p{N}])[A-Z]{3}\d{6}(?![\p{L}\p{N}])")]

@@ -70,6 +70,13 @@ public class EnmascaradorIdentificadoresTests
     [InlineData("(ES-X-1234567-L)", "([DOC_1])", "X1234567L")]
     [InlineData("(ES X1234567L)", "([DOC_1])", "X1234567L")]
     [InlineData("(esy1234567x)", "([DOC_1])", "Y1234567X")]
+    [InlineData("la empresa ES.B12345674 entra", "la empresa [CIF_1] entra", "B12345674")]
+    [InlineData("la empresa ES\tB12345674 entra", "la empresa [CIF_1] entra", "B12345674")]
+    [InlineData("la empresa ES\u00A0B12345674 entra", "la empresa [CIF_1] entra", "B12345674")]
+    [InlineData("la empresa ES\u2013B12345674 entra", "la empresa [CIF_1] entra", "B12345674")]
+    [InlineData("NIF-IVA: ES.12345678Z.", "NIF-IVA: [DOC_1].", "12345678Z")]
+    [InlineData("NIF-IVA: ES\u221212345678\u2212Z.", "NIF-IVA: [DOC_1].", "12345678Z")]
+    [InlineData("(ES\u00A0X\u20101234567\u2010L)", "([DOC_1])", "X1234567L")]
     public void Reconoce_el_formato_de_IVA_intracomunitario_espanol(string texto, string esperado, string normalizado)
     {
         var r = EnmascaradorIdentificadores.Enmascarar(texto);
@@ -87,6 +94,18 @@ public class EnmascaradorIdentificadoresTests
     [InlineData("ESX1234567L y x-1234567-l", "[DOC_1] y [DOC_1]")]
     public void El_mismo_identificador_con_y_sin_prefijo_de_pais_recibe_el_mismo_marcador(string texto, string esperado) =>
         EnmascaradorIdentificadores.Enmascarar(texto).Texto.Should().Be(esperado);
+
+    [Fact]
+    public void Restaurar_pone_en_todas_las_apariciones_la_primera_grafia_del_identificador()
+    {
+        // Un marcador guarda una sola grafía, la primera, también cuando la diferencia es el
+        // prefijo de país: cambia cómo se escribe el identificador, nunca cuál es.
+        var conPrefijoDelante = EnmascaradorIdentificadores.Enmascarar("ESB12345674 y B-12345674");
+        var sinPrefijoDelante = EnmascaradorIdentificadores.Enmascarar("B-12345674 y ESB12345674");
+
+        conPrefijoDelante.Restaurar(conPrefijoDelante.Texto).Should().Be("ESB12345674 y ESB12345674");
+        sinPrefijoDelante.Restaurar(sinPrefijoDelante.Texto).Should().Be("B-12345674 y B-12345674");
+    }
 
     [Fact]
     public void EnmascararConTablaDe_casa_un_identificador_con_prefijo_de_pais_con_el_de_la_referencia()
@@ -152,6 +171,102 @@ public class EnmascaradorIdentificadoresTests
     [InlineData("NIFB12345674", "NIF[CIF_1]")]
     public void El_rotulo_pegado_o_con_punto_se_queda_y_el_identificador_no(string texto, string esperado) =>
         EnmascaradorIdentificadores.Enmascarar(texto).Texto.Should().Be(esperado);
+
+    [Theory]
+    [InlineData("INFO@EMPRESA.ES B12345674", "[CORREO_1] [CIF_1]")]
+    [InlineData("info@empresa.es-B12345674", "[CORREO_1]-[CIF_1]")]
+    [InlineData("INFO@EMPRESA.ES 12345678Z", "[CORREO_1] [DOC_1]")]
+    [InlineData("INFO@EMPRESA.ES B-12.345.674", "[CORREO_1] [CIF_1]")]
+    [InlineData("EL CORREO ES 12345678Z@EJEMPLO.ES", "EL CORREO ES [CORREO_1]")]
+    [InlineData("ES B12345674@gestoria.example", "ES [CORREO_1]")]
+    [InlineData("DNI 12345678 - B-12345674", "DNI [DOC_1] - [CIF_1]")]
+    [InlineData("DNI 12345678 - X-1234567-L", "DNI [DOC_1] - [DOC_2]")]
+    [InlineData("DNI 12345678 - J.PEREZ@EMPRESA.ES", "DNI [DOC_1] - [CORREO_1]")]
+    [InlineData("Pedido 12345678 - B-12345674", "Pedido 12345678 - [CIF_1]")]
+    [InlineData("DNI 12345678.B-12345674", "DNI [DOC_1].[CIF_1]")]
+    [InlineData("12 345 678 B-12345674", "[DOC_1] [CIF_1]")]
+    [InlineData("12345678 B-12345674", "[DOC_1] [CIF_1]")]
+    [InlineData("12345678 X-1234567-L", "[DOC_1] [DOC_2]")]
+    [InlineData("documento 12 612 345 678", "documento 12 [TEL_1]")]
+    [InlineData("3.12.345.678Z", "3.[DOC_1]")]
+    [InlineData("1.12345678Z", "1.[DOC_1]")]
+    public void Dos_identificadores_seguidos_salen_cada_uno_con_su_marcador(string texto, string esperado)
+    {
+        var r = EnmascaradorIdentificadores.Enmascarar(texto);
+
+        r.Texto.Should().Be(esperado);
+        r.Restaurar(r.Texto).Should().Be(texto);
+    }
+
+    [Theory]
+    [InlineData("DNI 12345678 - J. García", "DNI [DOC_1] - J. García")]
+    [InlineData("DNI 12345678 - A partir de hoy", "DNI [DOC_1] - A partir de hoy")]
+    [InlineData("DNI 12345678.A partir de hoy", "DNI [DOC_1].A partir de hoy")]
+    public void Una_inicial_detras_del_documento_no_es_su_letra(string texto, string esperado)
+    {
+        var r = EnmascaradorIdentificadores.Enmascarar(texto);
+
+        r.Texto.Should().Be(esperado);
+        r.Identificadores.Should().ContainSingle().Which.ValorNormalizado.Should().Be("12345678");
+    }
+
+    [Fact]
+    public void Lo_que_sobresale_de_un_tramo_solapado_tambien_se_retira_y_se_restaura()
+    {
+        // El teléfono internacional no tiene longitud fija y toma las dos primeras cifras.
+        const string texto = "llama al +34 612 345 678 12.345.678-Z hoy";
+
+        var r = EnmascaradorIdentificadores.Enmascarar(texto);
+
+        r.Texto.Should().Be("llama al [TEL_1].[DOC_1] hoy");
+        r.Identificadores.Select(i => i.Tipo).Should().Equal(
+            TipoIdentificadorEnmascarado.Telefono, TipoIdentificadorEnmascarado.Fragmento);
+        r.Restaurar(r.Texto).Should().Be(texto);
+    }
+
+    [Fact]
+    public void Entre_dos_identificadores_contiguos_no_queda_ninguna_cifra_ni_parte_local()
+    {
+        // El IBAN no se enmascara; está en la lista porque no puede impedir que se retire
+        // el identificador que tiene al lado.
+        const string iban = "ES91 2100 0418 4502 0005 1332";
+        (string Escrito, string Valor)[] identificadores =
+        [
+            ("marta.gil@ejemplo.es", "correo1"), ("INFO@EMPRESA.ES", "correo2"),
+            ("612345678", "tel1"), ("912 345 678", "tel2"), ("+34 612 345 678", "tel3"), ("(91) 234 56 78", "tel4"),
+            (iban, "iban"),
+            ("X1234567L", "nie"), ("X-1234567-L", "nie"), ("ESX1234567L", "nie"), ("X 1 234 567 L", "nie"),
+            ("12345678Z", "dni"), ("12.345.678-Z", "dni"), ("12 345 678 Z", "dni"), ("ES 12345678Z", "dni"),
+            ("DNI 12345678", "dniSinLetra"), ("DNI 12.345.678", "dniSinLetra"),
+            ("B12345674", "cif"), ("B-12345674", "cif"), ("ES B12345674", "cif"), ("B-12.345.674", "cif"), ("P1234567A", "cif2"),
+            ("PAA123456", "pasaporte1"), ("pasaporte 7K4410392", "pasaporte2"),
+        ];
+        string[] separadores = [" ", "  ", "\n", "\t", ", ", ";", ":", "/", "-", " - ", "\u2013", " \u2013 ", ".", ". ", " y "];
+
+        var fallos = new List<string>();
+        foreach (var primero in identificadores)
+        foreach (var segundo in identificadores)
+        foreach (var separador in separadores)
+        {
+            var texto = primero.Escrito + separador + segundo.Escrito;
+            var r = EnmascaradorIdentificadores.Enmascarar(texto);
+
+            var resto = System.Text.RegularExpressions.Regex.Replace(r.Texto, @"\[[A-Z]+_\d+\]", "|");
+            var cifras = string.Concat(resto.Where(char.IsDigit));
+            var cifrasPermitidas = primero.Escrito == iban || segundo.Escrito == iban ? iban.Replace(" ", "") : "";
+            if (primero.Escrito == iban && segundo.Escrito == iban)
+                cifrasPermitidas += cifrasPermitidas;
+            var restaurado = primero.Valor == segundo.Valor || r.Restaurar(r.Texto) == texto;
+
+            if (!string.Concat(cifrasPermitidas.Where(char.IsDigit)).Contains(cifras, StringComparison.Ordinal)
+                || resto.Contains("marta", StringComparison.Ordinal) || resto.Contains("gil", StringComparison.Ordinal)
+                || resto.Contains("INFO", StringComparison.Ordinal) || !restaurado)
+                fallos.Add($"{texto} => {r.Texto}");
+        }
+
+        fallos.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("612345678")]
     [InlineData("912 345 678")]
@@ -264,6 +379,15 @@ public class EnmascaradorIdentificadoresTests
     [InlineData("importe a 1234567.5 euros")]
     [InlineData("visita el 26.11.2027. A partir de esa fecha")]
     [InlineData("del 2027-10-25 a 2027-10-30")]
+    [InlineData("Obra 1234567 - A Coruña")]
+    [InlineData("Incidencia 1234567 - A revisar")]
+    [InlineData("Pedido 12345678 - A la atención de Marta")]
+    [InlineData("presupuesto de 12 345 678 y 3 céntimos")]
+    [InlineData("12 345 678 a repartir")]
+    [InlineData("aulas 12 101 102 y 103")]
+    [InlineData("A 12.345.678 euros asciende la obra")]
+    [InlineData("ASCIENDE A 12.345.678 EUROS")]
+    [InlineData("apartado 3.12.345.678A")]
     [InlineData("IBAN ES91 2100 0418 4502 0005 1332")]
     [InlineData("IBAN ES91-2100-0418-4502-0005-1332")]
     [InlineData("IBAN ES9121000418450200051332")]
@@ -338,6 +462,8 @@ public class EnmascaradorIdentificadoresTests
     [InlineData("NIF ", "1 234 ")]
     [InlineData("NIF", " ")]
     [InlineData("pasaporte", " ")]
+    [InlineData("", "1234567 - O ")]
+    [InlineData("", "J 12.345.678, ")]
     public void Una_entrada_hostil_muy_larga_no_dispara_el_tiempo(string prefijo, string ristra)
     {
         // El texto externo no es de confianza. Con un recorrido lineal esto gasta
@@ -356,6 +482,19 @@ public class EnmascaradorIdentificadoresTests
         r.Identificadores.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("12345678 B-")]
+    [InlineData("612345678 ESB12345674 ")]
+    [InlineData("612 345 678 ")]
+    public void Una_ristra_muy_larga_de_identificadores_solapados_no_dispara_el_tiempo(string ristra)
+    {
+        var texto = string.Concat(Enumerable.Repeat(ristra, 20_000));
+
+        var (r, cpu) = TiempoCpuDelHilo.Medir(() => EnmascaradorIdentificadores.Enmascarar(texto));
+
+        cpu.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        r.Texto.Should().NotMatchRegex(@"(?<![_\d])\d", "las únicas cifras que quedan son las de los marcadores");
+    }
     [Fact]
     public void El_correo_se_toma_entero_aunque_su_parte_local_parezca_un_DNI()
     {

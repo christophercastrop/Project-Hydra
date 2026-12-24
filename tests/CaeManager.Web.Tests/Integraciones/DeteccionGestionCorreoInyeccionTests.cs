@@ -119,6 +119,31 @@ public sealed class DeteccionGestionCorreoInyeccionTests
         documentoDe.Should().NotContainKey(Luis.Id);
     }
 
+    [Theory]
+    [InlineData("ES12345678Z")]
+    [InlineData("ES 12.345.678-Z")]
+    [InlineData("12 345 678 Z")]
+    [InlineData("12-345-678-Z")]
+    [InlineData("12345678 - Z")]
+    [InlineData("12345678\u2013Z")]
+    [InlineData("DNI12345678Z")]
+    [InlineData("DNI ES12345678")]
+    [InlineData("DNI 12345678 - J. García")]
+    public async Task Cada_grafia_del_DNI_casa_con_su_Trabajador_candidato_y_con_ninguno_mas(string forma)
+    {
+        var otraPersona = new TrabajadorCandidatoGestionDto(Guid.NewGuid(), "Marta Ruiz Coll", "12345679S");
+        var manejador = new ManejadorQueCaptura(RespuestaModelo(new { esActualizacionDocumento = false, resumen = "x", confianza = 0, items = Array.Empty<object>() }));
+
+        await Servicio(manejador).DetectarAsync($"Adjunto la entrega de EPI de {forma}.", [otraPersona, Luis, Ana], [Epi]);
+
+        var (_, usuario) = LeerPeticion(manejador.CuerpoRecibido!);
+        var candidatos = JsonDocument.Parse(usuario.Split('\n').First(l => l.TrimStart().StartsWith("[{", StringComparison.Ordinal))).RootElement;
+        var unico = candidatos.EnumerateArray().Should().ContainSingle().Subject;
+        unico.GetProperty("id").GetGuid().Should().Be(Ana.Id);
+        unico.GetProperty("documento").GetString().Should().Be("[DOC_1]");
+        usuario.Should().Contain("[DOC_1]").And.NotContain("[DOC_OCULTO]");
+    }
+
     [Fact]
     public async Task Solo_se_envian_y_aceptan_los_candidatos_mencionados_por_nombre_o_documento()
     {
