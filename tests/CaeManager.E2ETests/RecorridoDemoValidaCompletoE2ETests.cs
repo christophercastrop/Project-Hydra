@@ -290,11 +290,11 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task<string> CrearCentroPropioAsync(IPage cliente)
     {
         await AbrirAsync(cliente, "centros");
-        await BotonExacto(cliente, "Crear centro").ClickAsync();
+        await BotonExacto(cliente, "Crear Centro").ClickAsync();
         var alta = cliente.GetByRole(AriaRole.Dialog);
-        await alta.GetByLabel("Nombre", new() { Exact = true }).FillAsync(Demo.Centro);
+        await alta.GetByLabel("Nombre del Centro", new() { Exact = true }).FillAsync(Demo.Centro);
         await alta.GetByLabel("Dirección (opcional)", new() { Exact = true }).FillAsync("Calle del Ensayo, 7");
-        await BotonDelDialogo(cliente, "Crear centro").ClickAsync();
+        await BotonDelDialogo(cliente, "Crear Centro").ClickAsync();
         await EsperarAvisoAsync(cliente, $"Centro «{Demo.Centro}» creado.");
         var fila = cliente.Locator("tr[data-centro]");
         await Expect(fila).ToContainTextAsync(Demo.Centro, new() { Timeout = EsperaMs });
