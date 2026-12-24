@@ -560,7 +560,7 @@ public class PilotoOutboundAdministrativaTests(ITestOutputHelper salida)
             await reArranque.Should().NotThrowAsync("MEDIDO: en un re-arranque, no poder medir no tumba el arranque");
             avisos.Avisos.Should().ContainSingle("MEDIDO: queda una advertencia, y solo una, con el tipo del fallo y sin su mensaje")
                 .Which.Should().StartWith("Piloto Outbound, no se ha podido medir el lote ya sembrado")
-                .And.Contain(nameof(InvalidOperationException))
+                .And.Contain("CuentaDelPilotoNoApta")
                 .And.NotContain("no tiene exactamente el rol");
 
             var recienEscrito = () => MedirAsync(escribio: true, NullLogger.Instance);
