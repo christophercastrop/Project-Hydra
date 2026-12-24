@@ -98,7 +98,8 @@
     height: 200px;
     border: var(--border-default);
     border-radius: var(--radius-sm);
-    background-color: var(--color-bg);
+    /* Papel en los dos temas: la tinta de firmaEnCampo.js es oscura y fija. */
+    background-color: var(--color-papel-fondo);
     cursor: crosshair;
     /* Sin esto, un dedo sobre el lienzo hace scroll de la página en vez de dibujar. */
     touch-action: none;
@@ -113,7 +114,9 @@
     max-height: 120px;
     border: var(--border-default);
     border-radius: var(--radius-sm);
-    background-color: var(--color-bg);
+    /* Papel en los dos temas: una firma o un sello de tinta oscura sobre
+       transparencia no se verían sobre una superficie oscura. */
+    background-color: var(--color-papel-fondo);
 }
 
 /*

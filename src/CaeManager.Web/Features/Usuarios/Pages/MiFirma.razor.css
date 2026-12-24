@@ -74,14 +74,15 @@
 .mi-firma-lienzo .firma-en-campo-lienzo {
     border: 1px dashed var(--color-border-strong);
     border-radius: var(--radius-md);
-    background-color: var(--color-surface);
+    background-color: var(--color-papel-fondo);
 }
 
 .mi-firma-lienzo .firma-en-campo-lienzo:hover {
     border-color: var(--color-border-control);
 }
 
-/* La pista no puede interceptar el puntero: el trazo empieza justo debajo. */
+/* La pista no puede interceptar el puntero: el trazo empieza justo debajo.
+   Se pinta sobre el papel del lienzo, así que su letra es la de papel. */
 .mi-firma-lienzo-pista {
     position: absolute;
     inset: 0;
@@ -90,7 +91,7 @@
     justify-content: center;
     padding: 0 var(--space-6);
     font: var(--font-body-md);
-    color: var(--color-text-muted);
+    color: var(--color-papel-caja-texto);
     text-align: center;
     text-wrap: pretty;
     pointer-events: none;
@@ -107,7 +108,7 @@
     height: 120px;
     border: var(--border-default);
     border-radius: var(--radius-md);
-    background-color: var(--color-surface-subtle);
+    background-color: var(--color-papel-fondo);
     display: flex;
     align-items: center;
     justify-content: center;
