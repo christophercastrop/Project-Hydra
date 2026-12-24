@@ -138,7 +138,7 @@ public partial class InicioGen2Tests
     }
 
     [Fact]
-    public void Una_cancelacion_ajena_a_salir_de_la_pantalla_no_se_registra_como_fallo()
+    public void Una_cancelacion_ajena_a_salir_de_la_pantalla_se_registra_como_aviso_y_no_como_fallo()
     {
         var mediador = PrepararInicioInbound();
         var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
@@ -148,8 +148,9 @@ public partial class InicioGen2Tests
         var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
 
         bloque.FindAll("ol > li").Should().HaveCount(4);
+        bloque.FindAll("[data-cifra]").Should().BeEmpty();
         mediador.ConsultasInicioInbound.Should().Be(1);
-        registro.Entradas.Should().BeEmpty();
+        registro.Entradas.Should().ContainSingle("las cifras faltan en una pantalla que se sigue viendo").Which.Nivel.Should().Be(LogLevel.Warning);
         Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>()
             .Which.CapturadasSinMensaje.Should().BeEmpty();
     }
@@ -158,6 +159,8 @@ public partial class InicioGen2Tests
     public async Task Las_tareas_salen_sin_esperar_a_las_cifras_y_salir_cancela_la_consulta()
     {
         var mediador = PrepararInicioInbound();
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
         var pendiente = new TaskCompletionSource<InicioInboundDto?>();
         mediador.InicioInboundPendiente = pendiente.Task;
 
@@ -169,7 +172,8 @@ public partial class InicioGen2Tests
         token.IsCancellationRequested.Should().BeFalse();
         await DisposeComponentsAsync();
         token.IsCancellationRequested.Should().BeTrue("salir del Inicio corta la lectura entre Tenants");
-        pendiente.SetResult(CifrasInbound(1, 1));
+        pendiente.SetCanceled(token);
+        registro.Entradas.Should().BeEmpty("salir de la pantalla no es un fallo");
     }
 
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>
