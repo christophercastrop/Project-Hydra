@@ -118,7 +118,8 @@ public static class PresentacionTenantTec
             return null;
 
         var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
-        return r.Vigencias > 1 ? $"{rotulo} · {textos["ReqVigencias", r.Vigencias]}" : rotulo;
+        // El número de vigencias acompaña a una fecha, como en la ficha: sin fecha no se pone.
+        return r.Vigencias > 1 && r.Hasta is not null ? $"{rotulo} · {textos["ReqVigencias", r.Vigencias]}" : rotulo;
     }
 
     /// <summary>La vigencia en una línea, bajo el estado de la ficha: «Por vencer · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>

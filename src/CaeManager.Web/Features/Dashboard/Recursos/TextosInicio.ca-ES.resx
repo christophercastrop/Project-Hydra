@@ -129,4 +129,7 @@
   <data name="KpiVigentesNoAlDia" xml:space="preserve">
     <value>{0} de {1} no al dia (vençuts o sense confirmar)</value>
   </data>
+  <data name="PendientesSinComprobar" xml:space="preserve">
+    <value>No s’han pogut comprovar tots els teus pendents.</value>
+  </data>
 </root>

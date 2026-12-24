@@ -398,8 +398,9 @@ public partial class AccesoFisicoRecorridoE2ETests
     private static async Task<ILocator> ConsultarDocumentoDeEmpresaAsync(IPage moncayo, string tipo, string estado)
     {
         await Ayudas.VerTodosLosRequerimientosAsync(moncayo);
-        var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = EmpresaContratista })
-            .Filter(new() { HasText = CentroTeruel })
+        // «De quién es» precede a «Cliente y Centro»: el nombre de la fila lleva la Empresa antes que el Centro.
+        var filaDeEmpresaEnTeruel = new Regex($"{Regex.Escape(EmpresaContratista)}.*{Regex.Escape(CentroTeruel)}");
+        var fila = moncayo.GetByRole(AriaRole.Row, new() { NameRegex = filaDeEmpresaEnTeruel })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = tipo, Exact = true }) });
         await Expect(fila.Locator("td[data-celda=estado] [data-pieza]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
         return fila;

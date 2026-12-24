@@ -169,7 +169,8 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
             sinVigencia,
             sinVigencia with
             {
-                Id = Guid.NewGuid(), Nombre = "Con sustituto en espera",
+                Id = Guid.NewGuid(),
+                Nombre = "Con sustituto en espera",
                 Sustituta = new SustitutaTec(EstadoRequerimientoTec.PendienteDeValidar),
             },
             Fila("A la espera sin vigencia", EstadoRequerimientoTec.PendienteDeValidar));

@@ -351,7 +351,9 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Action<ComponentParameterCollectionBuilder<Requerimientos>>? parametros = null)
     {
         var cut = Render<Requerimientos>(parametros);
-        cut.FindAll("[role=tab]").ElementAtOrDefault(1)?.Click();
+        // La carga es asíncrona: las pestañas no están en el primer pintado.
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
+        cut.FindAll("[role=tab]")[1].Click();
         return cut;
     }
 
