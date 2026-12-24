@@ -184,7 +184,7 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         revision.TieneTitularCotejado.Should().BeFalse();
     }
 
-    /// <summary>Alerta de empleador contra la base de datos: la Empresa del Trabajador sale de su ficha, por razón social o por CIF.</summary>
+    /// <summary>Alerta de empleador contra la base de datos: la Empresa del Trabajador sale de su ficha.</summary>
     [Theory]
     [InlineData(null, false, false)]
     [InlineData("Otra Empresa Distinta S.L.", false, true)]
