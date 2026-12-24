@@ -148,8 +148,8 @@ public class VisitasDocumentacionGestionadaTests : BunitContext
         cut.FindAll(".drawer-panel button").Where(b => b.TextContent.Trim() == BotonMarcar).ToList();
 
     /// <summary>
-    /// El caso que decide la regla: con todos los documentos vigentes la fila sigue diciendo
-    /// «Por gestionar» (antes pintaba «Completa» en verde), en ámbar: no falta ningún papel.
+    /// El caso que decide la regla: con todos los documentos vigentes la fila sigue en rojo
+    /// «Por gestionar». Antes pintaba «Completa» en verde.
     /// </summary>
     [Fact]
     public void Con_los_documentos_vigentes_y_sin_marca_la_fila_dice_Por_gestionar()
@@ -157,19 +157,17 @@ public class VisitasDocumentacionGestionadaTests : BunitContext
         var cut = Renderizar(new MediatorPanel { DocumentosVigentes = true, GestionadaEn = null });
 
         var fila = Fila(cut);
-        fila.QuerySelectorAll(".visitas-preparacion .badge-advertencia").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
-        fila.QuerySelectorAll(".visitas-preparacion .badge-peligro").Should().BeEmpty("el rojo es para cuando faltan papeles");
+        fila.QuerySelectorAll(".visitas-preparacion .badge-peligro").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
         fila.TextContent.Should().NotContain("Gestionada").And.NotContain("Completa");
         fila.QuerySelector("span[title^='Documentos vigentes']").Should().NotBeNull("el title dice que ya se puede enviar");
     }
 
     [Fact]
-    public void Sin_marca_y_con_documentos_que_faltan_la_fila_va_en_rojo_y_el_title_lo_dice()
+    public void Sin_marca_y_con_documentos_que_faltan_el_title_lo_dice()
     {
         var cut = Renderizar(new MediatorPanel { DocumentosVigentes = false });
 
         Fila(cut).QuerySelector("span[title='Faltan documentos vigentes']").Should().NotBeNull();
-        Fila(cut).QuerySelectorAll(".visitas-preparacion .badge-peligro").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
     }
 
     /// <summary>Marcada, la fila es verde aunque después falte un documento: es un estado guardado.</summary>
@@ -252,7 +250,7 @@ public class VisitasDocumentacionGestionadaTests : BunitContext
         mediator.MarcasQuitadas.Single().Should().Be(new QuitarMarcaDocumentacionGestionadaCommand(mediator.VisitaId, versionVista));
         cut.WaitForAssertion(() =>
         {
-            Fila(cut).QuerySelectorAll(".visitas-preparacion .badge-advertencia").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
+            Fila(cut).QuerySelectorAll(".visitas-preparacion .badge-peligro").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
             BotonesQuitarMarca(cut).Should().BeEmpty();
             BotonesMarcar(cut).Should().ContainSingle();
         });
@@ -273,7 +271,7 @@ public class VisitasDocumentacionGestionadaTests : BunitContext
         cut.WaitForAssertion(() => mediator.Marcas.Should().ContainSingle());
         cut.WaitForAssertion(() =>
         {
-            Fila(cut).QuerySelectorAll(".visitas-preparacion .badge-advertencia").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
+            Fila(cut).QuerySelectorAll(".visitas-preparacion .badge-peligro").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Por gestionar");
             Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.Contains("Otra persona modificó"));
         });
     }

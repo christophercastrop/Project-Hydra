@@ -258,9 +258,8 @@
                         }
                         else
                         {
-                            @* «Por gestionar» aunque los documentos estén vigentes: el title dice si ya se puede enviar o falta papel.
-                               Rojo solo si faltan papeles; con la documentación completa es trabajo pendiente (ámbar). *@
-                            <EstadoFila Tono="@(context.DocumentacionCompleta ? TonoBadge.Advertencia : TonoBadge.Peligro)" Texto="@Textos["BadgeDocumentacionPorGestionar"]"
+                            @* «Por gestionar» aunque los documentos estén vigentes: el title dice si ya se puede enviar o falta papel. *@
+                            <EstadoFila Tono="TonoBadge.Peligro" Texto="@Textos["BadgeDocumentacionPorGestionar"]"
                                         Titulo="@(context.DocumentacionCompleta ? Textos["TituloPorGestionarDocumentosVigentes"] : Textos["TituloPorGestionarFaltanDocumentos"])" />
                         }
                     </td>
