@@ -314,15 +314,13 @@ public class BuscarTrabajadoresConAccesoTests
     public async Task Dice_lo_mismo_que_Aptos_hoy_a_quien_valida_y_a_quien_solo_consulta(
         Caso caso, EstadoAptitudInbound? aQuienValida, EstadoAptitudInbound? aQuienConsulta)
     {
-        // El requisito dura doce meses y tolera quince días: el 17/11/2026, lo emitido el 10/11/2025 lleva siete vencido.
-        Dar(_pilar, "Pilar Sanjuán Aznar", conclusion: caso == Caso.NoApto ? ConclusionAptitud.NoApto : ConclusionAptitud.Apto,
-            emision: caso switch
-            {
-                Caso.EnTolerancia => new DateOnly(2025, 11, 10),
-                Caso.FueraDeTolerancia => new DateOnly(2025, 10, 1),
-                _ => null
-            });
+        Dar(_pilar, "Pilar Sanjuán Aznar", conclusion: caso == Caso.NoApto ? ConclusionAptitud.NoApto : ConclusionAptitud.Apto);
         Dar(Guid.NewGuid(), "Otra Persona");
+        // El 17/11/2026, lo emitido el 10/11/2025 lleva siete días vencido, y lo del 01/10/2025, más de quince.
+        if (caso == Caso.EnTolerancia)
+            ExigirEntregaDeEpi(new DateOnly(2025, 11, 10));
+        else if (caso == Caso.FueraDeTolerancia)
+            ExigirEntregaDeEpi(new DateOnly(2025, 10, 1));
         _contratos.Evidencias = _evidencias;
         if (caso is Caso.Reemision or Caso.FichaBorradaConCredencial)
             _contratos.Credenciales = [CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(_tenantContratista, _pilar,
@@ -389,7 +387,7 @@ public class BuscarTrabajadoresConAccesoTests
         {
             var plantilla = PlantillaRequisitos.ParaCentro(centro);
             plantilla.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(OrigenRequisito.PropioTenant,
-                ModoVigenciaRequisito.Fija, 12, 15, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+                ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
                 AmbitoDocumentoRequisito.GeneralTec));
             _plantillas.Plantillas.Add(plantilla);
         }
@@ -397,14 +395,31 @@ public class BuscarTrabajadoresConAccesoTests
         return contrato;
     }
 
+    // La aptitud médica no admite tolerancia (R-6): este requisito dura doce meses y tolera quince días.
+    private void ExigirEntregaDeEpi(DateOnly emision)
+    {
+        var tipo = new TipoDocumento("Entrega de EPI", 12, aplicaVencimientoAutomatico: true, orden: 2,
+            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.InformacionYEpi);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        _plantillas.Plantillas.Single(p => p.CentroId == _centro).AnadirRequisito(tipo, requisitoBase: null,
+            new AtributosRequisito(OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, 15, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        _evidencias.Add(EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
+            new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"), emision, null, soloConclusionAptitud: false,
+            null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('b', 64)),
+            Guid.NewGuid(), Ahora.UtcDateTime));
+    }
+
     private void Dar(Guid trabajador, string nombre, ConclusionAptitud conclusion = ConclusionAptitud.Apto, ContratoAcceso? contrato = null,
-        string documento = "12345678Z", DateTimeOffset? validada = null, DateOnly? emision = null, Guid? tenantContratista = null)
+        string documento = "12345678Z", DateTimeOffset? validada = null, Guid? tenantContratista = null)
     {
         var tec = tenantContratista ?? _tenantContratista;
         contrato ??= _contrato;
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato.Id, tec, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id,
-            new EvidenciaInbound.Sujeto(trabajador, nombre, documento), emision ?? new DateOnly(2026, 9, 1), null, soloConclusionAptitud: true,
+            new EvidenciaInbound.Sujeto(trabajador, nombre, documento), new DateOnly(2026, 9, 1), null, soloConclusionAptitud: true,
             conclusion, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             Guid.NewGuid(), (validada ?? Ahora).UtcDateTime));
         if (_contratos.AsignacionesIndividuales.All(a => a.ContratoAccesoId != contrato.Id || a.TrabajadorId != trabajador))
