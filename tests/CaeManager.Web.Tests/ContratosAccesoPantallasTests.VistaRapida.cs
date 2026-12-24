@@ -376,6 +376,31 @@ public partial class ContratosAccesoPantallasTests
             new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, ContratoId, "Contrato de acceso", "informacion"));
     }
 
+    /// <summary>Un solo contrato nuevo lleva a su siguiente paso. Con varios no hay uno que enseñar, y sin confirmación del alta tampoco.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task Al_dar_de_alta_un_solo_contrato_se_abre_su_Vista_rapida(bool dosCentros, bool incierta, bool abre)
+    {
+        var mediador = new MediadorDePrueba { CentrosAlta = dosCentros ? DosCentros() : [DosCentros()[0]], ConfirmacionAltaIncierta = incierta };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        if (dosCentros)
+            await MarcarSurAsync(cut);
+
+        await DarDeAltaAsync(cut, dosCentros ? "Dar de alta 2 contratos" : "Dar de alta contrato");
+
+        cut.WaitForAssertion(() =>
+        {
+            if (incierta)
+                cut.Find("[role=dialog]").TextContent.Should().Contain("No se ha podido confirmar el alta");
+            else
+                cut.FindAll("[role=dialog]").Should().BeEmpty();
+            Workspace.Pila.Select(m => (m.Tipo, m.EntidadId)).Should().Equal(
+                abre ? [(EntidadWorkspace.ContratoAcceso, ContratoId)] : Array.Empty<(EntidadWorkspace, Guid)>());
+        }, TimeSpan.FromSeconds(5));
+    }
     [Fact]
     public async Task Si_al_vincular_el_contrato_ya_no_admite_vinculo_la_confirmacion_se_cierra()
     {
