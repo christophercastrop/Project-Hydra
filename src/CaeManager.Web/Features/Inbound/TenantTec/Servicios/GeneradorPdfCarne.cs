@@ -15,22 +15,11 @@ public sealed record TextosTarjetaCarne(
     string Nombre, string AccesoHasta, string CentrosYFin, Func<int, string> VariosCentros,
     string EmpresaContratista, string LlevaDocumento, string Pie, string Recortar);
 
-/// <summary>Los datos que la tarjeta nunca corta.</summary>
-public enum DatoDelCarne
-{
-    Nombre,
-    Puesto,
-    Empresa,
-}
-
 /// <summary>
-/// Un dato que no se corta no cabe entero en la tarjeta con la letra mínima: el PDF no se genera y la pantalla dice cuál es.
-/// Sin dato, lo que no cabe es un texto fijo.
+/// El nombre de la persona no cabe entero en la tarjeta con una letra que se pueda leer. Es el único dato que no se corta: el PDF
+/// no se genera y la pantalla lo dice.
 /// </summary>
-public sealed class TextoNoCabeEnElCarneException(DatoDelCarne? dato) : InvalidOperationException
-{
-    public DatoDelCarne? Dato { get; } = dato;
-}
+public sealed class NombreNoCabeEnElCarneException : InvalidOperationException;
 
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8).

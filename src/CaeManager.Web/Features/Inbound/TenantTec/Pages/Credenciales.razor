@@ -299,13 +299,7 @@
         catch (Exception excepcion)
         {
             Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
-            _errorDescarga = (excepcion as TextoNoCabeEnElCarneException)?.Dato switch
-            {
-                DatoDelCarne.Nombre => Textos["CrErrorNoCabeNombre"],
-                DatoDelCarne.Puesto => Textos["CrErrorNoCabePuesto"],
-                DatoDelCarne.Empresa => Textos["CrErrorNoCabeEmpresa"],
-                _ => Textos["CrErrorDescarga"],
-            };
+            _errorDescarga = Textos[excepcion is NombreNoCabeEnElCarneException ? "CrErrorNoCabeNombre" : "CrErrorDescarga"];
         }
         finally
         {

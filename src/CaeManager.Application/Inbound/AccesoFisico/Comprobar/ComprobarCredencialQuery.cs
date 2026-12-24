@@ -72,7 +72,8 @@ public record RequisitoPendienteDto(
 /// <see cref="NoValida"/> (ningún campo distingue un caso de otro), salvo la de <see cref="SoloSalidaDe"/>.
 /// </summary>
 /// <param name="DocumentoIdentidad">En la proyección de portería, el DNI parcial (<see cref="DniParcialAptosHoy"/>).</param>
-/// <param name="FechaMaxima">Último día del pase autorizado en el Centro, limitado por contrato y QR.</param>
+/// <param name="FechaMaxima">Último día del pase autorizado en el Centro, limitado por contrato y QR. Nulo en tolerancia: ninguno de
+/// los dos dice hasta cuándo puede entrar.</param>
 /// <param name="TrabajadorId">Solo en la proyección completa.</param>
 /// <param name="ContratoAccesoId">Solo en la proyección completa: el contrato de donde sale el estado.</param>
 /// <param name="SoloSalida">Solo se puede registrar la salida del Trabajador con entrada abierta en este Centro de baja
@@ -98,7 +99,7 @@ public record ComprobacionCredencialDto(
 {
     /// <summary>
     /// Último día posible según el QR y el contrato que ampara la entrada actual. No anticipa aptitud futura
-    /// ni expone vencimientos médicos. Se vuelve a comprobar cada entrada.
+    /// ni expone vencimientos médicos. Nulo en tolerancia. Se vuelve a comprobar cada entrada.
     /// </summary>
     public DateOnly? LimiteContractualDelPase { get; init; }
 

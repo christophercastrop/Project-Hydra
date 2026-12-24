@@ -2,6 +2,8 @@ using CaeManager.Web.Tests.Email;
 using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Features.Inbound.TenantTec;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -567,28 +569,108 @@ public sealed class CarnesTenantTecTests : BunitContext
         }
     }
 
+    private static string Texto(string semilla, int longitud) => string.Concat(Enumerable.Repeat(semilla, longitud))[..(longitud - 1)] + "z";
+
+    private static readonly string NombreMaximo =
+        $"{Texto("María de los Ángeles Magdalena ", Trabajador.LongitudMaximaNombre)} {Texto("Etxeberria Goikoetxea Fernández de Córdoba ", Trabajador.LongitudMaximaApellidos)}";
+
+    private static readonly string NombreMaximoAncho =
+        $"{new string('W', Trabajador.LongitudMaximaNombre)} {new string('M', Trabajador.LongitudMaximaApellidos)}";
+
+    private static readonly string EmpresaMaxima = Texto("Montajes e Instalaciones Frigoríficas del Moncayo ", Empresa.LongitudMaximaRazonSocial);
+    private static readonly string PuestoMaximo = Texto("Técnica de mantenimiento eléctrico ", Trabajador.LongitudMaximaPuesto);
+
+    /// <summary>Cada caso, con la letra mínima en milímetros con la que sale el nombre de la persona.</summary>
+    public static TheoryData<string, double> MaximosDelDominio => new()
+    {
+        { "Empresa contratista", 2.5 },
+        { "Empresa contratista en mayúsculas anchas", 2.5 },
+        { "puesto", 2.5 },
+        { "puesto en mayúsculas anchas", 2.5 },
+        { "persona", 1.6 },
+        { "persona en mayúsculas", 1.6 },
+        { "persona en mayúsculas anchas", 1.4 },
+        { "todos", 1.6 },
+        { "todos en mayúsculas anchas", 1.4 },
+    };
+
     [Theory]
-    [InlineData("es-ES", DatoDelCarne.Nombre, "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.")]
-    [InlineData("es-ES", DatoDelCarne.Puesto, "No se ha generado el carné porque el puesto de la persona no cabe en la tarjeta.")]
-    [InlineData("es-ES", DatoDelCarne.Empresa, "No se ha generado el carné porque el nombre de tu empresa no cabe en la tarjeta.")]
-    [InlineData("ca-ES", DatoDelCarne.Nombre, "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.")]
-    [InlineData("ca-ES", DatoDelCarne.Puesto, "No s'ha generat el carnet perquè el lloc de treball de la persona no cap a la targeta.")]
-    [InlineData("ca-ES", DatoDelCarne.Empresa, "No s'ha generat el carnet perquè el nom de la teva empresa no cap a la targeta.")]
-    public void Si_el_carne_no_cabe_la_pantalla_dice_que_dato_es_y_no_descarga_nada(string cultura, DatoDelCarne dato, string aviso)
+    [MemberData(nameof(MaximosDelDominio))]
+    public void Con_los_maximos_del_dominio_siempre_hay_carne_con_la_persona_y_la_fecha_enteras(string caso, double letraDelNombre)
+    {
+        var anchas = caso.EndsWith("anchas", StringComparison.Ordinal);
+        var carne = CarneFirmado(1);
+        if (caso.StartsWith("Empresa", StringComparison.Ordinal) || caso.StartsWith("todos", StringComparison.Ordinal))
+            carne = carne with { EmpresaNombre = anchas ? new string('W', Empresa.LongitudMaximaRazonSocial) : EmpresaMaxima };
+        if (caso.StartsWith("puesto", StringComparison.Ordinal) || caso.StartsWith("todos", StringComparison.Ordinal))
+            carne = carne with { Puesto = anchas ? new string('W', Trabajador.LongitudMaximaPuesto) : PuestoMaximo };
+        if (caso.StartsWith("persona", StringComparison.Ordinal) || caso.StartsWith("todos", StringComparison.Ordinal))
+            carne = carne with { TrabajadorNombre = anchas ? NombreMaximoAncho : caso.EndsWith("mayúsculas", StringComparison.Ordinal) ? NombreMaximo.ToUpperInvariant() : NombreMaximo };
+        if (caso.StartsWith("todos", StringComparison.Ordinal))
+        {
+            var largo = anchas ? new string('W', 200) : Texto("Plataforma logística del Ebro ", 200);
+            carne = carne with { ClienteNombre = largo, Centros = [carne.Centros[0] with { Nombre = largo }] };
+        }
+
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf with { Titulo = $"Carné de acceso · {carne.ClienteNombre}" });
+
+        CaeManager.E2ETests.LectorQrDeCarnePdf.LeerToken(pdf).Should().Be(carne.Tokens[0]);
+        using var documento = PdfPigDocument.Open(pdf, new UglyToad.PdfPig.ParsingOptions { ClipPaths = false });
+        var pagina = documento.GetPages().Should().ContainSingle().Subject;
+        ComprobarQueTodoQuedaDentro(pagina);
+        var caras = Caras(pagina);
+        var (delante, detras) = (LetrasDe(pagina, caras[0]), LetrasDe(pagina, caras[1]));
+
+        TextoDe(delante).Should().Contain(SinEspacios(carne.TrabajadorNombre), "el nombre de la persona nunca se corta")
+            .And.Contain("Accesohasta24/11/2026");
+        TextoDe(detras).Should().Contain("24/11/2026");
+        TextoDe(delante).Contains('…').Should().Be(!caso.StartsWith("persona", StringComparison.Ordinal) && !caso.StartsWith("Empresa", StringComparison.Ordinal));
+        TextoDe(detras).Contains('…').Should().Be(caso.StartsWith("Empresa", StringComparison.Ordinal) || caso.StartsWith("todos", StringComparison.Ordinal));
+        if (caso.StartsWith("persona", StringComparison.Ordinal))
+        {
+            TextoDe(delante).Should().NotContain(SinEspacios(carne.EmpresaNombre), "le deja el sitio al nombre");
+            TextoDe(detras).Should().Contain(SinEspacios(carne.EmpresaNombre));
+        }
+
+        var hoja = TextoDeLaHoja(pagina);
+        foreach (var dato in new[] { carne.TrabajadorNombre, carne.EmpresaNombre, carne.Puesto!, carne.ClienteNombre, carne.Centros[0].Nombre })
+            hoja.Should().Contain(SinEspacios(dato), "la hoja lleva cada dato completo");
+        hoja.Should().NotContain("…");
+        delante.Min(l => l.FontSize).Should().BeGreaterThan((letraDelNombre * PuntosPorMm) - 0.05);
+        detras.Min(l => l.FontSize).Should().BeGreaterThan((2.5 * PuntosPorMm) - 0.05);
+        ComprobarQueNadaSolapa(delante, caras[0]);
+        ComprobarQueNadaSolapa(detras, caras[1]);
+    }
+
+    [Theory]
+    [InlineData("puesto")]
+    [InlineData("Empresa contratista")]
+    public void Un_puesto_o_una_Empresa_contratista_de_la_longitud_maxima_se_descargan_sin_aviso(string caso)
+    {
+        var carne = CarneFirmado(1);
+        carne = caso == "puesto" ? carne with { Puesto = PuestoMaximo } : carne with { EmpresaNombre = EmpresaMaxima };
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.SetupVoid("descargarPdf", _ => true).SetVoidResult();
+
+        var cut = Render<Credenciales>();
+        cut.WaitForElement("tbody tr button").Click();
+
+        cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.")]
+    [InlineData("ca-ES", "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.")]
+    public void Si_el_nombre_de_la_persona_solo_cabe_con_letra_ilegible_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
                 System.Globalization.CultureInfo.GetCultureInfo(cultura);
-            var largo = new string('W', 250);
-            var carne = CarneFirmado(1);
-            carne = dato switch
-            {
-                DatoDelCarne.Nombre => carne with { TrabajadorNombre = largo },
-                DatoDelCarne.Puesto => carne with { Puesto = largo },
-                _ => carne with { EmpresaNombre = largo },
-            };
+            var carne = CarneFirmado(1) with { TrabajadorNombre = NombreIlegible };
             Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
             var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
 
@@ -664,13 +746,15 @@ public sealed class CarnesTenantTecTests : BunitContext
         carasCorta[1].Should().NotContain("Empresacontratista", "si cabe delante, detrás no se repite");
     }
 
-    [Fact]
-    public void Un_nombre_que_no_cabe_ni_con_la_letra_minima_no_genera_el_PDF()
-    {
-        var carne = CarneDeNombresLargos() with { TrabajadorNombre = new string('W', 250) };
+    // No es un nombre real: 250 letras minúsculas de las más anchas, que solo cabrían con menos de 1,6 mm.
+    private static readonly string NombreIlegible = $"{new string('m', Trabajador.LongitudMaximaNombre)} {new string('m', Trabajador.LongitudMaximaApellidos)}";
 
-        FluentActions.Invoking(() => GeneradorPdfCarne.Generar(carne, TextosPdf)).Should().Throw<TextoNoCabeEnElCarneException>()
-            .Which.Dato.Should().Be(DatoDelCarne.Nombre);
+    [Fact]
+    public void Un_nombre_que_solo_cabe_con_letra_ilegible_no_genera_el_PDF()
+    {
+        var carne = CarneDeNombresLargos() with { TrabajadorNombre = NombreIlegible };
+
+        FluentActions.Invoking(() => GeneradorPdfCarne.Generar(carne, TextosPdf)).Should().Throw<NombreNoCabeEnElCarneException>();
     }
 
     private const double PuntosPorMm = 72 / 25.4;
@@ -824,12 +908,17 @@ public sealed class CarnesTenantTecTests : BunitContext
         foreach (var (letras, cara) in new[] { (delante, caras[0]), (detras, caras[1]) })
         {
             letras.Min(l => l.FontSize).Should().BeGreaterThan((2.5 * PuntosPorMm) - 0.05, "el diseño fija 2,5 mm como letra mínima");
-            letras.Should().OnlyContain(l => l.BoundingBox.Left >= cara.Left && l.BoundingBox.Right <= cara.Right
-                && l.BoundingBox.Bottom >= cara.Bottom && l.BoundingBox.Top <= cara.Top);
-            var horizontales = letras.Where(l => l.TextOrientation == UglyToad.PdfPig.Content.TextOrientation.Horizontal).ToArray();
-            foreach (var a in horizontales)
-                horizontales.Where(b => b.StartBaseLine.Y < a.StartBaseLine.Y - 1).Should().NotContain(b => Solapan(a.BoundingBox, b.BoundingBox));
+            ComprobarQueNadaSolapa(letras, cara);
         }
+    }
+
+    private static void ComprobarQueNadaSolapa(UglyToad.PdfPig.Content.Letter[] letras, PdfRectangle cara)
+    {
+        letras.Should().OnlyContain(l => l.BoundingBox.Left >= cara.Left && l.BoundingBox.Right <= cara.Right
+            && l.BoundingBox.Bottom >= cara.Bottom && l.BoundingBox.Top <= cara.Top);
+        var horizontales = letras.Where(l => l.TextOrientation == UglyToad.PdfPig.Content.TextOrientation.Horizontal).ToArray();
+        foreach (var a in horizontales)
+            horizontales.Where(b => b.StartBaseLine.Y < a.StartBaseLine.Y - 1).Should().NotContain(b => Solapan(a.BoundingBox, b.BoundingBox));
     }
 
     // El borde de cada cara es el único trazado del PDF con el alto de la tarjeta; de izquierda a derecha, delante y detrás.

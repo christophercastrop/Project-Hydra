@@ -9,9 +9,10 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>
 /// Las dos caras de la tarjeta del carné, modelo «Todo delante»: cara, datos y QR en la misma cara, y los Centros detrás. Tarjeta
 /// CR80 vertical a tamaño real, con todas las medidas en milímetros. No imprime ningún estado: el papel no puede saber si la
-/// credencial sigue vigente, y lo dice el pie. Un nombre largo baja de letra hasta el mínimo del diseño y ocupa más líneas. Si ni
-/// así cabe, solo el del Cliente empresarial y el del Centro se cortan con puntos suspensivos: la hoja los lleva completos junto
-/// a la tarjeta. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector del
+/// credencial sigue vigente, y lo dice el pie. Un texto largo baja de letra hasta el mínimo del diseño y ocupa más líneas. Si ni
+/// así cabe, se corta con puntos suspensivos y la hoja lo lleva completo junto a la tarjeta. El nombre de la persona y la fecha
+/// nunca se cortan: un nombre muy largo se lleva el sitio de la Empresa contratista, que pasa detrás, y el del puesto, y baja
+/// más de letra. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector del
 /// PDF pueda reconstruir el código.
 /// </summary>
 public sealed class TarjetaCarne(
@@ -24,6 +25,11 @@ public sealed class TarjetaCarne(
     private const double AltoMm = 85.6;
     private const double PuntosPorMm = 72 / 25.4;
     private const double TextoMinimoMm = 2.5;
+    // Solo para el nombre de la persona que no cabe de otra forma: letras de unos 0,9 mm de alto, y de 1 mm en mayúsculas.
+    private const double NombreMinimoMm = 1.6;
+    private const double NombreMinimoEnMayusculasMm = 1.4;
+    private const double Interlineado = 1.15;
+    private const double SeparacionNombreMm = 0.6;
     private const double IzquierdaDatosMm = 23.4;
     private const double AnchoDatosMm = AnchoMm - IzquierdaDatosMm - 1.6;
     private const double IzquierdaDetrasMm = 4;
@@ -40,9 +46,9 @@ public sealed class TarjetaCarne(
 
     private readonly XBrush _color = new XSolidBrush(Fuerte);
 
-    // Único sitio que lo decide: si la Empresa no cabe en una línea delante, va detrás, entera.
-    private readonly bool _empresaDetras =
-        graficos.MeasureString(carne.EmpresaNombre, Fuente(TextoMinimoMm, false)).Width > Pt(AnchoDatosMm);
+    private DatosDelante? _datos;
+
+    private DatosDelante Datos => _datos ??= MedirDelante();
 
     public void DibujarDelante(double x, double y, string token)
     {
@@ -50,18 +56,12 @@ public sealed class TarjetaCarne(
         Emisor(3, 2.6, 2.5, _color, conBorde: true);
         Retrato();
 
-        const double separacion = 0.6;
-        var partes = new List<Parte> { new(carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2, true, Dato: DatoDelCarne.Nombre) };
-        if (!string.IsNullOrWhiteSpace(carne.Puesto))
-            partes.Add(new(carne.Puesto, 2.6, true, Dato: DatoDelCarne.Puesto));
-        if (carne.EmpresaNombre.Length > 0 && !_empresaDetras)
-            partes.Add(new(carne.EmpresaNombre, 2.5, false, Dato: DatoDelCarne.Empresa));
-        var bloques = Encajar(AnchoDatosMm, 24.8 - separacion, [.. partes]);
+        var bloques = Datos.Bloques;
         var yDatos = 15.4;
         for (var i = 0; i < bloques.Count; i++)
         {
             Escribir(bloques[i], i == 0 ? Tinta : bloques[i].Negrita ? _color : Gris, IzquierdaDatosMm, yDatos);
-            yDatos += bloques[i].Alto + (i == 0 ? separacion : 0);
+            yDatos += bloques[i].Alto + (i == 0 ? SeparacionNombreMm : 0);
         }
 
         const double altoFranja = 44.6;
@@ -71,6 +71,42 @@ public sealed class TarjetaCarne(
         CerrarCara(estado);
     }
 
+    private sealed record DatosDelante(IReadOnlyList<Bloque> Bloques, bool EmpresaDetras);
+
+    // Único sitio que decide qué datos de la persona van delante: el nombre, siempre entero, y lo que quepa con él.
+    private DatosDelante MedirDelante()
+    {
+        const double alto = 24.8 - SeparacionNombreMm;
+        var nombre = new Parte(carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2, true);
+        Parte[] puesto = string.IsNullOrWhiteSpace(carne.Puesto) ? [] : [new(carne.Puesto, 2.6, true, Recortable: true)];
+        var empresa = new Parte(carne.EmpresaNombre, TextoMinimoMm, false);
+        var hayEmpresa = carne.EmpresaNombre.Length > 0;
+        if (hayEmpresa && graficos.MeasureString(empresa.Texto, Fuente(empresa.Letra, false)).Width <= Pt(AnchoDatosMm)
+            && Repartir(AnchoDatosMm, alto, 0, [nombre, .. puesto, empresa]) is { Cabe: true } todo && !todo.Bloques.Any(b => b.Recortado))
+            return new(todo.Bloques, false);
+        if (Repartir(AnchoDatosMm, alto, 0, [nombre, .. puesto]) is { Cabe: true } sinEmpresa)
+            return new(sinEmpresa.Bloques, hayEmpresa);
+
+        var minimo = nombre.Texto.Any(char.IsLower) ? NombreMinimoMm : NombreMinimoEnMayusculasMm;
+        IReadOnlyList<Bloque> puestoEnUnaLinea = puesto.Length > 0 ? Encajar(AnchoDatosMm, TextoMinimoMm * Interlineado, puesto) : [];
+        return NombreReducido(nombre, minimo, alto, puestoEnUnaLinea) ?? NombreReducido(nombre, minimo, alto, [])
+            ?? throw new NombreNoCabeEnElCarneException();
+    }
+
+    private DatosDelante? NombreReducido(Parte nombre, double minimo, double alto, IReadOnlyList<Bloque> resto)
+    {
+        const int pasosPorMm = 20;
+        for (var pasos = (int)(TextoMinimoMm * pasosPorMm); pasos >= (int)Math.Round(minimo * pasosPorMm); pasos--)
+        {
+            var letra = pasos / (double)pasosPorMm;
+            var bloque = new Bloque(GeneradorPdfCarne.Ajustar(graficos, nombre.Texto, Fuente(letra, true), Pt(AnchoDatosMm)), letra, true);
+            if (bloque.Alto + resto.Sum(b => b.Alto) <= alto)
+                return new([bloque, .. resto], carne.EmpresaNombre.Length > 0);
+        }
+
+        return null;
+    }
+
     /// <summary>Si los nombres de todos los Centros caben enteros detrás. Con uno solo siempre se imprime la tarjeta.</summary>
     public bool CabenLosCentros =>
         centros.Count == 1 || (MedirDetras().Nombres is { Cabe: true } nombres && !nombres.Bloques.Any(b => b.Recortado));
@@ -78,7 +114,7 @@ public sealed class TarjetaCarne(
     public void DibujarDetras(double x, double y)
     {
         var estado = AbrirCara(x, y);
-        Franja(0, _empresaDetras ? 23 : 28, desde: 0.5);
+        Franja(0, Datos.EmpresaDetras ? 23 : 28, desde: 0.5);
         Emisor(4, 4, 3, XBrushes.White, conBorde: false);
 
         var detras = MedirDetras();
@@ -124,10 +160,10 @@ public sealed class TarjetaCarne(
         var yPie = pieInferior - pie.Alto;
         var yDocumento = yPie - documento.Alto - 1.2;
 
-        IReadOnlyList<Bloque> empresa = _empresaDetras
-            ? Encajar(ancho, 12, new Parte(textos.EmpresaContratista, 2.7, true), new Parte(carne.EmpresaNombre, 2.5, false, Dato: DatoDelCarne.Empresa))
+        IReadOnlyList<Bloque> empresa = Datos.EmpresaDetras
+            ? Encajar(ancho, 12, new Parte(textos.EmpresaContratista, 2.7, true), new Parte(carne.EmpresaNombre, 2.5, false, Recortable: true))
             : [];
-        var yTitulo = ArribaDetrasMm + (_empresaDetras ? empresa.Sum(b => b.Alto) + 1.2 : 0);
+        var yTitulo = ArribaDetrasMm + (Datos.EmpresaDetras ? empresa.Sum(b => b.Alto) + 1.2 : 0);
         var titulo = Encajar(ancho, 3.4, new Parte(textos.CentrosYFin, 2.7, true))[0];
         var yCentros = yTitulo + titulo.Alto + 0.4;
 
@@ -140,7 +176,7 @@ public sealed class TarjetaCarne(
         return new(empresa, titulo, yTitulo, nombres, fechas, yCentros, documento, yDocumento, pie, yPie);
     }
 
-    private double ArribaDetrasMm => _empresaDetras ? 24.6 : 31;
+    private double ArribaDetrasMm => Datos.EmpresaDetras ? 24.6 : 31;
 
     private XGraphicsState AbrirCara(double x, double y)
     {
@@ -275,15 +311,15 @@ public sealed class TarjetaCarne(
         }
     }
 
-    /// <summary>Un texto de la tarjeta con su letra preferida en milímetros. <c>Dato</c> es lo que se dice en pantalla si no cabe.</summary>
-    private readonly record struct Parte(string Texto, double Letra, bool Negrita, bool Recortable = false, DatoDelCarne? Dato = null);
+    /// <summary>Un texto de la tarjeta con su letra preferida en milímetros.</summary>
+    private readonly record struct Parte(string Texto, double Letra, bool Negrita, bool Recortable = false);
 
     private sealed record Bloque(IReadOnlyList<string> Lineas, double Letra, bool Negrita, bool Recortado = false)
     {
-        public double Alto => Lineas.Count * Letra * 1.15;
+        public double Alto => Lineas.Count * Letra * Interlineado;
     }
 
-    private sealed record Reparto(IReadOnlyList<Bloque> Bloques, bool Cabe, DatoDelCarne? NoCabe);
+    private sealed record Reparto(IReadOnlyList<Bloque> Bloques, bool Cabe);
 
     private IReadOnlyList<Bloque> Encajar(double ancho, double alto, params Parte[] partes) => Encajar(ancho, alto, 0, partes);
 
@@ -291,13 +327,12 @@ public sealed class TarjetaCarne(
         Exigir(Repartir(ancho, alto, holguraConLetraMinima, partes));
 
     private static IReadOnlyList<Bloque> Exigir(Reparto reparto) =>
-        reparto.Cabe ? reparto.Bloques : throw new TextoNoCabeEnElCarneException(reparto.NoCabe);
+        reparto.Cabe ? reparto.Bloques : throw new InvalidOperationException("carne-texto-fijo");
 
     /// <summary>
     /// Reparte los textos en líneas y baja la letra de todos hasta que quepan juntos en el alto, sin pasar de
     /// <see cref="TextoMinimoMm"/>. Solo parte una palabra si ni con esa letra cabe en una línea. Si con la letra mínima no
-    /// caben, corta con puntos suspensivos los que lo admiten, empezando por el más largo. Los demás nunca se cortan: el reparto
-    /// dice cuál no cabe.
+    /// caben, corta con puntos suspensivos los que lo admiten, empezando por el más largo.
     /// </summary>
     private Reparto Repartir(double ancho, double alto, double holguraConLetraMinima, Parte[] partes)
     {
@@ -308,7 +343,7 @@ public sealed class TarjetaCarne(
             var enElMinimo = reduccion >= margen;
             var palabrasEnteras = true;
             var bloques = new List<Bloque>();
-            foreach (var (texto, preferida, negrita, _, _) in partes)
+            foreach (var (texto, preferida, negrita, _) in partes)
             {
                 var letra = Math.Max(TextoMinimoMm, preferida - reduccion);
                 var fuente = Fuente(letra, negrita);
@@ -320,7 +355,7 @@ public sealed class TarjetaCarne(
             if (enElMinimo)
                 return Recortar(bloques, partes, ancho, alto + holguraConLetraMinima);
             if (palabrasEnteras && bloques.Sum(b => b.Alto) <= alto)
-                return new(bloques, true, null);
+                return new(bloques, true);
         }
     }
 
@@ -331,15 +366,14 @@ public sealed class TarjetaCarne(
             var i = Enumerable.Range(0, partes.Length).Where(n => partes[n].Recortable && bloques[n].Lineas.Count > 1)
                 .OrderByDescending(n => bloques[n].Lineas.Count).Cast<int?>().FirstOrDefault();
             if (i is not { } largo)
-                return new(bloques, false, partes.Zip(bloques).Where(p => p.First.Dato is not null)
-                    .OrderByDescending(p => p.Second.Lineas.Count).Select(p => p.First.Dato).FirstOrDefault());
+                return new(bloques, false);
             bloques[largo] = bloques[largo] with { Lineas = [.. bloques[largo].Lineas.SkipLast(1)], Recortado = true };
         }
 
         for (var i = 0; i < bloques.Count; i++)
             if (bloques[i].Recortado)
                 bloques[i] = bloques[i] with { Lineas = [.. bloques[i].Lineas.SkipLast(1), ConPuntos(bloques[i], ancho)] };
-        return new(bloques, true, null);
+        return new(bloques, true);
     }
 
     private string ConPuntos(Bloque bloque, double ancho)
@@ -355,7 +389,7 @@ public sealed class TarjetaCarne(
     {
         var fuente = Fuente(bloque.Letra, bloque.Negrita);
         for (var i = 0; i < bloque.Lineas.Count; i++)
-            Texto(bloque.Lineas[i], fuente, color, x, y + (i * bloque.Letra * 1.15) + (bloque.Letra * 0.95));
+            Texto(bloque.Lineas[i], fuente, color, x, y + (i * bloque.Letra * Interlineado) + (bloque.Letra * 0.95));
     }
 
     private void Texto(string texto, XFont fuente, XBrush color, double x, double lineaBase) =>

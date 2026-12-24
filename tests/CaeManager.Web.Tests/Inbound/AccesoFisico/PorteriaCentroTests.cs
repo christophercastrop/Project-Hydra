@@ -255,19 +255,6 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Theory]
-    [InlineData(ResultadoComprobacionCredencial.Autorizado, true)]
-    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, false)]
-    public async Task El_fin_del_contrato_no_se_ensena_como_fecha_de_acceso_en_tolerancia(ResultadoComprobacionCredencial resultado, bool conFecha)
-    {
-        _mediador.Comprobacion = Result.Exito(Dto(resultado));
-        var cut = await AbrirAsync();
-        await LeerAsync(cut);
-
-        cut.FindAll("[data-dato=fecha-maxima]").Should().HaveCount(conFecha ? 1 : 0);
-        cut.Find("[data-dato=nombre]").TextContent.Should().Be("Lucía Ferrer Gil");
-    }
-
-    [Theory]
     [InlineData("es-ES", "La credencial de acceso ya no permite entrar.")]
     [InlineData("ca-ES", "La credencial d’accés ja no permet entrar.")]
     public async Task Al_cambiar_el_documento_pide_reemitir_el_carne_y_solo_ofrece_la_salida(string cultura, string aviso)

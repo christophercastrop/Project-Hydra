@@ -1519,8 +1519,6 @@
   <data name="CrPdfCentrosYFin" xml:space="preserve"><value>Centros y fin de acceso</value></data>
   <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centros</value></data>
   <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
-  <data name="CrErrorNoCabePuesto" xml:space="preserve"><value>No se ha generado el carné porque el puesto de la persona no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
-  <data name="CrErrorNoCabeEmpresa" xml:space="preserve"><value>No se ha generado el carné porque el nombre de tu empresa no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
   <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si lo descargas hoy, vale hasta el {0}</value></data>
   <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contratista</value></data>
   <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Lleva siempre tu documento de identidad.</value></data>
