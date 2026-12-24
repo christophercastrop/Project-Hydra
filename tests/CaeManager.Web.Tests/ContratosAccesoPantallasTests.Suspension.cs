@@ -107,28 +107,28 @@ public partial class ContratosAccesoPantallasTests
         Consecuencias(cut).Should().Equal(
             "Quien ya esté dentro podrá registrar su salida.",
             "Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.",
-            "Dejarás de ver la documentación que recibes por este contrato hasta que lo reanudes.",
+            "Dejarás de ver los documentos que recibes por este contrato hasta que lo reanudes. Las copias de los certificados de aptitud ya validados se conservan y se pueden seguir abriendo.",
             "La fecha de fin no cambia.",
             "Montajes Moncayo S.L. no recibirá ningún aviso. En su cuenta verá el contrato como «Suspendido».");
         Confirmar(cut, Suspender).ClassList.Should().Contain("boton-destructivo");
     }
 
     [Fact]
-    public async Task En_un_contrato_general_dice_que_solo_cambia_el_de_esa_Empresa_contratista_y_cuenta_sus_subcontratistas()
+    public async Task En_un_contrato_general_dice_que_solo_cambia_el_de_esa_Empresa_contratista_y_cuenta_las_que_participan()
     {
         var alta = new DateOnly(2020, 1, 1);
         var raiz = Guid.NewGuid();
-        ParticipacionContratoAccesoDto Subcontratista(EstadoParticipacionContrato estado) =>
-            new(Guid.NewGuid(), Guid.NewGuid(), estado, alta, null) { ParticipacionPadreId = raiz, NivelSubcontratacion = 1 };
+        ParticipacionContratoAccesoDto Otra(EstadoParticipacionContrato estado, Guid? padre = null) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), estado, alta, null) { ParticipacionPadreId = padre, NivelSubcontratacion = padre is null ? 0 : 1 };
         Preparar(Contrato(fin: FinLejano) with
         {
             ContratoGeneralId = Guid.NewGuid(),
             Participaciones =
             [
                 new(raiz, EmpresaId, EstadoParticipacionContrato.Activa, alta, null),
-                Subcontratista(EstadoParticipacionContrato.Activa),
-                Subcontratista(EstadoParticipacionContrato.Activa),
-                Subcontratista(EstadoParticipacionContrato.Retirada),
+                Otra(EstadoParticipacionContrato.Activa),
+                Otra(EstadoParticipacionContrato.Activa, raiz),
+                Otra(EstadoParticipacionContrato.Retirada),
             ],
         });
         var cut = AbrirFicha();
@@ -136,8 +136,70 @@ public partial class ContratosAccesoPantallasTests
         await PedirAsync(cut, Suspender);
 
         Consecuencias(cut).Should().ContainInOrder(
-            "Afecta a 3 Empresas contratistas: Montajes Moncayo S.L. y 2 subcontratistas.",
+            "Afecta a las 3 Empresas contratistas que participan en este contrato.",
             "Es el contrato general del Centro: solo se suspende para Montajes Moncayo S.L.; las demás Empresas contratistas asignadas siguen como están.");
+    }
+
+    [Fact]
+    public async Task La_Empresa_contratista_principal_ya_retirada_no_cuenta_como_afectada()
+    {
+        var alta = new DateOnly(2020, 1, 1);
+        Preparar(Contrato(fin: FinLejano) with
+        {
+            Participaciones =
+            [
+                new(Guid.NewGuid(), EmpresaId, EstadoParticipacionContrato.Retirada, alta, null),
+                new(Guid.NewGuid(), Guid.NewGuid(), EstadoParticipacionContrato.Activa, alta, null),
+            ],
+        });
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+
+        Consecuencias(cut).Should().NotContain(c => c.StartsWith("Afecta a"));
+    }
+
+    [Theory]
+    [InlineData(2020, 2021, true)]
+    [InlineData(2098, 2099, true)]
+    [InlineData(2020, 2099, false)]
+    public async Task Suspender_un_contrato_que_no_da_acceso_no_anuncia_que_lo_pierde(int inicio, int fin, bool vinculado)
+    {
+        Preparar(Contrato(fin: new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+
+        cut.Markup.Should().Contain("no da acceso al Centro ahora y tampoco lo dará").And.NotContain("Sus Trabajadores no podrán entrar");
+        Consecuencias(cut).Should().NotContain(c => c.StartsWith("Dejarás de ver"));
+    }
+
+    [Fact]
+    public async Task En_catalan_la_confirmacion_dice_lo_mismo()
+    {
+        using var _ = new CulturaTemporal("ca-ES");
+        Preparar(Contrato(fin: FinLejano));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, "Suspendre contracte");
+
+        cut.Markup.Should().Contain("no donarà accés al Centre");
+        Consecuencias(cut).Should().HaveCount(5).And.Contain("La data de fi no canvia.")
+            .And.Contain("Montajes Moncayo S.L. no rebrà cap avís. Al seu compte veurà el contracte com a «Suspès».");
+    }
+
+    [Fact]
+    public async Task Al_pasar_a_otra_ficha_con_el_dialogo_abierto_no_se_suspende_ninguno_de_los_dos()
+    {
+        var otro = Guid.NewGuid();
+        var mediador = Preparar(Contrato(fin: FinLejano), Contrato(fin: FinLejano, id: otro));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+        cut.Render(p => p.Add(c => c.Id, otro));
+
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().BeEmpty());
+        mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().BeEmpty();
     }
 
     [Fact]
@@ -155,11 +217,13 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
-    [InlineData(2020, 2099, true, "volverá a dar acceso al Centro")]
-    [InlineData(2020, 2021, true, "no dará acceso al Centro hasta que lo renueves")]
-    [InlineData(2098, 2099, true, "dará acceso al Centro desde el")]
-    [InlineData(2020, 2099, false, "no dará acceso al Centro hasta que esté vinculado")]
-    public async Task Reanudar_solo_promete_acceso_si_el_contrato_puede_darlo(int inicio, int fin, bool vinculado, string esperado)
+    [InlineData(2020, 2099, true, "volverá a dar acceso al Centro", true)]
+    [InlineData(2020, 2021, true, "no dará acceso al Centro hasta que lo renueves.", false)]
+    [InlineData(2020, 2021, false, "no dará acceso al Centro hasta que lo renueves y esté vinculado", false)]
+    [InlineData(2098, 2099, true, "dará acceso al Centro desde el", false)]
+    [InlineData(2020, 2099, false, "no dará acceso al Centro hasta que esté vinculado", false)]
+    public async Task Reanudar_solo_promete_acceso_si_el_contrato_puede_darlo(
+        int inicio, int fin, bool vinculado, string esperado, bool sirvenLasCredenciales)
     {
         Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
         var cut = AbrirFicha();
@@ -167,6 +231,9 @@ public partial class ContratosAccesoPantallasTests
         await PedirAsync(cut, Reanudar);
 
         cut.Markup.Should().Contain(esperado);
+        Consecuencias(cut).Should().Equal(sirvenLasCredenciales
+            ? ["Las credenciales que sigan vigentes volverán a servir.", "Montajes Moncayo S.L. no recibirá ningún aviso."]
+            : ["Montajes Moncayo S.L. no recibirá ningún aviso."]);
         Confirmar(cut, Reanudar).ClassList.Should().NotContain("boton-destructivo");
     }
 
@@ -192,6 +259,7 @@ public partial class ContratosAccesoPantallasTests
         {
             cut.Markup.Should().Contain("Otra persona ha cambiado este contrato.");
             Confirmar(cut, Suspender).HasAttribute("disabled").Should().BeTrue();
+            Consecuencias(cut).Should().BeEmpty("ya no se va a suspender nada");
         });
         mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().ContainSingle();
     }

@@ -237,7 +237,9 @@ public partial class ContratoAccesoDetalle
                 // Un Suspendido ya no da acceso y finalizarlo no se lo devuelve (ContratoAcceso.Finalizar): no «deja» de darlo.
                 AccionContrato.Finalizar => Textos[Estado == EstadoContratoAcceso.Suspendido ? "FinalizarMensajeSuspendido" : "FinalizarMensaje",
                     empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
-                AccionContrato.Suspender => Textos["SuspenderMensaje", empresa],
+                // Sin vínculo o fuera de sus fechas el contrato ya no da acceso: no se anuncia una pérdida que no hay.
+                AccionContrato.Suspender => Textos[_fila?.Contrato is { Vinculado: true } c && ContratoAccesoUi.FechasIncluyen(c, DiaDeNegocio.Hoy())
+                    ? "SuspenderMensaje" : "SuspenderMensajeSinAcceso", empresa],
                 AccionContrato.Reanudar => MensajeReanudar(empresa),
                 _ => Textos["EliminarMensaje", empresa],
             };
@@ -251,7 +253,7 @@ public partial class ContratoAccesoDetalle
             return Textos["ReanudarMensaje", empresa];
         var hoy = DiaDeNegocio.Hoy();
         if (contrato.FechaFin is { } fin && fin < hoy)
-            return Textos["ReanudarMensajeVencido", empresa, ContratoAccesoUi.Fecha(fin)];
+            return Textos[contrato.Vinculado ? "ReanudarMensajeVencido" : "ReanudarMensajeVencidoSinVincular", empresa, ContratoAccesoUi.Fecha(fin)];
         if (!contrato.Vinculado)
             return Textos["ReanudarMensajeSinVincular", empresa];
         return contrato.FechaInicio > hoy
@@ -264,26 +266,25 @@ public partial class ContratoAccesoDetalle
     {
         get
         {
-            if (_accion is not (AccionContrato.Suspender or AccionContrato.Reanudar) || _fila?.Contrato is not { } contrato)
+            // Si tras releer la ficha la acción ya no procede, tampoco se describe lo que haría.
+            if (_accion is not (AccionContrato.Suspender or AccionContrato.Reanudar) || !AccionDisponible || _fila?.Contrato is not { } contrato)
                 return [];
 
             var suspende = _accion == AccionContrato.Suspender;
             var empresa = EmpresaDelContrato;
+            var enFechas = ContratoAccesoUi.FechasIncluyen(contrato, DiaDeNegocio.Hoy());
             var lista = new List<string>();
-            if (ContratoAccesoUi.SubcontratistasActivas(contrato) is > 0 and var subcontratistas)
-                lista.Add(subcontratistas == 1
-                    ? Textos["SuspensionAfectaAUna", empresa]
-                    : Textos["SuspensionAfectaAVarias", subcontratistas + 1, empresa, subcontratistas]);
+            if (ContratoAccesoUi.EmpresasParticipantes(contrato) is > 1 and var participantes)
+                lista.Add(Textos["SuspensionAfectaAVarias", participantes]);
             if (contrato.ContratoGeneralId is not null)
                 lista.Add(Textos[suspende ? "SuspenderDelGeneral" : "ReanudarDelGeneral", empresa]);
             if (suspende)
                 lista.Add(Textos["SuspenderSalida"]);
-            if (contrato.Vinculado)
-            {
-                lista.Add(Textos[suspende ? "SuspenderCredenciales" : "ReanudarCredenciales"]);
-                if (suspende)
-                    lista.Add(Textos["SuspenderDocumentacion"]);
-            }
+            if (contrato.Vinculado && suspende)
+                lista.Add(Textos["SuspenderCredenciales"]);
+            // Las credenciales y la documentación dependen también de las fechas (portería y ContratoAcceso.VigenteEn).
+            if (contrato.Vinculado && enFechas)
+                lista.Add(Textos[suspende ? "SuspenderDocumentacion" : "ReanudarCredenciales"]);
             if (suspende)
                 lista.Add(Textos["SuspenderFechaFin"]);
             lista.Add(suspende && contrato.Vinculado

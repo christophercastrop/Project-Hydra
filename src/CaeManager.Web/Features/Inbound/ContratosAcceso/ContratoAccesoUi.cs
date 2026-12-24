@@ -38,12 +38,15 @@ public static class ContratoAccesoUi
     public static bool PuedeReanudar(ContratoAccesoDto contrato) => contrato.Estado == EstadoContratoAcceso.Suspendido;
 
     /// <summary>
-    /// Subcontratistas con Participación activa en este contrato. En un contrato general cada Empresa contratista tiene su propio
-    /// contrato, así que las demás no cuentan aquí.
+    /// Empresas contratistas con Participación activa en este contrato, sean o no subcontratistas; la principal no cuenta si se
+    /// retiró. En un contrato general cada Empresa contratista tiene su propio contrato, así que las demás no cuentan aquí.
     /// </summary>
-    public static int SubcontratistasActivas(ContratoAccesoDto contrato) => contrato.Participaciones
-        .Where(p => p.Estado == EstadoParticipacionContrato.Activa && p.EmpresaContratistaId != contrato.EmpresaContratistaId)
-        .Select(p => p.EmpresaContratistaId).Distinct().Count();
+    public static int EmpresasParticipantes(ContratoAccesoDto contrato) => contrato.Participaciones
+        .Where(p => p.Estado == EstadoParticipacionContrato.Activa).Select(p => p.EmpresaContratistaId).Distinct().Count();
+
+    /// <summary>Si las fechas del contrato incluyen ese día. No mira el estado ni el vínculo.</summary>
+    public static bool FechasIncluyen(ContratoAccesoDto contrato, DateOnly dia) =>
+        contrato.FechaInicio <= dia && (contrato.FechaFin is not { } fin || dia <= fin);
 
     public static bool PuedeEditarFinONotas(ContratoAccesoDto contrato) => contrato.EstaAbierto
         && (contrato.Estado == EstadoContratoAcceso.Activo
