@@ -16,8 +16,7 @@ public sealed record TextosTarjetaCarne(
     string EmpresaContratista, string LlevaDocumento, string Pie, string Recortar);
 
 /// <summary>Un nombre no cabe entero en la tarjeta con la letra mínima: el PDF no se genera y la pantalla lo dice.</summary>
-public sealed class TextoNoCabeEnElCarneException()
-    : InvalidOperationException("Un nombre no cabe en la tarjeta del carné con la letra mínima.");
+public sealed class TextoNoCabeEnElCarneException : InvalidOperationException;
 
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8).
