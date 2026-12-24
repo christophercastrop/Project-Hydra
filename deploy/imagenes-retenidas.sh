@@ -27,7 +27,12 @@
 #
 # El historial vive fuera del checkout de /opt/talveg (el `git checkout
 # --detach` de cada despliegue no debe poder tocarlo): un fichero por entorno
-# en $DIR_HISTORIAL_DESPLIEGUES, una línea `<fecha ISO> <sha>` por despliegue.
+# en $DIR_HISTORIAL_DESPLIEGUES, con dos clases de línea en orden cronológico:
+#   <fecha ISO> <sha>                                    despliegue sano
+#   <fecha ISO> vuelta <sha destino> [<sha de origen>]   vuelta atrás sana
+# La segunda la escribe volver-atras.sh (`anotar_vuelta`) y solo cuenta para
+# `anterior`: su segundo campo no es un SHA, así que `ultimo`, `retener` y la
+# comprobación de historial válido la ignoran.
 #
 # liberar-disco.sh ya no poda estas imágenes (las marca la etiqueta
 # es.talveg.despliegue que les pone deploy.yml): esta retención es lo único que
@@ -90,10 +95,36 @@ shas_recientes() {
         | awk -v limite="$limite" '!visto[$0]++ && (limite == 0 || n < limite) { print; n++ }'
 }
 
-# La imagen desplegada justo antes de la ÚLTIMA aparición de <sha actual> en
-# el historial, distinta de ella. Tras volver de B a A, «anterior» vuelve a
-# retroceder desde A, no ofrece otra vez B. Falla si el SHA actual no está en
-# el historial o si no hay nada antes.
+# Anota que <entorno> volvió a <sha destino> (desde <sha de origen>, si se
+# conoce). Falla, sin escribir nada, si el historial no tiene ya algún
+# despliegue: uno creado solo con esta línea dejaría de ser «entorno sin
+# historial» para exigir_no_retroceder de ci-deploy.sh, que no desplegaría.
+anotar_vuelta() {
+    local entorno="$1" destino="$2" origen="${3:-}" motivo
+    es_entorno "$entorno" || { echo "entorno no válido: '$entorno'" >&2; return 1; }
+    es_sha "$destino" || { echo "SHA no válido: '$destino'" >&2; return 1; }
+    es_sha "$origen" || origen=""
+    motivo="$(motivo_historial_inservible "$entorno")"
+    [ -z "$motivo" ] || { echo "$motivo" >&2; return 1; }
+    printf '%s vuelta %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$destino" "${origen:+ $origen}" \
+        >> "$(fichero_historial "$entorno")" || return 1
+    echo "Historial de $entorno: anotada la vuelta a $destino."
+}
+
+# El SHA de la última línea válida del historial, de cualquiera de las dos
+# clases: la imagen que, según él, sirve ahora. Vacío si no se puede saber.
+ultima_en_servicio() {
+    awk '$2 ~ /^[0-9a-f]{40}$/ { s = $2 }
+         $2 == "vuelta" && $3 ~ /^[0-9a-f]{40}$/ { s = $3 }
+         END { print s }' "$(fichero_historial "$1")" 2> /dev/null || true
+}
+
+# La imagen que servía justo antes del ÚLTIMO DESPLIEGUE de <sha actual>,
+# distinta de ella, tanto si llegó con un despliegue como con una vuelta atrás:
+# con A, B, vuelta a A y C, la anterior a C es A. Se parte del despliegue y no
+# de la vuelta para que, tras volver de B a A, «anterior» retroceda desde A y no
+# ofrezca otra vez B. Falla si el SHA actual no consta como desplegado en el
+# historial o si no hay nada antes.
 imagen_anterior() {
     local entorno="$1" actual="$2" fichero
     fichero="$(fichero_historial "$entorno")"
@@ -103,14 +134,15 @@ imagen_anterior() {
     fi
     awk -v actual="$actual" '
         $2 ~ /^[0-9a-f]{40}$/ { n++; sha[n] = $2; if ($2 == actual) ultima = n }
+        $2 == "vuelta" && $3 ~ /^[0-9a-f]{40}$/ { n++; sha[n] = $3 }
         END {
             if (!ultima) { exit 2 }
             for (i = ultima - 1; i >= 1; i--) if (sha[i] != actual) { print sha[i]; exit 0 }
             exit 3
         }' "$fichero" || {
         case $? in
-            2) echo "::error::la imagen en marcha ($actual) no está en el historial de $entorno: indica el SHA de destino explícitamente." >&2 ;;
-            *) echo "::error::no hay ningún despliegue de $entorno anterior a $actual en el historial." >&2 ;;
+            2) echo "::error::la imagen en marcha ($actual) no consta como desplegada en el historial de $entorno: indica el SHA de destino explícitamente." >&2 ;;
+            *) echo "::error::no hay ninguna imagen de $entorno anterior a $actual en el historial." >&2 ;;
         esac
         return 1
     }
