@@ -58,9 +58,9 @@
         overflow-wrap: anywhere;
     }
 
-    .rq-tabla .rq-trunc { white-space: normal; }
+    .rq-tabla tbody td:has(.rq-obligatorio) { display: flex; align-items: center; gap: var(--space-2); }
 
-    /* Sin cabecera a la vista, la entidad y la vigencia necesitan su rótulo. */
+    /* Sin cabecera a la vista, la entidad, la vigencia y la casilla necesitan su rótulo. */
     .rq-tabla tbody td[data-rotulo]::before {
         content: attr(data-rotulo) ": ";
         color: var(--color-text-muted);
@@ -69,4 +69,12 @@
     /* El resalte va en la ficha entera, no en cada bloque. */
     .rq-tabla tbody tr:hover { background-color: var(--color-fila-hover); }
     .rq-tabla tbody tr:hover td { background-color: transparent; }
+}
+
+/* Entre 900 y 1099 px de hueco sigue siendo tabla, con las columnas fijas más estrechas: con «Obligatorio», los anchos
+   completos dejaban el nombre del requisito en vertical. Por debajo de 900 px, fichas. */
+@container (min-width: 900px) and (max-width: 1099px) {
+    .rq-tabla th.col-estado, .rq-tabla td.col-estado { width: 140px; min-width: 140px; max-width: 140px; }
+    .rq-tabla th.rq-col-entidad { width: 110px; }
+    .rq-tabla th.rq-col-vigencia { width: 150px; }
 }
