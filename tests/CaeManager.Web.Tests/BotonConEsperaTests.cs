@@ -277,9 +277,12 @@ public class BotonConEsperaTests : BunitContext
     public async Task Al_terminar_bien_dibuja_el_check_y_vuelve_a_la_etiqueta()
     {
         var cut = RenderizarConReloj();
+        string Anuncio() => cut.Find(".boton-espera-anuncio[aria-live=polite]").TextContent;
+        Anuncio().Should().BeEmpty("la región está desde el principio, y todavía no hay nada que anunciar");
 
         cut.Render(p => p.Add(x => x.Guardando, false));
 
+        Anuncio().Should().Be("Guardado", "el cambio de etiqueta del botón no lo anuncia el lector de pantalla");
         cut.Find(".boton-espera-check").Should().NotBeNull();
         Boton(cut).TextContent.Trim().Should().Be("Guardado");
         Boton(cut).ClassList.Should().Contain("boton-espera-hecha");
@@ -290,6 +293,7 @@ public class BotonConEsperaTests : BunitContext
         await Avanzar(cut, Latido * 2); // el latido que cruza DuracionHecha
 
         cut.FindAll(".boton-espera-check").Should().BeEmpty();
+        Anuncio().Should().BeEmpty("el siguiente guardado tiene que poder anunciarse");
         Boton(cut).TextContent.Trim().Should().Be("Guardar");
         Reloj.TemporizadoresVivos.Should().Be(0, "al volver al reposo el componente suelta su temporizador");
     }
