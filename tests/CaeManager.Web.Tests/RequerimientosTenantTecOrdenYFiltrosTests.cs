@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
-/// <summary>Requerimientos del Tenant TEC: lo urgente sale antes y los filtros siguen puestos al cambiar de Cliente.</summary>
+/// <summary>Requerimientos del Tenant TEC: una sola lista «Por gestionar» con todos los Clientes empresariales, lo urgente antes y los filtros puestos hasta que se quitan a mano.</summary>
 public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
 {
     private const string ClienteUno = "Cliente Uno S.A.";
@@ -29,10 +30,11 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
     }
 
     private static RequerimientoTec Fila(string nombre, EstadoRequerimientoTec estado,
-        VigenciaRequerimientoTec vigencia = VigenciaRequerimientoTec.SinVigencia, DateOnly? hasta = null, string cliente = ClienteUno) => new(
+        VigenciaRequerimientoTec vigencia = VigenciaRequerimientoTec.SinVigencia, DateOnly? hasta = null, string cliente = ClienteUno,
+        AccionRequerimientoTec accion = AccionRequerimientoTec.Ninguna) => new(
         Guid.NewGuid(), cliente, nombre, "Contratista Uno S.L.", null, EntidadRequerimientoTec.Trabajador,
         "Ana Pérez", null, "Centro Uno", estado, vigencia, hasta, hasta is null ? 0 : 1, null, null, null,
-        AccionRequerimientoTec.Ninguna, AdmiteSubida: false, HayDocumento: hasta is not null, EsAptitudMedica: false, [], [], [],
+        accion, AdmiteSubida: accion == AccionRequerimientoTec.Subir, HayDocumento: hasta is not null, EsAptitudMedica: false, [], [], [],
         Entrega: EstadoEntregaTec.LecturaVigente);
 
     private IRenderedComponent<Requerimientos> Pintar(params RequerimientoTec[] filas)
@@ -44,35 +46,76 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
     private static IEnumerable<string> Nombres(IRenderedComponent<Requerimientos> cut) =>
         cut.FindAll("tbody .req-nombre").Select(b => b.TextContent.Trim());
 
-    [Fact]
-    public void Lo_urgente_sale_antes_y_el_nombre_solo_desempata()
-    {
+    private static RequerimientoTec[] Todas() =>
+    [
         // Los nombres van en el orden contrario al esperado: el alfabético daría la lista al revés.
-        var cut = Pintar(
-            Fila("A vigente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 1, 1)),
-            Fila("B a validar", EstadoRequerimientoTec.PendienteDeValidar),
-            Fila("C por subir", EstadoRequerimientoTec.PendienteDeSubir),
-            Fila("D vence en marzo", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 3, 1)),
-            Fila("E vence en enero", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Urgente, new DateOnly(2027, 1, 10)),
-            Fila("F vencido en tolerancia", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.VencidoEnTolerancia, new DateOnly(2026, 12, 20)),
-            Fila("G vencido", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 11, 1)),
-            Fila("H para el pago", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 9, 1)) with
-            { RevisionParaElPago = EstadoRequerimientoTec.Incompleto },
-            Fila("I sustituto rechazado", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 8, 1)) with
-            { Sustituta = new SustitutaTec(EstadoRequerimientoTec.Rechazado) },
-            Fila("J incompleto", EstadoRequerimientoTec.Incompleto),
-            Fila("K rechazado", EstadoRequerimientoTec.Rechazado));
+        Fila("A vigente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 1, 1)),
+        Fila("B a validar", EstadoRequerimientoTec.PendienteDeValidar),
+        Fila("C por subir", EstadoRequerimientoTec.PendienteDeSubir),
+        Fila("D vence en marzo", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 3, 1), ClienteDos),
+        Fila("E vence en enero", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Urgente, new DateOnly(2027, 1, 10)),
+        Fila("F vencido en tolerancia", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.VencidoEnTolerancia, new DateOnly(2026, 12, 20)),
+        Fila("G vencido", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 11, 1), ClienteDos),
+        Fila("H para el pago", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 9, 1)) with
+        { RevisionParaElPago = EstadoRequerimientoTec.Incompleto },
+        Fila("I sustituto rechazado", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 8, 1)) with
+        { Sustituta = new SustitutaTec(EstadoRequerimientoTec.Rechazado) },
+        Fila("J incompleto", EstadoRequerimientoTec.Incompleto),
+        Fila("K rechazado", EstadoRequerimientoTec.Rechazado, cliente: ClienteDos),
+    ];
 
-        Nombres(cut).Should().Equal(
-            "H para el pago", "I sustituto rechazado", "J incompleto", "K rechazado",
-            "G vencido", "F vencido en tolerancia",
-            "E vence en enero", "D vence en marzo",
-            "C por subir",
-            "A vigente", "B a validar");
+    private static readonly string[] EnOrdenPorGestionar =
+    [
+        "H para el pago", "I sustituto rechazado", "J incompleto", "K rechazado",
+        "G vencido", "F vencido en tolerancia",
+        "E vence en enero", "D vence en marzo",
+        "C por subir",
+    ];
+
+    private static void VerTodos(IRenderedComponent<Requerimientos> cut) => cut.FindAll("[role=tab]")[1].Click();
+
+    private static Task FiltrarClienteAsync(IRenderedComponent<Requerimientos> cut, string cliente) =>
+        cut.InvokeAsync(() => FiltroCliente(cut).ValorChanged.InvokeAsync(cliente));
+
+    private static CampoSelectAvanzado FiltroCliente(IRenderedComponent<Requerimientos> cut) =>
+        cut.FindComponents<CampoSelectAvanzado>().Select(c => c.Instance).Single(c => c.EtiquetaAccesible == "Cliente");
+
+    [Fact]
+    public void Abre_en_Por_gestionar_con_todos_los_Clientes_y_lo_urgente_antes()
+    {
+        var cut = Pintar(Todas());
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Por gestionar").And.Contain("9");
+        Nombres(cut).Should().Equal(EnOrdenPorGestionar);
+        FiltroCliente(cut).Buscable.Should().BeTrue();
+        FiltroCliente(cut).Opciones.Select(o => o.Valor).Should().Equal(string.Empty, ClienteDos, ClienteUno);
+
+        VerTodos(cut);
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Todos").And.Contain("11");
+        Nombres(cut).Should().Equal([.. EnOrdenPorGestionar, "A vigente", "B a validar"]);
     }
 
     [Fact]
-    public void Al_cambiar_de_Cliente_los_filtros_siguen_puestos_y_a_la_vista()
+    public void Lo_que_espera_al_Cliente_no_esta_por_gestionar()
+    {
+        var porVencer = Fila("Sustituto pendiente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 1, 1));
+        var cut = Pintar(
+            porVencer with { Sustituta = new SustitutaTec(EstadoRequerimientoTec.PendienteDeValidar) },
+            Fila("Sustituto guardado", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 1, 1)) with
+            { Sustituta = new SustitutaTec(EstadoRequerimientoTec.Guardado) },
+            Fila("A validar", EstadoRequerimientoTec.PendienteDeValidar),
+            Fila("Guardado", EstadoRequerimientoTec.Guardado),
+            Fila("Vigente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 1, 1)));
+
+        Nombres(cut).Should().BeEmpty();
+        cut.Markup.Should().Contain("No te queda nada por gestionar").And.NotContain("No tienes requerimientos");
+        VerTodos(cut);
+        Nombres(cut).Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task Ningun_filtro_se_quita_solo_al_filtrar_cambiar_de_vista_o_gestionar_una_fila()
     {
         var cut = Pintar(
             Fila("Formación uno", EstadoRequerimientoTec.PendienteDeSubir),
@@ -80,23 +123,100 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
             Fila("Formación dos", EstadoRequerimientoTec.PendienteDeSubir, cliente: ClienteDos),
             Fila("Formación dos validada", EstadoRequerimientoTec.Validado, cliente: ClienteDos),
             Fila("Seguro dos", EstadoRequerimientoTec.PendienteDeSubir, cliente: ClienteDos));
-        AbrirPestana(cut, ClienteUno);
         cut.Find("[data-filtro-pantalla]").Input("Formación");
         cut.Find("[data-estado=PendienteDeSubir]").Click();
-        Nombres(cut).Should().Equal("Formación uno");
+        await cut.WaitForAssertionAsync(() => Nombres(cut).Should().Equal("Formación dos", "Formación uno"), TimeSpan.FromSeconds(3));
 
-        AbrirPestana(cut, ClienteDos);
+        await FiltrarClienteAsync(cut, ClienteDos);
+        Nombres(cut).Should().Equal("Formación dos");
+
+        VerTodos(cut);
+        cut.FindAll("tbody .req-accion button").Single().Click();
+        cut.Find(".drawer-cerrar").Click();
 
         Nombres(cut).Should().Equal("Formación dos");
+        FiltroCliente(cut).Valor.Should().Be(ClienteDos);
         cut.Find("[data-filtro-pantalla]").GetAttribute("value").Should().Be("Formación");
         cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
+        cut.Find(".chips-filtros").TextContent.Should().Contain(ClienteDos);
         cut.Find(".limpiar-filtros-barra").Click();
-        Nombres(cut).Should().HaveCount(3, "los filtros se quitan a mano");
+        Nombres(cut).Should().HaveCount(5, "los filtros se quitan a mano");
+        FiltroCliente(cut).Valor.Should().BeEmpty();
     }
 
-    private static void AbrirPestana(IRenderedComponent<Requerimientos> cut, string cliente)
+    [Fact]
+    public void Las_columnas_dicen_de_quien_es_de_que_Cliente_y_Centro_y_cuando_vence_sin_textos_de_motivo()
     {
-        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains(cliente)).Click();
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain(cliente);
+        var cut = Pintar(Fila("Formación", EstadoRequerimientoTec.Rechazado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 3, 4)) with
+        {
+            Motivo = "Falta la firma.",
+            Sustituta = new SustitutaTec(EstadoRequerimientoTec.Rechazado, Motivo: "Falta el sello."),
+        });
+
+        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Equal(
+            "Documento", "De quién es", "Cliente y Centro", "Vence", "Estado", "Acción");
+        var fila = cut.FindAll("tbody tr").Should().ContainSingle().Which;
+        fila.QuerySelector("[data-celda=de-quien]")!.TextContent.Should().Contain("Ana Pérez").And.Contain("Contratista Uno S.L.");
+        fila.QuerySelector("[data-celda=cliente-centro]")!.TextContent.Should().Contain(ClienteUno).And.Contain("Centro Uno");
+        fila.QuerySelector("[data-celda=vence]")!.TextContent.Should().Contain("04/03/2027");
+        fila.TextContent.Should().NotContain("Motivo").And.NotContain("Falta la firma").And.NotContain("Falta el sello")
+            .And.NotContain("no puede entrar");
+        fila.QuerySelectorAll(".boton-primario").Should().BeEmpty();
+        var boton = fila.QuerySelector(".req-accion button")!;
+        boton.TextContent.Trim().Should().Be("Gestionar");
+        boton.GetAttribute("aria-label").Should().Be("Gestionar Formación, Ana Pérez");
+    }
+
+    [Fact]
+    public void Gestionar_abre_la_subida_y_si_no_se_puede_subir_la_ficha()
+    {
+        var cut = Pintar(
+            Fila("A se sube", EstadoRequerimientoTec.PendienteDeSubir, accion: AccionRequerimientoTec.Subir),
+            Fila("B no se sube", EstadoRequerimientoTec.PendienteDeSubir));
+        var botones = cut.FindAll("tbody .req-accion button");
+        botones.Should().HaveCount(2);
+
+        botones[1].Click();
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain("B no se sube");
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().NotContain("/subir");
+        cut.Find(".drawer-cerrar").Click();
+        var id = cut.FindAll("tbody tr")[0].GetAttribute("data-requerimiento");
+        cut.FindAll("tbody .req-accion button")[0].Click();
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{id}/subir");
+    }
+
+    [Fact]
+    public void El_inicio_del_contrato_se_ve_en_lo_que_falta_por_subir_de_un_contrato_que_no_ha_empezado()
+    {
+        var futuro = new DateOnly(2999, 3, 1);
+        var cut = Pintar(
+            Fila("A aún no empieza", EstadoRequerimientoTec.PendienteDeSubir) with { InicioContrato = futuro },
+            Fila("B ya empezó", EstadoRequerimientoTec.PendienteDeSubir) with { InicioContrato = new DateOnly(2020, 1, 1) },
+            Fila("C rechazado", EstadoRequerimientoTec.Rechazado) with { InicioContrato = futuro },
+            Fila("D sin fecha", EstadoRequerimientoTec.PendienteDeSubir));
+
+        var lineas = cut.FindAll("[data-inicio-contrato]");
+
+        lineas.Should().ContainSingle().Which.TextContent.Trim().Should().Be("El contrato empieza el 01/03/2999");
+        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("A aún no empieza")).QuerySelector("[data-inicio-contrato]")
+            .Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Proximo_y_urgente_se_rotulan_Por_vencer_y_son_una_sola_opcion_del_filtro()
+    {
+        var cut = Pintar(
+            Fila("A próximo", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 3, 1)),
+            Fila("B urgente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Urgente, new DateOnly(2027, 1, 10)),
+            Fila("C por subir", EstadoRequerimientoTec.PendienteDeSubir));
+
+        cut.FindAll("[data-vigencia]").Select(e => e.TextContent.Trim()).Should().Equal("Por vencer", "Por vencer");
+        var filtro = cut.FindComponents<PastillaFiltro>()[^1];
+        filtro.Instance.Opciones.Where(o => o.Texto == "Por vencer").Should().ContainSingle();
+
+        await cut.InvokeAsync(() => filtro.Instance.ValorChanged.InvokeAsync(nameof(VigenciaRequerimientoTec.Proximo)));
+
+        Nombres(cut).Should().Equal("B urgente", "A próximo");
     }
 }

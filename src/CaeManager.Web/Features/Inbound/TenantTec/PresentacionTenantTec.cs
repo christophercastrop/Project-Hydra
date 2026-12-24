@@ -57,6 +57,32 @@ public static class PresentacionTenantTec
 
     public const string SituacionVencido = nameof(VigenciaRequerimientoTec.Vencido);
 
+    /// <summary>
+    /// «Por gestionar»: lo que espera algo del Tenant TEC. Lo rechazado, incompleto o por subir y, con el documento Validado, el
+    /// otro documento devuelto, la corrección para el pago o la vigencia vencida o por vencer. Sale de la lista al subir el nuevo.
+    /// La lista, el recuento de su pestaña y el aviso de Inicio usan este mismo criterio.
+    /// </summary>
+    public static bool PorGestionar(EstadoRequerimientoTec estado, VigenciaRequerimientoTec vigencia, SustitutaTec? sustituta,
+        EstadoRequerimientoTec? revisionParaElPago) => estado switch
+        {
+            EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto or EstadoRequerimientoTec.PendienteDeSubir => true,
+            EstadoRequerimientoTec.Validado => sustituta?.Estado switch
+            {
+                EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto => true,
+                EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado => false,
+                _ => revisionParaElPago is not null
+                    || vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente
+                        or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia,
+            },
+            _ => false,
+        };
+
+    public static bool PorGestionar(RequerimientoTec r) => PorGestionar(r.Estado, r.Vigencia, r.Sustituta, r.RevisionParaElPago);
+
+    /// <summary>Las dos vigencias que se rotulan «Por vencer» son una sola opción del filtro.</summary>
+    public static VigenciaRequerimientoTec VigenciaDeFiltro(VigenciaRequerimientoTec vigencia) =>
+        vigencia == VigenciaRequerimientoTec.Urgente ? VigenciaRequerimientoTec.Proximo : vigencia;
+
     /// <summary>La situación que comparten la fila, la franja y su filtro: el estado de validación, o vencido si el Validado caducó.</summary>
     public static string Situacion(RequerimientoTec r) => ValidadoVencido(r) ? SituacionVencido : r.Estado.ToString();
 
@@ -76,7 +102,17 @@ public static class PresentacionTenantTec
         : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia
         : TonoVigencia(r.Vigencia);
 
-    /// <summary>La vigencia en una línea, bajo el estado: «Próximo · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
+    /// <summary>Lo que acompaña a la fecha en la columna «Vence»: «Por vencer · 2 vigencias». Nula si no hay nada que decir.</summary>
+    public static string? DetalleVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
+    {
+        if (LineaVigencia(textos, r) is null)
+            return null;
+
+        var rotulo = ValidadoVencido(r) ? Estado(textos, r.Estado) : Vigencia(textos, r.Vigencia);
+        return r.Vigencias > 1 ? $"{rotulo} · {textos["ReqVigencias", r.Vigencias]}" : rotulo;
+    }
+
+    /// <summary>La vigencia en una línea, bajo el estado de la ficha: «Por vencer · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
     public static string? LineaVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
     {
         if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)

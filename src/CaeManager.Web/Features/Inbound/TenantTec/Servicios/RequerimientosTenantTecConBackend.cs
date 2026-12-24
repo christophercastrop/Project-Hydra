@@ -26,6 +26,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 {
     public bool Disponible => true;
 
+    // El refresco pide solo la entrega y, sin consentimiento, llega sin contratos: se conserva la fecha de inicio ya leída.
+    private readonly Dictionary<Guid, DateOnly> _inicios = [];
+
     public async Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default)
     {
         var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), ct);
@@ -33,6 +36,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             return [];
 
         var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, refresco, ct);
+        foreach (var (contratoId, inicio) in entrega.Inicios)
+            _inicios[contratoId] = inicio;
+
         return filas.Select(f => Mapear(f, entrega.ParaContrato(f.ContratoAccesoId))).ToList();
     }
 
@@ -113,7 +119,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
             ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null,
-            Impedimento: ImpedimentoDe(f));
+            Impedimento: ImpedimentoDe(f),
+            InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null);
     }
 
     /// <summary>

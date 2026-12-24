@@ -237,15 +237,18 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("[data-accion=firmar-informacion-centro]").Should().ContainSingle();
     }
 
+    private static Task VerTodosAsync(IRenderedComponent<Requerimientos> cut) =>
+        cut.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
+
     private static async Task SeleccionarLogisticaAsync(IRenderedComponent<Requerimientos> cut)
     {
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
-        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).ClickAsync(new MouseEventArgs());
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Logística Delta Sur S.A.");
+        await VerTodosAsync(cut);
+        var filtro = cut.FindComponents<CampoSelectAvanzado>().Select(c => c.Instance).Single(c => c.EtiquetaAccesible == "Cliente");
+        await cut.InvokeAsync(() => filtro.ValorChanged.InvokeAsync("Logística Delta Sur S.A."));
     }
 
     [Fact]
-    public async Task Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
+    public async Task Requerimientos_pinta_la_lista_unica_con_filtro_de_Cliente_franja_de_estados_y_Gestionar_en_cada_fila()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
@@ -256,24 +259,24 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty("el grupo del menú ya está en las migas: Outbound tampoco pone antetítulo");
         var pestañas = cut.FindAll("[role=tab]").Select(t => t.TextContent).ToList();
         pestañas.Should().HaveCount(2);
-        pestañas.Should().Contain(t => t.Contains("Logística Delta Sur S.A.") && t.Contains("2"));
-        pestañas.Should().Contain(t => t.Contains("Frío Industrial Cierzo S.L."));
+        pestañas[0].Should().Contain("Por gestionar").And.Contain("2");
+        pestañas[1].Should().Contain("Todos").And.Contain("4");
+        cut.FindAll("tbody tr").Should().HaveCount(2);
         await SeleccionarLogisticaAsync(cut);
-
         var franja = cut.Find(".franja-estado").TextContent;
         foreach (var estado in new[] { "Rechazado", "Pendiente de subir", "Incompleto", "Pendiente de validar", "Validado" })
         {
             franja.Should().Contain(estado);
         }
 
-        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Contain(["Requerimiento", "Empresa", "Entidad", "Centro", "Estado"]).And.NotContain("Vigencia", "cada fila tiene un solo estado");
+        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Equal(
+            "Documento", "De quién es", "Cliente y Centro", "Vence", "Estado", "Acción");
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(3);
         filas.Single(f => f.TextContent.Contains("Aptitud médica")).TextContent.Should().Contain("Cubre 2 niveles: Legal, Riesgo");
-        filas.Single(f => f.TextContent.Contains("Formación en altura")).TextContent.Should().Contain("Motivo: Documento ilegible");
-        filas.Count(f => f.QuerySelectorAll("button").Any(b => b.TextContent.Trim() == "Subir documento")).Should().Be(2);
-        filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social")).QuerySelectorAll("button")
-            .Should().NotContain(b => b.TextContent.Trim() == "Subir documento");
+        filas.Single(f => f.TextContent.Contains("Formación en altura")).TextContent.Should().NotContain("Documento ilegible",
+            "el motivo se lee en la ficha y en el panel de subida");
+        filas.Should().OnlyContain(f => f.QuerySelectorAll(".req-accion button").Single().TextContent.Trim() == "Gestionar");
     }
 
     [Fact]
@@ -289,6 +292,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, [guardado, Datos()[1]]));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
+        cut.FindAll("[role=tab]")[1].Click();
 
         cut.Find("[data-estado=Guardado]").Click();
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Guardado");
@@ -298,7 +302,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public async Task Al_recargar_sin_documentos_guardados_se_quita_solo_el_filtro_Guardado()
+    public async Task Al_recargar_sin_documentos_guardados_el_filtro_Guardado_sigue_puesto()
     {
         var datos = Datos();
         var guardado = datos[2] with { Estado = EstadoRequerimientoTec.Guardado, Entrega = EstadoEntregaTec.SinEntrega, HayDocumento = true };
@@ -306,6 +310,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>();
+        await VerTodosAsync(cut);
         cut.Find("[data-estado=Guardado]").Click();
         cut.Find("[data-estado=PendienteDeSubir]").Click();
         cut.FindAll("tbody tr").Should().HaveCount(2);
@@ -323,8 +328,9 @@ public sealed class InboundTenantTecTests : BunitContext
         await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
 
-        cut.FindAll("[data-estado=Guardado]").Should().BeEmpty();
+        cut.Find("[data-estado=Guardado]").GetAttribute("aria-pressed").Should().Be("true");
         cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
+        cut.Find("[data-estado=Guardado]").Click();
         cut.Find("[data-estado=PendienteDeSubir]").Click();
         cut.FindAll("tbody tr").Should().HaveCount(3);
     }

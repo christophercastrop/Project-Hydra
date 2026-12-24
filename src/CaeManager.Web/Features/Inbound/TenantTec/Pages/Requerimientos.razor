@@ -27,7 +27,7 @@
 <div class="contenedor-pagina lista-design" role="region" tabindex="-1" aria-label="@Textos["ReqTitulo"]"
      data-listado-refrescable="@(_refresco.SinAcceso ? "retirado" : "activo")">
     <CabeceraListado Titulo="@Textos["ReqTitulo"]"
-                     Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _delCliente.Count)">
+                     Contador="@(_cargando || _error || !_disponible || _refresco.SinAcceso ? null : _enVista.Count)">
         <Primaria>
             @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. Con encargo de administración no
                pleno el área AutorizacionesLectura está excluida y los Commands y Queries lo niegan: la entrada no se ofrece. *@
@@ -63,8 +63,8 @@
     }
     else
     {
-        <Pestanas Definiciones="_pestanas" PestanaActiva="@_cliente" PestanaActivaChanged="CambiarClienteAsync"
-                  EtiquetaGrupo="@Textos["ReqEtiquetaClientes"]" Envolver="true">
+        <Pestanas Definiciones="_pestanas" PestanaActiva="@_vista" PestanaActivaChanged="CambiarVistaAsync"
+                  EtiquetaGrupo="@Textos["ReqEtiquetaVistas"]" Envolver="true">
             @* Mismo marcado y clases que BarraFiltros en modo pastillas (list-page.css), sin «Filtros guardados» ni vista
                recordada: los dos necesitan dar de alta la pantalla fuera de este módulo. *@
             <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
@@ -73,6 +73,10 @@
                         <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
                         <CampoTexto Type="search" Placeholder="@Textos["ReqBuscador"]" Valor="@_busqueda" ValorChanged="CambiarBusqueda"
                                     aria-label="@Textos["ReqBuscador"]" data-filtro-pantalla="" />
+                    </div>
+                    <div class="req-filtro-cliente" data-filtro-cliente>
+                        <CampoSelectAvanzado EtiquetaAccesible="@Textos["ReqFiltroCliente"]" Compacto="true" Buscable="true"
+                                             Valor="@_filtroCliente" ValorChanged="v => Filtrar(ref _filtroCliente, v)" Opciones="_opcionesCliente" />
                     </div>
                     <PastillaFiltro Etiqueta="@Textos["ReqFiltroEmpresa"]" Valor="@_filtroEmpresa" ValorChanged="v => Filtrar(ref _filtroEmpresa, v)" Opciones="_opcionesEmpresa" />
                     <PastillaFiltro Etiqueta="@Textos["ReqFiltroEntidad"]" Valor="@_filtroEntidad" ValorChanged="v => Filtrar(ref _filtroEntidad, v)" Opciones="_opcionesEntidad" />
@@ -90,6 +94,10 @@
                         @if (_busqueda.Length > 0)
                         {
                             <ChipFiltro Etiqueta="@Textos["ReqChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["ReqQuitarBusqueda"]" OnQuitar="() => CambiarBusqueda(string.Empty)" />
+                        }
+                        @if (_filtroCliente.Length > 0)
+                        {
+                            <ChipFiltro Etiqueta="@Chip("ReqFiltroCliente", _filtroCliente)" EtiquetaAccesible="@Quitar("ReqFiltroCliente")" OnQuitar="() => Filtrar(ref _filtroCliente, string.Empty)" />
                         }
                         @if (_filtroEmpresa.Length > 0)
                         {
@@ -116,28 +124,28 @@
             {
                 <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqSinCoincidencias"]" />
             }
-            else if (_visibles.Count == 0)
+            else if (_visibles.Count == 0 && _vista == VistaPorGestionar)
             {
-                <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqVacioTitulo"]" Descripcion="@Textos["ReqVacioDescripcion"]" />
+                <EstadoVacio NombreIcono="documentos" Titulo="@Textos["ReqNadaPorGestionarTitulo"]" Descripcion="@Textos["ReqNadaPorGestionarDescripcion"]" />
             }
             else
             {
                 <table class="tabla-datos req-tabla">
                     <thead>
                         <tr>
-                            <th scope="col">@Textos["ReqColRequerimiento"]</th>
-                            <th scope="col">@Textos["ReqColEmpresa"]</th>
-                            <th scope="col">@Textos["ReqColEntidad"]</th>
-                            <th scope="col">@Textos["ReqColCentro"]</th>
+                            <th scope="col">@Textos["ReqColDocumento"]</th>
+                            <th scope="col">@Textos["ReqColDeQuien"]</th>
+                            <th scope="col">@Textos["ReqColClienteCentro"]</th>
+                            <th scope="col">@Textos["ReqColVence"]</th>
                             <th scope="col" class="col-estado">@Textos["ReqColEstado"]</th>
-                            <th scope="col"><span class="visually-hidden">@Textos["ReqColAccion"]</span></th>
+                            <th scope="col" class="req-accion">@Textos["ReqColAccion"]</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var r in _visibles)
                         {
                             <tr @key="r.Id" data-requerimiento="@r.Id" class="fila-pulsable">
-                                <td>
+                                <td data-celda="documento">
                                     <button type="button" class="req-nombre nombre-abre-vista-rapida" @onclick="() => AbrirDetalle(r)">@r.Nombre</button>
                                     @if (r.Niveles.Count > 1)
                                     {
@@ -148,50 +156,48 @@
                                         <div class="req-sub">@Textos["ReqFalta", r.Falta]</div>
                                     }
                                 </td>
-                                <td>
-                                    @r.Empresa
+                                <td data-celda="de-quien" data-etiqueta="@Textos["ReqColDeQuien"]">
+                                    @r.ReferenciaEntidad
+                                    <div class="req-sub">@DeQuien(r)</div>
                                     @if (!string.IsNullOrWhiteSpace(r.PapelEmpresa))
                                     {
                                         <div class="req-sub">@r.PapelEmpresa</div>
                                     }
-                                </td>
-                                <td>
-                                    @PresentacionTenantTec.Entidad(Textos, r.Entidad) · @r.ReferenciaEntidad
                                     @if (!string.IsNullOrWhiteSpace(r.AmbitoEntidad))
                                     {
                                         <div class="req-sub">@r.AmbitoEntidad</div>
                                     }
                                 </td>
-                                <td>@r.Centro</td>
+                                <td data-celda="cliente-centro" data-etiqueta="@Textos["ReqColClienteCentro"]">
+                                    @r.ClienteEmpresarial
+                                    <div class="req-sub">@r.Centro</div>
+                                    @if (r.Estado == EstadoRequerimientoTec.PendienteDeSubir && r.InicioContrato is { } inicio && inicio > _hoy)
+                                    {
+                                        <div class="req-sub" data-inicio-contrato>@Textos["ReqContratoEmpieza", PresentacionTenantTec.Fecha(inicio)]</div>
+                                    }
+                                </td>
+                                <td data-celda="vence" data-etiqueta="@Textos["ReqColVence"]">
+                                    @(r.Hasta is { } hasta ? PresentacionTenantTec.Fecha(hasta) : "—")
+                                    @if (PresentacionTenantTec.DetalleVigencia(Textos, r) is { } vigencia)
+                                    {
+                                        <div class="req-sub" data-vigencia="@r.Vigencia">@vigencia</div>
+                                    }
+                                </td>
                                 <td class="col-estado" data-celda="estado">
                                     <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
-                                                Correcto="EstadoSinNadaQueAtender(r)" MotivoContenido="MotivoDelEstado(r)" />
+                                                Correcto="EstadoSinNadaQueAtender(r)" />
+                                    @if (r.Sustituta is { } sustituta)
+                                    {
+                                        <div class="req-sub" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</div>
+                                    }
                                     @if (r.RevisionParaElPago is { } pago)
                                     {
                                         <div class="req-sub req-motivo" data-revision-pago>@Textos["ReqRevisionPago", PresentacionTenantTec.Estado(Textos, pago)]</div>
                                     }
-                                    @if (r.OtroOriginalVigente)
-                                    {
-                                        <div class="req-sub" data-otro-vigente>@Textos["ReqOtroOriginalVigente"]</div>
-                                    }
-                                    @if (r.ProblemaTipo is { } problema)
-                                    {
-                                        <div class="req-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</div>
-                                    }
                                 </td>
                                 <td class="req-accion">
-                                    @switch (r.Accion)
-                                    {
-                                        case AccionRequerimientoTec.Subir:
-                                            <Boton Variante="@(EsUrgente(r) ? VarianteBoton.Primario : VarianteBoton.Secundario)" Tamano="TamanoBoton.Pequeno"
-                                                   OnClick="() => IrASubir(r.Id)">@Textos["Subir"]</Boton>
-                                            break;
-                                        case AccionRequerimientoTec.Firmar:
-                                            @* La firma no tiene pantalla propia en este incremento: abre el detalle. *@
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
-                                                   OnClick="() => AbrirDetalle(r)">@Textos["Firmar"]</Boton>
-                                            break;
-                                    }
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => Gestionar(r)"
+                                           aria-label="@Textos["ReqGestionarEtiqueta", r.Nombre, r.ReferenciaEntidad].Value">@Textos["ReqGestionar"]</Boton>
                                 </td>
                             </tr>
                         }
@@ -213,11 +219,12 @@
 @code {
     private RefrescoListado<RequerimientoTec> _refresco = default!;
     private IReadOnlyList<RequerimientoTec> _todos = [];
-    private IReadOnlyList<RequerimientoTec> _delCliente = [];
+    private IReadOnlyList<RequerimientoTec> _enVista = [];
     private IReadOnlyList<RequerimientoTec> _visibles = [];
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private IReadOnlyDictionary<string, int> _recuentos = new Dictionary<string, int>();
     private IReadOnlyList<OpcionFranjaEstado> _opcionesFranja = [];
+    private IReadOnlyList<OpcionSelect> _opcionesCliente = [];
     private IReadOnlyList<OpcionEstado> _opcionesEmpresa = [];
     private IReadOnlyList<OpcionEstado> _opcionesEntidad = [];
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
@@ -226,7 +233,10 @@
     private bool _desechado;
     private bool _error;
     private bool _disponible;
-    private string _cliente = string.Empty;
+    private const string VistaPorGestionar = "por-gestionar";
+    private const string VistaTodos = "todos";
+    private string _vista = VistaPorGestionar;
+    private readonly DateOnly _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
 
     private string TextoCubre(RequerimientoTec r) =>
         Textos["ReqCubre", r.Niveles.Count, string.Join(", ", r.Niveles.Select(n => n.Nivel))];
@@ -237,36 +247,19 @@
         r is { Estado: EstadoRequerimientoTec.Validado, Vigencia: VigenciaRequerimientoTec.Vigente, RevisionParaElPago: null, ProblemaTipo: null }
         && r.Sustituta?.Estado is not (EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
 
-    // La vigencia, el motivo de rechazo y el otro documento subido. Sin ninguno, nulo: EstadoFila no pinta la línea.
-    private RenderFragment? MotivoDelEstado(RequerimientoTec r)
+    // Bajo el sujeto: qué es y, si el sujeto no es la propia Empresa, de qué Empresa.
+    private string DeQuien(RequerimientoTec r) => r.ReferenciaEntidad == r.Empresa
+        ? PresentacionTenantTec.Entidad(Textos, r.Entidad)
+        : $"{PresentacionTenantTec.Entidad(Textos, r.Entidad)} · {r.Empresa}";
+
+    // «Gestionar» abre el formulario de subida y, si la fila no admite subir, la ficha que explica por qué.
+    private void Gestionar(RequerimientoTec r)
     {
-        var vigencia = PresentacionTenantTec.LineaVigencia(Textos, r);
-        var rechazo = r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
-            && !string.IsNullOrWhiteSpace(r.Motivo) ? r.Motivo : null;
-        var sustituta = r.Sustituta;
-        if (vigencia is null && rechazo is null && sustituta is null)
-            return null;
-
-        return @<text>
-            @if (vigencia is not null)
-            {
-                <span class="req-linea" data-vigencia="@r.Vigencia">@vigencia</span>
-            }
-            @if (rechazo is not null)
-            {
-                <span class="req-linea req-motivo">@Textos["ReqMotivo", rechazo]</span>
-            }
-            @if (sustituta is not null)
-            {
-                <span class="req-linea" data-sustituta="@sustituta.Estado">@Textos["ReqSustituta", PresentacionTenantTec.Estado(Textos, sustituta.Estado)]</span>
-                @if (!string.IsNullOrWhiteSpace(sustituta.Motivo))
-                {
-                    <span class="req-linea req-motivo">@Textos["ReqMotivo", sustituta.Motivo]</span>
-                }
-            }
-        </text>;
+        if (r.Accion == AccionRequerimientoTec.Subir)
+            IrASubir(r.Id);
+        else
+            AbrirDetalle(r);
     }
-
     private string Chip(string claveFiltro, string valor) => Textos["ReqChip", Textos[claveFiltro].Value, valor];
 
     private string Quitar(string claveFiltro) => Textos["ReqQuitarFiltro", Textos[claveFiltro].Value];
@@ -275,6 +268,7 @@
         opciones.FirstOrDefault(o => o.Valor == valor)?.Texto ?? valor;
 
     private string _busqueda = string.Empty;
+    private string _filtroCliente = string.Empty;
     private string _filtroEmpresa = string.Empty;
     private string _filtroEntidad = string.Empty;
     private string _filtroCentro = string.Empty;
@@ -313,6 +307,7 @@
             new(nameof(EntidadRequerimientoTec.Vehiculo), Textos["EntidadVehiculo"]),
         ];
         _opcionesVigencia = Enum.GetValues<VigenciaRequerimientoTec>()
+            .Select(PresentacionTenantTec.VigenciaDeFiltro).Distinct()
             .Select(v => new OpcionEstado(v.ToString(), PresentacionTenantTec.Vigencia(Textos, v)))
             .ToList();
         await CargarAsync();
@@ -329,7 +324,7 @@
         {
             _disponible = Servicio.Disponible;
             _todos = _disponible ? Ordenar(await _refresco.LeerAsync(ct => Servicio.ListarAsync(ct: ct))) : [];
-            ActualizarOpciones(automatico: false);
+            ActualizarOpciones();
         }
         catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
@@ -346,7 +341,7 @@
             _cargando = false;
         }
 
-        Recalcular(recargaManual: true);
+        Recalcular();
         if (ListaRecargadaConAcceso)
             _panelSubida?.ListaRecargada();
     }
@@ -370,7 +365,8 @@
     {
         _todos = [];
         _detalle = null;
-        ActualizarOpciones(automatico: false);
+        RestablecerFiltros();
+        ActualizarOpciones();
         Recalcular();
         StateHasChanged();
     }
@@ -380,7 +376,7 @@
         if (!_error && RefrescoListado<RequerimientoTec>.Iguales(_todos, filas, MismoRequerimiento)) return;
         _todos = filas;
         _error = false;
-        ActualizarOpciones(automatico: true);
+        ActualizarOpciones();
         Recalcular();
         // Si falló la recarga al cerrar la subida, esta lectura ya actualiza la lista.
         _panelSubida?.ListaRecargada();
@@ -391,29 +387,29 @@
         a with { Lectura = b.Lectura, Niveles = b.Niveles, Historial = b.Historial } == b
         && a.Lectura.SequenceEqual(b.Lectura) && a.Niveles.SequenceEqual(b.Niveles) && a.Historial.SequenceEqual(b.Historial);
 
-    private void ActualizarOpciones(bool automatico)
+    // Un filtro puesto no se quita solo: su opción se conserva aunque la lectura ya no traiga filas suyas.
+    private void ActualizarOpciones()
     {
-        _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct().Order().ThenBy(c => c, StringComparer.Ordinal)
-            .Select(c => new PestanaDefinicion(c, c)
+        _pestanas =
+        [
+            new PestanaDefinicion(VistaPorGestionar, Textos["ReqVistaPorGestionar"])
             {
-                Contador = new ContadorPestana(
-                    _todos.Count(r => r.ClienteEmpresarial == c && EsUrgente(r)), Textos["ReqPestanaGlosa"]),
-            })
-            .ToList();
-        if (_pestanas.All(p => p.Id != _cliente))
-        {
-            var busqueda = _busqueda;
-            SeleccionarClienteEmpresarial(RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty);
-            if (automatico) _busqueda = busqueda;
-        }
+                Contador = new ContadorPestana(_todos.Count(PresentacionTenantTec.PorGestionar), Textos["ReqPestanaGlosa"]),
+            },
+            new PestanaDefinicion(VistaTodos, Textos["ReqVistaTodos"])
+            {
+                Contador = new ContadorPestana(_todos.Count, Textos["ReqPestanaGlosaTodos"]),
+            },
+        ];
 
-        var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
+        var marcados = SeleccionEstados.Separar(_estado).ToList();
         _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
-            .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
+            .Where(e => e != EstadoRequerimientoTec.Guardado || marcados.Contains(nameof(EstadoRequerimientoTec.Guardado))
+                || _todos.Any(r => r.Estado == e))
             .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
             .ToList();
         if (_todos.Any(r => PresentacionTenantTec.Situacion(r) == PresentacionTenantTec.SituacionVencido)
-            || automatico && SeleccionEstados.Separar(_estado).Contains(PresentacionTenantTec.SituacionVencido))
+            || marcados.Contains(PresentacionTenantTec.SituacionVencido))
         {
             _opcionesFranja =
             [
@@ -422,27 +418,21 @@
                     PresentacionTenantTec.TonoVigencia(VigenciaRequerimientoTec.Vencido), PresentacionTenantTec.SituacionVencido),
             ];
         }
-        _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
-            .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
     }
 
-    private static bool EsUrgente(RequerimientoTec r) =>
-        r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Incompleto
-        || r.Accion == AccionRequerimientoTec.Subir
-            && (r.RevisionParaElPago is not null || r.Sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto);
-
-    private void Recalcular(bool recargaManual = false)
+    private void Recalcular()
     {
-        _delCliente = _todos.Where(r => r.ClienteEmpresarial == _cliente).ToList();
-        if (recargaManual)
-        {
-            if (_delCliente.All(r => r.Empresa != _filtroEmpresa)) _filtroEmpresa = string.Empty;
-            if (_delCliente.All(r => r.Centro != _filtroCentro)) _filtroCentro = string.Empty;
-        }
-        _opcionesEmpresa = OpcionesConSeleccion(_delCliente.Select(r => r.Empresa), _filtroEmpresa);
-        _opcionesCentro = OpcionesConSeleccion(_delCliente.Select(r => r.Centro), _filtroCentro);
+        _enVista = _vista == VistaTodos ? _todos : _todos.Where(PresentacionTenantTec.PorGestionar).ToList();
+        _opcionesCliente =
+        [
+            new(string.Empty, Textos["ReqTodosLosClientes"]),
+            .. OpcionesConSeleccion(_todos.Select(r => r.ClienteEmpresarial), _filtroCliente).Select(o => new OpcionSelect(o.Valor, o.Texto)),
+        ];
+        var delCliente = _todos.Where(r => _filtroCliente.Length == 0 || r.ClienteEmpresarial == _filtroCliente).ToList();
+        _opcionesEmpresa = OpcionesConSeleccion(delCliente.Select(r => r.Empresa), _filtroEmpresa);
+        _opcionesCentro = OpcionesConSeleccion(delCliente.Select(r => r.Centro), _filtroCentro);
 
-        var sinEstado = _delCliente.Where(CumpleFiltros).ToList();
+        var sinEstado = _enVista.Where(CumpleFiltros).ToList();
         _recuentos = _opcionesFranja.SelectMany(o => o.Valores).ToDictionary(c => c, c => sinEstado.Count(r => PresentacionTenantTec.Situacion(r) == c));
         var marcados = string.IsNullOrEmpty(_estado) ? [] : _estado.Split(SeleccionEstados.Separador);
         _visibles = marcados.Length == 0 ? sinEstado : sinEstado.Where(r => marcados.Contains(PresentacionTenantTec.Situacion(r))).ToList();
@@ -453,25 +443,19 @@
             .Distinct().Order().Select(v => new OpcionEstado(v, v)).ToList();
 
     private bool CumpleFiltros(RequerimientoTec r) =>
-        (_filtroEmpresa.Length == 0 || r.Empresa == _filtroEmpresa)
+        (_filtroCliente.Length == 0 || r.ClienteEmpresarial == _filtroCliente)
+        && (_filtroEmpresa.Length == 0 || r.Empresa == _filtroEmpresa)
         && (_filtroEntidad.Length == 0 || r.Entidad.ToString() == _filtroEntidad)
         && (_filtroCentro.Length == 0 || r.Centro == _filtroCentro)
-        && (_filtroVigencia.Length == 0 || r.Vigencia.ToString() == _filtroVigencia)
+        && (_filtroVigencia.Length == 0 || PresentacionTenantTec.VigenciaDeFiltro(r.Vigencia).ToString() == _filtroVigencia)
         && (_busqueda.Length == 0
             || r.Nombre.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
             || r.ReferenciaEntidad.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
             || r.Empresa.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase));
 
-    private void SeleccionarClienteEmpresarial(string clienteEmpresarial)
+    private Task CambiarVistaAsync(string vista)
     {
-        _cliente = clienteEmpresarial;
-        RestablecerFiltros();
-    }
-
-    private Task CambiarClienteAsync(string clienteEmpresarial)
-    {
-        // Los filtros siguen puestos y a la vista: quien revisa varios Clientes busca lo mismo en cada uno.
-        _cliente = clienteEmpresarial;
+        _vista = vista;
         Recalcular();
         return Task.CompletedTask;
     }
@@ -487,21 +471,22 @@
     private void CambiarEstado(string? valor)
     {
         _estado = valor;
+        ActualizarOpciones();
         Recalcular();
     }
 
     private void RestablecerFiltros()
     {
-        _busqueda = _filtroEmpresa = _filtroEntidad = _filtroCentro = _filtroVigencia = string.Empty;
+        _busqueda = _filtroCliente = _filtroEmpresa = _filtroEntidad = _filtroCentro = _filtroVigencia = string.Empty;
         _estado = null;
     }
 
     private void LimpiarFiltros()
     {
         RestablecerFiltros();
+        ActualizarOpciones();
         Recalcular();
     }
-
     private void AbrirDetalle(RequerimientoTec requerimiento) => _detalle = requerimiento;
 
     private void CerrarDetalle(bool visible)
@@ -548,11 +533,6 @@
         _ultimoDetalleSolicitado = DetalleSolicitado;
         // El enlace de Inicio solo puede abrir una fila de la lectura autorizada actual.
         _detalle = Guid.TryParse(DetalleSolicitado, out var id) ? _todos.FirstOrDefault(r => r.Id == id) : null;
-        if (_detalle is not null)
-        {
-            SeleccionarClienteEmpresarial(_detalle.ClienteEmpresarial);
-            Recalcular();
-        }
     }
 
     private Task RecargarSiHaceFaltaAsync()

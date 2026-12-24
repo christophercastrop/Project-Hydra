@@ -72,6 +72,11 @@
 
             foreach (var fila in filas)
             {
+                // Las mismas filas que «Por gestionar» de Requerimientos.
+                var s = RequerimientosTenantTecConBackend.SituacionDe(fila, EstadoEntregaTec.NoDisponible);
+                if (!PresentacionTenantTec.PorGestionar(s.Estado, s.Vigencia, s.Sustituta, s.RevisionParaElPago))
+                    continue;
+
                 var situacion = Describir(fila);
                 if (situacion.Length > 0)
                     _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, fila.SujetoNombre, fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));

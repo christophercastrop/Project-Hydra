@@ -675,14 +675,8 @@
   <data name="ReqColEstado" xml:space="preserve">
     <value>Estat</value>
   </data>
-  <data name="ReqColRequerimiento" xml:space="preserve">
-    <value>Requeriment</value>
-  </data>
   <data name="ReqCubre" xml:space="preserve">
     <value>Cobreix {0} nivells: {1}</value>
-  </data>
-  <data name="ReqEtiquetaClientes" xml:space="preserve">
-    <value>Clients</value>
   </data>
   <data name="ReqFalta" xml:space="preserve">
     <value>Falta: {0}</value>
@@ -718,7 +712,7 @@
     <value>Els requeriments encara no estan disponibles</value>
   </data>
   <data name="ReqPestanaGlosa" xml:space="preserve">
-    <value>pendents</value>
+    <value>per gestionar</value>
   </data>
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
@@ -952,7 +946,7 @@
     <value>Puja un document</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
-    <value>Proper</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigSin" xml:space="preserve">
     <value>Sense vigència</value>
@@ -961,7 +955,7 @@
     <value>Vençut · en tolerància</value>
   </data>
   <data name="VigUrgente" xml:space="preserve">
-    <value>Urgent</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigVencido" xml:space="preserve">
     <value>Vençut</value>
@@ -1541,4 +1535,49 @@
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
   <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica el calculat i no el que escriguis aquí.</value></data>
+  <data name="ReqEtiquetaVistas" xml:space="preserve">
+    <value>Vistes de requeriments</value>
+  </data>
+  <data name="ReqVistaPorGestionar" xml:space="preserve">
+    <value>Per gestionar</value>
+  </data>
+  <data name="ReqVistaTodos" xml:space="preserve">
+    <value>Tots</value>
+  </data>
+  <data name="ReqPestanaGlosaTodos" xml:space="preserve">
+    <value>requeriments</value>
+  </data>
+  <data name="ReqFiltroCliente" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="ReqTodosLosClientes" xml:space="preserve">
+    <value>Tots els Clients</value>
+  </data>
+  <data name="ReqNadaPorGestionarTitulo" xml:space="preserve">
+    <value>No et queda res per gestionar</value>
+  </data>
+  <data name="ReqNadaPorGestionarDescripcion" xml:space="preserve">
+    <value>A «Tots» tens la resta dels teus requeriments.</value>
+  </data>
+  <data name="ReqColDocumento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="ReqColDeQuien" xml:space="preserve">
+    <value>De qui és</value>
+  </data>
+  <data name="ReqColClienteCentro" xml:space="preserve">
+    <value>Client i Centre</value>
+  </data>
+  <data name="ReqColVence" xml:space="preserve">
+    <value>Venç</value>
+  </data>
+  <data name="ReqContratoEmpieza" xml:space="preserve">
+    <value>El contracte comença el {0}</value>
+  </data>
+  <data name="ReqGestionar" xml:space="preserve">
+    <value>Gestionar</value>
+  </data>
+  <data name="ReqGestionarEtiqueta" xml:space="preserve">
+    <value>Gestionar {0}, {1}</value>
+  </data>
 </root>

@@ -813,6 +813,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Formación en altura"));
+        // La pantalla abre en «Por gestionar» y la fila subida sale de ahí: se sigue en «Todos».
+        cut.FindAll("[role=tab]")[1].Click();
         FilaDe(cut, "Formación en altura").TextContent.Should().Contain("Pendiente de subir");
         if (lectura != EstadoLecturaTenantTce.Lee)
             cut.Find("[role=dialog]").TextContent.Should().Contain(mensaje);

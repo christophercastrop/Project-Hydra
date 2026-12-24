@@ -17,10 +17,15 @@ internal sealed class EntregaDocumentalTec
     private readonly Dictionary<Guid, EstadoEntregaTec> _porContrato = [];
     private readonly EstadoEntregaTec _porDefecto = EstadoEntregaTec.NoDisponible;
 
+    private readonly Dictionary<Guid, DateOnly> _inicios = [];
+
     private EntregaDocumentalTec(QuienLeeDto? panorama)
     {
         if (panorama is null)
             return;
+
+        foreach (var contrato in panorama.TenantsTce.SelectMany(destinatario => destinatario.Contratos))
+            _inicios[contrato.ContratoAccesoId] = contrato.FechaInicio;
 
         // La consulta solo devuelve el consentimiento sin revocar.
         if (panorama.Consentimiento is null)
@@ -41,6 +46,9 @@ internal sealed class EntregaDocumentalTec
     }
 
     public EstadoEntregaTec ParaContrato(Guid contratoId) => _porContrato.GetValueOrDefault(contratoId, _porDefecto);
+
+    /// <summary>Fecha de inicio de cada contrato que trae el panorama, también sin consentimiento.</summary>
+    public IReadOnlyDictionary<Guid, DateOnly> Inicios => _inicios;
 
     public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, CancellationToken ct) =>
         ConsultarAsync(mediator, refresco: false, propagarDenegacion: false, ct);

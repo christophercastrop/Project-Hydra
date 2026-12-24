@@ -675,14 +675,8 @@
   <data name="ReqColEstado" xml:space="preserve">
     <value>Estado</value>
   </data>
-  <data name="ReqColRequerimiento" xml:space="preserve">
-    <value>Requerimiento</value>
-  </data>
   <data name="ReqCubre" xml:space="preserve">
     <value>Cubre {0} niveles: {1}</value>
-  </data>
-  <data name="ReqEtiquetaClientes" xml:space="preserve">
-    <value>Clientes</value>
   </data>
   <data name="ReqFalta" xml:space="preserve">
     <value>Falta: {0}</value>
@@ -718,7 +712,7 @@
     <value>Los requerimientos todavía no están disponibles</value>
   </data>
   <data name="ReqPestanaGlosa" xml:space="preserve">
-    <value>pendientes</value>
+    <value>por gestionar</value>
   </data>
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Ningún requerimiento coincide con los filtros.</value>
@@ -952,7 +946,7 @@
     <value>Subir documento</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="VigSin" xml:space="preserve">
     <value>Sin vigencia</value>
@@ -961,7 +955,7 @@
     <value>Vencido · en tolerancia</value>
   </data>
   <data name="VigUrgente" xml:space="preserve">
-    <value>Urgente</value>
+    <value>Por vencer</value>
   </data>
   <data name="VigVencido" xml:space="preserve">
     <value>Vencido</value>
@@ -1541,4 +1535,49 @@
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Quitar la búsqueda</value></data>
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Quitar el filtro de {0}</value></data>
   <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica el calculado y no el que escribas aquí.</value></data>
+  <data name="ReqEtiquetaVistas" xml:space="preserve">
+    <value>Vistas de requerimientos</value>
+  </data>
+  <data name="ReqVistaPorGestionar" xml:space="preserve">
+    <value>Por gestionar</value>
+  </data>
+  <data name="ReqVistaTodos" xml:space="preserve">
+    <value>Todos</value>
+  </data>
+  <data name="ReqPestanaGlosaTodos" xml:space="preserve">
+    <value>requerimientos</value>
+  </data>
+  <data name="ReqFiltroCliente" xml:space="preserve">
+    <value>Cliente</value>
+  </data>
+  <data name="ReqTodosLosClientes" xml:space="preserve">
+    <value>Todos los Clientes</value>
+  </data>
+  <data name="ReqNadaPorGestionarTitulo" xml:space="preserve">
+    <value>No te queda nada por gestionar</value>
+  </data>
+  <data name="ReqNadaPorGestionarDescripcion" xml:space="preserve">
+    <value>En «Todos» tienes el resto de tus requerimientos.</value>
+  </data>
+  <data name="ReqColDocumento" xml:space="preserve">
+    <value>Documento</value>
+  </data>
+  <data name="ReqColDeQuien" xml:space="preserve">
+    <value>De quién es</value>
+  </data>
+  <data name="ReqColClienteCentro" xml:space="preserve">
+    <value>Cliente y Centro</value>
+  </data>
+  <data name="ReqColVence" xml:space="preserve">
+    <value>Vence</value>
+  </data>
+  <data name="ReqContratoEmpieza" xml:space="preserve">
+    <value>El contrato empieza el {0}</value>
+  </data>
+  <data name="ReqGestionar" xml:space="preserve">
+    <value>Gestionar</value>
+  </data>
+  <data name="ReqGestionarEtiqueta" xml:space="preserve">
+    <value>Gestionar {0}, {1}</value>
+  </data>
 </root>

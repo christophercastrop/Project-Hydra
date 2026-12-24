@@ -58,7 +58,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         public int ConsultasLectura { get; private set; }
         public bool SoloEntrega { get; private set; }
         public bool AvisaSinPermiso { get; private set; }
-        public QuienLeeDto? Panorama { get; init; } = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
+        public QuienLeeDto? Panorama { get; set; } = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee);
         public bool FallaLectura { get; init; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -266,7 +266,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
 
         cut.WaitForAssertion(() => cut.Find("tbody [data-sustituta]").TextContent.Should().Be("Estado del otro documento · Pendiente de validar"));
         cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Vigente");
@@ -288,7 +288,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, dto.Id));
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-aviso-sustitucion]").TextContent.Should().Be(aviso));
         cut.FindAll("[role=dialog] [data-sustituta]").Should().BeEmpty();
@@ -305,8 +305,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
 
-        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Estado del otro documento · Rechazado").And.Contain("Falta la firma.");
-        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir documento");
+        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Estado del otro documento · Rechazado").And.NotContain("Falta la firma.");
+        cut.Find("tbody .req-accion button").TextContent.Trim().Should().Be("Gestionar");
         cut.Find("[role=dialog]").TextContent.Should().Contain("Estado del otro documento · Rechazado")
             .And.Contain("Rechazado el 10/11/2026. Motivo: Falta la firma.").And.Contain("el documento validado sigue contando");
     }
@@ -345,12 +345,21 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Sustituta.Should().BeNull();
     }
 
+    // La pantalla abre en «Por gestionar»; estas pruebas miran la fila sea cual sea su estado, así que pintan «Todos».
+    private IRenderedComponent<Requerimientos> PintarTodos(
+        Action<ComponentParameterCollectionBuilder<Requerimientos>>? parametros = null)
+    {
+        var cut = Render<Requerimientos>(parametros);
+        cut.FindAll("[role=tab]").ElementAtOrDefault(1)?.Click();
+        return cut;
+    }
+
     private IRenderedComponent<Requerimientos> PantallaCon(RequerimientoTecDto dto, EstadoLecturaTenantTce lectura, bool subir)
     {
         Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]) { Panorama = LecturaParaEntregaTec.Panorama(ContratoId, lectura) });
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, subir ? dto.Id : Guid.Empty));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, subir ? dto.Id : Guid.Empty));
         cut.WaitForAssertion(() => cut.Find("tbody tr"));
         if (!subir)
             cut.Find("tbody .req-nombre").Click();
@@ -429,7 +438,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddSingleton<IMediator>(new MediadorDePrueba(filas));
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, dto.Id));
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
         var visto = cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original;
         string[] esperado = caso == "sin documento" ? []
@@ -506,7 +515,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
         cut.Find("tbody [data-revision-pago]").TextContent.Should().Be($"Revisión para el pago: {esperado}");
-        cut.Find("tbody .req-accion .boton-primario").TextContent.Trim().Should().Be("Subir documento", "corregir para el pago es una tarea pendiente");
+        cut.Find("tbody .req-accion button").TextContent.Trim().Should().Be("Gestionar", "corregir para el pago es una tarea pendiente");
         cut.Find("[role=dialog] [data-revision-pago]").TextContent.Should().Be($"Revisión para el pago: {esperado}");
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
@@ -523,7 +532,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, dto.Id));
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
         cut.FindAll("[data-aviso-sustitucion]").Should().BeEmpty();
@@ -552,7 +561,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public void El_enlace_de_Inicio_abre_el_detalle_en_la_pestana_del_Cliente_empresarial_que_lo_pide()
+    public void El_enlace_de_Inicio_abre_el_detalle_sin_tocar_la_lista_de_todos_los_Clientes()
     {
         var primero = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", false, cliente: "Almacenes");
         var dto = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", true, cliente: "Transportes",
@@ -563,11 +572,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
             .NavigateTo($"/inbound/requerimientos?detalle={dto.Id}");
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
 
         cut.WaitForAssertion(() =>
         {
-            cut.Find("tbody .req-nombre").TextContent.Should().Be("Formación");
+            cut.FindAll("tbody .req-nombre").Select(b => b.TextContent).Should().Equal("Formación", "Seguro");
             cut.Find("[role=dialog] .det-motivo").TextContent.Should().Contain("Falta el sello.");
         });
     }
@@ -581,7 +590,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
         cut.WaitForAssertion(() => cut.Find("tbody tr").TextContent.Should().Contain("Incompleto"));
         cut.Find("tbody .req-nombre").Click();
 
@@ -598,7 +607,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, dto.Id));
 
         cut.WaitForAssertion(() =>
         {
@@ -657,7 +666,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, dto.Id));
 
         cut.WaitForAssertion(() =>
         {
@@ -718,16 +727,16 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(3));
         var filas = cut.FindAll("tbody tr");
         var validado = filas.Single(f => f.TextContent.Contains("Formación en altura"));
         validado.TextContent.Should().Contain("Validado").And.Contain("Vigente").And.NotContain("Motivo");
-        validado.QuerySelectorAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Subir documento", "un Validado se puede sustituir");
+        validado.QuerySelectorAll(".req-accion button").Should().ContainSingle(b => b.TextContent.Trim() == "Gestionar");
         var rechazado = filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social"));
-        rechazado.TextContent.Should().Contain("Rechazado").And.Contain("Motivo: Falta el sello de la entidad.");
-        rechazado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir documento");
+        rechazado.TextContent.Should().Contain("Rechazado").And.NotContain("Motivo", "el motivo se lee en la ficha y en el panel de subida");
+        rechazado.QuerySelectorAll(".req-accion button").Should().ContainSingle(b => b.TextContent.Trim() == "Gestionar");
         var pendiente = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
         pendiente.TextContent.Should().Contain("Pendiente de validar").And.NotContain("Validado ");
     }
@@ -750,6 +759,24 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var actual = filas.Should().ContainSingle().Which;
         actual.Id.Should().Be(carga[0].Id);
         actual.Entrega.Should().Be(carga[0].Entrega);
+    }
+
+    [Fact]
+    public async Task La_fila_lleva_el_inicio_del_contrato_y_el_refresco_sin_contratos_no_lo_pierde()
+    {
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", conDocumento: false);
+        var panorama = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.SinConsentimiento);
+        var mediador = new MediadorDePrueba([fila]) { Panorama = panorama };
+        var adaptador = Adaptador(mediador);
+
+        var carga = await adaptador.ListarAsync();
+        // Sin consentimiento, el refresco (solo la entrega) llega sin contratos.
+        mediador.Panorama = new QuienLeeDto(null, [], false);
+        var refresco = await adaptador.ListarAsync(refresco: true);
+
+        var inicio = panorama.TenantsTce[0].Contratos[0].FechaInicio;
+        carga.Should().ContainSingle().Which.InicioContrato.Should().Be(inicio);
+        refresco.Should().ContainSingle().Which.InicioContrato.Should().Be(inicio);
     }
 
     [Fact]
@@ -801,12 +828,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
         var selector = $"tr[data-requerimiento='{fila.Id}']";
         await cut.WaitForAssertionAsync(() => cut.Find(selector).TextContent.Should().Contain("Pendiente de subir"));
 
-        var accionesEsperadas = admiteSubida ? new[] { "Subir documento" } : Array.Empty<string>();
-        cut.FindAll($"{selector} .req-accion button").Select(b => b.TextContent.Trim()).Should().Equal(accionesEsperadas);
+        cut.FindAll($"{selector} .req-accion button").Select(b => b.TextContent.Trim()).Should().Equal("Gestionar");
 
         cut.Find($"{selector} .req-nombre").Click();
         await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(fila.TipoDocumentoNombre));
@@ -837,11 +863,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
             string[] esperado = texto is null ? [] : [texto];
 
-            var cut = Render<Requerimientos>();
+            var cut = PintarTodos();
 
             await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
-            cut.FindAll("tbody [data-problema-tipo]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
-            cut.FindAll("tbody .req-accion button").Should().HaveCount(problema is null ? 1 : 0);
+            cut.FindAll("tbody [data-problema-tipo]").Should().BeEmpty("la fila no lleva textos de motivo: se leen en la ficha");
+            cut.FindAll("tbody .req-accion button").Should().ContainSingle();
             cut.Find("tbody .req-nombre").Click();
             await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
             cut.FindAll("[role=dialog] [data-problema-tipo]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
@@ -874,11 +900,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
                 ? "Desde aquí no puedes subir otro documento: tienes uno vigente que no es el que muestra esta fila. Puedes renovarlo en Documentos."
                 : "Des d'aquí no pots pujar cap altre document: en tens un de vigent que no és el que mostra aquesta fila. El pots renovar a Documents."];
 
-            var cut = Render<Requerimientos>();
+            var cut = PintarTodos();
 
             await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
-            cut.FindAll("tbody [data-otro-vigente]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
-            cut.FindAll("tbody .req-accion button").Should().HaveCount(otroVigente ? 0 : 1);
+            cut.FindAll("tbody [data-otro-vigente]").Should().BeEmpty("la fila no lleva textos de motivo: se leen en la ficha");
+            cut.FindAll("tbody .req-accion button").Should().ContainSingle();
             cut.Find("tbody .req-nombre").Click();
             await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
             cut.FindAll("[role=dialog] [data-otro-vigente]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
@@ -916,7 +942,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
             Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-            var cut = Render<Requerimientos>();
+            var cut = PintarTodos();
 
             await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(dto.TipoDocumentoNombre));
             cut.Find("tbody").TextContent.Should().NotContain(texto);
@@ -966,7 +992,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, fila.Id));
         await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(fila.TipoDocumentoNombre));
 
         cut.FindAll("[role=dialog]").Should().BeEmpty();
@@ -1039,7 +1065,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public async Task La_pantalla_con_el_adaptador_real_pinta_pestanas_por_Cliente_empresarial_estados_sin_veredicto_y_Subir_solo_sin_documento()
+    public async Task La_pantalla_con_el_adaptador_real_junta_los_Clientes_empresariales_sin_veredicto_en_lo_que_no_lo_tiene()
     {
         var mediador = new MediadorDePrueba(
         [
@@ -1054,24 +1080,19 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         var cut = Render<Requerimientos>();
 
-        await cut.WaitForAssertionAsync(() => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L."));
-        cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Alta en la Seguridad Social");
-        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).ClickAsync(new MouseEventArgs());
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Logística Delta Sur S.A.");
-        cut.FindAll("tbody tr").Should().HaveCount(2);
+        // «Por gestionar»: lo que falta por subir de los dos Clientes empresariales; lo pendiente de validar espera al Cliente.
+        await cut.WaitForAssertionAsync(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        cut.Find("tbody").TextContent.Should().Contain("Logística Delta Sur S.A.").And.Contain("Frío Industrial Cierzo S.L.")
+            .And.NotContain("Seguro de responsabilidad civil");
         mediador.Consultas.Should().Be(1);
         cut.Markup.Should().NotContain("Los requerimientos todavía no están disponibles");
-        cut.FindAll("[role=tab]").Select(t => t.TextContent).Should().HaveCount(2)
-            .And.Contain(t => t.Contains("Logística Delta Sur S.A."))
-            .And.Contain(t => t.Contains("Frío Industrial Cierzo S.L."));
+        await cut.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
 
         var filas = cut.FindAll("tbody tr");
+        filas.Should().HaveCount(3);
         var pendiente = filas.Single(f => f.TextContent.Contains("Formación en altura"));
         pendiente.TextContent.Should().Contain("Pendiente de subir").And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
-        pendiente.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir documento");
-        var subido = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
-        subido.TextContent.Should().Contain("Pendiente de validar");
-        subido.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim().StartsWith("Subir"));
+        filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil")).TextContent.Should().Contain("Pendiente de validar");
         cut.FindAll("tbody").Single().TextContent.Should().NotContain("Validado").And.NotContain("Rechazado").And.NotContain("Motivo");
     }
 
@@ -1153,7 +1174,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
         var fusionada = cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Formación en altura"));
@@ -1175,7 +1196,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = Render<Requerimientos>();
+        var cut = PintarTodos();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No tienes requerimientos"));
         cut.FindAll("table").Should().BeEmpty();

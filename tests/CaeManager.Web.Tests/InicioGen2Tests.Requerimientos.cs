@@ -186,7 +186,8 @@ public partial class InicioGen2Tests
     public void Inicio_usa_la_vigencia_calculada_por_Requerimientos(EstadoDocumento estado)
     {
         var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", true,
-            estadoDocumento: estado, vence: new DateOnly(2027, 1, 8));
+            estadoDocumento: estado, vence: new DateOnly(2027, 1, 8),
+            veredicto: new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, DateTime.UtcNow, Guid.NewGuid()));
         var enlace = ConRequerimientos([fila]).FindAll(EnlacesRequerimientos).Single();
         enlace.TextContent.Should().Contain("Vence el 08/01/2027");
         enlace.GetAttribute("href").Should().Be($"/inbound/requerimientos?detalle={fila.Id}");
@@ -205,6 +206,17 @@ public partial class InicioGen2Tests
         enlace.QuerySelector("span")!.TextContent.Should().Be(texto);
     }
 
+    [Theory]
+    [InlineData(EstadoDocumento.Urgente)]
+    [InlineData(EstadoDocumento.Vencido)]
+    public void Lo_que_no_esta_en_Por_gestionar_no_se_anuncia_en_Inicio(EstadoDocumento estado)
+    {
+        // Sin veredicto, el documento está entregado y espera: la lista tampoco lo pone por gestionar.
+        var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", true,
+            estadoDocumento: estado, vence: new DateOnly(2027, 1, 8));
+
+        ConRequerimientos([fila]).FindComponent<AvisoRequerimientosAlInicio>().Markup.Should().BeEmpty();
+    }
     [Fact]
     public void Un_documento_validado_vigente_no_genera_aviso()
     {

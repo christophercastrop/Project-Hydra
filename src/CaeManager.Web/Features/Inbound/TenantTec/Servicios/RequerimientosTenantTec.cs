@@ -84,7 +84,8 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
 /// documento vigente no es el que enseña la fila. <paramref name="ProblemaTipo"/> dice por qué no se ofrece subir cuando el
 /// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE, e <paramref name="Impedimento"/>, por las
-/// demás causas que dependen de lo pedido y de los documentos propios, nunca del veredicto.
+/// demás causas que dependen de lo pedido y de los documentos propios, nunca del veredicto. <paramref name="InicioContrato"/> es la
+/// fecha de inicio del contrato de acceso que pide el requerimiento; nula si la lectura de la entrega no la trae.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -116,7 +117,8 @@ public sealed record RequerimientoTec(
     OriginalParaCorreccionTec? Original = null,
     bool OtroOriginalVigente = false,
     ProblemaTipoPropioTec? ProblemaTipo = null,
-    ImpedimentoSubidaTec? Impedimento = null);
+    ImpedimentoSubidaTec? Impedimento = null,
+    DateOnly? InicioContrato = null);
 
 /// <summary>Por qué un requerimiento no admite subir desde la pantalla, aunque haya un tipo de documento utilizable.</summary>
 public enum ImpedimentoSubidaTec
