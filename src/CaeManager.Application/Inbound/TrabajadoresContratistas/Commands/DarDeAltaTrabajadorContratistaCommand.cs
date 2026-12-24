@@ -57,7 +57,8 @@ public sealed class DarDeAltaTrabajadorContratistaCommandHandler(
         // El Id nace aquí y no se acepta de quien llama; es el mismo en todos los reintentos de la transacción.
         var trabajadorId = IdentificadorEntidad.Nuevo();
         var destinosPedidos = request.ContratosDestino;
-        var contrato = destinosPedidos.Count == 0 || destinosPedidos.Contains(request.ContratoAccesoId)
+        // Aún no se ha comprobado la capacidad: una petición sin rellenar tiene que llegar a la denegación, no fallar aquí.
+        var contrato = destinosPedidos is not { Count: > 0 } || destinosPedidos.Contains(request.ContratoAccesoId)
             ? request.ContratoAccesoId
             : destinosPedidos[0];
         return EscribirAsync(trabajadorId, contrato, destinosPedidos,

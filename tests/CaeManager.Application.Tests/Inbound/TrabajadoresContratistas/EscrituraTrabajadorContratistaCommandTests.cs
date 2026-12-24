@@ -125,13 +125,19 @@ public class EscrituraTrabajadorContratistaCommandTests
     public async Task Un_contrato_inexistente_o_fuera_de_la_cartera_responde_lo_mismo_que_la_funcion(bool alta)
     {
         var ajeno = Contrato(Guid.NewGuid());
-        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]);
+        // El Centro ajeno se ve: lo que niega el contrato ajeno es solo la cartera.
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
+            centroIdsVisibles: [_contrato.CentroId, _otro.CentroId, ajeno.CentroId]);
+        var sinElOtroCentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
+            centroIdsVisibles: [_contrato.CentroId]);
         Result<ResultadoEscrituraTrabajadorContratista>[] negadas =
         [
             await Ejecutar(alta, contrato: Guid.NewGuid()),
             await Ejecutar(alta, cartera, contrato: ajeno.Id),
             await Ejecutar(alta, cartera, destinos: [_contrato.Id, ajeno.Id]),
             await Ejecutar(alta, cartera, destinos: [_contrato.Id, Guid.NewGuid()]),
+            await Ejecutar(alta, sinElOtroCentro, contrato: _otro.Id),
+            await Ejecutar(alta, sinElOtroCentro, destinos: [_contrato.Id, _otro.Id]),
         ];
 
         negadas.Should().OnlyContain(r => r.EsFallido && r.Error == EscrituraTrabajadorContratistaErrores.NoEncontrada);
@@ -139,6 +145,7 @@ public class EscrituraTrabajadorContratistaCommandTests
 
         _escritor.Respuesta = RespuestaEscrituraTrabajador.NoEncontrada;
         (await Ejecutar(alta, cartera)).Error.Should().Be(EscrituraTrabajadorContratistaErrores.NoEncontrada);
+        _escritor.Llamadas.Should().ContainSingle("el contrato propio sí llega a la función");
     }
 
     // ── El interruptor ──────────────────────────────────────────────────────────────────
@@ -296,8 +303,10 @@ public class EscrituraTrabajadorContratistaCommandTests
     // ── La cartera, otra vez bajo el bloqueo ────────────────────────────────────────────
 
     private AlcanceMemoizadoRevocableFalso CarteraQueSeRetira() =>
-        new(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]),
-            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []));
+        new(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
+                centroIdsVisibles: [_contrato.CentroId, _otro.CentroId]),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [],
+                centroIdsVisibles: [_contrato.CentroId, _otro.CentroId]));
 
     [Theory]
     [InlineData(true, false)]

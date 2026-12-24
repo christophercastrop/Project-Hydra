@@ -23,6 +23,7 @@ public class ObtenerTrabajadoresContratistasQueryTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly MediadorFalso _mediador = new();
     private readonly LectorFalso _lector = new();
+    private readonly List<Guid> _centrosOcultos = [];
 
     private ContratoAcceso Contrato(Guid? cliente = null, bool vinculado = true)
     {
@@ -36,7 +37,8 @@ public class ObtenerTrabajadoresContratistasQueryTests
     private Task<IReadOnlyList<TrabajadorContratistaDto>?> Consultar(
         bool ladoDeGestion = true, IAutorizacionInbound? autorizacion = null, string? despliegueConEscritura = null) =>
         new ObtenerTrabajadoresContratistasQueryHandler(_contratos,
-                new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], ladoDeGestion: ladoDeGestion),
+                new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], ladoDeGestion: ladoDeGestion,
+                    centroIdsVisibles: [.. _contratos.ListaContratos.Select(c => c.CentroId).Except(_centrosOcultos)]),
                 autorizacion ?? new AutorizacionInboundQuePermite(), _mediador, _lector,
                 despliegueConEscritura is null
                     ? null
@@ -142,6 +144,17 @@ public class ObtenerTrabajadoresContratistasQueryTests
         _lector.Respuestas.Remove(otro.Id);
         filas = await Consultar(despliegueConEscritura: "staging");
         filas![1].Correccion.Should().Be(new CorreccionDeTrabajadorContratistaDto(uno.Id, version, AdmiteAsignar: false));
+    }
+
+    [Fact]
+    public async Task Con_la_escritura_abierta_no_lee_los_contratos_de_un_Centro_que_no_se_ve()
+    {
+        var (visible, oculto) = (Contrato(), Contrato());
+        _centrosOcultos.Add(oculto.CentroId);
+
+        await Consultar(despliegueConEscritura: "staging");
+
+        _lector.Pedidos.Should().Equal(visible.Id);
     }
 
     private sealed class LectorFalso : ILectorTrabajadoresContratistas
