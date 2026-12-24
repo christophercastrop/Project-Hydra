@@ -36,10 +36,10 @@ public static class InboundServicios
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
         servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
         servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
+        servicios.AddScoped<IBuscadorTrabajadoresConAcceso, BuscadorTrabajadoresConAccesoConBackend>();
         servicios.AddScoped<IContadorAsignacionesPendientesMenu, ContadorAsignacionesPendientesConBackend>();
         servicios.AddScoped<RefrescoContadoresMenu>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
-        servicios.AddScoped<IBuscadorTrabajadoresConAcceso, BuscadorTrabajadoresConAccesoConBackend>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroConBackend>();
         servicios.AddScoped<ResolutorContratosAcceso>();
         servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitos>();
