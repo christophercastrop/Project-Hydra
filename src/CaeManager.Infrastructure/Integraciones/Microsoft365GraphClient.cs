@@ -694,22 +694,26 @@ public class Microsoft365GraphClient(
             // Puerta entre crear y enviar: crear el borrador es una llamada a Graph, y mientras tanto la conexión puede
             // haber pasado a ConError o haberse desconectado. Si ya no está operativa (o no se puede comprobar), el
             // borrador no sale: se borra y el envío falla como cualquier otro envío desde un buzón sin verificar.
+            bool operativa;
             try
             {
-                if (!await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken))
-                {
-                    logger.LogWarning(
-                        "La conexión dejó de estar operativa entre crear el borrador {MensajeId} y enviarlo: no se envía.", mensajeExternoId);
-                    await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
-                    return Result.Fallo<MensajeEnviadoGraphDto>(ErroresBuzonSinVerificar.Crear());
-                }
-
+                operativa = await PasaPuertaAsync(puertaAntesDeEnviar, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException)
             {
                 await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
                 throw;
+            }
+
+            if (!operativa)
+            {
+                logger.LogWarning(
+                    "La conexión dejó de estar operativa entre crear el borrador {MensajeId} y enviarlo: no se envía.", mensajeExternoId);
+                await EliminarBorradorAsync(accessToken, buzon, mensajeExternoId, CancellationToken.None);
+                // El borrado no se corta a medias, pero una cancelación pedida mientras tanto sube a quien llama.
+                cancellationToken.ThrowIfCancellationRequested();
+                return Result.Fallo<MensajeEnviadoGraphDto>(ErroresBuzonSinVerificar.Crear());
             }
 
             using var peticionEnvio = NuevaPeticionGraph(
