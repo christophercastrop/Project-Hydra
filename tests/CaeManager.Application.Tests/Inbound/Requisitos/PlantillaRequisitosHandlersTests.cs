@@ -458,6 +458,38 @@ public class PlantillaRequisitosHandlersTests
     }
 
     [Fact]
+    public async Task Lo_que_exige_la_ley_no_se_da_de_alta_sin_bloquear_el_acceso()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var requisitoBase = new RequisitoBase("requisito-legal-alta", "Exigencia legal", "Fundamento", NivelExigencia.N1);
+        _catalogo.Requisitos.Add(requisitoBase);
+
+        var resultado = await Anadir(Total()).Handle(
+            new AnadirRequisitoAPlantillaCommand(plantilla.Id, TipoGuardado().Id, requisitoBase.Id,
+                ConBase with { BloqueaAcceso = false }, plantilla.Version),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        plantilla.Requisitos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public void Lo_que_exige_la_ley_tampoco_deja_de_bloquear_con_la_edicion_general()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var requisitoBase = new RequisitoBase("requisito-legal-general", "Exigencia legal", "Fundamento", NivelExigencia.N1);
+        var tipo = TipoGuardado();
+        var requisito = plantilla.AnadirRequisito(tipo, requisitoBase, ConBase);
+
+        var editar = () => plantilla.EditarRequisitoTambienParaExistentes(
+            requisito.Id, tipo, requisitoBase, ConBase with { BloqueaAcceso = false });
+
+        editar.Should().Throw<InvalidOperationException>();
+        requisito.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Durante_el_relevo_sin_lectores_compatibles_no_se_escriben_revisiones()
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));

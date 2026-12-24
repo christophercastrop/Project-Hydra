@@ -271,7 +271,7 @@
 
     <div class="campo">
         <label class="campo-checkbox">
-            <input type="checkbox" @bind="_obligatorio" disabled="@(Requisito?.NivelOrigen == NivelExigencia.N1)" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
+            <input type="checkbox" @bind="_obligatorio" disabled="@(Requisito is { NivelOrigen: NivelExigencia.N1, BloqueaAcceso: true })" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
         </label>
         <p class="cfg-ayuda" id="e-obligatorio">@Textos["ObligatorioAyuda"]</p>
     </div>

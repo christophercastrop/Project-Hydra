@@ -74,7 +74,8 @@ public partial class RequisitosPlantilla
 
     // Lo legal (nivel N1, venga del origen que venga) no deja de bloquear el acceso.
     private bool PuedeCambiar(RequisitoPlantillaDto r) =>
-        _puedeEscribir && PuedeEditar && !_enProgreso && r.Origen != OrigenRequisito.LegalN1 && r.NivelOrigen != NivelExigencia.N1;
+        _puedeEscribir && PuedeEditar && !_enProgreso && r.Origen != OrigenRequisito.LegalN1
+        && !(r.NivelOrigen == NivelExigencia.N1 && r.BloqueaAcceso);
 
     // Edita solo «Obligatorio». Lo demás se devuelve tal como se leyó; bloqueo de pago, base normativa y período de liquidación
     // se conservan al omitirlos (AtributosRequisito). La Version leída impide pisar un cambio ajeno.

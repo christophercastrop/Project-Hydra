@@ -453,7 +453,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         mediador.Detalle = mediador.Detalle! with
         {
             Requisitos = mediador.Detalle.Requisitos
-                .Select(r => r.Id == ReqPropioId ? r with { NivelOrigen = NivelExigencia.N1 } : r).ToList()
+                .Select(r => r.Id == ReqPropioId ? r with { NivelOrigen = NivelExigencia.N1, BloqueaAcceso = true } : r).ToList()
         };
 
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
