@@ -53,6 +53,73 @@ public partial class EnviosConCambiosPendientesTests
 
         (await EnviarAceptadoAsync(Peticion(WhatsApp), circuito)).EsExitoso.Should().BeTrue("repetirlo lo enviaría otra vez");
 
+        await ConstaEnLaSuyaConTrazaAsync();
+    }
+
+    /// <summary>La de destino cambia de titular entre decidir que se escribe en ella y cargarla: el guardado no chocaría.</summary>
+    [Fact]
+    public async Task Si_la_de_destino_se_reasigna_antes_de_cargarla_el_mensaje_queda_en_la_suya_y_se_traza()
+    {
+        await using var circuito = await AbrirAsync(WhatsApp);
+        ProveedorDe(WhatsApp).AlAceptar = () => VincularAsync(_hiloId, _otroHiloId);
+        var reasignada = false;
+
+        (await EnviarAceptadoAsync(Peticion(WhatsApp), circuito, servicios => ConAviso(servicios, circuito).AlReleer = async () =>
+        {
+            if (reasignada)
+                return;
+            reasignada = true;
+            await using var otro = CrearContexto(_tenant);
+            (await otro.Conversaciones.SingleAsync(c => c.Id == _otroHiloId)).AsignarCliente(Guid.NewGuid());
+            await otro.SaveChangesAsync();
+        })).EsExitoso.Should().BeTrue();
+
+        reasignada.Should().BeTrue("control del instrumento");
+        await ConstaEnLaSuyaConTrazaAsync();
+    }
+
+    /// <summary>
+    /// En el intento que bloquea, la de destino cambia de titular entre buscarla y bloquearla, o no se puede averiguar cuál es. El
+    /// cambio va por la conexión del circuito: SQLite no deja escribir a otra con la transacción abierta.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_ultimo_intento_no_puede_escribir_en_la_de_destino_el_mensaje_queda_en_la_suya_y_se_traza(bool cambiaDeTitular)
+    {
+        var choques = 0;
+        await using var circuito = await AbrirAsync(WhatsApp, ChocanLosQueComparan(
+            () => ++choques < 3 ? AsignarDesdeOtroCircuitoAsync(Guid.NewGuid()) : VincularAsync(_hiloId, _otroHiloId), via: WhatsApp));
+        var ocurrido = false;
+
+        (await EnviarAceptadoAsync(Peticion(WhatsApp), circuito, servicios =>
+        {
+            var aviso = ConAviso(servicios, circuito);
+            if (cambiaDeTitular)
+                aviso.AlBloquearPorId = async id =>
+                {
+                    if (id != _otroHiloId)
+                        return;
+                    ocurrido = true;
+                    Guid? otroTitular = Guid.NewGuid();
+                    await circuito.Conversaciones.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ClienteId, otroTitular));
+                };
+            else
+                aviso.AlLeerElAncla = () =>
+                {
+                    if (choques < 3 || ocurrido)
+                        return;
+                    ocurrido = true;
+                    throw new InvalidOperationException("La base no responde.");
+                };
+        })).EsExitoso.Should().BeTrue();
+
+        (choques, ocurrido).Should().Be((3, true), "control del instrumento");
+        await ConstaEnLaSuyaConTrazaAsync();
+    }
+
+    private async Task ConstaEnLaSuyaConTrazaAsync()
+    {
         await SoloConstaEnAsync(_hiloId);
         _trazas.Errores.Should().BeEmpty();
         _trazas.Todas.Should().ContainSingle(t => t.Contains("se vinculó a otra") && t.Contains(_hiloId.ToString()));

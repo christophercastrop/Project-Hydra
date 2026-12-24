@@ -18,9 +18,16 @@ internal sealed record ConversacionParaRegistrar(Guid ConversacionId, Guid Versi
 /// </para>
 ///
 /// <para>
-/// No amplía quién ve el mensaje: se lee con el filtro de Tenant y la RLS del circuito, y la de destino tiene que conservar el
-/// titular (Cliente empresarial y Empresa) de la de origen. Vincular exige el mismo Cliente empresarial, así que otro titular
-/// significa que se reasignó después. Si no se cumple algo, o no se puede determinar el destino, es la de origen.
+/// El mensaje lo ve quien ve la de destino, que puede colgar de otro buzón o de otra línea que la de origen: es lo que decidió quien
+/// las vinculó. Se lee con el filtro de Tenant y la RLS del circuito, y las dos tienen que tener el mismo titular (Cliente
+/// empresarial y Empresa) al registrarlo; no se compara con el que había al autorizar el envío. Vincular exige el mismo Cliente
+/// empresarial, así que un titular distinto significa que una se reasignó después. Si no se cumple algo, o no se puede determinar
+/// el destino, es la de origen.
+/// </para>
+///
+/// <para>
+/// Límite: los avisos de entrega de WhatsApp buscan el mensaje por la conexión de su conversación. Si la de destino es de otra, los
+/// que lleguen después para este no lo encuentran, como los de cualquier otro que se llevó la vinculación.
 /// </para>
 /// </summary>
 internal sealed class DestinoDeVinculacion(IConversacionRepository conversaciones, IComunicacionesQueryContext comunicaciones)

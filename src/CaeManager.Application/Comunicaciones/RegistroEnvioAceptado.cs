@@ -61,6 +61,7 @@ internal enum ResultadoRegistro
 /// que decidió sin conocerlo no prospera.
 /// Si entre medias otra persona vinculó a otra la conversación de la que salió, el intento siguiente escribe donde están ahora sus
 /// mensajes (<see cref="DestinoDeVinculacion"/>), con todo lo que lleva; si no se puede determinar, en la suya, y queda una traza.
+/// Si lo que falla es averiguarlo en el intento que bloquea, su transacción ya no sirve: otro, en una nueva, escribe en la suya.
 /// Con él guardado, la fecha del último mensaje de la conversación se adelanta aparte, sin tocar nada más de ella.
 /// Cuando no se consigue queda una traza para reconciliarlo a mano, sin datos personales.
 /// </para>
@@ -95,6 +96,9 @@ internal sealed class RegistroEnvioAceptado(
     /// <summary>Para lo que se hace después de los intentos, también con <see cref="Tope"/> agotado.</summary>
     private static readonly TimeSpan TopeDelFinal = TimeSpan.FromSeconds(5);
 
+    /// <summary>El intento que bloquea no pudo averiguar a cuál se vinculó la conversación: no llegó a guardar nada.</summary>
+    private bool _falloAlSeguirElVinculo;
+
     /// <param name="anadirMensaje">
     /// Añade el mensaje a la conversación que recibe, con el identificador y la fecha del intento. Se ejecuta una vez por
     /// intento, sobre la conversación recién leída, así que no puede tener efectos fuera de ella.
@@ -111,7 +115,9 @@ internal sealed class RegistroEnvioAceptado(
             if (intento == 1)
                 return new(conversacion, EsNueva: false);
 
-            var guardada = await DondeRegistrarAsync(conversacion.Id, envio, intento, cancellationToken);
+            var guardada = intento > MaximoIntentos + 1
+                ? null
+                : await DondeRegistrarAsync(conversacion.Id, envio, intento, cancellationToken);
             var destino = await repositorio.ObtenerPorIdAsync(guardada?.ConversacionId ?? conversacion.Id, cancellationToken);
             if (destino is null || destino.TenantId != envio.TenantPropietarioId)
                 return null;
@@ -132,6 +138,7 @@ internal sealed class RegistroEnvioAceptado(
         Guid origenId, EnvioAceptado envio, int intento, CancellationToken cancellationToken)
     {
         var vinculacion = new DestinoDeVinculacion(repositorio, comunicaciones);
+        _falloAlSeguirElVinculo = false;
         try
         {
             var hallada = await vinculacion.BuscarAsync(origenId, envio.TenantPropietarioId, cancellationToken);
@@ -159,6 +166,12 @@ internal sealed class RegistroEnvioAceptado(
         {
             // El anterior también falló, y sin un choque no habrá otro. Consta en la suya, y al comprobarlo queda la traza.
             return null;
+        }
+        catch (Exception) when (intento > MaximoIntentos)
+        {
+            // Tras un error de la base, en esta transacción ya no se puede escribir: lo hace otro intento en una nueva.
+            _falloAlSeguirElVinculo = true;
+            throw;
         }
     }
 
@@ -294,10 +307,12 @@ internal sealed class RegistroEnvioAceptado(
         }
 
         // Los intentos van seguidos: ante un corte, la espera la ponen los reintentos de la base, dentro del tope.
-        for (var intento = 1; intento <= MaximoIntentos + 1 && !reloj.IsCancellationRequested; intento++)
+        for (var intento = 1; intento <= MaximoIntentos + 2 && !reloj.IsCancellationRequested; intento++)
         {
-            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa.
-            if (intento > MaximoIntentos && fallo is not DbUpdateConcurrencyException)
+            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa. El que
+            // bloquea solo se repite, sin seguir el vínculo, si no pudo averiguarlo.
+            if ((intento == MaximoIntentos + 1 && fallo is not DbUpdateConcurrencyException)
+                || (intento > MaximoIntentos + 1 && !_falloAlSeguirElVinculo))
                 break;
 
             guardando = false;

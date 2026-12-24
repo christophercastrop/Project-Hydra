@@ -24,7 +24,9 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// cambie en sus filas: quien tuviera una cargada decidió con otros mensajes y choca al
 /// guardar. El registro de una respuesta que el proveedor ya aceptó también choca, y se
 /// repite sobre lo guardado: la respuesta queda en la conversación de destino, siguiendo el
-/// evento que se escribe aquí (<c>RegistroEnvioAceptado</c>).
+/// evento que se escribe aquí (<c>RegistroEnvioAceptado</c>). Queda en la de origen, con una
+/// traza, si las dos ya no tienen el mismo titular, si no se puede determinar la de destino o
+/// si falla su lectura.
 ///
 /// Repetir la vinculación, con doble clic o desde otro circuito que aún tenga cargado
 /// el origen con sus mensajes, no escribe nada: el origen se relee y ya no los tiene.

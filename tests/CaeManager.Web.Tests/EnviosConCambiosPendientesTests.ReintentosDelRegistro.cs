@@ -386,6 +386,9 @@ public partial class EnviosConCambiosPendientesTests
         /// <summary>Entre comprobar de quién es el hilo y bloquearlo.</summary>
         public Func<Task>? AlBloquear { get; set; }
 
+        /// <summary>Antes de bloquear por su Id la conversación de la que salió el mensaje o la que se quedó con los suyos.</summary>
+        public Func<Guid, Task>? AlBloquearPorId { get; set; }
+
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
             if (metodo!.Name == nameof(IConversacionRepository.ObtenerPorIdAsync) && AlReleer is not null)
@@ -398,6 +401,8 @@ public partial class EnviosConCambiosPendientesTests
                 AlBuscarElHilo?.Invoke();
             if (metodo.Name == nameof(IConversacionRepository.BloquearSiConservaTitularAsync) && AlBloquear is not null)
                 return BloquearAsync((Conversacion)argumentos![0]!, (CancellationToken)argumentos[1]!);
+            if (metodo.Name == nameof(IConversacionRepository.BloquearYRenovarVersionAsync) && AlBloquearPorId is not null)
+                return BloquearPorIdAsync((Guid)argumentos![0]!, (CancellationToken)argumentos[1]!);
             return metodo.Invoke(Real, BindingFlags.DoNotWrapExceptions, null, argumentos, null);
         }
 
@@ -405,6 +410,12 @@ public partial class EnviosConCambiosPendientesTests
         {
             await AlBloquear!();
             return await Real.BloquearSiConservaTitularAsync(conversacion, cancellationToken);
+        }
+
+        private async Task<bool> BloquearPorIdAsync(Guid id, CancellationToken cancellationToken)
+        {
+            await AlBloquearPorId!(id);
+            return await Real.BloquearYRenovarVersionAsync(id, cancellationToken);
         }
 
         private async Task<Conversacion?> ReleerAsync(Guid id)
