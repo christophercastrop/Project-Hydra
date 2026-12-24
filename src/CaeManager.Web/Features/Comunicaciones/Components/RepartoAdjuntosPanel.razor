@@ -354,7 +354,7 @@ else if (_errorCarga is not null)
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Sin el reparto el resto de la conversación sigue funcionando: se avisa en el sitio, no se tumba la página.
-            Logger.LogError(ex, "Error al cargar el reparto de adjuntos de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al cargar el reparto de adjuntos de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             if (conversacionId == ConversacionId && generacion == _generacionCarga)
             {
                 _errorCarga = (_filas.Count > 0 ? Textos["ErrorRecargar"] : Textos["ErrorCargar"]).Value;
@@ -384,7 +384,7 @@ else if (_errorCarga is not null)
             try { return await lectura(); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Logger.LogError(ex, "Error al leer un selector del reparto de adjuntos de la conversación {ConversacionId}.", conversacionId);
+                Logger.LogError("Error al leer un selector del reparto de adjuntos de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
                 fallo = true;
                 return [];
             }
@@ -1111,7 +1111,7 @@ else if (_errorCarga is not null)
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error en el reparto de adjuntos de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error en el reparto de adjuntos de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             aviso = Textos["ErrorGenerico"].Value;
         }
         finally

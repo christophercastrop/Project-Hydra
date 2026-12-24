@@ -78,8 +78,7 @@
         }
         catch (Exception ex) when (ExcepcionDeCircuitoDesconectado.Es(ex))
         {
-            Logger.LogWarning(ex, "MigasPagina descartó una excepción de desconexión de circuito: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
+            Logger.LogWarning("MigasPagina descartó una excepción de desconexión de circuito: {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
 
         _miga = Resolver(Navigation.Uri);

@@ -178,7 +178,7 @@
                 // único; la base no responde): se dice dentro del modal, que sigue abierto con el nombre
                 // escrito. Sin esto la excepción sube al límite de errores y sustituye la página entera.
                 // Al registro va la pantalla, no el nombre ni el contenido del filtro.
-                Logger.LogError(ex, "No se pudo guardar un filtro guardado de la pantalla {Pantalla}", Pantalla);
+                Logger.LogError("No se pudo guardar un filtro guardado de la pantalla {Pantalla}. {Diagnostico}", Pantalla, DiagnosticoExcepcion.Describir(ex));
                 _mensajeError = Comunes["FiltroGuardadoGuardarError"];
                 return;
             }
@@ -262,7 +262,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudo borrar un filtro guardado de la pantalla {Pantalla}", Pantalla);
+            Logger.LogError("No se pudo borrar un filtro guardado de la pantalla {Pantalla}. {Diagnostico}", Pantalla, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Comunes["FiltroGuardadoBorrarError"], TonoToast.Error);
         }
         finally
