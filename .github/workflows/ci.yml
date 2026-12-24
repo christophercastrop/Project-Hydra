@@ -393,12 +393,22 @@ jobs:
       # cambio de lo que se prueba. Los contenedores de servicio no admiten
       # argumentos de arranque, así que se fija con ALTER SYSTEM y se
       # reinicia; el SHOW final falla el paso si no quedó aplicado.
-      - name: Ampliar la tabla de cerrojos del clúster de pruebas
+      #
+      # SIN FSYNC (2026-12-24). Cada prueba crea y borra su base, y cada DROP
+      # DATABASE obliga a PostgreSQL a un checkpoint inmediato: con ocho clases a
+      # la vez, el bloque espera al disco del runner. `fsync` y
+      # `full_page_writes` solo protegen los datos si se cae el sistema operativo
+      # o la máquina, y este clúster se tira al acabar el job. No cambian qué ve
+      # una transacción, ni cerrojos, ni aislamiento, ni RLS. `synchronous_commit`
+      # se queda en su valor porque hay pruebas que afirman cómo se comporta.
+      - name: Ajustar el clúster de pruebas (cerrojos y escritura a disco)
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+            -c "ALTER SYSTEM SET max_locks_per_transaction = 256" \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off"
           docker restart ${{ job.services.postgres.id }}
           # Con el puerto dinámico, el del host puede cambiar al reiniciar: se
           # relee del contenedor y se vuelve a publicar en $GITHUB_ENV.
@@ -411,6 +421,9 @@ jobs:
           valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
           echo "max_locks_per_transaction=$valor"
           [ "$valor" = "256" ] || { echo "::error::max_locks_per_transaction no quedó en 256 (vale '$valor')"; exit 1; }
+          valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SELECT current_setting('fsync') || ' ' || current_setting('full_page_writes')")
+          echo "fsync y full_page_writes=$valor"
+          [ "$valor" = "off off" ] || { echo "::error::fsync y full_page_writes no quedaron en off (valen '$valor')"; exit 1; }
 
       # ON_ERROR_STOP=1: sin esto psql seguiría adelante tras un error y el
       # bloque arrancaría contra un clúster fuera de contrato.
