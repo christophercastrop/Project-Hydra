@@ -367,8 +367,9 @@ public class Conversacion : EntidadBase
     /// su propio <see cref="Mensaje.Canal"/> — con esto nace un hilo mixto de
     /// verdad (§ 13.1). <paramref name="origen"/> queda sin mensajes propios;
     /// el llamador es responsable de marcarla <see cref="EstadoConversacion.Cerrada"/>.
-    /// Los Participantes de <paramref name="origen"/> no se trasladan: se quedan
-    /// en él. Recibir o responder por WhatsApp (el único canal que hace de origen
+    /// Los Participantes que <paramref name="origen"/> ya tenía no se trasladan: se
+    /// quedan en él; el de un envío que se registra después de vincular va con su
+    /// Mensaje. Recibir o responder por WhatsApp (el único canal que hace de origen
     /// en este flujo) no los crea (§ 14, hueco ya identificado), pero migrar la
     /// conversación a correo sí añade el del destinatario.
     ///

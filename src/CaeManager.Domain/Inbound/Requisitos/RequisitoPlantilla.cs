@@ -315,6 +315,10 @@ public sealed class RequisitoPlantilla : EntidadConTenant, IPropiedadesSensibles
             throw new ArgumentException("El periodo de liquidación solo se configura para RNT o RLC de Empresa de ámbito general del Tenant TEC.",
                 nameof(atributos.PeriodoLiquidacionSombra));
 
+        // Lo que exige la ley (N1) no deja de bloquear el acceso al editarlo, se edite por donde se edite.
+        if (!adopta && BloqueaAcceso && !atributos.BloqueaAcceso && NivelDe(origen, requisitoBase) == NivelExigencia.N1)
+            throw new InvalidOperationException("Lo que exige la ley no deja de ser obligatorio.");
+
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
         NivelOrigen = NivelDe(origen, requisitoBase);
