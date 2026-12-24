@@ -18,7 +18,7 @@ public interface ILectorTrabajadoresContratistas
         Guid contratoAccesoId, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Una fila tal como la devuelve la función. Sin asignación, es un alta propia: su Id, su estado y su Centro son null.</summary>
+/// <summary>Una fila tal como la devuelve la función. Sin asignación, es un alta propia: su Id, su estado y su Centro son null. La versión solo llega si se puede corregir.</summary>
 public sealed record TrabajadorDelContratoLeido(
     Guid? AsignacionId, Guid TrabajadorId, string Nombre, string Apellidos, string? Dni, string? Estado, Guid? CentroId,
-    string? Puesto, Guid Version, bool Corregible);
+    string? Puesto, Guid? Version, bool Corregible);

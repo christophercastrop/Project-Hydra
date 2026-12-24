@@ -55,9 +55,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
                     RAISE EXCEPTION 'Escribir un Trabajador solo se ejecuta en READ COMMITTED: con otra instantánea no vería una retirada ya confirmada.' USING ERRCODE = '25000';
                 END IF;
-                -- La vía solo describe la fila del Tenant TCE, no autoriza. No puede llamarse Normal a quien viene de otro Tenant.
+                -- La vía solo describe la fila del Tenant TCE, no autoriza. Normal es quien viene del propio Tenant; las otras dos vienen de otro y nombran lo que las ampara.
                 IF p_via IS NULL OR p_via NOT IN ('Normal', 'OperacionDelegada', 'EncargoAdministracion')
-                   OR (p_via = 'Normal' AND public.app_ctx_tenant_origen_id() <> v_tce) THEN
+                   OR (p_via = 'Normal' AND (public.app_ctx_tenant_origen_id() IS DISTINCT FROM v_tce OR p_via_id IS NOT NULL))
+                   OR (p_via <> 'Normal' AND (p_via_id IS NULL OR COALESCE(public.app_ctx_tenant_origen_id(), v_tce) = v_tce)) THEN
                     RAISE EXCEPTION 'La vía de acceso no corresponde al contexto firmado.' USING ERRCODE = '22023';
                 END IF;
                 IF p_contrato IS NULL OR p_nombre IS NULL OR p_apellidos IS NULL OR p_dni IS NULL
@@ -551,7 +552,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <summary>
         /// La lectura ampliada: el texto de la <c>_v2</c>, con las mismas comprobaciones y el mismo testigo, más las altas
         /// propias sin asignar, el puesto, la versión y si se puede corregir. El DNI sale confirmado (D7) o si se puede
-        /// corregir (R2); en una asignación rechazada o retirada, no.
+        /// corregir (R2), y el puesto igual; en una asignación rechazada o retirada, no. La versión solo sale si se puede corregir.
         /// </summary>
         private static string Lectura()
         {
@@ -576,7 +577,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             """
                     SELECT f.asignacion, t."Id", t."Nombre"::text, t."Apellidos"::text,
                            CASE WHEN f.estado = 'Confirmada' OR f.corregible THEN t."Dni"::text END,
-                           f.estado, f.centro, f.asignada, f.decidida, t."Puesto"::text, t."Version", f.corregible
+                           f.estado, f.centro, f.asignada, f.decidida,
+                           CASE WHEN f.estado = 'Confirmada' OR f.corregible THEN t."Puesto"::text END,
+                           CASE WHEN f.corregible THEN t."Version" END, f.corregible
                       FROM (SELECT a."Id" AS asignacion, a."TrabajadorId" AS trabajador, a."Estado"::text AS estado, a."CentroId" AS centro,
                                    a."AsignadaEnUtc" AS asignada, a."DecididaEnUtc" AS decidida,
                                    a."RetiradaEnUtc" IS NULL AND a."Estado" <> 'Rechazada'

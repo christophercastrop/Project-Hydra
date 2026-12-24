@@ -186,9 +186,6 @@
   <data name="SiguePorConfirmar" xml:space="preserve">
     <value>Per confirmar</value>
   </data>
-  <data name="RetiradoDelContrato" xml:space="preserve">
-    <value>Retirat: només l'Empresa contractista pot tornar a assignar-lo</value>
-  </data>
   <data name="LimiteLleno" xml:space="preserve">
     <value>Límit assolit</value>
   </data>
@@ -257,5 +254,17 @@
   </data>
   <data name="EstadoSinAsignar" xml:space="preserve">
     <value>Sense assignar</value>
+  </data>
+  <data name="ContratoDelAlta" xml:space="preserve">
+    <value>Contracte amb què es dona d'alta</value>
+  </data>
+  <data name="EligeContratoOpcion" xml:space="preserve">
+    <value>Tria el contracte</value>
+  </data>
+  <data name="ErrorContratoDelAlta" xml:space="preserve">
+    <value>Marca els contractes en què entra o tria amb quin es dona d'alta.</value>
+  </data>
+  <data name="RechazadoAntes" xml:space="preserve">
+    <value>Rebutjat abans</value>
   </data>
 </root>

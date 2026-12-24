@@ -117,9 +117,9 @@ public sealed class ObtenerTrabajadoresContratistasQueryHandler(
                 : throw new InvalidOperationException($"La asignación {asignacionId} tiene un estado inesperado: {leida.Estado}.");
         }
 
-        var correccion = leida.Corregible
+        var correccion = leida is { Corregible: true, Version: { } version }
             ? new CorreccionDeTrabajadorContratistaDto(
-                contratoId, leida.Version, asignacion?.Estado != EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)
+                contratoId, version, asignacion?.Estado != EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)
             : null;
         return new Fila(empresaId, leida.TrabajadorId, leida.Nombre, leida.Apellidos, leida.Dni, asignacion, leida.Puesto, correccion);
     }

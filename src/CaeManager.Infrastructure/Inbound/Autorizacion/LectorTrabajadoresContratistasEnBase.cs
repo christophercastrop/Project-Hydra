@@ -46,7 +46,7 @@ public class LectorTrabajadoresContratistasEnBase(CaeManagerDbContext dbContext)
         public string? Estado { get; init; }
         public Guid? CentroId { get; init; }
         public string? Puesto { get; init; }
-        public Guid Version { get; init; }
+        public Guid? Version { get; init; }
         public bool Corregible { get; init; }
     }
 }

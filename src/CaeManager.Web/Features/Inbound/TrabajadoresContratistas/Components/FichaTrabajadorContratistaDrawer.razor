@@ -56,7 +56,10 @@
     {
         <CampoInfo Etiqueta="@Textos["Trabajador"]" Valor="@($"{Trabajador.Nombre} {Trabajador.Apellidos}")" />
         <CampoInfo Etiqueta="@Textos["DocumentoIdentidad"]" Valor="@(Trabajador.Dni ?? Textos["DniNoVisible"].Value)" />
-        <CampoInfo Etiqueta="@Textos["Puesto"]" Valor="@(Trabajador.Puesto ?? Textos["SinPuesto"].Value)" />
+        @if (Trabajador.Dni is not null)
+        {
+            <CampoInfo Etiqueta="@Textos["Puesto"]" Valor="@(Trabajador.Puesto ?? Textos["SinPuesto"].Value)" />
+        }
         <p class="inbound-secundario">@Textos["SoloLectura"]</p>
     }
 
@@ -68,13 +71,29 @@
                 @foreach (var opcion in _contratos)
                 {
                     <label class="campo-checkbox" @key="opcion.ContratoId" data-contrato="@opcion.ContratoId">
-                        <input type="checkbox" checked="@(opcion.Asignado || _destinos.Contains(opcion.ContratoId))" disabled="@(opcion.Motivo is not null)"
+                        <input type="checkbox" checked="@(opcion.Asignado || _destinos.Contains(opcion.ContratoId))" disabled="@(!opcion.SePuedeMarcar)"
                                @onchange="() => Alternar(opcion.ContratoId)" />
                         <span>@opcion.Centro<span class="trabajador-contratos-detalle">@opcion.Detalle</span></span>
                     </label>
                 }
             </div>
         </fieldset>
+    }
+    @if (PideContratoDelAlta)
+    {
+        <div data-pieza="contrato-del-alta">
+            <CampoSelect Etiqueta="@Textos["ContratoDelAlta"]" Valor="@_contratoDelAlta" ValorChanged="v => Escribir(CampoContrato, () => _contratoDelAlta = v)">
+                <option value="">@Textos["EligeContratoOpcion"]</option>
+                @foreach (var opcion in _contratos)
+                {
+                    <option value="@opcion.ContratoId">@opcion.Centro · @opcion.Detalle</option>
+                }
+            </CampoSelect>
+            @if (ErrorDe(CampoContrato) is { } errorContrato)
+            {
+                <p class="campo-mensaje-error" aria-live="polite">@errorContrato</p>
+            }
+        </div>
     }
     @if (CentrosLlenos.Length > 0)
     {

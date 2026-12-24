@@ -186,9 +186,6 @@
   <data name="SiguePorConfirmar" xml:space="preserve">
     <value>Por confirmar</value>
   </data>
-  <data name="RetiradoDelContrato" xml:space="preserve">
-    <value>Retirado: solo la Empresa contratista puede volver a asignarlo</value>
-  </data>
   <data name="LimiteLleno" xml:space="preserve">
     <value>Límite alcanzado</value>
   </data>
@@ -257,5 +254,17 @@
   </data>
   <data name="EstadoSinAsignar" xml:space="preserve">
     <value>Sin asignar</value>
+  </data>
+  <data name="ContratoDelAlta" xml:space="preserve">
+    <value>Contrato con el que se da de alta</value>
+  </data>
+  <data name="EligeContratoOpcion" xml:space="preserve">
+    <value>Elige el contrato</value>
+  </data>
+  <data name="ErrorContratoDelAlta" xml:space="preserve">
+    <value>Marca los contratos en los que entra o elige con cuál se da de alta.</value>
+  </data>
+  <data name="RechazadoAntes" xml:space="preserve">
+    <value>Rechazado antes</value>
   </data>
 </root>

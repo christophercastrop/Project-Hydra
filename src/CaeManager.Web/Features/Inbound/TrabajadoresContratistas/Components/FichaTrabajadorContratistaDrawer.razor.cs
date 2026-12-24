@@ -16,6 +16,7 @@ namespace CaeManager.Web.Features.Inbound.TrabajadoresContratistas.Components;
 public partial class FichaTrabajadorContratistaDrawer
 {
     private const string CampoEmpresa = "EmpresaContratista";
+    private const string CampoContrato = "ContratoDelAlta";
     private const string CampoNombre = nameof(DarDeAltaTrabajadorContratistaCommand.Nombre);
     private const string CampoApellidos = nameof(DarDeAltaTrabajadorContratistaCommand.Apellidos);
     private const string CampoDni = nameof(DarDeAltaTrabajadorContratistaCommand.Dni);
@@ -24,7 +25,7 @@ public partial class FichaTrabajadorContratistaDrawer
     private sealed record OpcionEmpresa(Guid Id, string Texto);
 
     /// <param name="Motivo">Por qué no se puede marcar; null si se puede.</param>
-    private sealed record OpcionContrato(Guid ContratoId, string Centro, string Detalle, bool Asignado, bool Lleno, string? Motivo);
+    private sealed record OpcionContrato(Guid ContratoId, string Centro, string Detalle, bool Asignado, bool Lleno, string? Motivo, bool SePuedeMarcar);
 
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
@@ -52,6 +53,7 @@ public partial class FichaTrabajadorContratistaDrawer
     private bool _pideRecargar;
     private string? _mensajeError;
     private string _empresaId = string.Empty;
+    private string _contratoDelAlta = string.Empty;
     private string _nombre = string.Empty;
     private string _apellidos = string.Empty;
     private string _dni = string.Empty;
@@ -66,6 +68,11 @@ public partial class FichaTrabajadorContratistaDrawer
     private string NombreEmpresa => Contratos.FirstOrDefault(f => f.Contrato.EmpresaContratistaId == Trabajador?.EmpresaContratistaId && f.EmpresaNombre is not null)
         ?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
 
+    private bool PuedeAsignar => EsAlta || Trabajador!.Correccion is { AdmiteAsignar: true };
+
+    // Sin asignarlo a ninguno, el alta también queda ligada a un contrato: con más de uno, lo elige la persona.
+    private bool PideContratoDelAlta => EsAlta && _destinos.Count == 0 && _contratos.Count > 1;
+
     private string CentrosLlenos => string.Join(", ", _contratos.Where(c => c.Lleno).Select(c => c.Centro).Distinct());
 
     // R5: el aviso no dice si hay credenciales. Sale siempre que cambia el documento, también de NIE a DNI.
@@ -77,7 +84,7 @@ public partial class FichaTrabajadorContratistaDrawer
         CriterioDocumentoIdentidadTrabajador.Clasificar(documento).Normalizado ?? documento.Trim().ToUpperInvariant();
 
     private object?[] Valores() =>
-        [_empresaId, _nombre, _apellidos, _dni, _puesto, _tipoContratacion, string.Join(',', _destinos.Order())];
+        [_empresaId, _contratoDelAlta, _nombre, _apellidos, _dni, _puesto, _tipoContratacion, string.Join(',', _destinos.Order())];
 
     protected override void OnParametersSet()
     {
@@ -92,6 +99,7 @@ public partial class FichaTrabajadorContratistaDrawer
         _mensajeError = null;
         _pideRecargar = false;
         _destinos.Clear();
+        _contratoDelAlta = string.Empty;
         _nombre = Trabajador?.Nombre ?? string.Empty;
         _apellidos = Trabajador?.Apellidos ?? string.Empty;
         _dni = Trabajador?.Dni ?? string.Empty;
@@ -109,9 +117,11 @@ public partial class FichaTrabajadorContratistaDrawer
         _instantanea.Fijar(Valores());
     }
 
-    // Orienta la pantalla. Quien decide es la base, que además exige la lectura vigente y la Participación activa.
+    // Orienta la pantalla. Quien decide es la base, que además exige el consentimiento de lectura.
     private static bool AdmiteEscritura(ContratoAccesoFila fila) =>
-        fila.Contrato is { Vinculado: true, Estado: EstadoContratoAcceso.Activo, FechaCierreReal: null };
+        fila.Contrato is { Vinculado: true, Estado: EstadoContratoAcceso.Activo, FechaCierreReal: null, VigenteHoy: true }
+        && (!fila.Contrato.ParticipacionesCargadas || fila.Contrato.Participaciones.Any(p =>
+            p.EmpresaContratistaId == fila.Contrato.EmpresaContratistaId && p.Estado == EstadoParticipacionContrato.Activa));
 
     private IReadOnlyList<OpcionContrato> OpcionesDeContratos()
     {
@@ -119,10 +129,9 @@ public partial class FichaTrabajadorContratistaDrawer
             return [];
 
         var asignaciones = (Trabajador?.Asignaciones ?? []).ToLookup(a => a.ContratoAccesoId, a => a.Estado);
-        var admiteMas = EsAlta || Trabajador!.Correccion is { AdmiteAsignar: true };
         return Contratos
             .Where(f => f.Contrato.EmpresaContratistaId == empresaId)
-            .Where(f => asignaciones.Contains(f.Contrato.Id) || (admiteMas && AdmiteEscritura(f)))
+            .Where(f => asignaciones.Contains(f.Contrato.Id) || (PuedeAsignar && AdmiteEscritura(f)))
             .Select(f => Opcion(f, asignaciones[f.Contrato.Id].ToList()))
             .OrderBy(o => o.Centro, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.ContratoId).ToList();
     }
@@ -134,22 +143,25 @@ public partial class FichaTrabajadorContratistaDrawer
             a => a.ContratoAccesoId == contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada));
         var lleno = estados.Count == 0 && contrato.CupoTrabajadores is { } cupo && ocupadas >= cupo;
         var asignado = estados.Contains(EstadoAsignacionTrabajadorContrato.Confirmada);
-        // R3: tras la retirada, solo la Empresa contratista puede volver a asignarlo a ese contrato.
+        // Lo que rechazó el propio Cliente lo puede volver a asignar. Lo que retiró la Empresa contratista no llega en la lista
+        // (R3): si se marca, la base lo niega.
         var motivo = asignado ? Textos["YaAsignado"].Value
             : estados.Contains(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ? Textos["SiguePorConfirmar"].Value
-            : estados.Count > 0 ? Textos["RetiradoDelContrato"].Value
             : lleno ? Textos["LimiteLleno"].Value
             : null;
         var plazas = contrato.CupoTrabajadores is { } maximo ? Textos["PlazasOcupadas", ocupadas, maximo].Value : Textos["SinLimite"].Value;
+        var rechazado = motivo is null && estados.Contains(EstadoAsignacionTrabajadorContrato.Rechazada) ? Textos["RechazadoAntes"].Value : null;
         var desde = Textos["ContratoDesde", contrato.FechaInicio.ToString("dd/MM/yyyy")].Value;
         return new OpcionContrato(contrato.Id, fila.CentroNombre ?? Textos["CentroNoDisponible"].Value,
-            string.Join(" · ", new[] { desde, plazas, motivo }.Where(t => t is not null)), asignado, lleno, motivo);
+            string.Join(" · ", new[] { desde, plazas, motivo ?? rechazado }.Where(t => t is not null)), asignado, lleno, motivo, motivo is null && PuedeAsignar && AdmiteEscritura(fila));
     }
 
     private void ElegirEmpresa(string valor)
     {
         _empresaId = valor;
+        _contratoDelAlta = string.Empty;
         _errores.Remove(CampoEmpresa);
+        _errores.Remove(CampoContrato);
         _errores.Remove(CampoDni);
         _destinos.Clear();
         _contratos = OpcionesDeContratos();
@@ -162,6 +174,7 @@ public partial class FichaTrabajadorContratistaDrawer
     {
         if (!_destinos.Remove(contratoId))
             _destinos.Add(contratoId);
+        _errores.Remove(CampoContrato);
     }
 
     private void Escribir(string campo, Action asignar)
@@ -195,6 +208,8 @@ public partial class FichaTrabajadorContratistaDrawer
         _errores = [];
         if (EsAlta && _empresaId.Length == 0)
             _errores[CampoEmpresa] = Textos["ErrorEmpresa"];
+        if (PideContratoDelAlta && _contratoDelAlta.Length == 0)
+            _errores[CampoContrato] = Textos["ErrorContratoDelAlta"];
         if (string.IsNullOrWhiteSpace(_nombre))
             _errores[CampoNombre] = Textos["ErrorNombre"];
         if (string.IsNullOrWhiteSpace(_apellidos))
@@ -222,7 +237,7 @@ public partial class FichaTrabajadorContratistaDrawer
                 ? await Mediator.Send(new CorregirTrabajadorContratistaCommand(
                     correccion.ContratoAccesoId, corregido.TrabajadorId, correccion.Version, _nombre, _apellidos, _dni, puesto, destinos))
                 : await Mediator.Send(new DarDeAltaTrabajadorContratistaCommand(
-                    destinos.Count > 0 ? destinos[0] : ContratoDeLaEmpresa(), _nombre, _apellidos, _dni, puesto,
+                    destinos.Count > 0 ? destinos[0] : ContratoDelAltaSinAsignar(), _nombre, _apellidos, _dni, puesto,
                     Enum.Parse<TipoContratacion>(_tipoContratacion), destinos));
 
             if (resultado.EsFallido)
@@ -254,8 +269,7 @@ public partial class FichaTrabajadorContratistaDrawer
         }
     }
 
-    private Guid ContratoDeLaEmpresa() =>
-        Contratos.First(f => AdmiteEscritura(f) && f.Contrato.EmpresaContratistaId.ToString() == _empresaId).Contrato.Id;
+    private Guid ContratoDelAltaSinAsignar() => PideContratoDelAlta ? Guid.Parse(_contratoDelAlta) : _contratos.Single().ContratoId;
 
     private string TextoGuardado(ResultadoEscrituraTrabajadorContratista resultado, int elegidos)
     {

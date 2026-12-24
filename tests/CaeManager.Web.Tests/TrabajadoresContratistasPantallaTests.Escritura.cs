@@ -44,6 +44,9 @@ public partial class TrabajadoresContratistasPantallaTests
         await cut.InvokeAsync(() => campo.ValorChanged.InvokeAsync(empresaId.ToString()));
     }
 
+    private static CampoSelect ContratoDelAlta(IRenderedComponent<TrabajadoresContratistas> cut) =>
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Contrato con el que se da de alta").Instance;
+
     private static AngleSharp.Dom.IElement Casilla(IRenderedComponent<TrabajadoresContratistas> cut, ContratoAccesoDto contrato) =>
         cut.Find($"label[data-contrato='{contrato.Id}'] input");
 
@@ -90,7 +93,7 @@ public partial class TrabajadoresContratistasPantallaTests
     }
 
     [Fact]
-    public async Task Con_varios_contratos_ninguno_se_marca_solo_y_se_puede_dar_de_alta_sin_asignar()
+    public async Task Con_varios_contratos_el_alta_sin_asignar_exige_elegir_el_contrato()
     {
         var cut = await ConEscrituraAsync();
         await PulsarAsync(cut, "Dar de alta Trabajador");
@@ -99,10 +102,62 @@ public partial class TrabajadoresContratistasPantallaTests
         await RellenarAsync(cut);
 
         await PulsarAsync(cut, "Dar de alta Trabajador");
+        _mediador.Escrituras.Should().BeEmpty("nadie ha elegido con qué contrato se da de alta");
+        cut.Markup.Should().Contain("Marca los contratos en los que entra o elige con cuál se da de alta.");
+
+        await cut.InvokeAsync(() => ContratoDelAlta(cut).ValorChanged.InvokeAsync(Sur.Id.ToString()));
+        await PulsarAsync(cut, "Dar de alta Trabajador");
 
         var enviado = _mediador.Escrituras.Should().ContainSingle().Which.Should().BeOfType<DarDeAltaTrabajadorContratistaCommand>().Which;
         enviado.ContratosDestino.Should().BeEmpty();
-        new[] { Norte.Id, Sur.Id }.Should().Contain(enviado.ContratoAccesoId);
+        enviado.ContratoAccesoId.Should().Be(Sur.Id);
+    }
+
+    [Theory]
+    [InlineData("no vigente")]
+    [InlineData("participación retirada")]
+    [InlineData("cerrado")]
+    public async Task El_alta_sin_asignar_no_usa_un_contrato_que_no_admite_escritura(string caso)
+    {
+        var noAdmite = caso switch
+        {
+            "no vigente" => Norte with { FechaInicio = new DateOnly(2098, 1, 1), VigenteHoy = false },
+            "cerrado" => Norte with { FechaCierreReal = new DateOnly(2024, 1, 1) },
+            _ => Norte with
+            {
+                Participaciones = [Norte.Participaciones[0] with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = new DateOnly(2024, 1, 1) }]
+            },
+        };
+        _mediador.Contratos = [noAdmite, Sur, Este];
+        var cut = await ConEscrituraAsync();
+        await PulsarAsync(cut, "Dar de alta Trabajador");
+        await ElegirEmpresaAsync(cut, EmpresaId);
+        cut.FindAll($"label[data-contrato='{noAdmite.Id}']").Should().BeEmpty();
+        await Casilla(cut, Sur).ChangeAsync(new ChangeEventArgs { Value = false });
+        cut.FindAll("[data-pieza=contrato-del-alta]").Should().BeEmpty("solo queda un contrato posible");
+        await RellenarAsync(cut);
+
+        await PulsarAsync(cut, "Dar de alta Trabajador");
+
+        var enviado = _mediador.Escrituras.Should().ContainSingle().Which.Should().BeOfType<DarDeAltaTrabajadorContratistaCommand>().Which;
+        enviado.ContratosDestino.Should().BeEmpty();
+        enviado.ContratoAccesoId.Should().Be(Sur.Id);
+    }
+
+    [Fact]
+    public async Task Lo_que_rechazo_el_Cliente_se_puede_volver_a_asignar()
+    {
+        _mediador.Trabajadores = [Corregible(Trabajador("Ana", "Abad", "12345678Z",
+            (Norte, EstadoAsignacionTrabajadorContrato.Confirmada), (Sur, EstadoAsignacionTrabajadorContrato.Rechazada)), Norte)];
+        var cut = await ConEscrituraAsync();
+        await AbrirAsync(cut, "Ana Abad");
+        cut.Find($"label[data-contrato='{Sur.Id}']").TextContent.Should().Contain("Rechazado antes");
+        await Casilla(cut, Sur).ChangeAsync(new ChangeEventArgs { Value = true });
+
+        await PulsarAsync(cut, "Guardar Trabajador");
+
+        _mediador.Escrituras.Should().ContainSingle().Which.Should().BeOfType<CorregirTrabajadorContratistaCommand>()
+            .Which.ContratosDestino.Should().Equal(Sur.Id);
     }
 
     [Fact]
@@ -199,7 +254,8 @@ public partial class TrabajadoresContratistasPantallaTests
 
         await AbrirAsync(cut, "Carla Cano");
 
-        cut.Markup.Should().Contain("No puedes corregir a este Trabajador.").And.Contain("Retirado: solo la Empresa contratista");
+        cut.Markup.Should().Contain("No puedes corregir a este Trabajador.").And.Contain("Rechazado antes").And.NotContain("Sin puesto");
+        Casilla(cut, Sur).HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Guardar Trabajador");
         cut.FindComponents<CampoTexto>().Should().NotContain(c => c.Instance.Etiqueta == "Nombre");
     }
