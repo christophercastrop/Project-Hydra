@@ -22,7 +22,7 @@ public class DocumentoIdentidadEnPapeleraTests : IAsyncLifetime
 {
     private const string Documento = "12345678Z";
     private const string OtroDocumento = "00000000T";
-    private const string MensajePapelera = "Ya existe un Trabajador con ese documento en la papelera. Restáuralo.";
+    private const string MensajePapelera = "Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.";
     private const string MensajeAlta = "Ya existe un trabajador con este DNI.";
     private const string MensajeCorreccion = "Ya existe un trabajador con este documento de identidad.";
 

@@ -145,7 +145,7 @@ public class PlanEditableAsistenteTests
     [InlineData(false)]
     public async Task Un_documento_de_la_papelera_bloquea_el_plan_y_solo_la_nombra_a_quien_alcanza_el_Tenant_entero(bool tenantEntero)
     {
-        _alcance = new Clientes.AlcanceDatosServiceFalso(tieneAccesoTotal: tenantEntero);
+        _alcance = new Clientes.AlcanceDatosServiceFalso(tieneAccesoTotal: false, alcanzaElTenantEntero: tenantEntero);
         _trabajadores.EnPapelera.Add(DniValido);
         var enPapelera = await CompletarAsync(await TareaConPlanAsync(), ValoresCompletos());
 
@@ -157,7 +157,7 @@ public class PlanEditableAsistenteTests
         var aviso = enPapelera.Valor.Plan.Avisos.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
         var avisoActivo = activo.Valor.Plan.Avisos.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
         if (tenantEntero)
-            aviso.Texto.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Restáuralo.");
+            aviso.Texto.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
         else
             aviso.Should().Be(avisoActivo);
     }

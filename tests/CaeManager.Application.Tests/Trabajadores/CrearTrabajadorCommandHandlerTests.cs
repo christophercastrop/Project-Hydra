@@ -15,7 +15,7 @@ public class CrearTrabajadorCommandHandlerTests
 {
     private const string Documento = "12345678Z";
     private const string MensajeDuplicado = "Ya existe un trabajador con este DNI.";
-    private const string MensajePapelera = "Ya existe un Trabajador con ese documento en la papelera. Restáuralo.";
+    private const string MensajePapelera = "Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.";
 
     private readonly Empresa _empresa = new("Montajes Getafe S.L.", null);
     private readonly TrabajadorRepositorioFalso _trabajadores = new();
@@ -31,12 +31,15 @@ public class CrearTrabajadorCommandHandlerTests
         _unidad.VecesGuardado.Should().Be(1);
     }
 
-    [Fact]
-    public async Task Un_documento_en_la_papelera_se_explica_a_quien_alcanza_el_Tenant_entero()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_documento_en_la_papelera_se_explica_a_quien_alcanza_el_Tenant_entero_con_o_sin_acceso_total(bool accesoTotal)
     {
         _trabajadores.DnisEnPapelera.Add(Documento);
 
-        var resultado = await CrearAsync(new AlcanceDatosServiceFalso(), "12.345.678-z");
+        var resultado = await CrearAsync(
+            accesoTotal ? new AlcanceDatosServiceFalso() : Acotado(_empresa.Id, tenantEntero: true), "12.345.678-z");
 
         resultado.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
         resultado.Error.Mensaje.Should().Be(MensajePapelera);
@@ -81,7 +84,7 @@ public class CrearTrabajadorCommandHandlerTests
         var consultas = 0;
         var trabajadores = new PapeleraQueCambia(_trabajadores, () => enPapelera && ++consultas > 1);
 
-        var resultado = await CrearAsync(tenantEntero ? new AlcanceDatosServiceFalso() : Acotado(_empresa.Id), repositorio: trabajadores);
+        var resultado = await CrearAsync(Acotado(_empresa.Id, tenantEntero), repositorio: trabajadores);
 
         resultado.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
         resultado.Error.Mensaje.Should().Be(mensaje);
@@ -95,7 +98,8 @@ public class CrearTrabajadorCommandHandlerTests
         await FluentActions.Awaiting(() => CrearAsync(new AlcanceDatosServiceFalso())).Should().ThrowAsync<DbUpdateException>();
     }
 
-    private static AlcanceDatosServiceFalso Acotado(Guid empresaId) => new(tieneAccesoTotal: false, empresaIdsVisibles: [empresaId]);
+    private static AlcanceDatosServiceFalso Acotado(Guid empresaId, bool tenantEntero = false) =>
+        new(tieneAccesoTotal: false, empresaIdsVisibles: [empresaId], alcanzaElTenantEntero: tenantEntero);
 
     private Task<Domain.Common.Result<Guid>> CrearAsync(
         AlcanceDatosServiceFalso alcance, string documento = Documento, ITrabajadorRepository? repositorio = null)

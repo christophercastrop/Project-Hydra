@@ -8,15 +8,15 @@ public interface IVehiculoRepository
     Task<bool> ExisteConMatriculaAsync(string numeroPlaca, Guid? excluirId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// El titular del Vehículo de la papelera con esa matrícula, limitado al Tenant propietario, o <c>null</c>. El índice
-    /// <c>IX_Vehiculos_TenantId_NumeroPlaca</c> incluye a los eliminados. Devuelve lo justo para comprobar si quien actúa
-    /// alcanza ese Vehículo (<c>VehiculoEliminadoVisibleAsync</c>).
+    /// La Empresa o Subcontrata a la que pertenece el Vehículo de la papelera con esa matrícula, limitado al Tenant
+    /// propietario, o <c>null</c>. El índice <c>IX_Vehiculos_TenantId_NumeroPlaca</c> incluye a los eliminados. Devuelve lo
+    /// justo para comprobar si quien actúa alcanza ese Vehículo (<c>VehiculoEliminadoVisibleAsync</c>).
     /// </summary>
-    Task<TitularVehiculoEnPapelera?> ObtenerTitularEnPapeleraAsync(string numeroPlaca, CancellationToken cancellationToken = default);
+    Task<PertenenciaVehiculoEnPapelera?> ObtenerPertenenciaEnPapeleraAsync(string numeroPlaca, CancellationToken cancellationToken = default);
 
     void Agregar(Vehiculo vehiculo);
     void QuitarConductor(VehiculoTrabajador conductor);
 }
 
-/// <summary>La Empresa o la Subcontrata titular de un Vehículo de la papelera.</summary>
-public sealed record TitularVehiculoEnPapelera(Guid? EmpresaId, Guid? SubcontrataId);
+/// <summary>La Empresa o Subcontrata a la que pertenece un Vehículo de la papelera.</summary>
+public sealed record PertenenciaVehiculoEnPapelera(Guid? EmpresaId, Guid? SubcontrataId);

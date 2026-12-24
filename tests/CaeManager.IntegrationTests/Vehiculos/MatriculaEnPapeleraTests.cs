@@ -20,8 +20,8 @@ namespace CaeManager.IntegrationTests.Vehiculos;
 public class MatriculaEnPapeleraTests : IAsyncLifetime
 {
     private const string Matricula = "1234ABC";
-    private const string MensajeDuplicada = "Ya existe un vehículo con este número de placa.";
-    private const string MensajePapelera = "Ya existe un Vehículo con esa matrícula en la papelera. Restáuralo.";
+    private const string MensajeDuplicada = "Ya existe un vehículo con esta matrícula.";
+    private const string MensajePapelera = "Ya existe un Vehículo con esa matrícula en la papelera. Un Administrador puede restaurarlo desde Auditoría.";
 
     private readonly string _conexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
@@ -162,16 +162,16 @@ public class MatriculaEnPapeleraTests : IAsyncLifetime
         public Task<bool> ExisteConMatriculaAsync(string numeroPlaca, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
             interior.ExisteConMatriculaAsync(numeroPlaca, excluirId, cancellationToken);
 
-        public async Task<TitularVehiculoEnPapelera?> ObtenerTitularEnPapeleraAsync(
+        public async Task<PertenenciaVehiculoEnPapelera?> ObtenerPertenenciaEnPapeleraAsync(
             string numeroPlaca, CancellationToken cancellationToken = default)
         {
-            var titular = await interior.ObtenerTitularEnPapeleraAsync(numeroPlaca, cancellationToken);
+            var pertenencia = await interior.ObtenerPertenenciaEnPapeleraAsync(numeroPlaca, cancellationToken);
             if (!_hecha)
             {
                 _hecha = true;
                 await otraOperacion();
             }
-            return titular;
+            return pertenencia;
         }
 
         public void Agregar(Vehiculo vehiculo) => interior.Agregar(vehiculo);

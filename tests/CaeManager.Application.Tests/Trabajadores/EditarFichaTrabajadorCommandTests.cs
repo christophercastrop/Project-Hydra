@@ -120,7 +120,7 @@ public class EditarFichaTrabajadorCommandTests
         var repo = new TrabajadorRepositorioFalso { DnisEnPapelera = { "12345679S" } };
         repo.Agregar(t);
         var uow = new UnitOfWorkFalso();
-        var handler = ConRepositorio(repo, uow, tenantEntero ? new() : Acotado(t));
+        var handler = ConRepositorio(repo, uow, SinAccesoTotal(t, tenantEntero));
         var comando = Comando(t) with { Nombre = "Marta", Documento = "12345679s" };
 
         var enPapelera = await handler.Handle(comando, CancellationToken.None);
@@ -131,7 +131,7 @@ public class EditarFichaTrabajadorCommandTests
         enPapelera.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
         activo.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
         if (tenantEntero)
-            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Restáuralo.");
+            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
         else
             enPapelera.Error.Should().Be(activo.Error);
         t.Nombre.Should().Be("Paula"); t.Dni.Should().Be("12345678Z");
@@ -165,8 +165,9 @@ public class EditarFichaTrabajadorCommandTests
         resultado.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
     }
 
-    private static AlcanceDatosServiceFalso Acotado(Trabajador t) =>
-        new(tieneAccesoTotal: false, trabajadorIdsVisibles: [t.Id], empresaIdsParaGestion: [t.EmpresaId!.Value]);
+    private static AlcanceDatosServiceFalso SinAccesoTotal(Trabajador t, bool tenantEntero) =>
+        new(tieneAccesoTotal: false, trabajadorIdsVisibles: [t.Id], empresaIdsParaGestion: [t.EmpresaId!.Value],
+            alcanzaElTenantEntero: tenantEntero);
 
     private static EditarFichaTrabajadorCommandHandler ConRepositorio(
         TrabajadorRepositorioFalso repo, UnitOfWorkFalso uow, AlcanceDatosServiceFalso alcance) =>

@@ -16,14 +16,14 @@ public class VehiculoRepository(CaeManagerDbContext dbContext) : IVehiculoReposi
             cancellationToken);
     }
 
-    public Task<TitularVehiculoEnPapelera?> ObtenerTitularEnPapeleraAsync(string numeroPlaca, CancellationToken cancellationToken = default)
+    public Task<PertenenciaVehiculoEnPapelera?> ObtenerPertenenciaEnPapeleraAsync(string numeroPlaca, CancellationToken cancellationToken = default)
     {
         var matricula = Vehiculo.NormalizarMatricula(numeroPlaca);
         return dbContext.Vehiculos.IgnoreQueryFilters().AsNoTracking()
             // El Tenant propietario se repone a mano: el filtro global se ha quitado para ver la papelera.
             .Where(v => dbContext.TenantPropietarioId != null && v.TenantId == dbContext.TenantPropietarioId
                 && v.EstaEliminado && v.NumeroPlaca == matricula)
-            .Select(v => new TitularVehiculoEnPapelera(v.EmpresaId, v.SubcontrataId))
+            .Select(v => new PertenenciaVehiculoEnPapelera(v.EmpresaId, v.SubcontrataId))
             .FirstOrDefaultAsync(cancellationToken);
     }
 

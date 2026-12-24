@@ -124,7 +124,7 @@ public class CorregirDocumentoIdentidadTrabajadorCommandTests
     public async Task Un_documento_de_la_papelera_solo_la_nombra_a_quien_alcanza_el_Tenant_entero(bool tenantEntero)
     {
         var t = Crear();
-        var alcance = tenantEntero ? new AlcanceDatosServiceFalso() : Acotado(t);
+        var alcance = SinAccesoTotal(t, tenantEntero);
         var (handler, uow, repo) = Montar(t, alcance); repo.DnisEnPapelera.Add(OtroDniValido);
         var enPapelera = await handler.Handle(Comando(t, "00000000t"), CancellationToken.None);
         repo.DnisEnPapelera.Clear(); repo.Agregar(Crear(OtroDniValido));
@@ -132,7 +132,7 @@ public class CorregirDocumentoIdentidadTrabajadorCommandTests
         enPapelera.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
         activo.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
         if (tenantEntero)
-            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Restáuralo.");
+            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
         else
             enPapelera.Error.Should().Be(activo.Error);
         t.Dni.Should().Be(DniValido); uow.VecesGuardado.Should().Be(0);
@@ -157,8 +157,9 @@ public class CorregirDocumentoIdentidadTrabajadorCommandTests
         resultado.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
     }
 
-    private static AlcanceDatosServiceFalso Acotado(Trabajador t) =>
-        new(tieneAccesoTotal: false, trabajadorIdsVisibles: [t.Id], empresaIdsParaGestion: [t.EmpresaId!.Value]);
+    private static AlcanceDatosServiceFalso SinAccesoTotal(Trabajador t, bool tenantEntero) =>
+        new(tieneAccesoTotal: false, trabajadorIdsVisibles: [t.Id], empresaIdsParaGestion: [t.EmpresaId!.Value],
+            alcanzaElTenantEntero: tenantEntero);
 
     [Theory]
     [InlineData("")]

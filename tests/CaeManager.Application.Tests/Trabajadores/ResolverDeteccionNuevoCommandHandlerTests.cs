@@ -80,9 +80,8 @@ public class ResolverDeteccionNuevoCommandHandlerTests
         detecciones.Agregar(deteccion);
         var trabajadores = new TrabajadorRepositorioFalso { DnisEnPapelera = { "77189989B" } };
         var unitOfWork = new UnitOfWorkFalso();
-        var alcance = tenantEntero
-            ? new AlcanceDatosServiceFalso()
-            : new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: [deteccion.EmpresaId]);
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, empresaIdsParaGestion: [deteccion.EmpresaId], alcanzaElTenantEntero: tenantEntero);
         var handler = new ResolverDeteccionNuevoCommandHandler(detecciones, trabajadores, alcance, unitOfWork);
 
         var enPapelera = await handler.Handle(new ResolverDeteccionNuevoCommand(deteccion.Id, Crear: true), CancellationToken.None);
@@ -93,7 +92,7 @@ public class ResolverDeteccionNuevoCommandHandlerTests
         enPapelera.Error.Codigo.Should().Be("Deteccion.DniDuplicado");
         activo.Error.Mensaje.Should().Be("Ya existe un trabajador con este DNI — revisa el listado de trabajadores.");
         if (tenantEntero)
-            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Restáuralo.");
+            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
         else
             enPapelera.Error.Should().Be(activo.Error);
         deteccion.Resuelta.Should().BeFalse();

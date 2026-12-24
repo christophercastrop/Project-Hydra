@@ -16,8 +16,8 @@ namespace CaeManager.Application.Tests.Vehiculos;
 public class MatriculaDuplicadaTests
 {
     private const string Matricula = "1234ABC";
-    private const string MensajeDuplicada = "Ya existe un vehículo con este número de placa.";
-    private const string MensajePapelera = "Ya existe un Vehículo con esa matrícula en la papelera. Restáuralo.";
+    private const string MensajeDuplicada = "Ya existe un vehículo con esta matrícula.";
+    private const string MensajePapelera = "Ya existe un Vehículo con esa matrícula en la papelera. Un Administrador puede restaurarlo desde Auditoría.";
 
     private readonly Empresa _empresa = new("Montajes Getafe S.L.", null);
     private readonly Guid _otraEmpresa = Guid.NewGuid();

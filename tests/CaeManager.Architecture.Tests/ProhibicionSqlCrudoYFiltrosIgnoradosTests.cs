@@ -79,7 +79,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // y repone explícitamente el Tenant propietario en la misma consulta, sin devolver más que los DNI pedidos.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/TrabajadorRepository.cs", "var enPapelera = await dbContext.Trabajadores.IgnoreQueryFilters().AsNoTracking()")] = 1,
         // El índice (TenantId, NumeroPlaca) incluye a los Vehículos de la papelera; el alta y la edición lo comprueban antes de
-        // guardar. Repone explícitamente el Tenant propietario en la misma consulta y solo devuelve los Ids del titular.
+        // guardar. Repone explícitamente el Tenant propietario en la misma consulta y solo devuelve los Ids de la Empresa o
+        // Subcontrata a la que pertenece el Vehículo.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/VehiculoRepository.cs", "return dbContext.Vehiculos.IgnoreQueryFilters().AsNoTracking()")] = 1,
         // Antes de compensar el PDF de un alta rechazada se pregunta si su Documento consta, también eliminado (conserva su
         // archivo): solo responde sí o no por un Id, y repone explícitamente el Tenant propietario en la misma consulta.

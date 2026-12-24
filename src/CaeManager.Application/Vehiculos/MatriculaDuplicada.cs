@@ -8,16 +8,16 @@ namespace CaeManager.Application.Vehiculos;
 /// La respuesta de un alta o una edición cuya matrícula ya consta en el Tenant propietario. La papelera solo se nombra a
 /// quien alcanza ese Vehículo eliminado (<see cref="IAlcanceDatosService.VehiculoEliminadoVisibleAsync"/>, el criterio de
 /// su restauración); a los demás se les da el mismo mensaje que con un Vehículo activo. Nunca lleva el nombre ni la Empresa
-/// titular.
+/// o Subcontrata a la que pertenece el Vehículo.
 /// <para>Quien llama comprueba antes su propio alcance: aquí no se autoriza nada.</para>
 /// </summary>
 internal static class MatriculaDuplicada
 {
     private static readonly Error Duplicada =
-        Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un vehículo con este número de placa.");
+        Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un vehículo con esta matrícula.");
 
     private static readonly Error EnPapelera =
-        Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un Vehículo con esa matrícula en la papelera. Restáuralo.");
+        Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un Vehículo con esa matrícula en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
 
     /// <summary>El error si la matrícula consta, o <c>null</c> si está libre.</summary>
     internal static async Task<Error?> ComprobarAsync(
@@ -37,9 +37,9 @@ internal static class MatriculaDuplicada
     private static async Task<Error?> EnPapeleraAsync(
         IVehiculoRepository vehiculos, IAlcanceDatosService alcance, string numeroPlaca, CancellationToken cancellationToken)
     {
-        if (await vehiculos.ObtenerTitularEnPapeleraAsync(numeroPlaca, cancellationToken) is not { } titular)
+        if (await vehiculos.ObtenerPertenenciaEnPapeleraAsync(numeroPlaca, cancellationToken) is not { } pertenencia)
             return null;
-        return await alcance.VehiculoEliminadoVisibleAsync(titular.EmpresaId, titular.SubcontrataId, cancellationToken)
+        return await alcance.VehiculoEliminadoVisibleAsync(pertenencia.EmpresaId, pertenencia.SubcontrataId, cancellationToken)
             ? EnPapelera
             : Duplicada;
     }

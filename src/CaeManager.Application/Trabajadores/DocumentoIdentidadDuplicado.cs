@@ -12,7 +12,7 @@ namespace CaeManager.Application.Trabajadores;
 /// </summary>
 internal static class DocumentoIdentidadDuplicado
 {
-    internal const string MensajeEnPapelera = "Ya existe un Trabajador con ese documento en la papelera. Restáuralo.";
+    internal const string MensajeEnPapelera = "Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.";
 
     /// <summary>El mensaje si <paramref name="documento"/> (ya normalizado) consta, o <c>null</c> si está libre.</summary>
     internal static async Task<string?> ComprobarAsync(

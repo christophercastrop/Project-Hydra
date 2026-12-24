@@ -52,8 +52,8 @@ public class CrearVehiculoCommandHandler(
     public async Task<Result<Guid>> Handle(CrearVehiculoCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md —, y
-        // Asignación de Cartera: un Vehículo nuevo es una escritura sobre su Empresa titular, así que
-        // fuera del alcance de gestión esa Empresa «no existe» (mismo criterio que CrearTrabajador).
+        // Asignación de Cartera: un Vehículo nuevo es una escritura sobre la Empresa o Subcontrata a la que
+        // pertenece, así que fuera del alcance de gestión «no existe» (mismo criterio que CrearTrabajador).
         if (request.EmpresaId is { } empresaId
             && (!await empresasContext.Empresas.AnyAsync(e => e.Id == empresaId, cancellationToken)
                 || !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken)))
