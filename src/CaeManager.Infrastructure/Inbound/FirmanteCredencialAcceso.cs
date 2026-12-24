@@ -10,10 +10,10 @@ public sealed class OpcionesFirmaCredencialAcceso
     public const string Seccion = "Inbound:CredencialAcceso";
 
     /// <summary>
-    /// <b>Valor PROVISIONAL</b> (D-8 deja el tope pendiente de decisión). Cada Centro añade ~41 caracteres al QR; con 8
-    /// el token ronda los 500 y sigue leyéndose bien con un lector de mano. Por encima, un token por Centro.
+    /// Cada Centro añade ~41 caracteres al QR. Cinco es lo que cabe en una tarjeta con módulos de 0,5 mm (umbral propuesto, sin
+    /// probar con un lector); por encima, un token por Centro. Los códigos ya emitidos con más Centros siguen verificando.
     /// </summary>
-    public int MaxCentrosPorToken { get; set; } = 8;
+    public int MaxCentrosPorToken { get; set; } = 5;
 
     /// <summary>Techo del tope: 40 Centros (~1.800 caracteres) caben con holgura en los 4.096 que acepta la verificación.</summary>
     public const int TopeMaximoAbsoluto = 40;

@@ -9,19 +9,26 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>Los textos del carné, ya traducidos: el PDF no conoce el idioma.</summary>
 public sealed record TextosCarnePdf(
     string Titulo, string Empresa, string Puesto, string Centros, string FechaDatos, string FinAcceso,
-    Func<DateOnly, string> ValidoHastaQr, string PorteriaComprueba, string Aviso);
+    Func<DateOnly, string> ValidoHastaQr, string PorteriaComprueba, string Aviso, TextosTarjetaCarne Tarjeta);
+
+/// <summary>Los textos propios de las dos caras de la tarjeta y la indicación para recortarla.</summary>
+public sealed record TextosTarjetaCarne(
+    string Nombre, string Documento, string AccesoHasta, string CentrosYFin, Func<int, string> VariosCentros,
+    string LlevaDocumento, string Pie, string Recortar);
 
 /// <summary>
-/// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8)
-/// con el nombre, el puesto, la Empresa, el fin de acceso de cada Centro cuando tiene fecha, la fecha de los datos,
-/// el último día firmado del QR (junto a cada Centro si difiere), que la portería comprueba los documentos en cada entrada y el
-/// aviso de que descargarlo no registra la entrada. Se genera en el propio proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el
-/// token no sale de TALVEG más que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.
+/// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8).
+/// Arriba, las dos caras de la tarjeta a tamaño real para recortar (<see cref="TarjetaCarne"/>, modelo «Todo delante»). Debajo,
+/// los mismos datos sin recortar ningún nombre: la Empresa, el puesto, el fin de acceso de cada Centro cuando tiene fecha, la
+/// fecha de los datos, el último día firmado del QR (junto a cada Centro si difiere), que la portería comprueba los documentos en
+/// cada entrada y el aviso de que descargarlo no registra la entrada. El QR sale una sola vez por página. Se genera en el propio
+/// proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el token no sale de TALVEG más
+/// que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.
 /// </summary>
 public static class GeneradorPdfCarne
 {
     private const double Margen = 56;
-    private const double LadoQr = 230;
+    private const double SeparacionCaras = 24;
 
     /// <summary>
     /// Los Centros que firma el QR de la página <paramref name="indice"/>. Con un token por Centro (más Centros que el tope
@@ -65,7 +72,11 @@ public static class GeneradorPdfCarne
                 }
             }
 
-            Linea(textos.Titulo, fuenteTitulo, XBrushes.Gray, 28);
+            Linea(textos.Titulo, fuenteTitulo, XBrushes.Gray, 20);
+            var yTarjeta = y;
+            y += TarjetaCarne.Alto + 20;
+            Linea(textos.Tarjeta.Recortar, fuenteAviso, XBrushes.Gray, 32);
+
             Linea(carne.TrabajadorNombre, fuenteNombre, XBrushes.Black, 24);
             if (carne.EmpresaNombre.Length > 0)
                 Linea($"{textos.Empresa}: {carne.EmpresaNombre}", fuenteDato, XBrushes.Black, 16);
@@ -77,8 +88,6 @@ public static class GeneradorPdfCarne
                 centro, textos.FinAcceso, validezPorCentro ? textos.ValidoHastaQr : null));
             Linea($"{textos.Centros}: {string.Join(", ", rotulos)}", fuenteDato, XBrushes.Black, 24);
 
-            var yQr = y;
-            y += LadoQr + 28;
 
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
             var validezComun = !validezPorCentro && centros.FirstOrDefault()?.ValidoHastaQr is { } hasta
@@ -94,7 +103,9 @@ public static class GeneradorPdfCarne
             using var graficos = XGraphics.FromPdfPage(pagina);
             foreach (var linea in lineas)
                 graficos.DrawString(linea.Texto, linea.Fuente, linea.Color, new XPoint(Margen, linea.Y));
-            DibujarQr(graficos, carne.Tokens[indice], Margen, yQr);
+            var tarjeta = new TarjetaCarne(graficos, carne, centros, textos.Tarjeta);
+            tarjeta.DibujarDelante(Margen, yTarjeta, carne.Tokens[indice]);
+            tarjeta.DibujarDetras(Margen + TarjetaCarne.Ancho + SeparacionCaras, yTarjeta);
         }
 
         using var flujo = new MemoryStream();
@@ -140,34 +151,5 @@ public static class GeneradorPdfCarne
         if (lineas.Count == 0)
             lineas.Add(string.Empty);
         return lineas;
-    }
-
-    // El QR va en vectores, un rectángulo por cada tramo de módulos negros de una fila: nítido al imprimir y sin pasar por
-    // ningún decodificador de imagen (el PNG paletizado de QRCoder no lo lee PDFsharp). La matriz ya trae la zona de
-    // silencio. Corrección M: el token cabe de sobra y el QR resiste algo de desgaste del papel.
-    private static void DibujarQr(XGraphics graficos, string token, double x, double y)
-    {
-        using var generador = new QRCodeGenerator();
-        using var datos = generador.CreateQrCode(token, QRCodeGenerator.ECCLevel.M);
-        var matriz = datos.ModuleMatrix;
-        var lado = LadoQr / matriz.Count;
-        for (var fila = 0; fila < matriz.Count; fila++)
-        {
-            var modulos = matriz[fila];
-            var columna = 0;
-            while (columna < modulos.Count)
-            {
-                if (!modulos[columna])
-                {
-                    columna++;
-                    continue;
-                }
-
-                var inicio = columna;
-                while (columna < modulos.Count && modulos[columna])
-                    columna++;
-                graficos.DrawRectangle(XBrushes.Black, x + (inicio * lado), y + (fila * lado), (columna - inicio) * lado, lado);
-            }
-        }
     }
 }

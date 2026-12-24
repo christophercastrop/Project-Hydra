@@ -223,7 +223,22 @@ public class ObtenerCarnesTecQueryTests
         var descarga = (await handler.Handle(new ObtenerCarnesTecQuery(), default)).Single();
         _firmante.Firmadas.Should().ContainSingle();
         descarga.Tokens.Should().NotBeEmpty();
-        listado.Should().BeEquivalentTo(descarga, opciones => opciones.Excluding(c => c.Tokens));
+        listado.DocumentoParcial.Should().BeNull("la lista no enseña el documento de identidad");
+        listado.Should().BeEquivalentTo(descarga, opciones => opciones.Excluding(c => c.Tokens).Excluding(c => c.DocumentoParcial));
+    }
+
+    [Fact]
+    public async Task Del_DNI_solo_salen_los_cuatro_ultimos_caracteres_y_solo_con_el_QR_firmado()
+    {
+        var disponible = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var retirado = Fila(Guid.NewGuid(), false, Guid.NewGuid(), null);
+
+        var carnes = await Handler(new LectorFalso([disponible, retirado])).Handle(new ObtenerCarnesTecQuery(), default);
+
+        carnes.Single(c => c.Disponible).DocumentoParcial.Should().Be("****678Z");
+        carnes.Single(c => !c.Disponible).DocumentoParcial.Should().BeNull();
+        System.Text.Json.JsonSerializer.Serialize(carnes).Should().NotContain("12345678").And.NotContain("5678Z",
+            "ningún otro campo del carné lleva el documento completo");
     }
 
     [Fact]

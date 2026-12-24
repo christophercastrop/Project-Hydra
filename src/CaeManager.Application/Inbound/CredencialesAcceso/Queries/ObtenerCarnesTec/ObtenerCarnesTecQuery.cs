@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
@@ -15,6 +16,9 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarne
 /// compartido entre Tenants TCE. <see cref="Tokens"/> son los QR firmados (uno, o uno por Centro si no caben, D-8) y solo
 /// llegan con <see cref="Disponible"/> si se pidió la firma. Un carné no disponible no dice por qué. <see cref="FechaDatosUtc"/>
 /// es la fecha de los datos (D-2). <see cref="ValidoHasta"/> es la fecha máxima de los QR, incluso al listar sin firmar.
+/// <see cref="DocumentoParcial"/> son los cuatro últimos caracteres del DNI o NIE del Trabajador propio, ya enmascarados
+/// (<see cref="DniParcialAptosHoy"/>), y solo llega con los QR firmados: la lista no lo necesita. El documento completo no
+/// sale nunca de esta consulta.
 /// </summary>
 public sealed record CarneTecDto(
     Guid CredencialId,
@@ -27,7 +31,8 @@ public sealed record CarneTecDto(
     IReadOnlyList<CentroCarneTecDto> Centros,
     bool Disponible,
     DateTime FechaDatosUtc,
-    IReadOnlyList<string> Tokens)
+    IReadOnlyList<string> Tokens,
+    string? DocumentoParcial = null)
 {
     public DateOnly? ValidoHasta => Centros.Max(c => c.ValidoHastaQr);
 }
@@ -98,7 +103,7 @@ public class ObtenerCarnesTecQueryHandler(
         var trabajadorIds = filas.Select(f => f.TrabajadorOrigenId).Distinct().ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.EmpresaId })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.EmpresaId, t.Dni })
             .ToDictionaryAsync(t => t.Id, cancellationToken);
 
         var empresaIds = trabajadores.Values.Where(t => t.EmpresaId is not null).Select(t => t.EmpresaId!.Value).Distinct().ToList();
@@ -156,7 +161,8 @@ public class ObtenerCarnesTecQueryHandler(
                     primera.Disponible ? c.ValidoHastaQr : null)).ToList(),
                 primera.Disponible,
                 primera.FechaDatosUtc,
-                tokens));
+                tokens,
+                tokens.Count > 0 ? DniParcialAptosHoy.Enmascarar(trabajador.Dni) : null));
         }
 
         if (!await PermitidoAsync(tenant, usuario, cancellationToken))

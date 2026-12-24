@@ -30,7 +30,11 @@ public sealed class CarnesTenantTecTests : BunitContext
     private static readonly TextosCarnePdf TextosPdf = new(
         "Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026", "Fin",
         fecha => $"Carné válido hasta el {PresentacionTenantTec.Fecha(fecha)}", "Portería comprueba los documentos en cada entrada.",
-        "Descargar el carné no registra la entrada.");
+        "Descargar el carné no registra la entrada.",
+        new TextosTarjetaCarne("Carné de acceso", "DNI", "Acceso hasta", "Centros y fin de acceso", n => $"{n} Centros",
+            "Lleva siempre tu documento de identidad.",
+            "Emitido el 23/11/2026. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.",
+            "Imprime al 100 %, recorta las dos caras y pégalas por detrás."));
 
     public CarnesTenantTecTests()
     {
@@ -368,6 +372,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         textoPdf.Split("Carné válido hasta el ").Should().HaveCount(4, "hay una fecha firmada por Centro y ninguna para el carné entero");
         textoPdf.Should().Contain($"Centros: {string.Join(", ", esperados)}");
         textoPdf.Split("Portería comprueba los documentos en cada entrada.").Should().HaveCount(2, "el aviso sale una vez por página");
+        pagina.Text.Should().Contain("Emitido el 23/11/2026", "la tarjeta lleva la fecha de emisión");
 
         var centrosEnPantalla = cut.Find("tbody td:nth-child(3)").TextContent.Trim();
         centrosEnPantalla.Should().Be(string.Join(" · ", esperados));
@@ -451,6 +456,87 @@ public sealed class CarnesTenantTecTests : BunitContext
             limites.Right.Should().BeLessThan(areaVisible.Right);
             limites.Bottom.Should().BeGreaterThan(areaVisible.Bottom);
             limites.Top.Should().BeLessThan(areaVisible.Top);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void Ningun_QR_de_la_tarjeta_baja_de_medio_milimetro_por_modulo_y_todos_caben_en_ella(int centros)
+    {
+        var carne = CarneFirmado(centros);
+        carne.Tokens.Should().ContainSingle("hasta cinco Centros caben en una tarjeta");
+
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        // Se mide lo dibujado: cada tramo negro del QR tiene un módulo de alto.
+        var tramos = documento.GetPage(1).Paths
+            .Where(t => t.IsFilled && t.FillColor?.ToRGBValues() is (0, 0, 0))
+            .Select(t => Assert.IsType<PdfRectangle>(t.GetBoundingRectangle())).ToArray();
+
+        const double puntosPorMm = 72 / 25.4;
+        tramos.Should().NotBeEmpty();
+        tramos.Min(t => t.Height).Should().BeGreaterThanOrEqualTo((TarjetaCarne.ModuloMinimoMm - 0.002) * puntosPorMm);
+        (tramos.Max(t => t.Right) - tramos.Min(t => t.Left)).Should().BeLessThan(TarjetaCarne.LadoQrMaximoMm * puntosPorMm);
+    }
+
+    [Fact]
+    public void Con_mas_de_cinco_Centros_sale_una_tarjeta_por_Centro()
+    {
+        var carne = CarneFirmado(TarjetaCarne.MaximoCentros + 1);
+
+        carne.Tokens.Should().HaveCount(TarjetaCarne.MaximoCentros + 1);
+        LeerTextoDelPdf(carne).Should().HaveCount(TarjetaCarne.MaximoCentros + 1);
+    }
+
+    [Fact]
+    public void La_tarjeta_lleva_el_DNI_parcial_la_fecha_y_la_emision_y_ningun_estado()
+    {
+        var carne = CarneFirmado(1);
+
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        var texto = documento.GetPage(1).Text;
+
+        texto.Should().Contain("···· 193D").And.NotContain("****", "la tarjeta enseña puntos, como el diseño");
+        texto.Should().Contain("Acceso hasta").And.Contain("24/11/2026").And.Contain("Emitido el 23/11/2026")
+            .And.Contain("Centros y fin de acceso").And.Contain("Lleva siempre tu");
+        texto.Should().NotContainAny("Vigente", "Disponible", "Emitida", "Revocada", "Apto", "Tenant", "TCE", "TEC");
+    }
+
+    [Fact]
+    public void Con_fechas_distintas_la_cara_delantera_no_elige_una_y_cada_Centro_lleva_la_suya_detras()
+    {
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(CarneConDistintasFechas(TokenSecreto), TextosPdf));
+
+        documento.GetPage(1).Text.Should().NotContain("Acceso hasta").And.Contain("3 Centros")
+            .And.Contain("23/11/2026").And.Contain("24/11/2026");
+    }
+
+    /// <summary>Un carné con los códigos del firmante real, para que un cambio en su longitud se note en la medida del QR.</summary>
+    private static CarneTecDto CarneFirmado(int centros)
+    {
+        var directorio = Path.Combine(Path.GetTempPath(), $"carne-{Guid.NewGuid():N}");
+        try
+        {
+            var firmante = new CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso(
+                new CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso(Path.Combine(directorio, "llavero.json"),
+                    new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()),
+                Microsoft.Extensions.Options.Options.Create(new CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso()));
+            var firmados = Enumerable.Range(1, centros)
+                .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList();
+            var tokens = firmante.Firmar(new(Guid.NewGuid(), 12, firmados));
+            return Carne("Ana Ruiz Calvo", "Logística Delta Sur S.A.", true, [.. tokens]) with
+            {
+                DocumentoParcial = "****193D",
+                Centros = [.. Enumerable.Range(1, centros).Select(i => new CentroCarneTecDto($"Planta {i}", FechaMaximaQr, FechaMaximaQr))],
+            };
+        }
+        finally
+        {
+            if (Directory.Exists(directorio))
+                Directory.Delete(directorio, recursive: true);
         }
     }
 

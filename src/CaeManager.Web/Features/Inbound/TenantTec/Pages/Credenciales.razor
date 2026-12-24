@@ -221,7 +221,7 @@
 
     // El instante de consulta cambia en cada lectura. Solo la descarga vuelve a consultar con firma.
     private static bool MismoCarne(CarneTecDto a, CarneTecDto b) =>
-        a with { Centros = b.Centros, FechaDatosUtc = b.FechaDatosUtc, Tokens = b.Tokens } == b
+        a with { Centros = b.Centros, FechaDatosUtc = b.FechaDatosUtc, Tokens = b.Tokens, DocumentoParcial = b.DocumentoParcial } == b
         && a.Centros.SequenceEqual(b.Centros);
 
     private static string FechaDatos(CarneTecDto c) =>
@@ -277,7 +277,16 @@
                 TextosContratos["AltaFin"],
                 TextoValidezQr,
                 Textos["CrPorteriaComprueba"],
-                Textos["CrAvisoPresencia"]));
+                Textos["CrAvisoPresencia"],
+                new TextosTarjetaCarne(
+                    Textos["CrPdfNombre"],
+                    Textos["CrPdfDocumento"],
+                    Textos["CrPdfAccesoHasta"],
+                    Textos["CrPdfCentrosYFin"],
+                    numero => Textos["CrPdfVariosCentros", numero],
+                    Textos["CrPdfLlevaDocumento"],
+                    Textos["CrPdfPie", PresentacionTenantTec.Fecha(DiaDeNegocio.De(carne.FechaDatosUtc))],
+                    Textos["CrPdfRecortar"])));
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
         }
