@@ -158,7 +158,13 @@
         }
         catch (OperationCanceledException) when (_token.IsCancellationRequested || Puerta.Cerrada)
         {
-            // Se salió de la pantalla o se cortó el circuito: no es un fallo que registrar. Otra cancelación sí lo es.
+            // Se salió de la pantalla o se cortó el circuito: no es un fallo y no queda nada que pintar.
+        }
+        catch (OperationCanceledException error)
+        {
+            // La cortó otro (un límite de tiempo, por ejemplo) y la cifra falta en una pantalla que se sigue viendo.
+            Registro.LogWarning("Se canceló el cálculo de las cifras del Inicio Inbound ({Parte}) sin salir de la pantalla. {Diagnostico}",
+                parte, DiagnosticoExcepcion.Describir(error));
         }
         catch (Exception error) when (!_token.IsCancellationRequested)
         {

@@ -176,22 +176,28 @@ public partial class InicioGen2Tests
     }
 
     [Fact]
-    public void Una_cancelacion_que_no_viene_de_salir_se_registra_como_fallo()
+    public void Una_cancelacion_ajena_a_salir_de_la_pantalla_se_registra_como_aviso_y_no_como_fallo()
     {
         var mediador = PrepararInicioInbound();
         var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
         Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
-        mediador.InicioInbound = CifrasInbound(documentos: null, empresas: 3);
         var ajena = new OperationCanceledException("persona@ejemplo.test");
+        mediador.FalloInicioInbound = ajena;
         mediador.FalloRecuentoInbound = ajena;
 
         var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
 
         bloque.WaitForAssertion(() => bloque.Find("[data-recuento=no-disponible]"));
+        bloque.FindAll("ol > li").Should().HaveCount(4);
+        bloque.FindAll("[data-cifra]").Should().BeEmpty();
+        mediador.PartesInicioInbound.Should().Equal(ParteInicioInbound.Reclamaciones, ParteInicioInbound.DocumentosPorValidar);
         registro.DebeEstarLimpioDeDatosPersonales(ajena.Message);
-        registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Error);
+        registro.Entradas.Select(e => e.Nivel).Should().Equal(
+            [LogLevel.Warning, LogLevel.Warning], "cada lectura cortada deja su aviso: su cifra falta en una pantalla que se sigue viendo");
+        foreach (var (entrada, parte) in registro.Entradas.Zip(mediador.PartesInicioInbound))
+            entrada.Contenido.Should().Contain($"Parte={parte}");
         Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>().Which
-            .CapturadasSinMensaje.Should().ContainSingle().Which.Excepcion.Should().BeSameAs(ajena);
+            .CapturadasSinMensaje.Should().BeEmpty();
     }
 
     [Fact]
