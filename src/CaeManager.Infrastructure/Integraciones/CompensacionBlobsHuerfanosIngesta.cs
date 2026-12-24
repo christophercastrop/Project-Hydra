@@ -21,8 +21,8 @@ internal static class CompensacionBlobsHuerfanosIngesta
         Guid tenantPropietarioId, IReadOnlyList<string> claves, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Falló el guardado final de la ingesta de un mensaje de WhatsApp. El guardado previo a la respuesta automática pudo
-    /// confirmar adjuntos y también pudo ser el que falló: si la ingesta no se completó, no se borra nada.
+    /// Falló el guardado final de la ingesta de un evento de webhook de WhatsApp. Un guardado previo al final pudo confirmar adjuntos y
+    /// también pudo ser el que falló: si la ingesta no se completó, no se borra nada.
     /// </summary>
     public static async Task CompensarWhatsAppAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
@@ -41,7 +41,7 @@ internal static class CompensacionBlobsHuerfanosIngesta
     }
 
     /// <summary>
-    /// Falló el único guardado de la ingesta: el de correo, que no tiene ninguno intermedio, o el final de WhatsApp.
+    /// Falló el único guardado de la ingesta de un correo, que no tiene ninguno intermedio, o uno de la de WhatsApp.
     /// </summary>
     public static async Task CompensarGuardadoFallidoAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
@@ -50,12 +50,7 @@ internal static class CompensacionBlobsHuerfanosIngesta
         if (archivosGuardados.Count == 0)
             return;
 
-        // La clase 23 de SQLSTATE identifica un rechazo por integridad.
-        // Una desconexión o cancelación puede dejar un commit en curso.
-        var guardadoRechazado = falloGuardado is DbUpdateConcurrencyException
-            || (falloGuardado is DbUpdateException { InnerException: PostgresException postgres }
-                && postgres.SqlState.StartsWith("23", StringComparison.Ordinal));
-        if (!guardadoRechazado)
+        if (!EsRechazoCierto(falloGuardado))
         {
             AvisarConservacion(logger, evento.Id, "ResultadoGuardadoIncierto", archivosGuardados.Count);
             return;
@@ -63,6 +58,13 @@ internal static class CompensacionBlobsHuerfanosIngesta
 
         await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
     }
+
+    /// <summary>
+    /// La clase 23 de SQLSTATE identifica un rechazo por integridad. Una desconexión o cancelación puede dejar un commit en curso.
+    /// </summary>
+    private static bool EsRechazoCierto(Exception falloGuardado) => falloGuardado is DbUpdateConcurrencyException
+        || (falloGuardado is DbUpdateException { InnerException: PostgresException postgres }
+            && postgres.SqlState.StartsWith("23", StringComparison.Ordinal));
 
     /// <summary>
     /// La ingesta de un correo se cortó (apagado o excepción) antes de su único guardado: consta que no se guardó nada, sea
@@ -78,13 +80,29 @@ internal static class CompensacionBlobsHuerfanosIngesta
     }
 
     /// <summary>
-    /// La ingesta de un mensaje de WhatsApp se cortó (apagado o excepción) sin llegar a su guardado final. El guardado previo a
-    /// la respuesta automática pudo confirmar adjuntos, o fallar con resultado incierto: no se borra nada.
+    /// La ingesta de un mensaje de WhatsApp se cortó (apagado o excepción) sin llegar a su guardado final. Un guardado
+    /// previo pudo confirmar adjuntos, o fallar con resultado incierto: no se borra nada.
     /// </summary>
     public static void ConservarWhatsAppCortado(EventoWebhook evento, IReadOnlyList<string> archivosGuardados, ILogger logger)
     {
         if (archivosGuardados.Count > 0)
             AvisarConservacion(logger, evento.Id, "IngestaCortada", archivosGuardados.Count);
+    }
+
+    /// <summary>
+    /// La ingesta de WhatsApp descartó lo que no había guardado: falló algún mensaje, o chocó un guardado previo y se repite. Se
+    /// borra lo que ningún mensaje guardado use, salvo que alguno de <paramref name="fallosDeGuardadosPrevios"/> deje la duda de
+    /// si se confirmó.
+    /// </summary>
+    public static async Task CompensarWhatsAppDescartadoAsync(
+        EventoWebhook evento, IReadOnlyList<string> archivosGuardados, IReadOnlyList<Exception> fallosDeGuardadosPrevios,
+        IServiceScopeFactory ambitoFactory, ILogger logger)
+    {
+        var incierto = fallosDeGuardadosPrevios.FirstOrDefault(f => !EsRechazoCierto(f));
+        if (incierto is not null)
+            await CompensarGuardadoFallidoAsync(evento, archivosGuardados, incierto, ambitoFactory, logger);
+        else if (archivosGuardados.Count > 0)
+            await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
     }
 
     private static async Task EliminarNoReferenciadosAsync(
