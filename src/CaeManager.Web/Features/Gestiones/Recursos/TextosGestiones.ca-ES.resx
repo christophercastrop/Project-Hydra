@@ -25,7 +25,7 @@
     <value>Cerca per treballador, centre o document…</value>
   </data>
   <data name="FiltroTodas" xml:space="preserve">
-    <value>Todas</value>
+    <value>Totes</value>
   </data>
   <data name="FiltroPendientes" xml:space="preserve">
     <value>Pendientes</value>
@@ -70,7 +70,7 @@
     <value>{0} gestions amb aquests filtres</value>
   </data>
   <data name="ColumnaTrabajador" xml:space="preserve">
-    <value>Trabajador</value>
+    <value>Treballador</value>
   </data>
   <data name="ColumnaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -79,7 +79,7 @@
     <value>Documento</value>
   </data>
   <data name="ColumnaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="ColumnaCreada" xml:space="preserve">
     <value>Creada</value>
@@ -88,7 +88,7 @@
     <value>Acciones</value>
   </data>
   <data name="EstadoPendiente" xml:space="preserve">
-    <value>Pendiente</value>
+    <value>Pendent</value>
   </data>
   <data name="EstadoCompletada" xml:space="preserve">
     <value>Completada</value>

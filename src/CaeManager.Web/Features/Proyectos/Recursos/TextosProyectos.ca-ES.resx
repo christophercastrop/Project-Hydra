@@ -40,7 +40,7 @@
     <value>— Selecciona un Client —</value>
   </data>
   <data name="EtiquetaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="FiltroAbiertos" xml:space="preserve">
     <value>Abiertos</value>
@@ -58,7 +58,7 @@
     <value>Búsqueda: &quot;{0}&quot;</value>
   </data>
   <data name="ChipEstado" xml:space="preserve">
-    <value>Estado: {0}</value>
+    <value>Estat: {0}</value>
   </data>
   <data name="AriaQuitarBusqueda" xml:space="preserve">
     <value>Treure el filtre de cerca</value>
@@ -88,7 +88,7 @@
     <value>Treure els filtres</value>
   </data>
   <data name="EtiquetaNombre" xml:space="preserve">
-    <value>Nombre</value>
+    <value>Nom</value>
   </data>
   <data name="EtiquetaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -106,10 +106,10 @@
     <value>Indefinido</value>
   </data>
   <data name="BadgeAbierto" xml:space="preserve">
-    <value>Abierto</value>
+    <value>Obert</value>
   </data>
   <data name="BadgeCerrado" xml:space="preserve">
-    <value>Cerrado</value>
+    <value>Tancat</value>
   </data>
   <data name="AccionCerrarProyecto" xml:space="preserve">
     <value>Tancar projecte</value>
@@ -154,7 +154,7 @@
     <value>Documentos</value>
   </data>
   <data name="EstadoCerradoConFecha" xml:space="preserve">
-    <value>Cerrado ({0:dd/MM/yyyy})</value>
+    <value>Tancat ({0:dd/MM/yyyy})</value>
   </data>
   <data name="EtiquetaTecnicosActivos" xml:space="preserve">
     <value>Tècnics actius</value>
@@ -169,13 +169,13 @@
     <value>Notas</value>
   </data>
   <data name="SinNotas" xml:space="preserve">
-    <value>Sin notas.</value>
+    <value>Sense notes.</value>
   </data>
   <data name="EtiquetaFinPrevistoOpcional" xml:space="preserve">
     <value>Fi prevista (opcional)</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="BotonCancelar" xml:space="preserve">
     <value>Cancelar</value>

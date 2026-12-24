@@ -25,7 +25,7 @@
     <value>estimado</value>
   </data>
   <data name="EstadoCerrado" xml:space="preserve">
-    <value>cerrado</value>
+    <value>tancat</value>
   </data>
   <data name="EstadoParcialTitulo" xml:space="preserve">
     <value>Parcial hasta el cierre del día 1 a las 00:00, hora de Madrid. Los meses anteriores al primer cierre en TALVEG se marcan «estimado».</value>
@@ -184,7 +184,7 @@
     <value>No se muestra: menos de {0} conversaciones</value>
   </data>
   <data name="MapaCalorSinDatos" xml:space="preserve">
-    <value>Sin datos.</value>
+    <value>Sense dades.</value>
   </data>
   <data name="ExportarSinRastro" xml:space="preserve">
     <value>No s'ha pogut exportar la taula: no s'ha pogut deixar constància de la descàrrega. Torna-ho a provar.</value>
@@ -223,7 +223,7 @@
     <value>Siempre por equipo del Operador CAE, nunca por persona. «Cambios de manos»: veces que la conversación pasa de un equipo o persona a otra. Un equipo con menos de 3 personas o 20 conversaciones no se muestra.</value>
   </data>
   <data name="EquiposSinMedidas" xml:space="preserve">
-    <value>Mostrarà les mesures de temps per equip (Acredita, Valida i Finques): primera resposta, resolució i compliment de l’SLA.</value>
+    <value>Mostrarà les mesures de temps per equip (Acredita, Valida i Finques): primera resposta, resolució i compliment de terminis.</value>
   </data>
   <data name="EquipoSuprimido" xml:space="preserve">
     <value>No se muestra: menos de {0} personas o menos de {1} conversaciones</value>
@@ -322,7 +322,7 @@
     <value>Restablecer esta pestaña</value>
   </data>
   <data name="MoverArriba" xml:space="preserve">
-    <value>Subir «{0}»</value>
+    <value>Apujar «{0}»</value>
   </data>
   <data name="MoverAbajo" xml:space="preserve">
     <value>Bajar «{0}»</value>
@@ -367,7 +367,7 @@
     <value>Nada pendiente en este ámbito.</value>
   </data>
   <data name="AlertasLimite" xml:space="preserve">
-    <value>Solo hay alertas de cumplimiento documental: las de cuota, reparto de cartera y vacaciones dependen de datos que TALVEG todavía no guarda.</value>
+    <value>Només hi ha alertes de compliment documental. Encara no hi ha alertes de quota, repartiment de cartera ni vacances.</value>
   </data>
   <data name="AlertaCumplimientoTipo" xml:space="preserve">
     <value>Cumplimiento bajo</value>
@@ -463,7 +463,7 @@
     <value>Tras una revisión, lo incluido en la nueva cuota deja de contar como exceso.</value>
   </data>
   <data name="ContratosVacio" xml:space="preserve">
-    <value>Todavía no hay contrato ni historial de cuota por Empresa. Aparecerán cuando TALVEG guarde la dimensión contratada.</value>
+    <value>Encara no hi ha contracte ni historial de quota per Empresa.</value>
   </data>
   <data name="FranjaTitulo" xml:space="preserve">
     <value>Si hubiera que reforzar a media jornada</value>
@@ -499,7 +499,7 @@
     <value>{0} meses</value>
   </data>
   <data name="FranjaSinDatos" xml:space="preserve">
-    <value>Sin datos.</value>
+    <value>Sense dades.</value>
   </data>
   <data name="CalendarioTitulo" xml:space="preserve">
     <value>Gestiones por día</value>
@@ -532,19 +532,19 @@
     <value>Medianas en horas laborables.</value>
   </data>
   <data name="CmKpisVacio" xml:space="preserve">
-    <value>Todavía no hay medidas de tiempo (primera respuesta, resolución, cumplimiento del SLA): llegarán con el incremento 2 de Comunicaciones.</value>
+    <value>Encara no hi ha mesures de temps de primera resposta, resolució ni compliment de terminis.</value>
   </data>
   <data name="CmEstadosTitulo" xml:space="preserve">
     <value>Conversaciones abiertas por estado</value>
   </data>
   <data name="CmEstadosNota" xml:space="preserve">
-    <value>Foto de hoy. Incluye los dos estados nuevos aprobados. «Esperando respuesta externa» se cierra sola a los 4 días.</value>
+    <value>Foto d'avui.</value>
   </data>
   <data name="EstadoAbierta" xml:space="preserve">
     <value>Abierta</value>
   </data>
   <data name="EstadoPendiente" xml:space="preserve">
-    <value>Pendiente</value>
+    <value>Pendent</value>
   </data>
   <data name="EstadoEsperandoExterna" xml:space="preserve">
     <value>Esperando respuesta externa</value>
@@ -562,7 +562,7 @@
     <value>Por intención CAE</value>
   </data>
   <data name="CmIntencionNota" xml:space="preserve">
-    <value>Catálogo cerrado con confianza. Solo cuentan las de confianza alta o confirmadas por una persona.</value>
+    <value>Només comptaran les intencions de confiança alta o les confirmades per una persona.</value>
   </data>
   <data name="CmIntencionVacio" xml:space="preserve">
     <value>Todavía no se clasifica la intención de las conversaciones.</value>
@@ -574,7 +574,7 @@
     <value>Solicitudes entrantes del mes: primer mensaje de cada conversación.</value>
   </data>
   <data name="CanalCorreo" xml:space="preserve">
-    <value>Correo</value>
+    <value>Correu</value>
   </data>
   <data name="CanalWhatsApp" xml:space="preserve">
     <value>WhatsApp</value>
@@ -595,7 +595,7 @@
     <value>Saldo de vacaciones</value>
   </data>
   <data name="VacacionesVacio" xml:space="preserve">
-    <value>Todavía no hay vacaciones registradas: TALVEG aún no guarda el derecho anual ni los periodos de vacaciones.</value>
+    <value>Encara no es registren vacances a TALVEG.</value>
   </data>
   <data name="CmpLineaTitulo" xml:space="preserve">
     <value>Mismo mes, distinto año</value>
@@ -631,7 +631,7 @@
     <value>Estrangers</value>
   </data>
   <data name="ColumnaAnio" xml:space="preserve">
-    <value>Año</value>
+    <value>Any</value>
   </data>
   <data name="ColumnaVar" xml:space="preserve">
     <value>Var.</value>
@@ -994,10 +994,10 @@
     <value>No es cobra</value>
   </data>
   <data name="FactCrecimientoTitulo" xml:space="preserve">
-    <value>Centres nous per Client empresarial</value>
+    <value>Centres nous per Client</value>
   </data>
   <data name="FactCrecimientoNota" xml:space="preserve">
-    <value>On es concentra el creixement en {0}. El Client empresarial nou no es cobra.</value>
+    <value>On es concentra el creixement en {0}. El Client nou no es cobra.</value>
   </data>
   <data name="FactSinCentros" xml:space="preserve">
     <value>Cap Centre nou en {0}.</value>
@@ -1114,7 +1114,7 @@
     <value>Document</value>
   </data>
   <data name="FactExtCentro" xml:space="preserve">
-    <value>Client empresarial › Centre</value>
+    <value>Client › Centre</value>
   </data>
   <data name="FactExtIngreso" xml:space="preserve">
     <value>Ingrés – sortida</value>
@@ -1207,7 +1207,7 @@
     <value>No hi ha canvis per desar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Els canvis s&apos;apliquen des del mes en curs. Els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client empresarial nou no es cobra.</value>
+    <value>Els canvis s&apos;apliquen des del mes en curs. Els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client nou no es cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
     <value>Documents exigits als seus Treballadors als seus Centres que estan al dia; els que falten compten en contra (el mateix que el llistat d'Empreses)</value>

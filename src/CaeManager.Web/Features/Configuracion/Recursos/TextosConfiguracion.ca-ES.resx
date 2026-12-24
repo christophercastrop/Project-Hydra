@@ -307,7 +307,7 @@
     <value>Pressupost d'IA</value>
   </data>
   <data name="PresupuestoDescripcion" xml:space="preserve">
-    <value>Límit flexible (no blocant) de despesa estimada en IA documental per mes natural. Superar-lo no atura ni degrada res: només activa un avís al Dashboard Executiu perquè l'operador el vegi abans que aparegui a la factura. Deixa'l en blanc per desactivar l'avís.</value>
+    <value>Límit flexible (no blocant) de despesa estimada en IA documental per mes natural. Superar-lo no atura ni degrada res: només activa un avís al Dashboard Executiu perquè el vegis abans que aparegui a la factura. Deixa'l en blanc per desactivar l'avís.</value>
   </data>
   <data name="PresupuestoMensualEtiqueta" xml:space="preserve">
     <value>Pressupost mensual (USD)</value>

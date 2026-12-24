@@ -43,10 +43,10 @@
     <value>Cuota del Operador CAE</value>
   </data>
   <data name="PestanaPorCliente" xml:space="preserve">
-    <value>Por Cliente empresarial</value>
+    <value>Por Cliente</value>
   </data>
   <data name="PestanaPorClienteAyuda" xml:space="preserve">
-    <value>Lo que cada Empresa gestionada factura a sus Clientes empresariales: ese dato todavía no existe en la plataforma</value>
+    <value>Lo que cada Empresa gestionada factura a sus Clientes: ese dato todavía no existe en la plataforma</value>
   </data>
   <data name="EstadoEnCurso" xml:space="preserve">
     <value>Mes en curso</value>
@@ -280,7 +280,7 @@
     <value>$ / unidad</value>
   </data>
   <data name="DrawerNota" xml:space="preserve">
-    <value>Los cambios valen desde ahora: los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor; los meses cerrados conservan las unidades y la tarifa que tenían al cerrarse. El Cliente empresarial nuevo no se cobra.</value>
+    <value>Los cambios valen desde ahora: los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor; los meses cerrados conservan las unidades y la tarifa que tenían al cerrarse. El Cliente nuevo no se cobra.</value>
   </data>
   <data name="GuardarTarifas" xml:space="preserve">
     <value>Guardar tarifas</value>
