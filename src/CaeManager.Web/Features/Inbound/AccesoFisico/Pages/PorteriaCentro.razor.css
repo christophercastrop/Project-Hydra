@@ -71,6 +71,9 @@
 }
 
 .porteria-veredicto {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
     margin: 0;
     font: var(--font-heading-xl);
 }

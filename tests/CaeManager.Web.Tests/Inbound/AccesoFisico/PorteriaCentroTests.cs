@@ -1611,6 +1611,10 @@ public class PorteriaCentroTests : BunitContext
             seccion.GetAttribute("data-estado").Should().Be(color);
             seccion.ClassList.Should().Contain($"porteria-{color}");
             cut.Find(".porteria-veredicto").TextContent.Trim().Should().Be(veredicto);
+            var icono = Render<CaeManager.Web.Components.DesignSystem.Icono>(p => p
+                .Add(i => i.Nombre, color switch { "verde" => "exito-circulo", "ambar" => "advertencia", _ => "error-circulo" })
+                .Add(i => i.Tamano, CaeManager.Web.Components.DesignSystem.TamanoIcono.Grande));
+            cut.Find(".porteria-veredicto svg").OuterHtml.Should().Be(icono.Find("svg").OuterHtml, "el resultado no depende solo del color");
             var linea = cut.Find("[data-pendiente=coordinacion]");
             linea.TextContent.Trim().Should().Be(rotulo);
             linea.Children.Should().BeEmpty();
@@ -1836,7 +1840,7 @@ public class PorteriaCentroTests : BunitContext
         var cut = await AbrirAsync(OtroCentroId);
 
         cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle();
-        cut.Markup.Should().Contain("Este Centro no está entre tus Centros");
+        cut.Markup.Should().Contain("Este Centro no está entre los tuyos");
         cut.FindAll("[data-pieza=porteria-codigo]").Should().BeEmpty("sin Centro asignado no hay lectura");
         Enviadas<ComprobarCredencialQuery>().Should().BeEmpty();
     }

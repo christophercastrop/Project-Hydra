@@ -112,7 +112,7 @@
                 var claves = new ClavesDeHermanos();
                 <section class="porteria-resultado porteria-@Color(c.Resultado)"
                          data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)" data-anterior="@(HayCodigoSinComprobar ? "si" : "no")">
-                    <h2 class="porteria-veredicto">@(HayCodigoSinComprobar ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
+                    <h2 class="porteria-veredicto"><Icono Nombre="@IconoDelVeredicto(c.Resultado)" Tamano="TamanoIcono.Grande" />@(HayCodigoSinComprobar ? Textos["VeredictoAnterior", Veredicto(c.Resultado)].Value : Veredicto(c.Resultado))</h2>
                     @* Con otro código en el campo solo se pinta un rojo retenido, y se dice que es de la credencial anterior. *@
                     @if (HayCodigoSinComprobar)
                     {
@@ -719,6 +719,14 @@
         ResultadoComprobacionCredencial.Autorizado => "verde",
         ResultadoComprobacionCredencial.AutorizadoEnTolerancia => "ambar",
         _ => "rojo",
+    };
+
+    // El resultado no depende solo del color.
+    private static string IconoDelVeredicto(ResultadoComprobacionCredencial resultado) => resultado switch
+    {
+        ResultadoComprobacionCredencial.Autorizado => "exito-circulo",
+        ResultadoComprobacionCredencial.AutorizadoEnTolerancia => "advertencia",
+        _ => "error-circulo",
     };
 
     private string Veredicto(ResultadoComprobacionCredencial resultado) => resultado switch
