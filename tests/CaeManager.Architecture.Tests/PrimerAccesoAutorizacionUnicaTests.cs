@@ -81,18 +81,35 @@ public class PrimerAccesoAutorizacionUnicaTests
             .Disponible.Should().Be(disponible, "aunque la opción llegara copiada al fichero de entorno de producción");
     }
 
-    // Decisión del 2026-12-24: el rótulo del reconocimiento médico en portería sigue apagado en producción hasta que lo revise el
-    // DPD. En el Compose de staging la opción es opcional: sin ella, también está apagado.
+    // Decisión del 2026-12-24: el rótulo del reconocimiento médico en portería se enciende en cada despliegue de staging y sigue
+    // apagado en producción hasta que lo revise el DPD.
     [Theory]
-    [InlineData("docker-compose.produccion.yml")]
+    [InlineData("docker-compose.staging.yml", true)]
+    [InlineData("docker-compose.produccion.yml", false)]
+    public void Solo_el_Compose_de_staging_enciende_el_reconocimiento_medico_en_porteria(string fichero, bool disponible)
+    {
+        const string variable = "Inbound__PorteriaReconocimientoMedico__Habilitada";
+        DisponibilidadReconocimientoMedicoEnPorteria.Clave.Replace(":", "__").Should().Be(variable);
+
+        var azul = Servicio(fichero, "app-azul");
+        Valor(azul, variable).Should().Be(disponible ? "true" : null);
+        Lineas(fichero).Count(l => l.Contains("PorteriaReconocimientoMedico", StringComparison.OrdinalIgnoreCase))
+            .Should().Be(disponible ? 1 : 0, "la ranura verde hereda de la azul y ningún otro servicio la lleva");
+
+        // Un Compose solo toma servicios de otro fichero si lo nombra con `include:` o con `file:` dentro de `extends:`.
+        Lineas(fichero).Select(l => l.TrimStart()).Should().NotContain(l =>
+            l.StartsWith("include:", StringComparison.Ordinal) || l.StartsWith("file:", StringComparison.Ordinal));
+
+        new DisponibilidadReconocimientoMedicoEnPorteria("Production", () => "true", () => Valor(azul, "Despliegue__Identificador"))
+            .Disponible.Should().Be(disponible, "aunque la opción llegara copiada al fichero de entorno de producción");
+    }
+
+    [Theory]
     [InlineData(".env.example")]
     [InlineData(".env.staging.example")]
     [InlineData("docker-compose.rec196-override.yml")]
-    public void Fuera_del_Compose_de_staging_nada_enciende_el_reconocimiento_medico_en_porteria(string fichero)
-    {
+    public void Ningun_otro_fichero_de_despliegue_enciende_el_reconocimiento_medico_en_porteria(string fichero) =>
         Lineas(fichero).Should().NotContain(l => l.Contains("PorteriaReconocimientoMedico", StringComparison.OrdinalIgnoreCase));
-        DisponibilidadReconocimientoMedicoEnPorteria.Clave.Should().Be("Inbound:PorteriaReconocimientoMedico:Habilitada");
-    }
 
     // Chris, 2026-12-21 (D1): la validación de documentos de contratistas se enciende en cada despliegue
     // de staging para la beta; producción sigue sin la clave hasta resolver D-12 y B-22.

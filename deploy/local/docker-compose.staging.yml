@@ -157,6 +157,10 @@ services:
       # Para apagarla, quitar la opción o ponerla en "false".
       Despliegue__Identificador: "staging"
       Inbound__AutorizacionUnica__Habilitada: "true"
+      # Portería: al no autorizar la entrada, dice si falta el reconocimiento médico, sin la causa
+      # (Chris, 2026-12-24). También depende del identificador de arriba: con "produccion" no se
+      # enciende aunque llegue esta opción. Para apagarla, quitarla o ponerla en "false".
+      Inbound__PorteriaReconocimientoMedico__Habilitada: "true"
       # Validación de documentos de contratistas (cola, decisiones y descarga del original):
       # encendida en cada despliegue de staging para la beta (Chris, 2026-12-21, D1). Antes
       # la encendía Chris a mano en `.env.staging`. Producción no la tiene: allí sigue apagada
