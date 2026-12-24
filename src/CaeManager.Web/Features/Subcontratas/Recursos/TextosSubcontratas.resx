@@ -136,7 +136,7 @@
     <value>{0} documentos próximos a vencer</value>
   </data>
   <data name="AriaRecuentoDocumentosProximosVarios" xml:space="preserve">
-    <value>{0} documentos próximo a vencer</value>
+    <value>{0} documentos próximos a vencer</value>
   </data>
   <data name="AriaAvisoUnUrgenteEnProximos" xml:space="preserve">
     <value>1 urgente</value>
@@ -295,7 +295,7 @@
     <value>{0} documentos urgentes</value>
   </data>
   <data name="AriaRecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documentos urgente</value>
+    <value>{0} documentos urgentes</value>
   </data>
   <data name="BotonDetalles" xml:space="preserve">
     <value>Detalles</value>
@@ -959,7 +959,7 @@
   <data name="EvidenciaActualVerificacion" xml:space="preserve"><value>Evidencia actual: {0}. Elige otro archivo para sustituirla.</value></data>
   <data name="ErrorActualizarVerificacion" xml:space="preserve"><value>No pudimos guardar los cambios de la verificación. Intenta nuevamente en unos segundos.</value></data>
   <data name="ToastVerificacionRecuperada" xml:space="preserve"><value>Verificación de «{0}» recuperada.</value></data>
-  <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No pudimos deshacer el cambio de la verificación.</value></data>
+  <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No pudimos deshacer el cambio de la verificación. Vuelve a intentarlo.</value></data>
   <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas; para verla, cópiala.</value></data>
   <data name="CopiarLaUrlGuardada" xml:space="preserve"><value>la URL guardada</value></data>
   <data name="ToastSinDireccionGuardada" xml:space="preserve"><value>No hay ninguna dirección guardada.</value></data>

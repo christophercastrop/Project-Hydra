@@ -43,10 +43,10 @@
     <value>Quota de l&apos;Operador CAE</value>
   </data>
   <data name="PestanaPorCliente" xml:space="preserve">
-    <value>Per Client empresarial</value>
+    <value>Per Client</value>
   </data>
   <data name="PestanaPorClienteAyuda" xml:space="preserve">
-    <value>El que cada Empresa gestionada factura als seus Clients empresarials: aquesta dada encara no existeix a la plataforma</value>
+    <value>El que cada Empresa gestionada factura als seus Clients: aquesta dada encara no existeix a la plataforma</value>
   </data>
   <data name="EstadoEnCurso" xml:space="preserve">
     <value>Mes en curs</value>
@@ -280,7 +280,7 @@
     <value>$ / unitat</value>
   </data>
   <data name="DrawerNota" xml:space="preserve">
-    <value>Els canvis valen des d&apos;ara: els mesos sense tancar, l&apos;actual inclòs, es calculen amb la tarifa en vigor; els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client empresarial nou no es cobra.</value>
+    <value>Els canvis valen des d&apos;ara: els mesos sense tancar, l&apos;actual inclòs, es calculen amb la tarifa en vigor; els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client nou no es cobra.</value>
   </data>
   <data name="GuardarTarifas" xml:space="preserve">
     <value>Desar tarifes</value>

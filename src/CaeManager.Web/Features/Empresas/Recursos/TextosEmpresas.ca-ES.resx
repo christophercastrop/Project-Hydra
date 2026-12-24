@@ -164,7 +164,7 @@
     <value>Sense Clients que puguis consultar</value>
   </data>
   <data name="VacioClientesDescripcion" xml:space="preserve">
-    <value>Aquesta empresa no té Clients associats, o no són dins del teu abast de gestió.</value>
+    <value>Aquesta empresa no té Clients associats, o no hi tens accés.</value>
   </data>
   <data name="ErrorClientes" xml:space="preserve">
     <value>No hem pogut carregar els Clients</value>
@@ -426,7 +426,7 @@
   <data name="FichaEditarEnlace" xml:space="preserve"><value>Editar →</value></data>
   <data name="FichaNoDisponible" xml:space="preserve"><value>No s’ha pogut carregar la fitxa.</value></data>
   <data name="FichaGuardada" xml:space="preserve"><value>Fitxa de l’Empresa desada.</value></data>
-  <data name="FichaErrorGuardar" xml:space="preserve"><value>No s’ha pogut desar la fitxa.</value></data>
+  <data name="FichaErrorGuardar" xml:space="preserve"><value>No s’ha pogut desar la fitxa. Torna-ho a provar.</value></data>
   <data name="FichaCopiarCorreoSpa" xml:space="preserve"><value>el correu del contacte de l’Organització SPA</value></data>
   <data name="FichaCopiarTelefonoSpa" xml:space="preserve"><value>el telèfon del contacte de l’Organització SPA</value></data>
   <data name="FichaCopiarCorreoTecnicoPrl" xml:space="preserve"><value>el correu del Tècnic de PRL</value></data>

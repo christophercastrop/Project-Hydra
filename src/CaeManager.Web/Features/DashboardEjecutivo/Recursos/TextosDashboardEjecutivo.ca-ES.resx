@@ -253,10 +253,10 @@
     <value>{0} verificaciones de IA resueltas en total en la organización activa.</value>
   </data>
   <data name="DetallePulsoSinDecisiones" xml:space="preserve">
-    <value>Ningún Documento verificado por IA en la organización activa. La consulta no recibe periodo: cuenta desde el principio.</value>
+    <value>Cap Document verificat per IA a l'organització activa des del principi. El filtre de dates no afecta aquesta dada.</value>
   </data>
   <data name="DetallePulsoConDecisiones" xml:space="preserve">
-    <value>{0} decisiones de verificación resueltas. Solo la organización activa, y desde el principio: la consulta no recibe periodo.</value>
+    <value>{0} decisions de verificació resoltes a l'organització activa des del principi. El filtre de dates no afecta aquesta dada.</value>
   </data>
   <data name="PulsoEtiquetaCosteIa" xml:space="preserve">
     <value>Coste IA del periodo</value>

@@ -219,7 +219,7 @@ public partial class CuadroDireccionTests
     {
         var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out _);
 
-        cut.Find("[data-fact=crecimiento]").TextContent.Should().Contain("Papelera del Jalón S.A.").And.Contain("El Cliente empresarial nuevo no se cobra");
+        cut.Find("[data-fact=crecimiento]").TextContent.Should().Contain("Papelera del Jalón S.A.").And.Contain("El Cliente nuevo no se cobra");
         cut.Find("[data-fact=como-se-calcula]").TextContent.Should().Contain("nunca por persona");
     }
 
