@@ -39,7 +39,8 @@ public class ComunicacionesInboundHostedRegistroSinDatosPersonalesTests
             .BuildServiceProvider();
         using var cancelacion = new CancellationTokenSource();
         using var servicio = new AvisosConversacionesCriticasHostedService(
-            servicios.GetRequiredService<IServiceScopeFactory>(), new LiderDeUnCiclo(falloDeCiclo, cancelacion), registro);
+            servicios.GetRequiredService<IServiceScopeFactory>(), new LiderDeUnCiclo(falloDeCiclo, cancelacion),
+            TimeProvider.System, new AlertaOperativaInerte(), registro);
 
         await EjecutarUnCicloAsync(servicio, cancelacion.Token);
 
@@ -65,7 +66,8 @@ public class ComunicacionesInboundHostedRegistroSinDatosPersonalesTests
         }).BuildServiceProvider();
         using var cancelacion = new CancellationTokenSource();
         using var servicio = new AvisosConversacionesCriticasHostedService(
-            servicios.GetRequiredService<IServiceScopeFactory>(), new LiderDeUnCiclo(false, cancelacion), registro);
+            servicios.GetRequiredService<IServiceScopeFactory>(), new LiderDeUnCiclo(false, cancelacion),
+            TimeProvider.System, new AlertaOperativaInerte(), registro);
 
         await EjecutarUnCicloAsync(servicio, cancelacion.Token);
 
@@ -213,10 +215,11 @@ public class ComunicacionesInboundHostedRegistroSinDatosPersonalesTests
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            // La primera consulta proyecta solo el ID; el siguiente ámbito falla al abrir el contexto.
+            // La primera consulta proyecta el ID y el evento; el siguiente ámbito falla al abrir el contexto.
             var filas = new DataTable();
             filas.Columns.Add("Id", typeof(Guid));
-            filas.Rows.Add(conversacionId);
+            filas.Columns.Add("EventoId", typeof(Guid));
+            filas.Rows.Add(conversacionId, Guid.NewGuid());
             return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(filas.CreateDataReader()));
         }
     }

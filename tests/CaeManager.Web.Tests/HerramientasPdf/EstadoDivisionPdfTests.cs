@@ -13,6 +13,7 @@ public sealed class EstadoDivisionPdfTests
     private static readonly Guid AnaId = Guid.NewGuid();
     private static readonly Guid HaciendaId = Guid.NewGuid();
     private static readonly Guid FormacionId = Guid.NewGuid();
+    private static readonly Guid AptitudId = Guid.NewGuid();
     private static readonly DateOnly Emision = new(2026, 1, 15);
 
     private static readonly CatalogoDivisionPdf Catalogo = new(
@@ -22,6 +23,7 @@ public sealed class EstadoDivisionPdfTests
         [
             new TipoDocumentoDivisionPdf(HaciendaId, "Certificado de Hacienda", AmbitoAplicacion.Empresa, false, null, []),
             new TipoDocumentoDivisionPdf(FormacionId, "Formación PRL", AmbitoAplicacion.Trabajador, false, null, []),
+            new TipoDocumentoDivisionPdf(AptitudId, "Aptitud médica", AmbitoAplicacion.Trabajador, true, 12, []),
         ]);
 
     private static readonly TramoDetectado[] Detectados =
@@ -144,6 +146,26 @@ public sealed class EstadoDivisionPdfTests
         sinTitular.Pendientes().Should().Equal(DatoPendiente.Titular, DatoPendiente.Tipo);
         estado.TramosACrear().Should().ContainSingle().Which.Should().Be(
             new TramoACrear(1, 2, ClaseTitular.EmpresaGestionada, EmpresaId, HaciendaId, Emision, null, true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void La_caducidad_escrita_para_otro_tipo_no_viaja_con_uno_que_la_calcula(bool sinCaducidad)
+    {
+        var estado = Estado();
+        var asignacion = estado.Asignacion(new RangoPaginas(3, 3));
+        asignacion.FechaEmision = Emision;
+        asignacion.FechaCaducidad = Emision.AddMonths(3);
+        asignacion.SinCaducidad = sinCaducidad;
+        var escrito = estado.TramosACrear().Should().ContainSingle().Subject;
+        escrito.Should().Be(new TramoACrear(3, 3, ClaseTitular.Trabajador, AnaId, FormacionId, Emision,
+            sinCaducidad ? null : Emision.AddMonths(3), sinCaducidad), "control positivo: con su tipo sí viaja");
+
+        asignacion.TipoDocumentoId = AptitudId;
+
+        estado.TramosACrear().Should().ContainSingle().Which.Should().Be(
+            new TramoACrear(3, 3, ClaseTitular.Trabajador, AnaId, AptitudId, Emision, null, false));
     }
 
     [Fact]

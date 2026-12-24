@@ -2,6 +2,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
+using CaeManager.Domain.Documentos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,6 +28,9 @@ public record PulsoEquipoDto(
     DateOnly? MejorSemanaInicio,
     bool EsMejorSemana);
 
+/// <summary>Aprobaciones de un día de negocio: <paramref name="Dia"/> es la medianoche peninsular, sin zona.</summary>
+public record AprobacionesPorDia(DateTime Dia, int Total);
+
 public class ObtenerPulsoEquipoQueryHandler(IDocumentosQueryContext dbContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerPulsoEquipoQuery, PulsoEquipoDto>
 {
@@ -34,20 +38,15 @@ public class ObtenerPulsoEquipoQueryHandler(IDocumentosQueryContext dbContext, I
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
 
-        var fechas = await (
-            from aprobacion in dbContext.AprobacionesDocumento
-            join documento in dbContext.Documentos on aprobacion.DocumentoId equals documento.Id
-            where documento.TrabajadorId != null
-            where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
-            select aprobacion.CreadaEnUtc)
+        var porDia = await ContarPorDia(dbContext.AprobacionesDocumento, dbContext.Documentos, trabajadorIdsVisibles)
             .ToListAsync(cancellationToken);
 
         var hoy = DiaDeNegocio.Hoy();
         var inicioSemanaActual = InicioSemana(hoy);
 
-        var porSemana = fechas
-            .GroupBy(f => InicioSemana(DiaDeNegocio.De(f)))
-            .ToDictionary(g => g.Key, g => g.Count());
+        var porSemana = porDia
+            .GroupBy(d => InicioSemana(DateOnly.FromDateTime(d.Dia)))
+            .ToDictionary(g => g.Key, g => g.Sum(d => d.Total));
 
         var estaSemana = porSemana.GetValueOrDefault(inicioSemanaActual);
         var semanaAnterior = porSemana.GetValueOrDefault(inicioSemanaActual.AddDays(-7));
@@ -65,6 +64,20 @@ public class ObtenerPulsoEquipoQueryHandler(IDocumentosQueryContext dbContext, I
             MejorSemanaInicio: semanasCerradas.Count > 0 ? mejor.Key : (DateOnly?)null,
             EsMejorSemana: estaSemana > 0 && estaSemana > mejor.Value);
     }
+
+    /// <summary>
+    /// Una fila por día de negocio con aprobaciones visibles. El día es el mismo que da <see cref="DiaDeNegocio.De(DateTime)"/>,
+    /// escrito en la forma que PostgreSQL traduce (<c>AT TIME ZONE</c>), para agrupar en la base de datos y no traer una fila
+    /// por aprobación.
+    /// </summary>
+    public static IQueryable<AprobacionesPorDia> ContarPorDia(
+        IQueryable<AprobacionDocumento> aprobaciones, IQueryable<Documento> documentos, IReadOnlyList<Guid>? trabajadorIdsVisibles) =>
+        from aprobacion in aprobaciones
+        join documento in documentos on aprobacion.DocumentoId equals documento.Id
+        where documento.TrabajadorId != null
+        where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
+        group aprobacion by TimeZoneInfo.ConvertTimeBySystemTimeZoneId(aprobacion.CreadaEnUtc, DiaDeNegocio.IdZonaHoraria).Date into dia
+        select new AprobacionesPorDia(dia.Key, dia.Count());
 
     /// <summary>Lunes de la semana a la que pertenece la fecha.</summary>
     private static DateOnly InicioSemana(DateOnly fecha) => fecha.AddDays(-(((int)fecha.DayOfWeek + 6) % 7));
