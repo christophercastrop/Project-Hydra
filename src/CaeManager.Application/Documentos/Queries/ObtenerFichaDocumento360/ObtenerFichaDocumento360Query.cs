@@ -23,7 +23,7 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
 ///
 /// <para>
 /// «Dónde se exige» solo existe para documentos de Trabajador (pares Centro × Trabajador × Tipo de
-/// <see cref="ICalculoEstadoCentroService.ObtenerParesExigidosAsync"/>, eventos incluidos) y de Empresa (cada Centro con gestión
+/// <see cref="ICalculoEstadoCentroService.ObtenerParesExigidosDeTrabajadoresAsync"/>, eventos incluidos) y de Empresa (cada Centro con gestión
 /// CAE donde la Empresa, o la Subcontrata del Trabajador sin Empresa, tiene un Trabajador con Asignación activa y al que el tipo le aplica,
 /// la misma regla que el cumplimiento del Centro). Vehículo, Cliente y Proyecto no tienen exigencia por Centro: lista vacía.
 /// </para>
@@ -207,8 +207,8 @@ public class ObtenerFichaDocumento360QueryHandler(
 
     private async Task<HashSet<Guid>> CentrosQueExigenAlTrabajadorAsync(
         DocumentoBase documento, List<Guid> centroIds, CancellationToken cancellationToken) =>
-        (await calculoEstadoCentro.ObtenerParesExigidosAsync(centroIds, cancellationToken))
-            .Where(p => p.TrabajadorId == documento.TrabajadorId && p.TipoDocumentoId == documento.TipoDocumentoId)
+        (await calculoEstadoCentro.ObtenerParesExigidosDeTrabajadoresAsync(centroIds, [documento.TrabajadorId!.Value], cancellationToken))
+            .Where(p => p.TipoDocumentoId == documento.TipoDocumentoId)
             .Select(p => p.CentroId)
             .ToHashSet();
 
