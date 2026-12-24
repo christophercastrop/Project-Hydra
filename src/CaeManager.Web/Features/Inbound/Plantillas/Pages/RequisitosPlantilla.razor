@@ -80,8 +80,8 @@
                                 <EstadoFila Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Texto="@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]"
                                             Motivo="@Matices(r)" />
                             </td>
-                            <td>@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
-                            <td>
+                            <td data-rotulo="@Textos["CampoEntidad"]">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
+                            <td data-rotulo="@Textos["CampoVigencia"]">
                                 @PlantillaRequisitosUi.Vigencia(r, Textos)
                                 <span class="pl-sec">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span>
                             </td>

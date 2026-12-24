@@ -7,3 +7,56 @@
 .rq-trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-fijo { font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }.pl-prin { font-weight: 600; color: var(--color-text); }
 .pl-sec { display: block; font: 400 13px/18px var(--font-family); color: var(--color-text-muted); }
+
+/* Con el menú y el panel de Configuración el hueco no da para las columnas fijas y «Editar» y «Retirar» quedaban fuera:
+   cada requisito pasa a ser una ficha. Se decide por el ancho del hueco (@container), como en el listado de Empresas
+   contratistas; el marcado de tabla no cambia, solo se recoloca. */
+.contenedor-pagina ::deep .tarjeta-listado-contenido { container-type: inline-size; }
+
+/* lista-design.css fija un mínimo de 860 px bajo los 900 de ventana: se gana con más especificidad. */
+.lista-design.lista-design .tarjeta-listado-contenido > .rq-tabla { min-width: 0; }
+
+@container (max-width: 899px) {
+    .rq-tabla, .rq-tabla tbody { display: block; }
+
+    .rq-tabla thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .rq-tabla tbody tr {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .rq-tabla tbody tr:last-child { border-bottom: none; }
+
+    .rq-tabla tbody td {
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        border: 0;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .rq-tabla .rq-trunc { white-space: normal; }
+
+    /* Sin cabecera a la vista, la entidad y la vigencia necesitan su rótulo. */
+    .rq-tabla tbody td[data-rotulo]::before {
+        content: attr(data-rotulo) ": ";
+        color: var(--color-text-muted);
+    }
+
+    /* El resalte va en la ficha entera, no en cada bloque. */
+    .rq-tabla tbody tr:hover { background-color: var(--color-fila-hover); }
+    .rq-tabla tbody tr:hover td { background-color: transparent; }
+}

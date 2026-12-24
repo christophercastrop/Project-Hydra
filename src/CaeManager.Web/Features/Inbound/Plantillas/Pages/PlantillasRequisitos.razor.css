@@ -6,9 +6,17 @@
 .pl-col-tol { width: 150px; }
 .pl-col-acc { width: 88px; }
 .pl-fila { display: flex; flex-direction: column; gap: 2px; width: 100%; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.pl-fila-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-primary-500); font: var(--font-body-md); font-weight: 600; }
+.pl-fila-t { display: block; overflow-wrap: anywhere; color: var(--color-primary-500); font: var(--font-body-md); font-weight: 600; }
 .pl-fila:hover .pl-fila-t { text-decoration: underline; color: var(--color-primary-700); }
 .pl-seleccionada { background: var(--color-primary-50); }
+
+/* El menú y el panel de Configuración estrechan el hueco (a 1024 px de ventana quedan unos 480): la columna del estado
+   cede ancho al nombre. Se decide por el ancho del hueco (@container), no por el de la ventana. */
+.contenedor-pagina ::deep .tarjeta-listado-contenido { container-type: inline-size; }
+
+@container (max-width: 639px) {
+    .pl-tabla th.col-estado, .pl-tabla td.col-estado { width: 140px; min-width: 140px; max-width: 140px; }
+}
 .pl-cab-acciones { display: flex; gap: var(--space-2); flex: none; }
 .pl-nota { margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-subtle); font: var(--font-body-md); color: var(--color-text-muted); }
 .pl-trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
